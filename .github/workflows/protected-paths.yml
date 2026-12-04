@@ -1,0 +1,41 @@
+name: Protected paths
+
+# The acceptance suite and the v1 contracts record what Varve does, and the
+# workflows decide what is checked. A pull request that changes any of them
+# needs the owner's say, given with the label `acceptance-change`. A label
+# change reruns only this workflow, so the check follows the label.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  protected-paths:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Protected files unchanged, or labeled acceptance-change
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'acceptance-change') }}
+        run: |
+          set -euo pipefail
+          # A diff that cannot run fails the job instead of reading as no change.
+          changed=$(git diff --no-renames --name-status "$BASE...$HEAD" -- acceptance/ api/v1/ .github/workflows/)
+          if [[ -z "$changed" ]]; then
+            echo "No protected file changed."
+          elif [[ "$LABELED" == true ]]; then
+            echo "Protected files changed, with the label acceptance-change:"
+            echo "$changed"
+          else
+            echo "::error::This pull request changes files under acceptance/, api/v1/ or .github/workflows/ without the label acceptance-change, which the owner applies."
+            echo "$changed"
+            exit 1
+          fi
