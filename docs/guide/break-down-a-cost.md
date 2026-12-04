@@ -5,7 +5,7 @@ contribute to one prefix's estimate.
 
 ## Before you begin
 
-For a one-off size check, plain `du` reads a [supported Bucket](see-sizes.md#buckets-you-can-read-live) live when live listing is on and no inventory is in use.
+With live listing on and no inventory in use, plain `du` gives a one-off size check on a [supported Bucket](see-sizes.md#buckets-you-can-read-live).
 Each live read sends LIST requests that the provider may charge to the Bucket owner.
 
 For the cost and storage-class breakdown below, use a saved listing covering your prefix.

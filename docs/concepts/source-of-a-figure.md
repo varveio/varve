@@ -80,7 +80,7 @@ See the [du reference](../reference/cli/du.md).
 ## What it does not do
 
 When Varve cannot open the inventory in use, plain `du`, `ls` and `summary` stop.
-A live `ls` shows one level without folder totals. Use `du --live` for current totals on a local disk or [supported Bucket](../guide/see-sizes.md#buckets-you-can-read-live) with live listing on.
+A live `ls` shows one level without folder totals. With live listing on, use `du --live` for current totals on a local disk or [supported Bucket](../guide/see-sizes.md#buckets-you-can-read-live).
 See the [ls reference](../reference/cli/ls.md).
 
 For what a refresh records, see [Refresh](refresh.md).

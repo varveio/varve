@@ -20,9 +20,13 @@ When you run a command without a server, the command uses its own environment.
 
 Grant the listing identity the permissions for your bucket or container.
 
-- **S3** — Grant `s3:ListBucket` on the bucket ARN (for example, `arn:aws:s3:::example-archive`). The same action covers the `HeadBucket` region lookup. For a key without a trailing slash, Varve calls `HeadObject`. Grant `s3:GetObject` on `arn:aws:s3:::example-archive/*` for that check. A prefix ending in `/` needs only `s3:ListBucket`. [S3 listing permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html).
+- **S3** — Grant `s3:ListBucket` on the bucket ARN (for example, `arn:aws:s3:::example-archive`). The same action covers the `HeadBucket` region lookup. [S3 listing permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html).
 - **GCS** — Grant `storage.objects.list`, included in Storage Object Viewer (`roles/storage.objectViewer`). Location lookup also needs `storage.buckets.get`. [Cloud Storage IAM roles](https://cloud.google.com/storage/docs/access-control/iam-roles).
 - **Azure** — For the List Blobs call in live `ls`, use the **Storage Blob Data Reader** role on the container, or a SAS with list permission (`l`). [List Blobs permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs#permissions).
+
+For an S3 key without a trailing slash, Varve calls `HeadObject`.
+Grant `s3:GetObject` on `arn:aws:s3:::example-archive/*` for that check.
+A prefix ending in `/` needs only `s3:ListBucket`. See [Troubleshoot an exact key lookup](troubleshooting.md#no-such-path-in-this-inventory).
 
 On Azure, live `du`, live `summary` and `inventory create` first call Get Account Information to confirm the namespace is flat.
 With Entra ID, grant `Microsoft.Storage/storageAccounts/blobServices/getInfo/action` in addition to Storage Blob Data Reader, which lacks that action.
@@ -84,8 +88,11 @@ stderr> …
 
 ## 2. Check the location
 
-Check the location in your provider console. For S3, look for the AWS Region in the bucket properties.
-For GCS, check the bucket location and location type. For Azure, check the storage account location.
+Check the location in your provider console.
+
+- **S3** — Find the AWS Region in the bucket properties.
+- **GCS** — Check the bucket location and location type.
+- **Azure** — Check the storage account location. Varve uses the location you supply.
 
 To save the location that S3 or GCS reports, add `--lookup-location` to the add command.
 For example, run `varve storage add s3://example-archive --s3-region eu-west-1 --slug archive --lookup-location`.
