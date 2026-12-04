@@ -24,8 +24,10 @@ const socketPathLimit = 103
 // as "service/varve.sock".
 const socketNameRoom = 24
 
-// Resolve sets TMPDIR to the temporary folder with every symlink resolved,
-// so t.TempDir and os.MkdirTemp return the spelling the product records. A
+// Resolve points os.TempDir at the temporary folder with every symlink
+// resolved, and on Windows every short name expanded, so t.TempDir and
+// os.MkdirTemp return the spelling the product records. It sets TMPDIR,
+// which Unix reads, and TMP and TEMP, which Windows reads in that order. A
 // TestMain calls it before m.Run; it exits the test binary when the folder
 // cannot be resolved.
 func Resolve() {
@@ -35,9 +37,11 @@ func Resolve() {
 		os.Exit(1)
 	}
 
-	if err := os.Setenv("TMPDIR", resolved); err != nil {
-		fmt.Fprintf(os.Stderr, "set TMPDIR: %v\n", err)
-		os.Exit(1)
+	for _, variable := range []string{"TMPDIR", "TMP", "TEMP"} {
+		if err := os.Setenv(variable, resolved); err != nil {
+			fmt.Fprintf(os.Stderr, "set %s: %v\n", variable, err)
+			os.Exit(1)
+		}
 	}
 }
 
