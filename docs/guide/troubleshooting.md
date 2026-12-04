@@ -88,6 +88,19 @@ If the Bucket permits public listing, retry with `--anonymous`.
 If it requires credentials, use the provider setup in [Add a bucket](add-a-bucket.md).
 The verbose trace covers Varve's API calls and leaves out the provider's response.
 
+## bucket children producer is unavailable
+
+> `bucket children producer is unavailable`
+
+Live `ls`, `du` and `summary` all print this message when S3 redirects a listing to another region.
+For the same redirect, `inventory create` reports `the listing failed because of its configuration`.
+
+An ordinary add records the region you supply. Repeat the add with `--lookup-location` to check it.
+If the regions differ, Varve reports `archive is recorded already, and its --s3-region is not the one this add would record`.
+
+Compare `varve storage show archive` with the region in the S3 bucket properties.
+If S3 shows `eu-west-1`, run `varve storage edit archive --s3-region eu-west-1` and retry the listing.
+
 ## Not in use because:
 
 > `Not in use because:  the inventory could not be put in use`

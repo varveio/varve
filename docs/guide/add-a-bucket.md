@@ -84,21 +84,15 @@ stderr> …
 
 ## 2. Check the location
 
-In the provider console, look for the AWS Region in the S3 bucket's properties, the GCS bucket's location and location type, or the Azure storage account's location.
+Check the location in your provider console. For S3, look for the AWS Region in the bucket properties.
+For GCS, check the bucket location and location type. For Azure, check the storage account location.
 
-To have Varve look up the location when adding S3 or GCS, include `--lookup-location`.
-For example, run `varve storage add s3://example-archive --s3-region us-east-1 --lookup-location`.
+To save the location that S3 or GCS reports, add `--lookup-location` to the add command.
+For example, run `varve storage add s3://example-archive --s3-region eu-west-1 --slug archive --lookup-location`.
+If the lookup is skipped, Varve keeps the location you supplied.
 
-S3 still requires a starting region. Varve saves the region S3 returns, or keeps the one you gave if the receipt says `Location lookup skipped`.
-
-For public S3, the lookup honors `--anonymous`. GCS always uses credentials for the lookup, even with `--anonymous`.
-Azure uses the settings you supply and skips location lookup.
-
-An ordinary add accepts the supplied region without checking it. If S3 redirects a listing to another region, live `du` can report `bucket children producer is unavailable`.
-Creating an inventory can report `the listing failed because of its configuration`.
-
-Repeat the S3 add with `--lookup-location` to check a recorded region. A mismatch reports `archive is recorded already, and its --s3-region is not the one this add would record`.
-Compare `varve storage show archive` with the provider's region, then correct the record with `varve storage edit archive --s3-region REGION`.
+An S3 lookup honors `--anonymous`. A GCS lookup uses credentials even with `--anonymous`.
+For a recorded S3 region, see [Troubleshoot an S3 redirect](troubleshooting.md#bucket-children-producer-is-unavailable).
 
 ## Check it worked
 
