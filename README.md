@@ -15,7 +15,8 @@ readable templates.
 *After one `inventory create`, `varve du 1000genomes:` draws the 697 TiB bucket
 offline with monthly cost estimates and registered paths.*
 
-[Install Varve](#install), then choose where to start. For the local examples, replace `./code` with an existing folder below its mount point.
+For a step-by-step introduction, see [First time here in the user guide](docs/guide/README.md#first-time-here).
+[Install Varve](#install), then choose an example below. Replace `./code` with an existing folder below its mount point.
 
 | Start here | Run in order |
 | --- | --- |
@@ -219,9 +220,9 @@ or [build from source](CONTRIBUTING.md#build).
   cost estimates per prefix, and keeps descriptions and inheritable tags that
   survive re-listing.
 - **Provider dashboards and prefix cost reports:** Show storage usage and cost
-  within one cloud provider, often with extra setup or depth limits. Varve needs
-  only list permission, works across providers and local disks, and groups sizes
-  and costs by whatever owners or tags you define at any depth.
+  within one cloud provider, often with extra setup or depth limits. Varve reads names and metadata across
+  providers and local disks. It groups sizes and costs by the owners or tags
+  you define at any depth.
 - **Native bucket and object tags:** Mutate the storage itself and do not
   inherit across prefixes. Varve keeps tags in your local record, touches
   nothing in storage, and propagates tags down the tree.
