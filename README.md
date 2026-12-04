@@ -2,7 +2,7 @@
 
 **Offline `du`, bucket prefix costs, and tag rollups for S3, GCS, Azure, and local disks.**
 
-Varve can read a local folder live or save a disk or bucket listing in sorted
+Varve can read a folder or bucket prefix live, or save a disk or bucket listing in sorted
 Parquet files on your machine for offline queries. You can see folder sizes,
 estimated monthly storage cost per bucket prefix, and totals grouped by any `key=value` tags you set
 (`owner`, `team`, `project`, `retention`, `kind`). Attach free-text descriptions
@@ -10,30 +10,18 @@ and inheritable tags to any path, see everything untagged in its own row, or run
 `varve summary` to collapse tens of thousands of repetitive file names into
 readable templates.
 
-- **Built for large buckets.** Listing is powered by
-  [Swath](https://github.com/varveio/swath), which splits key ranges dynamically
-  across parallel workers
-  ([field guide](https://swath.varve.io/field-guide/)): 37M S3 objects in 60.9 s
-  on a 4-vCPU VM, and 1.09B objects (`sentinel-cogs`) in 238 s on 64 vCPUs.
-- **Direct prefix reads over plain Parquet.** Listings use
-  [SeekParquet](https://github.com/varveio/seekparquet), a sorted-key Parquet
-  profile we built so Varve skips unrelated parts using key bounds and narrows
-  reads with Parquet page indexes. Counting objects needs no size values;
-  summing bytes reads only the relevant size pages, with no database import—and
-  DuckDB or pyarrow can still read the same files.
-- **Read-only, offline, one Go binary.** Needs list permission only, never
-  reads file contents, and never moves or deletes files. Queries never touch the
-  bucket again. Apache-2.0, no sign-up, everything stays on your machine (v0.1,
-  tested on Linux; builds for Linux, macOS, and Windows).
-
 ![varve du 1000genomes: adaptive prefix tree with sizes, share bars, newest dates, monthly cost estimates, and registered paths for the 697 TiB public 1000 Genomes bucket](docs/guide/images/du-1000genomes.png)
 
 *After one `inventory create`, `varve du 1000genomes:` draws the 697 TiB bucket
 offline with monthly cost estimates and registered paths.*
 
-[Try it](#try-it-on-a-public-bucket) · [File patterns](#find-patterns-in-file-names) ·
-[Install](#install) · [How it works](#how-it-works) ·
-[User guide](docs/guide/README.md)
+[Install Varve](#install), then choose where to start. For the local examples, replace `./code` with an existing folder below its mount point.
+
+| Start here | Run in order |
+| --- | --- |
+| Inspect a folder live, without cloud access or an inventory | `varve storage add ./code` <br> `varve du ./code -d 1` |
+| [Try the public S3 demo](#try-it-on-a-public-bucket). The bucket owner pays for the LIST requests. | `varve storage add s3://1000genomes --s3-region us-east-1 --anonymous` <br> `varve inventory create 1000genomes` <br> `varve du 1000genomes: -d 1 --sort cost` |
+| [Open one folder in the browser](docs/guide/open-the-browser.md). Adding it measures only that folder. | `varve storage add ./code` <br> `varve ui` |
 
 ## Try it on a public bucket
 
@@ -241,9 +229,24 @@ or [build from source](CONTRIBUTING.md#build).
 
 ## How it works
 
+- **Built for large buckets.** Listing is powered by
+  [Swath](https://github.com/varveio/swath), which splits key ranges dynamically
+  across parallel workers
+  ([field guide](https://swath.varve.io/field-guide/)): 37M S3 objects in 60.9 s
+  on a 4-vCPU VM, and 1.09B objects (`sentinel-cogs`) in 238 s on 64 vCPUs.
+- **Direct prefix reads over plain Parquet.** Listings use
+  [SeekParquet](https://github.com/varveio/seekparquet), a sorted-key Parquet
+  profile we built so Varve skips unrelated parts using key bounds and narrows
+  reads with Parquet page indexes. Counting objects needs no size values;
+  summing bytes reads only the relevant size pages, with no database import—and
+  DuckDB or pyarrow can still read the same files.
+- **Read-only, offline, one Go binary.** Varve lists names and metadata
+  without reading file contents or moving or deleting files. A locally saved
+  listing works offline. Apache-2.0, no sign-up, everything stays on your
+  machine (v0.1, tested on Linux; builds for Linux, macOS, and Windows).
 - **Record + inventory.** The record tracks registered paths, descriptions, and
   tags. An inventory saves a listing for repeated or offline reads. On a local
-  disk with live listing on, you can also read folder sizes directly
+  disk or supported bucket with live listing on, you can also read sizes directly
   ([the record and the inventory](docs/internals/model.md)).
 - **Sorted Parquet, no database import.** Inventories are key-disjoint Parquet
   parts with a manifest of exact key bounds and page indexes, using the draft

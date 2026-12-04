@@ -1,49 +1,44 @@
 # Open the browser
 
-Open your Varve record in a browser and stop the browser server when you finish.
+Run `varve ui` in a terminal on the machine with your record. It starts a loopback listener and opens your browser on that machine.
 
-## Before you begin
+## 1. Open your folder
 
-Use a terminal on the machine with your record and open the browser on
-that same machine. See [The record](../concepts/record.md).
+On the **Record** page, click your folder's link under **Registered paths**.
+To add your first folder, see [Add a disk](add-a-disk.md).
 
-For the example, create a private folder to hold the launch URL. The
-command stops if `ui-launch` already exists.
+Check that the tab shows the storage you expect. In **Browse**, click **List this folder live** to see one level when live listing is on.
+For a Bucket, the provider may charge the owner for LIST requests.
+
+Keep the tab open while you work. The server runs until you press Ctrl-C in the terminal. See [The record](../concepts/record.md).
+
+## 2. Open the launch URL yourself if needed
+
+Use `varve ui --no-open` to print the private launch URL on standard error.
+Paste the whole URL, including the part after `#`, into one tab on the same machine.
+If the tab refuses the URL, see [Troubleshooting](troubleshooting.md#varve-ui-could-not-connect) and [The server](../concepts/server.md).
+
+### Run the server in the background
+
+To keep using the terminal, create a private folder for the launch URL.
+The setup command stops if `ui-launch` already exists.
 
 <!-- example: seed=empty -->
 ```sh
 (umask 077; mkdir ui-launch)
 ```
 
-## 1. Start the browser server
-
-Run `varve ui` to open the browser automatically. To open it yourself,
-use `--no-open` and copy the URL that Varve prints on standard error.
-
-Varve starts a loopback listener in a moment and keeps it running until
-you stop it. The background example sends the private launch URL to
-`ui-launch/url`.
+Start the listener and copy the URL from `ui-launch/url`. Keep the tab you open with it.
 
 <!-- example: continue -->
 ```console
 $ varve ui --no-open 2>ui-launch/url & ui=$!
 $ until grep -q '^http://' ui-launch/url || ! kill -0 "$ui" 2>/dev/null; do sleep 0.1; done
-$ cat ui-launch/url
+$ grep -m 1 '^http://' ui-launch/url
 http://127.0.0.1:…/#bootstrap=…
 ```
 
-## 2. Open the launch URL
-
-Paste the whole URL, including the part after `#`, into one tab. Keep
-that tab open while you work. See [The server](../concepts/server.md).
-
-Check that the tab shows the storage you expect. If the tab refuses the
-launch URL, see [Troubleshooting](troubleshooting.md#varve-ui-could-not-connect).
-
-## 3. Stop the browser server
-
-When you're finished, press Ctrl-C if you ran Varve in the foreground.
-For the background example, interrupt the server and wait for it to exit.
+When you finish the background example, interrupt the server and wait for it to exit.
 
 <!-- example: continue -->
 ```console

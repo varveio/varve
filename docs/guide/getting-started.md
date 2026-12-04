@@ -1,7 +1,6 @@
 # Getting started
 
-Find out which parts of the public 1000 Genomes bucket cost the most to
-store, then give one of them an owner in your record.
+Find out which parts of the public 1000 Genomes bucket cost the most to store.
 
 ## Before you begin
 
@@ -18,9 +17,6 @@ varve version
 ```
 
 ## 2. Add the public bucket
-
-A registered path is an address you keep in your record. You'll register
-one of this bucket's prefixes when you give it a description.
 
 <!-- example: continue bucket=1000genomes -->
 ```console
@@ -85,11 +81,9 @@ With `--sort cost`, the most expensive prefix comes first. Here
 You can run `du` again offline because it reads the inventory in use.
 See [The source of a figure](../concepts/source-of-a-figure.md).
 
-## 5. Look inside a prefix
+You can stop here with the size and cost table. To track who owns a prefix, continue with the optional exercise below.
 
-In the `KIND` column, `object_and_prefix` means an object's key is also
-a prefix for other keys. Here the bucket has an object named `phase3/data/`
-and other objects whose keys start with `phase3/data/`.
+## 5. Choose a prefix to give an owner
 
 <!-- example: continue -->
 ```console
@@ -100,6 +94,8 @@ data/               object_and_prefix  278,931  235.0 TiB  3906d ago
 integrated_sv_map/  prefix               1,183  588.2 GiB  3907d ago
 ```
 
+> **Note** In the `KIND` column, `object_and_prefix` means an object's key is also a prefix for other keys. Here the bucket has an object named `phase3/data/` and other objects whose keys start with `phase3/data/`.
+
 Under `phase3/`, most of the bytes are in `data/`. The rest are in
 `integrated_sv_map/`.
 
@@ -108,7 +104,7 @@ for the next step, including the final slash in `1000genomes:phase3/`.
 
 ## 6. Describe and tag the prefix
 
-Varve saves the description and owner in your local record.
+Giving this prefix a description registers its address. Varve saves the description and owner in your local record.
 
 <!-- example: continue -->
 ```console
