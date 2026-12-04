@@ -1,0 +1,8 @@
+  - code: INVENTORY_REQUIRED
+    sentence: 'Explain whether the storage has a listing in use or allows live reads. [Rules](spec/cli/errors-inventories.md#the-missing-inventory-sentence).'
+    steps:
+      - 'For `no_inventory`, offer only the steps that apply to the recorded storage, in the order below. [Rules](spec/cli/errors-inventories.md#steps-with-no-inventory-in-use).'
+      - 'For `no_inventory` from `ls` alone, show how to list registered paths under the folder. [Rules](spec/cli/errors-inventories.md#the-registered-paths-step).'
+      - 'For `no_inventory` from `ls`, when the storage can list the folder live, show how. [Rules](spec/cli/errors-inventories.md#the-live-listing-step).'
+      - 'For `no_inventory` on a local Filesystem or a Bucket other than an S3 directory bucket, show how to take an inventory. [Rules](spec/cli/errors-inventories.md#the-inventory-creation-step).'
+      - 'For `live_listing_off`, show how to read the saved listing when applicable, then how to enable live reads. [Rules](spec/cli/errors-inventories.md#the-disabled-live-listing-steps).'

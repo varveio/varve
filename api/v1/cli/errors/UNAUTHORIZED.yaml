@@ -1,0 +1,5 @@
+  - code: UNAUTHORIZED
+    sentence: 'Say whether the server needs a token or rejected the token it received. [Rules](spec/cli/errors.md#the-token-refusal-sentence).'
+    steps:
+      - 'when no token was sent: `to give it: --token-file FILE, or VARVE_TOKEN_FILE`'
+      - 'when one was sent: `to supply its current token: --token-file FILE`'

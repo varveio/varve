@@ -1,0 +1,31 @@
+# Preserve v1 omission for optional nullable pointer fields. In particular,
+# the storage request must omit a missing slug so a bucket can get its default.
+overlay: 1.0.0
+info:
+  title: Varve Go JSON compatibility
+  version: 1.0.0
+actions:
+  - target: '$.components.schemas.CreateStorageRequest.properties["slug"]'
+    update:
+      x-omitempty: true
+  - target: '$.components.schemas.FilesystemSettings.properties["volume_id"]'
+    update:
+      x-omitempty: true
+  - target: '$.components.schemas.Inventory.properties["interruption_reason","resume_reason","stage","stored_bytes","supervised"]'
+    update:
+      x-omitempty: true
+  - target: '$.components.schemas.InventoryProgress.properties["retained_entry_count"]'
+    update:
+      x-omitempty: true
+  - target: '$.components.schemas.UsageParts.properties["largest_one_percent_size_bytes","median_bytes"]'
+    update:
+      x-omitempty: true
+  - target: '$.components.schemas.UsageChild.allOf[1].properties["issue"]'
+    update:
+      x-omitempty: true
+  - target: '$.components.schemas.PathQueryItem.allOf[1].properties["storage_slug"]'
+    update:
+      x-omitempty: true
+  - target: '$.components.schemas.RefreshResult.properties["replaced_full_observed_at","subtree"]'
+    update:
+      x-omitempty: true

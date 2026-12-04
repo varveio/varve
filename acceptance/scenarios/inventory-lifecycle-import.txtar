@@ -1,0 +1,168 @@
+# A listing made elsewhere is attached where it is, as an external
+# inventory, and put in use; it takes no newer observation away. Attaching
+# it again records nothing. A read from it is refused while its folder is
+# away. A refresh of the machine lists the Filesystem anew, and with the
+# external inventory in use before, keeps no listing of Varve's own beside
+# the new one.
+
+cp $SCENARIO_HELPERS/copy-listing.sh copy-listing.sh
+cp $SCENARIO_HELPERS/folders.sh folders.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/place-inventory.jq place.jq
+cp $SCENARIO_HELPERS/views.jq views.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+exec sh where.sh native-mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped. The helpers make the program named, and PATH is the scenario's
+# own bin alone while the condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+# Another record, with its own home, lists the same disk. Its inventory's
+# folder, copied to ext, is a listing made elsewhere for this record.
+env VARVE_HOME=$WORK/other-home
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve inventory create work
+exec sh copy-listing.sh other-home ext
+env VARVE_HOME=$WORK/.varve-home
+
+# lab/data held two files when that listing was made, and holds three when
+# Varve lists it for this record.
+cp more.txt lab/data/more.txt
+exec sync
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/data
+varve inventory create work
+varve inventory create work
+varve inventory list work -o json
+cp stdout managed.json
+
+varve inventory import work ext -o json
+cp stdout import.json
+exec jq -S --slurpfile place place.json --arg view import -f views.jq import.json
+cmp stdout want/imported.json
+varve storage show work -o json
+stdin stdout
+exec jq -e --slurpfile import import.json '.inventory_id == $import[0].inventory.id'
+
+# It was listed before both of Varve's listings, so lab/data keeps what the
+# newer one gave it: its three files, not the two of the older listing.
+varve show lab/data -o json
+stdin stdout
+exec jq -e --slurpfile list managed.json '.observation | .source == "inventory" and .inventory_id == $list[0].items[0].id and .subtree.file_count == 3'
+
+# A repeat records nothing new, and the folder spelled with a slash at its
+# end is the same location.
+varve inventory import work ext -o json
+stdin stdout
+exec jq -e --slurpfile import import.json '.created == false and .inventory.id == $import[0].inventory.id'
+varve inventory import work ext/ -o json
+stdin stdout
+exec jq -e --slurpfile import import.json '.created == false and .inventory.id == $import[0].inventory.id and .inventory.location == $import[0].inventory.location'
+
+# With the folder moved away a read from it is refused, and not answered
+# from anything else; the inventory stays in use, and reads again once the
+# folder is back.
+varve storage edit work --no-live-listing
+mv ext ext-away
+! varve refresh lab/data -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e --slurpfile import import.json '(.error | has("message") and has("details") and has("request_id")) and (.error | .code == "INVENTORY_NOT_USABLE" and .details.reason == "unreadable" and .details.inventory_id == $import[0].inventory.id)'
+varve storage show work -o json
+stdin stdout
+exec jq -e --slurpfile import import.json '.inventory_id == $import[0].inventory.id'
+mv ext-away ext
+varve refresh lab/data -o json
+stdin stdout
+exec jq -e '.source == "inventory" and .updated_count == 0 and .unchanged_count == 1 and .unchanged[0].reason == "superseded"'
+varve storage edit work --live-listing
+
+# What Varve itself wrote is never external, and a folder that holds no
+# listing is no inventory.
+! varve inventory import work .varve-home/inventories -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_INVENTORY" and .error.details.reason == "in_varve_store"'
+! varve inventory import work lab -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_INVENTORY" and .error.details.reason == "not_a_listing"'
+
+# Every inventory of the record, newest first.
+varve inventory list -o json
+stdin stdout
+exec jq -e '.total == 3 and (.items | map([.ownership, .status, .in_use])) == [["external", "completed", true], ["managed", "completed", false], ["managed", "completed", false]]'
+varve inventory list work
+stdout '\bexternal\b'
+stdout '\bmanaged\b'
+
+# The machine's refresh puts a new listing in use; both of Varve's older
+# listings go, and the external one stays, not in use.
+varve machine refresh
+varve inventory list work -o json
+cp stdout after.json
+exec jq -n -e --slurpfile import import.json --slurpfile after after.json '$after[0] | .total == 2 and (.items | map([.ownership, .status, .in_use])) == [["managed", "completed", true], ["external", "completed", false]] and .items[1].id == $import[0].inventory.id'
+exec sh folders.sh managed.json
+stdout '\Agone\ngone\n\z'
+exec sh folders.sh after.json
+! stdout gone
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta
+-- more.txt --
+gamma!
+-- want/imported.json --
+{
+  "created": true,
+  "inventory": {
+    "anonymous": false,
+    "attempt": null,
+    "attempt_started_at": null,
+    "cancel_requested_at": null,
+    "created_at": "TIME",
+    "error": null,
+    "finished_at": "TIME",
+    "id": "INV",
+    "in_use": true,
+    "location": "EXT",
+    "ownership": "external",
+    "progress": null,
+    "result": {
+      "allocated_bytes": "ALLOCATED",
+      "artifact_state": "available",
+      "coverage": "COVERAGE",
+      "file_count": "COUNT",
+      "listing_finished_at": "TIME",
+      "listing_started_at": "TIME",
+      "manifest_digest": "DIGEST",
+      "size_bytes": "SIZE",
+      "unmeasured_entries": 0,
+      "unsized_files": 0
+    },
+    "resumable": false,
+    "scope_prefix": null,
+    "status": "completed",
+    "storage_id": "FS",
+    "use_error": null
+  }
+}

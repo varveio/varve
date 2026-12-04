@@ -1,0 +1,93 @@
+type: object
+x-experimental: true
+description: |
+  Experimental, with the answers that carry it: the usage,
+  grouped totals, and a page of entries. What
+  keeping a set of a Bucket's objects
+  stored costs a month, at the provider's public list price, or
+  for a Bucket at an endpoint of its own at an assumed one
+  (`price_basis`; *Estimated cost* in spec/api/wire-rules.md): storage at rest
+  and nothing
+  else, in US dollars, which is the currency the three providers
+  publish their prices in.
+
+  The full rules are in spec/api/schemas/EstimatedStorageCost.md, beside this file.
+required: [monthly_usd, billable_bytes, unpriced_objects, unpriced_bytes, price_basis, objects_at_minimum]
+properties:
+  monthly_usd:
+    type: string
+    nullable: true
+    pattern: '^[0-9]+\.[0-9]{6}$'
+    description: >-
+      US dollars a month, as a decimal with six places, rounded
+      once, halves away from zero. It is a string so that no place
+      is lost: a JSON number is not exact. Null when no object of
+      the set was priced; the set's objects are then all in
+      `unpriced_objects`. A set of no objects is `0.000000` where
+      the Bucket has a price line, and null where it has none. An
+      amount too small for six places is `0.000000` with a
+      `billable_bytes` above 0.
+  billable_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      The bytes the provider bills for the priced objects: their
+      lengths, with any least size and any added bytes of their
+      class.
+  unpriced_objects:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The objects of the set that have no price.
+  unpriced_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      The sum of their lengths that are known, by the rule of a
+      `Measure`, null only where none is: an object of no known
+      length is unpriced, and the figures of the same objects count
+      it in `unsized_files`.
+  price_basis:
+    oneOf:
+      - $ref: 'PriceBasis.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: PriceBasis
+    description: >-
+      Which kind of price list `monthly_usd` was worked out at.
+      `provider` when every part of it is at the list of its
+      Bucket's own provider. `assumed` when a part of it, or all,
+      is at the list assumed for a Bucket at an endpoint of its
+      own (`StoragePricing`): the amount is then no statement of
+      what that Bucket's provider charges, and no client shows it
+      without saying so. Null when `monthly_usd` is null. In a
+      usage every cost that has an amount has the
+      `price_basis` of `pricing`. In grouped totals it is
+      `assumed` when at least one path that added an amount is in
+      such a Bucket.
+  objects_at_minimum:
+    type: integer
+    format: int64
+    minimum: 0
+    x-experimental: true
+    # The generated Go member stays a pointer while
+    # internal/server/entries_wire.go sets it through one; the
+    # change that sets it by value there removes this line. Every
+    # cost this server answers has the member.
+    x-go-type: '*int64'
+    description: |
+      How many of the priced objects are smaller than the least
+      size their class bills and are billed at that size rather
+      than at their length; `billable_bytes` has the difference.
+
+      The full rules are in spec/api/schemas/EstimatedStorageCost.md#objects_at_minimum, beside this file.
+example:
+  monthly_usd: '3.000000'
+  billable_bytes: 1024
+  unpriced_objects: 0
+  unpriced_bytes: 0
+  price_basis: provider
+  objects_at_minimum: 5

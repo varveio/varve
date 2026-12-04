@@ -1,0 +1,65 @@
+# The prices are those of the place each Bucket is recorded in, not of one
+# place for every Bucket, and each Bucket's price line names its place.
+#
+# provider.py answers as GCS: example-east holds the objects of
+# example-kept (see the scenario cost). In us-east1 a GiB-month is $0.02
+# in STANDARD and $0.0012 in ARCHIVE, against $0.023 and $0.0025 in
+# us-east4. cold/2019.tar, 290,000 GiB of ARCHIVE, is $348 a month in
+# us-east1 and $725 in us-east4; all that could be priced is 1390.200029
+# in us-east1 and 1923.530033 in us-east4.
+
+cp $SCENARIO_HELPERS/cost-summary-kept-gcs.py provider.py
+
+freeport PROVIDER
+exec python3 provider.py $PROVIDER &
+waitfor tcp 127.0.0.1:$PROVIDER
+env STORAGE_EMULATOR_HOST=127.0.0.1:$PROVIDER
+varve storage add gs://example-kept --slug priced --gcs-location us-east4 --gcs-location-type region
+varve inventory create priced --anonymous
+exists asked
+rm asked
+varve storage add gs://example-east --slug east --gcs-location us-east1 --gcs-location-type region
+varve inventory create east --anonymous
+exists asked
+rm asked
+
+varve du east:cold/
+capture STAMP stdout '\AInventory as of ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC) · [0-9]+[smhd] ago$'
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/east-cold.txt STAMP AGE
+varve du priced:cold/
+capture STAMP stdout '\AInventory as of ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC) · [0-9]+[smhd] ago$'
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/priced-cold.txt STAMP AGE
+
+# place.jq keeps the price line without its day, the amount of the
+# Bucket, and the amount of cold/.
+varve du east: -o json
+empty stderr
+stdin stdout
+exec jq -c -f place.jq
+cmp stdout want/east.json
+varve du priced: -o json
+empty stderr
+stdin stdout
+exec jq -c -f place.jq
+cmp stdout want/priced.json
+
+absent asked
+
+-- place.jq --
+[.pricing.service, .pricing.region, .pricing.dimensions, .pricing.currency,
+ .estimated_storage_cost.monthly_usd,
+ (.children[] | select(.path == "cold/") | .estimated_storage_cost.monthly_usd)]
+-- want/east-cold.txt --
+Inventory as of @STAMP@ · @AGE@
+PATH        FILES       SIZE  COST/MO
+east:cold/      1  283.2 TiB     $348
+-- want/priced-cold.txt --
+Inventory as of @STAMP@ · @AGE@
+PATH          FILES       SIZE  COST/MO
+priced:cold/      1  283.2 TiB     $725
+-- want/east.json --
+["gcp-gcs","us-east1",{"location_type":"region"},"USD","1390.200029","348.000000"]
+-- want/priced.json --
+["gcp-gcs","us-east4",{"location_type":"region"},"USD","1923.530033","725.000000"]

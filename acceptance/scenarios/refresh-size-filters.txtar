@@ -1,0 +1,147 @@
+# find --min-file-size and --max-file-size match the measured size of a path, a
+# lower bound included: a refresh that --max-entries stopped is found by
+# what it measured, and its row still marks the figures as lower bounds.
+#
+# lab/data holds a.txt of 6 bytes and a registered sub/ that is removed,
+# lab/big three folders of three files each and lab/flat three files;
+# every file under those two holds 2 bytes.
+
+cp $SCENARIO_HELPERS/members.jq members.jq
+cp $SCENARIO_HELPERS/place-inventory.jq place.jq
+cp $SCENARIO_HELPERS/text.jq text.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and the scenario cannot add it to this one. where.sh makes bin/NAME when
+# it is so; PATH is that one folder while the condition is read.
+exec sh where.sh marker refresh-size-filters-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:refresh-size-filters-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+exec sh where.sh mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/data --no-refresh
+varve register lab/data/sub --no-refresh
+varve register lab/big --no-refresh
+varve register lab/flat --no-refresh
+
+# lab/data/sub is measured, then gone: absent, it has no size, and no
+# size filter below finds it.
+varve refresh lab/data
+rm lab/data/sub
+varve refresh lab/data
+varve show lab/data/sub -o json
+stdin stdout
+exec jq -e '.observation.kind == "absent"'
+varve refresh lab/big
+varve refresh lab/flat --max-entries 2
+
+# The stopped read of lab/flat measured at most two files, of 4 bytes.
+varve show lab/flat -o json
+cp stdout got.json
+exec jq -r '.observation.subtree.size_bytes' got.json
+capture FLOOR stdout '^[0-4]$'
+exec jq -r '.observation.subtree.size_bytes + 1' got.json
+capture ABOVE stdout '^[1-5]$'
+exec jq -r '.observation.subtree.file_count' got.json
+capture FILES stdout '^[0-2]$'
+
+# An upper bound of 5 matches the measured figure, though lab/flat holds 6.
+varve find lab/flat --max-file-size 5
+stdin stdout
+exec jq -Rr --slurpfile place place.json --arg slug work -f text.jq
+stdout '^work:LAB/flat +directory +≥'$FILES' +≥[0-9.]+ (B|KiB|MiB) +[0-9]+[smhd] ago$'
+varve find lab/flat --max-file-size 5 -o json
+stdin stdout
+exec jq -e '[.total, (.items[] | .observation | [.coverage, .subtree.file_count, .subtree.size_bytes])] == [1, ["truncated", '$FILES', '$FLOOR']]'
+
+# An upper bound of 18 under lab finds the two folders read whole and
+# lab/flat.
+varve find lab --max-file-size 18 -o json
+stdin stdout
+exec jq -e --slurpfile place place.json '[.total, (.items[] | [(.path | ltrimstr($place[0].lab + "/")), .observation.coverage, .observation.subtree.file_count, .observation.subtree.size_bytes])] == [3, ["big", "full", 9, 18], ["data", "full", 1, 6], ["flat", "truncated", '$FILES', '$FLOOR']]'
+varve find lab --max-file-size 18
+stdin stdout
+exec jq -Rr --slurpfile place place.json --arg slug work -f text.jq
+stdout '^work:LAB/big +directory +9 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago$'
+stdout '^work:LAB/data +directory +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago$'
+stdout '^work:LAB/flat +directory +≥'$FILES' +≥[0-9.]+ (B|KiB|MiB) +[0-9]+[smhd] ago$'
+
+# A lower bound equal to the measured size finds lab/flat with lab and the
+# two folders read whole; one byte more leaves lab/flat out.
+varve find lab --min-file-size $FLOOR -o json
+stdin stdout
+exec jq -e --slurpfile place place.json '[.total, (.items[] | [(.path | if . == $place[0].lab then "." else ltrimstr($place[0].lab + "/") end), .observation.coverage])] == [4, [".", "full"], ["big", "full"], ["data", "full"], ["flat", "truncated"]]'
+varve find lab --min-file-size $FLOOR
+stdin stdout
+exec jq -Rr --slurpfile place place.json --arg slug work -f text.jq
+stdout '^work:LAB/big +directory +9 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago$'
+stdout '^work:LAB/data +directory +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago$'
+stdout '^work:LAB/flat +directory +≥'$FILES' +≥[0-9.]+ (B|KiB|MiB) +[0-9]+[smhd] ago$'
+varve find lab/flat
+stdin stdout
+exec jq -Rr --slurpfile place place.json --arg slug work -f text.jq
+stdout '^work:LAB/flat +directory +≥'$FILES' +≥[0-9.]+ (B|KiB|MiB) +[0-9]+[smhd] ago$'
+varve find lab/flat --min-file-size $ABOVE -o json
+stdin stdout
+exec jq -c -f members.jq --args total items
+stdout '^\[0,\[\]\]$'
+
+# Read whole, lab/flat has its 6 bytes: an upper bound of 5 no longer
+# finds it, and one of 6 does.
+varve refresh lab/flat --require-full
+varve find lab/flat --max-file-size 5
+empty stdout
+varve find lab/flat --max-file-size 6 -o json
+stdin stdout
+exec jq -e --slurpfile place place.json '[.total, (.items[] | [(.path | ltrimstr($place[0].lab + "/")), .observation.coverage, .observation.subtree.file_count, .observation.subtree.size_bytes])] == [1, ["flat", "full", 3, 6]]'
+varve find lab/flat --max-file-size 6
+stdin stdout
+exec jq -Rr --slurpfile place place.json --arg slug work -f text.jq
+stdout '^work:LAB/flat +directory +3 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago$'
+
+# No refresh above started a listing.
+varve inventory list -o json
+stdin stdout
+exec jq -c -f members.jq --args total items next_cursor
+stdout '^\[0,\[\],null\]$'
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta
+-- lab/big/d1/f1 --
+x
+-- lab/big/d1/f2 --
+x
+-- lab/big/d1/f3 --
+x
+-- lab/big/d2/f1 --
+x
+-- lab/big/d2/f2 --
+x
+-- lab/big/d2/f3 --
+x
+-- lab/big/d3/f1 --
+x
+-- lab/big/d3/f2 --
+x
+-- lab/big/d3/f3 --
+x
+-- lab/flat/f1 --
+x
+-- lab/flat/f2 --
+x
+-- lab/flat/f3 --
+x

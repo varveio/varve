@@ -1,0 +1,93 @@
+# Storage.live_listing rules: spec/api/schemas/Storage.md#live_listing
+# StoragePatch.inventory_id rules: spec/api/schemas/StoragePatch.md#inventory_id
+type: string
+description: |
+  What failed, for a program. A client must accept a code it does not
+  know: later releases add codes.
+
+  | Code | Status | When | Details |
+  |---|---|---|---|
+  | `INVALID_REQUEST` | 400; 405 for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md), 413 for a body longer than 1 MiB | A body or parameter is malformed or breaks a rule stated on its schema; or a body has a member, or the query string a parameter, that the operation does not take (*Unknown members and parameters*); or an object of a body gives one member name twice (*A member given twice*); or a body is longer than 1 MiB (*The size of a body*); or a patch of a Bucket whose protocol, or one of whose stored settings, this server does not know (`updateStorage`), or of a cloud account whose provider, or one of whose stored settings, it does not know (`updateCloudAccount`) | `field` when one member or parameter is at fault: its name, and for one the operation does not take, the name as it was sent; for a member given twice, the name with the members that hold it (`tags.team`). `limit_bytes`, 1048576, for a body that is too long, and then no `field`. No `field` for a patch of a Bucket or a cloud account the server does not change |
+  | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
+  | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
+  | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
+  | `SLUG_REQUIRED` | 400 | A machine, Bucket or cloud account is added without a slug and its name gives none; a Filesystem needs none | `resource`: `machine`, `bucket` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
+  | `INVALID_INVENTORY` | 400 | The listing named for import cannot be an inventory of the storage; `importInventory` lists the reasons | `storage_id`, `location`, `reason` |
+  | `UNAUTHORIZED` | 401 | No valid credential | |
+  | `FORBIDDEN` | 403 | The credential does not allow this | |
+  | `NOT_FOUND` | 404 | No such route | |
+  | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage` |
+  | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
+  | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
+  | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it) |
+  | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID | `inventory` |
+  | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
+  | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
+  | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
+  | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
+  | `SLUG_IN_USE` | 409 | The slug asked for is another resource's | `slug`, `resource` (the resource that has it: `machine`, `filesystem`, `bucket` or `cloud_account`), `id` |
+  | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `settings.path` for a move) |
+  | `STORAGE_NOT_EMPTY` | 409 | Removing without `force` a storage that has registered paths that count, as `removeStorage` says, or inventories | `storage_id`, `path_count`, `inventory_count` |
+  | `NOT_A_MOUNT` | 409 | A Filesystem's place must be the top of a mount, and the folder is not | `path`, `mount_path`, `path_in_mount` |
+  | `MARKER_CONFLICT` | 409 | What is, or is not, at the top of a mount does not allow adding a Filesystem there, moving one there or writing its marker; `addStorage` lists the reasons | `reason`, `marker_path`, `marker_id` (null when the file holds no ID or is not there), `found_path`; for `recorded_elsewhere` and `other_machine` also `storage_id`, `slug` (null for a Filesystem that has none), `machine_id`, `recorded_path` of the Filesystem the marker names; for `missing` also `storage_id`, `slug` of the Filesystem that requires it |
+  | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network` or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialled (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
+  | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
+  | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
+  | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
+  | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `cancelling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
+  | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
+  | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getFilePatterns` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getFilePatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+  | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
+  | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
+  | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
+  | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full`, or a refresh of a folder that is not registered (`refreshPath`, *A folder that is not registered*), could not read everything; it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
+  | `FILE_PATTERNS_TIME_LIMIT` | 422 | The experimental `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
+  | `FILE_PATTERNS_ROW_LIMIT` | 422 | The experimental `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+  | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
+  | `CANCELLED` | 499 | The caller gave up | |
+  | `INTERNAL` | 500 | A fault in the server | |
+  | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or the experimental `getFilePatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getFilePatterns`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` (experimental) |
+  | `UNAVAILABLE` | 503 | The server cannot answer now | |
+enum:
+  - INVALID_REQUEST
+  - INVALID_PATH
+  - INVALID_KEY
+  - INVALID_CURSOR
+  - SLUG_REQUIRED
+  - INVALID_INVENTORY
+  - UNAUTHORIZED
+  - FORBIDDEN
+  - NOT_FOUND
+  - STORAGE_NOT_FOUND
+  - MACHINE_NOT_FOUND
+  - CLOUD_ACCOUNT_NOT_FOUND
+  - PATH_NOT_REGISTERED
+  - INVENTORY_NOT_FOUND
+  - PATH_HAS_METADATA
+  - PATH_ALREADY_REGISTERED
+  - PATH_IS_ROOT
+  - INVENTORY_REQUIRED
+  - SLUG_IN_USE
+  - STORAGE_CONFLICT
+  - STORAGE_NOT_EMPTY
+  - NOT_A_MOUNT
+  - MARKER_CONFLICT
+  - STORAGE_UNREACHABLE
+  - ON_OTHER_MACHINE
+  - CLOUD_ACCOUNT_CONFLICT
+  - CLOUD_ACCOUNT_IN_USE
+  - INVENTORY_ACTIVE
+  - INVENTORY_IN_USE
+  - INVENTORY_NOT_USABLE
+  - INVENTORY_NOT_RESUMABLE
+  - INVENTORY_CONFLICT
+  - STORAGE_NOT_LISTABLE
+  - INCOMPLETE_COVERAGE
+  - FILE_PATTERNS_TIME_LIMIT
+  - FILE_PATTERNS_ROW_LIMIT
+  - LISTING_FAILED
+  - CANCELLED
+  - INTERNAL
+  - NOT_IMPLEMENTED
+  - UNAVAILABLE
+example: PATH_NOT_REGISTERED

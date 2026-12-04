@@ -1,0 +1,4 @@
+  - code: STORAGE_NOT_EMPTY
+    sentence: 'Count the registrations and inventories that removing the storage would delete. [Rules](spec/cli/errors-storage.md#the-storage-contents-sentence).'
+    steps:
+      - '`to remove it with them: varve storage remove SLUG --force`'

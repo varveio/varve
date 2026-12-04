@@ -1,0 +1,13 @@
+type: string
+format: date-time
+description: >-
+  An instant in an answer: RFC 3339 in UTC with exactly nine
+  fractional digits. A time that a source gave with less precision
+  is padded with zeros. A request spells an instant as a
+  `TimestampInput`.
+pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z$'
+example: '2026-11-25T16:48:41.192735911Z'
+# For the Go generator alone: Go's own time type drops trailing zeros.
+x-go-type: wire.Time
+x-go-type-import:
+  path: github.com/varveio/varve/internal/wire

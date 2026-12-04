@@ -1,0 +1,54 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/InventoryParam'
+get:
+  operationId: getInventory
+  tags: [inventories]
+  summary: Get an inventory and its listing status
+  description: >-
+    Poll this operation to follow a listing's progress until its status is
+    `completed`, `failed`, `cancelled` or `interrupted`. If the listing
+    has stopped, Varve records its outcome before returning. This can put
+    the inventory in use and leaves other inventories in place.
+  responses:
+    '200':
+      description: The inventory.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/Inventory.yaml'
+          examples:
+            in_use:
+              $ref: '../components/examples/inventories.yaml#/InventoryArchiveInUse'
+            running:
+              $ref: '../components/examples/inventories.yaml#/InventoryArchiveRunning'
+            interrupted:
+              $ref: '../components/examples/inventories.yaml#/InventoryArchiveInterrupted'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+delete:
+  operationId: deleteInventory
+  tags: [inventories]
+  summary: Delete an inventory from the record
+  description: |
+    Varve refuses while a listing is active: cancel it and wait for it
+    to end first.
+    Switch away from an inventory in use before deleting it.
+
+    Varve removes the inventory record. For a managed inventory, it also
+    removes the folder registration and deletes the listing files it
+    wrote. It leaves external files, source data and existing observations
+    in place.
+
+    The full rules are in spec/api/deleteInventory.md, beside this file.
+  responses:
+    '200':
+      description: The inventory as it was just before it was deleted.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/Inventory.yaml'
+          examples:
+            deleted:
+              $ref: '../components/examples/inventories.yaml#/InventoryArchiveExternal'
+    default:
+      $ref: '../components/responses.yaml#/Error'

@@ -1,0 +1,199 @@
+import { useId, type ReactNode } from "react";
+import type { Measure as Counted } from "../api/v1/usage";
+import { LocationLink } from "../components/LocationLink";
+import { APPARENT_SIZE, formatBytes, ON_DISK, sizeFacts } from "../paths/metrics";
+import { filesLabel } from "./cost";
+
+export type Measure = { bytes: number; objects: number };
+export type MeasureKey = keyof Measure;
+
+/** shareLabel writes part of a whole: a share that is neither none nor all never rounds to 0% or 100%. */
+export function shareLabel(part: number | null, whole: number | null) {
+  if (part === null || whole === null) return "—";
+
+  const value = whole === 0 ? 0 : (part / whole) * 100;
+  if (value > 0 && value < 1) return "<1%";
+  if (value >= 99.5 && value < 100) return ">99%";
+
+  return `${Math.round(value)}%`;
+}
+
+/** StorageKind is what a chart measures: a Filesystem, whose files take space on disk, or a Bucket. */
+export type StorageKind = "filesystem" | "bucket";
+
+/**
+ * SizeBasis is which of a part's two sizes a chart draws: its space on disk (`allocated`), or the
+ * length of its files (`length`), a Bucket's one size.
+ */
+export type SizeBasis = "allocated" | "length";
+
+/**
+ * sizeBasis is the size a chart of `parts` draws: a Filesystem's space on disk where every part,
+ * and the whole they are a share of, has one; else the length, as from a server that sends no
+ * space on disk for these parts. A chart never mixes the two, so its shares stay of one size.
+ */
+export function sizeBasis(kind: StorageKind | undefined, parts: Counted[]): SizeBasis {
+  return kind === "filesystem" && parts.every((part) => part.allocated_bytes !== null) ? "allocated" : "length";
+}
+
+/**
+ * wholeOf is the whole a panel's shares are of: `total`, or, where a Filesystem's total has no space
+ * on disk (such as a root whose own folder's blocks no listing records), the sum of `partition`,
+ * parts that hold every counted file once, when each part has one: the space on disk of the files
+ * counted.
+ */
+export function wholeOf(total: Counted, partition: Counted[]): Counted {
+  if (total.allocated_bytes !== null || partition.length === 0 || partition.some((part) => part.allocated_bytes === null)) return total;
+
+  return { ...total, allocated_bytes: partition.reduce((sum, part) => sum + (part.allocated_bytes ?? 0), 0) };
+}
+
+/**
+ * rowBasis is the size a table of folders, each its own figure and no share, shows: a Filesystem's
+ * space on disk where any row has one, a row without one showing a dash; else the length, as from
+ * a server that sends no space on disk for these rows.
+ */
+export function rowBasis(kind: StorageKind | undefined, parts: Counted[]): SizeBasis {
+  return kind === "filesystem" && (parts.length === 0 || parts.some((part) => part.allocated_bytes !== null)) ? "allocated" : "length";
+}
+
+/** bytesOf is a part's size on the basis. */
+export function bytesOf(part: Counted, basis: SizeBasis) {
+  return basis === "allocated" ? part.allocated_bytes : part.size_bytes;
+}
+
+/** basisName names the size a chart draws: On disk or Apparent size for a Filesystem, Size for a Bucket. */
+export function basisName(kind: StorageKind | undefined, basis: SizeBasis) {
+  if (basis === "allocated") return ON_DISK;
+
+  return kind === "filesystem" ? APPARENT_SIZE : "Size";
+}
+
+/**
+ * measureText is a part's size and files in words, for its hover: a Filesystem's two sizes, on
+ * disk first, each labelled; a Bucket's one size.
+ */
+export function measureText(part: Counted, kind?: StorageKind) {
+  if (kind === "filesystem") return `${sizeFacts(kind, formatBytes(part.size_bytes), formatBytes(part.allocated_bytes))} · ${filesLabel(part.file_count)}`;
+
+  return `${formatBytes(part.size_bytes)}, ${filesLabel(part.file_count)}`;
+}
+
+/** exactCount writes a count in full, or nothing past the safe integer range, where its digits would be wrong. */
+export function exactCount(count: number | null) {
+  return count !== null && Number.isSafeInteger(count) ? count.toLocaleString() : undefined;
+}
+
+/** Bar is one value against the largest shown; the number beside it stays the truth. */
+export function Bar({ muted, tone, value, whole }: { muted?: boolean; tone?: "files"; value: number | null; whole: number | null }) {
+  if (value === null || whole === null) return null;
+
+  return <span aria-hidden className="overview-track">
+    <span className="overview-fill" data-tone={muted ? "muted" : tone} style={{ width: `${whole === 0 ? 0 : Math.min(100, (value / whole) * 100)}%` }} />
+  </span>;
+}
+
+export type StripPart = { key: string; label: string; muted?: boolean; step: number; value: number };
+
+/** Strip shows one whole at a glance, stepping one hue down so identity never rests on color alone. */
+export function Strip({ label, parts, size }: { label?: string; parts: StripPart[]; size?: "small" }) {
+  return <div aria-hidden={label ? undefined : true} aria-label={label} className="overview-strip" data-size={size} role={label ? "img" : undefined}>
+    {parts.filter((part) => part.value > 0).map((part) => <span
+      data-step={part.step || undefined}
+      data-tone={part.muted ? "muted" : undefined}
+      key={part.key}
+      style={{ flexBasis: 0, flexGrow: part.value }}
+      title={part.label}
+    />)}
+  </div>;
+}
+
+/** Band is one link of a chart: what it counts, where it leads and its name. */
+export type Band = { href: string; key: string; label: string; subtree: Counted };
+
+/**
+ * PairedBands compares each band's share of files with its share of bytes on one scale, a
+ * Filesystem's bytes being its space on disk where every band has one (`basis`).
+ */
+export function PairedBands({ bands, basis, kind, label, total }: { bands: Band[]; basis: SizeBasis; kind?: StorageKind; label: string; total: Counted }) {
+  const name = basis === "allocated" ? "on disk" : kind === "filesystem" ? APPARENT_SIZE.toLowerCase() : "of size";
+
+  return <ul aria-label={label} className="overview-pairs">
+    {bands.map((band) => <li className="overview-pair" key={band.key} title={measureText(band.subtree, kind)}>
+      <LocationLink className="overview-link" href={band.href}>{band.label}</LocationLink>
+      <div className="overview-pair-bars">
+        <Bar tone="files" value={band.subtree.file_count} whole={total.file_count} />
+        <Bar value={bytesOf(band.subtree, basis)} whole={bytesOf(total, basis)} />
+      </div>
+      <span className="overview-pair-values">
+        <span aria-label={filesLabel(band.subtree.file_count)}>{shareLabel(band.subtree.file_count, total.file_count)}</span><br />
+        <span aria-label={`${formatBytes(bytesOf(band.subtree, basis))} ${name}`}>{shareLabel(bytesOf(band.subtree, basis), bytesOf(total, basis))}</span>
+      </span>
+    </li>)}
+  </ul>;
+}
+
+/** amountOf is a band's figure in the measure, its bytes on the basis. */
+function amountOf(band: Band, measure: MeasureKey, basis: SizeBasis) {
+  return measure === "bytes" ? bytesOf(band.subtree, basis) : band.subtree.file_count;
+}
+
+/**
+ * Columns plots ordered bands on one baseline, sized against the tallest. Each column filters. Its
+ * bytes are on the basis, a Filesystem's space on disk where every band has one.
+ */
+export function Columns({ axis, bands, basis, kind, label, measure }: { axis: [string, string]; bands: Band[]; basis: SizeBasis; kind?: StorageKind; label: string; measure: MeasureKey }) {
+  const tableID = useId();
+  const tallest = Math.max(...bands.map((band) => amountOf(band, measure, basis)).filter((amount) => amount !== null), 0);
+
+  return <>
+    <div aria-describedby={tableID} aria-label={label} className="overview-columns" role="group">
+      {bands.map((band) => {
+        const amount = amountOf(band, measure, basis);
+
+        return <LocationLink aria-label={`${band.label}: ${measureText(band.subtree, kind)}`} className="overview-column" href={band.href} key={band.key} title={`${band.label}: ${measureText(band.subtree, kind)}`}>
+          {amount !== null && <span style={{ height: tallest === 0 ? 0 : `${Math.max((amount / tallest) * 100, 1)}%` }} />}
+        </LocationLink>;
+      })}
+    </div>
+    <div aria-hidden className="overview-axis"><span>{axis[0]}</span><span>{axis[1]}</span></div>
+    <details className="overview-values">
+      <summary>Show values</summary>
+      <table id={tableID}>
+        <tbody>
+          {bands.map((band) => <tr key={band.key}>
+            <th scope="row">{band.label}</th>
+            <td>{formatBytes(bytesOf(band.subtree, basis))}</td>
+            <td>{filesLabel(band.subtree.file_count)}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </details>
+  </>;
+}
+
+/** PanelToggle controls a panel whose content can be opened or closed. */
+export type PanelToggle = { open: boolean; toggle(): void };
+
+/** Panel is one bounded dashboard region: its heading, an optional control beside it, and its content. */
+export function Panel({ children, control, id, span, title, toggle }: { children: ReactNode; control?: ReactNode; id: string; span?: 8 | 12; title: string; toggle?: PanelToggle }) {
+  return <section aria-label={title} className="panel overview-panel" data-span={span} id={id}>
+    <div className="overview-panel-head">
+      <h2 className="section-title">{toggle
+        ? <button aria-expanded={toggle.open} className="summary-toggle" onClick={toggle.toggle} type="button">{title}</button>
+        : title}</h2>
+      {(!toggle || toggle.open) && control}
+    </div>
+    {(!toggle || toggle.open) && children}
+  </section>;
+}
+
+/**
+ * Tabs chooses one view inside a panel: a group of toggle buttons, like the measure control. A
+ * `oneLine` strip never wraps; where its tabs do not fit, it scrolls inside itself.
+ */
+export function Tabs<Name extends string>({ label, names, onChange, oneLine = false, selected }: { label: string; names: [Name, string][]; onChange(name: Name): void; oneLine?: boolean; selected?: Name }) {
+  return <div aria-label={label} className="overview-tabs" data-one-line={oneLine || undefined} role="group">
+    {names.map(([name, text]) => <button aria-pressed={name === selected} className="overview-tab" key={name} onClick={() => onChange(name)} type="button">{text}</button>)}
+  </div>;
+}

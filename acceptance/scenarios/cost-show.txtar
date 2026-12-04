@@ -1,0 +1,185 @@
+# show of a path in a Bucket with an inventory in use has its cost in one
+# line, with the time of that inventory, whether or not the path was ever
+# refreshed: for a prefix and for one object, from the record or through
+# `varve serve`, which answers each with one overview. At an endpoint the
+# line says the prices are assumed; where nothing could be priced it is
+# left out. JSON is the path alone, with no cost.
+#
+# provider.py answers as GCS and as an S3 endpoint for example-kept and
+# as GCS for example-unplaced, which has no location and so no price line:
+# see the scenarios cost, cost-endpoint and cost-unplaced.
+
+cp $SCENARIO_HELPERS/cost-summary-kept-gcs.py provider.py
+
+freeport PROVIDER
+exec python3 provider.py $PROVIDER &
+waitfor tcp 127.0.0.1:$PROVIDER
+env STORAGE_EMULATOR_HOST=127.0.0.1:$PROVIDER
+varve storage add gs://example-kept --slug priced --gcs-location us-east4 --gcs-location-type region
+varve inventory create priced --anonymous
+varve storage add s3://example-kept --slug plain --s3-region sa-east-1 --endpoint-url http://127.0.0.1:$PROVIDER --s3-path-style
+varve inventory create plain --anonymous
+varve storage add gs://example-unplaced --slug unplaced
+varve inventory create unplaced --anonymous
+rm asked
+
+varve register priced:atlas/ --no-refresh --tag project=atlas
+varve show priced:atlas/
+capture REG stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture STAMP stdout 'Inventory as of ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture DAY stdout 'Estimated at ([0-9]{4}-[0-9]{2}-[0-9]{2}) list prices, in USD; bills and savings may differ\.$'
+cmpvars stdout want/priced-atlas.txt REG STAMP DAY
+
+varve register priced:mix/ --no-refresh --tag project=mix
+varve show priced:mix/
+capture REG stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/priced-mix.txt REG STAMP DAY
+
+varve show priced:atlas/ -o json
+empty stderr
+stdin stdout
+exec jq -e 'has("path") and (has("estimated_storage_cost") | not)'
+
+varve register plain:atlas/ --no-refresh
+varve show plain:atlas/
+capture REG stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture PLAIN stdout 'Inventory as of ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)\. Estimated'
+capture PDAY stdout 'Estimated at ([0-9]{4}-[0-9]{2}-[0-9]{2}) list prices, in USD; bills and savings may differ\.$'
+cmpvars stdout want/plain-atlas.txt REG PLAIN PDAY
+varve register plain:mix/ --no-refresh
+varve show plain:mix/
+capture REG stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/plain-mix.txt REG PLAIN PDAY
+
+varve register unplaced:atlas/ --no-refresh
+varve show unplaced:atlas/
+stdout '^Path: +unplaced:atlas/$'
+! stdout '^Cost:'
+
+# One object has a line for its own cost.
+varve register priced:README --no-refresh
+varve show priced:README
+capture REG stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/readme.txt REG STAMP DAY
+empty stderr
+
+# relay.py passes each request on to `varve serve` and writes it down.
+freeport SERVER
+[!windows] varve serve --listen 127.0.0.1:$SERVER &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$SERVER &
+waitfor tcp 127.0.0.1:$SERVER
+waitfor file $VARVE_HOME/serve-token
+freeport RELAY
+exec python3 relay.py $RELAY $SERVER requests &
+waitfor tcp 127.0.0.1:$RELAY
+env VARVE_ENDPOINT=http://127.0.0.1:$RELAY
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+varve show priced:README
+cmpvars stdout want/readme.txt REG STAMP DAY
+empty stderr
+exec awk -f overviews.awk requests
+stdout '\A1\n\z'
+
+rm requests
+varve show priced:atlas/
+stdout '^Cost: +\$1,196 a month, storage only\. '
+exec awk -f overviews.awk requests
+stdout '\A1\n\z'
+
+env VARVE_ENDPOINT=
+env VARVE_TOKEN_FILE=
+interrupt
+[!windows] status 0
+varve unregister priced:README
+
+absent asked
+
+-- want/priced-atlas.txt --
+Path:           priced:atlas/
+Registered:     @REG@
+Tags:           project=atlas
+Path measured:  never
+Cost:           $1,196 a month, storage only. Inventory as of @STAMP@
+                Estimated at @DAY@ list prices, in USD; bills and savings may differ.
+-- want/priced-mix.txt --
+Path:           priced:mix/
+Registered:     @REG@
+Tags:           project=mix
+Path measured:  never
+Cost:           at least $2 a month, storage only. Inventory as of @STAMP@; 1 file, 3.0 GiB have no price
+                Estimated at @DAY@ list prices, in USD; bills and savings may differ.
+-- want/plain-atlas.txt --
+Path:           plain:atlas/
+Registered:     @REG@
+Path measured:  never
+Cost:           $1,196 a month, storage only. Inventory as of @PLAIN@. Estimated at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
+                Estimated at @PDAY@ list prices, in USD; bills and savings may differ.
+-- want/plain-mix.txt --
+Path:           plain:mix/
+Registered:     @REG@
+Path measured:  never
+Cost:           at least $2 a month, storage only. Inventory as of @PLAIN@; 1 file, 3.0 GiB have no price. Estimated at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
+                Estimated at @PDAY@ list prices, in USD; bills and savings may differ.
+-- want/readme.txt --
+Path:           priced:README
+Registered:     @REG@
+Path measured:  never
+Cost:           <$1 a month, storage only. Inventory as of @STAMP@
+                Estimated at @DAY@ list prices, in USD; bills and savings may differ.
+-- overviews.awk --
+# How many of the requests relay.py wrote down were for an overview.
+$2 ~ /\/usage(\?|$)/ { overviews++ }
+END { print overviews + 0 }
+-- relay.py --
+# Stands between the command line and `varve serve`: python3 relay.py
+# PORT SERVER FILE listens on PORT of this machine, passes each request
+# on to the server at the port SERVER of this machine, and gives back
+# what the server answered. Before it passes a request on, it adds a line
+# to FILE with the request's method and its path, query included.
+import http.client
+import http.server
+import os
+import signal
+import sys
+
+SERVER = int(sys.argv[2])
+FILE = sys.argv[3]
+
+
+class Relay(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def relay(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        with open(FILE, "a") as requests:
+            requests.write(self.command + " " + self.path + "\n")
+
+        # The server refuses a Host that is not its own: the connection
+        # to it writes that header.
+        headers = {name: value for name, value in self.headers.items() if name.lower() != "host"}
+        server = http.client.HTTPConnection("127.0.0.1", SERVER)
+        server.request(self.command, self.path, body, headers)
+        answer = server.getresponse()
+        data = answer.read()
+        server.close()
+
+        self.send_response(answer.status)
+        for name, value in answer.getheaders():
+            if name.lower() not in ("connection", "content-length", "date", "server", "transfer-encoding"):
+                self.send_header(name, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = relay
+
+    def log_message(self, *args):
+        pass
+
+
+signal.signal(signal.SIGTERM, lambda *args: os._exit(0))
+signal.signal(signal.SIGINT, lambda *args: os._exit(0))
+relay = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Relay)
+relay.daemon_threads = True
+relay.serve_forever()

@@ -1,0 +1,24 @@
+# errors-server: a server that does not answer is a failure, exit 1, and
+# plain http to another machine is refused before anything is sent, a
+# mistake of the command line. Nothing listens on port 1 of this machine.
+
+
+! varve --endpoint http://127.0.0.1:1 storage list
+status 1
+empty stdout
+cmp stderr want/no-server.txt
+! varve --endpoint http://127.0.0.1:1 storage list -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "UNAVAILABLE"'
+
+! varve --endpoint http://varve.example:7410 storage list
+status 2
+cmp stderr want/plain-http.txt
+
+-- want/no-server.txt --
+error: the server at http://127.0.0.1:1 cannot be reached
+-- want/plain-http.txt --
+error: http://varve.example:7410 is plain http to another machine; --allow-http-host HOST allows it
+  see: varve storage list --help

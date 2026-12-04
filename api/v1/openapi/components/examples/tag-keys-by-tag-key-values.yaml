@@ -1,0 +1,11 @@
+TagValuePageRetention:
+  summary: The values of `retention`
+  value:
+    key: retention
+    items:
+      - value: keep
+        path_count: 1
+      - value: scratch
+        path_count: 1
+    total: 2
+    next_cursor: null

@@ -1,0 +1,8 @@
+  - code: INVALID_REQUEST
+    sentence: 'Use the server’s message unless the requested cloud account belongs to another provider. For a URI naming several Buckets, ask for one slug. [Rules](spec/cli/errors.md#the-invalid-request-sentence).'
+    message: 'Names the member or parameter at fault as the command line spells it where it has a flag (`--s3-region`), otherwise as the contract does.'
+    steps:
+      - 'For `storage add` of a folder refused on `settings.path`, explain which folders can be added. [Rules](spec/cli/errors.md#the-folder-selection-step).'
+      - 'For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](spec/cli/errors.md#the-cloud-account-selection-step).'
+      - 'For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](spec/cli/errors.md#the-batch-size-step).'
+    made_by_the_command_line: 'For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch. A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.'

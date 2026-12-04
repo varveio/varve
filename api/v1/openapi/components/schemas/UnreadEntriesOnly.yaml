@@ -1,0 +1,11 @@
+type: integer
+format: int64
+minimum: 1
+description: |
+  Why the `truncated` coverage beside it is truncated, when that is
+  known to be one thing: the read reached its end, and entries it
+  counted and could not read are the only known reason it left
+  anything out. The number is how many.
+
+  The full rules are in spec/api/schemas/UnreadEntriesOnly.md, beside this file.
+example: 33

@@ -1,0 +1,51 @@
+{
+  "format": "seekparquet",
+  "format_version": 0,
+  "draft_revision": 1,
+  "schema_id": "swath/s3-objects/v1",
+  "parts": [
+    {
+      "path": "data/part-00000.parquet",
+      "rows": 12,
+      "bytes": 2514,
+      "min_key_base64": "aWEvZXhhY3Q=",
+      "max_key_base64": "dG9wLnR4dA==",
+      "sha256": "e8410899d6ce9cf13af35d356602fbc4ffda9dfd7461f4ecd7fe6a438134b937"
+    }
+  ],
+  "extensions": {
+    "swath": {
+      "version": 1,
+      "published_at": "2026-11-25T12:23:41.003267Z",
+      "source": {
+        "kind": "s3",
+        "uri": "s3://fixture-bucket",
+        "container": "fixture-bucket"
+      },
+      "scope": {
+        "kind": "whole"
+      },
+      "coverage": {
+        "complete": true,
+        "stop_reason": "end_of_scope",
+        "unreadable": 0,
+        "exclusions": [],
+        "filters": [],
+        "listing_started_at": "2026-11-25T12:23:40.989159Z",
+        "listing_finished_at": "2026-11-25T12:23:40.998079Z"
+      },
+      "collected": {
+        "columns": []
+      },
+      "committed_object_bytes": 335650,
+      "written_by": {
+        "tool": "swath",
+        "version": "devel"
+      }
+    }
+  },
+  "key": {
+    "column": "key",
+    "unique": true
+  }
+}

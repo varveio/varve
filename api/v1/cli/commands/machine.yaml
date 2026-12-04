@@ -1,0 +1,8 @@
+  - name: machine
+    group: things
+    summary: View and manage machines in the record
+    usage: varve machine COMMAND
+    commands: [list, show, edit, mounts, check, refresh]
+    description: |
+      On a new machine, start with varve machine mounts to see which
+      disks Varve recommends adding.

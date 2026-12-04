@@ -1,0 +1,103 @@
+# targets-schemes: words that are no target. s3: without // is neither a
+# URI nor a slug, nor is a single letter. A word that begins with a scheme
+# Varve does not read is a mistake of the command line, whatever the
+# record holds, and never a Bucket's key. A key that begins // is typed
+# after the Bucket's ID, or in its URI; a slug with _ in it is no scheme,
+# so the word after it is the key.
+
+varve machine edit --slug devbox
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+varve register archive:atlas/2026/ --no-refresh
+
+! varve show s3:example-archive/atlas
+status 2
+empty stdout
+cmp stderr want/s3-no-slashes.txt
+
+! varve show c:atlas
+status 2
+empty stdout
+[!windows] cmp stderr want/letter.txt
+[windows] cmp stderr want/letter-windows.txt
+
+! varve show http://example.com/atlas
+status 2
+empty stdout
+cmp stderr want/http.txt
+
+! varve show http:example.com/atlas
+status 2
+empty stdout
+cmp stderr want/http-no-slashes.txt
+
+# hf is no reserved slug.
+! varve show hf://x
+status 2
+empty stdout
+cmp stderr want/hf.txt
+! varve show hf://x -o json
+status 2
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST"'
+
+# archive is the slug of a Bucket that is recorded.
+! varve show archive://x
+status 2
+empty stdout
+cmp stderr want/archive-scheme.txt
+
+# The ID stands where the slug would make the word begin with a scheme.
+! varve show $BK://x
+status 1
+empty stdout
+cmpvars stderr want/bk-key.txt BK
+! varve show $BK://x -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED" and .error.details.path == "//x"'
+! varve show s3://example-archive///x -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED" and .error.details.path == "//x"'
+
+varve storage add s3://example-lab-disk --slug lab_disk --s3-region eu-west-1
+! varve show lab_disk://x
+status 1
+empty stdout
+cmp stderr want/lab-disk-key.txt
+! varve show lab_disk://x -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED" and .error.details.path == "//x"'
+varve storage remove lab_disk
+
+-- want/s3-no-slashes.txt --
+error: "s3:example-archive/atlas" is not a TARGET
+  see: varve show --help
+-- want/letter.txt --
+error: "c:atlas" is not a TARGET
+  see: varve show --help
+-- want/letter-windows.txt --
+error: c:atlas is relative to the current folder of drive C:, which is not known here; give the whole path, C:\…
+  see: varve show --help
+-- want/http.txt --
+error: http://example.com/atlas has a scheme Varve does not read
+  see: varve show --help
+-- want/http-no-slashes.txt --
+error: "http:example.com/atlas" is not a TARGET
+  see: varve show --help
+-- want/hf.txt --
+error: hf://x has a scheme Varve does not read
+  see: varve show --help
+-- want/archive-scheme.txt --
+error: archive://x has a scheme Varve does not read
+  see: varve show --help
+-- want/bk-key.txt --
+error: @BK@://x is not registered
+  nearest registered path: archive:
+  to register it: varve register @BK@://x
+-- want/lab-disk-key.txt --
+error: lab_disk://x is not registered
+  nearest registered path: lab_disk:
+  to register it: varve register lab_disk://x

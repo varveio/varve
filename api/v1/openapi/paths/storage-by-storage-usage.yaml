@@ -1,0 +1,51 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+get:
+  operationId: getUsage
+  tags: [contents]
+  summary: Get usage for a folder or key prefix
+  description: >-
+    Varve counts files and bytes and estimates monthly Bucket storage
+    costs from the inventory in use, even for unregistered paths. Reading
+    a remote inventory can incur charges for the account that hosts it.
+    Use source live to read a local Filesystem or Bucket directly. Neither source writes to the record.
+
+    Incomplete inventories can yield lower bounds or unknown figures. A
+    scoped import covers its prefix and descendants, gives partial figures
+    for ancestors and cannot answer for unrelated paths. If the read
+    exceeds the limit on files with several names, Varve returns an error
+    without figures.
+
+    This operation is experimental. Only the names of its counts and sizes
+    are settled.
+
+    The full rules are in spec/api/getUsage.md, beside this file.
+  x-experimental: true
+  parameters:
+    - $ref: '../components/parameters.yaml#/OptionalPathParam'
+    - $ref: '../components/parameters.yaml#/SourceParam'
+    - $ref: '../components/parameters.yaml#/MaxDurationSecondsParam'
+    - $ref: '../components/parameters.yaml#/UsageDepthParam'
+    - $ref: '../components/parameters.yaml#/UsageSortParam'
+    - $ref: '../components/parameters.yaml#/UsageViewParam'
+    - $ref: '../components/parameters.yaml#/UsageIncludeParam'
+    - $ref: '../components/parameters.yaml#/UsageTagFilterParam'
+    - $ref: '../components/parameters.yaml#/UsageSizeBandParam'
+    - $ref: '../components/parameters.yaml#/UsageExtensionParam'
+    - $ref: '../components/parameters.yaml#/UsageModifiedAtGteParam'
+    - $ref: '../components/parameters.yaml#/UsageModifiedAtLtParam'
+    - $ref: '../components/parameters.yaml#/UsageResolutionParam'
+  responses:
+    '200':
+      description: The usage of the path.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/PathUsage.yaml'
+          examples:
+            atlas_in_bucket:
+              $ref: '../components/examples/storage-by-storage-usage.yaml#/UsageAtlas'
+            atlas_largest:
+              $ref: '../components/examples/storage-by-storage-usage.yaml#/UsageAtlasLargest'
+    default:
+      $ref: '../components/responses.yaml#/Error'

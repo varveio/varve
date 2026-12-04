@@ -1,0 +1,69 @@
+# A live refresh of a folder reads it whole, so it can say that a
+# registered path under it has gone: that path is then absent.
+
+cp $SCENARIO_HELPERS/members.jq members.jq
+cp $SCENARIO_HELPERS/place-inventory.jq place.jq
+cp $SCENARIO_HELPERS/views.jq views.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and the scenario cannot add it to this one. where.sh makes bin/NAME when
+# it is so; PATH is that one folder while the condition is read.
+exec sh where.sh marker refresh-absent-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:refresh-absent-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+exec sh where.sh mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/data --no-refresh
+varve register lab/data/sub --no-refresh
+
+# Read while it is there, lab/data/sub is a folder.
+varve refresh lab/data
+varve show lab/data/sub -o json
+stdin stdout
+exec jq -e '.observation.kind == "directory"'
+
+# Gone, it is absent in place of that observation. lab/data has a.txt
+# left, of 6 bytes. Both paths got an observation.
+rm lab/data/sub
+varve refresh lab/data -o json
+stdin stdout
+exec jq -e '.updated_count == 2 and .unchanged_count == 0 and .unchanged == [] and (.registration.observation.subtree | .file_count == 1 and .size_bytes == 6)'
+varve show lab/data/sub -o json
+stdin stdout
+exec jq -S --slurpfile place place.json --arg view observation -f views.jq
+cmp stdout want/absent.json
+
+# No refresh above started a listing.
+varve inventory list -o json
+stdin stdout
+exec jq -c -f members.jq --args total items next_cursor
+stdout '^\[0,\[\],null\]$'
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta
+-- want/absent.json --
+{
+  "coverage": "full",
+  "entry": null,
+  "exclusions": null,
+  "inventory_id": null,
+  "kind": "absent",
+  "observed_at": "TIME",
+  "source": "live",
+  "subtree": null
+}

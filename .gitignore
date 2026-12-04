@@ -1,0 +1,26 @@
+# Local test ledgers
+*.db
+*.db-shm
+*.db-wal
+
+# Build and test output
+bin/
+build/
+dist/
+coverage/
+.playwright-cli/
+
+# Editors and operating systems
+.DS_Store
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# Local environment
+.env
+.env.*
+!.env.example
+!.env.dev.example
+__pycache__/
+.claude/settings.local.json

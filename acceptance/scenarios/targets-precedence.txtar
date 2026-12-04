@@ -1,0 +1,91 @@
+# targets-precedence: which reading wins when a word could be two things.
+# A bare word is a path, even when a storage has that slug, except where a
+# storage is asked for. A word with a colon is slug:path, even when a file
+# of that name is here, and a slug that names nothing is a failure, never
+# the file after all. A slash before the first colon makes the word a
+# path.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'the fixture requires ordinary filenames containing a colon'
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program targets-on-a-marked-disk. A condition names a program bare, so
+# PATH is that program's folder alone while the condition is read.
+exec sh where.sh marker targets-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:targets-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+# HERE is this folder as the system resolves it, LAB the registered path
+# of lab, both worked out without Varve.
+exec pwd -P
+capture HERE stdout
+exec sh lab-path.sh
+capture LAB stdout
+exec sh mkfiles.sh
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+
+cd lab
+
+# lab/archive is a folder, and archive is also the Bucket.
+varve register archive --no-refresh -o json
+stdin stdout
+exec jq -c '[.registration.storage_id, .registration.path]'
+cmpvars stdout ../want/lab-archive.json FS LAB
+varve show archive -o json
+stdin stdout
+exec jq -e --arg fs $FS '.storage_id == $fs'
+varve show archive: -o json
+stdin stdout
+exec jq -e --arg bk $BK '.storage_id == $bk'
+varve storage show archive -o json
+stdin stdout
+exec jq -e '.kind == "bucket"'
+
+# work:x is the path x in work, and the file is ./work:x.
+exists work:x
+! varve show work:x -o json
+status 1
+stdin stderr
+exec jq -e --arg fs $FS '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED" and .error.details.storage_id == $fs and .error.details.path == "x"'
+varve register ./work:x --no-refresh -o json
+stdin stdout
+exec jq -e --arg path $LAB/work:x '.registration.path == $path'
+
+exists nosuch:x
+! varve show nosuch:x -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "STORAGE_NOT_FOUND" and .error.details.storage == "nosuch"'
+
+varve register sub/a:b --no-refresh -o json
+stdin stdout
+exec jq -e --arg path $LAB/sub/a:b '.registration.path == $path'
+
+cd ..
+
+-- lab/atlas/README.md --
+Atlas.
+-- lab/atlas2/README.md --
+Not atlas.
+-- lab/archive/keep.txt --
+A folder that has the Bucket's slug for its name.
+-- mkfiles.sh --
+# Makes the files whose names a file of this archive cannot have on every
+# system: a colon in a name.
+set -eu
+mkdir -p lab/sub 'lab/my new'
+printf 'a file\n' >'lab/work:x'
+printf 'a file\n' >'lab/nosuch:x'
+printf 'a file\n' >'lab/sub/a:b'
+-- want/lab-archive.json --
+["@FS@","@LAB@/archive"]

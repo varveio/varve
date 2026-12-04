@@ -1,0 +1,61 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package storage_test
+
+import (
+	"context"
+	"errors"
+	"math"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
+	storesqlite "github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
+)
+
+// overflowingUsage is a Bucket usage report whose GLACIER objects are too many
+// for their per-object overhead to fit in int64.
+type overflowingUsage struct{}
+
+func (overflowingUsage) BucketUsage(context.Context, storage.BucketRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+	glacier := usage.ClassGroup{Group: usage.Group{Label: "GLACIER", Measure: usage.Measure{Objects: math.MaxInt64 / 1024, Bytes: 1}}, Billable: 1}
+	result := usage.Result{Classes: []usage.ClassGroup{glacier}, DirectClasses: []usage.ClassGroup{glacier}}
+	result.Total, result.Scoped, result.Direct = glacier.Measure, glacier.Measure, glacier.Measure
+
+	return result, usage.Run{}, nil
+}
+
+func (overflowingUsage) FilesystemUsage(context.Context, storage.FilesystemRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+	return usage.Result{}, usage.Run{}, errors.New("not a Filesystem")
+}
+
+// handleInUse is a record in which every storage has an inventory in use,
+// a handle with no inventory record behind it.
+type handleInUse struct {
+	*storesqlite.Store
+}
+
+func (handleInUse) GetInventoryHandle(context.Context, extid.StorageID) (storage.InventoryHandleRecord, bool, error) {
+	return storage.InventoryHandleRecord{}, true, nil
+}
+
+// TestUsageFailsWhenItsEstimateOverflows: under a price line every
+// usage report row carries an estimate, so one that cannot be computed fails the
+// usage report rather than wrapping or going missing.
+func TestUsageFailsWhenItsEstimateOverflows(t *testing.T) {
+	store := openTestStore(context.Background(), t, filepath.Join(t.TempDir(), "varve.db"))
+	service := storage.New(handleInUse{store}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: overflowingUsage{}}, nil, nil)
+	id := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1")})
+
+	_, err := service.Summarize(context.Background(), id, "", storage.UsageQuery{Depth: 1})
+	var portable *apierr.Error
+	if !errors.As(err, &portable) || portable.Code() != apierr.CodeUnavailable || !strings.Contains(err.Error(), "overflowed") {
+		t.Fatalf("usage report = %v, want UNAVAILABLE naming the overflow", err)
+	}
+}

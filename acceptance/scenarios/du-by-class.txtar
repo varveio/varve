@@ -1,0 +1,43 @@
+# du --by class prints a row for each storage class instead of each prefix.
+# The rows add up to the prefix. OUTPOSTS has no price.
+
+cp $SCENARIO_HELPERS/s3-example-kept.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-kept --slug plain --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+varve inventory create plain --anonymous
+rm asked
+
+varve du plain: --by class
+capture STAMP stdout '\AInventory as of ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC) · [0-9]+[smhd] ago$'
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/classes.txt STAMP AGE
+
+varve du plain: --by class --sort name
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/classes-by-name.txt STAMP AGE
+
+varve du plain:atlas/ --by class
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/classes-atlas.txt STAMP AGE
+
+absent asked
+
+-- want/classes.txt --
+Inventory as of @STAMP@ · @AGE@
+CLASS       FILES       SIZE  COST/MO
+GLACIER_IR      1  283.2 TiB  $1,160*
+STANDARD    1,505   50.9 TiB  $1,199*
+OUTPOSTS        1    3.0 GiB        —
+-- want/classes-by-name.txt --
+Inventory as of @STAMP@ · @AGE@
+CLASS       FILES       SIZE  COST/MO
+GLACIER_IR      1  283.2 TiB  $1,160*
+OUTPOSTS        1    3.0 GiB        —
+STANDARD    1,505   50.9 TiB  $1,199*
+-- want/classes-atlas.txt --
+Inventory as of @STAMP@ · @AGE@
+CLASS     FILES      SIZE  COST/MO
+STANDARD      2  50.8 TiB  $1,196*

@@ -1,0 +1,23 @@
+  - name: untag
+    group: paths
+    summary: Remove tags set directly on a path
+    usage: varve untag TARGET KEY...
+    operation: updatePath
+    formats: [table, tsv, json]
+    columns:
+      row: 'With a returned registration, show one row with the path’s details after removing tags. [Rules](spec/cli/commands/untag.md#the-tsv-row).'
+    description: |
+      Varve removes tag values from this path so it can inherit values
+      from above it again. If the path is unregistered, Varve leaves the
+      record as it is.
+    arguments:
+      - name: TARGET
+        help: The path
+      - name: KEY
+        repeatable: true
+        help: A tag to remove
+        sends: 'tags.KEY: null'
+    prints:
+      - what edit prints
+    examples:
+      - varve untag ./runs/42 retention

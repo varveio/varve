@@ -1,0 +1,47 @@
+{
+  "format": "seekparquet",
+  "format_version": 0,
+  "draft_revision": 1,
+  "schema_id": "swath/azure-objects/v1",
+  "parts": [
+    {
+      "path": "data/part-00000.parquet",
+      "rows": 6,
+      "bytes": 5861,
+      "min_key_base64": "YXJjaGl2ZS9iYWNrdXAudGFy",
+      "max_key_base64": "eg==",
+      "sha256": "7c7d49a9fb7795e7671972e8e690634fd73654c98767f0a961909b69b1948137"
+    }
+  ],
+  "extensions": {
+    "swath": {
+      "collected": {
+        "columns": []
+      },
+      "committed_object_bytes": 44023414784,
+      "coverage": {
+        "complete": true,
+        "exclusions": [],
+        "filters": [],
+        "listing_finished_at": "2026-11-25T12:00:01Z",
+        "listing_started_at": "2026-11-25T12:00:00Z",
+        "stop_reason": "end_of_scope",
+        "unreadable": 0
+      },
+      "published_at": "2026-11-25T12:00:02Z",
+      "scope": {
+        "kind": "whole"
+      },
+      "source": {
+        "container": "priced-container",
+        "kind": "azure",
+        "uri": "az://pricedacct/priced-container"
+      },
+      "version": 1
+    }
+  },
+  "key": {
+    "column": "key",
+    "unique": true
+  }
+}

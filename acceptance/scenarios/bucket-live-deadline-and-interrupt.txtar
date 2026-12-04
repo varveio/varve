@@ -1,0 +1,111 @@
+# A live read of a Bucket under a deadline, and one that is
+# given up. If the deadline expires while the provider is still answering,
+# ls prints no rows
+# and says the listing is not complete, and refresh publishes what it had
+# read, or keeps what was there when it had read nothing. A read that is
+# interrupted ends with exit 130 and publishes nothing.
+#
+# provider.py stands in for S3: it lists the seven objects of
+# example-shared two to an answer, so the six keys under a/ take three
+# answers. A file `hold` beside it keeps every request waiting, and
+# `hold-next` each request that goes on from an earlier answer; `asked`
+# and `asked-next` appear when such a request has arrived.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+
+env AWS_EC2_METADATA_DISABLED=true
+env AWS_ACCESS_KEY_ID=nobody AWS_SECRET_ACCESS_KEY=nothing AWS_MAX_ATTEMPTS=1
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-shared --slug shared --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+varve storage edit shared --live-listing
+varve register shared:a/ --no-refresh
+
+# The deadline comes after the first answer, while the level is half read.
+cp flag hold-next
+varve ls shared:a/ --live --max-duration 2s
+stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC · one level\n\z'
+stderr '^warning: the listing is not complete$'
+exists asked-next
+rm asked-next
+
+varve ls shared:a/ --live --max-duration 2s -o json
+empty stderr
+stdin stdout
+exec jq -e 'has("total") and has("next_cursor") and [.items, .total, .next_cursor, .listing.coverage, .listing.source] == [[], null, null, "truncated", "live"]'
+exists asked-next
+rm asked-next
+
+# The first answer held some of the six keys under a/, and no more were
+# read: refresh publishes some and not all.
+varve refresh shared:a/ --max-duration 2s
+stdout '^Refreshed shared:a/ \(at least [0-9] files?, [0-9]+ B\)\nPath:           shared:a/\nRegistered:     [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC\nPath measured:  [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC, live\nKind:           prefix\nCoverage:       truncated\nFiles:          at least [0-9]\nSize:           at least [0-9]+ B\nModified:       at least 2026-11-20 10:00 UTC\n$'
+exists asked-next
+varve show shared:a/ -o json
+cp stdout part.json
+exec jq -e '.observation | [.coverage, .source, .kind, (.subtree.file_count >= 1 and .subtree.file_count < 6), (.subtree.size_bytes >= 10 and .subtree.size_bytes < 210)] == ["truncated", "live", "prefix", true, true]' part.json
+rm hold-next
+
+# The deadline comes before the first answer: refresh keeps what the path
+# had, and exits 0.
+cp flag hold
+rm asked
+varve refresh shared:a/ --max-duration 1s
+stdout '^Kept shared:a/ as it was: nothing was found there, and the read left something out\nPath:           shared:a/\nRegistered:     [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC\nPath measured:  [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC, live\nKind:           prefix\nCoverage:       truncated\nFiles:          at least [0-9]\nSize:           at least [0-9]+ B\nModified:       at least 2026-11-20 10:00 UTC\n$'
+exists asked
+rm asked
+varve refresh shared:a/ --max-duration 1s -o json
+exists asked
+stdin stdout
+exec jq -e --slurpfile part part.json '[.updated_count, .unchanged_count, .unchanged[0].path, .unchanged[0].reason] == [0, 1, "a/", "not_reached"] and .registration.observation == $part[0].observation'
+
+rm asked
+varve ls shared:a/ --live --max-duration 1s -o json
+exists asked
+stdin stdout
+exec jq -e 'has("total") and [.items, .total, .listing.coverage] == [[], null, "truncated"]'
+rm hold
+
+# A read that is done before its deadline was not stopped.
+varve refresh shared:a/ --max-duration 60s
+capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture MEASURED stdout '^Path measured: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC), live$'
+cmpvars stdout want/refreshed.txt REGISTERED MEASURED
+varve ls shared:a/ --live --max-duration 60s -o json
+stdin stdout
+exec jq -e '[.total, .listing.coverage, [.items[].display_name]] == [6, "full", ["1.bin", "2.bin", "3.bin", "4.bin", "5.bin", "sub/"]]'
+varve show shared:a/ -o json
+cp stdout whole.json
+exec jq -e '.observation | [.coverage, .subtree.file_count, .subtree.size_bytes] == ["full", 6, 210]' whole.json
+
+# Kept waiting with no deadline, the read is given up: exit 130, and the
+# path keeps the observation it had. Windows cannot interrupt a process.
+[!windows] cp flag hold
+[!windows] rm asked
+[!windows] varve refresh shared:a/ &
+[!windows] waitfor file asked
+[!windows] ! interrupt
+[!windows] status 130
+[!windows] varve show shared:a/ -o json
+[!windows] stdin stdout
+[!windows] exec jq -e --slurpfile whole whole.json '.observation == $whole[0].observation'
+
+[!windows] rm asked
+[!windows] varve ls shared:a/ --live &
+[!windows] waitfor file asked
+[!windows] ! interrupt
+[!windows] status 130
+
+-- flag --
+-- want/refreshed.txt --
+Refreshed shared:a/ (6 files, 210 B)
+Path:           shared:a/
+Registered:     @REGISTERED@
+Path measured:  @MEASURED@, live
+Kind:           prefix
+Coverage:       full
+Files:          6
+Size:           210 B
+Modified:       2026-11-20 10:00 UTC

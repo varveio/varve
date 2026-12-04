@@ -1,0 +1,78 @@
+# summary help describes the experimental report. Invalid command lines
+# exit 2 before opening a record. --live reads the local folder.
+
+varve summary --help
+cmp stdout want/help.txt
+empty stderr
+varve help summary
+cmp stdout want/help.txt
+
+! varve summary
+status 2
+empty stdout
+cmp stderr want/needs-target.txt
+
+! varve summary kept: -o wide
+status 2
+stderr '^error: varve summary has no -o wide$'
+
+! varve summary kept: --layouts --folders
+status 2
+empty stdout
+stderr '^error: --layouts and --folders cannot be used together$'
+
+absent .varve-home
+
+varve storage add lab --slug work
+varve summary lab --live
+stdout '^Listed live at [0-9]{2}:[0-9]{2} UTC$'
+stdout '1 file'
+
+-- lab/a.txt --
+file
+-- want/needs-target.txt --
+error: varve summary needs TARGET
+  see: varve summary --help
+-- want/help.txt --
+Summarize repeating file name layouts under a folder or Bucket prefix.
+
+The summary command is experimental. Varve shows repeating layouts
+such as runs/run-{001..030}/step-{0001..0100}.bin with file counts
+and sizes. When the layouts cover too little, the report shows
+immediate folders and the largest files.
+
+Varve reads the inventory in use, even for an unregistered path,
+and writes nothing to the record. With no inventory in use, Varve reads storage live.
+Reading a remote listing can incur charges for its host.
+
+Sampling names can miss or split layouts. An incomplete listing
+gives lower bounds. On a Filesystem, the report shows space on
+disk and counts each file once.
+
+Usage:
+  varve summary TARGET
+
+Examples:
+  varve summary archive:
+  varve summary archive:atlas/2026/ -o json
+
+Flags:
+      --all                    Show every layout in the result and keep lines at full width
+      --fields                 Show field values, ranges and file counts under each displayed layout
+      --folders                Show the immediate folders instead of layouts
+      --layouts                Show layouts even if they cover few files or bytes
+      --live                   Answer from storage now and save nothing
+      --max-duration DURATION  Stop a live listing after this long
+      --refresh                Refresh TARGET in the managed inventory in use, then read it
+
+Global flags:
+      --allow-http-host HOST   Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL           Use the server at URL instead of the record on this machine
+  -h, --help                   Show this help
+      --no-color               Never use color
+      --no-header              Leave out the header row
+  -o, --output FORMAT          How to print the result: table, tsv or json
+      --token-file FILE        Read the server's token from FILE
+  -v, --verbose                Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets

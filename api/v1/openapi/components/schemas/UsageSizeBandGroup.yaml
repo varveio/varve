@@ -1,0 +1,12 @@
+x-experimental: true
+description: >-
+  Experimental. The files of one size band: its key, `band`, and
+  its `label` for showing, `0 B`, `<16 KiB`, `16 KiB-1 MiB`,
+  `1-64 MiB` or `>=64 MiB` in the order of the keys.
+allOf:
+  - $ref: 'UsageGroup.yaml'
+  - type: object
+    required: [band]
+    properties:
+      band:
+        $ref: 'UsageSizeBand.yaml'

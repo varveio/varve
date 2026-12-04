@@ -1,0 +1,95 @@
+# Summary inventory reads and coverage
+
+The report rules apply alike to the inventory in use and to a temporary listing of a live Filesystem folder, except where a rule names one source.
+
+## Count files and space on a Filesystem
+
+For a Filesystem folder, only regular files are files. See *A folder of a Filesystem* in [`getFilePatterns`](../../api/getFilePatterns.md).
+A file with several names is in one row or outside them, under its first name in the order of the listing's keys inside TARGET.
+
+The header and each folder count space on disk as `du` counts it for the same folder, including the blocks of its folders and other entries.
+The header's size is the one `du` prints for TARGET.
+Every size the Filesystem report prints, and every size it chooses or shares by, is space on disk as `du` prints it, headed ON DISK.
+See `getFilePatterns` and *Which size* in [`FilePatternSummary`](../../api/schemas/FilePatternSummary.md).
+
+Where the report rules name `size_bytes` of the answer, use `allocated_bytes`.
+Where they name `unsized_files`, use `unmeasured_entries`.
+No length is printed but in `tsv`, `size_bytes`, and JSON.
+The header has ` on disk` after its SIZE (`work:data  20 files · 1.6 MiB on disk`).
+In both layouts and folders, the size column has the heading `ON DISK` in place of `SIZE`, right-aligned in the same 10 columns.
+
+## Report a Filesystem refusal
+
+Two refusals are a Filesystem's own, each exit 1 with nothing on standard output.
+
+A Filesystem summary reading a selected listing of names alone fails with `NOT_IMPLEMENTED`.
+Print the operation's message, which says that a summary is not supported for a listing of names alone.
+This refusal has no step.
+
+A folder with more files with several names than a read remembers is `INVENTORY_NOT_USABLE` with the reason `multi_name_limit`.
+Print the sentence `du` prints for it and no step (see [`errors`](../../../cli/errors/INVENTORY_NOT_USABLE.yaml)).
+Print no part of a report.
+
+## Handle a missing or unreadable inventory
+
+For storage without an inventory in use, `summary` requests a live read under the [source selection rules](../the-inventory-first-and-live-by-name.md#choose-the-source).
+Without `--live`, an unreadable inventory in use gives `INVENTORY_NOT_USABLE`, with the sentence and steps of a read, as for `du`.
+
+## Check an imported listing of one prefix
+
+Without `--live`, these checks apply when the inventory in use is an imported listing of one Filesystem folder or one Bucket key prefix.
+See `importInventory`, [*Refresh a path or summarise its files*](../../api/importInventory-reads.md#refresh-a-path-or-summarise-its-files).
+
+1. For a Filesystem, a listing of names alone is refused before the prefix check, as `NOT_IMPLEMENTED` (`getFilePatterns`, [*The checks*](../../api/getFilePatterns.md), check 3).
+2. Summarize a TARGET at or under the imported prefix as from any inventory. Any other TARGET is outside the prefix, including one above it and the root.
+
+Outside the prefix, the failure is `INVENTORY_NOT_USABLE` with the reason `outside_prefix`, exit 1, with nothing on standard output.
+For `outside_prefix` on a Filesystem of the server's machine with live listing enabled, offer the same command with `--live` in the error text.
+For every other `outside_prefix` refusal, give the applicable steps from [`errors`](../../../cli/errors/INVENTORY_NOT_USABLE.yaml).
+Print no figures for this refusal.
+Never report the files of the prefix as though they were all that TARGET holds.
+
+## Report a read limit
+
+An inventory summary that runs out of the operation's 30 seconds is the failure `FILE_PATTERNS_TIME_LIMIT`, exit 1, with nothing on standard output.
+See *How long it reads* in [`getFilePatterns`](../../api/getFilePatterns.md).
+Print the sentence and the two steps of [`errors`](../../../cli/errors/FILE_PATTERNS_TIME_LIMIT.yaml).
+The entries it read are a lower bound of what TARGET holds and print with `at least`.
+For an inventory summary, the CLI waits 35 seconds so the operation's refusal can reach it.
+With `-o json` the error is printed as the operation answered it.
+
+A summary exceeding the operation's entry limit fails with `FILE_PATTERNS_ROW_LIMIT`, exit 1, with nothing on standard output.
+See [How much it reads](../../api/getFilePatterns.md#how-much-it-reads).
+For an inventory entry-limit refusal in text output, print the sentence and two steps of [`errors`](../../../cli/errors/FILE_PATTERNS_ROW_LIMIT.yaml).
+With `-o json` the error is printed as the operation answered it.
+
+For a live entry-limit refusal in text output, report the files and space on disk counted before the limit and give only the `varve inventory create SLUG` step.
+
+When `summary` selects a live read, `--max-duration` bounds the listing.
+If the deadline stops the live listing, return lower bounds and exit 0.
+In `table`, a deadline-stopped live summary marks lower bounds with `≥` and warns `the listing is not complete`.
+Ctrl-C during a live summary produces no rows and exits 130.
+
+## Print figures for a truncated listing
+
+When the answer's `coverage` is `truncated` without the unread-entries-only indication, every count and every known size that the report adds up is a lower bound and never prints bare.
+In a truncated `table` report without `unread_entries_only`, mark aggregate bounds with `≥` in cells and live report lines, and `at least` in inventory report lines.
+See [Lower bounds](../output-human.md#lower-bounds).
+
+| Aggregate in a truncated report without `unread_entries_only` | How to print it |
+|---|---|
+| File count and known size of a group or folder | As cells (`≥60` and `≥114.8 MiB`). |
+| Files and size of each ending under a suffix group | As cells. |
+| Size in round brackets of a folder named on the line of what is outside | As a cell. |
+| Header, layout totals, smaller layouts or folders, totals on the line of what is outside, and files directly in the folder | As lines. |
+| With `--all`, the line of each folder of `uncovered_branches` and the line of README and similar files | As lines. |
+
+For example, the header reads `archive:  at least 129 files · at least 402.9 MiB`.
+The shares are those of the bounds, printed as any share is.
+The count of names sampled prints as it is.
+So does the size of one file among the largest files.
+No line says that one file holds more than half of the bytes.
+The warning `the listing is not complete` is printed, as `du` prints it.
+
+With `unread_entries_only` the figures print bare and the [unread entries note](../output-coverage.md#unread-entries) takes the place of the warning.
+The conclusions that need a complete listing are still left out.

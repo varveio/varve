@@ -1,0 +1,39 @@
+# output-group-limit: --group-limit prints the first values of a tag and
+# no other, and JSON says how many values there are. Five paths each have
+# an owner of their own; nothing was read for any, so no value has a size,
+# and values equal in that are in the order of their bytes. The Bucket has
+# no inventory in use, so the totals are of registered paths, and a line
+# above the header says so.
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve register archive: -f owners.json
+
+varve find archive:owners/ --group-by owner
+cmp stdout want/owners.txt
+varve find archive:owners/ --group-by owner --group-limit 2
+cmp stdout want/owners-2.txt
+varve find archive:owners/ --group-by owner --group-limit 2 -o json
+stdin stdout
+exec jq -e '.items == [] and .groups.owner.total_values == 5 and [.groups.owner.values[] | [.value, .path_count]] == [["alex", 1], ["bea", 1]]'
+
+-- owners.json --
+{"items": [
+  {"path": "owners/chen/", "tags": {"owner": "chen"}},
+  {"path": "owners/alex/", "tags": {"owner": "alex"}},
+  {"path": "owners/eli/", "tags": {"owner": "eli"}},
+  {"path": "owners/bea/", "tags": {"owner": "bea"}},
+  {"path": "owners/dana/", "tags": {"owner": "dana"}}
+]}
+-- want/owners.txt --
+owner: overlapping registered-path totals; exclusive totals come only from an inventory
+KEY    VALUE  PATHS  FILES  SIZE
+owner  alex       1      —     —
+owner  bea        1      —     —
+owner  chen       1      —     —
+owner  dana       1      —     —
+owner  eli        1      —     —
+-- want/owners-2.txt --
+owner: overlapping registered-path totals; exclusive totals come only from an inventory
+KEY    VALUE  PATHS  FILES  SIZE
+owner  alex       1      —     —
+owner  bea        1      —     —

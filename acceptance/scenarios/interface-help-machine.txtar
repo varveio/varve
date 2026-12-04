@@ -1,0 +1,219 @@
+# interface-help-machine: the help page of each machine command, compared
+# whole with the page api/v1/cli.yaml gives it, as help prints it and as
+# --help does. Reading help creates no record.
+
+varve help machine
+cmp stdout help/machine.txt
+varve machine --help
+cmp stdout help/machine.txt
+varve help machine list
+cmp stdout help/machine-list.txt
+varve machine list --help
+cmp stdout help/machine-list.txt
+varve help machine show
+cmp stdout help/machine-show.txt
+varve machine show --help
+cmp stdout help/machine-show.txt
+varve help machine edit
+cmp stdout help/machine-edit.txt
+varve machine edit --help
+cmp stdout help/machine-edit.txt
+varve help machine mounts
+cmp stdout help/machine-mounts.txt
+varve machine mounts --help
+cmp stdout help/machine-mounts.txt
+varve help machine check
+cmp stdout help/machine-check.txt
+varve machine check --help
+cmp stdout help/machine-check.txt
+varve help machine refresh
+cmp stdout help/machine-refresh.txt
+varve machine refresh --help
+cmp stdout help/machine-refresh.txt
+
+absent $VARVE_HOME
+-- help/machine.txt --
+View and manage machines in the record.
+
+On a new machine, start with varve machine mounts to see which
+disks Varve recommends adding.
+
+Usage:
+  varve machine COMMAND
+
+Commands:
+  list     List machines in the record
+  show     Show a machine's details
+  edit     Update a machine's slug, description and tags
+  mounts   Show mounted disks and which to add
+  check    Check disk mounts and their markers
+  refresh  Refresh the listings of this machine's disks
+
+Global flags:
+  -h, --help      Show this help
+      --no-color  Never use color
+  -v, --verbose   Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+Run "varve machine COMMAND --help" for a command.
+-- help/machine-list.txt --
+List machines in the record.
+
+Varve reads the record to show machine slugs, disk counts and
+descriptions.
+
+Usage:
+  varve machine list
+
+Examples:
+  varve machine list
+
+Flags:
+      --all                   Print every row
+  -L, --limit N               Print at most N rows, up to 1000 (default 100)
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+      --no-truncate           Never cut a long path to fit the terminal
+  -o, --output FORMAT         How to print the result: table, wide, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/machine-show.txt --
+Show a machine's details.
+
+Varve reads the machine's entry in the record, including its
+description, tags and disk count. Leave out MACHINE to see the
+record's own machine.
+
+Usage:
+  varve machine show [MACHINE]
+
+Examples:
+  varve machine show
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/machine-edit.txt --
+Update a machine's slug, description and tags.
+
+To name this machine before adding its first disk, run
+varve machine edit --slug SLUG. If you leave out MACHINE, Varve
+edits the record's own machine or creates its entry if needed.
+Tags you set here apply only to the machine.
+
+Usage:
+  varve machine edit [MACHINE]
+
+Examples:
+  varve machine edit --slug devbox
+  varve machine edit devbox -d 'The lab dev box' --tag owner=dana
+
+Flags:
+  -d, --description TEXT      Set the description
+      --remove-description    Remove the description
+      --remove-tag KEY        Remove a tag (repeatable)
+      --slug SLUG             Set the machine's slug
+  -t, --tag KEY=VALUE         Set a tag (repeatable)
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/machine-mounts.txt --
+Show mounted disks and which to add.
+
+Varve reads the server machine's current mount table and the
+record. It shows which mounts you have already added and which to
+add next. You can run this command before naming the machine. It
+walks no disks and changes nothing.
+
+Usage:
+  varve machine mounts [MACHINE]
+
+Examples:
+  varve machine mounts
+  varve machine mounts --all -o json
+
+Flags:
+      --all                   Also show hidden mounts, such as boot partitions and loop devices
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+      --no-truncate           Never cut a long path to fit the terminal
+  -o, --output FORMAT         How to print the result: table, wide, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/machine-check.txt --
+Check disk mounts and their markers.
+
+Varve checks the Filesystems on the server's own machine that
+require markers. Each recorded path must be a mount point with the
+matching marker. Varve reports failures, marks network or FUSE
+mounts as unchecked, and writes nothing.
+
+Usage:
+  varve machine check [MACHINE]
+
+Examples:
+  varve machine check
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+  -o, --output FORMAT         How to print the result: table or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/machine-refresh.txt --
+Refresh the listings of this machine's disks.
+
+Varve starts or joins a whole-disk listing for each Filesystem
+recorded for the server's own machine. A listing can take minutes
+and saves file names and sizes. It can omit unreadable entries and
+skips the contents of nested mounts on other devices.
+
+Putting a new listing in use updates the figures other readers
+see. Depending on retention, Varve can delete older managed
+listings without asking.
+
+The command waits by default. If one disk cannot be listed, Varve
+still tries the others.
+
+Usage:
+  varve machine refresh [MACHINE]
+
+Examples:
+  varve machine refresh
+
+Flags:
+      --no-wait               Do not wait for the listing; needs a server
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace

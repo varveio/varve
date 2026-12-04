@@ -1,0 +1,4 @@
+  - code: PATH_HAS_METADATA
+    sentence: '`PATH has ` and what it has, joined by commas and a last ` and `: `a description`, `N tag(s)`, `N attribute(s)`'
+    steps:
+      - '`to unregister it and delete them: varve unregister PATH --force`'

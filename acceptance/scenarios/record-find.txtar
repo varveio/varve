@@ -1,0 +1,75 @@
+# record-find: find lists registered paths under a folder. --tag matches
+# the tags that apply, inherited ones included, in path order; --own-tag
+# only what is set on the path itself. A page that is not the last carries
+# a cursor.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+# LAB is the registered path of lab, worked out without Varve.
+[!windows] exec sh lab-path.sh
+[windows] exec jq -n -r --arg work $WORK -f lab-path-windows.jq
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+# The record, as record-edit leaves it:
+#
+#   lab/atlas          project=atlas owner=ml//dana-okafor retention=keep
+#   lab/atlas/drafts   nothing of its own, never measured
+#   lab/atlas/runs/42  retention=scratch
+varve register lab/atlas --description 'Atlas // retrieval experiments' --tag owner=ml//dana-okafor --tag project=atlas --tag retention=keep --attr rng.seed=7 --attr-json complete=true
+varve register lab/atlas/drafts --no-refresh
+varve tag lab/atlas/runs/42 retention=scratch
+
+varve find lab
+stdout '^work:'${LAB@R}'/atlas/drafts +— +— +— +never$'
+stdout '^work:'${LAB@R}'/atlas/runs/42 +directory +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago$'
+
+varve find lab --tag project=atlas -o json
+stdin stdout
+exec jq -S 'if has("next_cursor") and has("groups") then {total, next_cursor, groups, paths: [.items[].path]} else error("next_cursor or groups is missing") end'
+cmpvars stdout want/find-project.json LAB
+
+varve find lab --own-tag project=atlas -o json
+stdin stdout
+exec jq -S 'if has("next_cursor") and has("groups") then {total, next_cursor, groups, paths: [.items[].path]} else error("next_cursor or groups is missing") end'
+cmpvars stdout want/find-own-project.json LAB
+
+# lab itself has no project tag.
+varve find lab --tag project=atlas
+stdout '^work:'${LAB@R}'/atlas/runs/42 '
+! stdout '^work:'${LAB@R}' '
+
+varve find lab --tag project=atlas --limit 1 -o json
+stdin stdout
+exec jq -e --arg lab $LAB 'has("groups") and .total == 3 and (.next_cursor | type == "string" and length > 0) and [.items[].path] == [$lab + "/atlas"]'
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab-path-windows.jq --
+# The same on Windows, where a Filesystem is a drive: the work directory
+# without its drive letter, with / between folders, and then /lab.
+$work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
+-- want/find-project.json --
+{
+  "groups": {},
+  "next_cursor": null,
+  "paths": [
+    "@LAB@/atlas",
+    "@LAB@/atlas/drafts",
+    "@LAB@/atlas/runs/42"
+  ],
+  "total": 3
+}
+-- want/find-own-project.json --
+{
+  "groups": {},
+  "next_cursor": null,
+  "paths": [
+    "@LAB@/atlas"
+  ],
+  "total": 1
+}

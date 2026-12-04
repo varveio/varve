@@ -1,0 +1,39 @@
+# Plain du lists a Bucket without an inventory when live listing is on.
+
+cp $SCENARIO_HELPERS/s3-example-kept.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-kept --slug plain --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+
+varve du plain:atlas/ -d 0 -o json
+empty stderr
+stdin stdout
+exec jq -e '.inventory_id == null and .subtree.file_count == 2'
+
+varve storage edit plain --no-live-listing
+rm asked
+! varve du plain:
+status 1
+empty stdout
+cmp stderr want/live-off.txt
+
+! varve du plain:atlas/ -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "INVENTORY_REQUIRED" and .error.details.reason == "live_listing_off"'
+absent asked
+
+varve storage add lab --slug work --no-refresh
+varve du lab -d 0 -o json
+empty stderr
+stdin stdout
+exec jq -e '.inventory_id == null and .subtree.file_count == 1 and .subtree.size_bytes == 5'
+
+-- lab/notes.txt --
+four
+-- want/live-off.txt --
+error: plain is not read live
+  to allow live reads: varve storage edit plain --live-listing

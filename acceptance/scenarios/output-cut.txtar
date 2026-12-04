@@ -1,0 +1,204 @@
+# output-cut: a list prints 100 rows unless told otherwise, and says on
+# standard error that it was cut; JSON carries the cursor. --all follows
+# the cursor to the end. With -o tsv the rows of a page are printed as
+# that page is answered, so a page that fails leaves the rows before it
+# on standard output, with exit 1 and the error.
+#
+# A list is in path order, comparing bytes, so the first column of a
+# table is the paths made below in that order, each once.
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+
+exec jq -n '{items: [range(150) | {path: ("many/" + (. | tostring) + "/")}]}'
+cp stdout many.json
+exec jq -r '[.items[].path] | sort | .[] | "archive:" + .' many.json
+cp stdout want-rows.txt
+exec jq -r '[.items[].path] | sort | .[:100] | .[] | "archive:" + .' many.json
+cp stdout want-rows-100.txt
+exec jq -r '[.items[].path] | sort | .[:7] | .[] | "archive:" + .' many.json
+cp stdout want-rows-7.txt
+varve register archive: -f many.json
+
+varve find archive:many/
+stdout '\APATH +KIND +FILES +SIZE +REFRESHED\n'
+stderr '\Anote: 100 of 150 shown; --all for every row\n\z'
+cp stdout got.txt
+exec awk 'NR > 1 { print $1 }' got.txt
+cmp stdout want-rows-100.txt
+
+varve find archive:many/ --limit 7
+stderr '\Anote: 7 of 150 shown; --all for every row\n\z'
+cp stdout got.txt
+exec awk 'NR > 1 { print $1 }' got.txt
+cmp stdout want-rows-7.txt
+
+varve find archive:many/ -o json
+stdin stdout
+exec jq -e '(.items | length) == 100 and .total == 150 and (.next_cursor | type) == "string"'
+
+# --all: every row, and in JSON one body of the same shape with no cursor.
+varve find archive:many/ --all
+empty stderr
+cp stdout got.txt
+exec awk 'NR > 1 { print $1 }' got.txt
+cmp stdout want-rows.txt
+varve find archive:many/ --all -o json
+cp stdout got.json
+exec jq -e '(keys | sort) == ["groups", "items", "next_cursor", "total"] and (.items | length) == 150 and .total == 150 and .next_cursor == null' got.json
+exec jq -r '.items[] | "archive:" + .path' got.json
+cmp stdout want-rows.txt
+
+# What -o tsv prints in the end is the pages joined: one header row, and
+# every row once and in order.
+varve find archive:many/ --all -o tsv --no-header
+empty stderr
+stdin stdout
+exec awk -F '\t' '{ print "archive:" $2 }'
+cmp stdout want-rows.txt
+varve find archive:many/ --all -o tsv
+stdin stdout
+exec awk 'END { print NR }'
+stdout '^151$'
+
+# The list is asked through a server, and relay.py, between the two,
+# passes the first page on and fails the request for the second. It keeps
+# that failure back until tee has sent it the header row and the hundred
+# rows of the first page: a build that prints them only once it has every
+# page waits in vain, and gets another error than the one expected.
+freeport SERVER
+[!windows] varve serve --listen 127.0.0.1:$SERVER &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$SERVER &
+waitfor tcp 127.0.0.1:$SERVER
+waitfor file $VARVE_HOME/serve-token
+freeport RELAY
+exec python3 relay.py $RELAY $SERVER reader-port &
+waitfor tcp 127.0.0.1:$RELAY
+waitfor file reader-port
+capture READER reader-port
+env VARVE_ENDPOINT=http://127.0.0.1:$RELAY
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+tee 127.0.0.1:$READER
+! varve find archive:many/ --all -o tsv
+status 1
+stderr '^error: the scenario failed the second page$'
+cp stdout got.tsv
+exec awk -F '\t' '$1 == "storage_id" { headers++ } END { print NR, headers + 0 }' got.tsv
+stdout '^101 1$'
+exec awk -F '\t' 'NR > 1 { print "archive:" $2 }' got.tsv
+cmp stdout want-rows-100.txt
+
+env VARVE_ENDPOINT=
+env VARVE_TOKEN_FILE=
+interrupt
+[!windows] status 0
+-- relay.py --
+# Stands between the command line and `varve serve`: python3 relay.py
+# PORT SERVER FILE listens on PORT of this machine, passes each request
+# on to the server at the port SERVER of this machine, and gives back what
+# the server answered. One kind of request it does not pass on: a request
+# for a later page of a list, which is one whose body has a `cursor`. That
+# one is answered 500, with the contract's error object.
+#
+# That answer waits for the first page to be printed. The scenario's tee
+# line sends the command line's standard output to a port of this machine
+# that the system chose and that FILE then names, and the 500 is given once
+# FIRST_PAGE whole lines of it have been read there. If they have not been
+# read LIMIT seconds after the request, the answer is a 500 with another
+# message, which fails the scenario.
+import http.client
+import http.server
+import json
+import os
+import signal
+import socket
+import sys
+import threading
+
+SERVER = int(sys.argv[2])
+FIRST_PAGE = 101  # the header row and the hundred rows of a page
+LIMIT = 10
+PRINTED = threading.Event()
+
+
+def failure(message):
+    return {"error": {"code": "INTERNAL", "message": message, "details": {}, "request_id": None}}
+
+
+def read_printed(listener):
+    """Sets PRINTED when the tee has sent the lines of the first page."""
+    reader, _ = listener.accept()
+    lines = 0
+    while True:
+        printed = reader.recv(65536)
+        if not printed:
+            return
+
+        lines += printed.count(b"\n")
+        if lines >= FIRST_PAGE:
+            PRINTED.set()
+
+
+class Relay(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def relay(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if later_page(body):
+            message = "the scenario failed the second page"
+            if not PRINTED.wait(LIMIT):
+                message = "the first page was not printed before the answer to the second"
+            self.answer(500, [("Content-Type", "application/json")], json.dumps(failure(message)).encode())
+            return
+
+        # The server refuses a Host that is not its own: the connection
+        # to it writes that header.
+        headers = {name: value for name, value in self.headers.items() if name.lower() != "host"}
+        server = http.client.HTTPConnection("127.0.0.1", SERVER)
+        server.request(self.command, self.path, body, headers)
+        answer = server.getresponse()
+        data = answer.read()
+        server.close()
+
+        kept = [
+            (name, value)
+            for name, value in answer.getheaders()
+            if name.lower() not in ("connection", "content-length", "date", "server", "transfer-encoding")
+        ]
+        self.answer(answer.status, kept, data)
+
+    def answer(self, status, headers, data):
+        self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = relay
+
+    def log_message(self, *args):
+        pass
+
+
+def later_page(body):
+    try:
+        request = json.loads(body)
+    except ValueError:
+        return False
+
+    return isinstance(request, dict) and request.get("cursor") is not None
+
+
+signal.signal(signal.SIGTERM, lambda *args: os._exit(0))
+signal.signal(signal.SIGINT, lambda *args: os._exit(0))
+# The reader's port is chosen once the relay's is taken, so the two differ,
+# and FILE is whole when it appears.
+relay = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Relay)
+relay.daemon_threads = True
+reader = socket.create_server(("127.0.0.1", 0))
+threading.Thread(target=read_printed, args=(reader,), daemon=True).start()
+with open(sys.argv[3] + ".part", "w") as port:
+    port.write(f"{reader.getsockname()[1]}\n")
+os.replace(sys.argv[3] + ".part", sys.argv[3])
+relay.serve_forever()

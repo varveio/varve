@@ -1,0 +1,36 @@
+x-experimental: true
+description: >-
+  Experimental.
+  One file whose length the listing records, named as
+  `UsageAddress` says.
+allOf:
+  - $ref: 'UsageAddress.yaml'
+  - type: object
+    required: [size_bytes, allocated_bytes, last_modified_at]
+    properties:
+      size_bytes:
+        type: integer
+        format: int64
+        minimum: 0
+        description: >-
+          The file's length, as the listing records it; 0 is a
+          file measured as empty. A file with no recorded length
+          is no row (`UsageParts.largest_files`), so
+          this is never null and never a 0 that stands for an
+          unknown length.
+      allocated_bytes:
+        type: integer
+        format: int64
+        minimum: 0
+        nullable: true
+        description: >-
+          The file's own space on disk, as the listing records it
+          (`EntryFacts.allocated_bytes`). Null for a Bucket's
+          object, where the platform does not report it, and for a
+          file whose space on disk the listing does not record.
+      last_modified_at:
+        oneOf:
+          - $ref: 'Timestamp.yaml'
+          - $ref: 'NullValue.yaml'
+        nullable: true
+        x-go-type: Timestamp

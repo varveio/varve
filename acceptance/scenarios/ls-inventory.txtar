@@ -1,0 +1,41 @@
+# Plain ls lists live until an inventory is in use, then reads that inventory.
+
+cp $SCENARIO_HELPERS/s3-example-kept.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-kept --slug plain --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+
+varve ls plain:atlas/ -o json
+empty stderr
+stdin stdout
+exec jq -e '.listing.source == "live" and .listing.inventory_id == null and ([.items[].path] | sort) == ["atlas/2026/", "atlas/drafts/"]'
+
+varve storage edit plain --no-live-listing
+rm asked
+! varve ls plain:atlas/ -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "INVENTORY_REQUIRED" and .error.details.reason == "live_listing_off"'
+absent asked
+varve storage edit plain --live-listing
+
+varve inventory create plain --anonymous
+rm asked
+
+# MODIFIED is the objects' real age, so rows are matched, not compared.
+varve ls plain:
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\nNAME +KIND +FILES +SIZE +MODIFIED +REGISTERED\n'
+stdout '^atlas/? +prefix +2 +50\.8 TiB +'
+stdout '^logs/? +prefix +1,500 +1\.5 MiB +'
+stdout '^README +object +1 +100 B +'
+! stdout 'Listed live'
+! stdout 'Folder totals require an inventory'
+
+varve ls plain:atlas/ -o json
+stdin stdout
+exec jq -e '.listing.source == "inventory" and .listing.inventory_id != null and ([.items[] | [.path, .subtree.file_count]] | sort) == [["atlas/2026/", 1], ["atlas/drafts/", 1]]'
+
+absent asked

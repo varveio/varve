@@ -1,0 +1,7 @@
+type: object
+description: Tag values by key. Each key is a `Key`.
+additionalProperties:
+  $ref: 'TagValue.yaml'
+example:
+  project: atlas
+  retention: keep

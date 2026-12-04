@@ -1,0 +1,5 @@
+  - code: STORAGE_NOT_LISTABLE
+    sentence: the message
+    message: 'Say what the lister cannot read and name the storage or unknown provider. [Rules](spec/cli/errors-storage.md#the-unlistable-storage-message).'
+    steps:
+      - 'For `ls --live`, show how to read the saved listing after a live listing fails. [Rules](spec/cli/errors-storage.md#the-unlistable-storage-step).'

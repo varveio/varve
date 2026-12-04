@@ -1,0 +1,21 @@
+type: object
+description: Where a path matched the search terms.
+required: [fields, keys]
+properties:
+  fields:
+    type: array
+    description: The fields in which at least one term was found, in this order.
+    minItems: 1
+    uniqueItems: true
+    items:
+      type: string
+      enum: [path, description, tags, attributes]
+  keys:
+    type: array
+    description: The attribute keys whose key or value matched, sorted; empty when no attribute matched.
+    uniqueItems: true
+    items:
+      $ref: 'Key.yaml'
+example:
+  fields: [path, attributes]
+  keys: [git.commit]

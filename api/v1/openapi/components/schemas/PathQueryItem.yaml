@@ -1,0 +1,61 @@
+description: >-
+  A registered path as a query returns it, with where the search terms
+  were found.
+allOf:
+  - $ref: 'Path.yaml'
+  - type: object
+    required: [match]
+    properties:
+      match:
+        oneOf:
+          - $ref: 'PathMatch.yaml'
+          - $ref: 'NullValue.yaml'
+        nullable: true
+        x-go-type: PathMatch
+        description: Where the terms matched; null when the query has no `terms`.
+      storage_slug:
+        oneOf:
+          - $ref: 'Slug.yaml'
+          - $ref: 'NullValue.yaml'
+        nullable: true
+        x-go-type: Slug
+        x-experimental: true
+        description: >-
+          The slug of the path's storage. Experimental.
+example:
+  storage_id: bk_d6jc2u0fctc5g3p2m7hg
+  path: atlas/2026/
+  registered_at: '2026-11-19T12:00:00.000000000Z'
+  updated_at: '2026-11-19T12:00:00.000000000Z'
+  description: Atlas results kept for the 2026 paper
+  tags:
+    project: atlas
+  effective_tags:
+    project:
+      value: atlas
+      inherited: false
+      inherited_from: null
+  attributes: {}
+  observation:
+    observed_at: '2026-11-24T03:10:00.000000000Z'
+    source: inventory
+    inventory_id: inv_d6jd41gfctc5g3p2m7j0
+    kind: prefix
+    coverage: full
+    entry: null
+    subtree:
+      file_count: 310
+      size_bytes: 8246337208
+      allocated_bytes: null
+      unsized_files: 0
+      unmeasured_entries: 0
+      last_modified_at: '2026-10-02T11:00:00.000000000Z'
+    exclusions:
+      permission_denied: 0
+      nested_mount: 0
+      symlink: 0
+      over_budget: 0
+      io_error: 0
+  match:
+    fields: [description]
+    keys: []

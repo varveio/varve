@@ -1,0 +1,12 @@
+type: object
+description: A registered path that a refresh served and left as it was.
+required: [path, reason]
+properties:
+  path:
+    type: string
+    description: The path inside the storage.
+  reason:
+    $ref: 'UnchangedReason.yaml'
+example:
+  path: atlas/2027/
+  reason: registered_later

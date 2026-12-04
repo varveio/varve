@@ -1,0 +1,20 @@
+# ls --refresh refuses an imported listing and gives the live rerun.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve inventory create lake -o json
+capture LISTING stdout '"location": *"([^"]+)"'
+
+env VARVE_HOME=$WORK/import-record
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve inventory import lake $LISTING
+! varve ls lake:reg/mid/f/ --refresh
+status 1
+empty stdout
+stderr '\Aerror: the inventory in use was imported\n  to read it live: varve ls --live lake:reg/mid/f/\n\z'

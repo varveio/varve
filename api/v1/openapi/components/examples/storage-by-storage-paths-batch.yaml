@@ -1,0 +1,33 @@
+PathBatchRequestTwo:
+  summary: Register one run and remove a tag from another, together or not at all
+  value:
+    items:
+      - path: atlas/runs/43
+        description: 'Run 43: reranker on'
+        tags:
+          retention: scratch
+      - path: atlas/runs/42
+        tags:
+          stage: null
+    atomic: true
+PathBatchResultOneInvalid:
+  summary: An atomic batch with one invalid item writes nothing
+  value:
+    storage_id: fs_d6jc2s8fctc5g3p2m7g0
+    dry_run: false
+    atomic: true
+    items:
+      - path: atlas/runs/43
+        status: skipped
+        error: null
+        result: null
+      - path: atlas/runs/44
+        status: invalid
+        error:
+          code: INVALID_KEY
+          message: the tag key "Stage" has an uppercase letter
+          details:
+            key: Stage
+            reason: grammar
+          request_id: null
+        result: null

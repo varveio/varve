@@ -1,0 +1,11 @@
+type: object
+x-experimental: true
+description: Experimental. How many entries of one kind are at or under the path.
+required: [kind, entry_count]
+properties:
+  kind:
+    $ref: 'EntryKind.yaml'
+  entry_count:
+    type: integer
+    format: int64
+    minimum: 0

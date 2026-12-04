@@ -1,0 +1,99 @@
+type: object
+description: >-
+  How to refresh a path. Every member is optional, and so is the
+  body; `refreshPath` says what each does, and which of them a
+  refresh of a root takes.
+additionalProperties: false
+properties:
+  source:
+    allOf:
+      - $ref: 'Source.yaml'
+    x-experimental: true
+    description: >-
+      Experimental override of where to read from. Without it `refreshPath` chooses. For
+      the root of a storage `inventory` is refused, with
+      `INVALID_REQUEST` and the field `source`: a root is always
+      listed anew. Which field a request names that is refused
+      for more than one member, `inventory_id` among them, is
+      settled by `refreshPath` alone, in its one order of these
+      checks (check 4 of *The order of the checks*, and *A
+      listing named* in spec/api/refreshPath-named-listing.md); this description defers
+      to it.
+  # `inventory_id` is reserved for a Bucket: a request that gives
+  # it for a path of one is refused.
+  inventory_id:
+    allOf:
+      - $ref: 'InventoryID.yaml'
+    x-experimental: true
+    description: |
+      Experimental.
+      The inventory to read, in place of the one in use: a
+      listing of one prefix that the path is at or under, or a
+      listing of the whole storage.
+
+      The full rules are in spec/api/schemas/RefreshRequest.md#inventory_id, beside this file.
+  expected_inventory_id:
+    allOf:
+      - $ref: 'InventoryID.yaml'
+    description: >-
+      With the source `inventory`: the inventory that must be the
+      one in use, or the request is refused with
+      `INVENTORY_CONFLICT`. It selects nothing; `inventory_id`
+      selects, and the two are not given together: a request
+      with both is refused with `INVALID_REQUEST`. This
+      description fixes no `details.field`: the field such a
+      request names is settled by the one order `refreshPath`
+      gives (check 4 of *The order of the checks*, and *A
+      listing named* in spec/api/refreshPath-named-listing.md).
+  require_full:
+    type: boolean
+    default: false
+    description: >-
+      Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when
+      any path the read serves would get a `truncated`
+      observation or be kept as `not_reached`. A path kept as
+      `superseded` or `registered_later` does not refuse the
+      request, and a read after which no path gets a new
+      observation for those two reasons alone is answered 200.
+  max_duration_seconds:
+    type: integer
+    minimum: 1
+    description: >-
+      The longest a live read may take: one deadline, this many
+      seconds after the read began, for all the read does. A
+      read that is still going then ends there, whether it is
+      between two entries or waiting for the disk or the
+      provider to answer, which is no failure: what it had read
+      is published, `truncated` for the path named and for every
+      path under which something was left out, and a path at
+      which it had found nothing by then, the path named
+      included, keeps what it has (`not_reached`). A read that
+      was done before then is not affected. Without it the read
+      has no time limit.
+  max_entry_count:
+    type: integer
+    format: int64
+    minimum: 1
+    description: >-
+      The most entries a live read may list below the path named:
+      files and folders of a Filesystem, objects of a Bucket. The
+      path named is not one of them. The read is stopped when it
+      meets one entry more, which is no failure: what the entries
+      it listed give is published, the path named as `truncated`.
+      A path with exactly this many entries below it, and no
+      more, is read to its end: reaching the limit does not
+      itself stop the read or make it `truncated`, and its
+      coverage is what the read would have with no limit.
+  anonymous:
+    type: boolean
+    default: false
+    description: >-
+      Read a Bucket without credentials: a live read, or the
+      listing a refresh of the root starts. A Bucket whose
+      `Storage.anonymous` is true is read so without it. Refused
+      for a Filesystem and with the source `inventory`, whichever
+      value it has. With `source: live`, it is all a refresh of a
+      root takes.
+example:
+  source: live
+  max_duration_seconds: 60

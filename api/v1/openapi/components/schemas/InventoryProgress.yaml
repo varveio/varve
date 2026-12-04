@@ -1,0 +1,71 @@
+type: object
+description: >-
+  How far a listing has got: the latest report of the current
+  attempt. It is for showing that the listing moves; the figures
+  that count are in `result`.
+required: [entry_count, size_bytes, allocated_bytes, updated_at]
+properties:
+  entry_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      The entries this attempt has listed so far: a Bucket's
+      objects, a Filesystem's files and folders alike. An entry
+      can be a folder, so this is not a `file_count`.
+  size_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      The sum of the lengths of the files and objects among them.
+      Never null, as `InventoryResult.size_bytes` can be: only a
+      managed attempt reports progress and it records every length
+      it lists, while an imported listing, which may record none,
+      enters the record `completed`.
+  allocated_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      The space on disk of the entries among them, as
+      `SubtreeFacts.allocated_bytes` defines it; null for a
+      Bucket, and where the lister does not measure it. The two
+      sizes go together here as everywhere (spec/api/wire-rules.md, *Sizes*).
+  updated_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: When the lister made this report.
+  phase:
+    type: string
+    enum: [listing, draining, publishing, finished]
+    x-experimental: true
+    description: >-
+      What the lister is doing: `listing` the storage, `draining`
+      what it has listed to its files, `publishing` the result, or
+      `finished`. Experimental.
+  retained_entry_count:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    x-experimental: true
+    description: >-
+      The entries this attempt carried forward from the earlier
+      attempts of the inventory: what a resumed listing keeps of
+      the attempts before it and does not list again. They are not
+      among `entry_count`, which counts what this attempt has
+      listed itself, so the listing holds the two together. 0 when
+      the lister reports that it kept none, as a first attempt
+      does. The member is left out when it does not report the
+      figure, which is not known then and is no 0: the server
+      never sends it null. A resumed attempt that has listed
+      nothing yet and kept 7 entries of the attempt before it has
+      `entry_count` 0 and `retained_entry_count` 7.
+      Experimental.
+example:
+  entry_count: 31200
+  size_bytes: 844102266880
+  allocated_bytes: null
+  updated_at: '2026-11-26T09:20:14.000000000Z'

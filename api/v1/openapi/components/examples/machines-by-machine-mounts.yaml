@@ -1,0 +1,41 @@
+MountReportDevbox:
+  summary: The root disk and the data disk of `devbox`
+  value:
+    machine_id: mch_d6jc2rofctc5g3p2m7f0
+    mounts:
+    - path: /
+      label: null
+      docker_volume: null
+      device: /dev/nvme0n1p2
+      filesystem_type: ext4
+      kind: local
+      space:
+        total_bytes: 250790436864
+        free_bytes: 180353347584
+        available_bytes: 167540989952
+      container_root: false
+      parent_path: null
+      covered_by: null
+      omitted_mount_count: 1
+      omitted_reason: null
+      recommendation: add
+      marker_recommended: false
+      storage_id: null
+    - path: /mnt/work
+      label: null
+      docker_volume: null
+      device: /dev/nvme1n1p1
+      filesystem_type: ext4
+      kind: local
+      space:
+        total_bytes: 1000204886016
+        free_bytes: 412316860416
+        available_bytes: 361301037056
+      container_root: false
+      parent_path: /
+      covered_by: null
+      omitted_mount_count: 0
+      omitted_reason: null
+      recommendation: add
+      marker_recommended: false
+      storage_id: fs_d6jc2s8fctc5g3p2m7g0

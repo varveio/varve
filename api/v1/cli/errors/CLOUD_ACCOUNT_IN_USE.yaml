@@ -1,0 +1,4 @@
+  - code: CLOUD_ACCOUNT_IN_USE
+    sentence: '`1 Bucket belongs to SLUG`, or `N Buckets belong to SLUG`'
+    steps:
+      - '`to unlink one: varve storage edit BUCKET --remove-cloud-account`'

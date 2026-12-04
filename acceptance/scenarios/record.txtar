@@ -1,0 +1,173 @@
+# record: register a path and show it. A new path gets a short live
+# reading; a repeat creates, changes and reads nothing, and hands back the
+# path as it was. --no-refresh registers without reading.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/targets-local-view.jq view.jq
+
+# LAB is the registered path of lab, worked out without Varve.
+[!windows] exec sh lab-path.sh
+[windows] exec jq -n -r --arg work $WORK -f lab-path-windows.jq
+capture LAB stdout
+
+# A machine's first slug is its host name; naming it first leaves work
+# free on a host of any name.
+varve machine edit --slug devbox
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+
+! varve show lab/atlas
+status 1
+empty stdout
+cmpvars stderr want/not-registered.txt LAB
+
+! varve show lab/atlas -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED"'
+
+# Two files, 31 bytes, are under lab/atlas.
+varve register lab/atlas --description 'Atlas experiments' --tag project=atlas --attr git.commit=a1b2c3d
+stdout '\ARegistered work:'${LAB@R}'/atlas \(2 files, (—|[0-9.]+ (B|KiB|MiB)) on disk\)\n'
+
+varve show lab/atlas
+capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture MEASURED stdout '^Path measured: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC), live$'
+capture MODIFIED stdout '^Modified: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture ALLOCATED stdout '^On disk: +([0-9.]+ (B|KiB|MiB))$'
+cmpvars stdout want/atlas.txt LAB REGISTERED MEASURED MODIFIED ALLOCATED
+
+varve show lab/atlas -o json
+cp stdout atlas.json
+exec jq -S -f view.jq atlas.json
+cmpvars stdout want/atlas.json LAB FS
+
+varve register lab/atlas
+stdout '\Awork:'${LAB@R}'/atlas is already registered\n'
+
+varve register lab/atlas -o json
+cp stdout got.json
+exec jq -S -f view.jq got.json
+cmpvars stdout want/atlas-repeat.json LAB FS
+exec jq -e --slurpfile first atlas.json '.registration == $first[0]' got.json
+
+# The path need not exist.
+varve register lab/atlas/drafts --no-refresh --description 'to be written' -o json
+stdin stdout
+exec jq -S -f view.jq
+cmpvars stdout want/drafts.json LAB FS
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab-path-windows.jq --
+# The same on Windows, where a Filesystem is a drive: the work directory
+# without its drive letter, with / between folders, and then /lab.
+$work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
+-- want/not-registered.txt --
+error: work:@LAB@/atlas is not registered
+  nearest registered path: work:@LAB@
+  to register it: varve register work:@LAB@/atlas
+-- want/atlas.txt --
+Path:           work:@LAB@/atlas
+Description:    Atlas experiments
+Registered:     @REGISTERED@
+Tags:           project=atlas
+Attributes:     git.commit=a1b2c3d
+Path measured:  @MEASURED@, live
+Kind:           directory
+Coverage:       full
+Files:          2
+On disk:        @ALLOCATED@
+Size:           31 B
+Modified:       @MODIFIED@
+-- want/atlas.json --
+{
+  "attributes": {
+    "git.commit": "a1b2c3d"
+  },
+  "description": "Atlas experiments",
+  "effective_tags": {
+    "project": {
+      "inherited": false,
+      "inherited_from": null,
+      "value": "atlas"
+    }
+  },
+  "observation": {
+    "coverage": "full",
+    "kind": "directory",
+    "source": "live"
+  },
+  "path": "@LAB@/atlas",
+  "registered_at": "TIME",
+  "storage_id": "@FS@",
+  "tags": {
+    "project": "atlas"
+  },
+  "updated_at": "TIME"
+}
+-- want/atlas-repeat.json --
+{
+  "changed": false,
+  "created": false,
+  "refresh": {
+    "error": null,
+    "outcome": "skipped",
+    "source": null
+  },
+  "registration": {
+    "attributes": {
+      "git.commit": "a1b2c3d"
+    },
+    "description": "Atlas experiments",
+    "effective_tags": {
+      "project": {
+        "inherited": false,
+        "inherited_from": null,
+        "value": "atlas"
+      }
+    },
+    "observation": {
+      "coverage": "full",
+      "kind": "directory",
+      "source": "live"
+    },
+    "path": "@LAB@/atlas",
+    "registered_at": "TIME",
+    "storage_id": "@FS@",
+    "tags": {
+      "project": "atlas"
+    },
+    "updated_at": "TIME"
+  }
+}
+-- want/drafts.json --
+{
+  "changed": true,
+  "created": true,
+  "refresh": {
+    "error": null,
+    "outcome": "skipped",
+    "source": null
+  },
+  "registration": {
+    "attributes": {},
+    "description": "to be written",
+    "effective_tags": {
+      "project": {
+        "inherited": true,
+        "inherited_from": "@LAB@/atlas",
+        "value": "atlas"
+      }
+    },
+    "observation": null,
+    "path": "@LAB@/atlas/drafts",
+    "registered_at": "TIME",
+    "storage_id": "@FS@",
+    "tags": {},
+    "updated_at": "TIME"
+  }
+}

@@ -1,0 +1,68 @@
+# Each reader refreshes a different folder before reading the inventory.
+# A plain read of that folder then gives the updated answer.
+
+cp $SCENARIO_HELPERS/cost-summary-disk-size.sh disk-size.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'the mount guards need sh, df and find'
+
+# A disk already marked for another record, or a mount too large to list.
+exec sh where.sh marker live-read-refresh-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:live-read-refresh-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh live-read-refresh-big-mount
+env PATH=$WORK/bin
+[exec:live-read-refresh-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work --no-refresh
+
+varve inventory create work
+cp new.txt lab/usage/new.txt
+cp new.txt lab/report/new.txt
+cp new.txt lab/browse/new.txt
+exec sync
+exec sh disk-size.sh lab/usage
+capture USAGE_SIZE stdout
+exec sh disk-size.sh lab/report
+capture REPORT_SIZE stdout
+exec sh disk-size.sh lab/browse/new.txt
+capture NEW_SIZE stdout
+exec sh disk-size.sh lab/browse/old.txt
+capture OLD_SIZE stdout
+
+varve du lab/usage --depth 0 --refresh
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+s ago \(some rows are newer\)\n'
+stdout '^work:(\S+/)?lab/usage +2 +'$USAGE_SIZE' +[0-9]+s ago$'
+varve du lab/usage --depth 0
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago \(some rows are newer\)\n'
+stdout '^work:(\S+/)?lab/usage +2 +'$USAGE_SIZE' +[0-9]+s ago$'
+
+varve summary lab/report --refresh
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+s ago\n'
+stdout '^work:(\S+/)?lab/report +2 files · '$REPORT_SIZE' on disk$'
+varve summary lab/report
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
+stdout '^work:(\S+/)?lab/report +2 files · '$REPORT_SIZE' on disk$'
+
+varve ls lab/browse --refresh
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+s ago\n'
+stdout '^new\.txt +file +1 +'$NEW_SIZE' +[0-9]+[smhd] ago *$'
+stdout '^old\.txt +file +1 +'$OLD_SIZE' +[0-9]+[smhd] ago *$'
+varve ls lab/browse
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
+stdout '^new\.txt +file +1 +'$NEW_SIZE' +[0-9]+[smhd] ago *$'
+stdout '^old\.txt +file +1 +'$OLD_SIZE' +[0-9]+[smhd] ago *$'
+
+-- lab/usage/old.txt --
+old
+-- lab/report/old.txt --
+old
+-- lab/browse/old.txt --
+old
+-- new.txt --
+new file

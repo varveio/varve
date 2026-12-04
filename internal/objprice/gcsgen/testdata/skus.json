@@ -1,0 +1,2505 @@
+{
+ "skus": [
+  {
+   "skuId": "5A75-E003-2CBF",
+   "description": "Archive Storage Europe Multi-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "europe"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 2400000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "europe-central2",
+     "europe-north1",
+     "europe-north2",
+     "europe-southwest1",
+     "europe-west1",
+     "europe-west10",
+     "europe-west11",
+     "europe-west12",
+     "europe-west13",
+     "europe-west14",
+     "europe-west3",
+     "europe-west4",
+     "europe-west5",
+     "europe-west7",
+     "europe-west8",
+     "europe-west9"
+    ]
+   }
+  },
+  {
+   "skuId": "4E05-6445-0415",
+   "description": "Archive Storage Europe Multi-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "europe"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 80000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "europe-central2",
+     "europe-north1",
+     "europe-north2",
+     "europe-southwest1",
+     "europe-west1",
+     "europe-west10",
+     "europe-west11",
+     "europe-west12",
+     "europe-west13",
+     "europe-west14",
+     "europe-west3",
+     "europe-west4",
+     "europe-west5",
+     "europe-west7",
+     "europe-west8",
+     "europe-west9"
+    ]
+   }
+  },
+  {
+   "skuId": "EC4B-C190-470D",
+   "description": "Archive Storage Iowa",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 1200000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "2369-5D06-608E",
+   "description": "Archive Storage Iowa (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 40000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "1812-4463-DC8E",
+   "description": "Archive Storage Iowa Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 1400000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "AA0B-6AB4-D4DA",
+   "description": "Archive Storage Iowa Dual-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 46660
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "5C49-0E06-BAF4",
+   "description": "Archive Storage Iowa/South Carolina Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "nam4"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 2800000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "3D31-B8EA-B41E",
+   "description": "Archive Storage Iowa/South Carolina Dual-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "nam4"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 93330
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "03D9-C86E-54F8",
+   "description": "Archive Storage South Carolina",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 1200000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "7FE3-080B-8702",
+   "description": "Archive Storage South Carolina (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 40000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "E5D5-663B-A9DC",
+   "description": "Archive Storage South Carolina Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 1400000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "967C-9CDF-054F",
+   "description": "Archive Storage South Carolina Dual-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 46660
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "1EA2-2E06-552E",
+   "description": "Archive Storage US Multi-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 2400000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-central2",
+     "us-central3",
+     "us-central4",
+     "us-central5",
+     "us-east1",
+     "us-east4",
+     "us-east5",
+     "us-east7",
+     "us-east8",
+     "us-east9",
+     "us-south1",
+     "us-west1",
+     "us-west2",
+     "us-west3",
+     "us-west4",
+     "us-west5",
+     "us-west6",
+     "us-west7",
+     "us-west8"
+    ]
+   }
+  },
+  {
+   "skuId": "907D-993B-C958",
+   "description": "Archive Storage US Multi-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ArchiveStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 80000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-central2",
+     "us-central3",
+     "us-central4",
+     "us-central5",
+     "us-east1",
+     "us-east4",
+     "us-east5",
+     "us-east7",
+     "us-east8",
+     "us-east9",
+     "us-south1",
+     "us-west1",
+     "us-west2",
+     "us-west3",
+     "us-west4",
+     "us-west5",
+     "us-west6",
+     "us-west7",
+     "us-west8"
+    ]
+   }
+  },
+  {
+   "skuId": "E324-3A47-63B4",
+   "description": "Autoclass Standard Storage Iowa",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "Storage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 20000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "6CCC-4CDD-383C",
+   "description": "Coldline Storage Europe Multi-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "europe"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 7000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "europe-central2",
+     "europe-north1",
+     "europe-north2",
+     "europe-southwest1",
+     "europe-west1",
+     "europe-west10",
+     "europe-west11",
+     "europe-west12",
+     "europe-west13",
+     "europe-west14",
+     "europe-west3",
+     "europe-west4",
+     "europe-west5",
+     "europe-west7",
+     "europe-west8",
+     "europe-west9"
+    ]
+   }
+  },
+  {
+   "skuId": "8C3D-1047-DDD3",
+   "description": "Coldline Storage Europe Multi-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "europe"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 233330
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "europe-central2",
+     "europe-north1",
+     "europe-north2",
+     "europe-southwest1",
+     "europe-west1",
+     "europe-west10",
+     "europe-west11",
+     "europe-west12",
+     "europe-west13",
+     "europe-west14",
+     "europe-west3",
+     "europe-west4",
+     "europe-west5",
+     "europe-west7",
+     "europe-west8",
+     "europe-west9"
+    ]
+   }
+  },
+  {
+   "skuId": "D716-3E59-667B",
+   "description": "Coldline Storage Iowa",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 4000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "A03B-4D93-68BB",
+   "description": "Coldline Storage Iowa (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 133330
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "87C4-C9AA-E27E",
+   "description": "Coldline Storage Iowa Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 4400000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "B0A3-F1AA-445E",
+   "description": "Coldline Storage Iowa Dual-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 146660
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "6E87-6282-15AF",
+   "description": "Coldline Storage Iowa/South Carolina Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "nam4"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 8800000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "500F-E221-2FDB",
+   "description": "Coldline Storage Iowa/South Carolina Dual-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "nam4"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 293330
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "D85F-8CE9-F6EF",
+   "description": "Coldline Storage South Carolina",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 4000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "1522-CED6-9F5A",
+   "description": "Coldline Storage South Carolina (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 133330
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "3EB6-A5B2-36BB",
+   "description": "Coldline Storage South Carolina Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 4400000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "1100-43B3-7201",
+   "description": "Coldline Storage South Carolina Dual-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 146660
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "37C4-203D-1024",
+   "description": "Coldline Storage US Multi-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 7000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-central2",
+     "us-central3",
+     "us-central4",
+     "us-central5",
+     "us-east1",
+     "us-east4",
+     "us-east5",
+     "us-east7",
+     "us-east8",
+     "us-east9",
+     "us-south1",
+     "us-west1",
+     "us-west2",
+     "us-west3",
+     "us-west4",
+     "us-west5",
+     "us-west6",
+     "us-west7",
+     "us-west8"
+    ]
+   }
+  },
+  {
+   "skuId": "A373-55C4-6451",
+   "description": "Coldline Storage US Multi-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "ColdlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 233330
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-central2",
+     "us-central3",
+     "us-central4",
+     "us-central5",
+     "us-east1",
+     "us-east4",
+     "us-east5",
+     "us-east7",
+     "us-east8",
+     "us-east9",
+     "us-south1",
+     "us-west1",
+     "us-west2",
+     "us-west3",
+     "us-west4",
+     "us-west5",
+     "us-west6",
+     "us-west7",
+     "us-west8"
+    ]
+   }
+  },
+  {
+   "skuId": "4CF0-069A-15D9",
+   "description": "Nearline Storage Europe Multi-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "europe"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 15000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "europe-central2",
+     "europe-north1",
+     "europe-north2",
+     "europe-southwest1",
+     "europe-west1",
+     "europe-west10",
+     "europe-west11",
+     "europe-west12",
+     "europe-west13",
+     "europe-west14",
+     "europe-west3",
+     "europe-west4",
+     "europe-west5",
+     "europe-west7",
+     "europe-west8",
+     "europe-west9"
+    ]
+   }
+  },
+  {
+   "skuId": "7BE5-EBE7-F791",
+   "description": "Nearline Storage Europe Multi-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "europe"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 500000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "europe-central2",
+     "europe-north1",
+     "europe-north2",
+     "europe-southwest1",
+     "europe-west1",
+     "europe-west10",
+     "europe-west11",
+     "europe-west12",
+     "europe-west13",
+     "europe-west14",
+     "europe-west3",
+     "europe-west4",
+     "europe-west5",
+     "europe-west7",
+     "europe-west8",
+     "europe-west9"
+    ]
+   }
+  },
+  {
+   "skuId": "4EE6-EF73-706C",
+   "description": "Nearline Storage Iowa",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 10000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "D264-59AC-2777",
+   "description": "Nearline Storage Iowa (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 333330
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "7500-8C3C-84DC",
+   "description": "Nearline Storage Iowa Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 11000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "F60E-D0C2-6C16",
+   "description": "Nearline Storage Iowa Dual-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 366660
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "3E75-94D0-A39A",
+   "description": "Nearline Storage Iowa/South Carolina Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "nam4"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 22000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "0D30-7F4A-2CF2",
+   "description": "Nearline Storage Iowa/South Carolina Dual-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "nam4"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 733330
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "8A46-D6C4-859E",
+   "description": "Nearline Storage South Carolina",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 10000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "1901-A7B8-CD79",
+   "description": "Nearline Storage South Carolina (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 333330
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "065E-2E31-ECA5",
+   "description": "Nearline Storage South Carolina Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 11000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "7DEE-9F6E-7D8A",
+   "description": "Nearline Storage South Carolina Dual-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 366660
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "9E8A-BB82-26BF",
+   "description": "Nearline Storage US Multi-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 15000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-central2",
+     "us-central3",
+     "us-central4",
+     "us-central5",
+     "us-east1",
+     "us-east4",
+     "us-east5",
+     "us-east7",
+     "us-east8",
+     "us-east9",
+     "us-south1",
+     "us-west1",
+     "us-west2",
+     "us-west3",
+     "us-west4",
+     "us-west5",
+     "us-west6",
+     "us-west7",
+     "us-west8"
+    ]
+   }
+  },
+  {
+   "skuId": "21A9-6205-2167",
+   "description": "Nearline Storage US Multi-region (Early Delete)",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "NearlineStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.d",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 500000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte day",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 92771293593600
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-central2",
+     "us-central3",
+     "us-central4",
+     "us-central5",
+     "us-east1",
+     "us-east4",
+     "us-east5",
+     "us-east7",
+     "us-east8",
+     "us-east9",
+     "us-south1",
+     "us-west1",
+     "us-west2",
+     "us-west3",
+     "us-west4",
+     "us-west5",
+     "us-west6",
+     "us-west7",
+     "us-west8"
+    ]
+   }
+  },
+  {
+   "skuId": "ED62-065B-903B",
+   "description": "Rapid Bucket Iowa",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "RapidBucket",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 110000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "A703-5CB6-E0BF",
+   "description": "Standard Storage Belgium",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "RegionalStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "europe-west1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 20000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "europe-west1"
+    ]
+   }
+  },
+  {
+   "skuId": "EC40-8747-D6FF",
+   "description": "Standard Storage Europe Multi-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "MultiRegionalStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "europe"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 26000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "europe-central2",
+     "europe-north1",
+     "europe-north2",
+     "europe-southwest1",
+     "europe-west1",
+     "europe-west10",
+     "europe-west11",
+     "europe-west12",
+     "europe-west13",
+     "europe-west14",
+     "europe-west3",
+     "europe-west4",
+     "europe-west5",
+     "europe-west7",
+     "europe-west8",
+     "europe-west9"
+    ]
+   }
+  },
+  {
+   "skuId": "141D-1A1B-38E1",
+   "description": "Standard Storage Iowa Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "MultiRegionalStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-central1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 22000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-central1"
+    ]
+   }
+  },
+  {
+   "skuId": "420D-7730-6B64",
+   "description": "Standard Storage Iowa/South Carolina Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "MultiRegionalStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "nam4"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 44000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "1CAF-511D-F4EA",
+   "description": "Standard Storage South Carolina Dual-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "MultiRegionalStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 22000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "REGIONAL",
+    "regions": [
+     "us-east1"
+    ]
+   }
+  },
+  {
+   "skuId": "0D5D-6E23-4250",
+   "description": "Standard Storage US Multi-region",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "MultiRegionalStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 26000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-central1",
+     "us-central2",
+     "us-central3",
+     "us-central4",
+     "us-central5",
+     "us-east1",
+     "us-east4",
+     "us-east5",
+     "us-east7",
+     "us-east8",
+     "us-east9",
+     "us-south1",
+     "us-west1",
+     "us-west2",
+     "us-west3",
+     "us-west4",
+     "us-west5",
+     "us-west6",
+     "us-west7",
+     "us-west8"
+    ]
+   }
+  },
+  {
+   "skuId": "E5F0-6A5D-7BAD",
+   "description": "Standard Storage US Regional",
+   "category": {
+    "serviceDisplayName": "Cloud Storage",
+    "resourceFamily": "Storage",
+    "resourceGroup": "RegionalStorage",
+    "usageType": "OnDemand"
+   },
+   "serviceRegions": [
+    "us-west1",
+    "us-central1",
+    "us-east1"
+   ],
+   "pricingInfo": [
+    {
+     "summary": "",
+     "pricingExpression": {
+      "usageUnit": "GiBy.mo",
+      "displayQuantity": 1,
+      "tieredRates": [
+       {
+        "startUsageAmount": 0,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 0
+        }
+       },
+       {
+        "startUsageAmount": 5,
+        "unitPrice": {
+         "currencyCode": "USD",
+         "units": "0",
+         "nanos": 20000000
+        }
+       }
+      ],
+      "usageUnitDescription": "gibibyte month",
+      "baseUnit": "By.s",
+      "baseUnitDescription": "byte second",
+      "baseUnitConversionFactor": 2787004278374400.0
+     },
+     "currencyConversionRate": 1,
+     "effectiveTime": "2026-11-24T08:00:00Z"
+    }
+   ],
+   "geoTaxonomy": {
+    "type": "MULTI_REGIONAL",
+    "regions": [
+     "us-west1",
+     "us-central1",
+     "us-east1"
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,52 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+get:
+  operationId: listEntries
+  tags: [contents]
+  summary: List the immediate contents of a folder or key prefix
+  description: >-
+    Varve lists one level and marks which entries are registered. By default
+    it reads the inventory in use, which may be incomplete. Reading a remote
+    inventory can bill the account that hosts it.
+
+    Use `source=live` to read storage directly where live listing is
+    allowed. A live Bucket read can bill the Bucket owner for LIST requests.
+
+    Without an inventory in use, the default request fails. Live results
+    return null for subtree totals. Neither source writes observations.
+
+    The full rules are in spec/api/listEntries.md, beside this file.
+  parameters:
+    - $ref: '../components/parameters.yaml#/OptionalPathParam'
+    - $ref: '../components/parameters.yaml#/SourceParam'
+    - $ref: '../components/parameters.yaml#/EntrySortParam'
+    - $ref: '../components/parameters.yaml#/DirectionParam'
+    - $ref: '../components/parameters.yaml#/MaxDurationSecondsParam'
+    - name: anonymous
+      in: query
+      description: >-
+        Read a Bucket live without credentials, as a public bucket
+        allows, for this request alone: nothing is stored. A Bucket
+        whose `Storage.anonymous` is true is read so without it.
+        Refused with `INVALID_REQUEST`, whichever value it has, for
+        a Filesystem and without `source: live`.
+      schema:
+        type: boolean
+        default: false
+      example: true
+    - $ref: '../components/parameters.yaml#/LimitParam'
+    - $ref: '../components/parameters.yaml#/CursorParam'
+  responses:
+    '200':
+      description: One page of entries.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/EntryPage.yaml'
+          examples:
+            inside_atlas_runs:
+              $ref: '../components/examples/storage-by-storage-entries.yaml#/EntryPageRuns'
+            names_only:
+              $ref: '../components/examples/storage-by-storage-entries.yaml#/EntryPageNamesOnly'
+    default:
+      $ref: '../components/responses.yaml#/Error'

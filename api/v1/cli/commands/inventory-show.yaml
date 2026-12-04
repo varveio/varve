@@ -1,0 +1,49 @@
+  - name: inventory show
+    summary: Show an inventory by ID
+    usage: varve inventory show INVENTORY
+    operation: getInventory
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `inventory list` for the inventory'
+    description: |
+      Varve shows the inventory's status, recorded location and whether
+      it is in use. For a completed listing, check Coverage to see
+      whether it left anything out.
+
+      If the listing has stopped, Varve records its outcome. This can
+      put a completed inventory in use and update path measurements for
+      everyone. Older listings stay in the record.
+    arguments:
+      - name: INVENTORY
+        help: An inventory's ID
+    flags:
+      - name: wait
+        help: Wait for the listing to end
+    lines:
+      - 'ID: `id`'
+      - 'Storage: the slug of `storage_id`'
+      - 'Prefix: For a one-prefix listing, show the folder or key prefix as a TARGET. [Rules](spec/cli/commands/inventory-show.md#the-prefix-line).'
+      - 'Ownership: `ownership`'
+      - 'Status: `status`'
+      - 'In use: `yes` or `no`'
+      - 'Location: `location`'
+      - 'Access: For an anonymous listing, print `anonymous` as on the `Access:` line of `storage show`.'
+      - 'Attempt: When present, show `attempt`.'
+      - 'Created: `created_at`'
+      - 'Ended: When the listing has ended, show `finished_at`.'
+      - 'Stop requested: When a stop has been requested, show the request time. [Rules](spec/cli/commands/inventory-show.md#the-stop-requested-line).'
+      - 'Progress: With progress reported, show the entries listed so far and their size or space on disk. [Rules](spec/cli/commands/inventory-show.md#the-progress-line).'
+      - 'Coverage: With a result, show `result.coverage`.'
+      - 'Files: With a result, show the number of files in the listing. [Rules](spec/cli/commands/inventory-show.md#the-files-line).'
+      - 'On disk: For a Filesystem with a result, show the space the listed entries take on disk. [Rules](spec/cli/commands/inventory-show.md#the-on-disk-line).'
+      - 'Size: With a result, show the total length of the files. [Rules](spec/cli/commands/inventory-show.md#the-size-line).'
+      - 'Listed: With a result, show the start and end times of the listing. [Rules](spec/cli/commands/inventory-show.md#the-listed-line).'
+      - 'Artifact: When the result includes an artifact state, show it. [Rules](spec/cli/commands/inventory-show.md#the-artifact-line).'
+      - 'Error: With a listing error, show `error.message`.'
+      - 'Not in use because: With a selection error, show `use_error.message`.'
+      - 'Interrupted because: When an interruption reason is present, show it. [Rules](spec/cli/commands/inventory-show.md#the-interrupted-because-line).'
+      - 'Resume: When a resume reason is present, show it. [Rules](spec/cli/commands/inventory-show.md#the-resume-line).'
+      - 'Stored: When the stored size is present, show the space the listing uses. [Rules](spec/cli/commands/inventory-show.md#the-stored-line).'
+    exit_1_when: 'with --wait: the inventory did not end `completed`; or it ended `completed` and its `use_error` is not null, so it was not put in use although that was asked. It is shown all the same, with its line `Not in use because:` (*Waiting for a listing*). Without --wait the exit code is 0 whatever the inventory holds'
+    examples:
+      - varve inventory show inv_d6jd41gfctc5g3p2m7j0

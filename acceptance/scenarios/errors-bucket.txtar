@@ -1,0 +1,32 @@
+# A Bucket with live listing disabled and no inventory refuses refresh.
+# refresh says how to create one. An inventory imported from an address
+# where no listing can be read is refused as no listing, and records
+# nothing. Nothing listens on port 1 of this machine, where the provider's
+# own variables put the store.
+
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1 --no-live-listing
+varve register archive:atlas/2026/ --no-refresh
+! varve refresh archive:atlas/2026/
+status 1
+empty stdout
+cmp stderr want/no-inventory.txt
+
+! varve refresh archive: --source inventory --verbose
+status 2
+empty stdout
+stderr '\Aerror: unknown flag --source\n  see: varve refresh --help\n\z'
+
+env AWS_ENDPOINT_URL=http://127.0.0.1:1 AWS_REGION=us-east-1 AWS_ACCESS_KEY_ID=nobody AWS_SECRET_ACCESS_KEY=nothing AWS_MAX_ATTEMPTS=1 AWS_EC2_METADATA_DISABLED=true
+! varve inventory import archive s3://example-inventories/archive/2026-11-20/ -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_INVENTORY" and .error.details.reason == "not_a_listing"'
+varve inventory list archive -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+
+-- want/no-inventory.txt --
+error: archive has no inventory in use
+  to take an inventory: varve inventory create archive

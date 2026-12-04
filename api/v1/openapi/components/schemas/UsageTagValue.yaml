@@ -1,0 +1,12 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental.
+  The files of one value of the key: an `UsageTagAmount`, with
+  the value it is the amount of.
+allOf:
+  - $ref: 'UsageTagAmount.yaml'
+required: [value]
+properties:
+  value:
+    $ref: 'TagValue.yaml'

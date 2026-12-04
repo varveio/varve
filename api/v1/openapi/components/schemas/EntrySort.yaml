@@ -1,0 +1,9 @@
+type: string
+description: |
+  What to order listed entries by, over the whole level and before
+  `limit` and `cursor` are applied.
+
+  The full rules are in spec/api/schemas/EntrySort.md, beside this file.
+enum: [name, kind, size_bytes, file_count, last_modified_at, registered_at, issue, allocated_bytes, shown_bytes, tags]
+default: name
+example: name

@@ -1,0 +1,93 @@
+# A live read of a Bucket whose provider refuses,
+# or cannot be reached, fails with the reason, prints nothing on standard
+# output and publishes nothing.
+#
+# provider.py stands in for S3: it refuses every request while a file
+# `refuse` is beside it, and makes `asked` when a request arrives. The
+# Bucket gone has its endpoint at port 1, where nothing listens.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+
+env AWS_EC2_METADATA_DISABLED=true
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-shared --slug shared --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+varve storage edit shared --live-listing
+varve register shared:a/ --no-refresh
+
+# Neither the environment nor the home has credentials: access_denied.
+! varve ls shared:a/ --live --max-duration 60s
+status 1
+empty stdout
+stderr '^error: shared cannot be reached: access was denied or credentials were unavailable\. Check the bucket policy and the credentials available to the Varve server \(or the command when no server is used\)\.$'
+! varve ls shared:a/ --live --max-duration 60s -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and ([.error.code, .error.details.reason] == ["STORAGE_UNREACHABLE", "access_denied"])'
+
+! varve refresh shared:a/ --max-duration 60s
+status 1
+empty stdout
+stderr '^error: shared cannot be reached: access was denied or credentials were unavailable\. Check the bucket policy and the credentials available to the Varve server \(or the command when no server is used\)\.$'
+! varve refresh shared:a/ --max-duration 60s -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and ([.error.code, .error.details.reason] == ["STORAGE_UNREACHABLE", "access_denied"])'
+
+varve show shared:a/ -o json
+stdin stdout
+exec jq -e '.path == "a/" and has("observation") and .observation == null'
+
+# An inventory without credentials fails, and cannot be resumed.
+! varve inventory create shared
+status 1
+stdout '\Ainv_[0-9a-v]{19}[0g] failed\n\z'
+stderr '^error: the listing of shared failed: access was denied or credentials were unavailable, so give the Varve server \(or the command when no server is used\) credentials that can list this bucket or list it anonymously if the bucket allows public listing\.$'
+capture FAILED stdout '^(inv_[0-9a-v]{19}[0g]) failed$'
+varve inventory show $FAILED
+stdout '^Error: +access was denied or credentials were unavailable, so give the Varve server \(or the command when no server is used\) credentials that can list this bucket or list it anonymously if the bucket allows public listing\.$'
+varve inventory list shared -o json
+stdin stdout
+exec jq -e '(.items[0] | has("result")) and [.total, (.items[0] | .status, .resumable, .in_use, .result, .error.code, .error.details.reason)] == [1, "failed", false, false, null, "LISTING_FAILED", "access_denied"]'
+
+# With credentials, the provider refuses.
+env AWS_ACCESS_KEY_ID=nobody AWS_SECRET_ACCESS_KEY=nothing AWS_MAX_ATTEMPTS=1
+cp flag refuse
+! varve refresh shared:
+status 1
+stderr '^error: the listing of shared failed: access was denied or credentials were unavailable, so give the Varve server \(or the command when no server is used\) credentials that can list this bucket or list it anonymously if the bucket allows public listing\.$'
+! varve ls shared:a/ --live --max-duration 60s
+status 1
+empty stdout
+stderr '^error: shared cannot be reached: access was denied or credentials were unavailable\. Check the bucket policy and the credentials available to the Varve server \(or the command when no server is used\)\.$'
+exists asked
+! varve refresh shared:a/ --max-duration 60s
+status 1
+empty stdout
+stderr '^error: shared cannot be reached: access was denied or credentials were unavailable\. Check the bucket policy and the credentials available to the Varve server \(or the command when no server is used\)\.$'
+varve show shared:a/ -o json
+stdin stdout
+exec jq -e '.path == "a/" and has("observation") and .observation == null'
+! varve inventory create shared --anonymous
+status 1
+stderr '^error: the listing of shared failed: anonymous listing was denied, so check that this bucket allows public listing\.$'
+varve storage edit shared --anonymous
+! varve ls shared:a/ --live
+status 1
+empty stdout
+stderr '^error: shared cannot be reached: anonymous listing was denied, so check that this bucket allows public listing\.$'
+rm refuse
+
+# The connection is refused before any answer.
+varve storage add s3://example-gone --slug gone --s3-region us-east-1 --endpoint-url http://127.0.0.1:1 --s3-path-style
+varve storage edit gone --live-listing
+! varve ls gone:a/ --live
+status 1
+empty stdout
+stderr '^error: gone cannot be reached: the provider could not be reached$'
+
+-- flag --

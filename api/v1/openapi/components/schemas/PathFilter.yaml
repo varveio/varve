@@ -1,0 +1,130 @@
+type: object
+description: >-
+  Which registered paths to match. Every member given must hold. All
+  of it is answered from the record.
+additionalProperties: false
+properties:
+  storage_ids:
+    type: array
+    description: Only paths of these Filesystems and Buckets.
+    uniqueItems: true
+    minItems: 1
+    items:
+      $ref: 'StorageID.yaml'
+  under_path:
+    type: string
+    description: |
+      Only paths at or under this one. It matches whole components
+      in a Filesystem and in a Bucket, where a path that ends in `/`
+      matches every key that begins with it.
+
+      The full rules are in spec/api/schemas/PathFilter.md#under_path, beside this file.
+  machine:
+    $ref: 'MachineScope.yaml'
+  terms:
+    type: array
+    description: >-
+      Text to search for. Every term must be found in the path, the
+      description, a tag value set on the path, or an attribute key or
+      string value; different terms may be found in different places.
+      A term is taken literally, never as a pattern, and ASCII letters
+      match in either case.
+    minItems: 1
+    maxItems: 32
+    items:
+      type: string
+      minLength: 1
+      maxLength: 256
+  effective_tags:
+    allOf:
+      - $ref: 'TagFilter.yaml'
+    description: Tags that apply to the path, inherited ones included.
+  tags:
+    allOf:
+      - $ref: 'TagFilter.yaml'
+    description: Tags set on the path itself.
+  missing_tags:
+    type: array
+    description: Keys for which the path has no effective value. Every key listed must be missing.
+    uniqueItems: true
+    minItems: 1
+    items:
+      $ref: 'Key.yaml'
+  observation_status:
+    type: array
+    description: >-
+      `never`: not refreshed yet. `absent`: the last refresh found
+      nothing there. `truncated`, `full`: something is there, measured
+      with that coverage. Any of those listed may hold.
+    uniqueItems: true
+    minItems: 1
+    items:
+      type: string
+      enum: [never, absent, truncated, full]
+  registered_at:
+    $ref: 'TimeRange.yaml'
+  observed_at:
+    allOf:
+      - $ref: 'TimeRange.yaml'
+    description: When the path was last refreshed. A path never refreshed does not match.
+  last_modified_at:
+    allOf:
+      - $ref: 'TimeRange.yaml'
+    description: >-
+      The newest modification time the last refresh found: the entry's
+      for a file or object, the subtree's otherwise. A path with none
+      does not match.
+  size_bytes:
+    allOf:
+      - $ref: 'SizeRange.yaml'
+    description: >-
+      The length the last refresh found: the entry's for a file or
+      object, the subtree's otherwise. A path with none, or with a
+      null one, does not match. Each bound given is compared with
+      the length the refresh measured, whatever the `coverage` of
+      the observation: a path measured in part is matched by the
+      size it has so far, which is a lower bound of its size and
+      is said to be one by its `coverage`, not by the filter. The
+      path is returned with that observation as it is, its
+      `coverage` `truncated`. A folder that a stopped read left at
+      28 bytes, `truncated`, matches
+      `{"filter":{"size_bytes":{"gte":28,"lt":100}}}`.
+  include_varve:
+    type: boolean
+    default: false
+    description: >-
+      Match Varve's own paths as well, in a query that names neither
+      `storage_ids` nor a `machine` with a `path`. Such a query
+      leaves them out otherwise; a query that names one shows them
+      whatever this says. spec/api/wire-rules.md says which paths
+      they are.
+  allocated_bytes:
+    allOf:
+      - $ref: 'SizeRange.yaml'
+    description: >-
+      Only paths whose observed space on disk is in the range. It
+      has the rules `size_bytes` has in this filter: the entry's
+      figure for a file and the subtree's otherwise; a path with
+      none, or with a null one, does not match, as a path of a
+      Bucket, which takes no space on disk, or a path of a
+      Filesystem whose space on disk is not known; and each bound
+      given is compared with the figure the refresh measured
+      whatever the `coverage` of the observation, which the path
+      returned keeps.
+  shown_bytes:
+    allOf:
+      - $ref: 'SizeRange.yaml'
+    description: >-
+      Only paths whose figure is in the range: the observed space
+      on disk of a path of a Filesystem, and the length of a path
+      of a Bucket, the figure each is shown by. It has the rules
+      `allocated_bytes` has in this filter, and a path of a Bucket
+      is matched by its length.
+example:
+  storage_ids: [fs_d6jc2s8fctc5g3p2m7g0]
+  under_path: atlas
+  effective_tags:
+    project: [atlas]
+  missing_tags: [owner]
+  size_bytes:
+    gte: 10737418240

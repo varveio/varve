@@ -1,0 +1,292 @@
+# interface-help-storage: the help page of each storage command, compared
+# whole with the page api/v1/cli.yaml gives it, as help prints it and as
+# --help does. Reading help creates no record.
+
+varve help storage
+cmp stdout help/storage.txt
+varve storage --help
+cmp stdout help/storage.txt
+varve help storage add
+cmp stdout help/storage-add.txt
+varve storage add --help
+cmp stdout help/storage-add.txt
+varve help storage list
+cmp stdout help/storage-list.txt
+varve storage list --help
+cmp stdout help/storage-list.txt
+varve help storage show
+cmp stdout help/storage-show.txt
+varve storage show --help
+cmp stdout help/storage-show.txt
+varve help storage edit
+cmp stdout help/storage-edit.txt
+varve storage edit --help
+cmp stdout help/storage-edit.txt
+varve help storage remove
+cmp stdout help/storage-remove.txt
+varve storage remove --help
+cmp stdout help/storage-remove.txt
+varve help storage write-marker
+cmp stdout help/storage-write-marker.txt
+varve storage write-marker --help
+cmp stdout help/storage-write-marker.txt
+
+# A group alone prints its page, and no page depends on the environment.
+varve storage
+cmp stdout help/storage.txt
+env VARVE_OUTPUT=json NO_COLOR=1 VARVE_PATH_MAP=nonsense
+varve storage add --help
+cmp stdout help/storage-add.txt
+
+absent $VARVE_HOME
+-- help/storage.txt --
+Manage Filesystems and Buckets in the record.
+
+Use these commands to record a Filesystem or Bucket, inspect it,
+change its settings or remove it from the record.
+
+Usage:
+  varve storage COMMAND
+
+Commands:
+  add           Add a Filesystem or Bucket to the record
+  list          List Filesystems and Buckets in the record
+  show          Show saved details for a Filesystem or Bucket
+  edit          Edit a Filesystem or Bucket in the record
+  remove        Remove a Filesystem or Bucket from the record
+  write-marker  Write a marker so Varve can recognize a disk
+
+Global flags:
+  -h, --help      Show this help
+      --no-color  Never use color
+  -v, --verbose   Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+Run "varve storage COMMAND --help" for a command.
+-- help/storage-add.txt --
+Add a Filesystem or Bucket to the record.
+
+Give Varve an existing folder reached without symbolic links.
+Varve records its whole Filesystem. Below the mount point, it also
+registers the folder and normally takes a first measurement.
+
+Use s3://BUCKET, gs://BUCKET or az://ACCOUNT/CONTAINER for a
+Bucket. With --anonymous, omit --s3-profile and --cloud-account.
+Only --lookup-location contacts the provider, and a GCS lookup
+uses server credentials even with --anonymous.
+
+Repeating an add keeps the recorded settings. On a recorded
+Filesystem you can still register another folder or request a
+marker.
+
+For an S3-compatible endpoint, use HTTPS with a certificate Varve
+trusts. Anyone on the network path can read or change requests
+over plain HTTP.
+
+Usage:
+  varve storage add PATH|URI
+
+Examples:
+  varve storage add /mnt/work/atlas --slug work
+  varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
+  varve storage add az://mediastore/images --slug media
+  varve storage add gs://example-public --anonymous --slug open-data
+
+Flags:
+      --anonymous                      Read a public Bucket without credentials
+      --azure-account-kind KIND        StorageV2 or BlobStorage
+      --azure-redundancy REDUNDANCY    LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS
+      --azure-region REGION            Set the storage account's region (for example, eastus)
+      --cloud-account CLOUD_ACCOUNT    Link the Bucket to a cloud account. A Bucket with --endpoint-url cannot use this flag
+  -d, --description TEXT               Set the description
+      --endpoint-url URL               Set the S3-compatible endpoint URL (HTTPS or unencrypted HTTP)
+      --gcs-data-location REGION       Set one of the two regions in a dual-region location (repeatable)
+      --gcs-location LOCATION          Set the Bucket's location (for example, us-central1)
+      --gcs-location-type TYPE         region, dual-region or multi-region
+      --inventory-retention RETENTION  Set retention for inventories Varve makes (latest, two by default, or all)
+      --live-listing                   Allow direct reads (the default for new storage). The Bucket owner pays for live listing requests
+      --lookup-location                Save the location from S3 or GCS in place of your settings. If Varve skips the S3 lookup, it keeps the region you gave
+      --mount-only                     Require the folder to be a mount point
+      --no-live-listing                Require inventory reads for browsing and non-root refreshes
+      --no-refresh                     Register the folder without a first size reading
+      --no-s3-path-style               Put the bucket name in the hostname (the default except for HTTP to a non-loopback host)
+      --s3-path-style                  Put the bucket name in the URL path
+      --s3-profile NAME                Use this AWS profile for Bucket reads
+      --s3-region REGION               Set the region (required for s3://)
+      --slug SLUG                      The handle to give it
+  -t, --tag KEY=VALUE                  Set a tag (repeatable)
+      --write-marker                   Also write .varveio-fs at the top of the mount
+
+Global flags:
+      --allow-http-host HOST           Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL                   Use the server at URL instead of the record on this machine
+  -h, --help                           Show this help
+      --no-color                       Never use color
+      --no-header                      Leave out the header row
+  -o, --output FORMAT                  How to print the result: table, tsv or json
+      --token-file FILE                Read the server's token from FILE
+  -v, --verbose                        Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/storage-list.txt --
+List Filesystems and Buckets in the record.
+
+Varve reads the record and prints up to 100 entries by default.
+Use --all to see every entry.
+
+Usage:
+  varve storage list
+
+Examples:
+  varve storage list
+  varve storage list --kind bucket -o json
+
+Flags:
+      --add-field NAMES       Append these columns (repeatable)
+      --all                   Print every row
+      --fields NAMES          Print only these columns, in the order you give
+      --kind KIND             Show only the given kind (filesystem or bucket)
+  -L, --limit N               Print at most N rows, up to 1000 (default 100)
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+      --no-truncate           Never cut a long path to fit the terminal
+  -o, --output FORMAT         How to print the result: table, wide, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/storage-show.txt --
+Show saved details for a Filesystem or Bucket.
+
+Varve reads the record for the address, settings and inventory in use.
+The result shows what Varve saved about the storage, even when the
+storage is unreachable.
+
+Usage:
+  varve storage show STORAGE
+
+Examples:
+  varve storage show work
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/storage-edit.txt --
+Edit a Filesystem or Bucket in the record.
+
+Set the slug, description, tags or settings. Varve stores the
+description and tags on the root path. Paths in the storage inherit
+the root's tags unless a nearer value overrides them.
+
+Use --path to tell Varve where you mounted the same disk. Varve checks
+the new mount and writes only to the record.
+
+Usage:
+  varve storage edit STORAGE
+
+Examples:
+  varve storage edit work --slug scratch --tag site=lab-3
+  varve storage edit work --path /mnt/work2
+  varve storage edit archive --no-live-listing
+  varve storage edit archive --inventory-retention latest
+  varve storage edit open-data --anonymous --remove-cloud-account
+  varve storage edit media --azure-region eastus --azure-account-kind StorageV2 --azure-redundancy ZRS --all-containers
+
+Flags:
+      --all-containers                 Apply this container's region, account kind and redundancy to every recorded container in its storage account
+      --anonymous                      Read a public Bucket without credentials
+      --azure-account-kind KIND        Set the Azure account kind (StorageV2 or BlobStorage)
+      --azure-redundancy REDUNDANCY    Set the Azure account redundancy (for example, LRS)
+      --azure-region REGION            Set the Azure container's region (for example, eastus)
+      --cloud-account CLOUD_ACCOUNT    Link the Bucket to a cloud account. A Bucket at a custom S3 endpoint cannot use this flag
+  -d, --description TEXT               Set the description
+      --gcs-data-location REGION       Set one of the two regions in a dual-region location (repeatable)
+      --gcs-location LOCATION          Set the GCS location
+      --gcs-location-type TYPE         region, dual-region or multi-region
+      --inventory-retention RETENTION  Set retention for inventories Varve makes (latest, two or all). Varve applies it when it puts a newly completed listing in use
+      --live-listing                   Allow direct reads. The Bucket owner pays for live listing requests
+      --no-anonymous                   Use credentials for Bucket reads again
+      --no-inventory                   Stop using the current inventory
+      --no-live-listing                Require inventory reads for browsing and non-root refreshes
+      --path PATH                      Record the new mount point of the same Filesystem
+      --remove-azure-pricing           Clear the container's recorded region, account kind and redundancy
+      --remove-cloud-account           Unlink the Bucket from its cloud account
+      --remove-description             Remove the description
+      --remove-gcs-location            Clear the recorded GCS location, location type and data regions
+      --remove-s3-profile              Clear the Bucket's AWS profile and use the cloud account's profile if it has one
+      --remove-tag KEY                 Remove a tag (repeatable)
+      --s3-profile NAME                Use this AWS profile for Bucket reads
+      --s3-region REGION               Set the S3 region
+      --slug SLUG                      Set a new slug
+  -t, --tag KEY=VALUE                  Set a tag (repeatable)
+
+Global flags:
+      --allow-http-host HOST           Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL                   Use the server at URL instead of the record on this machine
+  -h, --help                           Show this help
+      --no-color                       Never use color
+      --no-header                      Leave out the header row
+  -o, --output FORMAT                  How to print the result: table, tsv or json
+      --token-file FILE                Read the server's token from FILE
+  -v, --verbose                        Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/storage-remove.txt --
+Remove a Filesystem or Bucket from the record.
+
+Varve refuses while a listing is active: cancel it and wait for it
+to end first.
+If Varve refuses removal because the storage has registered paths
+or inventories, use --force to remove their records too.
+
+Varve deletes its managed listing files from the record's home,
+even if that home is on the Filesystem you remove. It leaves your
+data, imported listing files and any disk marker in place.
+
+Usage:
+  varve storage remove STORAGE
+
+Examples:
+  varve storage remove scratch
+  varve storage remove work --force
+
+Flags:
+      --force                 Remove the storage even if it has registered paths or inventories
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+  -o, --output FORMAT         How to print the result: table or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/storage-write-marker.txt --
+Write a marker so Varve can recognize a disk.
+
+Varve writes the Filesystem's ID to .varveio-fs at the top of its
+mount. Varve then requires the marker to recognize the disk when you
+mount it again. If a file is already there, Varve leaves it in place.
+
+Usage:
+  varve storage write-marker STORAGE
+
+Examples:
+  varve storage write-marker work
+
+Flags:
+      --force                 Write the missing marker for a Filesystem that already requires one
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace

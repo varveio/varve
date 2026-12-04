@@ -1,0 +1,35 @@
+  - name: machine edit
+    summary: Update a machine's slug, description and tags
+    usage: varve machine edit [MACHINE]
+    operation: updateMachine
+    operation_when:
+      - 'with MACHINE: `updateMachine`'
+      - 'without: `updateRecordMachine`, which creates the record''s own machine when there is none'
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `machine list` for the machine as the operation answered it'
+    description: |
+      To name this machine before adding its first disk, run
+      varve machine edit --slug SLUG. If you leave out MACHINE, Varve
+      edits the record's own machine or creates its entry if needed.
+      Tags you set here apply only to the machine.
+    arguments:
+      - name: MACHINE
+        optional: true
+        help: A machine's slug or ID; this record's own when left out
+    flags:
+      - use_flag: slug
+        help: Set the machine's slug
+      - {use_flag: description}
+      - {use_flag: remove_description}
+      - {use_flag: tag}
+      - {use_flag: remove_tag}
+    excludes:
+      - [description, remove-description]
+    needs_one_of: any flag of its own
+    prints:
+      - '`Updated SLUG`, with the slug the machine has afterwards'
+      - 'The machine’s updated details follow the receipt. [Rules](spec/cli/commands/machine-edit.md#edited-machine-details).'
+    examples:
+      - varve machine edit --slug devbox
+      - varve machine edit devbox -d 'The lab dev box' --tag owner=dana

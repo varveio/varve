@@ -1,0 +1,4 @@
+  - code: PATH_IS_ROOT
+    sentence: 'Explain why the root of a storage cannot be unregistered or relinked. [Rules](spec/cli/errors-paths.md#the-sentence-for-the-root-of-a-storage).'
+    steps:
+      - 'Except for `relink`: `to remove the storage: varve storage remove SLUG`'

@@ -1,0 +1,42 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/MachineOrOwnParam'
+get:
+  operationId: getMachineUsage
+  tags: [machines]
+  summary: Get usage for a folder across a machine's Filesystems
+  description: >-
+    This operation is experimental. Varve combines inventories in use for
+    the Filesystem containing the folder and those mounted at or below it.
+    The response names Filesystems it could not count.
+
+    Give an absolute machine path or omit it for the machine's root. Use
+    `-` for the record's own machine. If the record has none, Varve
+    returns `MACHINE_NOT_FOUND`.
+
+    The same parts and filters as `getUsage` are available. Reading a
+    remote inventory can incur charges for the account that hosts it. The
+    call writes nothing.
+
+    The full rules are in spec/api/getMachineUsage.md, beside this file.
+  x-experimental: true
+  parameters:
+    - $ref: '../components/parameters.yaml#/MachinePathParam'
+    - $ref: '../components/parameters.yaml#/UsageDepthParam'
+    - $ref: '../components/parameters.yaml#/UsageSortParam'
+    - $ref: '../components/parameters.yaml#/UsageViewParam'
+    - $ref: '../components/parameters.yaml#/UsageIncludeParam'
+    - $ref: '../components/parameters.yaml#/UsageTagFilterParam'
+    - $ref: '../components/parameters.yaml#/UsageSizeBandParam'
+    - $ref: '../components/parameters.yaml#/UsageExtensionParam'
+    - $ref: '../components/parameters.yaml#/UsageModifiedAtGteParam'
+    - $ref: '../components/parameters.yaml#/UsageModifiedAtLtParam'
+    - $ref: '../components/parameters.yaml#/UsageResolutionParam'
+  responses:
+    '200':
+      description: The usage of the folder.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/MachineUsage.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

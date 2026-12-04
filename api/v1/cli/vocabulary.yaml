@@ -1,0 +1,160 @@
+vocabulary:
+  estimate:
+    term: Monthly storage estimate
+    sentence: A monthly storage estimate gives the cost in US dollars of storing the priced objects for one month at the starting tier of the list prices used, without volume discounts.
+  assumed:
+    term: Assumed price (*)
+    sentence: An assumed price uses a fallback price list or a tariff based on a setting Varve does not know.
+  unpriced:
+    term: Unpriced
+    sentence: An unpriced file or object is left out of the cost amount because Varve has no price for it.
+  uncosted:
+    term: Uncosted
+    sentence: An uncosted path in grouped totals is a Filesystem path, a Bucket path without an inventory in use, or one for which the inventory in use has no figure.
+  inventory-date:
+    term: Inventory date
+    sentence: The inventory date is when the listing finished reading the storage.
+
+  # ── Short forms ──────────────────────────────────────────────────────────
+  #
+  # A sentence or two for a client to show beside a value, where the full
+  # definition is too long for that. Each stands beside its definition,
+  # which is in openapi.yaml unless a command of this file is named, and
+  # changes none: where the two seem to disagree, the definition is right.
+
+  # Coverage (`Coverage`).
+  truncated:
+    term: Truncated coverage
+    sentence: Known sizes and entry counts are lower bounds.
+
+  # Grouped totals (`PathGroup`, and the notes of `find --group-by`).
+  basis-partition:
+    term: Exclusive totals
+    sentence: Each file is counted once, under the value of its nearest registered path.
+  basis-subtree:
+    term: Overlapping registered-path totals
+    sentence: For each value, a path adds the subtree its last refresh measured only if no path above it with the same value has a measurement.
+
+  # An imported listing (`importInventory`, and `inventory import`).
+  import:
+    term: Imported listing
+    sentence: Varve reads the listing where it is and never copies, writes to or deletes it.
+  location:
+    term: LOCATION
+    sentence: 'LOCATION is the folder of one listing written by Swath: a path on the server''s machine, or an s3://, gs:// or az:// prefix.'
+  in-varve-store:
+    term: Location in Varve's record
+    sentence: Varve refuses imports from its record’s inventories folder.
+
+  # Why a listing failed (`LISTING_FAILED`, by its reason).
+  listing-failed-access-denied:
+    term: Access denied
+    sentence: The provider refused access or no credentials were found on the server.
+  listing-failed-not-found:
+    term: Not found
+    sentence: The storage to list was not found.
+  listing-failed-network:
+    term: Network
+    sentence: The listing failed with a network error.
+  listing-failed-configuration:
+    term: Configuration
+    sentence: The listing is not configured correctly.
+  listing-failed-host-not-found:
+    term: Host not found
+    sentence: The storage's host was not found, so the listing did not start.
+  listing-failed-unknown:
+    term: Unknown
+    sentence: The listing failed for a reason Varve could not classify.
+
+  # Why an inventory cannot be put in use (`INVENTORY_NOT_USABLE`, by its
+  # reason; `unreadable` in the words of `inventory use`).
+  inventory-not-usable-unreadable:
+    term: Unreadable
+    sentence: This listing cannot be used as it is. Try another listing for this storage.
+  inventory-not-usable-volume-changed:
+    term: Volume changed
+    sentence: The root cannot be reached, or is on another disk than its listing records.
+
+  # A refresh (`refreshPath`, and `refresh`).
+  refresh:
+    term: Refresh
+    sentence: Reads the path now, and gives it and each registered path under it what that read found.
+
+  # Inventories (`Inventory`).
+  inventory:
+    term: Inventory
+    sentence: 'An inventory is one listing of what a storage holds, kept as files: listed by Varve, or made elsewhere and imported.'
+  published:
+    term: Published
+    sentence: The time the maker of the listing published it, by the maker's clock.
+  draining:
+    term: Draining
+    sentence: Writing what was listed to the lister's files.
+  publishing:
+    term: Publishing
+    sentence: The lister is publishing the result.
+  finished:
+    term: Finished
+    sentence: The listing finished.
+  requested:
+    term: Requested
+    sentence: Waiting to start.
+  starting:
+    term: Starting
+    sentence: The inventory's lister is being started.
+  resume-resumable:
+    term: Resumable
+    sentence: It can resume where it stopped.
+  resume-workspace-missing:
+    term: Folder gone
+    sentence: The listing's working files are gone, so it cannot resume.
+
+  # A page of entries (`EntryWarning`, by its code).
+  unknown-lengths:
+    term: Unknown lengths
+    sentence: Some listed entries have unknown sizes.
+  multi-name-limit:
+    term: Limit on files with several names
+    sentence: Folder totals are missing because this read reached its limit on files with several names.
+
+  # The usage report (`PathUsage`).
+  subtree:
+    term: Subtree
+    sentence: The subtrees of nested registered paths overlap.
+  hard-links:
+    term: Files with several hard links
+    sentence: A file with several hard links counts once within each folder that holds a name of it, so the folders' shares can add up to more than 100%.
+  no-description:
+    term: No description
+    sentence: Counts only the files with no description.
+  folders-capped:
+    term: Folders not all counted
+    sentence: Too many folders to track them all, so this list may miss some.
+  types:
+    term: Files by extension
+    sentence: By file extension, not verified formats.
+
+  # A summary of a path (`getFilePatterns`).
+  ambiguous-title:
+    term: Layouts that read the same
+    sentence: Some layouts would read the same. At most one of those layouts was considered for display.
+  depth-limit:
+    term: More than 32 components
+    sentence: Names of more than 32 components take no part in the layouts.
+  field-limit:
+    term: More than 16 varying parts
+    sentence: A layout with more than 16 varying parts is not shown.
+  key-length:
+    term: Longer than 1,024 bytes
+    sentence: Names longer than 1,024 bytes take no part in the layouts.
+  range-complete:
+    term: Complete range
+    sentence: Every value in this range is present.
+
+  # A machine's mounts (`listMachineMounts`, `Mount`).
+  mounts:
+    term: Mounts
+    sentence: These disks and folders come from the server’s mount table.
+  sealed-system:
+    term: Sealed system volume
+    sentence: The sealed macOS system volume is excluded.

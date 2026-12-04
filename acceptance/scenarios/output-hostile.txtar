@@ -1,0 +1,70 @@
+# output-hostile: a key may hold anything, and none of it reaches a
+# terminal. A table writes an escape character as \u{1B} and a line feed
+# as \u{A}, and so a character that is not seen, such as a zero-width
+# space; tsv keeps the row on one line, and JSON gives the key exactly.
+# What is printed cannot be typed back, so a table says so in a note, and
+# -o wide and show give the form to type: one word of a POSIX shell.
+# Windows shells have no such word, so those lines are not for Windows.
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+capture BK stdout '^ID: +(bk_[0-9a-v]{20})$'
+varve register archive:atlas/2026/ --no-refresh --tag project=atlas -d 'Results kept for the paper'
+varve register archive: -f hostile.json
+
+varve find archive:evil
+cmp stdout want/evil.txt
+! stdout '\x1b'
+[!windows] stderr '\Anote: 1 path cannot be typed as printed; -o wide has the form to type\n\z'
+varve find archive:evil -o tsv --no-header
+capture REGISTERED stdout '\t([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)\t'
+cmpvars stdout want/evil.tsv BK REGISTERED
+varve find archive:evil -o json
+stdin stdout
+exec jq -e '.items[0].path == "evil/\u001b[31m\nred"'
+varve find archive:zero
+cmp stdout want/zero.txt
+
+# AGE is the age with the spaces that fill its column of ten and the two
+# after it: one fewer when the age has two digits.
+[!windows] varve find archive:evil -o wide
+[!windows] capture AGE stdout ' ([0-9][smhd] ago {6}|[0-9]{2}[smhd] ago {5})'
+[!windows] cmpvars stdout want/evil-wide.txt AGE
+[!windows] ! stdout '\x1b'
+
+# tsv has no such column, and a table of paths that can be typed as
+# printed has neither the column nor the note.
+varve find archive:evil -o tsv
+! stdout 'TYPE AS'
+varve find archive:atlas/ -o wide
+! stdout 'TYPE AS'
+! stderr 'cannot be typed'
+
+# A key that is the characters \u{A} themselves prints as the key with a
+# line feed does, and show gives its form to type, in single quotes since
+# nothing in it was replaced.
+varve register 'archive:lit\u{A}x' --no-refresh
+[!windows] varve show 'archive:lit\u{A}x'
+[!windows] capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+[!windows] cmpvars stdout want/lit.txt REGISTERED
+varve unregister 'archive:lit\u{A}x'
+varve show archive:atlas/2026/
+! stdout '^Type as:'
+
+-- hostile.json --
+{"items": [{"path": "evil/\u001b[31m\nred"}, {"path": "zero/\u200bwidth"}]}
+-- want/evil.txt --
+PATH                             KIND  FILES  SIZE  REFRESHED
+archive:evil/\u{1B}[31m\u{A}red  —         —     —  never
+-- want/evil.tsv --
+@BK@	evil/\u{1B}[31m\nred	\N	\N	\N	\N	\N	\N	\N	@REGISTERED@	{}	\N	\N	\N
+-- want/zero.txt --
+PATH                        KIND  FILES  SIZE  REFRESHED
+archive:zero/\u{200B}width  —         —     —  never
+-- want/evil-wide.txt --
+PATH                             KIND  FILES  SIZE  REFRESHED  ON DISK  MODIFIED  COVERAGE  REGISTERED  TAGS  DESCRIPTION  TYPE AS
+archive:evil/\u{1B}[31m\u{A}red  —         —     —  never            —  —         —         @AGE@                   $'archive:evil/\033[31m\nred'
+-- want/lit.txt --
+Path:           archive:lit\u{A}x
+Type as:        'archive:lit\u{A}x'
+Registered:     @REGISTERED@
+Path measured:  never

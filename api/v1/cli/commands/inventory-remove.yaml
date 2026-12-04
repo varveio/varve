@@ -1,0 +1,20 @@
+  - name: inventory remove
+    summary: Remove an inventory from the record
+    usage: varve inventory remove INVENTORY
+    operation: deleteInventory
+    formats: [table, json]
+    description: |
+      Varve deletes the inventory's record and any listing files it wrote.
+      It also removes the managed listing folder's registration and any
+      metadata on it. Imported listing files stay where they are.
+
+      To remove an active listing, cancel it and wait for it to end. To
+      remove the inventory in use, switch to another one or clear the
+      selection first.
+    arguments:
+      - name: INVENTORY
+        help: An inventory's ID
+    prints:
+      - '`Removed inventory ID of SLUG`; and for an external one, indented by two spaces, `left where it is: LOCATION`'
+    examples:
+      - varve inventory remove inv_d6jd41gfctc5g3p2m7j0

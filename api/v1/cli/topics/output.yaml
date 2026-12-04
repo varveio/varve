@@ -1,0 +1,34 @@
+  output: |
+    -o, --output chooses how a result is printed:
+
+    {{output_formats}}
+
+    Results go to standard output. Errors, warnings and notes go to
+    standard error. With -o json a request that was refused or failed,
+    or a mistake of the command line, is one JSON object on standard
+    error, {"error": {"code", "message", "details", "request_id"}}, and
+    code is what a program reads. With -o json a request that was
+    answered prints its result on standard output and nothing on
+    standard error, whatever the exit code: a command can exit 1 with
+    its result there.
+
+    A list that takes --limit and --all prints 100 rows unless one of
+    them says otherwise. find --group-by takes neither: --group-limit
+    caps the values printed for each key.
+
+    Exit codes:
+
+    {{exit_codes}}
+
+    A number that is only a lower bound is printed as "at least 18", or
+    ≥18 in a table, never bare. An inventory's lines say it once, before
+    the count of files: "(at least 18 files, 4.9 KiB)", and "Files: at
+    least 18" above a Size: line that has no such words. In tsv and json
+    the number is bare, and a coverage of truncated says it is a lower
+    bound: keep the column or member that holds it, coverage
+    (result.coverage for an inventory, listing.coverage in the json of
+    ls), or in find --group-by a truncated_count above 0. Where a
+    read reached its end and its one known shortfall is entries it
+    could not read (unread_entries_only beside the coverage in json),
+    the numbers print bare and one note says so once: "note: 33 entries
+    could not be read", "entry" for a count of one.

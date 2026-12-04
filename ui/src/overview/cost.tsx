@@ -1,0 +1,208 @@
+import type { components } from "../api/v1.gen";
+import type { PathUsage } from "../api/v1/usage";
+import { formatBytes } from "../paths/metrics";
+import type { MeasureKey } from "./charts";
+
+/** Cost is what keeping a set of a Bucket's objects stored costs a month (`EstimatedStorageCost`). */
+export type Cost = components["schemas"]["EstimatedStorageCost"];
+
+/** WireCost is a cost as the wire gives it, where none may be null or absent. */
+type WireCost = Cost | null | undefined;
+
+const cents = new Intl.NumberFormat(undefined, { currency: "USD", style: "currency" });
+const dollars = new Intl.NumberFormat(undefined, { currency: "USD", maximumFractionDigits: 0, style: "currency" });
+
+/** OverviewMeasure is what the Overview measures: size, files, or a priced Bucket's monthly cost. */
+export type OverviewMeasure = MeasureKey | "cost";
+
+/** descending orders two amounts the larger first and an unknown one last. */
+export function descending(left: number | bigint | undefined, right: number | bigint | undefined) {
+  if (left === undefined || right === undefined) return (left === undefined ? 1 : 0) - (right === undefined ? 1 : 0);
+
+  return left > right ? -1 : left < right ? 1 : 0;
+}
+
+/** micros reads the wire's six-place amount exactly, as millionths of a dollar; undefined where nothing was priced. */
+export function micros(cost: WireCost) {
+  if (!cost || cost.monthly_usd === null) return undefined;
+
+  const [whole, fraction] = cost.monthly_usd.split(".");
+  return BigInt(whole) * 1_000_000n + BigInt(fraction);
+}
+
+/** priced says whether an Overview names a price line, so its costs carry amounts. */
+export function priced(overview: PathUsage | undefined) {
+  return (overview?.pricing ?? null) !== null && (overview?.estimated_storage_cost ?? null) !== null;
+}
+
+/**
+ * boundMicros is a lower bound's amount less one millionth, never below zero: the wire rounds a cost
+ * to the millionth, up by as much as half of one, so "1.000000" may have been priced below a dollar
+ * (api/v1/spec/cli/output-cost.md#cost-rendering, *Text for people*: a lower bound whose six places end in `.000000` is
+ * a dollar less).
+ */
+function boundMicros(amount: bigint) {
+  return amount > 0n ? amount - 1n : 0n;
+}
+
+/**
+ * usdLabel writes an amount in whole dollars, rounding once, halves away from zero; a lower bound
+ * (`bounded`) is a millionth less and rounds down instead, so it stays one. A positive amount below
+ * a dollar reads "<$1", and nothing priced reads "—".
+ */
+function usdLabel(cost: Cost, bounded: boolean) {
+  const wire = micros(cost);
+  if (wire === undefined) return "—";
+
+  const amount = bounded ? boundMicros(wire) : wire;
+  if (amount === 0n && cost.billable_bytes === 0) return dollars.format(0);
+  if (amount < 1_000_000n) return bounded ? dollars.format(0) : `<${dollars.format(1)}`;
+
+  return dollars.format(Number((amount + (bounded ? 0n : 500_000n)) / 1_000_000n));
+}
+
+/** usdExact writes an amount to the cent, rounding once, halves away from zero; a lower bound (`bounded`) is a millionth less and rounds down instead. */
+function usdExact(cost: Cost, bounded: boolean) {
+  const wire = micros(cost) ?? 0n;
+  const amount = bounded ? boundMicros(wire) : wire;
+  if (!bounded && amount > 0n && amount < 10_000n) return `under ${cents.format(0.01)}`;
+
+  return cents.format(Number((amount + (bounded ? 0n : 5_000n)) / 10_000n) / 100);
+}
+
+/** exactText is an amount to the cent, "at least" before a lower bound. */
+function exactText(cost: Cost, bounded: boolean) {
+  return `${bounded ? "at least " : ""}${usdExact(cost, bounded)}`;
+}
+
+/**
+ * sizeLabel writes a size as formatBytes does; a lower bound (`bound`) has "≥" before it and rounds
+ * down, so it stays one. An unknown size is a dash.
+ */
+export function sizeLabel(bytes: number | null, bound: boolean) {
+  if (bytes === null || !bound) return formatBytes(bytes);
+  if (bytes < 1024) return `≥${formatBytes(bytes)}`;
+
+  let unit = 0;
+  while (unit < 4 && bytes >= 1024 ** (unit + 2)) unit += 1;
+  const value = bytes / 1024 ** (unit + 1);
+  const scale = value >= 10 ? 1 : 10;
+  return `≥${(Math.floor(value * scale) / scale).toFixed(scale === 1 ? 0 : 1)} ${["KiB", "MiB", "GiB", "TiB", "PiB"][unit]}`;
+}
+
+/** filesLabel counts files in words, "≥" before a lower bound. */
+export function filesLabel(count: number | null, bound = false) {
+  if (count === null) return "—";
+
+  return `${bound ? "≥" : ""}${count.toLocaleString()} ${count === 1 ? "file" : "files"}`;
+}
+
+/** costFact is an estimate to the cent per month, for a hover or a phone line; none where nothing was priced. */
+export function costFact(cost: WireCost, bounded: boolean) {
+  if (!cost || cost.monthly_usd === null) return undefined;
+
+  return `${exactText(cost, bounded)} / month`;
+}
+
+/**
+ * UsdText shows whole dollars, with "≥" before a lower bound and cents in its hover and accessible name.
+ */
+export function UsdText({ bounded, cost }: { bounded: boolean; cost: WireCost }) {
+  if (!cost || cost.monthly_usd === null) return <span>—</span>;
+
+  const exact = exactText(cost, bounded);
+  return <span title={exact}>
+    <span aria-hidden>{bounded ? "≥" : ""}{usdLabel(cost, bounded)}</span>
+    <span className="visually-hidden">{exact}</span>
+  </span>;
+}
+
+/** bounded says whether an estimate is a lower bound: under a truncated listing, or with files it could not price. */
+export function bounded(cost: WireCost, truncated: boolean) {
+  return truncated || (cost?.unpriced_objects ?? 0) > 0;
+}
+
+/** unpricedLabel counts what an estimate could not price: its files and their size, each a lower bound under a truncated listing. */
+function unpricedLabel(cost: Cost, truncated: boolean) {
+  return `${filesLabel(cost.unpriced_objects, truncated)}, ${sizeLabel(cost.unpriced_bytes, truncated)}`;
+}
+
+/**
+ * The overview shares the estimate wording in api/v1/spec/cli/commands/show.md#the-cost-line
+ * and the exclusions in the cost help topic.
+ */
+export const costWords = {
+  estimate: "Estimated at ",
+  estimateEnd: " list prices, in USD; bills and savings may differ.",
+  exclusions: "Requests, retrieval, egress, free allowances, discounts and taxes are outside the estimate.",
+  tier: "Intelligent-Tiering uses Frequent Access. A colder tier costs less.",
+  assumed: "Estimated at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ",
+  azure: "Azure rates assume a flat namespace.",
+  unpriced: " have no price",
+};
+
+function priceListNote(pricing: components["schemas"]["StoragePricing"], assumed: boolean) {
+  switch (pricing.service) {
+    case "cloudflare-r2":
+      return "Estimated at Cloudflare R2 list prices.";
+    case "backblaze-b2":
+      return "Estimated at Backblaze B2 pay-as-you-go list prices.";
+    case "tigris":
+      return assumed ? "Estimated at Tigris Global / Single-Region list prices (placement assumed); this Bucket's actual placement may cost more." : null;
+    case "aws-s3":
+      return assumed ? `${costWords.assumed}.` : null;
+    default:
+      return null;
+  }
+}
+
+/** tierMovable is the least size of an Intelligent-Tiering object that can move to a colder access tier. */
+const tierMovable = 128 * 1024;
+
+/**
+ * tierAssumed says, as the CLI marks a cost `†`, that the classes of an Overview price at Frequent
+ * Access at least one Intelligent-Tiering object able to move to a colder tier: one whose class has
+ * an amount and whose priced objects average 128 KiB or more.
+ */
+function tierAssumed(overview: PathUsage) {
+  return overview.classes.some((item) => {
+    const cost = item.estimated_storage_cost;
+    if (item.storage_class !== "INTELLIGENT_TIERING" || !cost || cost.monthly_usd === null) return false;
+
+    if (item.subtree.file_count === null) return false;
+
+    const priced = item.subtree.file_count - cost.unpriced_objects;
+    return priced > 0 && cost.billable_bytes >= tierMovable * priced;
+  });
+}
+
+/**
+ * CostNotes says what the Overview's amounts are, in the words `varve show` says them under a
+ * cost: the estimate and the day of its prices, that bills and savings may differ,
+ * Intelligent-Tiering priced at Frequent Access, the price list used for an S3-compatible endpoint,
+ * Azure's flat namespace assumption, and what could not be priced. With no amount, it says only
+ * that nothing here could be priced.
+ */
+export function CostNotes({ name, overview }: { name: string | null; overview: PathUsage }) {
+  const cost = overview.estimated_storage_cost;
+  const pricing = overview.pricing;
+  if (!cost) return null;
+
+  // The qualifiers describe an amount; with none, as show omits its cost line, only the unpriced message remains.
+  const priced = cost.monthly_usd !== null;
+  const listNote = priced && pricing && priceListNote(pricing, cost.price_basis === "assumed");
+  const notes = [
+    priced && pricing && `${costWords.estimate}${pricing.rates_as_of}${costWords.estimateEnd}`,
+    priced && pricing && costWords.exclusions,
+    priced && tierAssumed(overview) && costWords.tier,
+    cost.price_basis !== "assumed" && listNote,
+    priced && pricing?.service === "azure-blob" && costWords.azure,
+    cost.unpriced_objects > 0 && (cost.monthly_usd === null
+      ? `Nothing here could be priced${pricing ? "" : `: ${name ?? "this bucket"} has no list price`}.`
+      : `${unpricedLabel(cost, overview.coverage === "truncated" && overview.unread_entries_only == null)}${costWords.unpriced}.`),
+    cost.price_basis === "assumed" && listNote,
+  ].filter((note) => typeof note === "string");
+  if (notes.length === 0) return null;
+
+  return <p className="overview-note">{notes.join(" ")}</p>;
+}

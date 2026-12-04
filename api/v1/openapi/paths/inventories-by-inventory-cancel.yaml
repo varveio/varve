@@ -1,0 +1,30 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/InventoryParam'
+post:
+  operationId: cancelInventory
+  tags: [inventories]
+  summary: Request cancellation of an inventory listing
+  description: >-
+    Varve asks a pending or running listing to stop and returns
+    immediately with `changed: true`, status `cancelling` and
+    `cancel_requested_at` set. The listing can still complete if it has
+    already written its full result. Its files stay until you delete the
+    inventory.
+
+    Varve records the outcome of any already stopped listing first. For an
+    inventory that has ended or is already cancelling, it returns
+    `changed: false`.
+  responses:
+    '200':
+      description: The inventory, after the request to stop, and whether this call asked for the stop.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/InventoryChangeResult.yaml'
+          examples:
+            cancelling:
+              $ref: '../components/examples/inventories.yaml#/InventoryChangeResultCancelling'
+            not_active:
+              $ref: '../components/examples/inventories.yaml#/InventoryChangeResultNotActive'
+    default:
+      $ref: '../components/responses.yaml#/Error'

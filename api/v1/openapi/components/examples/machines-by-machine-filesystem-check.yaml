@@ -1,0 +1,12 @@
+FilesystemMarkerCheckUnplugged:
+  summary: A marked disk is not mounted where it is recorded
+  value:
+    machine_id: mch_d6jc2rofctc5g3p2m7f0
+    eligible_count: 1
+    checked_count: 1
+    unreachable:
+    - storage_id: fs_d6jc2s8fctc5g3p2m7g0
+      path: /mnt/work
+      reason: marker_missing
+      marker_id: null
+    unchecked: []

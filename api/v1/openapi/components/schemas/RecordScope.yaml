@@ -1,0 +1,14 @@
+x-experimental: true
+description: >-
+  Experimental, with the status view. A place and everything under
+  it, as the client resolved it from what a person typed, one of
+  the two scopes a `PathFilter` has: a `StoragePath`, the path of
+  one storage that `storage_ids` with `under_path` names there,
+  or a `MachineScope`, the folder of a machine that
+  `PathFilter.machine` takes, with the meaning it has there.
+oneOf:
+  - $ref: 'StoragePath.yaml'
+  - $ref: 'MachineScope.yaml'
+example:
+  storage_id: fs_d6jc2s8fctc5g3p2m7g0
+  path: atlas

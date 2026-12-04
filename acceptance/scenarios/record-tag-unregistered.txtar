@@ -1,0 +1,46 @@
+# record-tag-unregistered: a tag on a path that is not registered
+# registers it. Removing a tag from a path that is not registered does
+# nothing at all.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+# LAB is the registered path of lab, worked out without Varve.
+[!windows] exec sh lab-path.sh
+[windows] exec jq -n -r --arg work $WORK -f lab-path-windows.jq
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/atlas --description 'Atlas // retrieval experiments' --tag owner=ml//dana-okafor --tag project=atlas --tag retention=keep --attr rng.seed=7 --attr-json complete=true
+
+# One file, 12 bytes, is under runs/42.
+varve tag lab/atlas/runs/42 retention=scratch
+stdout '\ARegistered work:'${LAB@R}'/atlas/runs/42 \(1 file, (—|[0-9.]+ (B|KiB|MiB)) on disk\)\n'
+
+varve untag lab/atlas/runs/43 retention
+empty stdout
+cmpvars stderr want/nothing-to-remove.txt LAB
+
+# show names what runs/43 would inherit from lab/atlas.
+! varve show lab/atlas/runs/43
+status 1
+empty stdout
+cmpvars stderr want/runs-43.txt LAB
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab-path-windows.jq --
+# The same on Windows, where a Filesystem is a drive: the work directory
+# without its drive letter, with / between folders, and then /lab.
+$work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
+-- want/nothing-to-remove.txt --
+note: work:@LAB@/atlas/runs/43 is not registered; nothing to remove
+-- want/runs-43.txt --
+error: work:@LAB@/atlas/runs/43 is not registered
+  nearest registered path: work:@LAB@/atlas
+  to register it: varve register work:@LAB@/atlas/runs/43
+  Tags: owner=ml//dana-okafor  (from work:@LAB@/atlas)
+        project=atlas  (from work:@LAB@/atlas)
+        retention=keep  (from work:@LAB@/atlas)

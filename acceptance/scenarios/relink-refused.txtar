@@ -1,0 +1,48 @@
+# relink refuses a place that is registered already, a place under the
+# path itself, and the root of a storage. A refusal changes nothing.
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/new -d 'Atlas experiments' --tag project=atlas --attr git.commit=a1b2c3d
+varve register lab/new/runs/42 --tag retention=scratch
+mkdir lab/other
+varve register lab/other
+
+varve show lab/new -o json
+stdin stdout
+exec jq -S .
+cp stdout before-new.json
+varve show lab/new/runs/42 -o json
+stdin stdout
+exec jq -S .
+cp stdout before-run.json
+varve show lab/other -o json
+stdin stdout
+exec jq -S .
+cp stdout before-other.json
+
+! varve relink lab/new lab/other -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_ALREADY_REGISTERED"'
+! varve relink lab/new lab/new/runs -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST"'
+! varve relink work: lab/elsewhere -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_IS_ROOT"'
+
+varve show lab/new -o json
+stdin stdout
+exec jq -S .
+cmp stdout before-new.json
+varve show lab/new/runs/42 -o json
+stdin stdout
+exec jq -S .
+cmp stdout before-run.json
+varve show lab/other -o json
+stdin stdout
+exec jq -S .
+cmp stdout before-other.json
+
+-- lab/new/runs/42/result.txt --
+0.91

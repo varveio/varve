@@ -1,0 +1,132 @@
+type: object
+description: >-
+  One thing listed inside a folder or under a key prefix: a file, a
+  folder, an object, a key prefix. It is what storage holds, whether
+  or not anyone registered it.
+required:
+  - path
+  - display_name
+  - raw_key
+  - kind
+  - entry
+  - subtree
+  - issue
+  - raw_link_target
+  - registration
+properties:
+  path:
+    type: string
+    nullable: true
+    description: >-
+      The entry's path inside the storage, which every other operation
+      accepts. Null when its name is not valid UTF-8: such an entry
+      can be seen and not addressed.
+  display_name:
+    type: string
+    description: >-
+      The entry's own name, for showing: the last component, or the
+      rest of the key after the listed prefix. Bytes that are not
+      UTF-8 are shown as U+FFFD. Never send it back as a path.
+  raw_key:
+    type: string
+    format: byte
+    nullable: true
+    description: The bytes of the entry's path when `path` is null; otherwise null.
+  kind:
+    $ref: 'EntryKind.yaml'
+  entry:
+    oneOf:
+      - $ref: 'EntryFacts.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: EntryFacts
+    description: The file or object itself. Set for a `file`, an `object` and an `object_and_prefix`; null for every other kind.
+  subtree:
+    oneOf:
+      - $ref: 'SubtreeFacts.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: SubtreeFacts
+    description: >-
+      Everything at or under a `directory`, `prefix` or
+      `object_and_prefix`. Only an inventory supplies it; null in a
+      live listing, for a file or object, and when the inventory
+      could not count it, as for a folder above the prefix of an
+      imported listing of one prefix in use, of which that
+      listing has only a part (`importInventory`, *List entries above the
+      prefix* in spec/api/importInventory-reads.md). A folder's
+      total can be null when the
+      page reaches the limit on files with several names
+      (`multi_name_limit`).
+  issue:
+    oneOf:
+      - $ref: 'EntryIssue.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: EntryIssue
+    description: Why the listing could not read this entry or go below it; null when it could.
+  raw_link_target:
+    type: string
+    format: byte
+    nullable: true
+    description: The bytes a symbolic link holds, when the listing recorded them. The link is never followed.
+  registration:
+    oneOf:
+      - $ref: 'Path.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Path
+    description: The registered path at this address; null when it is not registered.
+  estimated_storage_cost:
+    oneOf:
+      - $ref: 'EstimatedStorageCost.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: wire.Field[EstimatedStorageCost]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+    x-experimental: true
+    description: >-
+      What keeping the object, or the objects its `subtree` counts,
+      stored costs a month, priced by `EntryPage.pricing`. Left out
+      for a Filesystem, which has no price; null where the page's
+      `pricing` is null or the entry has no estimate. Experimental.
+  effective_tags:
+    allOf:
+      - $ref: 'EffectiveTags.yaml'
+    x-experimental: true
+    description: >-
+      Every tag that applies at this address, as
+      `Path.effective_tags` gives it for a registered path, and for
+      one that is not registered the tags it inherits from the
+      registered paths above it, each with where it is set; `{}`
+      where none applies. Left out for an entry whose `path` is
+      null, which no path names. Experimental.
+example:
+  path: atlas/runs/config.yaml
+  display_name: config.yaml
+  raw_key: null
+  kind: file
+  entry:
+    size_bytes: 13345
+    allocated_bytes: 16384
+    last_modified_at: '2026-11-20T09:12:44.000000000Z'
+  subtree: null
+  issue: null
+  raw_link_target: null
+  effective_tags:
+    project:
+      value: atlas
+      inherited: true
+      inherited_from: atlas
+    retention:
+      value: keep
+      inherited: true
+      inherited_from: atlas
+    site:
+      value: lab-2
+      inherited: true
+      inherited_from: ''
+  registration: null

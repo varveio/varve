@@ -1,0 +1,129 @@
+# http-cli: the command line pointed at a server prints with -o json
+# exactly the body the route gives, for an answer and for a failure, and
+# what it writes is what the route then gives. A path on this machine is
+# refused before it is sent, and without the token the server refuses.
+
+cp $SCENARIO_HELPERS/machines-http-call.sh call.sh
+
+[!exec:curl] skip 'curl speaks to the server'
+
+varve machine edit --slug devbox
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve register archive:atlas/2026/ --no-refresh --tag project=atlas
+freeport S3
+varve storage add s3://example-archive --slug dead --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+exec sh call.sh GET /storage
+stdout '^200$'
+exec jq -S . body.json
+cp stdout wire.json
+varve storage list -o json
+stdin stdout
+exec jq -S .
+cmp stdout wire.json
+exec jq -e '[.total, [.items[].slug]] == [2, ["archive", "dead"]]' wire.json
+
+exec sh call.sh GET /storage/archive
+exec jq -r .id body.json
+capture BK stdout '\A(bk_[0-9a-v]{19}[0g])\n\z'
+exec jq -S . body.json
+cp stdout wire.json
+varve storage show archive -o json
+stdin stdout
+exec jq -S .
+cmp stdout wire.json
+
+exec sh call.sh GET '/storage/archive/path?path=atlas/2026/'
+stdout '^200$'
+exec jq -S . body.json
+cp stdout wire.json
+varve show archive:atlas/2026/ -o json
+stdin stdout
+exec jq -S .
+cmp stdout wire.json
+
+exec jq -n --arg id $BK '{filter: {storage_ids: [$id], under_path: "", effective_tags: {project: ["atlas"]}}}'
+cp stdout query.json
+exec sh call.sh POST /paths/query - query.json
+stdout '^200$'
+exec jq -S . body.json
+cp stdout wire.json
+varve find archive: --tag project=atlas -o json
+stdin stdout
+exec jq -S .
+cmp stdout wire.json
+exec jq -e '[.total, .items[0].path] == [1, "atlas/2026/"]' wire.json
+
+exec sh call.sh GET /machines
+exec jq -S . body.json
+cp stdout wire.json
+varve machine list -o json
+stdin stdout
+exec jq -S .
+cmp stdout wire.json
+
+# A failure too. Each request has its own request_id, so same-failure.jq
+# checks it is there and sets its value aside.
+exec sh call.sh GET /storage/nowhere
+stdout '^404$'
+exec jq -S -f same-failure.jq body.json
+cp stdout wire.json
+! varve storage show nowhere -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -S -f same-failure.jq
+cmp stdout wire.json
+
+varve tag archive:atlas/2026/ stage=clean
+stdout '\AUpdated archive:atlas/2026/\n'
+exec sh call.sh GET '/storage/archive/path?path=atlas/2026/'
+exec jq -e '.tags == {"project": "atlas", "stage": "clean"}' body.json
+
+# A path on this machine is not sent by its spelling: the server's machine
+# may be another. No path map entry or marker says which Filesystem it is
+# in, so it is refused before it is asked about.
+! varve show ./atlas
+status 1
+empty stdout
+stderr '^error: .*[/\\]atlas is a path on this machine, and nothing here says which Filesystem of the record it is in$'
+stderr '^  to name it in the record: SLUG:path$'
+stderr '^  to map it: VARVE_PATH_MAP=.*[/\\]atlas=SLUG:path$'
+
+env VARVE_TOKEN_FILE=
+! varve storage list
+status 1
+empty stdout
+cmpvars stderr want/no-token.txt PORT
+! varve storage list -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "UNAUTHORIZED"'
+
+-- want/no-token.txt --
+error: the server at http://127.0.0.1:@PORT@ needs a token
+  to give it: --token-file FILE, or VARVE_TOKEN_FILE
+-- same-failure.jq --
+# Reads a failure as the one object the contract gives it and writes it
+# with the value of request_id set aside. An object that lacks one of the
+# four members, or whose request_id is neither a string nor null, stops
+# the scenario here: leaving the member out is not the same failure.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+need(["error"])
+| (.error | need(["code", "message", "details", "request_id"])) as $failure
+| ($failure.request_id | type) as $kind
+| if $kind == "string" or $kind == "null" then . else error("request_id is a \($kind)") end
+| .error.request_id = "set aside"

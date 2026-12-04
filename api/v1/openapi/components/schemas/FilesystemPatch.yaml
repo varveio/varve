@@ -1,0 +1,18 @@
+type: object
+description: The part of a storage's patch that only a Filesystem takes.
+additionalProperties: false
+properties:
+  path:
+    type: string
+    minLength: 1
+    description: >-
+      The absolute path the Filesystem's disk is now mounted at, on
+      its machine. `updateStorage` says what is checked, and in
+      which order.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+example:
+  path: /mnt/work2

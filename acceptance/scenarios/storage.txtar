@@ -1,0 +1,136 @@
+# A Filesystem added by its folder is shown at the top of its mount.
+# The supplied folder is a registered path with a live reading.
+
+cp $SCENARIO_HELPERS/allocated-size.py allocated-size.py
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/targets-local-file-uri.jq file-uri.jq
+cp $SCENARIO_HELPERS/targets-local-view.jq view.jq
+cp $SCENARIO_HELPERS/volume-id-line.py volume-id-line.py
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'the volume ID oracle reports no Windows volume GUID'
+
+# A marked mount belongs to another record. Search only bin for the skip probe.
+exec sh where.sh marker storage-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:storage-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+exec sh where.sh native-mount
+capture MOUNT stdout
+[!windows] env URIPATH=$MOUNT
+[windows] exec sh where.sh mount-uri-path
+[windows] capture URIPATH stdout
+exec jq -n -r --arg path $URIPATH -f file-uri.jq
+capture MOUNTURI stdout
+exec jq -n --arg mount $MOUNT '$mount'
+capture MOUNTJSON stdout
+exec sh lab-path.sh
+capture LAB stdout
+[darwin] env MAC=true
+[!darwin] env MAC=false
+
+varve machine edit --slug devbox
+capture MCH stdout '^ID: +(mch_[0-9a-v]{19}[0g])$'
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+
+exec python3 volume-id-line.py $MOUNT
+capture VOLUME stdout '(\n(?:Volume ID: [^\n]+\n)?)'
+varve storage show work
+cmpvars stdout want/work.txt FS MOUNT MOUNTURI ADDED VOLUME
+
+varve storage show work -o json
+stdin stdout
+exec jq -S --argjson mac $MAC -f view.jq
+cmpvars stdout want/work.json FS MCH MOUNTJSON MOUNTURI
+
+exec python3 allocated-size.py lab
+capture ALLOCATED stdout '^([0-9]+(?:\.[0-9]+)? (?:B|[KMGTPE]iB))$'
+varve show lab
+capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture MEASURED stdout '^Path measured: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC), live$'
+capture MODIFIED stdout '^Modified: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/lab.txt LAB REGISTERED MEASURED ALLOCATED MODIFIED
+
+varve show lab -o json
+stdin stdout
+exec jq -S -f view.jq
+cmpvars stdout want/lab.json LAB FS
+# The marker-shaped file is inside lab, where it is an ordinary file.
+cmp lab/.varveio-fs marker.orig
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab/.varveio-fs --
+fs_d6jc2s8fctc5g3p2m7g0
+-- marker.orig --
+fs_d6jc2s8fctc5g3p2m7g0
+-- want/work.txt --
+Address:              work:
+Slug:                 work
+ID:                   @FS@
+Kind:                 filesystem
+URI:                  @MOUNTURI@
+Machine:              devbox (this machine)
+Path:                 @MOUNT@@VOLUME@Marker:               not required
+Live listing:         on
+Inventory retention:  two
+Inventory:            none
+Added:                @ADDED@
+Updated:              @ADDED@
+-- want/work.json --
+{
+  "anonymous": false,
+  "cloud_account_id": null,
+  "created_at": "TIME",
+  "description": null,
+  "id": "@FS@",
+  "inventory_id": null,
+  "inventory_retention": "two",
+  "inventory_use": null,
+  "kind": "filesystem",
+  "live_listing": true,
+  "pricing": null,
+  "protocol": null,
+  "settings": {
+    "boot_volume_group": null,
+    "machine_id": "@MCH@",
+    "marker_required": false,
+    "path": @MOUNTJSON@
+  },
+  "slug": "work",
+  "tags": {},
+  "updated_at": "TIME",
+  "uri": "@MOUNTURI@"
+}
+-- want/lab.txt --
+Path:           work:@LAB@
+Registered:     @REGISTERED@
+Path measured:  @MEASURED@, live
+Kind:           directory
+Coverage:       full
+Files:          3
+On disk:        @ALLOCATED@
+Size:           55 B
+Modified:       @MODIFIED@
+-- want/lab.json --
+{
+  "attributes": {},
+  "description": null,
+  "effective_tags": {},
+  "observation": {
+    "coverage": "full",
+    "kind": "directory",
+    "source": "live"
+  },
+  "path": "@LAB@",
+  "registered_at": "TIME",
+  "storage_id": "@FS@",
+  "tags": {},
+  "updated_at": "TIME"
+}

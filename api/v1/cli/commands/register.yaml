@@ -1,0 +1,70 @@
+  - name: register
+    group: paths
+    summary: Register a path and save its metadata
+    usage: varve register TARGET
+    operation: registerPath
+    operation_when:
+      - 'without -f: `registerPath`'
+      - 'with -f: `applyPathBatch` on the target''s storage'
+    formats: [table, tsv, json]
+    columns:
+      row: 'The registered path as returned, or one row per returned registration in a batch. [Rules](spec/cli/commands/register.md#the-tsv-rows).'
+    description: |
+      Varve registers the path even if it doesn't exist. A repeat
+      updates only the fields and keys you supply. Varve checks local
+      disk paths even with --no-refresh.
+
+      A new path gets its first measurement from the inventory in use if
+      listed there. Otherwise Varve can read storage for up to five
+      seconds. Use --no-refresh to skip the measurement.
+
+      With -f, pass a JSON object whose only member is items. Each item
+      names a path under TARGET and can include metadata. Only items
+      with "refresh": true can trigger a live read.
+
+      Live requests can incur charges for the Bucket owner.
+    arguments:
+      - name: TARGET
+        help: The path to register; with -f, the folder the file's paths are under
+    flags:
+      - {use_flag: description}
+      - {use_flag: tag}
+      - {use_flag: attr}
+      - {use_flag: attr_json}
+      - {use_flag: no_refresh}
+      - name: file
+        short: f
+        value: FILE
+        sends: 'Send the file’s paths and metadata as the batch’s `items` under TARGET. [Rules](spec/cli/commands/register.md#the-batch-file).'
+        experimental: true
+        help: Register paths from a JSON file. Use - to read standard input
+      - name: dry-run
+        sends: 'dry_run: true'
+        needs: file
+        experimental: true
+        help: With -f, preview what would change without writing to the record
+      - name: atomic
+        sends: 'atomic: true'
+        needs: file
+        experimental: true
+        help: With -f, save every registration or leave the record as it is
+    excludes:
+      - [file, description]
+      - [file, tag]
+      - [file, attr]
+      - [file, attr-json]
+      - [file, no-refresh]
+    prints:
+      - 'Without -f, when `created`, print `Registered slug:path`. A successful first reading adds the count and size, size alone, or an absence. [Rules](spec/cli/commands/register.md#the-registered-line).'
+      - 'Without -f, for a first reading from inventory, name the listing and its end time inside the parentheses. [Rules](spec/cli/commands/register.md#the-reading-source).'
+      - 'Without -f, when already registered and `changed`, print `Updated slug:path`.'
+      - 'Without -f, when already registered and unchanged, print `slug:path is already registered`.'
+      - 'Without -f, when a newly registered local path was typed as a path on this machine and nothing is there, print a note. [Rules](spec/cli/commands/register.md#the-missing-path-note).'
+      - 'Without -f, the path details follow the receipt. [Rules](spec/cli/commands/register.md#the-registration-details).'
+      - 'Without -f, when the first reading fails, print a warning. The path is registered and the exit code stays 0. [Rules](spec/cli/commands/register.md#the-first-reading-warning).'
+      - 'For a batch, each line shows one path and its result. [Rules](spec/cli/commands/register.md#the-batch-receipt).'
+    exit_1_when: 'with -f, any item is `invalid`, `failed` or `skipped`'
+    examples:
+      - varve register ./runs/42 --tag retention=scratch
+      - varve register archive:atlas/2026/ -d 'Results kept for the paper'
+      - varve register work:atlas -f runs.json --dry-run

@@ -1,0 +1,58 @@
+[
+  {
+    "host": "s3.us-west-004.backblazeb2.com",
+    "service": "backblaze-b2",
+    "region": "global",
+    "bytes": 1000000000000,
+    "monthly_usd": "6.950000",
+    "assumed": false
+  },
+  {
+    "host": "t3.storage.dev",
+    "service": "tigris",
+    "region": "global",
+    "bytes": 1073741824,
+    "monthly_usd": "0.020000",
+    "assumed": true
+  },
+  {
+    "host": "bucket.t3.storage.dev",
+    "service": "tigris",
+    "region": "global",
+    "bytes": 1073741824,
+    "monthly_usd": "0.020000",
+    "assumed": true
+  },
+  {
+    "host": "fly.storage.tigris.dev",
+    "service": "tigris",
+    "region": "global",
+    "bytes": 1073741824,
+    "monthly_usd": "0.020000",
+    "assumed": true
+  },
+  {
+    "host": "bucket.fly.storage.tigris.dev",
+    "service": "tigris",
+    "region": "global",
+    "bytes": 1073741824,
+    "monthly_usd": "0.020000",
+    "assumed": true
+  },
+  {
+    "host": "evilbackblazeb2.com",
+    "service": "aws-s3",
+    "region": "us-east-1",
+    "bytes": 1073741824,
+    "monthly_usd": "0.023000",
+    "assumed": true
+  },
+  {
+    "host": "t3.storage.dev.evil.example",
+    "service": "aws-s3",
+    "region": "us-east-1",
+    "bytes": 1073741824,
+    "monthly_usd": "0.023000",
+    "assumed": true
+  }
+]

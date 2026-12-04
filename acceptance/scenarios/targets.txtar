@@ -1,0 +1,112 @@
+# targets: every form of TARGET for a path on this machine names the same
+# registered path, lab/atlas: relative, cleaned as text, absolute, from
+# another working directory, after the Filesystem's slug or ID, after the
+# machine's slug or ID, and as a file:// URI. want/atlas.txt is that
+# Filesystem and that path.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program targets-on-a-marked-disk. A condition names a program bare, so
+# PATH is that program's folder alone while the condition is read.
+exec sh where.sh marker targets-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:targets-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+# HERE is this folder as the system resolves it, LAB the registered path
+# of lab, both worked out without Varve.
+exec sh where.sh here
+capture HERE stdout
+[windows] env SEP='\'
+[!windows] env SEP='/'
+exec sh where.sh uri
+capture HEREURI stdout
+exec sh lab-path.sh
+capture LAB stdout
+
+varve machine edit --slug devbox
+capture MCH stdout '^ID: +(mch_[0-9a-v]{19}[0g])$'
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+varve register lab/atlas --no-refresh
+
+# Relative to the working directory, with or without ./, and cleaned as
+# text: ., .., an empty component and a slash at the end.
+varve show lab/atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+varve show ./lab/atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+varve show lab/./nowhere/..//atlas/ -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+# Absolute, and from another working directory.
+varve show ${HERE}${SEP}lab${SEP}atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+cd lab
+varve show atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout ../want/atlas.txt FS LAB
+varve show ../lab/atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout ../want/atlas.txt FS LAB
+cd ..
+
+# After a Filesystem's slug or ID the path is inside it; a slash at the
+# end changes nothing there.
+varve show work:$LAB/atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+varve show work:$LAB/atlas/ -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+varve show $FS:$LAB/atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+# After a machine's slug or ID the path is absolute on that machine.
+varve show devbox:${HERE}${SEP}lab${SEP}atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+varve show $MCH:${HERE}${SEP}lab${SEP}atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+# A file:// URI is an absolute path on the record's own machine.
+varve show $HEREURI/lab/atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+-- lab/atlas/README.md --
+Atlas.
+-- lab/atlas2/README.md --
+Not atlas.
+-- lab/archive/keep.txt --
+A folder that has the Bucket's slug for its name.
+-- want/atlas.txt --
+["@FS@","@LAB@/atlas"]

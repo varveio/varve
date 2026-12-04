@@ -1,0 +1,16 @@
+README.md
+CODE_OF_CONDUCT.md
+RELEASING.md
+CONTRIBUTING.md
+acceptance/README.md
+SECURITY.md
+docs/guide/
+docs/concepts/
+docs/internals/
+docs/reference/
+docs/glossary.md
+docs/style.md
+docs/README.md
+api/v1/
+internal/contracttool/README.md
+docs/published.txt

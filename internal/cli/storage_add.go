@@ -1,0 +1,433 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
+)
+
+// addForm is the form of storage add's operand, which says the kind of
+// storage before any request.
+type addForm string
+
+const (
+	addPath  addForm = "a path"
+	addS3    addForm = "s3://"
+	addGCS   addForm = "gs://"
+	addAzure addForm = "az://"
+)
+
+// addPathFlags are the flags of storage add that only a PATH takes, and
+// addURIFlags those that only a Bucket's URI takes: the contract's `for`.
+// A flag that only one provider's form takes is in providerAddFlags; any
+// other takes every form.
+var (
+	addPathFlags = []string{"mount-only", "write-marker", "no-refresh"}
+	addURIFlags  = []string{"anonymous", "lookup-location", "cloud-account"}
+)
+
+// addFlagTakes reports whether the storage add flag name takes form.
+func addFlagTakes(name string, form addForm) bool {
+	if scheme, found := providerAddFlags[name]; found {
+		return form == addForm(scheme+"://")
+	}
+	switch {
+	case slices.Contains(addPathFlags, name):
+		return form == addPath
+	case slices.Contains(addURIFlags, name):
+		return form != addPath
+	default:
+		return true
+	}
+}
+
+// storageAddRules are the pairs of storage add's flags that exclude each
+// other, in the contract's order.
+var storageAddRules = rules{excludes: [][2]string{
+	{"live-listing", "no-live-listing"},
+	{"s3-path-style", "no-s3-path-style"},
+	{"anonymous", "s3-profile"},
+	{"anonymous", "cloud-account"},
+}}
+
+// storageAddFlags are the values of storage add's flags.
+type storageAddFlags struct {
+	retention     string
+	slug          string
+	description   string
+	tags          []string
+	s3Region      string
+	endpointURL   string
+	profile       string
+	cloudAccount  string
+	location      string
+	locationType  string
+	dataLocations []string
+	azureRegion   string
+	accountKind   string
+	redundancy    string
+}
+
+func (a *app) newStorageAdd() *cobra.Command {
+	var given storageAddFlags
+	command := &cobra.Command{
+		Use:   "add PATH|URI",
+		Short: "Add a disk by a folder on it, or a bucket by its URI",
+		Args:  operands([]string{"PATH|URI"}, 0, false),
+	}
+	operationCommand(command)
+	setSingleRecordTSV(command)
+	flags := command.Flags()
+	stringFlag(command, &given.slug, "slug", "", "SLUG", "The handle to give it")
+	stringFlag(command, &given.description, "description", "d", "TEXT", "Set the description")
+	arrayFlag(command, &given.tags, "tag", "t", formKeyValue, "Set a tag")
+	flags.Bool("live-listing", false, "Let Varve read it directly (the default for a disk)")
+	flags.Bool("no-live-listing", false, "Read it only from an inventory (the default for a bucket)")
+	stringFlag(command, &given.retention, "inventory-retention", "", "RETENTION", "Inventories made by Varve to keep: latest, two (the default) or all")
+	flags.Bool("mount-only", false, "Refuse a folder that is not the top of its mount")
+	flags.Bool("write-marker", false, "Also write the file .varveio-fs at the top of the disk")
+	flags.Bool("no-refresh", false, "Do not read the folder's size when registering it")
+	flags.Bool("lookup-location", false, "Read and store the provider location in place of stated settings (S3 uses the stated region if skipped)")
+	flags.Bool("anonymous", false, "A public bucket, read without credentials")
+	stringFlag(command, &given.s3Region, "s3-region", "", "REGION", "The bucket's region; needed for s3://")
+	stringFlag(command, &given.endpointURL, "endpoint-url", "", "URL", "The endpoint of an S3-compatible service")
+	flags.Bool("s3-path-style", false, "Address the bucket in the URL path")
+	flags.Bool("no-s3-path-style", false, "Address the bucket in the host name (the default)")
+	stringFlag(command, &given.profile, "s3-profile", "", "NAME", "The AWS profile that reads it")
+	stringFlag(command, &given.cloudAccount, "cloud-account", "", "CLOUD_ACCOUNT", "The cloud account it belongs to")
+	stringFlag(command, &given.location, "gcs-location", "", "LOCATION", "The bucket's location, such as us-central1")
+	stringFlag(command, &given.locationType, "gcs-location-type", "", "TYPE", "region, dual-region or multi-region")
+	arrayFlag(command, &given.dataLocations, "gcs-data-location", "", "REGION", "One of the two regions of a dual-region")
+	stringFlag(command, &given.azureRegion, "azure-region", "", "REGION", "The storage account's region, such as eastus")
+	stringFlag(command, &given.accountKind, "azure-account-kind", "", "KIND", "StorageV2 or BlobStorage")
+	stringFlag(command, &given.redundancy, "azure-redundancy", "", "REDUNDANCY", "LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS")
+
+	command.RunE = func(command *cobra.Command, args []string) error {
+		if err := (storageAddRules).check(command); err != nil {
+			return err
+		}
+		body, cloudAccount, err := storageAddRequest(command, args[0], given)
+		if err != nil {
+			return err
+		}
+		typed := typedToAdd(command, given)
+		lookupLocation := body.LookupLocation != nil
+		if lookupLocation {
+			typed["lookup-location"] = nil
+		}
+
+		return a.run(command, writeRecord, addLimit, func(ctx context.Context, s *session) error {
+			if body.Protocol != nil {
+				s.storageProvider = *body.Protocol
+			}
+			if cloudAccount != "" {
+				account, err := getCloudAccount(ctx, s, cloudAccount)
+				if err != nil {
+					return err
+				}
+				body.CloudAccountID = &account.ID
+				s.link = accountLink{bucket: s.storageProvider, account: account.Provider}
+			}
+
+			response, err := s.client.AddStorageWithResponse(ctx, body)
+			if isCode(err, apierr.CodeStorageConflict) && a.format != formatJSON {
+				return s.explainConflict(ctx, err, typed)
+			}
+			if err != nil {
+				return err
+			}
+			result := response.JSON201
+			if result == nil {
+				result = response.JSON200
+			}
+			if result, err = answered(result, response.Status()); err != nil {
+				return err
+			}
+
+			switch a.format {
+			case formatJSON:
+				err = writeJSON(command.OutOrStdout(), response.Body)
+			case formatTSV:
+				err = writeOneTSV(a, command.OutOrStdout(), storageColumns(ctx, s), result.Storage)
+			default:
+				err = writeStorageAdded(ctx, s, *result)
+			}
+			if err == nil && result.Marker != nil && result.Marker.Outcome == apiv1.MarkerOutcomeOutcomeFailed {
+				return errReported
+			}
+			return err
+		})
+	}
+
+	return command
+}
+
+// storageAddRequest builds the addStorage body from the operand and the
+// flags, with the cloud account to resolve, and finds the mistakes the
+// operand's form makes: a flag of another form, s3:// without --s3-region, a
+// URI with a key.
+func storageAddRequest(command *cobra.Command, word string, given storageAddFlags) (apiv1.CreateStorageRequest, string, error) {
+	if err := hostGrammar().refuseSignature(word); err != nil {
+		return apiv1.CreateStorageRequest{}, "", err
+	}
+
+	flags := command.Flags()
+	form := storageAddForm(word)
+	names := slices.Concat(addPathFlags, addURIFlags, slices.Collect(maps.Keys(providerAddFlags)))
+	for _, name := range slices.Sorted(slices.Values(names)) {
+		if flags.Changed(name) && !addFlagTakes(name, form) {
+			return apiv1.CreateStorageRequest{}, "", mistakef("--%s cannot be used with %s", name, form)
+		}
+	}
+
+	body := apiv1.CreateStorageRequest{Tags: tagSet(given.tags)}
+	typed := typedFlags(flags)
+	if err := writeStorageSettings(storageCreate{body: &body, form: form, word: word, flags: given}, flags); err != nil {
+		return apiv1.CreateStorageRequest{}, "", err
+	}
+	if typed("slug") {
+		body.Slug = &given.slug
+	}
+	if typed("description") {
+		body.Description = &given.description
+	}
+	if typed("inventory-retention") {
+		value := apiv1.InventoryRetention(given.retention)
+		body.InventoryRetention = &value
+	}
+	switch {
+	case typed("live-listing"):
+		body.LiveListing = boolOf(true)
+	case typed("no-live-listing"):
+		body.LiveListing = boolOf(false)
+	}
+	if typed("anonymous") {
+		body.Anonymous = boolOf(true)
+	}
+
+	if typed("lookup-location") {
+		body.LookupLocation = boolOf(true)
+	}
+
+	if !typed("cloud-account") {
+		return body, "", nil
+	}
+	cloudAccount, err := parseOperand(operandCloudAccount, given.cloudAccount)
+	if err != nil {
+		return apiv1.CreateStorageRequest{}, "", err
+	}
+	return body, cloudAccount, nil
+}
+
+// awsRegion is the shape of the name of an AWS region: lowercase letters
+// and digits in at least three parts joined by "-", the last part a
+// number (us-east-1, us-gov-west-1, cn-north-1).
+var awsRegion = regexp.MustCompile(`^([a-z0-9]+-){2,}[0-9]+$`)
+
+// checkAWSRegion refuses, as a mistake of the command line, the --s3-region
+// of an S3 Bucket at AWS itself that is not shaped like an AWS region. It
+// checks the shape alone: it keeps no list of regions and asks no
+// provider. A Bucket at an endpoint takes any region, since an
+// S3-compatible store names its own.
+func checkAWSRegion(region string) error {
+	if awsRegion.MatchString(region) {
+		return nil
+	}
+
+	return mistakef("--s3-region needs an AWS region such as us-east-1, got %q", displayWord(region))
+}
+
+func boolOf(value bool) *bool {
+	return &value
+}
+
+// storageAddForm reads the form of storage add's operand by its scheme
+// alone, that of a Bucket protocol; any word that is not such a URI,
+// file:// included, is a PATH.
+func storageAddForm(word string) addForm {
+	scheme, _, isURI := strings.Cut(word, "://")
+	if _, bucket := storage.ProtocolOfScheme(scheme); isURI && bucket {
+		return addForm(scheme + "://")
+	}
+
+	return addPath
+}
+
+// uriBucket is what follows the scheme of a bucket's URI: its first parts
+// components, the bucket, or the account and container. One "/" at the end
+// is no key; anything more is the mistake of a URI that names a key. A
+// bucket or container holding @, ? or # (a user, a query or a fragment) is
+// no Bucket URI, refused without echoing what it holds, whether or not a
+// key follows it.
+func uriBucket(word, scheme string, parts int) (string, error) {
+	rest := strings.TrimPrefix(word, scheme)
+	components := strings.SplitN(rest, "/", parts+1)
+	bucket := strings.Join(components[:min(parts, len(components))], "/")
+	if strings.ContainsAny(bucket, "@?#") {
+		return "", mistakef("%q is not a Bucket URI", displayWord(word))
+	}
+
+	if len(components) > parts && components[parts] != "" {
+		without := scheme + bucket
+		_, kept := redacted(word)
+		if len(without) > kept {
+			return "", mistakef("%s names a key", displayWord(word))
+		}
+		return "", mistakef("%s names a key; a Bucket is added by %s", word, without)
+	}
+
+	return bucket, nil
+}
+
+// serverPath makes a PATH or LOCATION, named by operand, absolute on the
+// server's machine: a file:// URI is its absolute path, and any other path
+// is made absolute against the working directory as a target is. The path
+// map does not apply. An empty word, a URI of a Bucket's scheme, and a
+// file:// URI that names no absolute path, are mistakes, never read as the
+// working directory.
+func serverPath(operand, word string) (string, error) {
+	grammar := hostGrammar()
+	if err := grammar.refuseSignature(word); err != nil {
+		return "", err
+	}
+
+	scheme, err := grammar.scheme(word)
+	if err != nil {
+		return "", err
+	}
+
+	rest, isURI := strings.CutPrefix(word, "file://")
+	switch {
+	case scheme != "" && scheme != "file":
+		return "", mistakef("%q is not a %s", displayWord(word), operand)
+	case isURI:
+		path, err := grammar.fileURIPath(word, rest)
+		if err != nil {
+			return "", mistakef("%q is not a %s: a file:// URI names an absolute path, file:///…", displayWord(word), operand)
+		}
+		return path, nil
+	case word == "":
+		return "", mistakef("%q is not a %s", displayWord(word), operand)
+	}
+
+	return grammar.nativePath(word, true)
+}
+
+// writeStorageAdded writes what storage add did: the storage by its label,
+// the path it registered, as register words it, and the marker. The
+// record's Filesystems are read again, as the one added is new.
+func writeStorageAdded(ctx context.Context, s *session, result apiv1.CreateStorageResult) error {
+	stdout := s.command.OutOrStdout()
+	kind := storageKindWord(result.Storage.Kind)
+	s.filesystems = nil
+	added := s.addressed(ctx, result.Storage, "")
+	label := printable(added.label())
+
+	line := fmt.Sprintf("Added %s %s", kind, label)
+	if !result.Created {
+		line = fmt.Sprintf("%s %s is already added", kind, label)
+	}
+	if _, err := fmt.Fprintln(stdout, line); err != nil {
+		return err
+	}
+
+	if err := writeFields(stdout, storageFields(ctx, s, result.Storage, true)); err != nil {
+		return err
+	}
+
+	if registration := result.RegistrationResult; registration != nil && registration.Registration != nil {
+		at := added
+		at.path = registration.Registration.Path
+		if err := s.writeReceipt(stdout, at, *registration, "is already registered"); err != nil {
+			return err
+		}
+	}
+
+	if err := writeMarkerOutcome(s, result.Marker); err != nil {
+		return err
+	}
+
+	if result.LocationLookupSkipped {
+		if _, err := fmt.Fprintln(stdout, "Location lookup skipped"); err != nil {
+			return err
+		}
+	}
+	s.app.notePlainHTTPEndpoint(s.command, result.Storage)
+	s.noteStorageRegistration(ctx, result, added)
+	return nil
+}
+
+// noteStorageRegistration suggests the next commands when the storage has no registrations.
+func (s *session) noteStorageRegistration(ctx context.Context, result apiv1.CreateStorageResult, root resolved) {
+	if result.RegistrationResult != nil {
+		return
+	}
+	if !result.Created {
+		limit := 1
+		response, err := s.client.ListPathsWithResponse(ctx, result.Storage.ID, &apiv1.ListPathsParams{Limit: &limit})
+		if err != nil || response.JSON200 == nil || response.JSON200.Total != 0 {
+			return
+		}
+	}
+
+	const note = "no paths registered yet"
+	if root.storage.Slug == nil && root.machine == nil {
+		s.app.note(s.command, note)
+		return
+	}
+
+	const placeholder = "PATH"
+	addressPrefix := strings.TrimSuffix(root.at(placeholder), placeholder)
+	registerLine := untypable
+	if quoted, ok := typedWord(addressPrefix, hostGrammar().windows); ok {
+		// Keep the leading angle bracket outside shell quotes.
+		registerLine = "varve register <" + quoted + placeholder + ">"
+	}
+	register := step{"to register a path", registerLine}
+	s.app.note(s.command, note, s.folderNoteSteps(ctx, root, register)...)
+}
+
+// writeMarkerOutcome writes the line of a marker written or found, and the
+// warning of one that failed.
+func writeMarkerOutcome(s *session, marker *apiv1.MarkerOutcome) error {
+	if marker == nil {
+		return nil
+	}
+
+	path := marker.Path
+
+	var err error
+	switch marker.Outcome {
+	case apiv1.MarkerOutcomeOutcomeWritten:
+		_, err = fmt.Fprintf(s.command.OutOrStdout(), "Wrote marker %s\n", printable(path))
+	case apiv1.MarkerOutcomeOutcomePresent:
+		_, err = fmt.Fprintf(s.command.OutOrStdout(), "Marker already at %s\n", printable(path))
+	default:
+		message := string(marker.Outcome)
+		if marker.Error != nil {
+			message = marker.Error.Message
+		}
+		s.app.warn(s.command, "the marker was not written: "+message)
+	}
+	return err
+}
+
+func storageKindWord(kind apiv1.StorageKind) string {
+	if kind == apiv1.StorageKindBucket {
+		return "Bucket"
+	}
+
+	return "Filesystem"
+}

@@ -1,0 +1,22 @@
+# FilesystemSettings rules: spec/api/schemas/FilesystemSettings.md
+type: object
+description: >-
+  Only paths of one machine's Filesystems, and with `path` only those
+  at or under that absolute path on the machine, whichever Filesystem
+  holds them. It cannot be combined with `storage_ids` or
+  `under_path`. Which Filesystem a machine's path belongs to, and
+  which path inside it, is settled by one rule, *Placing a machine's
+  path* in `FilesystemSettings`. A path that no recorded Filesystem
+  of the machine holds matches nothing.
+additionalProperties: false
+required: [id]
+properties:
+  id:
+    $ref: 'MachineID.yaml'
+  path:
+    type: string
+    description: An absolute path on the machine, `/`-separated. Absent means the whole machine.
+    minLength: 1
+example:
+  id: mch_d6jc2rofctc5g3p2m7f0
+  path: /mnt/work/atlas

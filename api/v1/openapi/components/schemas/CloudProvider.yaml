@@ -1,0 +1,10 @@
+type: string
+description: >-
+  Whose account a cloud account is: `aws` an AWS account, `gcp` a
+  Google Cloud project, `azure` an Azure subscription. These are the
+  providers this server knows, and the only values a request takes:
+  `addCloudAccount` with another is refused with `INVALID_REQUEST`.
+  What a response shows is `CloudAccount.provider`, which is not
+  held to this list.
+enum: [aws, gcp, azure]
+example: aws

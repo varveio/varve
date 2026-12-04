@@ -1,0 +1,5 @@
+  - code: INVENTORY_IN_USE
+    sentence: '`INVENTORY_ID is the inventory in use for SLUG`'
+    steps:
+      - '`to use another: varve inventory use INVENTORY`'
+      - '`to use none: varve storage edit SLUG --no-inventory`'

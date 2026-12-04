@@ -1,0 +1,28 @@
+  - name: cloud-account show
+    summary: Show a recorded cloud account
+    usage: varve cloud-account show CLOUD_ACCOUNT
+    operation: getCloudAccount
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `cloud-account list` for the account'
+    description: |
+      Give the cloud account's slug or ID, or a unique name without a slash
+      or colon. Varve reads its details from the record, including the number
+      of linked Buckets.
+    arguments:
+      - name: CLOUD_ACCOUNT
+        help: A cloud account's slug, ID or name
+    lines:
+      - 'Slug: `slug`'
+      - 'ID: `id`'
+      - 'Name: `name`'
+      - 'Provider: `provider`'
+      - 'Account ID: When set, show `provider_account_id`.'
+      - 'Description: When set, show `description`.'
+      - 'Tags: When tags are set, print one line for each, `key=value`, in key order.'
+      - 'Profile: With an AWS profile set, show `aws.profile`.'
+      - 'Buckets: `bucket_count`'
+      - 'Added: `created_at`'
+      - 'Updated: `updated_at`'
+    examples:
+      - varve cloud-account show lab-aws

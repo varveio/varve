@@ -1,0 +1,87 @@
+# summary prints the repeating layouts of the names under a Bucket prefix,
+# from the inventory in use: a first line of what was summed up and when,
+# a few rows of a template with the files and bytes it matches, what the
+# rows cover, and what is outside them. A range that was seen whole
+# prints bare, part of one prints its ends and a count, a few values print
+# as themselves, and a field spelled as an earlier one refers to it by a
+# letter. --all prints every line; a URI names the same prefix.
+#
+# provider.py is an S3 endpoint that lists example-layouts, 156 objects:
+#
+#   runs/run-001 … 012/checkpoints/step-00001 … 00005.safetensors
+#       60 objects, 2,000,000 + 1,000 × run + step bytes:  120,390,180
+#   logs/shard-00 … 09/part-0000 … 0003.log.gz
+#       40 objects, 50,000 + 100 × shard + part bytes:       2,018,060
+#   cohort/sample-N/sample-N.chromC.vcf.gz, N eight of 0003 … 0052 in
+#   steps of seven, C 11, 20 and 22
+#       24 objects, 7,000 + N + C bytes:                       169,084
+#   models/NAME/weights.bin, twenty names amber … tundra
+#       20 objects, 4,096 + its number bytes:                   82,110
+#   misc/scans/page-01 … 03.tif, 30,000 + page bytes:           90,006
+#   README.md, full_dump.tar, notes/todo.txt,
+#   runs/run-007/manifest.json and five under misc/:       300,009,754
+#
+# The models' label is the build's words: it is held to its count.
+
+cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-layouts --slug kept --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+varve inventory create kept --anonymous
+exists asked
+rm asked
+
+# A report's first line has the time at which the listing ended.
+varve inventory list kept -o json
+stdin stdout
+exec jq -r '.items[0].result.listing_finished_at | .[0:10] + " " + .[11:16] + " UTC"'
+capture STAMP stdout '^([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)\r?$'
+
+varve summary kept:
+empty stderr
+capture MODELS stdout '^ +20 +80\.2 KiB  (models/\{(?:[a-z]+ · )?20 values\}/weights\.bin)$'
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/root.txt STAMP MODELS AGE
+
+varve summary kept: --all
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/root-full.txt STAMP AGE
+
+varve summary s3://example-layouts/
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/root.txt STAMP MODELS AGE
+
+absent asked
+
+-- want/root.txt --
+Inventory as of @STAMP@ · @AGE@
+kept:  156 files · 403.2 MiB
+  5 layouts hold 147 files (94%) · 117.1 MiB (29%) · from 156 sampled names
+      FILES        SIZE  LAYOUT
+         60   114.8 MiB  runs/run-{001..012}/checkpoints/step-{00001..00005}.safetensors
+         40     1.9 MiB  logs/shard-{00..09}/part-{0000,0001,0002,0003}.log.gz
+         24   165.1 KiB  cohort/sample-{A=0003..0052 · 8 values}/sample-{=A}.chrom{11,20,22}.vcf.gz
+         20    80.2 KiB  @MODELS@
+          3    87.9 KiB  misc/scans/page-{01,02,03}.tif
+  Outside all 5 layouts: 9 files · 286.1 MiB
+  One file is 71% of the bytes: full_dump.tar (286.1 MiB)
+  e.g. runs/run-001/checkpoints/step-00001.safetensors
+-- want/root-full.txt --
+Inventory as of @STAMP@ · @AGE@
+kept:  156 files · 403.2 MiB
+  5 layouts hold 147 files (94%) · 117.1 MiB (29%) · from 156 sampled names
+  Ranges show the smallest and largest values seen. A name with letters in place of a numeric range, such as chrX among chr1 to chr22, is in another row or outside the rows.
+  A shared letter means the two fields have the same spelling on every path in that row.
+      FILES        SIZE  LAYOUT
+         60   114.8 MiB  runs/run-{001..012}/checkpoints/step-{00001..00005}.safetensors
+         40     1.9 MiB  logs/shard-{00..09}/part-{0000,0001,0002,0003}.log.gz
+         24   165.1 KiB  cohort/sample-{A=0003..0052 · 8 values}/sample-{=A}.chrom{11,20,22}.vcf.gz
+         20    80.2 KiB  models/{name · 20 values}/weights.bin
+          3    87.9 KiB  misc/scans/page-{01,02,03}.tif
+  Outside all 5 layouts: 9 files · 286.1 MiB
+  Outside, e.g. README.md (1.2 KiB), runs/run-007/manifest.json (320 B), full_dump.tar (286.1 MiB)
+  One file is 71% of the bytes: full_dump.tar (286.1 MiB)
+  README, LICENSE and similar files, in the layouts or outside them · 2 files · 1.5 KiB · e.g. README.md
+  e.g. runs/run-001/checkpoints/step-00001.safetensors

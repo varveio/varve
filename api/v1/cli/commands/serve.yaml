@@ -1,0 +1,41 @@
+  - name: serve
+    group: other
+    summary: Serve the local record to other programs
+    usage: varve serve
+    operation: '-'
+    description: |
+      Varve opens the local record or creates it if needed. Only your
+      account can open the Unix socket to read and change the record.
+      Press Ctrl-C to stop serving it.
+
+      With --listen, Varve also opens a loopback TCP port and creates or
+      reuses serve-token in the record's home. Every TCP request needs
+      that token, which lets its holder read and change the record.
+
+      Varve prints the socket path on standard error. For the TCP
+      listener, it prints only the address and token file path there.
+    description_windows: |
+      Varve opens the local record or creates it if needed. Only your
+      account can open the named pipe to read and change the record.
+      Press Ctrl-C to stop serving it.
+
+      With --listen, Varve also opens a loopback TCP port and creates or
+      reuses serve-token in the record's home. Every TCP request needs
+      that token, which lets its holder read and change the record.
+
+      Varve prints the pipe URL on standard error. For the TCP listener,
+      it prints only the address and token file path there.
+    flags:
+      - name: socket
+        value: PATH
+        help: Use this Unix socket path or Windows named pipe URL
+      - name: listen
+        value: HOST:PORT
+        help: Also listen on this loopback address. Use port 0 for a free port
+      - name: allowed-host
+        value: HOST
+        repeatable: true
+        help: Accept this additional name in the TCP request's Host header
+    examples:
+      - varve serve
+      - varve serve --listen 127.0.0.1:7410

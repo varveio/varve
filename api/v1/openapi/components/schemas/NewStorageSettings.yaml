@@ -1,0 +1,7 @@
+anyOf:
+  - $ref: 'NewFilesystem.yaml'
+# providers:begin create-any-of
+  - $ref: 'create-schemas.yaml#/NewS3Bucket'
+  - $ref: 'create-schemas.yaml#/NewGCSBucket'
+  - $ref: 'create-schemas.yaml#/NewAzureBlobContainer'
+# providers:end create-any-of

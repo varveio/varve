@@ -1,0 +1,277 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package storage
+
+import (
+	"errors"
+	"time"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
+)
+
+// PathRefreshRequest is a refresh of one path (refreshPath). A
+// nil member was not given. MaxDuration is at least one second and
+// MaxEntries at least one; the caller checks the form of each.
+type PathRefreshRequest struct {
+	Source              *EntrySource
+	ExpectedInventoryID *extid.Payload
+	RequireFull         *bool
+	MaxDuration         *time.Duration
+	MaxEntries          *int64
+	Anonymous           *bool
+}
+
+// UnchangedReason is the rule that kept a path's observation as it was.
+type UnchangedReason string
+
+const (
+	// UnchangedSuperseded is a path whose observation ended later than
+	// this read.
+	UnchangedSuperseded UnchangedReason = "superseded"
+
+	// UnchangedNotReached is a path the read does not speak for: it found
+	// nothing there and left something out.
+	UnchangedNotReached UnchangedReason = "not_reached"
+
+	// UnchangedRegisteredLater is a path at which the read found nothing,
+	// having left nothing out, registered after the read began.
+	UnchangedRegisteredLater UnchangedReason = "registered_later"
+)
+
+// unchangedUncaptured is a path the read was not asked about and that
+// it does not speak for otherwise; Settle refuses it or keeps it as
+// not_reached (PathRead.KeepUncaptured).
+const unchangedUncaptured UnchangedReason = "uncaptured"
+
+// UnchangedPath is a path a refresh served and left as it was.
+type UnchangedPath struct {
+	Path   string
+	Reason UnchangedReason
+}
+
+const (
+	codeIncompleteCoverage = apierr.CodeIncompleteCoverage
+	codeInventoryNotUsable = apierr.CodeInventoryNotUsable
+	codeStorageNotListable = apierr.CodeStorageNotListable
+)
+
+// ErrFilesystemRootNotOpened is a live reader's failure to open, or to
+// stat, the root of the Filesystem it reads: the storage cannot be reached
+// (STORAGE_UNREACHABLE), whether or not it expects a marker.
+var ErrFilesystemRootNotOpened = errors.New("the Filesystem's root cannot be opened")
+
+// maxUnchangedNamed is how many unchanged paths an answer names.
+const maxUnchangedNamed = 20
+
+// PathRefreshResult is what one refresh published. ObservedAt is the end
+// of the read; Unchanged names the first twenty paths that kept what they
+// had, in byte order. ReplacedFullObservedAt is when the path named's
+// earlier observation ended, when that one was full and this read gave it
+// a truncated one; otherwise nil.
+type PathRefreshResult struct {
+	// Subtree holds the new version’s figures for an unregistered target only.
+	Subtree                *StatsRecord
+	Source                 EntrySource
+	InventoryID            *extid.Payload
+	ObservedAt             time.Time
+	UpdatedCount           int64
+	UnchangedCount         int64
+	Unchanged              []UnchangedPath
+	ReplacedFullObservedAt *time.Time
+}
+
+// InventoryInUse is the inventory a storage has in use, as its record
+// holds it, with the handle of its listing read in the same snapshot.
+// Truncated is a listing that left something out (result.coverage
+// truncated, or none recorded). A listing time the record lacks is nil,
+// and so is Handle when the storage has none. Totals are the inventory's
+// own totals as its row holds them, but for the dataset's size, which is
+// not read.
+type InventoryInUse struct {
+	ID                extid.Payload
+	Completed         bool
+	Truncated         bool
+	Totals            InventoryTotals
+	ListingStartedAt  *time.Time
+	ListingFinishedAt *time.Time
+	Handle            *InventoryHandleRecord
+}
+
+// RegisteredPathState is a registered path's row as a refresh settles it:
+// when its observation ended, nil for none, that observation's coverage,
+// empty for none, and when it was registered.
+type RegisteredPathState struct {
+	Path         string
+	ObservedAt   *time.Time
+	Coverage     observation.Coverage
+	RegisteredAt time.Time
+}
+
+// PathRead is what one read of storage found, waiting to be settled against
+// the registered paths as they are when it publishes (Settle). Found holds
+// the observation of each path at which the read found something; Captured
+// the paths the read was asked about, registered when it began. WrittenInto
+// is the version of the inventory in use a refresh of a folder wrote the
+// read into, nil for none.
+type PathRead struct {
+	StorageID   extid.StorageID
+	Path        string
+	Source      ObservationSource
+	InventoryID *extid.Payload
+	Run         string
+	WrittenInto *InventoryVersion
+	BeganAt     time.Time
+	EndedAt     time.Time
+	LeftOut     bool
+	RequireFull bool
+	Captured    map[string]bool
+	Found       map[string]ObservationRecord
+	// Blocked identifies captured paths for which the read cannot prove absence.
+	Blocked map[string]bool
+
+	// KeepUncaptured settles a path the read was not asked about, having
+	// been registered after the read captured its paths, as not_reached;
+	// without it such a path refuses the settlement with
+	// errPathRegisteredDuringRead, so that the caller reads again.
+	KeepUncaptured bool
+
+	// UnregisteredTarget requires a complete range and excludes the anchor from settlement.
+	UnregisteredTarget bool
+}
+
+// errPathRegisteredDuringRead refuses to settle a read that left nothing
+// out against a path it was not asked about: the read cannot say what is
+// there, though the path is registered when it publishes.
+var errPathRegisteredDuringRead = errors.New("refresh: a path was registered under the read while it read")
+
+// PathPublication is one observation a settled read writes.
+type PathPublication struct {
+	Path   string
+	Record ObservationRecord
+}
+
+// SettledRead is a read settled against the rows: what it writes and the
+// answer it gives.
+type SettledRead struct {
+	Publications []PathPublication
+	Result       PathRefreshResult
+}
+
+// Settle applies refreshPath's rules (api/v1/spec/api/refreshPath-publication.md#what-a-read-publishes) to every
+// registered path the read serves, rows being the path named and the
+// registered paths under it, in byte order, as they are inside the
+// publishing transaction. Each is settled by the first rule that applies:
+// an observation that ended later than the read is kept (superseded); a
+// path at which the read found something gets that, whole; a path the read
+// does not speak for is kept (not_reached); a path registered before the
+// read began is absent; any other is kept (registered_later). A path
+// registered after the read captured its paths, which a read that left
+// nothing out does not otherwise speak for, refuses the settlement with
+// errPathRegisteredDuringRead, so that the caller reads it too; with
+// KeepUncaptured it is kept (not_reached). With RequireFull, a truncated
+// or a not_reached path refuses the whole read with INCOMPLETE_COVERAGE.
+// When the path named had a full observation and gets a truncated one,
+// the answer carries when the full one ended (ReplacedFullObservedAt).
+//
+// An observation from an inventory always names the inventory: a read from
+// one without its ID is refused, whatever the schema admits.
+func (read PathRead) Settle(rows []RegisteredPathState) (SettledRead, error) {
+	if read.Source == ObservationSourceInventory && (read.InventoryID == nil || read.Run == "") {
+		return SettledRead{}, errors.New("refresh: a read from an inventory must name the inventory and its run")
+	}
+	if read.Source != ObservationSourceInventory && read.InventoryID != nil {
+		return SettledRead{}, errors.New("refresh: a live read names no inventory")
+	}
+
+	settled := SettledRead{Result: PathRefreshResult{InventoryID: read.InventoryID, ObservedAt: read.EndedAt, Unchanged: []UnchangedPath{}}}
+	var truncated, notReached int64
+	for _, row := range rows {
+		if read.UnregisteredTarget && row.Path == read.Path {
+			continue
+		}
+		record, reason := read.settleOne(row)
+		if reason == unchangedUncaptured {
+			if !read.KeepUncaptured {
+				return SettledRead{}, errPathRegisteredDuringRead
+			}
+			reason = UnchangedNotReached
+		}
+		if reason != "" {
+			settled.Result.UnchangedCount++
+			if reason == UnchangedNotReached {
+				notReached++
+			}
+			if len(settled.Result.Unchanged) < maxUnchangedNamed {
+				settled.Result.Unchanged = append(settled.Result.Unchanged, UnchangedPath{Path: row.Path, Reason: reason})
+			}
+			continue
+		}
+
+		if record.Coverage == observation.CoverageTruncated {
+			truncated++
+			if row.Path == read.Path && row.Coverage == observation.CoverageFull {
+				settled.Result.ReplacedFullObservedAt = row.ObservedAt
+			}
+		}
+		settled.Result.UpdatedCount++
+		settled.Publications = append(settled.Publications, PathPublication{Path: row.Path, Record: record})
+	}
+
+	if (read.UnregisteredTarget && read.LeftOut) || (read.RequireFull && truncated+notReached > 0) {
+		message := "the read could not read everything, and require_full publishes nothing then"
+		reason := "require_full"
+		if read.UnregisteredTarget && read.LeftOut {
+			message = "the folder could not be read in full, so nothing was written"
+		}
+		// The unregistered folder rule takes precedence over require_full.
+		if read.UnregisteredTarget {
+			reason = "not_registered"
+		}
+
+		details := map[string]any{
+			"storage_id":        read.StorageID.String(),
+			"path":              read.Path,
+			"truncated_count":   truncated,
+			"not_reached_count": notReached,
+			"reason":            reason,
+		}
+		return SettledRead{}, apierr.New(codeIncompleteCoverage, message, details)
+	}
+	return settled, nil
+}
+
+// settleOne is one path's observation, or the reason it keeps what it has.
+func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, UnchangedReason) {
+	if row.ObservedAt != nil && row.ObservedAt.After(read.EndedAt) {
+		return ObservationRecord{}, UnchangedSuperseded
+	}
+	if record, found := read.Found[row.Path]; found {
+		return read.stamped(record), ""
+	}
+	if read.LeftOut || read.Blocked[row.Path] {
+		return ObservationRecord{}, UnchangedNotReached
+	}
+	if !read.Captured[row.Path] {
+		// Registered after the read captured its paths: the read was not
+		// asked about it, and cannot say whether it found something there.
+		return ObservationRecord{}, unchangedUncaptured
+	}
+	if !row.RegisteredAt.Before(read.BeganAt) {
+		return ObservationRecord{}, UnchangedRegisteredLater
+	}
+	return read.stamped(ObservationRecord{Kind: observation.KindAbsent, Coverage: observation.CoverageFull}), ""
+}
+
+// stamped is record as this read publishes it: observed at the read's end,
+// with the read's source.
+func (read PathRead) stamped(record ObservationRecord) ObservationRecord {
+	record.ObservedAt = read.EndedAt
+	record.Source = read.Source
+	record.Run = read.Run
+	record.InventoryID = read.InventoryID
+	record.WrittenInto = read.WrittenInto
+	return record
+}

@@ -1,0 +1,4 @@
+  - code: INTERNAL
+    sentence: the message
+    steps:
+      - '`this is a fault in varve; --verbose shows the request`'

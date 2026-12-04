@@ -1,0 +1,189 @@
+# A second listing replaces the first: it is put in use and every path gets
+# what it holds. Refreshing the root of the Filesystem lists it anew, and
+# of the listings Varve made the storage keeps the one in use and the one
+# before, so the oldest goes with its folder.
+
+cp $SCENARIO_HELPERS/build.sh build.sh
+cp $SCENARIO_HELPERS/du-total.sh du-total.sh
+cp $SCENARIO_HELPERS/folders.sh folders.sh
+cp $SCENARIO_HELPERS/members.jq members.jq
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/place-inventory.jq place.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'a small NTFS file kept in the file table counts a few bytes on disk'
+
+exec sh where.sh mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped. The helpers make the program named, and PATH is the scenario's
+# own bin alone while the condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+# lab/data holds three files of 5011 bytes: a.txt of 6, sub/b.bin of 5000
+# and sub/c.txt of 5.
+exec sh build.sh
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/data
+varve inventory create work
+varve inventory list work -o json
+cp stdout list1.json
+
+# lab/new, registered after the first listing began, holds one file of 7
+# bytes. It and lab/data are read from the disk, so the second listing
+# replaces live readings. Then lab/data/more.txt makes four files of 5018
+# bytes. The lister may give its times to the second, so the second listing
+# begins well after the first.
+mkdir lab/new
+cp more.txt lab/new/n.txt
+varve register lab/new --no-refresh
+varve refresh lab/new -o json
+stdin stdout
+exec jq -e '.source == "live" and .registration.observation.source == "live" and .registration.observation.subtree.file_count == 1'
+# A limited live read writes into no inventory: lab/new's reading stands
+# alone when the second listing replaces it.
+varve refresh lab/new --max-entries 10 -o json
+cp stdout got.json
+exec jq -c -f members.jq got.json --args source registration.observation.source inventory_id registration.observation.inventory_id updated_count
+stdout '^\["live","live",null,null,1\]$'
+varve refresh lab/data -o json
+stdin stdout
+exec jq -e '.source == "live" and .registration.observation.source == "live" and .registration.observation.subtree.file_count == 3'
+cp more.txt lab/data/more.txt
+exec sync
+exec sleep 2
+varve inventory create work
+varve inventory list work -o json
+cp stdout list2.json
+
+# Newest first: the new one is in use, and the first is kept, not in use.
+exec jq -n -e --slurpfile one list1.json --slurpfile two list2.json '$two[0] | .total == 2 and (.items | map([.ownership, .status, .in_use])) == [["managed", "completed", true], ["managed", "completed", false]] and .items[1].id == $one[0].items[0].id and .items[0].id != .items[1].id'
+
+# It has times of its own, after the first ended, and the first is as it
+# was but for being in use and for the new version the live refreshes above
+# wrote into it while it was in use: its manifest, totals and stored bytes.
+# Times compare as text.
+exec jq -n -e --slurpfile one list1.json --slurpfile two list2.json -f second.jq
+varve storage show work -o json
+stdin stdout
+exec jq -e --slurpfile list list2.json '.inventory_id == $list[0].items[0].id'
+
+# lab/data has the new listing's four files, with the coverage and io_error
+# that listing gives every folder (listed.sh, from the lister's manifest).
+varve show lab/data -o json
+cp stdout got.json
+exec sh listed.sh list2.json
+cp stdout listed.json
+exec jq -e --slurpfile listed listed.json '($listed[0].io_error == 0) or (.items[0].result.coverage == "truncated")' list2.json
+exec jq -n -e --slurpfile path got.json --slurpfile list list2.json --slurpfile one list1.json --slurpfile listed listed.json '$path[0].observation | .source == "inventory" and .inventory_id == $list[0].items[0].id and .observed_at == $list[0].items[0].result.listing_finished_at and .observed_at > $one[0].items[0].result.listing_finished_at and {coverage, io_error: .exclusions.io_error} == $listed[0] and .subtree.file_count == 4 and .subtree.size_bytes == 5018'
+exec sh du-total.sh lab/data
+cp stdout du-total.txt
+exec jq -r '.observation.subtree.allocated_bytes' got.json
+cmp stdout du-total.txt
+varve show lab/new -o json
+stdin stdout
+exec jq -e '.observation | .source == "inventory" and .kind == "directory" and .subtree.file_count == 1 and .subtree.size_bytes == 7'
+
+# Naming an inventory for the root is refused, and creates no listing.
+exec jq -r '.items[0].id' list2.json
+capture SECOND stdout
+! varve refresh work: --inventory $SECOND -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST" and .error.details.field == "inventory_id"'
+varve inventory list work -o json
+cmp stdout list2.json
+
+# Refreshing the root lists it anew and puts that in use; the first listing
+# is deleted with its folder.
+exec sleep 2
+varve refresh work:
+varve inventory list work -o json
+cp stdout list3.json
+exec jq -n -e --slurpfile one list1.json --slurpfile two list2.json --slurpfile three list3.json '$three[0] | .total == 2 and (.items | map([.ownership, .status, .in_use])) == [["managed", "completed", true], ["managed", "completed", false]] and .items[1].id == $two[0].items[0].id and ([.items[].id] | index($one[0].items[0].id)) == null'
+exec sh folders.sh list3.json
+stdout '\Apresent\npresent\n\z'
+exec sh folders.sh list1.json
+stdout '\Agone\n\z'
+varve show work: -o json
+cp stdout got.json
+exec jq -n -e --slurpfile path got.json --slurpfile list list3.json --slurpfile two list2.json '$path[0].observation | .source == "inventory" and .kind == "directory" and .inventory_id == $list[0].items[0].id and (.observed_at | type) == "string" and .observed_at == $list[0].items[0].result.listing_finished_at and .observed_at > $two[0].items[0].result.listing_finished_at'
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta
+-- more.txt --
+gamma!
+-- second.jq --
+# Whether the second listing ($two) is another, with times of its own after
+# the first ($one) ended, and the first is as it was but for what may change
+# in an inventory in use.
+def kept: del(.in_use, .stored_bytes, .result.manifest_digest, .result.file_count, .result.size_bytes, .result.allocated_bytes);
+
+($one[0].items[0].result) as $first
+| ($two[0].items[0].result) as $second
+| ($first.listing_finished_at | type) == "string"
+  and ($second.listing_started_at | type) == "string"
+  and ($second.listing_finished_at | type) == "string"
+  and $second.listing_started_at > $first.listing_finished_at
+  and $second.listing_finished_at >= $second.listing_started_at
+  and $second.manifest_digest != $first.manifest_digest
+  and ($two[0].items[1] | kept) == ($one[0].items[0] | kept)
+-- listed.sh --
+# Reads a list of inventories as varve printed it, and writes what the
+# first of them, which is the newest, gives every folder measured from it:
+# listed.jq, read on the manifest in the folder its location names. The
+# manifest is the lister's own account of the listing, and not Varve's.
+set -eu
+location=$(jq -er '.items[0].location' "$1")
+jq -c --arg member "${2:-}" -f listed.jq "$location/manifest.json"
+-- listed.jq --
+# What a listing of a Filesystem gives every folder measured from it, read
+# from the listing's manifest: its coverage, and how many entries count as
+# io_error. The manifest counts the entries the listing could not read
+# (extensions.swath.coverage.unreadable) and does not say where they were.
+# With none the folder is full, with no io_error of the listing's; with
+# any it is truncated, and each of them is one io_error. A member that is
+# missing stops the scenario, and so does a count that is no count.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+need(["extensions"])
+| .extensions
+| need(["swath"])
+| .swath
+| need(["coverage"])
+| .coverage
+| need(["unreadable"])
+| . as $coverage
+| .unreadable
+| if type != "number" or . != floor or . < 0 then
+    error("the manifest counts \(tojson) unreadable entries")
+  elif . == 0 then
+    {coverage: "full", io_error: 0}
+  else
+    {coverage: "truncated", io_error: .} +
+    (if $member == "unread-only" and $coverage.stop_reason == "end_of_scope"
+        and $coverage.complete == false and $coverage.exclusions == []
+        and ($coverage.filters == [] or $coverage.filters == [{filter: "one_file_system", value: null}])
+     then {unread_entries_only: .} else {} end)
+  end

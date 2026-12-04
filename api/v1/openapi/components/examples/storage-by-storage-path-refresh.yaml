@@ -1,0 +1,136 @@
+RefreshRequestLimit:
+  summary: A live read of at most a minute
+  value:
+    source: live
+    max_duration_seconds: 60
+RefreshResultRun42:
+  summary: A live refresh of one folder of the Filesystem
+  description: '`atlas/runs/42` is above no other registered path, so one observation was written. It was read whole, and its time is the end of the walk.'
+  value:
+    target:
+      storage_id: fs_d6jc2s8fctc5g3p2m7g0
+      path: atlas/runs/42
+    registration:
+      storage_id: fs_d6jc2s8fctc5g3p2m7g0
+      path: atlas/runs/42
+      registered_at: '2026-11-20T09:30:00.000000000Z'
+      updated_at: '2026-11-25T16:49:12.301554870Z'
+      description: 'Run 42: baseline'
+      tags:
+        retention: scratch
+      effective_tags:
+        project:
+          value: atlas
+          inherited: true
+          inherited_from: atlas
+        retention:
+          value: scratch
+          inherited: false
+          inherited_from: null
+        site:
+          value: lab-2
+          inherited: true
+          inherited_from: ''
+      attributes:
+        git.commit: a1b2c3d
+        seed: 7
+        complete: true
+      observation:
+        observed_at: '2026-11-26T09:02:31.550012873Z'
+        source: live
+        inventory_id: null
+        kind: directory
+        coverage: full
+        entry: null
+        subtree:
+          file_count: 1210
+          size_bytes: 52150001664
+          allocated_bytes: 52150226944
+          unsized_files: 0
+          unmeasured_entries: 0
+          last_modified_at: '2026-11-26T08:40:10.000000000Z'
+        exclusions:
+          permission_denied: 0
+          nested_mount: 0
+          symlink: 0
+          over_budget: 0
+          io_error: 0
+    source: live
+    inventory_id: null
+    observed_at: '2026-11-26T09:02:31.550012873Z'
+    updated_count: 1
+    unchanged_count: 0
+    unchanged: []
+RefreshResultFromInventory:
+  summary: A refresh of a key prefix of the Bucket, from the inventory in use
+  description: The Bucket's `live_listing` is off, so the refresh read the inventory. `observed_at` is the end of that listing, two days before the request.
+  value:
+    target:
+      storage_id: bk_d6jc2u0fctc5g3p2m7hg
+      path: atlas/2026/
+    registration:
+      storage_id: bk_d6jc2u0fctc5g3p2m7hg
+      path: atlas/2026/
+      registered_at: '2026-11-19T12:00:00.000000000Z'
+      updated_at: '2026-11-19T12:00:00.000000000Z'
+      description: Atlas results kept for the 2026 paper
+      tags:
+        project: atlas
+      effective_tags:
+        project:
+          value: atlas
+          inherited: false
+          inherited_from: null
+      attributes: {}
+      observation:
+        observed_at: '2026-11-24T03:10:00.000000000Z'
+        source: inventory
+        inventory_id: inv_d6jd41gfctc5g3p2m7j0
+        kind: prefix
+        coverage: full
+        entry: null
+        subtree:
+          file_count: 310
+          size_bytes: 8246337208
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+          last_modified_at: '2026-10-02T11:00:00.000000000Z'
+        exclusions:
+          permission_denied: 0
+          nested_mount: 0
+          symlink: 0
+          over_budget: 0
+          io_error: 0
+    source: inventory
+    inventory_id: inv_d6jd41gfctc5g3p2m7j0
+    observed_at: '2026-11-24T03:10:00.000000000Z'
+    updated_count: 1
+    unchanged_count: 0
+    unchanged: []
+RefreshResultFolderNotRegistered:
+  summary: A live refresh of a folder that is not registered
+  description: '`notes/drafts` is not registered and `notes/drafts/ready` is. The read was written into the inventory in use as a new version of it, and `subtree` gives the folder''s figures from that version. One observation was written, for `notes/drafts/ready`.'
+  value:
+    target:
+      storage_id: fs_d6jc2s8fctc5g3p2m7g0
+      path: notes/drafts
+    registration: null
+    source: live
+    inventory_id: inv_d6jd41gfctc5g3p2m7j0
+    observed_at: '2026-12-02T15:20:56.152770067Z'
+    updated_count: 1
+    unchanged_count: 0
+    unchanged: []
+    subtree:
+      file_count: 3933
+      size_bytes: 287624396
+      allocated_bytes: 290955264
+      unsized_files: 0
+      unmeasured_entries: 0
+      last_modified_at: '2026-12-02T15:18:40.000000000Z'
+RefreshRequestNamed:
+  summary: Refresh `atlas/runs/42` from an imported listing of `atlas/runs`
+  description: The source is `inventory` without being given.
+  value:
+    inventory_id: inv_d6jg3b8fctc5g3p2m7m0

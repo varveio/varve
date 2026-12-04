@@ -1,0 +1,344 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
+)
+
+// storedInventory is a managed inventory of status whose row holds a value
+// in every column, as the record allows whatever the status.
+func storedInventory(status storage.InventoryStatus) storage.InventoryRecord {
+	at := time.Date(2026, 11, 24, 2, 58, 7, 114093220, time.UTC)
+	later := at.Add(time.Minute)
+	attempt := int64(2)
+	count := int64(48210)
+	size := int64(1318554959872)
+	return storage.InventoryRecord{
+		ID:                extid.Payload{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12},
+		StorageID:         extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{12}}},
+		Ownership:         storage.InventoryManaged,
+		Status:            status,
+		CreatedAt:         at,
+		Attempt:           &attempt,
+		AttemptStartedAt:  &at,
+		FinishedAt:        &later,
+		CancelRequestedAt: &later,
+		Progress:          &storage.InventoryProgress{EntryCount: 31200, SizeBytes: &size, UpdatedAt: at},
+		Result: &storage.InventoryResult{
+			Coverage: storage.InventoryCoverageFull, FileCount: &count, SizeBytes: &size,
+			ListingStartedAt: &at, ListingFinishedAt: later, ManifestSHA256: "9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2",
+		},
+		ListingError: &storage.InventoryError{Code: "LISTING_FAILED", Details: map[string]any{"reason": "network"}},
+		UseError:     &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": "unreadable"}},
+	}
+}
+
+// shown is which of the status-governed members an inventory shows.
+type shown struct {
+	attemptStarted, finished, progress, result, failure, useError bool
+}
+
+func shownOf(inventory apiv1.Inventory) shown {
+	return shown{
+		attemptStarted: inventory.AttemptStartedAt != nil,
+		finished:       inventory.FinishedAt != nil,
+		progress:       inventory.Progress != nil,
+		result:         inventory.Result != nil,
+		failure:        inventory.Error != nil,
+		useError:       inventory.UseError != nil,
+	}
+}
+
+func TestInventoryShowsWhatItsStatusAdmits(t *testing.T) {
+	for status, want := range map[storage.InventoryStatus]shown{
+		storage.InventoryPending:     {},
+		storage.InventoryRunning:     {attemptStarted: true, progress: true},
+		storage.InventoryCancelling:  {attemptStarted: true, progress: true},
+		storage.InventoryCompleted:   {attemptStarted: true, finished: true, result: true, useError: true},
+		storage.InventoryFailed:      {attemptStarted: true, finished: true, failure: true},
+		storage.InventoryCancelled:   {attemptStarted: true, finished: true},
+		storage.InventoryInterrupted: {attemptStarted: true, finished: true},
+	} {
+		inventory, err := inventoryWire(storedInventory(status), t.TempDir())
+		if err != nil {
+			t.Fatalf("%s: %v", status, err)
+		}
+		if got := shownOf(inventory); got != want {
+			t.Errorf("%s shows %+v, want %+v", status, got, want)
+		}
+		if inventory.Attempt == nil || *inventory.Attempt != 2 || inventory.CancelRequestedAt == nil {
+			t.Errorf("%s: attempt %v, cancel_requested_at %v", status, inventory.Attempt, inventory.CancelRequestedAt)
+		}
+	}
+}
+
+func TestInventoryShowsRecordedErrors(t *testing.T) {
+	failed, err := inventoryWire(storedInventory(storage.InventoryFailed), "/home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failed.Error.Code != apiv1.ErrorCodeLISTINGFAILED || failed.Error.Message != "the listing could not reach storage over the network" || failed.Error.Details["reason"] != "network" {
+		t.Errorf("error = %+v", failed.Error)
+	}
+
+	completed, err := inventoryWire(storedInventory(storage.InventoryCompleted), "/home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if completed.UseError.Code != apiv1.ErrorCodeINVENTORYNOTUSABLE || completed.UseError.Details["reason"] != "unreadable" {
+		t.Errorf("use_error = %+v", completed.UseError)
+	}
+
+	inUse := storedInventory(storage.InventoryCompleted)
+	inUse.InUse = true
+	shownInUse, err := inventoryWire(inUse, "/home")
+	if err != nil || shownInUse.UseError != nil {
+		t.Errorf("in use: use_error %+v (%v)", shownInUse.UseError, err)
+	}
+}
+
+func TestInventoryBucketAccessDenied(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		anonymous bool
+		want      string
+	}{
+		{"signed", false, "access was denied or credentials were unavailable, so give the Varve server (or the command when no server is used) credentials that can list this bucket or list it anonymously if the bucket allows public listing."},
+		{"anonymous", true, "anonymous listing was denied, so check that this bucket allows public listing."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := storedInventory(storage.InventoryFailed)
+			record.ListingError.Details["reason"] = "access_denied"
+			record.Anonymous = tc.anonymous
+			inventory, err := inventoryWire(record, "/home")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := inventory.Error.Message; got != tc.want {
+				t.Errorf("message = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInventoryOfAnExternalListingHasNoAttempt(t *testing.T) {
+	record := storedInventory(storage.InventoryCompleted)
+	record.Ownership = storage.InventoryExternal
+	location := "s3://example-inventories/archive/2026-11-20/"
+	record.Location = &location
+
+	inventory, err := inventoryWire(record, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inventory.Attempt != nil || inventory.AttemptStartedAt != nil || inventory.Location != location || inventory.Resumable {
+		t.Errorf("inventory = %+v", inventory)
+	}
+	if inventory.Result.ManifestDigest != "sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2" {
+		t.Errorf("manifest_digest = %s", inventory.Result.ManifestDigest)
+	}
+}
+
+// A completed inventory whose listing records no length for a file it
+// counts shows its result with a null size_bytes, not an internal error.
+func TestCompletedInventoryWithoutALengthShowsANullSize(t *testing.T) {
+	record := storedInventory(storage.InventoryCompleted)
+	record.Result.SizeBytes = nil
+
+	inventory, err := inventoryWire(record, "/home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(inventory.Result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"size_bytes":null`) || !strings.Contains(string(body), `"file_count":48210`) {
+		t.Fatalf("result = %s, want a file_count and a null size_bytes", body)
+	}
+}
+
+func TestInterruptedInventoryIsResumableWhileItsFolderIsThere(t *testing.T) {
+	home := t.TempDir()
+	record := storedInventory(storage.InventoryInterrupted)
+	inventory, err := inventoryWire(record, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(home, "inventories", record.StorageID.String(), extid.NewInventoryID(record.ID).String())
+	if inventory.Location != folder || inventory.Resumable {
+		t.Fatalf("without its folder: location %s, resumable %v", inventory.Location, inventory.Resumable)
+	}
+
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if inventory, err = inventoryWire(record, home); err != nil || !inventory.Resumable {
+		t.Fatalf("with its folder: resumable %v (%v)", inventory.Resumable, err)
+	}
+	record.Status = storage.InventoryFailed
+	if inventory, err = inventoryWire(record, home); err != nil || inventory.Resumable {
+		t.Fatalf("failed: resumable %v (%v)", inventory.Resumable, err)
+	}
+}
+
+func TestInventoryThatLacksWhatItsStatusRequiresIsNotShown(t *testing.T) {
+	noFinish := storedInventory(storage.InventoryCancelled)
+	noFinish.FinishedAt = nil
+	noResult := storedInventory(storage.InventoryCompleted)
+	noResult.Result = nil
+	noCount := storedInventory(storage.InventoryCompleted)
+	noCount.Result.FileCount = nil
+	noError := storedInventory(storage.InventoryFailed)
+	noError.ListingError = nil
+	unknownCode := storedInventory(storage.InventoryFailed)
+	unknownCode.ListingError = &storage.InventoryError{Code: "the provider said: denied"}
+	unknownStatus := storedInventory("importing")
+	external := storedInventory(storage.InventoryCompleted)
+	external.Ownership = storage.InventoryExternal
+
+	for name, record := range map[string]storage.InventoryRecord{
+		"ended without a finish": noFinish, "completed without a result": noResult,
+		"completed without a count": noCount, "failed without an error": noError,
+		"an error of no known code": unknownCode, "an unknown status": unknownStatus,
+		"external without a location": external,
+	} {
+		_, err := inventoryWire(record, "/home")
+		var failure *apierr.Error
+		if !errors.As(err, &failure) || failure.Code() != apierr.CodeInternal {
+			t.Errorf("%s: %v, want INTERNAL", name, err)
+		}
+	}
+}
+
+// wantInternal asserts that record is not shown, as a row the contract
+// cannot represent.
+func wantInternal(t *testing.T, name string, record storage.InventoryRecord) {
+	t.Helper()
+	shown, err := inventoryWire(record, "/home")
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInternal {
+		t.Errorf("%s: shown as %+v (%v), want INTERNAL", name, shown, err)
+	}
+}
+
+func TestInventoryThatBreaksTheContractsRulesIsNotShown(t *testing.T) {
+	location := "/listings/2026-11-20"
+	external := func(status storage.InventoryStatus) storage.InventoryRecord {
+		record := storedInventory(status)
+		record.Ownership = storage.InventoryExternal
+		record.Location = &location
+		return record
+	}
+
+	activeExternal := external(storage.InventoryRunning)
+	activeInUse := storedInventory(storage.InventoryRunning)
+	activeInUse.InUse = true
+	failedInUse := storedInventory(storage.InventoryFailed)
+	failedInUse.InUse = true
+	notHex := storedInventory(storage.InventoryCompleted)
+	notHex.Result.ManifestSHA256 = strings.Repeat("z", 64)
+	negative := storedInventory(storage.InventoryCompleted)
+	minus := int64(-1)
+	negative.Result.SizeBytes = &minus
+	scoped := storedInventory(storage.InventoryCompleted)
+	prefix := "archive/"
+	scoped.ScopePrefix = &prefix
+	anonymousFilesystem := storedInventory(storage.InventoryCompleted)
+	anonymousFilesystem.StorageID = extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{12}}}
+	anonymousFilesystem.Anonymous = true
+	anonymousExternal := external(storage.InventoryCompleted)
+	anonymousExternal.Anonymous = true
+	noAttempt := storedInventory(storage.InventoryRunning)
+	noAttempt.Attempt = nil
+	zeroAttempt := storedInventory(storage.InventoryRunning)
+	zero := int64(0)
+	zeroAttempt.Attempt = &zero
+
+	for name, record := range map[string]storage.InventoryRecord{
+		"an external inventory that is active": activeExternal,
+		"an active inventory in use":           activeInUse,
+		"a failed inventory in use":            failedInUse,
+		"a digest that is not hex":             notHex,
+		"a negative size":                      negative,
+		"a listing of a prefix":                scoped,
+		"an anonymous Filesystem":              anonymousFilesystem,
+		"an anonymous external inventory":      anonymousExternal,
+		"a managed inventory without attempt":  noAttempt,
+		"a managed inventory at attempt 0":     zeroAttempt,
+	} {
+		wantInternal(t, name, record)
+	}
+}
+
+// A managed inventory's folder is the one its IDs name, whatever the row
+// holds as its location.
+func TestManagedInventoryIsWhereItsIDsSay(t *testing.T) {
+	record := storedInventory(storage.InventoryCompleted)
+	elsewhere := "/somewhere/else"
+	record.Location = &elsewhere
+
+	inventory, err := inventoryWire(record, "/home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join("/home", "inventories", record.StorageID.String(), extid.NewInventoryID(record.ID).String()); inventory.Location != want {
+		t.Fatalf("location = %s, want %s", inventory.Location, want)
+	}
+}
+
+func TestInventoryErrorsShowOnlyTheContractsDetails(t *testing.T) {
+	reasonOf := func(reason string) storage.InventoryRecord {
+		record := storedInventory(storage.InventoryFailed)
+		record.ListingError = &storage.InventoryError{Code: "LISTING_FAILED", Details: map[string]any{"reason": reason}}
+		return record
+	}
+	extraKey := reasonOf("network")
+	extraKey.ListingError.Details["provider_message"] = "AccessDenied: arn:aws:iam::123456789012"
+	wrongSlot := storedInventory(storage.InventoryFailed)
+	wrongSlot.ListingError = &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": "unreadable"}}
+	listingAsUse := storedInventory(storage.InventoryCompleted)
+	listingAsUse.UseError = &storage.InventoryError{Code: "LISTING_FAILED", Details: map[string]any{"reason": "network"}}
+	useReason := storedInventory(storage.InventoryCompleted)
+	useReason.UseError = &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": "denied by the provider"}}
+	useOtherStorage := storedInventory(storage.InventoryCompleted)
+	useOtherStorage.UseError = &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": "unreadable", "storage_id": "bk_d6jc2u0fctc5g3p2m7hg"}}
+	noReason := storedInventory(storage.InventoryFailed)
+	noReason.ListingError = &storage.InventoryError{Code: "LISTING_FAILED"}
+
+	for name, record := range map[string]storage.InventoryRecord{
+		"a reason the contract does not have": reasonOf("the provider said: denied"),
+		"a key the contract does not have":    extraKey,
+		"a use error as the listing's error":  wrongSlot,
+		"a listing error as the use error":    listingAsUse,
+		"a use error of no known reason":      useReason,
+		"a use error of another storage":      useOtherStorage,
+		"a listing error without a reason":    noReason,
+	} {
+		wantInternal(t, name, record)
+	}
+
+	completed, err := inventoryWire(storedInventory(storage.InventoryCompleted), "/home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := storedInventory(storage.InventoryCompleted)
+	want := map[string]any{"storage_id": record.StorageID.String(), "inventory_id": extid.NewInventoryID(record.ID).String(), "reason": "unreadable"}
+	if !reflect.DeepEqual(completed.UseError.Details, want) {
+		t.Errorf("use_error.details = %v, want %v", completed.UseError.Details, want)
+	}
+}

@@ -1,0 +1,84 @@
+# record-tag-list: tag --list lists the keys in use, each counted where it
+# is set, and --list KEY its values, each counted on the paths it applies
+# to. Varve's own keys are not in the list.
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+# The record, as record-edit leaves it:
+#
+#   lab/atlas          project=atlas owner=ml//dana-okafor retention=keep
+#   lab/atlas/drafts   nothing of its own, never measured
+#   lab/atlas/runs/42  retention=scratch
+varve register lab/atlas --description 'Atlas // retrieval experiments' --tag owner=ml//dana-okafor --tag project=atlas --tag retention=keep --attr rng.seed=7 --attr-json complete=true
+varve register lab/atlas/drafts --no-refresh
+varve tag lab/atlas/runs/42 retention=scratch
+
+varve tag --list
+cmp stdout want/keys.txt
+
+# JSON leaves the order of an object's members open; jq -S sorts them.
+varve tag --list -o json
+stdin stdout
+exec jq -S .
+cmp stdout want/keys.json
+
+varve tag --list retention
+cmp stdout want/retention.txt
+
+varve tag --list retention -o json
+stdin stdout
+exec jq -S .
+cmp stdout want/retention.json
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- want/keys.txt --
+KEY        PATHS  VALUES
+owner          1       1
+project        1       1
+retention      2       2
+-- want/keys.json --
+{
+  "items": [
+    {
+      "key": "owner",
+      "path_count": 1,
+      "value_count": 1
+    },
+    {
+      "key": "project",
+      "path_count": 1,
+      "value_count": 1
+    },
+    {
+      "key": "retention",
+      "path_count": 2,
+      "value_count": 2
+    }
+  ],
+  "next_cursor": null,
+  "total": 3
+}
+-- want/retention.txt --
+VALUE    PATHS
+keep         2
+scratch      1
+-- want/retention.json --
+{
+  "items": [
+    {
+      "path_count": 2,
+      "value": "keep"
+    },
+    {
+      "path_count": 1,
+      "value": "scratch"
+    }
+  ],
+  "key": "retention",
+  "next_cursor": null,
+  "total": 2
+}

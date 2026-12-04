@@ -1,0 +1,31 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/TagKeyParam'
+get:
+  operationId: listTagValues
+  tags: [query]
+  summary: List recorded values for a tag key
+  description: >-
+    Varve reads the tag's values from the record and sorts them by value
+    bytes. It counts direct assignments by default and can count inherited
+    values too. An unused key returns an empty page.
+
+    Set `include_varve` to include Varve's own paths.
+
+    The full rules are in spec/api/listTagValues.md, beside this file.
+  parameters:
+    - $ref: '../components/parameters.yaml#/IncludeVarveParam'
+    - $ref: '../components/parameters.yaml#/TagValueBasisParam'
+    - $ref: '../components/parameters.yaml#/LimitParam'
+    - $ref: '../components/parameters.yaml#/CursorParam'
+  responses:
+    '200':
+      description: One page of values.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/TagValuePage.yaml'
+          examples:
+            retention:
+              $ref: '../components/examples/tag-keys-by-tag-key-values.yaml#/TagValuePageRetention'
+    default:
+      $ref: '../components/responses.yaml#/Error'

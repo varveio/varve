@@ -1,0 +1,336 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/wire"
+)
+
+// registerLimit bounds one registration, its short reading included.
+const registerLimit = time.Minute
+
+// metadataFlags are the flags that set what is written on a path: those of
+// register, and those of edit with the removals beside them.
+type metadataFlags struct {
+	description string
+	tags        []string
+	attributes  []string
+	attrJSON    []string
+	noRefresh   bool
+}
+
+// addSetters adds register's flags that set what is written on a path.
+func (m *metadataFlags) addSetters(command *cobra.Command) {
+	m.addDescriptionAndTag(command)
+	m.addPathSetters(command)
+}
+
+// addDescriptionAndTag adds --description and --tag, which a path, a
+// machine, a storage and a cloud account all take.
+func (m *metadataFlags) addDescriptionAndTag(command *cobra.Command) {
+	stringFlag(command, &m.description, "description", "d", "TEXT", "Set the description")
+	arrayFlag(command, &m.tags, "tag", "t", formKeyValue, "Set a tag")
+}
+
+// addPathSetters adds the setters only a path takes: its attributes, and
+// --no-refresh for the first reading of a path the write registers.
+func (m *metadataFlags) addPathSetters(command *cobra.Command) {
+	arrayFlag(command, &m.attributes, "attr", "", formKeyValue, "Set an attribute to a string")
+	arrayFlag(command, &m.attrJSON, "attr-json", "", formKeyJSON, "Set an attribute to a JSON string, number or boolean")
+	command.Flags().BoolVar(&m.noRefresh, "no-refresh", false, "Do not read storage for a first size when this registers a path")
+}
+
+// tagValues are the --tag pairs as the wire's tags.
+func (m *metadataFlags) tagValues() map[string]*string {
+	values := map[string]*string{}
+	for _, tag := range m.tags {
+		key, value, _ := parseKeyValue(tag)
+		values[key] = &value
+	}
+
+	return values
+}
+
+// attributeValues are --attr and --attr-json as the wire's attributes.
+func (m *metadataFlags) attributeValues() map[string]any {
+	values := map[string]any{}
+	for _, attribute := range m.attributes {
+		key, value, _ := parseKeyValue(attribute)
+		values[key] = value
+	}
+	for _, attribute := range m.attrJSON {
+		key, value, _ := parseKeyJSON(attribute)
+		values[key] = value
+	}
+
+	return values
+}
+
+var registerRules = rules{
+	excludes: [][2]string{{"file", "description"}, {"file", "tag"}, {"file", "attr"}, {"file", "attr-json"}, {"file", "no-refresh"}},
+	needs:    [][2]string{{"dry-run", "file"}, {"atomic", "file"}},
+}
+
+func (a *app) newRegister() *cobra.Command {
+	var (
+		metadata metadataFlags
+		file     string
+		dryRun   bool
+		atomic   bool
+	)
+	command := &cobra.Command{
+		Use:   "register TARGET",
+		Short: "Register a path, with a description, tags and attributes",
+		Args:  operands([]string{"TARGET"}, 0, false),
+	}
+	operationCommand(command)
+	setSingleRecordTSV(command)
+	metadata.addSetters(command)
+	stringFlag(command, &file, "file", "f", "FILE", "Register every path in a JSON file; - reads standard input")
+	command.Flags().BoolVar(&dryRun, "dry-run", false, "With -f, check and report without writing")
+	command.Flags().BoolVar(&atomic, "atomic", false, "With -f, write every path or none")
+
+	command.RunE = func(command *cobra.Command, args []string) error {
+		if err := registerRules.check(command); err != nil {
+			return err
+		}
+
+		typed, err := a.readWriteTarget(args[0])
+		if err != nil {
+			return err
+		}
+
+		var batch pathFile
+		if command.Flags().Changed("file") {
+			read, err := readPathFile(file, command.InOrStdin())
+			if err != nil {
+				return err
+			}
+			batch = read
+		}
+
+		mode := writeRecord
+		if dryRun {
+			mode = readRecord
+		}
+
+		return a.run(command, mode, registerLimit, func(ctx context.Context, s *session) error {
+			at, err := s.resolve(ctx, typed)
+			if err != nil {
+				return err
+			}
+			if command.Flags().Changed("file") {
+				return s.applyBatch(ctx, at, batch, dryRun, atomic)
+			}
+
+			body := apiv1.CreatePathRequest{Path: at.path}
+			if command.Flags().Changed("description") {
+				body.Description = wire.Of(metadata.description)
+			}
+			if len(metadata.tags) > 0 {
+				body.Tags = wire.Of(metadata.tagValues())
+			}
+			if len(metadata.attributes)+len(metadata.attrJSON) > 0 {
+				body.Attributes = wire.Of(metadata.attributeValues())
+			}
+			if metadata.noRefresh {
+				refresh := false
+				body.Refresh = &refresh
+			}
+
+			response, err := s.client.RegisterPathWithResponse(ctx, string(at.storage.ID), body)
+			if err != nil {
+				return err
+			}
+			result := response.JSON201
+			if result == nil {
+				result = response.JSON200
+			}
+			if result == nil {
+				return unexpected(response.Status())
+			}
+			if a.format == formatJSON {
+				return writeJSON(command.OutOrStdout(), response.Body)
+			}
+
+			if a.format == formatTSV {
+				return s.writePathTSV(ctx, command.OutOrStdout(), result.Registration)
+			}
+
+			return s.writePathReceipt(command.OutOrStdout(), at, *result, "is already registered")
+		})
+	}
+
+	return command
+}
+
+// writePathReceipt includes the stored path alongside the write outcome.
+func (s *session) writePathReceipt(writer io.Writer, at resolved, result apiv1.PathWriteResult, same string) error {
+	if err := s.writeReceipt(writer, at, result, same); err != nil {
+		return err
+	}
+	if result.Registration == nil {
+		return nil
+	}
+	if err := s.writeReceiptPathFields(writer, at, *result.Registration); err != nil {
+		return err
+	}
+	if result.Created {
+		s.noteNothingThere()
+	}
+
+	return nil
+}
+
+// noteNothingThere writes the note of a path just registered that was
+// typed as a path on this machine where nothing is now (cli.yaml,
+// register's `prints`). The path is registered all the same. The note
+// names no path: the receipt above it has it.
+func (s *session) noteNothingThere() {
+	if s.typedLocal == "" {
+		return
+	}
+	if _, err := os.Lstat(s.typedLocal); errors.Is(err, fs.ErrNotExist) {
+		s.app.note(s.command, "nothing is at that path now")
+	}
+}
+
+// writeReceiptPathFields renders the show fields without a cost lookup.
+func (s *session) writeReceiptPathFields(writer io.Writer, at resolved, path apiv1.Path) error {
+	lines := s.pathFields(at, path, "")
+	if err := writeFields(writer, lines); err != nil {
+		return err
+	}
+	s.noteUnreadObservation(path)
+	if path.Observation != nil && path.Observation.Exclusions != nil {
+		s.app.noteOtherDisks(s.command, path.Observation.Exclusions.NestedMount)
+	}
+	return nil
+}
+
+// writeReceipt writes the one line of a write of a path (cli.yaml,
+// register's and edit's `prints`), and the warning of a first reading
+// that failed. same is what follows the path when nothing changed.
+func (s *session) writeReceipt(writer io.Writer, at resolved, result apiv1.PathWriteResult, same string) error {
+	if result.Registration == nil {
+		s.app.note(s.command, printableTarget(at.address())+" is not registered; nothing to remove")
+		return nil
+	}
+	written := printableTarget(at.at(result.Registration.Path))
+
+	var line string
+	switch {
+	case result.Created:
+		line = "Registered " + written + firstReading(result.Refresh, *result.Registration)
+	case result.Changed:
+		line = "Updated " + written
+	default:
+		line = written + " " + same
+	}
+	if _, err := fmt.Fprintln(writer, line); err != nil {
+		return err
+	}
+
+	if result.Refresh.Outcome == apiv1.RegistrationRefreshOutcomeFailed && result.Refresh.Error != nil {
+		s.app.warn(s.command, "the first reading of "+written+" failed: "+result.Refresh.Error.Message)
+	}
+	if firstReadingLive(result.Refresh) {
+		s.noteCredentialedUse(at.storage)
+	}
+
+	return nil
+}
+
+// firstReadingLive reports whether the first reading of a path a write
+// registered was a live read made or tried, which sent the storage a
+// request: its source is live, or it failed and was not of an inventory.
+// A reading that was skipped asked the storage nothing.
+func firstReadingLive(refresh apiv1.RegistrationRefresh) bool {
+	if refresh.Source != nil {
+		return *refresh.Source == apiv1.SourceLive
+	}
+
+	return refresh.Outcome == apiv1.RegistrationRefreshOutcomeFailed
+}
+
+// firstReading is what follows "Registered slug:path" when its first
+// reading succeeded: " (N files, SIZE)" for a folder or prefix, " (SIZE)"
+// for a file or object, " (absent)" when nothing is there; see
+// observationBrackets for a reading from an inventory.
+func firstReading(refresh apiv1.RegistrationRefresh, registration apiv1.Path) string {
+	if refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded {
+		return ""
+	}
+
+	return observationBrackets(registration)
+}
+
+// observationBrackets is what a write's receipt prints after the path for
+// an observation (cli.yaml, register's and refresh's `prints`):
+// " (SUMMARY)", or " (SUMMARY, from inventory INVENTORY_ID of TIME)" when
+// it was read from an inventory, so that a listing made earlier is never
+// read as a measurement made now; nothing when there is no summary.
+func observationBrackets(path apiv1.Path) string {
+	observation := path.Observation
+	summary := observationSummary(observation, onDisk(string(path.StorageID)))
+	if summary == "" {
+		return ""
+	}
+	if observation.Source == apiv1.SourceInventory && observation.InventoryID != nil {
+		summary += ", from inventory " + printable(*observation.InventoryID) + " of " + lineTime(observation.ObservedAt)
+	}
+
+	return " (" + summary + ")"
+}
+
+// observationSummary is an observation in a few words: "N files, SIZE",
+// "SIZE" or "absent", one "at least" before a lower bound; nothing when
+// there is no observation. SIZE is the space on disk, "4.0 KiB on disk",
+// when disk says that it is of a Filesystem. The count is grouped in
+// thousands, and a size that is not known is "—" with no "at least" before
+// it, beside a count that keeps its bound (api/v1/spec/cli/output-human.md#lower-bounds,
+// *Text for people*).
+func observationSummary(observation *apiv1.Observation, disk bool) string {
+	if observation == nil {
+		return ""
+	}
+
+	bounded := observationIsLowerBound(observation)
+	figure, allocated, _ := observedSizes(observation)
+	text := sizeOrUnknown(figure)
+	if disk {
+		figure, text = allocated, onDiskText(allocated)
+	}
+	switch {
+	case observation.Kind == apiv1.ObservedKindAbsent:
+		return "absent"
+	case observation.Subtree != nil && observation.Kind != apiv1.ObservedKindFile && observation.Kind != apiv1.ObservedKindObject:
+		return lowerBound(fileCount(observation.Subtree.FileCount), bounded) + ", " + text
+	case observation.Entry != nil:
+		return lowerBound(text, bounded && figure != nil)
+	default:
+		return ""
+	}
+}
+
+// fileCount writes a count of files grouped in thousands: "1 file",
+// "1,204 files".
+func fileCount(count int64) string {
+	if count == 1 {
+		return "1 file"
+	}
+
+	return FormatCount(count) + " files"
+}

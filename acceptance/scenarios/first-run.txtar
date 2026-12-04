@@ -1,0 +1,110 @@
+# first-run: a read on a home that does not exist creates nothing. Each
+# command that only reads runs against a new home, a list is empty and
+# whole rather than an error, a read that fails still creates nothing,
+# and the first write creates the home. JSON is compared with its members
+# sorted, since their order is not promised.
+
+# status says the record has no machine and, on a new machine, what to run
+# first. Its JSON is the record alone: the step is no member of it.
+varve status
+capture RECORD stdout '^Record: +(\S.*\.varve-home)$'
+cmpvars stdout want/status.txt RECORD
+empty stderr
+absent $VARVE_HOME
+varve status -o json
+empty stderr
+cp stdout got.json
+exec jq -e --arg sep ${/} '(keys | sort) == ["default_machine_slug", "home_path", "own_machine", "server", "status"] and (.home_path | endswith($sep + ".varve-home")) and .own_machine == null and (.server | has("features"))' got.json
+absent $VARVE_HOME
+
+varve storage list
+empty stdout
+varve storage list -o json
+stdin stdout
+exec jq -c -S .
+cmp stdout want/empty-page.json
+varve machine list -o json
+stdin stdout
+exec jq -c -S .
+cmp stdout want/empty-page.json
+varve cloud-account list -o json
+stdin stdout
+exec jq -c -S .
+cmp stdout want/empty-page.json
+varve inventory list -o json
+stdin stdout
+exec jq -c -S .
+cmp stdout want/empty-page.json
+varve find
+empty stdout
+varve find -o json
+stdin stdout
+exec jq -c -S .
+cmp stdout want/empty-query.json
+varve find --include-varve -o json
+stdin stdout
+exec jq -c -S .
+cmp stdout want/empty-query.json
+varve search atlas -o json
+stdin stdout
+exec jq -c -S .
+cmp stdout want/empty-query.json
+varve tag --list
+empty stdout
+varve tag --list -o json
+stdin stdout
+exec jq -c -S .
+cmp stdout want/empty-page.json
+
+# varve tag alone lists too, and takes a flag of the list form with no
+# --list typed.
+varve tag -o json
+stdin stdout
+exec jq -c -S .
+cmp stdout want/empty-page.json
+varve tag --include-varve -o json
+stdin stdout
+exec jq -c -S .
+cmp stdout want/empty-page.json
+absent $VARVE_HOME
+
+# Reads that fail create nothing either.
+! varve machine show
+status 1
+! varve show lab
+status 1
+! varve ls
+status 1
+! varve storage show work
+status 1
+! varve inventory show inv_d6jd41gfctc5g3p2m7j0
+status 1
+absent $VARVE_HOME
+
+# Nor do the commands that read no record at all.
+varve version
+varve help
+varve completion bash
+stdout .
+absent $VARVE_HOME
+
+varve machine edit --slug devbox
+exists $VARVE_HOME
+varve status
+stdout '^Machine: +devbox$'
+varve machine list -o json
+stdin stdout
+exec jq -e '.total == 1 and [.items[].slug] == ["devbox"]'
+
+-- lab/notes.txt --
+A folder that no record knows.
+-- want/status.txt --
+Record:   @RECORD@
+Machine:  none yet
+Here:     not in a recorded Filesystem
+Record contains 0 Filesystems, 0 Buckets, 0 registered paths
+To see this machine's disks, run varve machine mounts.
+-- want/empty-page.json --
+{"items":[],"next_cursor":null,"total":0}
+-- want/empty-query.json --
+{"groups":{},"items":[],"next_cursor":null,"total":0}

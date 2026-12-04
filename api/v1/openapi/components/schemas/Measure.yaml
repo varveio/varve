@@ -1,0 +1,71 @@
+type: object
+description: |
+  A count and the two sizes of some set of files. Which set is said
+  where it is used.
+
+  The full rules are in spec/api/schemas/Measure.md, beside this file.
+required: [file_count, size_bytes, allocated_bytes, unsized_files, unmeasured_entries]
+properties:
+  file_count:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      How many files are in the set; 0 is a count that was
+      measured. Null in one case alone, where both sizes are
+      null with it: in an answer of `getUsage` for a path
+      above the prefix of an
+      imported listing of one prefix in use, for a set of which
+      that listing counts no file (`importInventory`, *Read usage above the
+      prefix* in spec/api/importInventory-reads.md). Nothing
+      then says that the set
+      is empty, which 0 would say. The null is experimental, as
+      those two operations are.
+  size_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      The sum of the lengths that the listing records for the
+      files in the set (*A sum of what is known*); never a guess,
+      and never a 0 that stands for one. A sum that is known to be
+      0, of no file or of empty files, is 0, except above the
+      prefix of the inventory in use, where a size to which the
+      listing adds nothing above 0 is null (*Read usage above the prefix*
+      in spec/api/importInventory-reads.md). `file_count` means the
+      same whether this is
+      null or not.
+  allocated_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      The sum of the space on disk that the listing records for
+      the entries of the set, folders and symbolic links among
+      them (*A sum of what is known*). Null where the set has no
+      space on disk to measure: in a Bucket, and in a `Measure`
+      said to give lengths alone.
+  unsized_files:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      The files of the set whose length the listing does not
+      record, which `size_bytes` leaves out.
+  unmeasured_entries:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      The entries of the set whose space on disk the listing does
+      not record, which `allocated_bytes` leaves out; 0 where the
+      set has no space on disk to measure.
+example:
+  file_count: 310
+  size_bytes: 8246337208
+  allocated_bytes: 8246390784
+  unsized_files: 0
+  unmeasured_entries: 1

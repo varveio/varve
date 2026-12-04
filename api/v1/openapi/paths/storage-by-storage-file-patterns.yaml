@@ -1,0 +1,34 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+get:
+  operationId: getFilePatterns
+  tags: [contents]
+  summary: Summarize recurring file or object name patterns
+  description: |
+    This operation is experimental. Varve reads the inventory in use for
+    one folder or key prefix and reports recurring name templates, counts,
+    sizes and coverage. With source live it reads a local Filesystem through
+    a temporary inventory that it removes before answering, or lists a Bucket prefix once.
+
+    With a scoped import, choose a path at or below its prefix. Reading a
+    remote inventory can incur charges for the account that hosts it.
+
+    Varve can return no templates if it finds too little repetition. It
+    returns an error without patterns if an inventory read reaches the 30-second limit or
+    exceeds one million distinct entries under the path.
+
+    The full rules are in spec/api/getFilePatterns.md, beside this file.
+  x-experimental: true
+  parameters:
+    - $ref: '../components/parameters.yaml#/OptionalPathParam'
+    - $ref: '../components/parameters.yaml#/SourceParam'
+    - $ref: '../components/parameters.yaml#/MaxDurationSecondsParam'
+  responses:
+    '200':
+      description: The summary of the path.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/FilePatternSummary.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

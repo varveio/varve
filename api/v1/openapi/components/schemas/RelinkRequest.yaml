@@ -1,0 +1,12 @@
+type: object
+description: Where a registered path is registered after a relink.
+additionalProperties: false
+required: [to_path]
+properties:
+  to_path:
+    type: string
+    description: >-
+      The path inside the same storage. The root is above every
+      path, so it is refused (check 4 of `relinkPath`).
+example:
+  to_path: atlas/2026

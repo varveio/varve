@@ -1,0 +1,84 @@
+  - name: du
+    group: paths
+    summary: Show folder or prefix sizes and estimated Bucket costs
+    usage: varve du TARGET
+    operation: getUsage
+    formats: [table, wide, tsv, json]
+    description: |
+      The du command is experimental. Varve totals a folder or key
+      prefix from the inventory in use, even for an unregistered path.
+      With no inventory in use, Varve reads storage live and saves nothing.
+
+      Totals can omit unmeasured or unlisted entries. Reading a remote
+      inventory can incur charges for the account that hosts it.
+
+      COST/MO estimates monthly Bucket storage at list prices, excluding
+      requests, retrieval, egress and discounts. An asterisk marks
+      assumed pricing, such as Amazon S3 us-east-1 rates for an
+      unrecognized S3-compatible endpoint.
+
+      On a terminal, Varve can show a tree of the largest items. Use
+      --depth for folder totals or --by class for Bucket storage
+      classes.
+    arguments:
+      - name: TARGET
+        help: A folder or key prefix, registered or not
+        sends: 'Selects the folder or prefix to total. [Rules](spec/cli/commands/du-columns.md#the-target-argument).'
+    flags:
+      - name: live
+        sends: 'source: live'
+        help: Answer from storage now and save nothing
+      - name: refresh
+        sends: 'refreshPath before the inventory read, with require_full: true'
+        help: Refresh TARGET in the managed inventory in use, then read it
+      - name: max-duration
+        value: DURATION
+        sends: max_duration_seconds
+        help: Stop a live listing after this long
+      - name: depth
+        short: d
+        value: N
+        sends: depth
+        experimental: true
+        help: Show N levels below TARGET (default 1). Use 0 for TARGET alone
+      - name: sort
+        value: FIELD
+        one_of: [size, file-size, cost, files, name]
+        sends: 'Orders the rows below each folder by the chosen measure or name. [Rules](spec/cli/commands/du-columns.md#the-sort-flag).'
+        experimental: true
+        help: 'Sort the rows under each folder by size, file-size, cost, files or name'
+      - name: by
+        value: WHAT
+        one_of: [class]
+        sends: 'Groups Bucket totals by storage class. [Rules](spec/cli/commands/du-columns.md#the-class-flag).'
+        experimental: true
+        help: 'Use class to show totals by Bucket storage class. Choose --by or --depth'
+    excludes:
+      - [by, depth]
+    columns:
+      folders:
+        - [PATH, 'storage_id, path', 'The first row shows TARGET as `slug:path`. The rows below it show paths relative to TARGET. [Rules](spec/cli/commands/du.md#the-path-column).']
+        - [FILES, file_count, 'Number of files in the folder or prefix and everything below it. [Rules](spec/cli/commands/du-columns.md#the-files-column).']
+        - [SIZE, size_bytes, 'Space on disk for a Filesystem folder, or total file length for a Bucket prefix. [Rules](spec/cli/commands/du-columns.md#the-size-column).']
+        - [COST/MO, monthly_usd, 'When any row has an amount, show estimated monthly cost in the table. TSV always includes the cost column. [Rules](spec/cli/commands/du-columns.md#the-costmo-column).']
+        - [OBSERVED, observed_at, 'When any row’s time differs from the answer’s, show each age in the table. TSV always gives the time. [Rules](spec/cli/commands/du-columns.md#the-observed-column).']
+        - [ALLOCATED, allocated_bytes, 'Wide output also shows total file length for Filesystems. TSV gives space on disk. [Rules](spec/cli/commands/du-columns.md#the-allocated-column).']
+        - [COVERAGE, coverage, 'In wide output, show how completely Varve measured the requested folder or prefix. [Rules](spec/cli/commands/du-columns.md#the-coverage-column).']
+        - [UNPRICED, 'unpriced_objects, unpriced_bytes', 'In wide output and TSV, show the number and total size of files without a price. [Rules](spec/cli/commands/du-columns.md#the-unpriced-column).']
+        - [PRICE BASIS, price_basis, 'In TSV, show whether the estimate uses the provider''s prices or an assumed price list. [Rules](spec/cli/commands/du-columns.md#the-price-basis-column).']
+        - [UNSIZED, unsized_files, 'In TSV, count files whose lengths are missing from the total. [Rules](spec/cli/commands/du-columns.md#the-unsized-column).']
+        - [UNMEASURED, unmeasured_entries, 'In TSV, count entries missing from the space-on-disk total. [Rules](spec/cli/commands/du-columns.md#the-unmeasured-column).']
+      classes:
+        - [CLASS, storage_class, 'Storage class as named by the provider. [Rules](spec/cli/commands/du-columns.md#the-class-column).']
+        - [FILES, file_count, 'Number of files in this storage class. [Rules](spec/cli/commands/du-columns.md#the-class-files-column).']
+        - [SIZE, size_bytes, 'Total length of files in this storage class. [Rules](spec/cli/commands/du-columns.md#the-class-size-column).']
+        - [COST/MO, monthly_usd, 'When any class has an amount, show estimated monthly cost in the table. TSV always includes the cost column. [Rules](spec/cli/commands/du-columns.md#the-class-costmo-column).']
+        - [UNPRICED, 'unpriced_objects, unpriced_bytes', 'In wide output and TSV, show the number and size of files in this class without a price. [Rules](spec/cli/commands/du-columns.md#the-class-unpriced-column).']
+        - [PRICE BASIS, price_basis, 'In TSV, show whether the class estimate uses provider prices or assumed prices. [Rules](spec/cli/commands/du-columns.md#the-class-price-basis-column).']
+        - [UNSIZED, unsized_files, 'In TSV, show the number of files in this class with no recorded length. [Rules](spec/cli/commands/du-columns.md#the-class-unsized-column).']
+    exit_1_when: 'the answer''s `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer''s `coverage` is `full`'
+    examples:
+      - 'varve du archive:'
+      - varve du archive:atlas/ -d 2
+      - 'varve du archive: --by class'
+      - varve du ./runs --sort files -o wide

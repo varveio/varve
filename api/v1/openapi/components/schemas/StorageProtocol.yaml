@@ -1,0 +1,11 @@
+type: string
+description: >-
+  The protocol a Bucket is read by, which is no company: an `s3`
+  Bucket may be at any S3-compatible endpoint. Create and patch
+  requests select a Bucket's `settings` schema with this closed
+  list. A response may show any stored protocol string
+  (`Storage.protocol`).
+# providers:begin provider-enum
+enum: [s3, gcs, azure_blob]
+# providers:end provider-enum
+example: s3

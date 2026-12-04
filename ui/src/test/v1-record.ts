@@ -1,0 +1,183 @@
+import { vi } from "vitest";
+import type { Machine } from "../api/v1/machines";
+import type { Path } from "../api/v1/paths";
+import type { PathQuery, PathQueryResult } from "../api/v1/query";
+import { type Storage, storageSettings } from "../api/v1/storage";
+import type { components } from "../api/v1.gen";
+import { archive, devbox, Failure, labbox, page, storyAnswers, work } from "./v1";
+
+type PathGroup = components["schemas"]["PathGroup"];
+
+/** lab is a Filesystem of labbox, the record's other machine. */
+export const lab = {
+  ...work,
+  id: "fs_d6jc2s8fctc5g3p2m7k0",
+  slug: "lab",
+  uri: "file:///srv/lab",
+  description: null,
+  tags: {},
+  settings: { machine_id: labbox.id, path: "/srv/lab", marker_required: false, boot_volume_group: null },
+} satisfies Storage;
+
+const machines = [devbox, { ...labbox, filesystem_count: 1 }] satisfies Machine[];
+
+const unobserved = { observation: null };
+
+/** registered makes a registered path, with its tags set on itself unless `inherited` names where. */
+export function registered(storage: Storage, path: string, fields: Partial<Path> & { inherited?: Record<string, { value: string; from: string }> } = {}): Path {
+  const { inherited = {}, ...rest } = fields;
+  const tags = rest.tags ?? {};
+  const effective = {
+    ...Object.fromEntries(Object.entries(inherited).map(([key, tag]) => [key, { value: tag.value, inherited: true, inherited_from: tag.from }])),
+    ...Object.fromEntries(Object.entries(tags).map(([key, value]) => [key, { value, inherited: false, inherited_from: null }])),
+  };
+
+  return {
+    storage_id: storage.id,
+    path,
+    registered_at: "2026-11-18T10:02:11.482019334Z",
+    updated_at: "2026-11-18T10:02:11.482019334Z",
+    description: null,
+    attributes: {},
+    ...unobserved,
+    ...rest,
+    tags,
+    effective_tags: effective,
+  };
+}
+
+type Observation = components["schemas"]["Observation"];
+
+/** directory is what a full refresh of a folder found. */
+export function directory(sizeBytes: number, fileCount: number): Observation {
+  return {
+    observed_at: "2026-11-25T16:48:41.192735911Z",
+    source: "live",
+    inventory_id: null,
+    kind: "directory",
+    coverage: "full",
+    entry: null,
+    subtree: { file_count: fileCount, size_bytes: sizeBytes, allocated_bytes: sizeBytes, unsized_files: 0, unmeasured_entries: 0, last_modified_at: "2026-11-24T22:15:03.000000000Z" },
+    exclusions: { permission_denied: 0, nested_mount: 0, symlink: 0, over_budget: 0, io_error: 0 },
+  };
+}
+
+/** recordStory is the record page's story: four registered paths on three storages of two machines. */
+export const recordStory = [
+  registered(work, "atlas", { description: "Atlas: retrieval experiments", tags: { project: "atlas", kind: "run" }, observation: directory(214748364800, 5310) }),
+  registered(work, "atlas/runs/42", { tags: { kind: "checkpoint" }, inherited: { project: { value: "atlas", from: "atlas" } }, registered_at: "2026-11-20T09:00:00.000000000Z" }),
+  registered(archive, "atlas/2026/", { tags: { project: "atlas", kind: "run" }, observation: directory(8246337208, 310) }),
+  registered(lab, "scratch", { tags: { project: "beta" }, observation: { ...directory(0, 0), kind: "absent", subtree: null, exclusions: null } }),
+];
+
+function effective(path: Path, key: string) {
+  return path.effective_tags[key]?.value ?? null;
+}
+
+function observationStatus(path: Path) {
+  if (!path.observation || !("kind" in path.observation)) return "never";
+  if (path.observation.kind === "absent") return "absent";
+  return path.observation.coverage;
+}
+
+function sizeOf(path: Path) {
+  const observation = path.observation && "kind" in path.observation ? path.observation : null;
+  const subtree = observation?.subtree && "size_bytes" in observation.subtree ? observation.subtree : null;
+  return subtree?.size_bytes ?? null;
+}
+
+/** matching applies the filter members the record page sends, as the contract defines them. */
+function matching(paths: Path[], storage: Storage[], filter: NonNullable<PathQuery["filter"]> = {}) {
+  const machineStorage = filter.machine ? storage.filter((item) => storageSettings(item, "filesystem")?.machine_id === filter.machine?.id).map((item) => item.id) : undefined;
+  return paths.filter((path) => {
+    if (filter.storage_ids && !filter.storage_ids.includes(path.storage_id)) return false;
+    if (machineStorage && !machineStorage.includes(path.storage_id)) return false;
+    if (filter.under_path && path.path !== filter.under_path && !path.path.startsWith(`${filter.under_path}/`)) return false;
+    if (filter.terms && !filter.terms.every((term) => `${path.path} ${path.description ?? ""}`.toLowerCase().includes(term.toLowerCase()))) return false;
+    if (filter.missing_tags?.some((key) => effective(path, key) !== null)) return false;
+    if (filter.observation_status && !filter.observation_status.includes(observationStatus(path))) return false;
+    if (Object.entries(filter.effective_tags ?? {}).some(([key, values]) => !values.includes(effective(path, key) ?? ""))) return false;
+    return Object.entries(filter.tags ?? {}).every(([key, values]) => values.includes(path.tags[key] ?? ""));
+  });
+}
+
+/** groupOf counts one key's values among the matching paths: a path count each, the sizes of the measured ones. */
+function groupOf(paths: Path[], key: string, sort: PathQuery["group_sort"], limit: number): PathGroup {
+  const values = new Map<string | null, Path[]>();
+  for (const path of paths) values.set(effective(path, key), [...(values.get(effective(path, key)) ?? []), path]);
+  const counted = [...values].map(([value, members]) => ({
+    value,
+    path_count: members.length,
+    file_count: 0,
+    size_bytes: members.reduce((sum, member) => sum + (sizeOf(member) ?? 0), 0),
+    allocated_bytes: null,
+    unsized_files: 0,
+    unmeasured_entries: 0,
+    size_unknown_count: members.filter((member) => !member.observation).length,
+    allocation_unknown_count: members.length,
+    estimated_storage_cost: null,
+    cost_unknown_count: members.length,
+    last_modified_at: null,
+    unobserved_count: members.filter((member) => !member.observation).length,
+    truncated_count: 0,
+    oldest_observed_at: null,
+    newest_observed_at: null,
+  }));
+  counted.sort((left, right) => (sort === "size_bytes" ? right.size_bytes - left.size_bytes : right.path_count - left.path_count) || String(left.value).localeCompare(String(right.value)));
+
+  return { basis: "subtree", storages: [], overlaps: false, total_values: counted.length, values: counted.slice(0, limit) };
+}
+
+/** RecordAPIOptions changes the fake: a smaller page, a failed query, another storage list. */
+export type RecordAPIOptions = { pageSize?: number; queryFailure?: Failure; storage?: Storage[] };
+
+/**
+ * fakeRecordAPI answers the record page's reads from `paths`: queryPaths by applying its filter,
+ * sorting by path or size and paging with a cursor, and grouping by a key; listTagKeys from the
+ * keys set; the storage, machine and record reads from the contract's story. `queries` holds
+ * each query body sent; a request it has no answer for is listed in `unexpected`.
+ */
+export function fakeRecordAPI(paths: Path[] = recordStory, options: RecordAPIOptions = {}) {
+  const storage = options.storage ?? [archive, lab, work];
+  const answers: Record<string, unknown> = {
+    ...storyAnswers(),
+    "/api/v1/storage": page(storage),
+    "/api/v1/machines": page(machines),
+    "/api/v1/tag-keys": page([...new Set(paths.flatMap((path) => Object.keys(path.tags)))].sort().map((key) => ({ key, path_count: paths.filter((path) => key in path.tags).length, value_count: 1 }))),
+  };
+  const queries: PathQuery[] = [];
+  const unexpected: string[] = [];
+  const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const address = String(input).split("?", 1)[0];
+    if (address === "/api/v1/paths/query") {
+      const query = JSON.parse(String(init?.body)) as PathQuery;
+      queries.push(query);
+      if (options.queryFailure) return Response.json({ error: { code: options.queryFailure.code, message: options.queryFailure.message, details: {}, request_id: null } }, { status: options.queryFailure.status });
+
+      const matched = matching(paths, storage, query.filter);
+      if (query.sort === "size_bytes") matched.sort((left, right) => ((sizeOf(right) ?? -1) - (sizeOf(left) ?? -1)) * (query.direction === "desc" ? 1 : -1));
+      const start = query.cursor ? Number(query.cursor.slice("c-".length)) : 0;
+      const size = options.pageSize ?? query.limit ?? 100;
+      const wantsItems = !query.include || query.include.includes("items");
+      const result: PathQueryResult = {
+        items: wantsItems ? matched.slice(start, start + size).map((path) => ({ ...path, match: null })) : [],
+        total: matched.length,
+        next_cursor: wantsItems && start + size < matched.length ? `c-${start + size}` : null,
+        groups: Object.fromEntries((query.group_by ?? []).map((key) => [key, groupOf(matched, key, query.group_sort, query.group_limit ?? 100)])),
+      };
+      return Response.json(result);
+    }
+    if (!(address in answers)) {
+      unexpected.push(address);
+      return Response.json({ error: { code: "NOT_FOUND", message: `no answer for ${address}`, details: {}, request_id: null } }, { status: 404 });
+    }
+
+    return Response.json(answers[address]);
+  });
+  vi.stubGlobal("fetch", fetcher);
+
+  /** listQueries are the list's own queries, not the grouped counts. */
+  const listQueries = () => queries.filter((query) => !query.include?.includes("groups"));
+
+  return { fetcher, listQueries, queries, unexpected };
+}

@@ -1,0 +1,39 @@
+  - name: edit
+    group: paths
+    summary: Edit a path's description, tags and attributes
+    usage: varve edit TARGET
+    operation: updatePath
+    formats: [table, tsv, json]
+    columns:
+      row: 'With a returned registration, show one row with the edited path’s details. [Rules](spec/cli/commands/edit.md#the-tsv-row).'
+    description: |
+      Varve saves all your edits together or leaves the record as it is.
+      If you set metadata on an unregistered path, Varve registers it and
+      tries to measure it unless you pass --no-refresh. A live first
+      measurement can take up to five seconds.
+
+      Live requests can incur charges for the Bucket owner.
+    arguments:
+      - name: TARGET
+        help: The path to edit
+    flags:
+      - {use_flag: description}
+      - {use_flag: remove_description}
+      - {use_flag: tag}
+      - {use_flag: remove_tag}
+      - {use_flag: attr}
+      - {use_flag: attr_json}
+      - {use_flag: remove_attr}
+      - {use_flag: no_refresh}
+    excludes:
+      - [description, remove-description]
+    needs_one_of: [description, remove-description, tag, remove-tag, attr, attr-json, remove-attr]
+    prints:
+      - 'When `created`, print `Registered slug:path` as register does.'
+      - 'When an existing registration changes, confirm the update. [Rules](spec/cli/commands/edit.md#the-updated-line).'
+      - 'When the path is registered and nothing changed, print `slug:path is unchanged`.'
+      - 'With a returned registration, print its details after the receipt. [Rules](spec/cli/commands/edit.md#the-path-details).'
+      - 'When the returned registration is null, print the note that nothing can be removed. [Rules](spec/cli/commands/edit.md#the-removal-note).'
+    examples:
+      - varve edit ./runs/42 -d 'Baseline, reranker off' --tag stage=raw
+      - varve edit work:atlas --remove-tag stage --attr-json seed=7

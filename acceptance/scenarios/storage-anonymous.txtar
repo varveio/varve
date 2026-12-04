@@ -1,0 +1,177 @@
+# A Bucket added with --anonymous is recorded as public: storage show says
+# so, and every read of it sends no credentials without being asked, here
+# inventory create. storage edit --no-anonymous makes it private again and
+# the next listing is signed; --anonymous makes it public once more.
+#
+# provider.py stands in for S3 at a local endpoint. It lists example-public to
+# an unsigned request and refuses a signed one, leaving the file signed; it
+# leaves the file asked on any request. The binary is given an AWS key, so a
+# read that looks credentials up signs.
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+env AWS_ACCESS_KEY_ID=AKIASCENARIOEXAMPLE AWS_SECRET_ACCESS_KEY=scenario-secret-key-not-a-real-one AWS_EC2_METADATA_DISABLED=true
+
+varve storage add s3://example-public --slug open --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/added.txt BK S3 ADDED
+absent asked
+
+varve storage show open
+stdout '^Access: +anonymous$'
+varve storage show open -o json
+stdin stdout
+exec jq -e '.kind == "bucket" and .anonymous == true and .settings.profile == null and .cloud_account_id == null'
+
+# The listing sends no credentials, and the inventory says so.
+varve inventory create open -o json
+stdin stdout
+exec jq -e '.inventory | .status == "completed" and .anonymous == true and .result.file_count == 3'
+exists asked
+absent signed
+
+# Private again: the listing signs, the provider refuses it, and the text
+# says the signed requests went unencrypted to the http endpoint.
+varve storage edit open --no-anonymous
+stdout '\AUpdated open\n\z'
+varve storage show open
+! stdout '^Access:'
+varve storage show open -o json
+stdin stdout
+exec jq -e '.anonymous == false'
+
+rm asked
+! varve inventory create open
+status 1
+stderr '^note: requests to this endpoint, with their signatures and any session token, are sent unencrypted and can be read or replayed on the network$'
+exists signed
+rm signed
+
+# Public once more: unsigned, and no note about the endpoint.
+varve storage edit open --anonymous
+stdout '\AUpdated open\n\z'
+varve storage show open
+stdout '^Access: +anonymous$'
+varve inventory create open
+! stderr 'unencrypted'
+absent signed
+varve inventory create open -o json
+stdin stdout
+exec jq -e '.inventory | .status == "completed" and .anonymous == true'
+absent signed
+
+-- want/added.txt --
+Added Bucket open
+Address:              open:
+Slug:                 open
+ID:                   @BK@
+Kind:                 bucket
+Protocol:             s3
+URI:                  s3://example-public
+Live listing:         on
+Inventory retention:  two
+Inventory:            none
+Cloud account:        none
+Access:               anonymous
+Region:               us-east-1
+Endpoint:             http://127.0.0.1:@S3@
+Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
+Path style:           yes
+Added:                @ADDED@
+Updated:              @ADDED@
+-- provider.py --
+# Stands in for an S3 endpoint on this machine, so that a bucket is listed
+# exactly as the scenario says and no network is used.
+#
+#   python3 provider.py PORT
+#
+# The bucket example-public holds the three objects of PUBLIC. A request
+# to list it that carries no signature is answered as S3 answers
+# ListObjectsV2 or ListObjects, every key in one page. A request that
+# carries a signature, in an Authorization header or in its query, is
+# refused with 403 AccessDenied, which no client tries again, and leaves
+# the file `signed`; so is every other request. A file `asked` is made as
+# soon as a request has arrived. A client that has gone away by the time
+# it would be answered is not an error here.
+import http.server
+import os
+import signal
+import sys
+import urllib.parse
+from xml.sax.saxutils import escape
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REFUSAL = (
+    b'<?xml version="1.0" encoding="UTF-8"?>\n'
+    b"<Error><Code>AccessDenied</Code><Message>Access Denied</Message>"
+    b"<RequestId>scenario</RequestId><HostId>scenario</HostId></Error>"
+)
+BUCKET = "example-public"
+PUBLIC = {
+    "README": 100,
+    "atlas/a.bin": 2048,
+    "atlas/b.bin": 4096,
+}
+
+
+def listing(query):
+    """The body S3 gives a request to list example-public, in one page."""
+    prefix = query.get("prefix", "")
+    parts = ['<?xml version="1.0" encoding="UTF-8"?>\n',
+             '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">',
+             "<Name>%s</Name><Prefix>%s</Prefix>" % (BUCKET, escape(prefix)),
+             "<MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>"]
+    keys = [key for key in sorted(PUBLIC) if key.startswith(prefix)]
+    if query.get("list-type") == "2":
+        parts.append("<KeyCount>%d</KeyCount>" % len(keys))
+    for key in keys:
+        parts.append(
+            "<Contents><Key>%s</Key><LastModified>2026-11-20T10:00:00.000Z</LastModified>"
+            "<ETag>&quot;9e107d9d372bb6826bd81d3542a419d6&quot;</ETag><Size>%d</Size>"
+            "<StorageClass>STANDARD</StorageClass></Contents>" % (escape(key), PUBLIC[key]))
+    parts.append("</ListBucketResult>")
+    return "".join(parts).encode()
+
+
+class Provider(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def answer(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length:
+            self.rfile.read(length)
+
+        open(os.path.join(HERE, "asked"), "w").close()
+        url = urllib.parse.urlsplit(self.path)
+        query = dict(urllib.parse.parse_qsl(url.query, keep_blank_values=True))
+        signed = self.headers.get("Authorization") is not None or "X-Amz-Signature" in query
+        if signed:
+            open(os.path.join(HERE, "signed"), "w").close()
+        lists = not signed and self.command == "GET" and url.path.strip("/") == BUCKET and "delimiter" not in query
+        status, kind = (200, listing(query)) if lists else (403, REFUSAL)
+        body = b"" if self.command == "HEAD" else kind
+        self.close_connection = True
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/xml")
+            self.send_header("Content-Length", str(len(kind)))
+            self.send_header("x-amz-request-id", "scenario")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+        except OSError:
+            pass
+
+    do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = answer
+
+    def log_message(self, *args):
+        pass
+
+
+signal.signal(signal.SIGTERM, lambda *args: os._exit(0))
+signal.signal(signal.SIGINT, lambda *args: os._exit(0))
+server = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Provider)
+server.daemon_threads = True
+server.serve_forever()

@@ -1,0 +1,27 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/MachineParam'
+get:
+  operationId: checkMachineFilesystemMarkers
+  tags: [machines]
+  summary: Check whether the server's marked Filesystems are reachable
+  description: >-
+    Varve checks that each Filesystem requiring a marker sits at the top of
+    a mount and has its matching marker. It reports network and FUSE mounts
+    as unchecked and omits Filesystems that require no marker.
+
+    The machine must be recorded and local to the server. Varve returns the
+    whole report without paging and writes nothing.
+
+    The full rules are in spec/api/checkMachineFilesystemMarkers.md, beside this file.
+  responses:
+    '200':
+      description: The Filesystems that are unreachable or were not checked; both lists empty when all is well.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/FilesystemMarkerCheck.yaml'
+          examples:
+            one_unplugged:
+              $ref: '../components/examples/machines-by-machine-filesystem-check.yaml#/FilesystemMarkerCheckUnplugged'
+    default:
+      $ref: '../components/responses.yaml#/Error'

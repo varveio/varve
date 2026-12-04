@@ -1,0 +1,80 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package storage
+
+import (
+	"bytes"
+	"testing"
+	"time"
+
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storagepath"
+)
+
+// TestMachineTreePlacesAMacsVolumes places a Mac's Filesystems in its tree:
+// the boot Data volume is the root, a path through a firmlink starts where
+// the machine shows it, and of /workspaces and the Data volume's
+// workspaces, which start at one path, the one at /workspaces counts when
+// both have a usable listing, and otherwise the one that has.
+func TestMachineTreePlacesAMacsVolumes(t *testing.T) {
+	group := &BootVolumeGroup{Firmlinks: []storagepath.Firmlink{{MachinePath: "/Users", FilesystemPath: "Users"}}}
+	locators := []string{"/System/Volumes/Data/workspaces", "/workspaces", "/Users/u/project", "/System/Volumes/Data"}
+	var filesystems []FilesystemRecord
+	var places []storagepath.MachineFilesystem
+	for index, locator := range locators {
+		value, err := extid.NewPayload(time.Unix(int64(index), 0), bytes.NewReader(make([]byte, 16)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := FilesystemRecord{ID: value, CurrentLocator: "file://" + locator}
+		if locator == "/System/Volumes/Data" {
+			record.BootVolumeGroup = group
+		}
+		filesystems = append(filesystems, record)
+		places = append(places, MachineFilesystem(locator, record.BootVolumeGroup))
+	}
+
+	mounts := placeInTree(filesystems, storagepath.NewMachine(places))
+	var got []string
+	for _, mount := range mounts {
+		got = append(got, mount.Filesystem.CurrentLocator+" at "+mount.Path)
+	}
+	want := []string{
+		"file:///System/Volumes/Data at ",
+		"file:///Users/u/project at Users/u/project",
+		"file:///workspaces at workspaces",
+		"file:///System/Volumes/Data/workspaces at workspaces",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("placed %q, want %q", got, want)
+	}
+	for index := range want {
+		if got[index] != want[index] {
+			t.Fatalf("placed %q, want %q", got, want)
+		}
+	}
+
+	// Both usable: the Filesystem at /workspaces as the machine shows it
+	// counts, and the Data volume's is at the same place.
+	taking := takingPart(mounts, "workspaces")
+	counted, uncounted := CountMounts(taking, make([]MountOmission, len(taking)))
+	if len(counted) != 2 || taking[counted[1]].Filesystem.CurrentLocator != "file:///workspaces" {
+		t.Fatalf("counted %v of %+v, want the root and /workspaces", counted, taking)
+	}
+	if len(uncounted) != 1 || uncounted[0].Reason != MountSamePlace || uncounted[0].Mount.Filesystem.CurrentLocator != "file:///System/Volumes/Data/workspaces" {
+		t.Fatalf("uncounted %+v, want the Data volume's workspaces at the same place", uncounted)
+	}
+
+	// /workspaces has no inventory: the Data volume's usable listing counts,
+	// and /workspaces is uncounted for its own reason.
+	reasons := make([]MountOmission, len(taking))
+	reasons[1] = MountNoInventory
+	counted, uncounted = CountMounts(taking, reasons)
+	if len(counted) != 2 || taking[counted[1]].Filesystem.CurrentLocator != "file:///System/Volumes/Data/workspaces" {
+		t.Fatalf("counted %v of %+v, want the root and the Data volume's workspaces", counted, taking)
+	}
+	if len(uncounted) != 1 || uncounted[0].Reason != MountNoInventory || uncounted[0].Mount.Filesystem.CurrentLocator != "file:///workspaces" {
+		t.Fatalf("uncounted %+v, want /workspaces with no inventory", uncounted)
+	}
+}

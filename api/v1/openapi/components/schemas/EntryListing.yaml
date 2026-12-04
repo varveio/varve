@@ -1,0 +1,48 @@
+type: object
+description: Where a page of entries was read from, and when.
+required: [source, inventory_id, observed_at, coverage]
+properties:
+  source:
+    $ref: 'Source.yaml'
+  inventory_id:
+    oneOf:
+      - $ref: 'InventoryID.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryID
+    description: >-
+      The inventory the figure is in: the inventory read, when
+      `source` is `inventory`; the inventory in use a live refresh of
+      a folder or prefix wrote the path into, when it did
+      (`refreshPath`);
+      otherwise null.
+  observed_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      When the read ended. For a live listing that is now; for an
+      inventory, the end of its listing.
+  coverage:
+    $ref: 'Coverage.yaml'
+  unread_entries_only:
+    allOf:
+      - $ref: 'UnreadEntriesOnly.yaml'
+    description: >-
+      The entries the read counted and could not read, when they are
+      the only known reason `coverage` is `truncated`
+      (`UnreadEntriesOnly`); absent otherwise. On a page read from an
+      inventory it is the inventory's count, the one the page's
+      warning `unread_entries` gives, and the same on every page.
+  nested_mount_count:
+    type: integer
+    format: int64
+    minimum: 0
+    x-experimental: true
+    description: >-
+      The same count as `Observation.exclusions.nested_mount` for
+      the scope of this answer. Absent when the count is unknown.
+example:
+  source: inventory
+  inventory_id: inv_d6jd41gfctc5g3p2m7j0
+  observed_at: '2026-11-24T03:10:00.000000000Z'
+  coverage: full

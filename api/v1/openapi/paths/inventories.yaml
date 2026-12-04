@@ -1,0 +1,27 @@
+get:
+  operationId: listInventories
+  tags: [inventories]
+  summary: List inventories across the record or for one storage
+  description: >-
+    Varve lists recorded inventories by descending `created_at`, breaking
+    ties by descending ID. You can filter by storage and status. An unknown
+    storage returns `STORAGE_NOT_FOUND`. Before filtering by status and
+    paging, Varve records the outcome of any stopped listings in scope. It
+    puts none in use and deletes none.
+  parameters:
+    - $ref: '../components/parameters.yaml#/InventoryStorageParam'
+    - $ref: '../components/parameters.yaml#/InventoryStatusParam'
+    - $ref: '../components/parameters.yaml#/LimitParam'
+    - $ref: '../components/parameters.yaml#/CursorParam'
+  responses:
+    '200':
+      description: One page of inventories.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/InventoryPage.yaml'
+          examples:
+            of_the_bucket:
+              $ref: '../components/examples/inventories.yaml#/InventoryPageArchive'
+    default:
+      $ref: '../components/responses.yaml#/Error'

@@ -1,0 +1,36 @@
+763 549 0:102 / / rw,relatime - overlay overlay rw,lowerdir=13365/fs:13362/fs:13361/fs:13360/fs:13359/fs:13358/fs:13357/fs:13356/fs:13355/fs:13354/fs:13353/fs:13352/fs:13351/fs:13350/fs:13349/fs:13348/fs:13347/fs:13346/fs:13345/fs:13344/fs:13343/fs:13342/fs:13341/fs:13340/fs:13339/fs:13338/fs:13337/fs:13336/fs:24/fs:23/fs:22/fs:21/fs:20/fs:19/fs:18/fs:17/fs:16/fs,upperdir=/var/lib/docker/containerd/daemon/io.containerd.snapshotter.v1.overlayfs/snapshots/13366/fs,workdir=/var/lib/docker/containerd/daemon/io.containerd.snapshotter.v1.overlayfs/snapshots/13366/work
+765 763 0:125 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw
+766 763 0:126 / /dev rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755
+767 766 0:127 / /dev/pts rw,nosuid,noexec,relatime - devpts devpts rw,gid=5,mode=620,ptmxmode=666
+768 763 0:112 / /sys ro,nosuid,nodev,noexec,relatime - sysfs sysfs ro
+769 768 0:32 / /sys/fs/cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw,nsdelegate
+770 766 0:123 / /dev/mqueue rw,nosuid,nodev,noexec,relatime - mqueue mqueue rw
+771 766 0:128 / /dev/shm rw,nosuid,nodev,noexec,relatime - tmpfs shm rw,size=16440320k
+772 763 0:20 /opt/docker-rootfs/usr/local/bin/docker-init /usr/sbin/docker-init ro,noatime master:6 - overlay example-host rw,lowerdir=/,upperdir=/run/upper,workdir=/run/work,uuid=on
+773 763 0:36 /projects /projects rw,relatime - virtiofs mac rw
+774 763 0:38 /docker/containers/c0ffee0123ab/resolv.conf /etc/resolv.conf rw,noatime - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+775 763 0:38 /docker/volumes/example_home/_data /data/resident rw,noatime master:73 - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+776 763 0:38 /docker/containers/c0ffee0123ab/hosts /etc/hosts rw,noatime - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+777 763 0:38 /docker/containers/c0ffee0123ab/hostname /etc/hostname rw,noatime - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+778 773 0:38 /docker/volumes/example_tools-modules/_data /projects/example-tools/node_modules rw,noatime master:73 - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+779 775 0:38 /docker/volumes/example_plugin-cache/_data /data/resident/.plugins rw,noatime master:73 - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+780 775 0:38 /docker/volumes/example_editor-state/_data /data/resident/.workspace-state rw,noatime master:73 - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+781 763 0:34 /docker.sock /run/docker.sock rw,nosuid,nodev,noexec,relatime - tmpfs example-host rw,mode=755
+782 775 0:38 /docker/volumes/example_package-cache/_data /data/resident/.packages rw,noatime master:73 - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+783 775 0:36 /exports/example-user/.auth /data/resident/.auth ro,relatime - virtiofs mac rw
+784 775 0:36 /exports/example-user/.config/assets /data/resident/.config/assets rw,relatime - virtiofs mac rw
+785 775 0:36 /exports/example-user/.config/forge /data/resident/.config/forge rw,relatime - virtiofs mac rw
+786 775 0:38 /docker/volumes/example_runtime-cache/_data /data/resident/.cache/runtime rw,noatime master:73 - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+787 773 0:38 /docker/volumes/example_portal-modules/_data /projects/example-suite/portal/node_modules rw,noatime master:73 - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+788 773 0:38 /docker/volumes/example_gallery-modules/_data /projects/example-suite/gallery/ui/node_modules rw,noatime master:73 - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+789 773 0:38 /docker/volumes/example_compiler-output/_data /projects/example-suite/engine/compiler/output rw,noatime master:73 - btrfs /dev/vdb1 rw,nodatasum,nodatacow,ssd,discard,space_cache=v2,subvolid=256,subvol=/docker
+552 765 0:125 /bus /proc/bus ro,nosuid,nodev,noexec,relatime - proc proc rw
+553 765 0:125 /fs /proc/fs ro,nosuid,nodev,noexec,relatime - proc proc rw
+554 765 0:125 /irq /proc/irq ro,nosuid,nodev,noexec,relatime - proc proc rw
+555 765 0:125 /sys /proc/sys ro,nosuid,nodev,noexec,relatime - proc proc rw
+556 765 0:125 /sysrq-trigger /proc/sysrq-trigger ro,nosuid,nodev,noexec,relatime - proc proc rw
+557 765 0:129 / /proc/asound ro,relatime - tmpfs tmpfs ro,size=4k,nr_inodes=1
+558 765 0:126 /null /proc/interrupts rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755
+559 765 0:126 /null /proc/keys rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755
+560 765 0:126 /null /proc/timer_list rw,nosuid - tmpfs tmpfs rw,size=65536k,mode=755
+561 768 0:129 / /sys/firmware ro,relatime - tmpfs tmpfs ro,size=4k,nr_inodes=1

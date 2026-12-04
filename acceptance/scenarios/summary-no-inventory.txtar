@@ -1,0 +1,43 @@
+# Plain summary reads a Bucket or local Filesystem without an inventory.
+
+cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-layouts --slug kept --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+capture BK stdout '^ID: +(bk_[0-9a-v]{20})$'
+
+varve summary kept:runs/ -o json
+empty stderr
+stdin stdout
+exec jq -e '.inventory_id == null and .storage_id == "'$BK'" and .subtree.file_count > 0'
+
+varve storage edit kept --no-live-listing
+rm asked
+! varve summary kept: -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVENTORY_REQUIRED" and .error.details.reason == "live_listing_off" and .error.details.storage_id == "'$BK'"'
+absent asked
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{20})$'
+varve summary lab/data
+stdout '^Listed live at [0-9]{2}:[0-9]{2} UTC$'
+stdout '1 file'
+
+varve summary lab/data -o json
+empty stderr
+stdin stdout
+exec jq -e '.inventory_id == null and .storage_id == "'$FS'" and .subtree.file_count == 1 and .subtree.size_bytes == 5'
+
+! varve summary nowhere:runs/
+status 1
+empty stdout
+stderr '^error: no machine, Filesystem or Bucket is called "nowhere"$'
+
+-- lab/data/a.txt --
+four

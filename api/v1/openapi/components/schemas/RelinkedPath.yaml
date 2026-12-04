@@ -1,0 +1,19 @@
+type: object
+description: One path a relink moved.
+required: [from_path, registration]
+properties:
+  from_path:
+    type: string
+    description: >-
+      Where it was registered before the call. The record does not
+      keep it.
+  registration:
+    oneOf:
+      - $ref: 'Path.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Path
+    description: >-
+      The path as it is registered after the move. A relink moves
+      only registered paths, so it is never null here; it is
+      declared as every `registration` member is.

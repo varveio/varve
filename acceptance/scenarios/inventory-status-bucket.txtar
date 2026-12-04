@@ -1,0 +1,62 @@
+# A Bucket's listing that completes is put in use, and its paths are read
+# from it. The listing left nothing out, so it says that a path registered
+# before it began is gone; a path registered after it began is kept, by
+# that rule. provider.py lists example-kept: two objects under atlas/2026/,
+# of 11 bytes.
+
+cp $SCENARIO_HELPERS/folders.sh folders.sh
+cp $SCENARIO_HELPERS/inventory-core-provider.py provider.py
+
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-kept --slug kept --no-live-listing --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+
+# atlas/2025/, where the bucket holds nothing, is registered a second
+# before the listing begins.
+varve register kept:atlas/2025/ --no-refresh
+exec sleep 1
+varve inventory create kept --anonymous
+varve storage show kept -o json
+cp stdout kept.json
+varve inventory list kept -o json
+cp stdout kept-list.json
+exec jq -e --slurpfile storage kept.json '.total == 1 and .items[0].status == "completed" and .items[0].in_use == true and ($storage[0].inventory_id | type) == "string" and .items[0].id == $storage[0].inventory_id and .items[0].result.coverage == "full"' kept-list.json
+exec sh folders.sh kept-list.json
+stdout '\Apresent\n\z'
+
+varve register kept:atlas/2026/ --no-refresh
+varve refresh kept:atlas/2026/ -o json
+cp stdout got.json
+exec jq -n -e --slurpfile read got.json --slurpfile storage kept.json -f kept-read.jq
+
+# atlas/2025/ got its observation when the inventory was put in use.
+varve show kept:atlas/2025/ -o json
+cp stdout got.json
+exec jq -n -e --slurpfile path got.json --slurpfile storage kept.json --slurpfile list kept-list.json '$path[0].observation | .kind == "absent" and .coverage == "full" and .source == "inventory" and .inventory_id == $storage[0].inventory_id and .observed_at == $list[0].items[0].result.listing_finished_at and .entry == null and .subtree == null and .exclusions == null'
+
+varve register kept:atlas/2027/ --no-refresh
+varve refresh kept:atlas/2027/ -o json
+stdin stdout
+exec jq -e '.source == "inventory" and .updated_count == 0 and .unchanged_count == 1 and (.registration | has("observation")) and .registration.observation == null and (.unchanged | map([.path, .reason])) == [["atlas/2027/", "registered_later"]]'
+
+-- kept-read.jq --
+# Whether a refresh of kept:atlas/2026/ ($read) read the inventory that
+# the storage had in use when it was shown ($storage), gave one path an
+# observation, and gave this one its two objects of 11 bytes. A member
+# that is missing stops the scenario here.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+($storage[0] | need(["inventory_id"]) | .inventory_id) as $in_use
+| $read[0]
+| need(["registration", "source", "inventory_id", "updated_count"])
+| (.registration | need(["observation"]) | .observation | need(["kind", "coverage", "subtree"])) as $seen
+| ($seen.subtree | need(["file_count", "size_bytes"])) as $subtree
+| [.source, ($in_use | type) == "string" and .inventory_id == $in_use, .updated_count,
+   $seen.kind, $seen.coverage, $subtree.file_count, $subtree.size_bytes]
+  == ["inventory", true, 1, "prefix", "full", 2, 11]

@@ -1,0 +1,16 @@
+# The commands the harness adds to testscript that today's binary can show:
+# status and capture. A varve in the background, standard input and the
+# variables that reach the binary would need a command or a flag that is not
+# settled, so the tests in harness_test.go show them against a stand-in.
+
+# status tells one exit code from another.
+varve version
+status 0
+! varve no-such-command
+status 2
+
+# capture keeps what one line printed for a later line.
+varve version
+capture FIRST stdout '^.+$'
+varve version
+stdout ^${FIRST@R}$

@@ -1,0 +1,68 @@
+# removal-own-folder: Varve's own folders on the disk do not keep its
+# Filesystem from going, unless a person wrote on one of them. With
+# nothing of a person's in it, the Filesystem goes at once and the machine
+# stays. Added again, the disk is a new Filesystem.
+
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+exec sh where.sh marker removal-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:removal-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve storage show work -o json
+stdin stdout
+exec jq -r .id
+capture FIRST stdout '\A(fs_[0-9a-v]{19}[0g])\n\z'
+
+# With lab unregistered, only Varve's own rows are left, and a tag a
+# person set on one counts.
+varve unregister lab
+varve tag .varve-home keep=yes
+! varve storage remove work -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and (.error | [.code, .details.path_count, .details.inventory_count] == ["STORAGE_NOT_EMPTY", 1, 0])'
+varve show .varve-home -o json
+stdin stdout
+exec jq -e '.tags == {"keep": "yes"}'
+
+varve untag .varve-home keep
+varve storage remove work
+stdout '\ARemoved Filesystem work\n\z'
+
+! varve storage show work -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and ([.error.code, .error.details.storage] == ["STORAGE_NOT_FOUND", "work"])'
+! varve show work: -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and ([.error.code, .error.details.storage] == ["STORAGE_NOT_FOUND", "work"])'
+varve storage list -o json
+stdin stdout
+exec jq -e '[.total, .items] == [0, []]'
+varve machine show -o json
+stdin stdout
+exec jq -e '[.slug, .filesystem_count] == ["devbox", 0]'
+
+varve storage add lab --slug work
+varve storage show work -o json
+stdin stdout
+exec jq -r .id
+capture SECOND stdout '\A(fs_[0-9a-v]{19}[0g])\n\z'
+! exec test $FIRST = $SECOND
+
+# Every file holds what the scenario put there.
+cmp lab/atlas/README.md keep/README.md
+cmp lab/atlas/runs/42/result.txt keep/result.txt
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- keep/README.md --
+Atlas experiments.
+-- keep/result.txt --
+recall 0.71

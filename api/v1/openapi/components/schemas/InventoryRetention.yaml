@@ -1,0 +1,7 @@
+type: string
+description: >-
+  Which of its managed inventories a storage keeps;
+  `Storage.inventory_retention` says what each value keeps and
+  when an inventory is deleted by it.
+enum: [latest, two, all]
+example: two

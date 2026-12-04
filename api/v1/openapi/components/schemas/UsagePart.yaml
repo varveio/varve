@@ -1,0 +1,19 @@
+type: string
+x-experimental: true
+description: Experimental. A part of a usage report, by the name of the member it adds (`UsageParts`).
+enum:
+  - panel_path
+  - unfiltered
+  - timeline
+  - ages
+  - size_bands
+  - types
+  - largest_files
+  - largest_one_percent_size_bytes
+  - median_bytes
+  - described
+  - inspection
+  - tags
+  - hints
+  - kinds
+  - space

@@ -1,0 +1,62 @@
+# relink: the data was moved with another tool, and the record follows it.
+# What a person wrote on a registered path, and on each registered path
+# under it, goes to the new place in one step. Nothing on the disk moves,
+# and nothing is measured until a refresh.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/text-lab.jq text.jq
+
+[!windows] exec sh lab-path.sh
+[windows] exec jq -n -r --arg work $WORK -f lab-path-windows.jq
+cp stdout lab-path.txt
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/old -d 'Atlas experiments' --tag project=atlas --attr git.commit=a1b2c3d
+varve register lab/old/runs/42 --tag retention=scratch
+
+# Both were measured, so a null observation below means it did not travel.
+varve show lab/old -o json
+stdin stdout
+exec jq -e '.observation != null'
+varve show lab/old/runs/42 -o json
+stdin stdout
+exec jq -e '.observation != null'
+
+mv lab/old lab/new
+varve relink lab/old lab/new
+stdin stdout
+exec jq -Rr --rawfile lab lab-path.txt -f text.jq
+cmp stdout want/relinked.txt
+
+! varve show lab/old -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED"'
+! varve show lab/old/runs/42 -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED"'
+
+varve show lab/new -o json
+stdin stdout
+exec jq -e '[.description, .tags, .attributes, .observation] == ["Atlas experiments", {"project": "atlas"}, {"git.commit": "a1b2c3d"}, null]'
+varve show lab/new/runs/42 -o json
+stdin stdout
+exec jq -e '[.tags, .effective_tags.project.inherited, .observation] == [{"retention": "scratch"}, true, null]'
+
+# The disk is as the move left it, and a refresh measures the new place.
+exists lab/new/runs/42/result.txt
+absent lab/old
+varve refresh lab/new
+stdin stdout
+exec jq -Rr --rawfile lab lab-path.txt -f text.jq
+stdout '^Refreshed work:LAB/new \(1 file, '
+
+-- lab/old/runs/42/result.txt --
+0.91
+-- want/relinked.txt --
+Relinked work:LAB/old to work:LAB/new
+Relinked work:LAB/old/runs/42 to work:LAB/new/runs/42
+-- lab-path-windows.jq --
+# On Windows, where a Filesystem is a drive: the work directory without
+# its drive letter, with / between folders, and then /lab.
+$work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"

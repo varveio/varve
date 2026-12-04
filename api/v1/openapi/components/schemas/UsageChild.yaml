@@ -1,0 +1,73 @@
+x-experimental: true
+description: >-
+  Experimental.
+  One folder or key prefix directly inside the usage's path, or
+  inside another child of it, named as `UsageAddress` says, as a
+  file row and a folder row of its parts are: `path` is its
+  whole path inside the storage, as `PathUsage.path` is one, and
+  exact, a U+FFFD in it being a character of the name itself.
+  Where the bytes of its path are not valid UTF-8, `path` is null
+  and `raw_key` has them: no string with U+FFFD in it stands for
+  such a path, and nothing is to be sent back for it.
+allOf:
+  - $ref: 'UsageAddress.yaml'
+  - type: object
+    required: [kind, subtree, estimated_storage_cost, children]
+    properties:
+      kind:
+        $ref: 'EntryKind.yaml'
+      subtree:
+        $ref: 'Measure.yaml'
+      observed_at:
+        allOf:
+          - $ref: 'Timestamp.yaml'
+        x-experimental: true
+        description: The finish of the oldest read this child's figures draw on.
+      estimated_storage_cost:
+        oneOf:
+          - $ref: 'EstimatedStorageCost.yaml'
+          - $ref: 'NullValue.yaml'
+        nullable: true
+        x-go-type: EstimatedStorageCost
+        description: What keeping the objects that `subtree` counts stored costs a month; null for a Filesystem.
+      children:
+        type: array
+        description: >-
+          The folders or key prefixes directly inside this one, every
+          one of them, in the same order, when the request's `depth`
+          reaches that level. Empty at the last level asked for, and
+          where it has none.
+        items:
+          $ref: 'UsageChild.yaml'
+      issue:
+        oneOf:
+          - $ref: 'EntryIssue.yaml'
+          - $ref: 'NullValue.yaml'
+        nullable: true
+        x-go-type: EntryIssue
+        x-experimental: true
+        description: >-
+          Why the inventory could not read this folder or go below it,
+          as `Entry.issue` says it; absent or null when it could. A
+          child with an issue holds files the inventory did not count:
+          its `subtree` counts none of them, and its 0 is no size.
+          Experimental.
+example:
+  path: atlas/2026/
+  raw_key: null
+  display_name: 2026/
+  kind: prefix
+  subtree:
+    file_count: 310
+    size_bytes: 8246337208
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+  estimated_storage_cost:
+    monthly_usd: '0.176640'
+    billable_bytes: 8246337208
+    unpriced_objects: 0
+    unpriced_bytes: 0
+    price_basis: provider
+    objects_at_minimum: 0
+  children: []

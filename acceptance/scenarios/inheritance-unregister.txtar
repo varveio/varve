@@ -1,0 +1,52 @@
+# inheritance-unregister: unregistering a path in the middle of the tree
+# leaves the path below it registered, inheriting from what is now above
+# it: the tag owner=dana goes with runs.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+# LAB is the registered path of lab, worked out without Varve.
+[!windows] exec sh lab-path.sh
+[windows] exec jq -n -r --arg work $WORK -f lab-path-windows.jq
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+varve tag lab project=atlas retention=keep
+varve register lab/atlas/runs --tag owner=dana
+varve register lab/atlas/runs/42 --tag retention=scratch
+
+# runs has a tag, so it needs --force.
+! varve unregister lab/atlas/runs
+status 1
+varve unregister lab/atlas/runs --force
+varve show lab/atlas/runs/42 -o json
+stdin stdout
+exec jq -S '{path, tags, effective_tags}'
+cmpvars stdout want/run42-overrides.json LAB
+
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab-path-windows.jq --
+# The same on Windows, where a Filesystem is a drive: the work directory
+# without its drive letter, with / between folders, and then /lab.
+$work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
+-- want/run42-overrides.json --
+{
+  "effective_tags": {
+    "project": {
+      "inherited": true,
+      "inherited_from": "@LAB@",
+      "value": "atlas"
+    },
+    "retention": {
+      "inherited": false,
+      "inherited_from": null,
+      "value": "scratch"
+    }
+  },
+  "path": "@LAB@/atlas/runs/42",
+  "tags": {
+    "retention": "scratch"
+  }
+}

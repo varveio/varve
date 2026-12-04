@@ -1,0 +1,71 @@
+# An S3 endpoint may be plain http to any host. Requests to it are sent
+# unencrypted, and storage add and storage show say so in one note that
+# names the endpoint. JSON has no note, and an https endpoint has none.
+# Removing it leaves the Buckets of the same name at other places, and no
+# machine is created along the way.
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve storage add s3://example-archive --slug archive-cn --s3-region cn-north-1
+varve storage add s3://example-archive --slug archive-lab --s3-region us-east-1 --endpoint-url https://minio.lab.example:9000 --s3-path-style -o json
+
+varve storage add s3://example-archive --slug archive-http --s3-region us-east-1 --endpoint-url http://minio.lab.example:9000 --s3-path-style
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/http-added.txt BK ADDED
+stderr '\Anote: requests to this endpoint, with their signatures and any session token, are sent unencrypted and can be read or replayed on the network\n  endpoint: http://minio\.lab\.example:9000\n'
+
+varve storage show archive-http
+cmpvars stdout want/http-shown.txt BK ADDED
+cmp stderr want/note.txt
+varve storage show archive-http -o json
+empty stderr
+varve storage show archive-lab
+empty stderr
+
+varve storage remove archive-http
+stdout '\ARemoved Bucket archive-http\n\z'
+varve storage list -o json
+stdin stdout
+exec jq -e '.total == 3 and [.items[].slug] == ["archive", "archive-cn", "archive-lab"]'
+varve machine list -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+
+-- want/http-added.txt --
+Added Bucket archive-http
+Address:              archive-http:
+Slug:                 archive-http
+ID:                   @BK@
+Kind:                 bucket
+Protocol:             s3
+URI:                  s3://example-archive
+Live listing:         on
+Inventory retention:  two
+Inventory:            none
+Cloud account:        none
+Region:               us-east-1
+Endpoint:             http://minio.lab.example:9000
+Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
+Path style:           yes
+Added:                @ADDED@
+Updated:              @ADDED@
+-- want/http-shown.txt --
+Address:              archive-http:
+Slug:                 archive-http
+ID:                   @BK@
+Kind:                 bucket
+Protocol:             s3
+URI:                  s3://example-archive
+Live listing:         on
+Inventory retention:  two
+Inventory:            none
+Cloud account:        none
+Region:               us-east-1
+Endpoint:             http://minio.lab.example:9000
+Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
+Path style:           yes
+Added:                @ADDED@
+Updated:              @ADDED@
+-- want/note.txt --
+note: requests to this endpoint, with their signatures and any session token, are sent unencrypted and can be read or replayed on the network
+  endpoint: http://minio.lab.example:9000

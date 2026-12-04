@@ -1,0 +1,109 @@
+# A folder refresh changes the inventory in use and no other: an older
+# inventory of the same Filesystem, put back in use by its ID, still has
+# the listing it was made with.
+#
+# The tree (build.sh): lab is registered by `storage add`, lab/reg with
+# owner=dana, lab/reg/mid/f with owner=lee; lab/reg/mid is not registered.
+#
+#   lab/top.txt                1 B
+#   lab/reg/x.txt              2 B
+#   lab/reg/mid/f.txt          3 B   sorts between f and f/
+#   lab/reg/mid/f-1/c.txt      5 B   so does f-1
+#   lab/reg/mid/f/a.txt        4 B
+#   lab/reg/mid/f/b.txt        8 B
+#   lab/reg/mid/f/sub/d.bin   16 B
+#   lab/reg/mid/f/e-0000 … e-1049    1,050 empty files: ls of f has
+#                                    more than one page
+#
+# f holds 1,053 files of 28 B, mid 1,055 of 36 B, lab/reg 1,056 of 38 B
+# and lab 1,057 of 39 B.
+#
+# Inventory A is made. change.sh one adds zz-new.txt, of 32 B, to f, and
+# inventory B is made. change.sh two deletes b.txt, of 8 B, and f is
+# refreshed: f holds 1,053 files of 52 B.
+
+cp $SCENARIO_HELPERS/refresh-folders-tree.sh build.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# Not on a disk some record has marked, nor on a mount too large to list.
+exec sh where.sh marker folder-refresh-older-inventory-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:folder-refresh-older-inventory-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh folder-refresh-older-inventory-on-a-big-mount
+env PATH=$WORK/bin
+[exec:folder-refresh-older-inventory-on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+env TZ=UTC
+mkdir a
+exec sh build.sh
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/reg --tag owner=dana
+varve register lab/reg/mid/f --tag owner=lee
+
+# A as it is made, kept in a/. Only the registration of a path, which the
+# record has and no inventory, is left out of what is compared later.
+varve inventory create work
+capture A stdout '^(inv_[0-9a-v]{19}[0g]) completed'
+varve ls lab/reg/mid/f --all -o json
+cp stdout a/folder-ls.json
+exec jq -e '[.total, any(.items[]; .display_name == "zz-new.txt"), any(.items[]; .display_name == "b.txt")] == [1053, false, true]' a/folder-ls.json
+exec jq -S 'del(.items[].registration)' a/folder-ls.json
+cp stdout a/folder-ls.norm
+varve du lab/reg -d 9 -o json
+stdin stdout
+exec jq -S .
+cp stdout a/reg-du.norm
+
+exec sh change.sh one
+varve inventory create work
+capture B stdout '^(inv_[0-9a-v]{19}[0g]) completed'
+stdout 'in use'
+exec sh change.sh two
+varve register lab/reg/mid/f
+stdout 'is already registered$'
+varve refresh lab/reg/mid/f
+stdout '^Refreshed work:(\S+/)?lab/reg/mid/f \(1,053 files, (—|[0-9.]+ (B|KiB|MiB)) on disk\)$'
+
+# B, the inventory in use, has f as the disk holds it now.
+varve ls lab/reg/mid/f --all -o json
+stdin stdout
+exec jq -e '[.listing.inventory_id == env.B, .total, any(.items[]; .display_name == "zz-new.txt"), any(.items[]; .display_name == "b.txt")] == [true, 1053, true, false]'
+varve du lab/reg/mid/f -d 0 -o json
+stdin stdout
+exec jq -e '[.subtree.file_count, .subtree.size_bytes] == [1053, 52]'
+
+# A, back in use, gives what it gave when it was made, member for member,
+# its ID and times included: neither zz-new.txt nor the refresh is in it.
+varve inventory use $A
+varve ls lab/reg/mid/f --all -o json
+stdin stdout
+exec jq -S 'del(.items[].registration)'
+cmp stdout a/folder-ls.norm
+varve du lab/reg -d 9 -o json
+stdin stdout
+exec jq -S .
+cmp stdout a/reg-du.norm
+
+# B is still there, with the refresh in it.
+varve inventory use $B
+varve ls lab/reg/mid/f --all -o json
+stdin stdout
+exec jq -e '[.listing.inventory_id == env.B, .total, any(.items[]; .display_name == "zz-new.txt"), any(.items[]; .display_name == "b.txt")] == [true, 1053, true, false]'
+
+-- change.sh --
+set -eu
+case $1 in
+one)
+	printf %032d 0 >lab/reg/mid/f/zz-new.txt
+	;;
+two)
+	rm lab/reg/mid/f/b.txt
+	;;
+esac

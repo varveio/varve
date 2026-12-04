@@ -1,0 +1,15 @@
+output_formats:
+  - name: table
+    help: |-
+      For people, and the default: a table for a list, labelled
+      lines for one thing, one line for a write.
+  - name: wide
+    help: A list's table with more columns.
+    detail: For people. Lists only
+  - name: tsv
+    help: |-
+      Tab-separated rows with a header row of column names.
+      Null is \N. For cut, awk and spreadsheets.
+    detail: One row a line. Lists, and one item of a list
+  - name: json
+    help: The answer of the API, whole. For programs.

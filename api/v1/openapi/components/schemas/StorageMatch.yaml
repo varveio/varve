@@ -1,0 +1,14 @@
+type: string
+description: >-
+  How an imported listing was found to be of its storage, where
+  that was by less than the identity `addStorage` states (*Which
+  storage it is* in spec/api/addStorage.md). It has one value.
+  `name_only`: the listing
+  records no S3 partition or endpoint, and was matched to the
+  Bucket by its protocol and its bucket name (`importInventory`,
+  *A listing of an S3 bucket* in spec/api/importInventory-checks.md). An
+  inventory whose listing was
+  matched by the whole identity, or that Varve listed itself,
+  has no such member (`Inventory.storage_match`).
+enum: [name_only]
+example: name_only

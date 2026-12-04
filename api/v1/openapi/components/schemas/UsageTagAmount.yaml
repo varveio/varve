@@ -1,0 +1,21 @@
+type: object
+x-experimental: true
+description: Experimental. Some of the files a tag key divides, and what keeping them costs a month.
+required: [subtree, estimated_storage_cost]
+properties:
+  subtree:
+    $ref: 'Measure.yaml'
+  estimated_storage_cost:
+    oneOf:
+      - $ref: 'EstimatedStorageCost.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: EstimatedStorageCost
+    description: >-
+      What keeping the objects that `subtree` counts stored costs a
+      month, by the prices of the usage's `pricing`. Null for a
+      Filesystem and never null for a Bucket, as on every cost of
+      a usage report (`UsageFigures.estimated_storage_cost`): the
+      objects of a Bucket that have no price are counted in its
+      `unpriced_objects`, and its amount is null where none has
+      one.

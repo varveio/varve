@@ -1,0 +1,187 @@
+member: s3
+order: 1
+stored: s3
+scheme: s3
+account: aws
+noun: an S3 Bucket
+identity: [bucket]
+browser-create: [bucket, region, path_style]
+read-schema: S3Settings
+create-schema: NewS3Bucket
+patch-schema: S3Patch
+settings-schemas: |2
+      S3Settings:
+        type: object
+        description: >-
+          An S3 bucket, or a bucket of a service that speaks the S3
+          protocol. Varve holds no credential for it.
+        required: [bucket, region, endpoint_url, path_style, profile]
+        properties:
+          bucket:
+            type: string
+            minLength: 1
+            maxLength: 255
+            description: The bucket's name at the provider. Fixed when the Bucket is added.
+          region:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: >-
+              The region requests are signed for, such as `eu-west-1`. For a
+              bucket with no `endpoint_url` it also gives the AWS partition
+              the name is unique in (`addStorage`), so it can be
+              corrected only within that partition. For a bucket at an
+              endpoint it is a setting like any other.
+          endpoint_url:
+            type: string
+            format: uri
+            nullable: true
+            description: >-
+              The endpoint of an S3-compatible service, in the form
+              `addStorage` stores it in; null for AWS itself. It is part
+              of which bucket this is, and never changes.
+          path_style:
+            type: boolean
+            description: >-
+              Whether the bucket is addressed in the URL path, as some
+              S3-compatible services need. A setting, not part of which
+              bucket this is; it is fixed when the Bucket is added, and no
+              patch changes it. It is the value in effect, whether the
+              request gave it or left it out: `true` for a Bucket added
+              without it at an `http` endpoint whose host is not loopback
+              (`NewS3Bucket.path_style`).
+          profile:
+            oneOf:
+              - $ref: 'settings-schemas.yaml#/AWSProfile'
+              - $ref: 'NullValue.yaml'
+            nullable: true
+            x-go-type: AWSProfile
+            description: The AWS profile that reads this Bucket, in place of its cloud account's; null for none.
+        example:
+          bucket: example-archive
+          region: eu-west-1
+          endpoint_url: null
+          path_style: false
+          profile: null
+      AWSProfile:
+        type: string
+        description: >-
+          The name of a profile in the AWS shared configuration on the
+          server's machine. It is a name and never a credential: keys, SSO
+          and assumed roles stay in that configuration.
+        minLength: 1
+        maxLength: 128
+        pattern: '^[^\s\x00-\x1f\x7f]+$'
+        example: lab-readonly
+create-schemas: |2
+      NewS3Bucket:
+        type: object
+        description: An S3 bucket to add. The members mean what they mean in `S3Settings`.
+        additionalProperties: false
+        required: [bucket, region]
+        properties:
+          bucket:
+            type: string
+            minLength: 1
+            maxLength: 255
+          region:
+            type: string
+            minLength: 1
+            maxLength: 128
+          endpoint_url:
+            type: string
+            format: uri
+            description: |
+              Only for an S3-compatible service.
+
+              The full rules are in spec/api/schemas/NewS3Bucket.md#endpoint_url, beside this file.
+          path_style:
+            type: boolean
+            description: |
+              Left out, it is `false`, but for one case: a new Bucket whose
+              `endpoint_url` has the scheme `http` and a host that is not
+              loopback is addressed in the URL path, and its `path_style`
+              is stored and answered as `true`.
+
+              The full rules are in spec/api/schemas/NewS3Bucket.md#path_style, beside this file.
+          profile:
+            $ref: 'settings-schemas.yaml#/AWSProfile'
+        example:
+          bucket: example-archive
+          region: eu-west-1
+patch-schemas: |2
+      S3Patch:
+        type: object
+        description: >-
+          The part of a storage's patch that only an S3 Bucket takes. The
+          bucket's name and its endpoint say which bucket it is and never
+          change; `path_style` is fixed when the Bucket is added. None of
+          the three is a member here.
+        additionalProperties: false
+        properties:
+          region:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: >-
+              Corrects the region. For a Bucket with no `endpoint_url`, a
+              region in another AWS partition is refused with
+              `INVALID_REQUEST`: that would be another bucket. A Bucket at
+              an endpoint takes any region.
+            x-go-type: wire.Field[string]
+            x-go-type-import:
+              path: github.com/varveio/varve/internal/wire
+            x-go-type-skip-optional-pointer: true
+            x-omitzero: true
+          profile:
+            type: string
+            nullable: true
+            minLength: 1
+            maxLength: 128
+            description: >-
+              An `AWSProfile`. Null removes it. Changing it is right only
+              when the new profile reaches the same bucket, which Varve
+              cannot check.
+            x-go-type: wire.Field[string]
+            x-go-type-import:
+              path: github.com/varveio/varve/internal/wire
+            x-go-type-skip-optional-pointer: true
+            x-omitzero: true
+        example:
+          profile: lab-readonly
+cli-add-flags: |2
+        - name: s3-region
+          value: REGION
+          for: 's3://'
+          sends: settings.region
+          help: Set the region (required for s3://)
+        - name: endpoint-url
+          value: URL
+          for: 's3://'
+          sends: settings.endpoint_url
+          help: Set the S3-compatible endpoint URL (HTTPS or unencrypted HTTP)
+        - name: s3-path-style
+          for: 's3://'
+          sends: 'settings.path_style: true'
+          help: Put the bucket name in the URL path
+        - name: no-s3-path-style
+          for: 's3://'
+          sends: 'settings.path_style: false'
+          help: Put the bucket name in the hostname (the default except for HTTP to a non-loopback host)
+        - name: s3-profile
+          value: NAME
+          for: 's3://'
+          sends: settings.profile
+          help: Use this AWS profile for Bucket reads
+cli-edit-flags: |2
+        - name: s3-region
+          value: REGION
+          sends: settings.region
+          help: Set the S3 region
+        - name: s3-profile
+          value: NAME
+          sends: settings.profile
+          help: Use this AWS profile for Bucket reads
+        - name: remove-s3-profile
+          sends: 'Forget the Bucket’s S3 profile. [Rules](spec/cli/commands/storage-edit.md#removing-the-s3-profile).'
+          help: Clear the Bucket's AWS profile and use the cloud account's profile if it has one

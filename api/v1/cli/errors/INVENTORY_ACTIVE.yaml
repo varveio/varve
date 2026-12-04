@@ -1,0 +1,4 @@
+  - code: INVENTORY_ACTIVE
+    sentence: '`SLUG is being listed (INVENTORY_ID)`'
+    steps:
+      - '`to stop that listing: varve inventory cancel INVENTORY_ID`'

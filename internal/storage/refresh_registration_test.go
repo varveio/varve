@@ -1,0 +1,408 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package storage_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
+	storesqlite "github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/storage"
+)
+
+// truncatingSource records each live read and reports every path it is
+// asked for read in part, as a walk that its budget ended does.
+type truncatingSource struct {
+	limits []observation.Limits
+	paths  [][]string
+}
+
+func (source *truncatingSource) Resolve(context.Context, extid.StorageID, storage.RefreshBinding) (observation.MultiSource, error) {
+	return source, nil
+}
+
+func (source *truncatingSource) ObserveMany(_ context.Context, _ observation.Target, paths []string, limits observation.Limits) ([]observation.TargetResult, error) {
+	source.limits = append(source.limits, limits)
+	source.paths = append(source.paths, paths)
+	results := make([]observation.TargetResult, len(paths))
+	for index, path := range paths {
+		results[index] = result(path, observation.CoverageTruncated)
+		results[index].Result.Kind = observation.KindPrefix
+	}
+	return results, nil
+}
+
+// registrationBucket is a record with one S3 Bucket and paths registered
+// on it, read through source.
+type registrationBucket struct {
+	store     *storesqlite.Store
+	id        extid.StorageID
+	now       time.Time
+	refresher *storage.Refresher
+}
+
+func newRegistrationBucket(t *testing.T, liveListing bool, source storage.RefreshObserverResolver, paths ...string) registrationBucket {
+	t.Helper()
+	ctx := context.Background()
+	store := openTestStore(ctx, t, filepath.Join(t.TempDir(), "varve.db"))
+
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
+	region := "us-east-1"
+	pathStyle := false
+	if _, _, err := store.AddBucket(ctx, storage.BucketAddition{
+		Record: storage.BucketRecord{ID: id.Payload, Slug: "archive", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Region: &region, UsePathStyle: &pathStyle, LiveListing: liveListing, CreatedAt: now, UpdatedAt: now},
+		Repeat: func(storage.Resource) error { return nil },
+		Admit:  func() error { return nil },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if _, err := store.RegisterPath(ctx, id, path, nil, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	clock := func() time.Time { return now }
+	refresher := storage.NewRefresher(store, source, storage.New(store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
+	return registrationBucket{store: store, id: id, now: now, refresher: refresher}
+}
+
+// observeFully publishes a full observation of path, as a refresh of it
+// does, and answers the path's refresh generation after it.
+func (bucket registrationBucket) observeFully(t *testing.T, path string) int64 {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := bucket.store.PublishPathRefresh(ctx, bucket.id, bucket.fullRead(path)); err != nil {
+		t.Fatal(err)
+	}
+	generation, err := bucket.store.GetPathRefreshGeneration(ctx, bucket.id, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return generation
+}
+
+// fullRead is a live read of path that found a full observation there and
+// speaks for nothing under it.
+func (bucket registrationBucket) fullRead(path string) storage.PathRead {
+	full := storage.ObservationRecord{Kind: observation.KindPrefix, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 1, SizeBytes: new(int64(100))}}
+	return storage.PathRead{StorageID: bucket.id, Path: path, Source: storage.ObservationSourceLive, BeganAt: bucket.now, EndedAt: bucket.now, LeftOut: true, Found: map[string]storage.ObservationRecord{path: full}}
+}
+
+// TestRegistrationLiveReadIsBoundedAndPublishesTruncation gives a path
+// registered on a Bucket with no inventory its figures by a live read
+// bounded to five seconds, publishing the truncated result the budget
+// leaves. It reads nothing for a batch item, nor once the Bucket's live
+// listing is off.
+func TestRegistrationLiveReadIsBoundedAndPublishesTruncation(t *testing.T) {
+	ctx := context.Background()
+	source := &truncatingSource{}
+	bucket := newRegistrationBucket(t, true, source, "runs/", "later/")
+
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(source.limits) != 0 {
+		t.Fatalf("live reads for a batch item = %+v, want none", source.limits)
+	}
+
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(source.limits) != 1 || source.limits[0] != (observation.Limits{MaxDuration: 5 * time.Second}) {
+		t.Fatalf("live reads = %+v, want one bounded to five seconds", source.limits)
+	}
+	runs, err := bucket.store.GetRegisteredPath(ctx, bucket.id.Owner(), "runs/")
+	if err != nil || runs.Observation == nil || runs.Observation.Coverage != observation.CoverageTruncated {
+		t.Fatalf("path after a budgeted read = (%+v, %v), want a truncated observation", runs.Observation, err)
+	}
+
+	if err := bucket.store.SetLiveListing(ctx, bucket.id, false, bucket.now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "later/", bucket.now, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(source.limits) != 1 {
+		t.Fatalf("live reads with live listing off = %d, want none", len(source.limits)-1)
+	}
+}
+
+// attachingSource is a live read during which attach runs once, as a
+// write that lands mid-read does.
+type attachingSource struct {
+	truncatingSource
+	attach func(context.Context) error
+}
+
+func (source *attachingSource) Resolve(context.Context, extid.StorageID, storage.RefreshBinding) (observation.MultiSource, error) {
+	return source, nil
+}
+
+func (source *attachingSource) ObserveMany(ctx context.Context, target observation.Target, paths []string, limits observation.Limits) ([]observation.TargetResult, error) {
+	if source.attach != nil {
+		if err := source.attach(ctx); err != nil {
+			return nil, err
+		}
+		source.attach = nil
+	}
+	return source.truncatingSource.ObserveMany(ctx, target, paths, limits)
+}
+
+// TestRegistrationLiveReadGivesWayToAnInventoryAttachedMidRead attaches an
+// inventory while a registration reads a path live: the live figures are
+// not published, and the source is chosen again against that inventory.
+func TestRegistrationLiveReadGivesWayToAnInventoryAttachedMidRead(t *testing.T) {
+	ctx := context.Background()
+	source := &attachingSource{}
+	bucket := newRegistrationBucket(t, true, source, "runs/")
+	attached := storage.InventoryHandleRecord{Location: "/runs/a", PublishedAt: bucket.now.Add(-time.Hour), ManifestSHA256: strings.Repeat("a", 64), AttachedAt: bucket.now}
+	source.attach = func(ctx context.Context) error {
+		_, err := bucket.store.AttachInventoryHandle(ctx, bucket.id, attached, nil)
+		return err
+	}
+
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(source.paths) != 2 {
+		t.Fatalf("live reads = %d, want the first given up and a second after the inventory was tried", len(source.paths))
+	}
+}
+
+// TestRegistrationGivesWayToARefreshPublishedMidRead lets a refresh
+// publish during a registration's read: the refresh's observation stays.
+func TestRegistrationGivesWayToARefreshPublishedMidRead(t *testing.T) {
+	ctx := context.Background()
+	source := &attachingSource{}
+	bucket := newRegistrationBucket(t, true, source, "runs/")
+	source.attach = func(ctx context.Context) error {
+		_, err := bucket.store.PublishPathRefresh(ctx, bucket.id, bucket.fullRead("runs/"))
+		return err
+	}
+
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, true); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := bucket.store.GetRegisteredPath(ctx, bucket.id.Owner(), "runs/")
+	if err != nil || runs.Observation == nil || runs.Observation.Coverage != observation.CoverageFull {
+		t.Fatalf("path after a refresh published mid-read = (%+v, %v), want the refresh's full observation", runs.Observation, err)
+	}
+}
+
+// TestRegistrationObservesThePathAlone registers a parent of a path that
+// has a full observation: the parent's first observation reads and
+// publishes the parent alone, so the child keeps its observation and its
+// refresh generation.
+func TestRegistrationObservesThePathAlone(t *testing.T) {
+	ctx := context.Background()
+	source := &truncatingSource{}
+	bucket := newRegistrationBucket(t, true, source, "runs/child/")
+	child := bucket.observeFully(t, "runs/child/")
+	if _, err := bucket.store.RegisterPath(ctx, bucket.id, "runs/", nil, bucket.now); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, true); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(source.paths, [][]string{{"runs/"}}) {
+		t.Fatalf("paths read = %v, want the registered path alone", source.paths)
+	}
+	kept, err := bucket.store.GetRegisteredPath(ctx, bucket.id.Owner(), "runs/child/")
+	if err != nil || kept.Observation == nil || kept.Observation.Coverage != observation.CoverageFull || kept.Observation.Stats.Bytes != 100 {
+		t.Fatalf("child after its parent's registration = (%+v, %v), want its full observation kept", kept.Observation, err)
+	}
+	if generation, err := bucket.store.GetPathRefreshGeneration(ctx, bucket.id, "runs/child/"); err != nil || generation != child {
+		t.Fatalf("child generation = (%d, %v), want %d: nothing in flight superseded", generation, err, child)
+	}
+}
+
+// TestRegistrationOfAnObservedPathReadsNothing leaves a path that already
+// has an observation as it is: the first observation reads no source.
+func TestRegistrationOfAnObservedPathReadsNothing(t *testing.T) {
+	ctx := context.Background()
+	source := &truncatingSource{}
+	bucket := newRegistrationBucket(t, true, source, "runs/")
+	bucket.observeFully(t, "runs/")
+
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(source.paths) != 0 {
+		t.Fatalf("reads of an observed path = %v, want none", source.paths)
+	}
+}
+
+// putInUse puts an imported inventory of id, of its own listing, which
+// ended at listed, in use as importInventory does, and answers its handle.
+func putInUse(t *testing.T, store *storesqlite.Store, id extid.StorageID, inventoryID extid.Payload, listed time.Time) storage.InventoryHandleRecord {
+	t.Helper()
+	ctx := context.Background()
+	manifest := strings.Repeat(fmt.Sprintf("%02x", inventoryID[0]), 32)
+	handle := storage.InventoryHandleRecord{InventoryID: &inventoryID, Location: "/listings/" + manifest[:2], PublishedAt: listed, ManifestSHA256: manifest}
+	row := storage.ExternalInventory{
+		ID:         inventoryID,
+		StorageID:  id,
+		Location:   handle.Location,
+		ImportedAt: listed,
+		Result:     storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &listed, ListingFinishedAt: listed, ManifestSHA256: manifest},
+	}
+	if _, _, err := store.InsertExternalInventory(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+
+	// A read that captured no path keeps every registered path as it is.
+	use := storage.InventoryUse{
+		StorageID:   id,
+		InventoryID: inventoryID,
+		Handle:      storage.InventoryHandleRecord{Location: handle.Location, PublishedAt: listed, ManifestSHA256: manifest},
+		Read:        storage.PathRead{StorageID: id, Source: storage.ObservationSourceInventory, InventoryID: &inventoryID, Run: manifest, BeganAt: listed, EndedAt: listed, Captured: map[string]bool{}},
+	}
+	if result, err := store.PutInventoryInUse(ctx, use, listed); err != nil || result.Refusal != nil {
+		t.Fatalf("put inventory in use = (%+v, %v)", result, err)
+	}
+	return handle
+}
+
+// swappingInventory is a Filesystem's inventories as a stub: reading the
+// first one puts another in use, as an import landing mid-read does.
+type swappingInventory struct {
+	first   string
+	swap    func()
+	missing bool
+	live    int
+}
+
+func (resolver *swappingInventory) Resolve(context.Context, extid.StorageID, storage.RefreshBinding) (observation.MultiSource, error) {
+	resolver.live++
+	return nil, errors.New("the test binds no live observer")
+}
+
+func (resolver *swappingInventory) ResolveInventory(_ context.Context, _ extid.StorageID, _ storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
+	return inventoryRead{resolver: resolver, handle: handle}, nil
+}
+
+// inventoryRead reads one of swappingInventory's datasets: the first has
+// 3 bytes at each path, or nothing when missing, and any other 900.
+type inventoryRead struct {
+	resolver *swappingInventory
+	handle   storage.InventoryHandleRecord
+}
+
+func (read inventoryRead) ObserveMany(_ context.Context, _ observation.Target, paths []string, _ observation.Limits) ([]observation.TargetResult, error) {
+	resolver := read.resolver
+	first := read.handle.Location == resolver.first
+	if first {
+		resolver.swap()
+	}
+
+	results := make([]observation.TargetResult, len(paths))
+	for index, path := range paths {
+		if resolver.missing && first {
+			results[index] = observation.TargetResult{Path: path}
+			continue
+		}
+		results[index] = directoryObservation(path, read.handle.PublishedAt)
+		results[index].Result.Stats = &observation.Stats{Count: 1, Bytes: 900}
+		if first {
+			results[index].Result.Stats.Bytes = 3
+		}
+	}
+	return results, nil
+}
+
+// TestRegistrationRereadsAnInventoryReplacedMidRead replaces the
+// inventory in use while a registration reads it, whether or not the
+// replaced inventory has the path: its figures are not published, and the
+// path gets the figures of the inventory in use instead of a live read or
+// none, for a single registration and a batch item alike.
+func TestRegistrationRereadsAnInventoryReplacedMidRead(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		for _, live := range []bool{true, false} {
+			ctx := context.Background()
+			fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true}, false)
+			if _, err := fixture.store.RegisterPath(ctx, fixture.id, "dir", nil, fixture.now); err != nil {
+				t.Fatal(err)
+			}
+			first := putInUse(t, fixture.store, fixture.id, extid.Payload{1}, fixture.now.Add(-time.Hour))
+			var second storage.InventoryHandleRecord
+			resolver := &swappingInventory{first: first.Location, missing: missing}
+			resolver.swap = func() {
+				second = putInUse(t, fixture.store, fixture.id, extid.Payload{2}, fixture.now.Add(-30*time.Minute))
+				resolver.swap = func() {}
+			}
+
+			if _, err := fixture.refresher(resolver).ObserveFirst(ctx, fixture.id, "dir", fixture.now, live); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := fixture.store.GetRegisteredPath(ctx, fixture.id.Owner(), "dir")
+			if err != nil || dir.Observation == nil || dir.Observation.Run != second.ManifestSHA256 || dir.Observation.Stats.Bytes != 900 {
+				t.Fatalf("missing %t, live %t: path after its inventory was replaced = (%+v, %v), want the figures of the inventory in use", missing, live, dir.Observation, err)
+			}
+			if resolver.live != 0 {
+				t.Fatalf("missing %t, live %t: live reads = %d, want none", missing, live, resolver.live)
+			}
+		}
+	}
+}
+
+// TestRegistrationPublishesNothingForAnInventoryMiss leaves a path the
+// inventory in use reports missing unobserved, never absent, where it may
+// not be read live.
+func TestRegistrationPublishesNothingForAnInventoryMiss(t *testing.T) {
+	ctx := context.Background()
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{}, false)
+	if _, err := fixture.store.RegisterPath(ctx, fixture.id, "gone", nil, fixture.now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	listed := fixture.now.Add(-time.Hour)
+	putInUse(t, fixture.store, fixture.id, extid.Payload{1}, listed)
+	missing := inventoryStubResolver{observe: func(paths []string) []observation.TargetResult {
+		results := make([]observation.TargetResult, len(paths))
+		for index, path := range paths {
+			results[index] = directoryObservation(path, listed)
+			results[index].Result.Kind, results[index].Result.Stats = observation.KindAbsent, nil
+		}
+		return results
+	}}
+
+	for _, live := range []bool{false, true} {
+		if _, err := fixture.refresher(missing).ObserveFirst(ctx, fixture.id, "gone", fixture.now.Add(-2*time.Hour), live); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone, err := fixture.store.GetRegisteredPath(ctx, fixture.id.Owner(), "gone")
+	if err != nil || gone.Observation != nil {
+		t.Fatalf("path the inventory lacks = (%+v, %v), want it unobserved", gone.Observation, err)
+	}
+}
+
+// TestRegistrationOnAnotherMachineWithoutAnInventoryReadsNothing leaves a
+// path registered on a Filesystem whose tree is on another machine, with
+// no inventory, unobserved without an error: nothing may be read.
+func TestRegistrationOnAnotherMachineWithoutAnInventoryReadsNothing(t *testing.T) {
+	ctx := context.Background()
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true, Machine: storage.MachineRef{Name: "laptop"}}, false)
+	if _, err := fixture.store.RegisterPath(ctx, fixture.id, "dir", nil, fixture.now); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := fixture.refresher(inventoryStubResolver{}).ObserveFirst(ctx, fixture.id, "dir", fixture.now, true); err != nil {
+		t.Fatalf("registration on another machine = %v, want nothing read and no error", err)
+	}
+	dir, err := fixture.store.GetRegisteredPath(ctx, fixture.id.Owner(), "dir")
+	if err != nil || dir.Observation != nil {
+		t.Fatalf("path on another machine = (%+v, %v), want it unobserved", dir.Observation, err)
+	}
+}

@@ -1,0 +1,502 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
+)
+
+// lsFlags are the controls of ls.
+type lsFlags struct {
+	live        bool
+	refresh     bool
+	sort        string
+	reverse     bool
+	maxDuration string
+	anonymous   bool
+	fields      fieldFlags
+	paging      pageFlags
+}
+
+func (a *app) newLs() *cobra.Command {
+	var flags lsFlags
+	command := &cobra.Command{
+		Use:   "ls [TARGET]",
+		Short: "List what is in a folder",
+		Args:  operands(nil, 1, false),
+	}
+	operationCommand(command)
+	setFormats(command, listFormats)
+	command.Flags().BoolVar(&flags.live, "live", false, "List the folder from storage now, one level; nothing is recorded")
+	command.Flags().BoolVar(&flags.refresh, "refresh", false, refreshReadHelp)
+	wordFlag(command, &flags.sort, "sort", "FIELD", []string{"name", "kind", "size", "on-disk", "file-size", "files", "modified", "registered", "issue", "tags"}, "Order by: name, kind, size, on-disk, file-size, files, modified, registered, issue or tags")
+	command.Flags().BoolVar(&flags.reverse, "reverse", false, "The other way round")
+	stringFlag(command, &flags.maxDuration, "max-duration", "", formDuration, "With --live, give up the listing after this long")
+	command.Flags().BoolVar(&flags.anonymous, "anonymous", false, "With --live, read a public Bucket without credentials")
+	flags.fields.add(command)
+	flags.paging.add(command)
+
+	command.RunE = func(command *cobra.Command, args []string) error {
+		check := rules{excludes: [][2]string{{"limit", "all"}}, needs: [][2]string{{"anonymous", "live"}}}
+		if !flags.refresh {
+			check.needs = append([][2]string{{"max-duration", "live"}}, check.needs...)
+		}
+		if err := check.check(command); err != nil {
+			return err
+		}
+		catalog := &session{app: a}
+		projection, err := planFields(command, a.format, flags.fields, catalog.entryColumns(listFigures{}, false))
+		if err != nil {
+			return err
+		}
+
+		word := "."
+		if len(args) == 1 {
+			word = args[0]
+		}
+		typed, err := a.refreshReadTarget(word, flags.refresh)
+		if err != nil {
+			return err
+		}
+
+		// ls sets no limit on its call: a page read live or from a large
+		// inventory can take long, and --max-duration and the operation
+		// bound a live read.
+		return a.run(command, refreshReadAccess(flags.refresh), 0, func(ctx context.Context, s *session) error {
+			at, err := s.resolve(ctx, typed)
+			if err != nil {
+				return err
+			}
+			if flags.refresh {
+				if err := s.refreshBeforeRead(ctx, at, word); err != nil {
+					return err
+				}
+			}
+			return s.listEntries(ctx, at, word, flags, projection)
+		})
+	}
+
+	return command
+}
+
+var lsEntrySort = map[string]apiv1.EntrySort{
+	"name":       apiv1.EntrySortName,
+	"kind":       apiv1.EntrySortKind,
+	"size":       apiv1.EntrySortShownBytes,
+	"on-disk":    apiv1.EntrySortShownBytes,
+	"file-size":  apiv1.EntrySortSizeBytes,
+	"files":      apiv1.EntrySortFileCount,
+	"modified":   apiv1.EntrySortLastModifiedAt,
+	"registered": apiv1.EntrySortRegisteredAt,
+	"issue":      apiv1.EntrySortIssue,
+	"tags":       apiv1.EntrySortTags,
+}
+
+// listEntries is ls: one level of what the storage holds, at the target
+// word typed.
+func (s *session) listEntries(ctx context.Context, at resolved, word string, flags lsFlags, projection lsProjection) error {
+	path := at.path
+	params := apiv1.ListEntriesParams{Path: &path, Limit: flags.paging.limitValue()}
+	if flags.live || at.storage.InventoryID == nil {
+		source := apiv1.SourceLive
+		params.Source = &source
+	}
+	if flags.sort != "" {
+		sort := lsEntrySort[flags.sort]
+		params.Sort = &sort
+	}
+	if flags.reverse {
+		direction := apiv1.DirectionDesc
+		params.Direction = &direction
+	}
+	if flags.maxDuration != "" {
+		duration, _ := parseDuration(flags.maxDuration)
+		seconds := int(duration.Seconds())
+		params.MaxDurationSeconds = &seconds
+	}
+	if flags.anonymous {
+		params.Anonymous = &flags.anonymous
+	}
+
+	target := entryTarget(at)
+	// The stream writes only tsv, whose cells are the values bare; table
+	// and wide take their columns below, once the coverage is known.
+	typeColumn := typeAsColumn(target)
+	list := storageFigures(string(at.storage.ID))
+	columns := append(s.entryColumns(list, false), typeColumn)
+	liveTSV := params.Source != nil && s.app.format == formatTSV
+	stream := newRowStreamWithProgress(s.app, s.command, flags.paging.all, projectLsColumns(columns, projection), !liveTSV)
+	defer stream.end()
+	// ls shows progress for one page too, from the first request: a
+	// page read live or from a large inventory can take seconds.
+	shown := printableTarget(at.address())
+	if params.Source != nil {
+		shown += " live"
+	}
+	if !liveTSV {
+		stream.progress.start(shown, true)
+	}
+
+	if params.Source != nil && at.storage.Kind == apiv1.StorageKindBucket && s.endpoint == "" && !liveTSV {
+		ctx = storage.WithLiveProgress(ctx, stream.progress.updateLive)
+	}
+
+	var entryPages []apiv1.EntryPage
+	var suggestedInventory string
+	result, err := readEachPage(flags.paging.all, func(cursor *string) ([]byte, error) {
+		params.Cursor = cursor
+		response, err := s.client.ListEntriesWithResponse(ctx, string(at.storage.ID), &params)
+		if err != nil {
+			return nil, err
+		}
+		if response.JSON200 == nil {
+			return nil, unexpected(response.Status())
+		}
+		if err := s.checkRefreshedInventory(at, response.JSON200.Listing.InventoryID, word); err != nil {
+			return nil, err
+		}
+		suggestedInventory = response.HTTPResponse.Header.Get("Varve-Suggested-Inventory")
+		entryPages = append(entryPages, *response.JSON200)
+		return response.Body, nil
+	}, stream.page)
+	stream.end()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// A live read that answered, or that failed (liveReadFailed), sent
+	// the Bucket's credentials unless anonymous; a refusal before the read
+	// sent nothing.
+	if params.Source != nil && !flags.anonymous && (liveReadFailed(err) || len(entryPages) > 0 && entryPages[0].Listing.Source == apiv1.SourceLive) {
+		s.noteCredentialedUse(at.storage)
+	}
+	if err != nil {
+		return s.explainNotInInventory(ctx, at, s.liveReadRefusal(at, word, err), word)
+	}
+
+	listing, warnings := joinEntryPages(entryPages)
+	truncated := listing.Coverage == apiv1.CoverageTruncated
+	columns = projectLsColumns(append(s.entryColumns(list, truncated && listing.UnreadEntriesOnly == nil), typeColumn), projection)
+	if flags.paging.all {
+		if result.body, err = withEntryMembers(result.body, listing, warnings); err != nil {
+			return err
+		}
+	}
+
+	out := s.command.OutOrStdout()
+	if s.app.format == formatJSON {
+		return writeJSON(out, result.body)
+	}
+	now := s.app.now()
+	options := s.app.pageOptions(result.info())
+	// A stream has written the header row with the first page already.
+	if s.app.format == formatTSV && !stream.streaming && listing.Coverage == apiv1.CoverageTruncated && len(result.items) == 0 {
+		return writeTSV(out, options, columns, result.items)
+	}
+	if s.app.format != formatTSV {
+		if _, err := fmt.Fprintln(out, entrySourceText(now, listing, result.items, at, word)); err != nil {
+			return err
+		}
+	}
+
+	if !stream.streaming {
+		if err := writeList(out, s.app.format, options, columns, result.items); err != nil {
+			return err
+		}
+	}
+	s.app.noteCut(s.command, len(result.items), result.info())
+	shownSizes := shownSizeColumns(s.app.format, columns)
+	var leftOut rowsLeftOut
+	for _, entry := range result.items {
+		if entry.Subtree != nil {
+			leftOut.countShown(shownSizes, list, list.disk, entry.Subtree.UnsizedFiles, entry.Subtree.UnmeasuredEntries)
+		}
+	}
+	s.noteRowsLeftOut(leftOut)
+	noteUntyped(s.app, s.command, result.items, target)
+	if listing.NestedMountCount != nil {
+		s.app.noteOtherDisks(s.command, *listing.NestedMountCount)
+	}
+	for _, warning := range warnings {
+		if warning.Code == apiv1.EntryWarningCodeUnreadEntries && listing.UnreadEntriesOnly != nil {
+			continue
+		}
+		if warning.Code == apiv1.EntryWarningCodeMultiNameLimit {
+			s.app.warn(s.command, "Folder totals are missing because this read reached its limit on files with several names.")
+			continue
+		}
+		s.app.warn(s.command, fmt.Sprintf("%s: %s", warning.Code, FormatCount(warning.Count)))
+	}
+	if listing.UnreadEntriesOnly != nil {
+		s.app.noteUnreadEntries(s.command, *listing.UnreadEntriesOnly, listing.Source == apiv1.SourceInventory && path != "")
+	} else if truncated {
+		s.app.warn(s.command, "the listing is not complete")
+	}
+	if listing.Source != apiv1.SourceInventory {
+		s.inventoryTip(at, suggestedInventory)
+		return nil
+	}
+
+	s.inventoryAgeNote(ctx, at, word, now.Sub(listing.ObservedAt.Time))()
+	scope := apiv1.PathFilter{UnderPath: &path}
+	return s.noteMeasuredAfter(ctx, at.storage, scope, &path, listing.ObservedAt.Time)
+}
+
+// explainNotInInventory uses the inventory's diagnosis for text output
+// and offers the same live read as the missing-inventory refusal.
+func (s *session) explainNotInInventory(ctx context.Context, at resolved, err error, word string) error {
+	var failure *apierr.Error
+	if s.app.format == formatJSON || !errors.As(err, &failure) ||
+		failure.Code() != apierr.CodeInvalidPath || failure.Details()["reason"] != "not_in_inventory" {
+		return err
+	}
+
+	shown, kept := redacted(word)
+	text := failureText{sentence: "no such path in the inventory in use: " + shown}
+	if kept == len(word) {
+		for _, recovery := range s.noInventorySteps(ctx, at.storage, at.label(), word) {
+			if recovery.label == listFolderLiveLabel {
+				command := recovery.text
+				if strings.HasPrefix(word, "-") {
+					command = commandLine(programName+" ls --live --", word)
+				}
+				text.steps = []step{{"to read it live", command}}
+				break
+			}
+		}
+	}
+	return explained(failure, text)
+}
+
+func entrySourceText(now time.Time, listing apiv1.EntryListing, items []apiv1.Entry, at resolved, word string) string {
+	if listing.Source != apiv1.SourceLive {
+		return inventorySourceLine(now, listing.ObservedAt, false)
+	}
+
+	line := listedLive(listing.ObservedAt) + " · one level"
+	if slices.ContainsFunc(items, func(e apiv1.Entry) bool {
+		return e.Kind == apiv1.EntryKindDirectory || e.Kind == apiv1.EntryKindPrefix || e.Kind == apiv1.EntryKindObjectAndPrefix
+	}) {
+		if at.storage.Kind == apiv1.StorageKindFilesystem {
+			prefix := programName + " du"
+			if strings.HasPrefix(word, "-") {
+				prefix += " --"
+			}
+			line += "\nFor folder totals: " + commandLine(prefix, word)
+		} else {
+			line += "\nFolder totals require an inventory."
+		}
+	}
+	return line
+}
+
+// joinEntryPages is what the joined body of ls --all says beside its
+// items (api/v1/spec/cli/output-formats.md#pages-joined, *Pages joined*): the last page's
+// listing, truncated when any page's was. A truncated page without
+// unread_entries_only clears that member. There is one warning for each code, its
+// count the sum, except unread_entries, which counts the whole storage on
+// every page and keeps the last page's count.
+func joinEntryPages(entryPages []apiv1.EntryPage) (apiv1.EntryListing, []apiv1.EntryWarning) {
+	if len(entryPages) == 0 {
+		return apiv1.EntryListing{}, nil
+	}
+
+	listing := entryPages[len(entryPages)-1].Listing
+	var warnings []apiv1.EntryWarning
+	index := map[apiv1.EntryWarningCode]int{}
+	for _, entryPage := range entryPages {
+		if entryPage.Listing.Coverage == apiv1.CoverageTruncated {
+			listing.Coverage = apiv1.CoverageTruncated
+			if entryPage.Listing.UnreadEntriesOnly == nil {
+				listing.UnreadEntriesOnly = nil
+			}
+		}
+		for _, warning := range entryPage.Warnings {
+			if i, seen := index[warning.Code]; seen {
+				if warning.Code == apiv1.EntryWarningCodeUnreadEntries {
+					warnings[i].Count = warning.Count
+				} else {
+					warnings[i].Count += warning.Count
+				}
+				continue
+			}
+			index[warning.Code] = len(warnings)
+			warnings = append(warnings, warning)
+		}
+	}
+
+	return listing, warnings
+}
+
+// withEntryMembers applies the joined coverage and warnings to the wire
+// body, preserving listing members the client does not model.
+func withEntryMembers(body []byte, listing apiv1.EntryListing, warnings []apiv1.EntryWarning) ([]byte, error) {
+	if warnings == nil {
+		warnings = []apiv1.EntryWarning{}
+	}
+	joined, err := json.Marshal(warnings)
+	if err != nil {
+		return nil, err
+	}
+	replaced := map[string]json.RawMessage{"warnings": joined}
+
+	if listing.Coverage == apiv1.CoverageTruncated {
+		var last struct {
+			Listing json.RawMessage `json:"listing"`
+		}
+		if err := json.Unmarshal(body, &last); err != nil {
+			return nil, err
+		}
+		changes := map[string]json.RawMessage{"coverage": json.RawMessage(`"truncated"`)}
+		if listing.UnreadEntriesOnly == nil {
+			changes["unread_entries_only"] = nil
+		}
+		wireListing, err := withMembers(last.Listing, changes)
+		if err != nil {
+			return nil, err
+		}
+		replaced["listing"] = wireListing
+	}
+
+	return withMembers(body, replaced)
+}
+
+// entryColumns are ls's columns (cli.yaml, ls's `contents`), their size
+// columns headed for the storage listed, list. Only subtree figures can
+// carry a lower-bound mark.
+func (s *session) entryColumns(list listFigures, lowerBounds bool) []column[apiv1.Entry] {
+	now := s.app.now()
+	isEntry := func(e apiv1.Entry) bool {
+		return e.Kind == apiv1.EntryKindFile || e.Kind == apiv1.EntryKindObject
+	}
+	bounded := func(e apiv1.Entry) bool {
+		return lowerBounds && !isEntry(e)
+	}
+	sizes := func(e apiv1.Entry) (*int64, *int64, *apiv1.Timestamp) {
+		switch {
+		case isEntry(e) && e.Entry != nil:
+			return e.Entry.SizeBytes, e.Entry.AllocatedBytes, e.Entry.LastModifiedAt
+		case !isEntry(e) && e.Subtree != nil:
+			return e.Subtree.SizeBytes, e.Subtree.AllocatedBytes, e.Subtree.LastModifiedAt
+		default:
+			return nil, nil, nil
+		}
+	}
+	files := func(e apiv1.Entry) *int64 {
+		switch {
+		case isEntry(e):
+			one := int64(1)
+			return &one
+		case e.Subtree != nil:
+			return &e.Subtree.FileCount
+		default:
+			return nil
+		}
+	}
+
+	first, second := figureColumns(list, func(apiv1.Entry) bool { return list.disk }, func(e apiv1.Entry) (*int64, *int64, bool) {
+		size, allocated, _ := sizes(e)
+		return size, allocated, bounded(e)
+	})
+
+	// Size labels for an unreadable folder are human output only.
+	folderSize := func(text func(apiv1.Entry) string) func(apiv1.Entry) string {
+		return func(e apiv1.Entry) string {
+			if e.Issue != nil && (*e.Issue == apiv1.EntryIssuePermissionDenied || *e.Issue == apiv1.EntryIssueIoError) {
+				switch e.Kind {
+				case apiv1.EntryKindDirectory, apiv1.EntryKindPrefix, apiv1.EntryKindObjectAndPrefix:
+					return "unreadable"
+				}
+			}
+			return text(e)
+		}
+	}
+	first.text, second.text = folderSize(first.text), folderSize(second.text)
+
+	name := valueColumn("NAME", "display_name", func(e apiv1.Entry) any { return e.DisplayName })
+	name.text = func(e apiv1.Entry) string { return printablePath(e.DisplayName) }
+	name.fit = true
+
+	columns := []column[apiv1.Entry]{
+		name,
+		valueColumn("KIND", "kind", func(e apiv1.Entry) any { return string(e.Kind) }),
+		{
+			header:   "FILES",
+			tsvNames: []string{"file_count"},
+			text: func(e apiv1.Entry) string {
+				if e.Issue != nil && *e.Issue == apiv1.EntryIssueNestedMount {
+					return "on another disk"
+				}
+				return countCell(files(e), bounded(e))
+			},
+			tsv: func(e apiv1.Entry) []string { return []string{tsvValue(files(e))} },
+		},
+		first,
+		{
+			header:   "MODIFIED",
+			tsvNames: []string{"last_modified_at"},
+			text: func(e apiv1.Entry) string {
+				_, _, modified := sizes(e)
+				return timeCell(now, modified)
+			},
+			tsv: func(e apiv1.Entry) []string {
+				_, _, modified := sizes(e)
+				return []string{timeTSV(modified)}
+			},
+		},
+		{
+			header:   "REGISTERED",
+			tsvNames: []string{"registered_at"},
+			text: func(e apiv1.Entry) string {
+				if e.Registration == nil {
+					return ""
+				}
+				return age(now, e.Registration.RegisteredAt)
+			},
+			tsv: func(e apiv1.Entry) []string {
+				if e.Registration == nil {
+					return []string{tsvNull}
+				}
+				return []string{wireTime(e.Registration.RegisteredAt)}
+			},
+		},
+		second,
+		wide(valueColumn("ISSUE", "issue", func(e apiv1.Entry) any {
+			if e.Issue == nil {
+				return nil
+			}
+			return string(*e.Issue)
+		})),
+		s.entryPathColumn(),
+	}
+	return append(columns, leftOutColumns(func(e apiv1.Entry) *apiv1.SubtreeFacts { return e.Subtree })...)
+}
+
+// entryPathColumn retains the exact path in TSV.
+func (s *session) entryPathColumn() column[apiv1.Entry] {
+	return column[apiv1.Entry]{
+		header:   "PATH",
+		tsvNames: []string{"path"},
+		show:     tsvOnly,
+		fit:      true,
+		text: func(e apiv1.Entry) string {
+			if e.Path == nil {
+				return unknownCell
+			}
+			return printablePath(*e.Path)
+		},
+		tsv: func(e apiv1.Entry) []string { return []string{tsvValue(e.Path)} },
+	}
+}

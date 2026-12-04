@@ -1,0 +1,175 @@
+type: object
+x-experimental: true
+description: Experimental, with `PathGroup`. One value of a grouped tag key, and the paths that have it.
+required:
+  - value
+  - path_count
+  - file_count
+  - size_bytes
+  - allocated_bytes
+  - unsized_files
+  - unmeasured_entries
+  - size_unknown_count
+  - allocation_unknown_count
+  - estimated_storage_cost
+  - cost_unknown_count
+  - last_modified_at
+  - unobserved_count
+  - truncated_count
+  - oldest_observed_at
+  - newest_observed_at
+properties:
+  value:
+    type: string
+    nullable: true
+    description: The effective value; null for the paths that have none for this key.
+  path_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The matching paths with this value.
+  file_count:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      Null when no path with this value adds a measurement
+      (`PathGroup`); 0 is a count that was measured.
+  size_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      The lengths that are known of what the paths add
+      (`PathGroup`, *Sizes* in spec/api/schemas/PathGroup.md); null when
+      no path adds, as
+      `file_count` is, and when none of those lengths is known.
+      When `file_count` is not null, it means the same whether
+      this is null or not.
+  allocated_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: The space on disk that is known of what the paths add
+      (`PathGroup`, *Sizes* in spec/api/schemas/PathGroup.md); null when
+      no path adds it.
+  unsized_files:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The files the paths add whose length is not known (`Measure.unsized_files`).
+  unmeasured_entries:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The entries the paths add whose space on disk is not known (`Measure.unmeasured_entries`).
+  size_unknown_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: Paths with this value that have no length to add, never
+      refreshed or with no figure in the inventory (`PathGroup`, *Sizes*
+      in spec/api/schemas/PathGroup.md).
+  allocation_unknown_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: Paths with this value that have no space on disk to add,
+      those of `size_unknown_count` and each path in a Bucket that adds
+      its lengths (`PathGroup`, *Sizes* in spec/api/schemas/PathGroup.md).
+  estimated_storage_cost:
+    oneOf:
+      - $ref: 'EstimatedStorageCost.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: EstimatedStorageCost
+    description: >-
+      What keeping the value's files stored costs a month: the
+      sum of what could be priced, with what could not counted in
+      it as unpriced (`PathGroup`, *Cost* in
+      spec/api/schemas/PathGroup.md). Null only when no
+      path with this value has a known cost, which is when
+      `cost_unknown_count` equals `path_count`. Its amount is a
+      lower bound when `unpriced_objects`, `cost_unknown_count`
+      or `truncated_count` is above 0.
+  cost_unknown_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      Paths with this value whose cost is not known: every one
+      that is not in a Bucket on the `partition` rule, and one
+      there for which the inventory has no figure (`PathGroup`).
+      The files they add are in the cost as unpriced, and never in
+      its amount.
+  last_modified_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+    description: The newest modification time among the figures added up; null when none carries one.
+  unobserved_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      Paths with this value that were never refreshed and so add
+      nothing to the sizes: in a storage on the `subtree` rule, each
+      such path; on `partition`, one registered after the end of the
+      inventory's listing of which the inventory lists nothing
+      (`PathGroup`). Such a path does not itself keep the paths
+      below it from adding: each adds unless a path with a
+      measurement is above it in the same value (`PathGroup`). So a
+      value can have a size and a count here. No other path in a
+      storage on the `partition` rule is counted here.
+  truncated_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: |
+      Paths with this value whose counts and any known sizes are
+      lower bounds: under `subtree`, the path's observation is
+      truncated; under `partition`, the inventory could not read
+      everything the path holds, or the path's stored observation is
+      newer than the end of the inventory's listing and does not
+      name that inventory, which has no figure for it then (`PathGroup`).
+
+      The full rules are in spec/api/schemas/PathGroupValue.md#truncated_count, beside this file.
+  oldest_observed_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+    description: >-
+      The oldest of the reads the sizes come from: the observation of
+      each path that adds under `subtree`, the end of the inventory's
+      listing under `partition`. Null when nothing was read.
+  newest_observed_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+    description: The newest of the same reads.
+example:
+  value: null
+  path_count: 3
+  file_count: null
+  size_bytes: null
+  allocated_bytes: null
+  unsized_files: 0
+  unmeasured_entries: 0
+  size_unknown_count: 3
+  allocation_unknown_count: 3
+  estimated_storage_cost: null
+  cost_unknown_count: 3
+  last_modified_at: null
+  unobserved_count: 3
+  truncated_count: 0
+  oldest_observed_at: null
+  newest_observed_at: null

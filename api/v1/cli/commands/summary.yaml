@@ -1,0 +1,56 @@
+  - name: summary
+    group: paths
+    requires_capabilities: [file-patterns]
+    summary: Summarize repeating file name layouts under a folder or Bucket prefix
+    usage: varve summary TARGET
+    operation: getFilePatterns
+    formats: [table, tsv, json]
+    description: |
+      The summary command is experimental. Varve shows repeating layouts
+      such as runs/run-{001..030}/step-{0001..0100}.bin with file counts
+      and sizes. When the layouts cover too little, the report shows
+      immediate folders and the largest files.
+
+      Varve reads the inventory in use, even for an unregistered path,
+      and writes nothing to the record. With no inventory in use, Varve reads storage live.
+      Reading a remote listing can incur charges for its host.
+
+      Sampling names can miss or split layouts. An incomplete listing
+      gives lower bounds. On a Filesystem, the report shows space on
+      disk and counts each file once.
+    arguments:
+      - name: TARGET
+        help: A folder of a Filesystem or a key prefix of a Bucket, registered or not
+        sends: 'Selects the folder or key prefix to summarize. [Rules](spec/cli/commands/summary-formats.md#the-target-argument).'
+    flags:
+      - name: live
+        sends: 'source: live'
+        help: Answer from storage now and save nothing
+      - name: refresh
+        sends: 'refreshPath before the inventory read, with require_full: true'
+        help: Refresh TARGET in the managed inventory in use, then read it
+      - name: max-duration
+        value: DURATION
+        sends: max_duration_seconds
+        help: Stop a live listing after this long
+      - name: fields
+        help: Show field values, ranges and file counts under each displayed layout
+      - name: all
+        help: Show every layout in the result and keep lines at full width
+      - name: layouts
+        help: Show layouts even if they cover few files or bytes
+      - name: folders
+        help: Show the immediate folders instead of layouts
+    excludes:
+      - [layouts, folders]
+    columns:
+      rows:
+        - [TEMPLATE, template, 'tsv only; the row''s `template`, with its numbered placeholders as the answer has them and no range']
+        - [FILES, file_count, 'tsv only; `matched.file_count`']
+        - [SIZE, size_bytes, 'tsv only; `matched.size_bytes`']
+        - [EXAMPLE, example, 'tsv only; the first of the row''s `examples`']
+        - [UNSIZED, unsized_files, 'tsv only; `matched.unsized_files`']
+        - [ALLOCATED, allocated_bytes, 'Space on disk used by the matching files; `\N` for a Bucket. TSV only. [Rules](spec/cli/commands/summary-formats.md#the-allocated-column).']
+    examples:
+      - 'varve summary archive:'
+      - varve summary archive:atlas/2026/ -o json

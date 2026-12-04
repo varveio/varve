@@ -1,0 +1,194 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
+)
+
+// ListTagKeys answers one page of the tag keys set on registered paths,
+// read from the record alone. Varve's own paths are not counted unless
+// include_varve is true.
+func (ops *operations) ListTagKeys(ctx context.Context, request apiv1.ListTagKeysRequestObject) (apiv1.ListTagKeysResponseObject, error) {
+	if ops.backend.Store == nil {
+		return nil, errNotImplemented
+	}
+	params := request.Params
+	query, fingerprint, err := tagListQuery("", "", params.IncludeVarve, params.Limit, params.Cursor)
+	if err != nil {
+		return nil, err
+	}
+
+	page, err := ops.backend.Store.ListTagKeyPage(ctx, query)
+	if err != nil {
+		return nil, domainError(err, "")
+	}
+
+	answer := apiv1.TagKeyPage{Items: make([]apiv1.TagKeySummary, len(page.Items)), Total: page.Total}
+	for index, item := range page.Items {
+		answer.Items[index] = apiv1.TagKeySummary{Key: item.Key, PathCount: item.PathCount, ValueCount: item.ValueCount}
+	}
+	if page.HasMore {
+		answer.NextCursor = nextTagListCursor(fingerprint, page.Items[len(page.Items)-1].Key)
+	}
+
+	return apiv1.ListTagKeys200JSONResponse(answer), nil
+}
+
+// ListTagValues answers one page of the values one tag key is set to on
+// registered paths, each with the paths counted under it by the basis
+// asked for. A key nobody uses has an empty page.
+func (ops *operations) ListTagValues(ctx context.Context, request apiv1.ListTagValuesRequestObject) (apiv1.ListTagValuesResponseObject, error) {
+	if ops.backend.Store == nil {
+		return nil, errNotImplemented
+	}
+	if err := storage.CheckReadKey(request.TagKey); err != nil {
+		return nil, err
+	}
+	params := request.Params
+	basis := apiv1.ListTagValuesParamsBasisSet
+	if params.Basis != nil {
+		basis = *params.Basis
+		if !basis.Valid() {
+			return nil, invalidParameter("basis", "basis must be set or effective")
+		}
+	}
+	query, fingerprint, err := tagListQuery(request.TagKey, basis, params.IncludeVarve, params.Limit, params.Cursor)
+	if err != nil {
+		return nil, err
+	}
+
+	var page storage.TagValuePage
+	if basis == apiv1.ListTagValuesParamsBasisEffective {
+		page, err = ops.effectiveTagValues(ctx, request.TagKey, query)
+	} else {
+		page, err = ops.backend.Store.ListTagValuePage(ctx, request.TagKey, query)
+	}
+	if err != nil {
+		return nil, domainError(err, "")
+	}
+
+	answer := apiv1.TagValuePage{Key: request.TagKey, Items: make([]apiv1.TagValueSummary, len(page.Items)), Total: page.Total}
+	for index, item := range page.Items {
+		answer.Items[index] = apiv1.TagValueSummary{Value: item.Value, PathCount: item.PathCount}
+	}
+	if page.HasMore {
+		answer.NextCursor = nextTagListCursor(fingerprint, page.Items[len(page.Items)-1].Value)
+	}
+
+	return apiv1.ListTagValues200JSONResponse(answer), nil
+}
+
+// effectiveTagValues reads every registered path with its effective value
+// of the key, in one snapshot, as grouping by the key reads them, and
+// counts the paths under each value.
+func (ops *operations) effectiveTagValues(ctx context.Context, key string, query storage.TagListQuery) (storage.TagValuePage, error) {
+	result, err := ops.backend.Store.QueryPaths(ctx, storage.PathQuery{
+		Filter:    storage.PathFilter{LeaveOutOwn: query.LeaveOutOwn},
+		SkipItems: true,
+		GroupKeys: []string{key},
+	})
+	if err != nil {
+		return storage.TagValuePage{}, err
+	}
+
+	return storage.EffectiveTagValuePage(result.GroupMembers, 0, query), nil
+}
+
+// QueryPaths answers one query of the registered paths: a page of the
+// matching paths, their total and the groups asked for, all read from the
+// record in one snapshot.
+func (ops *operations) QueryPaths(ctx context.Context, request apiv1.QueryPathsRequestObject) (apiv1.QueryPathsResponseObject, error) {
+	if ops.backend.Store == nil {
+		return nil, errNotImplemented
+	}
+	if request.Body == nil {
+		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
+	}
+	query, err := pathQueryFromWire(*request.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	result, err := ops.backend.Store.QueryPaths(ctx, query.request)
+	if errors.Is(err, storage.ErrMachineNotFound) && query.request.Filter.Machine != nil {
+		machine := query.request.Filter.Machine.ID.String()
+		return nil, apierr.New(apierr.CodeMachineNotFound, fmt.Sprintf(`no machine is called "%s"`, machine), map[string]any{"machine": machine})
+	}
+	if err != nil {
+		return nil, domainError(err, "")
+	}
+
+	if err := ops.backend.Service.ReadGroupInventories(ctx, result); err != nil {
+		return nil, domainError(err, "")
+	}
+
+	answer, err := query.answer(result)
+	if err != nil {
+		return nil, err
+	}
+
+	return apiv1.QueryPaths200JSONResponse(answer), nil
+}
+
+// answer is the contract's result for what the record returned.
+func (query pathQuery) answer(result storage.PathQueryResult) (apiv1.PathQueryResult, error) {
+	answer := apiv1.PathQueryResult{Items: []apiv1.PathQueryItem{}, Total: result.Total, Groups: map[string]apiv1.PathGroup{}}
+	if !query.items {
+		answer.Total = int64(len(result.GroupMembers) - len(result.GroupOnly))
+	}
+
+	for _, record := range result.Records {
+		item, err := queryItem(record, result.Tags[record.StorageID.String()], query.terms)
+		if err != nil {
+			return apiv1.PathQueryResult{}, err
+		}
+		item.StorageSlug = result.StorageSlugs[item.StorageID]
+		answer.Items = append(answer.Items, item)
+	}
+	if result.HasMore && len(answer.Items) > 0 {
+		last := answer.Items[len(answer.Items)-1]
+		answer.NextCursor = query.nextCursor(last.StorageID, last.Path, result.LastKey)
+	}
+
+	groups, err := query.groups(result)
+	if err != nil {
+		return apiv1.PathQueryResult{}, err
+	}
+	answer.Groups = groups
+
+	return answer, nil
+}
+
+// groups returns the totals for each requested key.
+func (query pathQuery) groups(result storage.PathQueryResult) (map[string]apiv1.PathGroup, error) {
+	groups := map[string]apiv1.PathGroup{}
+	if len(query.groupKeys) == 0 {
+		return groups, nil
+	}
+	for index, key := range query.groupKeys {
+		members := result.GroupMembers
+		if len(result.GroupOnly) > 0 {
+			members = make([]storage.GroupMember, 0, len(result.GroupMembers))
+			for offset, member := range result.GroupMembers {
+				if only := result.GroupOnly[offset]; only == "" || only == key {
+					members = append(members, member)
+				}
+			}
+		}
+		group, err := storage.GroupPaths(members, index, query.groupSort, query.groupLimit)
+		if err != nil {
+			return nil, err
+		}
+		groups[key] = groupFromDomain(group, result.InventoryInUse)
+	}
+
+	return groups, nil
+}

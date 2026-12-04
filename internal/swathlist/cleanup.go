@@ -1,0 +1,434 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package swathlist
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// layout names what swath writes in one folder: the files whose names
+// file accepts, and the folders named in folders, each with its own layout.
+// Nothing else in the folder is swath's.
+type layout struct {
+	file    func(name string) bool
+	folders map[string]layout
+}
+
+// Cleanup accepts only complete part and spill names written by swath.
+var (
+	partName            = regexp.MustCompile(`\Apart-[0-9]{5}\.parquet\z`).MatchString
+	unpublishedPartName = regexp.MustCompile(`\Apart-[0-9]{5}\.parquet(\.claimed)?\z`).MatchString
+	spillName           = regexp.MustCompile(`\A[0-9]{8}\.spill\z`).MatchString
+	durableSpillName    = regexp.MustCompile(`\A(ledger|[0-9a-f]{32}\.spill)\z`).MatchString
+)
+
+// runLayout is what the pinned swath writes in a run folder that Varve's
+// lister starts (never with --overwrite, so never a workspace's next
+// dataset): the files of the dataset's top, the parts published in data,
+// and swath's workspace with its lock, journal, progress and stack dumps,
+// unpublished and suspect parts, and spill files with their durable ledger.
+var runLayout = layout{
+	file: datasetFile,
+	folders: map[string]layout{
+		"data": {file: partName},
+		swathWorkspace: {
+			file: workspaceFile,
+			folders: map[string]layout{
+				"parts":   {file: unpublishedPartName},
+				"suspect": {file: partName},
+				"spill": {
+					file:    spillName,
+					folders: map[string]layout{"durable": {file: durableSpillName}},
+				},
+			},
+		},
+	},
+}
+
+// datasetFiles are the files swath writes at the top of a run folder.
+var datasetFiles = []string{manifestName, "run.json", "error.json", "cuts.txt", "commit.json"}
+
+// errNotOwnFolder reports a folder whose name holds something else, a
+// symbolic link included.
+var errNotOwnFolder = errors.New("not a folder")
+
+// errOtherDevice is a folder on another device than the folder that holds
+// it, a mount point, where the lister wrote nothing. It is errNotOwnFolder
+// too.
+var errOtherDevice = fmt.Errorf("%w: on another device", errNotOwnFolder)
+
+// folderDevice is the device of the folder inspected as info, and whether
+// it is known (fileDevice). A test replaces it to place a folder on another
+// device, which it cannot mount.
+var folderDevice = fileDevice
+
+// pruneRunVersions prunes versions through the held run on supported platforms.
+var pruneRunVersions func(context.Context, *os.Root, *os.Root, InventoryFiles) (*Lock, error)
+
+// beforeLayoutCleanup runs after version pruning. A test holds it to replace
+// the run directory at the handoff.
+var beforeLayoutCleanup = func() {}
+
+// RemoveInventoryFiles removes what Varve's lister wrote for the inventory
+// files names, whose row a committed transaction deleted, and nothing
+// else. Through the held run folder, it first removes Swath's snapshot
+// pointer and later versions (pruneVersions), then removes the entries
+// from the initial listing by their known names (runLayout). A manifest
+// names nothing to remove.
+// Beside it: the owner and supervisor locks and the report and log of
+// each of attempts attempts. A folder is removed when that leaves it
+// empty; the storage's folder stays. A file or folder another program put
+// there stays, and so does the folder that holds it. Versions that cannot
+// be removed leave every file of the inventory but the pointer as it is,
+// and the error says why.
+//
+// The owner lock is held exclusive from before the versions are removed
+// until after its file is, so that a folder refresh that writes a version
+// either finishes first or writes none (LockVersions).
+//
+// The storage's folder is reached from the filesystem's root one component
+// at a time without following a symbolic link, and a link on that path
+// refuses the removal with an error matching errNotOwnFolder. The
+// inventories folder and the storage's folder below the home, and every
+// folder below them, are left with everything in them when on another
+// device than the folder that holds them, a mount point: Varve and swath
+// wrote nothing there. Below the storage's folder, a link is removed as a
+// link where swath writes a file, and left with everything behind it where
+// swath writes a folder. An entry already gone is no error, so the same
+// call can be repeated after a crash.
+func RemoveInventoryFiles(ctx context.Context, files InventoryFiles, attempts int64) error {
+	folder, err := openPathNoFollow(files.dir, 2)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOtherDevice) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+
+	run, err := openOwnFolder(folder, files.id)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errNotOwnFolder) {
+		return err
+	}
+
+	var versions *Lock
+	var errs []error
+	if run != nil {
+		defer run.Close()
+		if pruneRunVersions != nil {
+			versions, err = pruneRunVersions(ctx, folder, run, files)
+			if err != nil {
+				return err
+			}
+		}
+
+		beforeLayoutCleanup()
+		errs = append(errs, removeLayoutContents(run, runLayout), removeEmptyRun(folder, files.id, run))
+	}
+	for _, name := range besideFiles(files, attempts) {
+		errs = append(errs, removeFile(folder, name))
+	}
+	if versions != nil {
+		errs = append(errs, versions.Close())
+	}
+	return errors.Join(errs...)
+}
+
+// RemoveStorageFolder removes the folder storageID names in Varve's
+// inventories folder inventoriesDirectory when it holds nothing, after
+// the transaction that removed that storage has committed. The
+// inventories folder is reached as RemoveInventoryFiles reaches a
+// storage's folder, and a link on that path refuses the removal with an
+// error matching errNotOwnFolder; a link or anything but a folder in the
+// storage folder's place stays, and so does an inventories or storage
+// folder on another device than the folder that holds it. A folder already
+// gone is no error.
+func RemoveStorageFolder(inventoriesDirectory, storageID string) error {
+	if !filepath.IsLocal(storageID) || filepath.Base(storageID) != storageID {
+		return fmt.Errorf("storage folder %q is not one name", storageID)
+	}
+
+	inventories, err := openPathNoFollow(inventoriesDirectory, 1)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOtherDevice) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	return errors.Join(removeIfEmpty(inventories, storageID), inventories.Close())
+}
+
+// besideFiles are the lister's files beside the run folder, relative to
+// the storage's folder.
+func besideFiles(files InventoryFiles, attempts int64) []string {
+	paths := []string{files.OwnerPath(), files.SupervisorPath()}
+	for attempt := int64(1); attempt <= attempts; attempt++ {
+		paths = append(paths, files.ReportPath(attempt), files.LogPath(attempt))
+	}
+
+	names := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if name, err := filepath.Rel(files.dir, path); err == nil && filepath.IsLocal(name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// removeLayoutFolder removes from the folder name in parent the entries
+// shape names, folder by folder, and then the folder itself when that
+// leaves it empty. A name that holds no folder of parent's own
+// (openOwnFolder) removes nothing.
+func removeLayoutFolder(parent *os.Root, name string, shape layout) error {
+	folder, err := openOwnFolder(parent, name)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNotOwnFolder) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	return errors.Join(removeLayoutContents(folder, shape), folder.Close(), removeIfEmpty(parent, name))
+}
+
+// removeLayoutContents removes entries named by shape through the held folder.
+func removeLayoutContents(folder *os.Root, shape layout) error {
+	entries, err := fs.ReadDir(folder.FS(), ".")
+	errs := []error{err}
+	for _, entry := range entries {
+		if inner, ok := shape.folders[entry.Name()]; ok && entry.IsDir() {
+			errs = append(errs, removeLayoutFolder(folder, entry.Name(), inner))
+		} else if shape.file != nil && shape.file(entry.Name()) {
+			errs = append(errs, removeFile(folder, entry.Name()))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// removeEmptyRun checks emptiness through the held run and verifies its name
+// in parent before removing it. A replacement can still race the name check
+// and the pathname removal. Layout contents are removed through the held run.
+func removeEmptyRun(parent *os.Root, name string, run *os.Root) error {
+	entries, err := fs.ReadDir(run.FS(), ".")
+	if err != nil || len(entries) > 0 {
+		return err
+	}
+	held, err := run.Stat(".")
+	if err != nil {
+		return err
+	}
+	named, err := parent.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !named.IsDir() || !os.SameFile(held, named) {
+		return errNotOwnFolder
+	}
+	if err := parent.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove inventory folder: %w", err)
+	}
+	return nil
+}
+
+// datasetFile reports whether name is a file swath writes at the top of a
+// run folder, or a temporary file of one.
+func datasetFile(name string) bool {
+	return slices.ContainsFunc(datasetFiles, func(file string) bool {
+		return name == file || temporaryFile(name, file)
+	})
+}
+
+// workspaceFile reports whether name is a file swath writes at the top of
+// its workspace: the output lock, the journal, the progress file and its
+// temporary files, and the two stack dumps (stacks-stuck.txt and
+// stacks-forced-exit.txt).
+func workspaceFile(name string) bool {
+	switch name {
+	case "lock", "journal", "progress.json", "stacks-stuck.txt", "stacks-forced-exit.txt":
+		return true
+	}
+	return temporaryFile(name, "progress.json")
+}
+
+// temporaryFile reports whether name is a temporary file swath replaces
+// file through (.FILE.anything.tmp).
+func temporaryFile(name, file string) bool {
+	return strings.HasPrefix(name, "."+file+".") && strings.HasSuffix(name, ".tmp")
+}
+
+// removeFile removes the entry at the local path name below root, reached
+// one folder at a time without following a link, unless it is a folder,
+// which is not a file the lister wrote. Each folder on the way that the
+// removal leaves empty is removed too.
+func removeFile(root *os.Root, name string) error {
+	parent, rest, nested := strings.Cut(name, string(filepath.Separator))
+	if nested {
+		folder, err := openOwnFolder(root, parent)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNotOwnFolder) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		err = removeFile(folder, rest)
+		return errors.Join(err, folder.Close(), removeIfEmpty(root, parent))
+	}
+
+	info, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect inventory file: %w", err)
+	}
+	if info.IsDir() {
+		return nil
+	}
+	if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove inventory file: %w", err)
+	}
+	return nil
+}
+
+// removeIfEmpty removes the folder name in root when it holds nothing and
+// is root's own (openOwnFolder).
+func removeIfEmpty(root *os.Root, name string) error {
+	folder, err := openOwnFolder(root, name)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNotOwnFolder) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	entries, err := fs.ReadDir(folder.FS(), ".")
+	if closeErr := folder.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil || len(entries) > 0 {
+		return err
+	}
+
+	if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove inventory folder: %w", err)
+	}
+	return nil
+}
+
+// openFolder opens the folder name, one component, in parent without
+// following a link: an entry that is not a folder, or that is no longer
+// the folder it was when it was inspected, is errNotOwnFolder.
+func openFolder(parent *os.Root, name string) (*os.Root, error) {
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errNotOwnFolder
+	}
+
+	folder, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	return sameFolder(folder, info)
+}
+
+// openOwnFolder opens the folder name in parent as openFolder does, and
+// refuses with errOtherDevice a folder on another device than parent
+// (onOwnDevice).
+func openOwnFolder(parent *os.Root, name string) (*os.Root, error) {
+	folder, err := openFolder(parent, name)
+	if err != nil {
+		return nil, err
+	}
+
+	own, err := onOwnDevice(parent, folder)
+	if err == nil && !own {
+		err = errOtherDevice
+	}
+	if err != nil {
+		return nil, errors.Join(err, folder.Close())
+	}
+	return folder, nil
+}
+
+// onOwnDevice reports whether folder is on the device of parent, the
+// folder that holds it: one that is not is a mount point inside a managed
+// folder, where the lister wrote nothing. Where a device is not known, on
+// Windows, every folder is on its parent's device, and confined by its
+// os.Root alone.
+func onOwnDevice(parent, folder *os.Root) (bool, error) {
+	outer, err := parent.Stat(".")
+	if err != nil {
+		return false, err
+	}
+	inner, err := folder.Stat(".")
+	if err != nil {
+		return false, err
+	}
+
+	outerDevice, outerKnown := folderDevice(outer)
+	innerDevice, innerKnown := folderDevice(inner)
+	return !outerKnown || !innerKnown || outerDevice == innerDevice, nil
+}
+
+// openPathNoFollow opens the folder at the absolute path one component at
+// a time from the filesystem's root, as openFolder opens each: a link or
+// another entry where a folder belongs is errNotOwnFolder. Its last managed
+// components are Varve's folders below the home, each opened as
+// openOwnFolder opens it: one on another device is errOtherDevice.
+func openPathNoFollow(path string, managed int) (*os.Root, error) {
+	if !filepath.IsAbs(path) {
+		return nil, fmt.Errorf("inventory folder %q is not an absolute path", path)
+	}
+	volume := filepath.VolumeName(path)
+	folder, err := os.OpenRoot(volume + string(filepath.Separator))
+	if err != nil {
+		return nil, err
+	}
+
+	rest := strings.TrimPrefix(filepath.Clean(path)[len(volume):], string(filepath.Separator))
+	names := strings.FieldsFunc(rest, func(r rune) bool { return r == filepath.Separator })
+	for i, name := range names {
+		open := openFolder
+		if i >= len(names)-managed {
+			open = openOwnFolder
+		}
+		next, err := open(folder, name)
+		folder.Close() // read only: its close reports nothing to act on
+		if errors.Is(err, errNotOwnFolder) {
+			return nil, fmt.Errorf("inventory folder %q: %q: %w", path, name, err)
+		}
+		if err != nil {
+			return nil, err
+		}
+		folder = next
+	}
+	return folder, nil
+}
+
+// sameFolder returns folder when it is the folder inspected as info, and
+// closes it otherwise.
+func sameFolder(folder *os.Root, info fs.FileInfo) (*os.Root, error) {
+	opened, err := folder.Stat(".")
+	if err == nil && !os.SameFile(info, opened) {
+		err = errNotOwnFolder
+	}
+	if err != nil {
+		return nil, errors.Join(err, folder.Close())
+	}
+	return folder, nil
+}

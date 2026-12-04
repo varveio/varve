@@ -1,0 +1,66 @@
+# A refused refresh offers a command the user can run next and leaves
+# the inventory in use and its answer alone.
+
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'the mount guards need sh, df and find'
+
+# A disk already marked for another record, or a mount too large to list.
+exec sh where.sh marker live-read-refresh-refusals-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:live-read-refresh-refusals-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh live-read-refresh-refusals-big-mount
+env PATH=$WORK/bin
+[exec:live-read-refresh-refusals-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work --no-refresh
+
+! varve du lab/data --refresh
+status 1
+empty stdout
+cmp stderr want/no-inventory.txt
+varve inventory list -o json
+stdin stdout
+exec jq -e '.items == []'
+varve storage show work -o json
+stdin stdout
+exec jq -e 'has("inventory_id") and .inventory_id == null'
+
+varve inventory create work
+varve du lab/data --depth 0 -o json
+cp stdout before.json
+exec jq -e '(.inventory_id | type) == "string" and .subtree.file_count == 1 and .subtree.size_bytes == 4' before.json
+cp new.txt lab/data/new.txt
+
+! varve du work: --refresh
+status 1
+empty stdout
+cmp stderr want/root.txt
+varve du lab/data --depth 0 -o json
+cmp stdout before.json
+
+! varve du lab/data --refresh --live
+status 1
+empty stdout
+cmp stderr want/both.txt
+varve du lab/data --depth 0 -o json
+cmp stdout before.json
+
+-- lab/data/old.txt --
+old
+-- new.txt --
+new file
+-- want/no-inventory.txt --
+error: work has no inventory in use
+  to read it live: varve du --live lab/data
+-- want/root.txt --
+error: --refresh needs a folder or prefix below the storage root
+  to take an inventory: varve inventory create work
+-- want/both.txt --
+error: --refresh needs a full read without --live or --max-duration
+  to read it live: varve du --live lab/data

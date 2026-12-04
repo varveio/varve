@@ -1,0 +1,45 @@
+environment:
+  - name: VARVE_HOME
+    reads: 'Default `~/.varveio`. Not used by a command that has an endpoint.'
+    help: Keep the record in this folder instead.
+  - name: VARVE_ENDPOINT
+    flag: endpoint
+    reads: 'The URL is `unix:///path/to/varve.sock` on Unix, `npipe:///NAME` on Windows, `http://HOST:PORT` or `https://HOST[:PORT]`. The client adds `/api/v1`. A plain `http://` endpoint must name a loopback address or a host that is allowed, or it is a mistake of the command line.'
+    help: 'Use the server at this URL: --endpoint.'
+  - name: VARVE_TOKEN_FILE
+    flag: token-file
+    reads: 'The file supplies a token for its configured HTTP or HTTPS server. [Endpoint selection](spec/cli/files-and-the-environment.md#choose-a-token-for-an-endpoint).'
+    help: 'The file that holds its token: --token-file.'
+  - name: VARVE_TOKEN
+    reads: 'No file is named when neither --token-file nor VARVE_TOKEN_FILE is given. It is used for the endpoints `VARVE_TOKEN_FILE` is read for and no other. It has no flag: a token on a command line is seen by other users.'
+    help: The token itself, when no file is named.
+  - name: VARVE_ALLOW_HTTP_HOSTS
+    flag: allow-http-host
+    reads: 'The flag replaces the variable.'
+    help: |-
+      Hosts a plain http:// endpoint may name,
+      separated by commas: --allow-http-host.
+  - name: VARVE_OUTPUT
+    flag: output
+    reads: 'A value the command does not take, or no format at all, is read as `table`.'
+    help: The format when -o is not given.
+  - name: VARVE_PATH_MAP
+    experimental: true
+    reads: 'See *The path map*. The change may come in any release.'
+    help: |-
+      Folders of this machine that the record
+      knows under another address:
+      LOCAL=TARGET, separated by commas.
+      Experimental: its form may change.
+  - name: NO_COLOR
+    flag: no-color
+    reads: 'Anything but the empty value.'
+    help: 'Set to anything: never use color.'
+  - name: TERM
+    reads: '`dumb`: no color.'
+  - name: HOME
+    reads: 'On Windows `USERPROFILE`. Where `~/.varveio` is, when VARVE_HOME is not set.'
+  - name: XDG_RUNTIME_DIR
+    reads: 'Linux: where `serve` puts its socket by default.'
+  - name: TMPDIR
+    reads: 'On Windows `TMP`. The system''s temporary folder: outside Windows, the default socket when there is no runtime folder.'

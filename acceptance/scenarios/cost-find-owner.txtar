@@ -1,0 +1,91 @@
+# find --group-by of a key whose values hold paths of a disk and of
+# Buckets. A row has the cost of what could be priced, as a lower bound,
+# and counts beside it as unpriced the files of a Filesystem, which has no
+# price, and the objects of a Bucket with no price line. Only a row with
+# nothing priced is a dash.
+#
+# provider.py answers as GCS and as an S3 endpoint for example-kept and as
+# GCS for example-unplaced: see the scenarios cost, cost-endpoint and
+# cost-unplaced. In priced, atlas/ costs $1,196.23, cold/ $725 and mix/
+# $2.30 with 3 GiB unpriced; plain:atlas/ is $1,196.23 assumed. lab/runs
+# holds 2 files of 9 B and lab/solo one of 3 B.
+
+cp $SCENARIO_HELPERS/cost-summary-kept-gcs.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-groups.jq groups.jq
+
+freeport PROVIDER
+exec python3 provider.py $PROVIDER &
+waitfor tcp 127.0.0.1:$PROVIDER
+env STORAGE_EMULATOR_HOST=127.0.0.1:$PROVIDER
+varve storage add gs://example-kept --slug priced --gcs-location us-east4 --gcs-location-type region
+varve inventory create priced --anonymous
+varve storage add s3://example-kept --slug plain --s3-region sa-east-1 --endpoint-url http://127.0.0.1:$PROVIDER --s3-path-style
+varve inventory create plain --anonymous
+varve storage add gs://example-unplaced --slug unplaced
+varve inventory create unplaced --anonymous
+varve storage add gs://example-other --slug other --gcs-location us-east4 --gcs-location-type region
+rm asked
+varve register priced:atlas/ --no-refresh --tag project=atlas
+varve register priced:mix/ --no-refresh --tag project=mix
+varve register plain:atlas/ --no-refresh
+varve register plain:mix/ --no-refresh
+varve register unplaced:atlas/ --no-refresh
+varve register other:atlas/ --no-refresh --tag project=atlas
+
+# dana: a folder of the disk and priced:atlas/. lee: priced:cold/ and
+# unplaced:logs/, 1,500 objects with no price. sam: a folder of the disk.
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/runs --tag owner=dana
+stdout '^Registered work:\S*lab/runs \(2 files, (—|[0-9.]+ (B|KiB|MiB)) on disk\)$'
+varve register lab/solo --tag owner=sam
+varve tag priced:atlas/ owner=dana --no-refresh
+varve register priced:cold/ --no-refresh --tag owner=lee
+varve register unplaced:logs/ --no-refresh --tag owner=lee
+
+varve find --group-by owner -o json
+stdin stdout
+exec jq -c --arg key owner -f groups.jq
+cmp stdout want/owner.json
+
+varve find --group-by owner
+stdout '^KEY +VALUE +PATHS +FILES +SIZE +COST/MO$'
+stdout '^owner +dana +2 +4 +50\.8 TiB +≥\$1,196$'
+stdout '^owner +lee +2 +1,501 +283\.2 TiB +≥\$724$'
+stdout '^owner +sam +1 +1 +3 B +—$'
+stderr '^note: Estimated at [0-9]{4}-[0-9]{2}-[0-9]{2} list prices, in USD; bills and savings may differ\.$'
+stderr -count=1 'Estimated at .* list prices, in USD'
+stderr '^note: owner=dana: 2 files, 9 B have no price and are not in COST/MO$'
+stderr '^note: owner=lee: 1,500 files, 1\.5 MiB have no price and are not in COST/MO$'
+! stderr 'owner=sam'
+stderr '^note: COST/MO leaves out the paths that have no known cost: those of a Filesystem, of a Bucket with no inventory in use, and those for which the inventory in use has no figure$'
+stderr -count=1 'no known cost'
+
+varve find --group-by owner -o wide
+stdout '^owner +dana +2 +4 +50\.8 TiB +≥\$1,196 .* 1 +2 files, 9 B$'
+stdout '^owner +lee +2 +1,501 +283\.2 TiB +≥\$724 .* 0 +1,500 files, 1\.5 MiB$'
+stdout '^owner +sam +1 +1 +3 B +— .* 1 *$'
+! stderr 'have no price'
+stderr '^note: Estimated at [0-9]{4}-[0-9]{2}-[0-9]{2} list prices, in USD; bills and savings may differ\.$'
+stderr '^note: COST/MO leaves out the paths that have no known cost: those of a Filesystem, of a Bucket with no inventory in use, and those for which the inventory in use has no figure$'
+
+# Two keys with mixed totals have a line each above the header, in the
+# order given, and the note of a mixed basis once. The disk alone has
+# overlapping totals and no such note.
+varve find --group-by owner --group-by project
+stdout '(?-m)\Aowner: overlapping registered-path totals; exclusive totals come only from an inventory\nproject: overlapping registered-path totals; exclusive totals come only from an inventory\nKEY '
+stderr -count=1 '^note: for storage without an inventory in use, group totals use the last path observations$'
+varve find work: --group-by owner
+stdout '(?-m)\Aowner: overlapping registered-path totals; exclusive totals come only from an inventory\nKEY '
+! stderr 'last path observations'
+
+absent asked
+
+-- lab/runs/a.txt --
+four
+-- lab/runs/b.txt --
+abc
+-- lab/solo/c.txt --
+ab
+-- want/owner.json --
+["mixed",[["partition",null],["partition",["aws-s3","us-east-1","USD"]],["partition",["gcp-gcs","us-east4","USD"]],["subtree",null],["subtree",null]],[["dana",2,4,55845312266249,["1196.230000",2,9],1],["lee",2,1501,311385130496000,["725.000000",1500,1536000],0],["sam",1,1,3,null,1]]]

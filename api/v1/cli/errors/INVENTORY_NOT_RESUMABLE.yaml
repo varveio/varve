@@ -1,0 +1,4 @@
+  - code: INVENTORY_NOT_RESUMABLE
+    sentence: '`INVENTORY_ID cannot be resumed: ` and `it is STATUS` for `status`, `its files are gone` for `workspace_missing`'
+    steps:
+      - '`to list the storage anew: varve inventory create SLUG`'

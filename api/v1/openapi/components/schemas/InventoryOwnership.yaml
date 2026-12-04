@@ -1,0 +1,7 @@
+type: string
+description: >-
+  Whose an inventory's files are: `managed` when Varve listed the
+  storage and wrote them into its own record, `external` when a
+  listing made elsewhere was imported and stays where it is.
+enum: [managed, external]
+example: managed

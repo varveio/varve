@@ -1,0 +1,24 @@
+get:
+  operationId: listTagKeys
+  tags: [query]
+  summary: List tag keys set on registered paths
+  description: >-
+    Varve lists the keys set directly on registered paths, in byte order.
+    The record supplies the keys and values. Set `include_varve` to count
+    Varve's own paths too.
+  parameters:
+    - $ref: '../components/parameters.yaml#/IncludeVarveParam'
+    - $ref: '../components/parameters.yaml#/LimitParam'
+    - $ref: '../components/parameters.yaml#/CursorParam'
+  responses:
+    '200':
+      description: One page of keys.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/TagKeyPage.yaml'
+          examples:
+            keys:
+              $ref: '../components/examples/tag-keys.yaml#/TagKeyPageStory'
+    default:
+      $ref: '../components/responses.yaml#/Error'

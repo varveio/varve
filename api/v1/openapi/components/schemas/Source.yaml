@@ -1,0 +1,6 @@
+type: string
+description: >-
+  Where figures were read from: `live` is the storage itself, read
+  directly; `inventory` is a listing made earlier.
+enum: [live, inventory]
+example: live

@@ -1,0 +1,49 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"errors"
+
+	"github.com/varveio/varve/internal/apiclient"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/server"
+	"github.com/varveio/varve/internal/service"
+)
+
+// connectLocal opens the record of the home VARVE_HOME names, or the default
+// home, creating it when it has none, and returns a client that serves the
+// v1 handler over it in this process, with the function that closes the
+// record.
+func connectLocal(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	return connectHome(ctx, service.OpenBackend)
+}
+
+// readLocal is connectLocal for a command that only reads: a home with no
+// record is left as it is, and read as an empty record.
+func readLocal(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	return connectHome(ctx, service.OpenReadBackend)
+}
+
+// openRecord is how a connection opens the record of a home.
+type openRecord func(ctx context.Context, home service.Home, version string) (server.Backend, func() error, error)
+
+func connectHome(ctx context.Context, open openRecord) (*apiv1.ClientWithResponses, func() error, error) {
+	home, err := service.ResolveHome()
+	if err != nil {
+		return nil, nil, err
+	}
+	backend, closeRecord, err := open(ctx, home, version)
+	if err != nil {
+		return nil, nil, err
+	}
+	backend.Build = releaseStamp()
+
+	client, err := apiclient.Local(service.NewAPIHandler(backend))
+	if err != nil {
+		return nil, nil, errors.Join(err, closeRecord())
+	}
+	return client, closeRecord, nil
+}

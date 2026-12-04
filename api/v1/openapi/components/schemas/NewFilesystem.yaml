@@ -1,0 +1,30 @@
+type: object
+description: A folder on the server's machine whose Filesystem is to be added.
+additionalProperties: false
+required: [path]
+properties:
+  path:
+    type: string
+    minLength: 1
+    description: >-
+      An absolute path of an existing folder on the machine the
+      server runs on. Never a symbolic link, and never reached
+      through one.
+  mount_only:
+    type: boolean
+    default: false
+    description: >-
+      Refuse a folder that is not the top of its mount, with
+      `NOT_A_MOUNT`, instead of adding the mount that holds it and
+      registering the folder.
+  write_marker:
+    type: boolean
+    default: false
+    description: >-
+      Also write the Filesystem's marker at the top of its mount, as
+      `writeStorageMarker` does without `force`. A marker in the way
+      refuses the whole request, as `addStorage` says; a file
+      that cannot be created leaves the Filesystem added, and
+      `marker` in the answer says why.
+example:
+  path: /mnt/work/atlas

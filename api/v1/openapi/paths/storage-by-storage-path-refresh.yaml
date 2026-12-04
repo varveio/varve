@@ -1,0 +1,60 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+  - $ref: '../components/parameters.yaml#/PathParam'
+post:
+  operationId: refreshPath
+  tags: [refresh]
+  summary: Update observations for a path and its registered descendants
+  description: |
+    For the root, Varve starts or joins a whole-storage inventory and
+    returns without waiting for the listing. For other paths, Varve reads
+    live storage or an inventory and updates observations before returning.
+    Eligible live reads also update the managed inventory in use.
+
+    Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
+    remote inventory can bill the account that hosts it. Limited or
+    incomplete reads can produce truncated observations.
+
+    Register the path first unless the refresh can write a folder or key
+    prefix into the managed inventory in use.
+
+    The full rules are in spec/api/refreshPath.md, beside this file.
+  requestBody:
+    required: false
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/RefreshRequest.yaml'
+        examples:
+          with_a_limit:
+            $ref: '../components/examples/storage-by-storage-path-refresh.yaml#/RefreshRequestLimit'
+          from_a_listing_named:
+            $ref: '../components/examples/storage-by-storage-path-refresh.yaml#/RefreshRequestNamed'
+  responses:
+    '200':
+      description: The refresh is done; what it published.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/RefreshResult.yaml'
+          examples:
+            one_run:
+              $ref: '../components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultRun42'
+            from_the_inventory:
+              $ref: '../components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFromInventory'
+            a_folder_not_registered:
+              $ref: '../components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFolderNotRegistered'
+    '202':
+      description: >-
+        The root is being listed anew, by a listing this call started
+        or by one it joined. The inventory given completes later, and
+        is then put in use.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateInventoryResult.yaml'
+          examples:
+            listing_started:
+              $ref: '../components/examples/inventories.yaml#/CreateInventoryResultStarted'
+    default:
+      $ref: '../components/responses.yaml#/Error'

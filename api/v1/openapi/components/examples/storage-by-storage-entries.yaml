@@ -1,0 +1,212 @@
+EntryPageRuns:
+  summary: Inside `atlas/runs` on the Filesystem, read live (`source=live`)
+  description: >-
+    A folder that is registered, a file that is not, a symbolic link,
+    and a file whose name is not UTF-8 and so has no `path`.
+  value:
+    items:
+      - path: atlas/runs/42
+        display_name: '42'
+        raw_key: null
+        kind: directory
+        entry: null
+        subtree: null
+        issue: null
+        raw_link_target: null
+        effective_tags:
+          project:
+            value: atlas
+            inherited: true
+            inherited_from: atlas
+          retention:
+            value: scratch
+            inherited: false
+            inherited_from: null
+          site:
+            value: lab-2
+            inherited: true
+            inherited_from: ''
+        registration:
+          storage_id: fs_d6jc2s8fctc5g3p2m7g0
+          path: atlas/runs/42
+          registered_at: '2026-11-20T09:30:00.000000000Z'
+          updated_at: '2026-11-25T16:49:12.301554870Z'
+          description: 'Run 42: baseline'
+          tags:
+            retention: scratch
+          effective_tags:
+            project:
+              value: atlas
+              inherited: true
+              inherited_from: atlas
+            retention:
+              value: scratch
+              inherited: false
+              inherited_from: null
+            site:
+              value: lab-2
+              inherited: true
+              inherited_from: ''
+          attributes:
+            git.commit: a1b2c3d
+            seed: 7
+            complete: true
+          observation:
+            observed_at: '2026-11-25T16:48:43.007311250Z'
+            source: live
+            inventory_id: null
+            kind: directory
+            coverage: full
+            entry: null
+            subtree:
+              file_count: 1204
+              size_bytes: 52143817216
+              allocated_bytes: 52144021504
+              unsized_files: 0
+              unmeasured_entries: 0
+              last_modified_at: '2026-11-20T09:12:44.000000000Z'
+            exclusions:
+              permission_denied: 0
+              nested_mount: 0
+              symlink: 0
+              over_budget: 0
+              io_error: 0
+      - path: atlas/runs/config.yaml
+        display_name: config.yaml
+        raw_key: null
+        kind: file
+        entry:
+          size_bytes: 13345
+          allocated_bytes: 16384
+          last_modified_at: '2026-11-20T09:12:44.000000000Z'
+        subtree: null
+        issue: null
+        raw_link_target: null
+        effective_tags:
+          project:
+            value: atlas
+            inherited: true
+            inherited_from: atlas
+          retention:
+            value: keep
+            inherited: true
+            inherited_from: atlas
+          site:
+            value: lab-2
+            inherited: true
+            inherited_from: ''
+        registration: null
+      - path: atlas/runs/latest
+        display_name: latest
+        raw_key: null
+        kind: symlink
+        entry: null
+        subtree: null
+        issue: null
+        raw_link_target: NDI=
+        effective_tags:
+          project:
+            value: atlas
+            inherited: true
+            inherited_from: atlas
+          retention:
+            value: keep
+            inherited: true
+            inherited_from: atlas
+          site:
+            value: lab-2
+            inherited: true
+            inherited_from: ''
+        registration: null
+      - path: null
+        display_name: "notes-�.txt"
+        raw_key: YXRsYXMvcnVucy9ub3Rlcy3/LnR4dA==
+        kind: file
+        entry:
+          size_bytes: 120
+          allocated_bytes: 4096
+          last_modified_at: '2026-11-21T14:00:09.512000000Z'
+        subtree: null
+        issue: null
+        raw_link_target: null
+        registration: null
+    total: 4
+    next_cursor: null
+    listing:
+      source: live
+      inventory_id: null
+      observed_at: '2026-11-25T16:51:10.000912004Z'
+      coverage: full
+    warnings: []
+EntryPageNamesOnly:
+  summary: Inside `atlas/runs` on the Filesystem, from a listing of names alone
+  description: >-
+    The inventory in use records no length, space on disk or time: a
+    file, and a folder whose files are counted and not sized. Both are
+    counted in the warning, and the listing, which read every entry,
+    is `full`.
+  value:
+    items:
+      - path: atlas/runs/config.yaml
+        display_name: config.yaml
+        raw_key: null
+        kind: file
+        entry:
+          size_bytes: null
+          allocated_bytes: null
+          last_modified_at: null
+        subtree: null
+        issue: null
+        raw_link_target: null
+        effective_tags:
+          project:
+            value: atlas
+            inherited: true
+            inherited_from: atlas
+          retention:
+            value: keep
+            inherited: true
+            inherited_from: atlas
+          site:
+            value: lab-2
+            inherited: true
+            inherited_from: ''
+        registration: null
+      - path: atlas/runs/logs
+        display_name: logs
+        raw_key: null
+        kind: directory
+        entry: null
+        subtree:
+          file_count: 86
+          size_bytes: null
+          allocated_bytes: null
+          unsized_files: 86
+          unmeasured_entries: 87
+          last_modified_at: null
+        issue: null
+        raw_link_target: null
+        effective_tags:
+          project:
+            value: atlas
+            inherited: true
+            inherited_from: atlas
+          retention:
+            value: keep
+            inherited: true
+            inherited_from: atlas
+          site:
+            value: lab-2
+            inherited: true
+            inherited_from: ''
+        registration: null
+    total: 2
+    next_cursor: null
+    listing:
+      source: inventory
+      inventory_id: inv_d6jh7c0fctc5g3p2m7n0
+      observed_at: '2026-11-23T22:40:00.000000000Z'
+      coverage: full
+    warnings:
+      - code: unknown_lengths
+        count: 2

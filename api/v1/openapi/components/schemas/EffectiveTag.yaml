@@ -1,0 +1,20 @@
+type: object
+description: One tag that applies to a path, and where its value is set.
+required: [value, inherited, inherited_from]
+properties:
+  value:
+    $ref: 'TagValue.yaml'
+  inherited:
+    type: boolean
+    description: False when the value is set on the path itself.
+  inherited_from:
+    type: string
+    nullable: true
+    description: >-
+      The path the value is set on, in the same storage; null when it
+      is set on the path itself. The root is the empty string, which
+      is why `inherited` exists: test that, not this.
+example:
+  value: lab-2
+  inherited: true
+  inherited_from: ''

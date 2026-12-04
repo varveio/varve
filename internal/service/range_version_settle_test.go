@@ -1,0 +1,725 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/reader/du"
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/storage"
+)
+
+// listedRows is a listing held in memory, in key order, read as a
+// Filesystem inventory is: a lookup of a path finds its file's row or its
+// directory's, and a walk hands on a directory's row and every row under
+// it.
+type listedRows []listing.Entry
+
+func (rows listedRows) Lookup(_ context.Context, key []byte) (listing.LookupResult, error) {
+	for _, entry := range rows {
+		if bytes.Equal(entry.Key, key) || string(entry.Key) == string(key)+"/" {
+			return listing.LookupResult{State: listing.LookupPresent, Entry: &entry}, nil
+		}
+	}
+	return listing.LookupResult{State: listing.LookupUnknown}, nil
+}
+
+func (rows listedRows) Walk(_ context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	var under []listing.Entry
+	for _, entry := range rows {
+		if bytes.HasPrefix(entry.Key, request.Prefix) {
+			under = append(under, entry)
+		}
+	}
+	if len(under) == 0 {
+		return listing.WalkSummary{}, listing.ErrNotFound
+	}
+	return listing.WalkSummary{Entries: int64(len(under)), Complete: true}, emit(listing.WalkBatch{Entries: under})
+}
+
+func (rows listedRows) Page(context.Context, listing.PageRequest) (listing.Page, error) {
+	return listing.Page{}, errors.New("not paged")
+}
+
+func (rows listedRows) Close() error { return nil }
+
+// listedDevice is the device of every row a test puts on the listing
+// root's device.
+const listedDevice = uint64(7)
+
+var (
+	settleOld = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	settleMid = settleOld.Add(time.Hour)
+	settleNew = settleOld.Add(2 * time.Hour)
+)
+
+// row is a row of kind at key with size bytes, 4096 on disk, modified at
+// modified, with one link, on the root's device.
+func row(key string, kind listing.Kind, size int64, modified time.Time) listing.Entry {
+	allocated, device, inode, links := int64(4096), listedDevice, uint64(len(key)), uint32(1)
+	return listing.Entry{Key: []byte(key), Kind: kind, Size: &size, AllocatedBytes: &allocated, LastModified: &modified, Device: &device, Inode: &inode, Links: &links}
+}
+
+func fileRow(key string, size int64, modified time.Time) listing.Entry {
+	return row(key, listing.KindFile, size, modified)
+}
+
+func dirRow(key string) listing.Entry {
+	return row(key, listing.KindDir, 4096, settleOld)
+}
+
+// settleVersion is the version every settled figure in these tests is of.
+var settleVersion = storage.InventoryVersion{InventoryID: extid.Payload{1}, ManifestSHA256: strings.Repeat("a", 64)}
+
+// savedDirectory is a directory's full figure read from settleVersion.
+func savedDirectory(files, size, allocated int64, newest time.Time) *storage.ObservationRecord {
+	inventory := settleVersion.InventoryID
+	return &storage.ObservationRecord{
+		Kind:        observation.KindDirectory,
+		Coverage:    observation.CoverageFull,
+		Stats:       &storage.StatsRecord{Count: files, Bytes: allocated, SizeBytes: &size, AllocatedBytes: &allocated, ModifiedAt: &newest},
+		Source:      storage.ObservationSourceInventory,
+		Run:         settleVersion.ManifestSHA256,
+		InventoryID: &inventory,
+	}
+}
+
+// replacedFolder are the keys a refresh of p/f/ replaces, read from the
+// ranges swath names for it, with the keys of p stated again when
+// restated.
+func replacedFolder(t *testing.T, restated bool) replacedKeys {
+	t.Helper()
+	exact := func(key string) reader.RefreshedRange {
+		return reader.RefreshedRange{StartKey: []byte(key), EndKey: []byte(key + "\x00")}
+	}
+	var ranges []reader.RefreshedRange
+	if restated {
+		ranges = append(ranges, exact("p"), exact("p/"))
+	}
+	ranges = append(ranges, exact("p/f"), reader.RefreshedRange{StartKey: []byte("p/f/"), EndKey: []byte("p/f0")})
+
+	keys, err := replacedIn(ranges)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return keys
+}
+
+// tallied sums rows at the keys a refresh of p/f/ replaces, with p/ stated
+// again when restated, for p/ and the root.
+func tallied(t *testing.T, rows listedRows, restated bool) replacedRows {
+	t.Helper()
+	slices.SortFunc(rows, func(left, right listing.Entry) int { return bytes.Compare(left.Key, right.Key) })
+	keys := replacedFolder(t, restated)
+	device := listedDevice
+	replaced, err := tallyReplaced(t.Context(), rows, keys, []string{"", "p/"}, &device, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return replaced
+}
+
+// TestSettleSavedReplacesTheFolderContribution: with every guard holding,
+// the parent's figure is its saved one less the hidden rows plus the
+// patch's, each field on its own, and rows outside the replaced keys do not
+// count.
+func TestSettleSavedReplacesTheFolderContribution(t *testing.T) {
+	hidden := tallied(t, listedRows{dirRow("p/"), dirRow("p/f/"), fileRow("p/f/a", 10, settleOld), fileRow("p/f/b", 20, settleOld), fileRow("p/f.txt", 99, settleNew)}, false)
+	patch := tallied(t, listedRows{dirRow("p/"), dirRow("p/f/"), fileRow("p/f/a", 10, settleOld), fileRow("p/f/c", 5, settleMid), fileRow("p/f/d", 7, settleMid)}, false)
+
+	// p held f's two files and three others: 5 files of 130 bytes, six
+	// entries' blocks more than f's three.
+	saved := savedDirectory(5, 130, 9*4096, settleOld)
+	saved.SymlinkCount = 2
+	settled, err := settleSaved(saved, settleVersion, unreadGaps{}, hidden, patch, "p/")
+	if err != nil {
+		t.Fatalf("settleSaved = %v, want the saved figure settled", err)
+	}
+
+	stats := settled.Stats
+	if stats.Count != 6 || *stats.SizeBytes != 122 || *stats.AllocatedBytes != 10*4096 || stats.Bytes != 10*4096 || settled.SymlinkCount != 2 {
+		t.Errorf("settled = %d files, %d bytes, %d on disk, %d links; want 6, 122, %d, 2", stats.Count, *stats.SizeBytes, *stats.AllocatedBytes, settled.SymlinkCount, 10*4096)
+	}
+	if !stats.ModifiedAt.Equal(settleMid) {
+		t.Errorf("newest = %v, want the patch's %v", stats.ModifiedAt, settleMid)
+	}
+	if settled.Coverage != observation.CoverageFull || settled.Kind != observation.KindDirectory {
+		t.Errorf("settled = %s %s, want a full directory", settled.Coverage, settled.Kind)
+	}
+}
+
+// TestSettleSavedKeepsAnUnknownFieldUnknown: the root of a whole listing
+// has no space on disk of its own, and a figure may lack its files'
+// length. Neither stops the other fields from being settled.
+func TestSettleSavedKeepsAnUnknownFieldUnknown(t *testing.T) {
+	hidden := tallied(t, listedRows{dirRow("p/f/"), fileRow("p/f/a", 10, settleOld)}, false)
+	patch := tallied(t, listedRows{dirRow("p/f/"), fileRow("p/f/a", 10, settleOld), fileRow("p/f/b", 5, settleMid)}, false)
+
+	root := savedDirectory(3, 50, 0, settleOld)
+	root.Stats.AllocatedBytes = nil
+	settled, err := settleSaved(root, settleVersion, unreadGaps{}, hidden, patch, "")
+	if err != nil {
+		t.Fatalf("a root with no space on disk: %v, want it settled", err)
+	}
+	if settled.Stats.AllocatedBytes != nil || settled.Stats.Count != 4 || *settled.Stats.SizeBytes != 55 {
+		t.Errorf("root = %+v, want 4 files of 55 bytes and no space on disk", settled.Stats)
+	}
+
+	unsized := savedDirectory(3, 0, 5*4096, settleOld)
+	unsized.Stats.SizeBytes = nil
+	settled, err = settleSaved(unsized, settleVersion, unreadGaps{}, hidden, patch, "p/")
+	if err != nil {
+		t.Fatalf("a figure with no length: %v, want it settled", err)
+	}
+	if settled.Stats.SizeBytes != nil || settled.Stats.Count != 4 || *settled.Stats.AllocatedBytes != 6*4096 {
+		t.Errorf("unsized = %+v, want 4 files, no length, %d on disk", settled.Stats, 6*4096)
+	}
+}
+
+// TestSettleSavedGuards: each guard that fails sends the figure to be
+// measured again, by its own error.
+func TestSettleSavedGuards(t *testing.T) {
+	plain := listedRows{dirRow("p/f/"), fileRow("p/f/a", 10, settleOld)}
+	with := func(change func(*listing.Entry)) listedRows {
+		changed := fileRow("p/f/x", 3, settleOld)
+		change(&changed)
+		return append(slices.Clone(plain), changed)
+	}
+	two, other := uint32(2), listedDevice+1
+
+	elsewhere := func(change func(*storage.ObservationRecord)) *storage.ObservationRecord {
+		saved := savedDirectory(5, 100, 9*4096, settleNew)
+		change(saved)
+		return saved
+	}
+
+	for _, test := range []struct {
+		name   string
+		saved  *storage.ObservationRecord
+		hidden listedRows
+		patch  listedRows
+		device *uint64
+		want   error
+	}{
+		{name: "never observed", saved: nil, want: errSavedElsewhere},
+		{name: "measured from another version", saved: elsewhere(func(saved *storage.ObservationRecord) { saved.Run = strings.Repeat("b", 64) }), want: errSavedElsewhere},
+		{name: "measured from another inventory", saved: elsewhere(func(saved *storage.ObservationRecord) { saved.InventoryID = &extid.Payload{2} }), want: errSavedElsewhere},
+		{name: "measured live", saved: elsewhere(func(saved *storage.ObservationRecord) { saved.Source = storage.ObservationSourceLive }), want: errSavedElsewhere},
+		{name: "truncated coverage", saved: elsewhere(func(saved *storage.ObservationRecord) { saved.Coverage = observation.CoverageTruncated }), want: errSavedElsewhere},
+		{name: "a file, not a directory", saved: elsewhere(func(saved *storage.ObservationRecord) { saved.Kind = observation.KindFile }), want: errSavedElsewhere},
+		{name: "no time on the parent", saved: elsewhere(func(saved *storage.ObservationRecord) { saved.Stats.ModifiedAt = nil }), want: errNewestRemoved},
+		{name: "a patch row without a size", patch: with(func(entry *listing.Entry) { entry.Size = nil }), want: errRowsIncomplete},
+		{name: "a patch row without a time", patch: with(func(entry *listing.Entry) { entry.LastModified = nil }), want: errRowsIncomplete},
+		{name: "a patch row without space on disk", patch: with(func(entry *listing.Entry) { entry.AllocatedBytes = nil }), want: errRowsIncomplete},
+		{name: "a hidden row without a time", hidden: with(func(entry *listing.Entry) { entry.LastModified = nil }), want: errRowsIncomplete},
+		{name: "a row of unread kind", patch: with(func(entry *listing.Entry) { entry.Kind = listing.KindUnknown }), want: errRowsIncomplete},
+		{name: "a row with no link count", patch: with(func(entry *listing.Entry) { entry.Links = nil }), want: errRowsIncomplete},
+		{name: "a hard-linked file in the patch", patch: with(func(entry *listing.Entry) { entry.Links = &two }), want: errRowsLinked},
+		{name: "a hard-linked file among the hidden rows", hidden: with(func(entry *listing.Entry) { entry.Links = &two }), want: errRowsLinked},
+		{name: "a hard-linked symbolic link", patch: with(func(entry *listing.Entry) { entry.Kind, entry.Links = listing.KindSymlink, &two }), want: errRowsLinked},
+		{name: "a new nested mount", patch: with(func(entry *listing.Entry) {
+			entry.Key, entry.Kind, entry.Device = []byte("p/f/x/"), listing.KindDir, &other
+		}), want: errRowsOffDevice},
+		{name: "a changed device", patch: with(func(entry *listing.Entry) { entry.Device = &other }), want: errRowsOffDevice},
+		{name: "an unknown root device", device: new(uint64), want: errRowsOffDevice},
+		{name: "a figure smaller than the hidden rows", saved: savedDirectory(0, 0, 0, settleNew), want: errFigureInconsistent},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			saved, hidden, patch := test.saved, test.hidden, test.patch
+			if saved == nil && test.name != "never observed" {
+				saved = savedDirectory(5, 100, 9*4096, settleNew)
+			}
+			if hidden == nil {
+				hidden = slices.Clone(plain)
+			}
+			if patch == nil {
+				patch = slices.Clone(plain)
+			}
+			device := listedDevice
+			if test.device != nil {
+				device = *test.device
+			}
+
+			keys := replacedFolder(t, false)
+			was, err := tallyReplaced(t.Context(), hidden, keys, []string{"", "p/"}, &device, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			becomes, err := tallyReplaced(t.Context(), patch, keys, []string{"", "p/"}, &device, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := settleSaved(saved, settleVersion, unreadGaps{}, was, becomes, "p/"); !errors.Is(err, test.want) {
+				t.Fatalf("settleSaved = %v, want %v", err, test.want)
+			}
+			if _, err := settleSaved(savedDirectory(5, 100, 9*4096, settleNew), settleVersion, unreadGaps{}, tallied(t, slices.Clone(plain), false), tallied(t, slices.Clone(plain), false), "p/"); err != nil {
+				t.Fatalf("with no guard failing, settleSaved = %v", err)
+			}
+		})
+	}
+}
+
+// TestCountsEveryRow: in a listing that places every unread entry a full
+// figure counts every row; in one with unplaced unread entries, only a
+// figure read from the inventory and truncated by exactly those entries
+// does, while no measure can have stopped at the limit on hard-linked
+// files, and it settles with its coverage and unread counts kept.
+func TestCountsEveryRow(t *testing.T) {
+	read := func(change func(*storage.ObservationRecord)) *storage.ObservationRecord {
+		saved := savedDirectory(5, 100, 9*4096, settleNew)
+		saved.Coverage, saved.IOErrorCount = observation.CoverageTruncated, 2
+		saved.UnreadEntriesOnly = new(int64(2))
+		change(saved)
+		return saved
+	}
+	unchanged := func(*storage.ObservationRecord) {}
+	two := unreadGaps{entries: 2, unreadOnly: true}
+
+	for _, test := range []struct {
+		name  string
+		saved *storage.ObservationRecord
+		gaps  unreadGaps
+		want  bool
+	}{
+		{name: "full, nothing unplaced", saved: savedDirectory(5, 100, 9*4096, settleNew), want: true},
+		{name: "truncated, nothing unplaced", saved: read(unchanged)},
+		{name: "read from the inventory, truncated by the unplaced entries", saved: read(unchanged), gaps: two, want: true},
+		{name: "inventory tally stopped", saved: read(unchanged), gaps: unreadGaps{entries: 2}},
+		{name: "saved measure stopped", saved: read(func(saved *storage.ObservationRecord) {
+			saved.UnreadEntriesOnly = nil
+		}), gaps: two},
+		{name: "another unread-only count", saved: read(func(saved *storage.ObservationRecord) {
+			saved.UnreadEntriesOnly = new(int64(1))
+		}), gaps: two},
+		{name: "full among unplaced entries", saved: savedDirectory(5, 100, 9*4096, settleNew), gaps: two},
+		{name: "another count of I/O errors", saved: read(func(saved *storage.ObservationRecord) {
+			saved.IOErrorCount = 3
+		}), gaps: two},
+		{name: "a live figure", saved: read(func(saved *storage.ObservationRecord) {
+			saved.Source, saved.InventoryID, saved.Run, saved.WrittenInto = storage.ObservationSourceLive, nil, "", &settleVersion
+		}), gaps: two},
+		{name: "stopped with folders left", saved: read(func(saved *storage.ObservationRecord) { saved.BudgetCount = 1 }), gaps: two},
+		{name: "holding a mount", saved: read(func(saved *storage.ObservationRecord) { saved.NestedMountCount = 1 }), gaps: two},
+		{name: "refused an entry", saved: read(func(saved *storage.ObservationRecord) { saved.PermissionDeniedCount = 1 }), gaps: two},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := countsEveryRow(test.saved, test.gaps, false); got != test.want {
+				t.Fatalf("countsEveryRow = %v, want %v", got, test.want)
+			}
+
+			plain := listedRows{dirRow("p/f/"), fileRow("p/f/a", 10, settleOld)}
+			added := append(slices.Clone(plain), fileRow("p/f/b", 7, settleOld))
+			settled, err := settleSaved(test.saved, settleVersion, test.gaps, tallied(t, plain, false), tallied(t, added, false), "p/")
+			if !test.want {
+				if !errors.Is(err, errSavedElsewhere) {
+					t.Fatalf("settleSaved = %v, want %v", err, errSavedElsewhere)
+				}
+				return
+			}
+			if err != nil || settled.Stats.Count != 6 || settled.Coverage != test.saved.Coverage || settled.IOErrorCount != test.saved.IOErrorCount {
+				t.Fatalf("settled = %+v (%+v), %v; want 6 files with the saved coverage and unread counts", settled, settled.Stats, err)
+			}
+		})
+	}
+}
+
+func TestUnreadGaps(t *testing.T) {
+	metadata := func(unread int64) reader.Metadata {
+		return reader.Metadata{Coverage: &reader.Coverage{Unreadable: &unread}}
+	}
+	for _, test := range []struct {
+		before, after int64
+		saved         *int64
+		want          unreadGaps
+		carries       bool
+	}{
+		{carries: true},
+		{before: 1, after: 1, saved: new(int64(1)), want: unreadGaps{entries: 1, unreadOnly: true}, carries: true},
+		{before: 1, after: 1, want: unreadGaps{entries: 1}},
+		{before: 2, after: 1, saved: new(int64(1)), want: unreadGaps{entries: 1}},
+		{before: 1, after: 1, saved: new(int64(2)), want: unreadGaps{entries: 1}},
+	} {
+		got := gapsOf(metadata(test.before), metadata(test.after), test.saved)
+		if got != test.want || got.carriesFigures() != test.carries {
+			t.Errorf("gapsOf with %d previous and %d new unread entries = %+v, carries %v, want %+v, carries %v", test.before, test.after, got, got.carriesFigures(), test.want, test.carries)
+		}
+	}
+}
+
+// TestSettleNewest: the newest time is known when the new rows are at
+// least as new as the saved time, or the hidden rows were older than it;
+// when the hidden rows may have held the newest file and the new rows are
+// older, it is not.
+func TestSettleNewest(t *testing.T) {
+	sums := func(files int64, newest *time.Time) replacedRows {
+		rows := listedRows{dirRow("p/f/")}
+		for index := range files {
+			rows = append(rows, fileRow("p/f/"+string(rune('a'+index)), 1, *newest))
+		}
+		return tallied(t, rows, false)
+	}
+
+	for _, test := range []struct {
+		name            string
+		parent          time.Time
+		was, becomes    *time.Time
+		files, replaced int64
+		want            *time.Time
+		wantErr         error
+	}{
+		{name: "the new rows are newer", parent: settleMid, was: &settleOld, becomes: &settleNew, files: 1, replaced: 1, want: &settleNew},
+		{name: "the new rows are as new", parent: settleMid, was: &settleMid, becomes: &settleMid, files: 1, replaced: 1, want: &settleMid},
+		{name: "the hidden rows were older", parent: settleNew, was: &settleOld, becomes: &settleMid, files: 1, replaced: 1, want: &settleNew},
+		{name: "the hidden rows held no file", parent: settleNew, becomes: &settleMid, files: 0, replaced: 1, want: &settleNew},
+		{name: "the newest file was hidden and the new rows are older", parent: settleNew, was: &settleNew, becomes: &settleMid, files: 1, replaced: 1, wantErr: errNewestRemoved},
+		{name: "the newest file was hidden and nothing replaces it", parent: settleNew, was: &settleNew, files: 1, replaced: 0, wantErr: errNewestRemoved},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			saved := savedDirectory(9, 100, 20*4096, test.parent)
+			settled, err := settleSaved(saved, settleVersion, unreadGaps{}, sums(test.files, test.was), sums(test.replaced, test.becomes), "p/")
+			if !errors.Is(err, test.wantErr) {
+				t.Fatalf("settleSaved = %v, want %v", err, test.wantErr)
+			}
+			if test.wantErr == nil && !settled.Stats.ModifiedAt.Equal(*test.want) {
+				t.Fatalf("newest = %v, want %v", settled.Stats.ModifiedAt, test.want)
+			}
+		})
+	}
+
+	// A directory that held no file takes the new rows' time.
+	empty := savedDirectory(0, 0, 4096, settleOld)
+	empty.Stats.ModifiedAt = nil
+	settled, err := settleSaved(empty, settleVersion, unreadGaps{}, sums(0, nil), sums(1, &settleMid), "p/")
+	if err != nil || !settled.Stats.ModifiedAt.Equal(settleMid) {
+		t.Fatalf("an empty directory = (%+v, %v), want the new rows' time", settled.Stats, err)
+	}
+}
+
+// TestSettleTotals: an inventory's totals are settled like a saved figure,
+// an unknown total staying unknown, and measured again when its listing
+// left something out or a guard on the rows fails.
+func TestSettleTotals(t *testing.T) {
+	hidden := tallied(t, listedRows{dirRow("p/f/"), fileRow("p/f/a", 10, settleOld)}, false)
+	patch := tallied(t, listedRows{dirRow("p/f/"), fileRow("p/f/a", 10, settleOld), fileRow("p/f/b", 5, settleMid)}, false)
+	files, size := int64(40), int64(1000)
+	totals := storage.InventoryTotals{ObjectCount: &files, TotalBytes: &size}
+
+	settled, err := settleTotals(totals, false, unreadGaps{}, hidden, patch)
+	if err != nil || *settled.ObjectCount != 41 || *settled.TotalBytes != 1005 || settled.AllocatedBytes != nil {
+		t.Fatalf("settleTotals = (%+v, %v), want 41 files of 1005 bytes and no space on disk", settled, err)
+	}
+	if _, err := settleTotals(totals, true, unreadGaps{}, hidden, patch); !errors.Is(err, errSavedElsewhere) {
+		t.Fatalf("a listing that left something out: %v, want %v", err, errSavedElsewhere)
+	}
+	if _, err := settleTotals(totals, true, unreadGaps{entries: 1}, hidden, patch); !errors.Is(err, errSavedElsewhere) {
+		t.Fatalf("a listing with unread entries, past the limit on hard-linked files: %v, want %v", err, errSavedElsewhere)
+	}
+	settled, err = settleTotals(totals, true, unreadGaps{entries: 1, unreadOnly: true}, hidden, patch)
+	if err != nil || *settled.ObjectCount != 41 || *settled.TotalBytes != 1005 {
+		t.Fatalf("a listing truncated by its unread entries: (%+v, %v), want 41 files of 1005 bytes", settled, err)
+	}
+
+	two := uint32(2)
+	linkedFile := fileRow("p/f/l", 1, settleOld)
+	linkedFile.Links = &two
+	linked := tallied(t, listedRows{dirRow("p/f/"), linkedFile}, false)
+	if _, err := settleTotals(totals, false, unreadGaps{}, hidden, linked); !errors.Is(err, errRowsLinked) {
+		t.Fatalf("a hard-linked file: %v, want %v", err, errRowsLinked)
+	}
+}
+
+// TestTallyReplacedReadsOnlyTheReplacedKeys: the walked directory's path
+// as a file's key, its subtree, and each restated directory's own row are
+// summed; a sibling that sorts between them, and what a restated directory
+// holds elsewhere, are not.
+func TestTallyReplacedReadsOnlyTheReplacedKeys(t *testing.T) {
+	rows := listedRows{
+		dirRow("p/"),
+		fileRow("p/a.txt", 1000, settleOld),
+		fileRow("p/f", 3, settleOld),
+		fileRow("p/f-1", 2000, settleOld),
+		fileRow("p/f.txt", 4000, settleOld),
+		dirRow("p/f/"),
+		fileRow("p/f/a", 10, settleOld),
+		dirRow("p/f/sub/"),
+		fileRow("p/f/sub/b", 20, settleOld),
+	}
+
+	replaced := tallied(t, rows, true)
+	under := replaced.under("p/")
+	if under.Files != 3 || under.Size != 33 || under.Allocated != 6*4096 {
+		t.Errorf("under p/ = %d files, %d bytes, %d on disk; want 3, 33, %d", under.Files, under.Size, under.Allocated, 6*4096)
+	}
+	if all := replaced.under(""); all.Files != under.Files || all.Size != under.Size || all.Allocated != under.Allocated {
+		t.Errorf("under the root = %+v, want what p/ holds, %+v", all, under)
+	}
+	if !replaced.whole() || !replaced.singlyLinked() || !replaced.onRootDevice() {
+		t.Errorf("guards = %+v, want all holding", replaced)
+	}
+}
+
+// TestReplacedInRefusesARangeOfNoFolder: key ranges that are not one
+// folder's subtree and keys alone, such as a Bucket's prefix that ends
+// short of a "/", or no folder's range at all, name no replaced keys.
+func TestReplacedInRefusesARangeOfNoFolder(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		ranges []reader.RefreshedRange
+	}{
+		{name: "a prefix of no folder", ranges: []reader.RefreshedRange{{StartKey: []byte("p/f"), EndKey: []byte("p/g")}}},
+		{name: "keys alone", ranges: []reader.RefreshedRange{{StartKey: []byte("p/f"), EndKey: []byte("p/f\x00")}}},
+		{name: "two folders", ranges: []reader.RefreshedRange{{StartKey: []byte("p/"), EndKey: []byte("p0")}, {StartKey: []byte("q/"), EndKey: []byte("q0")}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if keys, err := replacedIn(test.ranges); err == nil {
+				t.Fatalf("replacedIn = %+v, want an error", keys)
+			}
+		})
+	}
+}
+
+// rootRows is a listing's top level held in memory, read by the pages
+// that find its root's device (localfs.InventoryRootDevice): a page of
+// the root is every row, and a page under a directory is its one entry.
+type rootRows struct {
+	listedRows
+}
+
+func (rows rootRows) Page(_ context.Context, request listing.PageRequest) (listing.Page, error) {
+	if len(request.Prefix) == 0 {
+		return listing.Page{Entries: rows.listedRows}, nil
+	}
+	return listing.Page{Entries: []listing.Entry{fileRow(string(request.Prefix)+"f", 1, settleOld)}}, nil
+}
+
+// TestSameRootDevice: two versions of a listing read other paths alike
+// only when both show one device for the listing's root.
+func TestSameRootDevice(t *testing.T) {
+	onDevice := func(device *uint64) localfs.Inventory {
+		directory := dirRow("a/")
+		directory.Device = device
+		return localfs.Inventory{Lister: rootRows{listedRows{directory}}}
+	}
+	other := listedDevice + 1
+
+	for _, test := range []struct {
+		name          string
+		before, after *uint64
+		want          bool
+	}{
+		{name: "the same device", before: new(listedDevice), after: new(listedDevice), want: true},
+		{name: "another device", before: new(listedDevice), after: &other},
+		{name: "no device in the new version", before: new(listedDevice)},
+		{name: "no device in either"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			same, err := sameRootDevice(t.Context(), onDevice(test.before), onDevice(test.after))
+			if err != nil || same != test.want {
+				t.Fatalf("sameRootDevice = %v, %v; want %v", same, err, test.want)
+			}
+		})
+	}
+}
+
+// replacementInventory uses the in-memory page and walk with exact lookups
+// that mark matching rows present.
+type replacementInventory struct {
+	reversedInventory
+}
+
+func (inventory replacementInventory) Lookup(ctx context.Context, key []byte) (listing.LookupResult, error) {
+	return listedRows(inventory.entries).Lookup(ctx, key)
+}
+
+// TestFilesystemSettlementWithNestedMounts compares ancestor settlement
+// with an independent recount of the new inventory.
+func TestFilesystemSettlementWithNestedMounts(t *testing.T) {
+	unread := int64(1)
+	other := listedDevice + 1
+	mount := func(key string) listing.Entry {
+		entry := dirRow(key)
+		entry.Device = &other
+		return entry
+	}
+	work := func(modified time.Time) []listing.Entry {
+		return []listing.Entry{dirRow("p/"), dirRow("p/f/"), fileRow("p/f/a", 10, modified), fileRow("survivor", 1, settleNew)}
+	}
+	stable := append([]listing.Entry{mount("disk/")}, work(settleOld)...)
+	newStable := append([]listing.Entry{mount("disk/")}, work(settleNew)...)
+	newStable = append(newStable, fileRow("p/f/b", 7, settleNew))
+	anchor := fileRow("a/file", 3, settleNew)
+	anchor.Device = &other
+	changedDevice := []listing.Entry{mount("a/"), anchor, mount("disk/"), fileRow("survivor", 1, settleNew)}
+	restatedMount := []listing.Entry{dirRow("a/"), fileRow("a/file", 3, settleOld), mount("disk/"), mount("p/")}
+	sortedRows := func(rows []listing.Entry) []listing.Entry {
+		rows = slices.Clone(rows)
+		slices.SortFunc(rows, func(left, right listing.Entry) int { return bytes.Compare(left.Key, right.Key) })
+		return rows
+	}
+	for _, test := range []struct {
+		name          string
+		before, after []listing.Entry
+		liveBefore    uint64
+		restated      bool
+		settles       bool
+		sameDevice    bool
+	}{
+		{name: "sibling_mount", before: stable, after: newStable, settles: true, sameDevice: true},
+		{name: "changed_device", before: stable, after: changedDevice},
+		{name: "unknown_old_device", before: []listing.Entry{mount("disk/")}, after: newStable, liveBefore: listedDevice},
+		{name: "unknown_new_device", before: stable, after: []listing.Entry{mount("disk/"), fileRow("survivor", 1, settleNew)}},
+		{name: "boundary_appears", before: stable, after: append(slices.Clone(newStable), mount("p/f/m/")), sameDevice: true},
+		{name: "boundary_disappears", before: append(slices.Clone(stable), mount("p/f/m/")), after: newStable, sameDevice: true},
+		{name: "boundary_count_grows", before: append(slices.Clone(stable), mount("p/f/m/")), after: append(slices.Clone(newStable), mount("p/f/m/"), mount("p/f/n/")), sameDevice: true},
+		{name: "boundary_stays_inside", before: append(slices.Clone(stable), mount("p/f/m/")), after: append(slices.Clone(newStable), mount("p/f/m/")), sameDevice: true},
+		{name: "boundary_moves_inside", before: append(slices.Clone(stable), mount("p/f/m/")), after: append(slices.Clone(newStable), mount("p/f/n/")), sameDevice: true},
+		{name: "boundary_in_restated_key", before: restatedMount, after: restatedMount, restated: true, sameDevice: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			oldRows := replacementInventory{reversedInventory{entries: sortedRows(test.before)}}
+			newRows := replacementInventory{reversedInventory{entries: sortedRows(test.after)}}
+			before := localfs.Inventory{Lister: oldRows, Unreadable: unread, UnreadEntriesOnly: &unread}
+			if test.liveBefore != 0 {
+				before.OpenRootDevice = func(context.Context) *uint64 { return &test.liveBefore }
+			}
+			after := localfs.Inventory{Lister: newRows, Unreadable: unread, UnreadEntriesOnly: &unread}
+
+			recount := func(inventory localfs.Inventory) storage.ObservationRecord {
+				t.Helper()
+				results, err := localfs.ObserveInventory(ctx, inventory, observation.Target{}, []string{""}, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				record := storage.ObservationOf(results[0].Result)
+				// Compare the byte count as read back from the record.
+				record.Stats.Bytes = shownBytes(record.Stats.SizeBytes, record.Stats.AllocatedBytes)
+				return record
+			}
+			saved := recount(before)
+			saved.Source, saved.InventoryID, saved.Run = storage.ObservationSourceInventory, &settleVersion.InventoryID, settleVersion.ManifestSHA256
+			if saved.NestedMountCount == 0 || saved.UnreadEntriesOnly == nil {
+				t.Fatalf("saved root has %d mounts and unread-only count %v", saved.NestedMountCount, saved.UnreadEntriesOnly)
+			}
+
+			keys := replacedFolder(t, test.restated)
+			hidden, patch, err := tallyFilesystemReplacement(ctx, before, after, keys, []string{""})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			ranges := &filesystemRanges{}
+			measure := versionMeasure{
+				capture: &versionCapture{
+					inventory: storage.InventoryInUse{ID: settleVersion.InventoryID},
+					handle:    storage.InventoryHandleRecord{ManifestSHA256: settleVersion.ManifestSHA256},
+				},
+				ranges:     ranges,
+				rows:       newRows,
+				metadata:   reader.Metadata{Coverage: &reader.Coverage{Unreadable: &unread}},
+				gaps:       unreadGaps{entries: unread, unreadOnly: true},
+				unreadOnly: &unread,
+			}
+			ancestors, err := measure.ancestors(ctx, []storage.SavedAncestor{{Observation: &saved}}, hidden, patch)
+			if err != nil || len(ancestors) != 1 {
+				t.Fatalf("ancestors = %+v, %v; want one root figure", ancestors, err)
+			}
+
+			var log strings.Builder
+			browser := &inventoryBrowser{logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+			browser.logVersion(ctx, &storage.InventoryVersionUpdate{Ancestors: ancestors}, false, 0)
+			wantLog := "parents_settled=0 parents_measured=1"
+			if test.settles {
+				wantLog = "parents_settled=1 parents_measured=0"
+			}
+			if !strings.Contains(log.String(), wantLog) {
+				t.Fatalf("want %s; got %s", wantLog, log.String())
+			}
+
+			got, want := ancestors[0].Record, recount(after)
+			got.Source, got.InventoryID, got.Run = "", nil, ""
+			got.Stats.Bytes = shownBytes(got.Stats.SizeBytes, got.Stats.AllocatedBytes)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("ancestor stats = %+v, want %+v; mounts = %d, want %d; coverage = %s, want %s", got.Stats, want.Stats, got.NestedMountCount, want.NestedMountCount, got.Coverage, want.Coverage)
+			}
+			if test.settles {
+				totals := func(rows replacementInventory) storage.InventoryTotals {
+					t.Helper()
+					full, err := tallyFilesystemScope(ctx, rows, int64(len(rows.entries)), nil, new(listedDevice))
+					if err != nil {
+						t.Fatal(err)
+					}
+					return storage.InventoryTotals{ObjectCount: &full.files, TotalBytes: full.size, AllocatedBytes: full.allocated}
+				}
+				got, err := settleTotals(totals(oldRows), true, measure.gaps, hidden, patch)
+				if want := totals(newRows); err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("inventory totals = %+v, %v; want %+v", got, err, want)
+				}
+			}
+			if same, err := sameRootDevice(ctx, before, after); err != nil || same != test.sameDevice {
+				t.Fatalf("carry device guard = %v, %v; want %v", same, err, test.sameDevice)
+			}
+		})
+	}
+}
+
+// TestFilesystemSettlementTallyLimits verifies that a stopped inventory
+// tally cannot supply an unread-only qualifier or settle replaced rows.
+func TestFilesystemSettlementTallyLimits(t *testing.T) {
+	first := fileRow("p/f/a", 10, settleOld)
+	first.Links, first.Inode = new(uint32(2)), new(uint64(1))
+	second := fileRow("p/f/b", 20, settleNew)
+	second.Links, second.Inode = new(uint32(2)), new(uint64(2))
+	rows := reversedInventory{entries: []listing.Entry{dirRow("p/"), dirRow("p/f/"), first, second}}
+	unread := int64(1)
+	inventory := localfs.Inventory{Lister: rows, Unreadable: unread, UnreadEntriesOnly: &unread, MaxLinkedFiles: 1}
+
+	t.Run("inventory_refresh", func(t *testing.T) {
+		results, err := localfs.ObserveInventory(t.Context(), inventory, observation.Target{}, []string{""}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := results[0].Result
+		if root.UnreadEntriesOnly != nil || root.Stats.Count != 1 || root.Exclusions.IOError != unread {
+			t.Fatalf("inventory refresh counted %d files, unread-only = %v, I/O errors = %d; want one file, no qualifier and one I/O error", root.Stats.Count, root.UnreadEntriesOnly, root.Exclusions.IOError)
+		}
+	})
+
+	t.Run("replaced_rows", func(t *testing.T) {
+		hidden, patch, err := tallyFilesystemReplacement(t.Context(), inventory, inventory, replacedFolder(t, false), []string{""})
+		if err != nil || !hidden.limited || !patch.limited || !errors.Is(rowsSettle(hidden, patch), errRowsIncomplete) {
+			t.Fatalf("replaced tally limit: hidden=%v patch=%v err=%v; want both tallies stopped", hidden.limited, patch.limited, err)
+		}
+	})
+
+	t.Run("contents_page", func(t *testing.T) {
+		previous := maxLinkedFiles
+		maxLinkedFiles = inventory.MaxLinkedFiles
+		t.Cleanup(func() { maxLinkedFiles = previous })
+
+		page, err := measurePage(t.Context(), reversedInventory{}, []string{"p/f/"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The page's collector enforces the same limit before feeding the
+		// tally. Feed the empty page's tally directly to test its options.
+		if err := page.tally.Add([]listing.Entry{first, second}); !errors.Is(err, du.ErrInodeLimit) {
+			t.Fatalf("contents page tally returned %v; want %v", err, du.ErrInodeLimit)
+		}
+	})
+}

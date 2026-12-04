@@ -1,0 +1,48 @@
+# A whole-Bucket import can be inspected without changing the selection.
+# A digest mismatch leaves both the selection and inventory list intact.
+
+cp $SCENARIO_HELPERS/s3-inventory-listing.zip.b64 listing.zip.b64
+
+# The fixture is a whole listing. Each copy is at a different location.
+stdin listing.zip.b64
+exec python3 -m base64 -d
+cp stdout listing.zip
+exec python3 -m zipfile -e listing.zip selected
+exec python3 -m zipfile -e listing.zip inspect
+exec python3 -m zipfile -e listing.zip rejected
+
+varve storage add s3://fixture-bucket --slug archive --s3-region us-east-1
+varve inventory import archive selected/listing -o json
+stdin stdout
+exec jq -e '.created and .inventory.in_use and .inventory.scope_prefix == null'
+varve storage show archive -o json
+capture SELECTED stdout '"inventory_id": *"(inv_[0-9a-v]{19}[0g])"'
+
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+
+varve inventory import archive inspect/listing --no-use -o json
+stdin stdout
+exec jq -e '.created and .inventory.status == "completed" and .inventory.in_use == false and .inventory.use_error == null and .inventory.scope_prefix == null'
+varve storage show archive --endpoint http://127.0.0.1:$PORT --token-file $VARVE_HOME/serve-token -o json
+stdin stdout
+exec jq -e --arg selected $SELECTED '.inventory_id == $selected'
+varve inventory list archive --all --endpoint http://127.0.0.1:$PORT --token-file $VARVE_HOME/serve-token -o json
+cp stdout before.json
+
+! varve inventory import archive rejected/listing --expected-digest sha256:0000000000000000000000000000000000000000000000000000000000000000 -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error | .code == "INVALID_INVENTORY" and .details.reason == "digest_mismatch"'
+
+varve inventory list archive --all --endpoint http://127.0.0.1:$PORT --token-file $VARVE_HOME/serve-token -o json
+stdin stdout
+exec jq -e --slurpfile before before.json '. == $before[0]'
+varve storage show archive --endpoint http://127.0.0.1:$PORT --token-file $VARVE_HOME/serve-token -o json
+stdin stdout
+exec jq -e --arg selected $SELECTED '.inventory_id == $selected'
+[!windows] interrupt

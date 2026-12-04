@@ -1,0 +1,6 @@
+sets:
+  operation: every command that has an `operation`
+  prints: every command that has `formats`; FORMATS in the help is that list
+  list: every command whose `formats` include `wide`
+  tsv: every command whose `formats` include `tsv`
+  ui: the command `ui`

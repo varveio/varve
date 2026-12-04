@@ -1,0 +1,176 @@
+# Varve agent guide
+
+Read this guide and [CONTRIBUTING.md](CONTRIBUTING.md) before changing Varve.
+
+## Authority
+
+1. This guide governs work in the repository.
+2. The contracts in `api/v1/` define product behavior. The [CLI sources](api/v1/cli/)
+   define commands, flags and output. The [HTTP sources](api/v1/openapi/) define
+   operations, wire shapes and errors. The HTTP contract owns operation
+   semantics. The prose under `api/v1/spec/` is part of both contracts;
+   [api/v1/spec/README.md](api/v1/spec/README.md) lists it.
+3. `docs/` explains the contracts. The user guide lives in `docs/guide/`, concepts live in `docs/concepts/`,
+   the generated reference starts at `docs/reference/README.md`, and
+   `docs/glossary.md` defines terms. `docs/internals/` explains the
+   implementation and never overrides the contracts.
+
+Edit `api/v1/cli/` and `api/v1/openapi/`, or `api/v1/providers/` for provider
+regions. Run `make generate` to rebuild the committed machine-readable bundles. For a
+bundle conflict, resolve the fragments and regenerate. See CONTRIBUTING.md
+for porting contract edits from a pull request that changed the bundles directly.
+
+If formal documents disagree, surface the contradiction and follow the
+authority order. Correct the lower-authority document when the change is in scope.
+
+## Read what the task needs
+
+Start with [docs/README.md](docs/README.md).
+
+| Task | Read |
+|---|---|
+| Writing or editing a page of `docs/` | `docs/style.md`: page kinds, word limits, when to split, sentence rules |
+| Product scope or user behavior | `docs/guide/README.md` and the relevant guide page |
+| CLI command, flag or output | `api/v1/cli/`, its rules in `api/v1/spec/cli/`, `docs/guide/use-output-in-scripts.md` |
+| HTTP operation, wire shape or error | `api/v1/openapi/`, its rules in `api/v1/spec/api/` |
+| Entities, persistence or IDs | OpenAPI schemas, `internal/sqlite/migrations/`, `docs/glossary.md` |
+| Implementation | [Contributor index](docs/internals/README.md) and [package map](docs/internals/packages.md) |
+| Local path walking or aggregation | `docs/concepts/targets.md`, `docs/guide/known-limits.md` |
+| Browser UI | `docs/concepts/server.md` |
+| Build, generation or release | `CONTRIBUTING.md`, `RELEASING.md` |
+| Acceptance, or writing a scenario | `acceptance/README.md`: a scenario is one behaviour, written for a person to read (*Add a scenario*) |
+
+## Product floor
+
+- Filesystems and Buckets are storage. A machine owns its Filesystems.
+  A registered path belongs to one storage and is identified by that storage
+  and its path. Machines and cloud accounts have no registered paths of
+  their own. Use `Machine`, `Path`, `Observation` and `refreshPath` in the
+  HTTP contract for the details.
+- Each CLI command calls one typed operation through the local or HTTP
+  client, with the exceptions in the CLI contract. Keep the entry point
+  and Cobra parsing thin. The CLI never accesses SQLite directly.
+- Users register paths manually. The HTTP contract covers Varve's own
+  registrations. Keep discovery and templates out of scope.
+- The record owns the inventory lifecycle. V1 excludes derived trees,
+  event logs, observation history and Task or Execution entities. Keep
+  tag materialization, cleanup, destructive storage commands, a daemon,
+  MCP, watchers, hosted sync and stable moved-path identity out of scope
+  unless maintainers agree to extend it.
+
+## Public stability and open decisions
+
+The stability sections of both contracts govern 0.1. Preserve stable
+behavior across its patch releases. A later minor release may change a
+stable part when its release notes name the change. Both contracts specify
+which additions a client must tolerate.
+
+- The stable CLI surface covers command names and operands, flags, exit
+  codes, JSON and TSV output, JSON errors, target forms and environment
+  variables, subject to the contract's exceptions. Human-readable text
+  must match this release's contract and may change in a patch. Hidden
+  commands are outside the stability promise.
+- The stable HTTP surface covers routes and methods, operation IDs,
+  parameter and field names, types and meanings, required request fields,
+  response non-null guarantees, enum meanings, error codes, statuses and
+  documented details, and the contract's shared rules. Error message
+  wording, object member order, cursor contents and generator annotations
+  are outside the stability promise.
+- Experimental surfaces may change or go away in any release. Look for
+  `experimental: true` and the experimental forms listed in the CLI
+  contract, and `x-experimental: true` in the HTTP contract.
+- The public ID codes are frozen as `fs_`, `bk_`, `ca_`, `mch_` and
+  `inv_`. Use `register` and `registered path`. A row means the path is
+  registered, and writing direct metadata implies registration.
+  `unregister` removes the row.
+- Ownership and presentation of nested registered paths in grouped totals
+  remain open. Follow the current experimental `PathGroup` contract.
+
+## Development posture
+
+Build the smallest complete change. Add behavior, abstractions or tests
+when a current requirement needs them, a real failure calls for them, or
+they simplify the system. Guard against silent wrong results, record
+corruption, root escape, data exposure and unintended writes. Prefer the
+standard library and existing code. Agree on new dependencies with a
+maintainer before adding them. Explain why existing alternatives fall short.
+
+Check the working tree, read the relevant contracts and source, and state
+the intended outcome, how to verify it and what is out of scope. Keep
+adjacent cleanup and deferred features out of the change.
+
+## Go and SQL
+
+- Follow standard Go idiom and format with `gofmt`. Use domain names and
+  conventional initialisms. Put `context.Context` first at blocking and I/O
+  boundaries. Return errors for input and operational failures, and use
+  `errors.Is` or `errors.As` when inspecting causes.
+- Document exported handwritten identifiers and each handwritten package.
+  Explain caller-visible behavior, invariants and failure consequences.
+- Leave a blank line between top-level declarations and between distinct
+  phases of a longer function. In multiline SQL, put each column,
+  constraint, assignment or selected expression on its own line. Leave a
+  blank line between statements and after migration directives.
+- Keep SQL in the SQLite adapter. Write queries in
+  `internal/sqlite/queries/*.sql` and regenerate with
+  `go tool sqlc generate -f internal/sqlite/sqlc.yaml` after changing SQL
+  inputs. For SQL that sqlc cannot express, document why it is inline.
+  Change generated code through its inputs.
+- For each future schema change, add one numbered SQL migration in
+  `internal/sqlite/migrations/`. Follow the five-digit prefix used in
+  `internal/sqlite/migrations/00001_schema.sql`. The binary refuses a record
+  at another schema version and leaves it as it is.
+
+## Structural maintainability
+
+Keep concrete packages cohesive. Split files before introducing a package
+unless there is a real ownership or dependency boundary. Define small
+interfaces where a caller needs substitution. Keep mutable state together by
+owner and lifetime. Use signatures that show what is required and group
+parameters only when they form one concept.
+
+Use named types and constants for lifecycle states at their point of
+ownership. Keep transaction and filesystem handles inside their adapters.
+Make validation, persistence, publication and cleanup phases clear.
+Separate mechanical file moves from semantic changes. Preserve error
+identity, cancellation, cleanup and publication order, and machine output.
+
+## Verification and contributions
+
+- Run the smallest check that can catch the change, then the appropriate
+  broader checks in [CONTRIBUTING.md](CONTRIBUTING.md). For documentation,
+  check links, examples and consistency, and run `git diff --check`.
+- Test SQL and schema changes with a fresh record, and test the upgrade
+  path for a new migration. For containment, symlink handling, transactional
+  publication or concurrency ordering, add a focused test and seek an
+  independent review. Use a barrier to establish a required interleaving.
+- Show that a new regression test fails without the fix and passes with
+  it. Use race, stress and platform checks when the risk or release calls
+  for them.
+- Review the handwritten diff after formatting. Check for missing behavior
+  and for changes that can be dropped. Report what ran and what did not.
+- Changes to `api/v1/` and `acceptance/` need a maintainer's approval.
+  This includes changes to what acceptance runs or counts as passing.
+  List affected scenarios and why in the pull request. Fix a failing
+  scenario by restoring the contracted behavior or getting approval for
+  the intended change.
+
+## Filesystem and data safety
+
+- Never choose a storage root by default. Use component-aware rooted access. Do not follow selected symlinks. Stop at different-device nested
+  mounts by default. Retain the verified boundary row; exclude it from
+  this Filesystem's figures. See the same-device bind-mount limit in the guide.
+- Do not implicitly read file contents, hash files or write markers.
+- A Filesystem refresh counts a hard-linked file once per registered path,
+  by device and inode. Exclude an entry that cannot be identified or sized
+  and mark coverage as truncated.
+- Treat prefix paths, tags and storage errors as untrusted output. A path
+  refresh records observations without persisting names it walks or object
+  keys it lists. Inventory listings follow the inventory contract.
+
+## Repository hygiene
+
+Preserve unrelated changes. Stage and commit only your own files by
+explicit path. Keep local data, credentials, real user paths, screenshots
+and build output out of Git. Do not add co-author lines. Use Git for history
+and keep formal documentation focused on current behavior and material rules.

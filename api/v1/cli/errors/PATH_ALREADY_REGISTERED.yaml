@@ -1,0 +1,4 @@
+  - code: PATH_ALREADY_REGISTERED
+    sentence: '`PATH is registered already`, PATH being `details.path` as a TARGET'
+    steps:
+      - '`to see the registration: varve show PATH`'

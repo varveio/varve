@@ -1,0 +1,40 @@
+post:
+  operationId: queryPaths
+  tags: [query]
+  summary: Search and group registered paths
+  description: >-
+    Varve reads registrations and reports where search terms matched.
+    Grouping by tag adds counts and sizes from existing observations or
+    inventories in use. Reading a remote inventory can bill the account that
+    hosts it.
+
+    Without a storage or machine path filter, Varve excludes its own paths
+    from results, totals and groups unless you set `filter.include_varve`.
+    If grouping hits the limit on files with several names, Varve returns
+    `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial
+    result.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/PathQuery.yaml'
+        examples:
+          by_tag_grouped:
+            $ref: '../components/examples/paths-query.yaml#/PathQueryByTag'
+          search:
+            $ref: '../components/examples/paths-query.yaml#/PathQuerySearch'
+  responses:
+    '200':
+      description: One page of matching paths, and the groups asked for.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/PathQueryResult.yaml'
+          examples:
+            by_tag_grouped:
+              $ref: '../components/examples/paths-query.yaml#/PathQueryResultByTag'
+            search:
+              $ref: '../components/examples/paths-query.yaml#/PathQueryResultSearch'
+    default:
+      $ref: '../components/responses.yaml#/Error'

@@ -1,0 +1,65 @@
+# An inventory of one prefix cannot answer for its sibling. The suggested
+# live reads answer for that sibling with a duration limit.
+
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'the mount guards need sh, df and find'
+
+# A disk already marked for another record, or a mount too large to list.
+exec sh where.sh marker live-read-outside-prefix-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:live-read-outside-prefix-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh live-read-outside-prefix-big-mount
+env PATH=$WORK/bin
+[exec:live-read-outside-prefix-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work --no-refresh
+
+exec sh where.sh inside
+capture INSIDE stdout
+varve swath list $WORK/lab/covered --output listing --metadata stat --one-file-system
+varve inventory import work listing
+stdout 'in use, of work:.*lab/covered'
+
+! varve du lab/sibling
+status 1
+empty stdout
+cmpvars stderr want/du.txt INSIDE
+varve du --live lab/sibling --max-duration 30s
+stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC\n'
+stdout '^work:(\S+/)?lab/sibling +1 +'
+
+! varve summary lab/sibling
+status 1
+empty stdout
+cmpvars stderr want/summary.txt INSIDE
+varve summary --live lab/sibling --max-duration 30s
+stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC\n'
+stdout '^work:(\S+/)?lab/sibling +1 file · '
+
+! varve ls lab/sibling
+status 1
+empty stdout
+cmpvars stderr want/ls.txt INSIDE
+varve ls --live lab/sibling --max-duration 30s
+stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC · one level\n'
+stdout '^sibling\.txt +file +1 +'
+
+-- lab/covered/covered.txt --
+covered
+-- lab/sibling/sibling.txt --
+sibling
+-- want/du.txt --
+error: lab/sibling is not covered by the inventory in use (scope: work:@INSIDE@/lab/covered)
+  to read it live: varve du --live lab/sibling
+-- want/summary.txt --
+error: lab/sibling is not covered by the inventory in use (scope: work:@INSIDE@/lab/covered)
+  to read it live: varve summary --live lab/sibling
+-- want/ls.txt --
+error: lab/sibling is not covered by the inventory in use (scope: work:@INSIDE@/lab/covered)
+  to read it live: varve ls --live lab/sibling

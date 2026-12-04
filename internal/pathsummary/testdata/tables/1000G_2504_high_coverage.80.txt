@@ -1,0 +1,13 @@
+1000G_2504_high_coverage  6,659 files · 49.3 TiB · inventory of fixture
+  9 layouts hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names
+      FILES        SIZE  LAYOUT
+      5,008    37.6 TiB  per suffix: data/…/{HG,NA}{#}.final{.cram,.cram.crai}
+                .cram 2,504 files · 37.6 TiB | .cram.crai 2,504 files · 3.2 GiB
+      1,396    10.1 TiB  per suffix: additional_698_related/…/{HG,NA}{#}.final{…
+                .cram 698 files · 10.1 TiB | .cram.crai 698 files · 916.5 MiB
+         44     1.5 TiB  per suffix: working/…/20201028_CCDG_14151_B01_GRM_WGS_…
+                .gz 22 files · 1.5 TiB | .gz.tbi 22 files · 2.9 MiB
+  + 6 smaller layouts · 176 files · 76.1 GiB · --all shows them
+  Outside all 9 layouts: 35 files · 80.3 GiB
+  e.g. data/ERR3239276/NA06985.final.cram
+  {#} a number · {*} a name · --fields shows ranges and counts

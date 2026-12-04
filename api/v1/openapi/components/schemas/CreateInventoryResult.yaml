@@ -1,0 +1,35 @@
+type: object
+description: >-
+  An inventory, and whether this call recorded it. It is the
+  answer of every call that starts or attaches a listing.
+required: [inventory, created]
+properties:
+  inventory:
+    $ref: 'Inventory.yaml'
+  created:
+    type: boolean
+    description: >-
+      True when this call recorded the inventory; false when it
+      was there already: a listing on its way that the call
+      joined, or a listing imported before.
+example:
+  inventory:
+    id: inv_d6jf8q0fctc5g3p2m7k0
+    storage_id: bk_d6jc2u0fctc5g3p2m7hg
+    ownership: managed
+    status: pending
+    in_use: false
+    location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
+    scope_prefix: null
+    anonymous: false
+    created_at: '2026-11-26T09:14:02.660127045Z'
+    attempt: 1
+    attempt_started_at: null
+    finished_at: null
+    cancel_requested_at: null
+    resumable: false
+    progress: null
+    result: null
+    error: null
+    use_error: null
+  created: true

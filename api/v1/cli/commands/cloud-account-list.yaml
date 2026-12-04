@@ -1,0 +1,27 @@
+  - name: cloud-account list
+    summary: List recorded cloud accounts
+    usage: varve cloud-account list
+    operation: listCloudAccounts
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve reads the record and shows how many Buckets link to each cloud
+      account. By default, the list shows up to 100 cloud accounts. Use --all
+      to see the full list.
+    flags:
+      - {use_flag: limit}
+      - {use_flag: all}
+    excludes:
+      - [limit, all]
+    columns:
+      cloud_accounts:
+        - [SLUG, slug, '']
+        - [NAME, name, '']
+        - [PROVIDER, provider, '']
+        - [ACCOUNT-ID, provider_account_id, '']
+        - [BUCKETS, bucket_count, '']
+        - [ID, id, wide]
+        - [PROFILE, aws.profile, wide]
+        - [DESCRIPTION, description, wide]
+        - [TAGS, tags, 'wide; `key=value` in key order, separated by a space']
+    examples:
+      - varve cloud-account list

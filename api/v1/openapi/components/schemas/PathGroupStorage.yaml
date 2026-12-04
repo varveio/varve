@@ -1,0 +1,29 @@
+type: object
+x-experimental: true
+description: Experimental, with `PathGroup`. The rule by which one storage's paths were added into a group.
+required: [storage_id, basis, pricing]
+properties:
+  storage_id:
+    $ref: 'StorageID.yaml'
+  basis:
+    type: string
+    description: '`partition` when the storage has an inventory in use, `subtree` when it has none.'
+    enum: [partition, subtree]
+  pricing:
+    oneOf:
+      - $ref: 'StoragePricing.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: StoragePricing
+    description: >-
+      The prices this storage's paths were priced with. It is given
+      for each storage, and not once for the group or on each cost,
+      because a group adds up Buckets of several providers, each
+      with a table and a day of its own. Null for a Filesystem, for
+      a Bucket on the `subtree` rule, whose paths have no known
+      cost, and for a Bucket that has no price line
+      (`StoragePricing`).
+example:
+  storage_id: fs_d6jc2s8fctc5g3p2m7g0
+  basis: subtree
+  pricing: null

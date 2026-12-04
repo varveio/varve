@@ -1,0 +1,80 @@
+# errors-would-lose: a command that would delete what someone wrote is
+# refused, and its step names the flag that deletes it: a path with a
+# description, tags or attributes, a storage with registered paths, and a
+# cloud account that a Bucket belongs to. The root of a storage goes only
+# with the storage. Every refusal leaves the record as it was.
+
+cp $SCENARIO_HELPERS/interface-output-plain.sh plain.sh
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk whose top has a .varveio-fs belongs to some other record, and a
+# step puts in quotes a path that a shell would not read as one word,
+# which the steps below do not expect: either skips the scenario. PATH is
+# bin alone while the conditions are read.
+exec sh where.sh marker errors-on-a-marked-disk
+exec sh plain.sh errors-in-a-folder-to-quote
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:errors-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:errors-in-a-folder-to-quote] skip 'the path of the work directory holds a character that a shell does not read as part of a word'
+env PATH=$HOSTPATH
+
+# LAB is the path of lab in its Filesystem.
+exec sh lab-path.sh
+capture LAB stdout '^(.*lab)$'
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve register lab/atlas --description 'Atlas experiments' --tag project=atlas --tag stage=raw --attr git.commit=a1b2c3d --no-refresh
+varve register lab/atlas/runs --no-refresh --tag retention=keep
+
+! varve unregister lab/atlas
+status 1
+empty stdout
+cmpvars stderr want/has-metadata.txt LAB
+! varve unregister lab/atlas/runs
+status 1
+cmpvars stderr want/has-one-tag.txt LAB
+! varve unregister work:
+status 1
+cmp stderr want/root.txt
+! varve storage remove work
+status 1
+empty stdout
+cmp stderr want/not-empty.txt
+
+varve cloud-account add lab-aws --provider aws
+varve storage edit archive --cloud-account lab-aws
+! varve cloud-account remove lab-aws
+status 1
+cmp stderr want/account-in-use.txt
+
+# The record is as it was: lab, which storage add registered, and the two
+# paths, under two storages.
+varve find lab -o json
+stdin stdout
+exec jq -e '.total == 3 and [.items[].path] == [$ENV.LAB, $ENV.LAB + "/atlas", $ENV.LAB + "/atlas/runs"]'
+varve storage list -o json
+stdin stdout
+exec jq -e '[.items[].slug] == ["archive", "work"]'
+
+-- lab/atlas/runs/42/result.txt --
+ok
+-- want/has-metadata.txt --
+error: work:@LAB@/atlas has a description, 2 tags and 1 attribute
+  to unregister it and delete them: varve unregister work:@LAB@/atlas --force
+-- want/has-one-tag.txt --
+error: work:@LAB@/atlas/runs has 1 tag
+  to unregister it and delete them: varve unregister work:@LAB@/atlas/runs --force
+-- want/root.txt --
+error: work: is the root of work and goes when the storage is removed
+  to remove the storage: varve storage remove work
+-- want/not-empty.txt --
+error: work has 3 registered paths
+  to remove it with them: varve storage remove work --force
+-- want/account-in-use.txt --
+error: 1 Bucket belongs to lab-aws
+  to unlink one: varve storage edit BUCKET --remove-cloud-account

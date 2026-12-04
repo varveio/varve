@@ -1,0 +1,56 @@
+type: object
+description: |
+  Where a Filesystem is: one machine and the top of one mount on it.
+  A Filesystem is always a whole mount, never a folder inside one; a
+  folder is a registered path.
+
+  The full rules are in spec/api/schemas/FilesystemSettings.md, beside this file.
+required: [machine_id, path, marker_required]
+properties:
+  machine_id:
+    allOf:
+      - $ref: 'MachineID.yaml'
+    description: >-
+      The machine on which `path` is valid. Only a Filesystem of the
+      machine the server runs on is read from its disk; one of
+      another machine is read from an inventory alone.
+  path:
+    type: string
+    description: >-
+      The absolute path of the top of its mount on that machine, as
+      the machine spells it: `/mnt/work`, and on Windows a volume's
+      root such as `C:\`. Changed only by `updateStorage`.
+  marker_required:
+    type: boolean
+    readOnly: true
+    description: >-
+      True once Varve has written the Filesystem's marker or found it
+      in place; nothing makes it false. Such a Filesystem is read
+      only while the top of its mount holds the marker that names
+      it, so an empty folder left by an unplugged disk is never
+      taken for the disk. False means the Filesystem is known by its
+      machine and path alone.
+  boot_volume_group:
+    oneOf:
+      - $ref: 'BootVolumeGroup.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: BootVolumeGroup
+    readOnly: true
+    x-experimental: true
+    x-omitempty: false
+    description: Experimental. Null except on the Filesystem of a Mac's boot disk.
+  volume_id:
+    oneOf:
+      - $ref: 'FilesystemVolumeID.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: FilesystemVolumeID
+    readOnly: true
+    x-experimental: true
+    description: Experimental. The volume ID observed when the Filesystem was added, or null when unknown.
+example:
+  machine_id: mch_d6jc2rofctc5g3p2m7f0
+  path: /mnt/work
+  marker_required: false
+  boot_volume_group: null

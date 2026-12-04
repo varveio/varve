@@ -1,0 +1,18 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental. One folder that the machine shows at `machine_path`
+  and that is the folder `filesystem_path` of the Filesystem.
+required: [machine_path, filesystem_path]
+properties:
+  machine_path:
+    type: string
+    minLength: 2
+    description: An absolute path on the machine, `/`-separated, never `/` itself.
+  filesystem_path:
+    type: string
+    minLength: 1
+    description: The path inside the Filesystem that it leads to.
+example:
+  machine_path: /Users
+  filesystem_path: Users

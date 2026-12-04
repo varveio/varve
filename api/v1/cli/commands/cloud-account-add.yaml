@@ -1,0 +1,38 @@
+  - name: cloud-account add
+    summary: Add a cloud account to the record
+    usage: varve cloud-account add NAME
+    operation: addCloudAccount
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `cloud-account list` for `cloud_account`, the account as it was added or as it already was'
+    description: |
+      Varve records an AWS account, a Google Cloud project or an Azure
+      subscription so you can link Buckets to it. Varve contacts no provider
+      and stores no credentials. If the details match an existing cloud
+      account, Varve returns it unchanged.
+    arguments:
+      - name: NAME
+        help: What people call the account
+        sends: name
+    flags:
+      - name: provider
+        value: PROVIDER
+        required: true
+        sends: provider
+        help: Choose aws, gcp or azure
+      - {use_flag: slug}
+      - name: account-id
+        value: ID
+        sends: provider_account_id
+        help: Record the provider's ID for the cloud account
+      - {use_flag: description}
+      - {use_flag: tag}
+      - name: s3-profile
+        value: NAME
+        sends: aws.profile
+        help: The AWS profile that reads its buckets
+    prints:
+      - 'When `created`, print `Added cloud account SLUG`; otherwise print `Cloud account SLUG is already added`.'
+      - 'The account details follow the receipt. [Rules](spec/cli/commands/cloud-account-add.md#receipt-details).'
+    examples:
+      - varve cloud-account add 'Lab AWS' --provider aws --slug lab-aws --account-id 123456789012

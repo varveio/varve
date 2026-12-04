@@ -1,0 +1,178 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental. The profile of one varying part of a row's
+  template: what was seen there, counted over every file the row
+  counts and not over a sample. Every member is in every answer.
+required:
+  - placeholder
+  - name
+  - type
+  - min
+  - max
+  - values
+  - same_as_field
+  - distinct
+  - distinct_more_than
+  - range_status
+  - fixed_width
+  - calendar_timestamp
+  - top_values
+properties:
+  placeholder:
+    type: integer
+    minimum: 1
+    maximum: 16
+    description: >-
+      The number in the placeholder this describes, which is 1
+      for `{1}`: the field's position in the template, from the
+      left.
+  name:
+    type: string
+    nullable: true
+    description: >-
+      The key, when the part is the value of a component
+      `key=value` (`day` for `day={1}`); otherwise null.
+  type:
+    type: string
+    description: |
+      What kind of text the values are. A client must accept a
+      word it does not know.
+
+      | Type | The values |
+      |---|---|
+      | `counter` | digits |
+      | `year` | four digits that read as a year, 1900 to 2099 |
+      | `date_iso` | a date `YYYY-MM-DD` |
+      | `date_compact` | a date `YYYYMMDD` |
+      | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
+      | `local_timestamp` | a date and a time of day with no zone |
+      | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
+      | `hex_id` | hexadecimal digits, eight or more |
+      | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
+      | `uuid` | a UUID |
+      | `short_code` | a short word in capitals before a number (`HG`, `NA`) |
+      | `categorical` | a word, one of the names at one place |
+      | `relative_path` | the rest of a file name |
+      | `var` | anything else |
+    enum: [counter, year, date_iso, date_compact, iso_timestamp, local_timestamp, timestamp_text, hex_id, hex_shard, uuid, short_code, categorical, relative_path, var]
+  min:
+    type: string
+    nullable: true
+    description: >-
+      The smallest value seen, as it is spelled in a name: by
+      number where the values are digits, by the instant where
+      they are times with a zone, otherwise in the order of the
+      bytes. With `max` it says how far the values reach, and
+      `range_status` says whether every value between the two
+      was seen. Null when a value was too long to keep, which is
+      longer than 128 bytes; `max` is then null too.
+  max:
+    type: string
+    nullable: true
+    description: The largest value seen, as `min` is the smallest.
+  values:
+    type: array
+    nullable: true
+    maxItems: 4
+    description: >-
+      Every value seen, in the order of their bytes, for a
+      `short_code` that has at most four. Null for every other
+      type, and for a `short_code` with more.
+    items:
+      type: string
+  same_as_field:
+    type: integer
+    minimum: 1
+    maximum: 15
+    nullable: true
+    description: >-
+      The `placeholder` of an earlier field of the same row whose
+      value is spelled as this one's is in every file the row
+      counts, the first such; null when there is none. It is
+      proven over all those files and never guessed from a
+      sample: two fields that merely have the same smallest and
+      largest values are not said to be the same.
+  distinct:
+    type: integer
+    minimum: 1
+    maximum: 256
+    nullable: true
+    description: >-
+      How many different values were seen, counted exactly. Null
+      when there are more than 256, which `distinct_more_than`
+      then says: of this member and that one, exactly one is not
+      null.
+  distinct_more_than:
+    type: integer
+    minimum: 1
+    nullable: true
+    description: >-
+      256 when more than 256 different values were seen, past
+      which they are not counted; otherwise null.
+  range_status:
+    type: string
+    nullable: true
+    description: |
+      Whether every whole number from `min` to `max` was seen,
+      for a field whose values are whole numbers: one of the
+      type `counter`, `year` or `date_compact` whose `min` is
+      not null. Null for every other field, of which nothing of
+      the kind is said. A client must accept a word it does not
+      know, and reads one as it reads `incomplete`.
+
+      | Status | What it says |
+      |---|---|
+      | `complete` | Every whole number from `min` to `max` was seen |
+      | `incomplete` | One was not seen, or it could not be shown that all were |
+    enum: [complete, incomplete]
+  fixed_width:
+    type: integer
+    minimum: 0
+    nullable: true
+    description: >-
+      The length of every value, in bytes, when all the values
+      have one length; otherwise null.
+  calendar_timestamp:
+    type: boolean
+    description: >-
+      True for a `counter` whose every value has 14 digits that
+      read as a date and a time of day, `YYYYMMDDhhmmss`, so that
+      a client may show its `min` and `max` as times; otherwise
+      false.
+  top_values:
+    type: array
+    maxItems: 5
+    description: >-
+      The values that the most files have, at most five: the one
+      with the most files first, and of two with the same count
+      the one that sorts first, comparing bytes. When `distinct`
+      is at most five they are every value seen. Empty when
+      `distinct` is null: a list that could not be counted to
+      its end is not given in part.
+    items:
+      $ref: 'FilePatternSummaryFieldValue.yaml'
+example:
+  placeholder: 1
+  name: null
+  type: counter
+  min: '001'
+  max: '030'
+  values: null
+  same_as_field: null
+  distinct: 30
+  distinct_more_than: null
+  range_status: complete
+  fixed_width: 3
+  calendar_timestamp: false
+  top_values:
+    - value: '001'
+      file_count: 10
+    - value: '002'
+      file_count: 10
+    - value: '003'
+      file_count: 10
+    - value: '004'
+      file_count: 10
+    - value: '005'
+      file_count: 10

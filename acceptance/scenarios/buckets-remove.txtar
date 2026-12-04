@@ -1,0 +1,193 @@
+# A Bucket with a registered path is removed only with --force, and the
+# refusal changes nothing. The answer is the Bucket as it was and a count of
+# what went with it; its cloud account stays, and so do the Buckets of the
+# same name at other places. With nothing registered a Bucket goes at once.
+
+cp $SCENARIO_HELPERS/error.jq error.jq
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve storage add gs://example-results
+varve storage add az://mediastore/images --slug media
+varve storage add s3://example-archive --slug archive-cn --s3-region cn-north-1
+varve storage add s3://example-archive --slug archive-lab --s3-region us-east-1 --endpoint-url https://minio.lab.example:9000 --s3-path-style
+varve storage edit archive --description 'Results kept after a project ends' --tag tier=cold --s3-profile lab-readonly
+varve storage edit archive --s3-region eu-central-1
+varve storage edit archive --remove-s3-profile
+varve cloud-account add lab-aws --provider aws
+varve storage edit archive --cloud-account lab-aws
+varve cloud-account show lab-aws -o json
+stdin stdout
+exec jq -S .
+capture CA stdout '"id": "(ca_[0-9a-v]{19}[0g])"'
+capture CREATED stdout '"created_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+cmpvars stdout want/account.json CA CREATED
+
+# The path is registered under the first slug, and the Bucket is removed
+# under the one it was given after.
+varve register archive:atlas/2026/ --description 'Atlas results'
+varve storage edit archive --slug cold
+
+varve storage show cold -o json
+stdin stdout
+exec jq -S .
+capture BK stdout '"id": "(bk_[0-9a-v]{19}[0g])"'
+capture AT stdout '"created_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+capture UPDATED stdout '"updated_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+capture DAY stdout '"rates_as_of": "([0-9]{4}-[0-9]{2}-[0-9]{2})"'
+cmpvars stdout want/cold.json BK AT UPDATED DAY CA
+varve show cold:atlas/2026/ -o json
+stdin stdout
+exec jq -S .
+capture REG stdout '"registered_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+cmpvars stdout want/path.json BK REG
+
+! varve storage remove cold
+empty stdout
+stderr '\Aerror: cold has 1 registered path\n  to remove it with them: varve storage remove cold --force\n\z'
+! varve storage remove cold -o json
+empty stdout
+stdin stderr
+exec jq -c -f error.jq --args path_count inventory_count
+stdout '^\["STORAGE_NOT_EMPTY",1,0\]$'
+
+varve storage show cold -o json
+stdin stdout
+exec jq -S .
+cmpvars stdout want/cold.json BK AT UPDATED DAY CA
+varve show cold:atlas/2026/ -o json
+stdin stdout
+exec jq -S .
+cmpvars stdout want/path.json BK REG
+varve cloud-account show lab-aws -o json
+stdin stdout
+exec jq -S .
+cmpvars stdout want/account.json CA CREATED
+
+varve storage remove cold --force -o json
+stdin stdout
+exec jq -S .
+cmpvars stdout want/removed.json BK AT UPDATED DAY CA
+! varve show cold:atlas/2026/ -o json
+stdin stderr
+exec jq -c -f error.jq --args storage
+stdout '^\["STORAGE_NOT_FOUND","cold"\]$'
+varve cloud-account show lab-aws -o json
+stdin stdout
+exec jq -e '.slug == "lab-aws" and .bucket_count == 0'
+
+varve storage remove media
+stdout '\ARemoved Bucket media\n\z'
+varve storage list -o json
+stdin stdout
+exec jq -e '.total == 3 and [.items[].slug] == ["archive-cn", "archive-lab", "example-results"]'
+
+-- want/cold.json --
+{
+  "anonymous": false,
+  "cloud_account_id": "@CA@",
+  "created_at": "@AT@",
+  "description": "Results kept after a project ends",
+  "id": "@BK@",
+  "inventory_id": null,
+  "inventory_retention": "two",
+  "inventory_use": null,
+  "kind": "bucket",
+  "live_listing": true,
+  "pricing": {
+    "currency": "USD",
+    "dimensions": {},
+    "price_basis": "provider",
+    "rates_as_of": "@DAY@",
+    "region": "eu-central-1",
+    "service": "aws-s3"
+  },
+  "protocol": "s3",
+  "settings": {
+    "bucket": "example-archive",
+    "endpoint_url": null,
+    "path_style": false,
+    "profile": null,
+    "region": "eu-central-1"
+  },
+  "slug": "cold",
+  "tags": {
+    "tier": "cold"
+  },
+  "updated_at": "@UPDATED@",
+  "uri": "s3://example-archive"
+}
+-- want/path.json --
+{
+  "attributes": {},
+  "description": "Atlas results",
+  "effective_tags": {
+    "tier": {
+      "inherited": true,
+      "inherited_from": "",
+      "value": "cold"
+    }
+  },
+  "observation": null,
+  "path": "atlas/2026/",
+  "registered_at": "@REG@",
+  "storage_id": "@BK@",
+  "tags": {},
+  "updated_at": "@REG@"
+}
+-- want/account.json --
+{
+  "aws": {
+    "profile": null
+  },
+  "bucket_count": 1,
+  "created_at": "@CREATED@",
+  "description": null,
+  "id": "@CA@",
+  "name": "lab-aws",
+  "provider": "aws",
+  "provider_account_id": null,
+  "slug": "lab-aws",
+  "tags": {},
+  "updated_at": "@CREATED@"
+}
+-- want/removed.json --
+{
+  "external_inventory_locations": [],
+  "inventory_count": 0,
+  "marker_path": null,
+  "path_count": 1,
+  "storage": {
+    "anonymous": false,
+    "cloud_account_id": "@CA@",
+    "created_at": "@AT@",
+    "description": "Results kept after a project ends",
+    "id": "@BK@",
+    "inventory_id": null,
+    "inventory_retention": "two",
+    "inventory_use": null,
+    "kind": "bucket",
+    "live_listing": true,
+    "pricing": {
+      "currency": "USD",
+      "dimensions": {},
+      "price_basis": "provider",
+      "rates_as_of": "@DAY@",
+      "region": "eu-central-1",
+      "service": "aws-s3"
+    },
+    "protocol": "s3",
+    "settings": {
+      "bucket": "example-archive",
+      "endpoint_url": null,
+      "path_style": false,
+      "profile": null,
+      "region": "eu-central-1"
+    },
+    "slug": "cold",
+    "tags": {
+      "tier": "cold"
+    },
+    "updated_at": "@UPDATED@",
+    "uri": "s3://example-archive"
+  }
+}

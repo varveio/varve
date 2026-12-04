@@ -1,0 +1,18 @@
+# du --refresh reads the updated inventory after the prefix gains an object.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve inventory create lake -o json
+capture INV stdout '"id": *"(inv_[0-9a-v]{19}[0g])"'
+
+exec python3 lake.py put reg/mid/f/sub/new.txt 10 STANDARD
+varve du lake:reg/mid/f/ --refresh -o json
+empty stderr
+stdin stdout
+exec jq -e --arg inv $INV '.inventory_id == $inv and .subtree.size_bytes == 38 and .subtree.file_count == 1054'

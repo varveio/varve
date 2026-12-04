@@ -1,0 +1,63 @@
+get:
+  operationId: listCloudAccounts
+  tags: [cloud-accounts]
+  summary: List recorded cloud accounts
+  description: >-
+    Varve reads cloud accounts from the record and returns them in slug
+    order.
+  parameters:
+    - $ref: '../components/parameters.yaml#/LimitParam'
+    - $ref: '../components/parameters.yaml#/CursorParam'
+  responses:
+    '200':
+      description: One page of cloud accounts.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CloudAccountPage.yaml'
+          examples:
+            one:
+              $ref: '../components/examples/cloud-accounts.yaml#/CloudAccountPageStory'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+post:
+  operationId: addCloudAccount
+  tags: [cloud-accounts]
+  summary: Add a cloud account to the record
+  description: |
+    Varve records an AWS account, Google Cloud project or Azure subscription
+    so you can link Buckets to it. It contacts no provider and stores no
+    credentials. A repeat checks the supplied values against the existing
+    account.
+
+    The full rules are in spec/api/addCloudAccount.md, beside this file.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/CreateCloudAccountRequest.yaml'
+        examples:
+          aws:
+            $ref: '../components/examples/cloud-accounts.yaml#/CreateCloudAccountRequestAws'
+  responses:
+    '200':
+      description: The cloud account was already recorded.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateCloudAccountResult.yaml'
+          examples:
+            repeat:
+              $ref: '../components/examples/cloud-accounts.yaml#/CreateCloudAccountResultRepeat'
+    '201':
+      description: The cloud account was added by this call.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateCloudAccountResult.yaml'
+          examples:
+            added:
+              $ref: '../components/examples/cloud-accounts.yaml#/CreateCloudAccountResultAdded'
+    default:
+      $ref: '../components/responses.yaml#/Error'

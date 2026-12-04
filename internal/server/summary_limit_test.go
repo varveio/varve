@@ -1,0 +1,242 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	swathlisting "github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/pathsummary"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
+)
+
+// heldLayouts is a Bucket's inventory of three keys whose summary read
+// holds: the pass numbered hold (1 the first, 2 the recount) reads the
+// first after keys, closes held and waits until its context ends, then
+// returns fail, or the context's error when fail is nil. A hold of 3 holds
+// the finished summary at its return.
+type heldLayouts struct {
+	memoryInventory
+	hold  int
+	after int
+	fail  error
+	held  chan struct{}
+}
+
+func (source heldLayouts) BucketLayouts(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
+	pass := 0
+	summary, err := pathsummary.Compute(ctx, func(visit func(string, int64) error) error {
+		pass++
+		for i, key := range []string{"run-1.bin", "run-2.bin", "run-3.bin"} {
+			if pass == source.hold && i == source.after {
+				close(source.held)
+				<-ctx.Done()
+				if source.fail != nil {
+					return source.fail
+				}
+				return ctx.Err()
+			}
+			if err := visit(key, 1); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if source.hold == 3 {
+		close(source.held)
+		<-ctx.Done()
+	}
+	return summary, err
+}
+
+// heldFilesystemLayouts reads measured rows and holds the completed result.
+type heldFilesystemLayouts struct {
+	memoryInventory
+	rows []swathlisting.Entry
+	held chan struct{}
+}
+
+func (source heldFilesystemLayouts) FilesystemLayouts(ctx context.Context, _ storage.FilesystemRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, int64, bool, error) {
+	var entriesRead int64
+	summary, err := pathsummary.ComputeFilesystem(ctx, func(_ *usage.Tally, visit func(string, int64, int64) error) error {
+		var entries int64
+		seen := make(map[[2]uint64]struct{})
+		for _, row := range source.rows {
+			entries++
+			if row.Kind != swathlisting.KindFile {
+				continue
+			}
+			if *row.Links > 1 {
+				identity := [2]uint64{*row.Device, *row.Inode}
+				if _, ok := seen[identity]; ok {
+					continue
+				}
+				seen[identity] = struct{}{}
+			}
+			if err := visit(string(row.Key), *row.Size, *row.Size); err != nil {
+				return err
+			}
+		}
+		entriesRead = max(entriesRead, entries)
+		return nil
+	})
+	if err == nil {
+		summary.EntriesRead = entriesRead
+		close(source.held)
+		<-ctx.Done()
+	}
+	return summary, 0, false, err
+}
+
+func heldSummaryBackend(t *testing.T, source heldLayouts) Backend {
+	t.Helper()
+	record := newTestRecord(t)
+	slug, region := "archive", "us-east-1"
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+	return summaryBackendWithInventory(t, record, bucket, source)
+}
+
+func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.StorageID, source storage.StorageUsageSource) Backend {
+	t.Helper()
+	inventory := extid.Payload{1, 2, 3}
+	finished := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC)
+	manifest := strings.Repeat("a", 64)
+	_, _, err := record.backend.Store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
+		ID: inventory, StorageID: id, Location: t.TempDir(), ImportedAt: finished,
+		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: finished, ManifestSHA256: manifest},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	repository := inventoryInUse{Store: record.backend.Store, id: id, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}}
+	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+
+	return Backend{Service: service, Store: record.backend.Store}
+}
+
+// TestSummaryTimeLimit holds the summary's read until its limit, lowered
+// to one second, ends it: the answer is FILE_PATTERNS_TIME_LIMIT with the
+// distinct entries read, which in the recount are the three of the first
+// pass and not those of both passes, and for a summary finished as the
+// limit ends are all three. A read that fails of itself as the limit ends,
+// here a listing the source refuses as unreadable, is answered by that
+// failure, INVENTORY_NOT_USABLE. A caller that gives up while the read
+// is held is answered CANCELLED, as before the limit, even when the read
+// then fails of itself.
+func TestSummaryTimeLimit(t *testing.T) {
+	limit := filePatternsLimit
+	t.Cleanup(func() { filePatternsLimit = limit })
+
+	t.Run("limit", func(t *testing.T) {
+		filePatternsLimit = time.Second
+		for _, tc := range []struct {
+			name        string
+			hold, after int
+			entries     int64
+		}{
+			{"first pass", 1, 2, 2},
+			{"recount", 2, 1, 3},
+			{"at its return", 3, 0, 3},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				held := make(chan struct{})
+				client := localClient(t, heldSummaryBackend(t, heldLayouts{hold: tc.hold, after: tc.after, held: held}))
+				_, err := client.GetFilePatternsWithResponse(t.Context(), "archive", nil)
+				select {
+				case <-held:
+				default:
+					t.Fatal("the read was never held")
+				}
+				failure := wantFailure(t, err, apierr.CodeFilePatternsTimeLimit, http.StatusUnprocessableEntity)
+				wantFailureDetails(t, failure, map[string]any{"entries_read": tc.entries, "limit_seconds": 1})
+			})
+		}
+
+		t.Run("non-files and aliases at its return", func(t *testing.T) {
+			t.Parallel()
+			record := newTestRecord(t)
+			held := make(chan struct{})
+			length, single, linked, device, inode := int64(1), uint32(1), uint32(2), uint64(1), uint64(2)
+			source := heldFilesystemLayouts{held: held, rows: []swathlisting.Entry{
+				{Key: []byte("runs/"), Kind: swathlisting.KindDir, Device: &device},
+				{Key: []byte("runs/run-1.bin"), Kind: swathlisting.KindFile, Size: &length, Links: &linked, Device: &device, Inode: &inode},
+				{Key: []byte("runs/run-2.bin"), Kind: swathlisting.KindFile, Size: &length, Links: &single},
+				{Key: []byte("runs/run-3.bin"), Kind: swathlisting.KindFile, Size: &length, Links: &single},
+				{Key: []byte("runs/run-4.bin"), Kind: swathlisting.KindFile, Size: &length, Links: &linked, Device: &device, Inode: &inode},
+			}}
+			client := localClient(t, summaryBackendWithInventory(t, record, record.id, source))
+			_, err := client.GetFilePatternsWithResponse(t.Context(), "work", nil)
+			select {
+			case <-held:
+			default:
+				t.Fatal("the completed Filesystem read was never held")
+			}
+			failure := wantFailure(t, err, apierr.CodeFilePatternsTimeLimit, http.StatusUnprocessableEntity)
+			wantFailureDetails(t, failure, map[string]any{"entries_read": 5, "limit_seconds": 1})
+		})
+	})
+
+	t.Run("unreadable as the limit ends", func(t *testing.T) {
+		filePatternsLimit = time.Second
+		held := make(chan struct{})
+		unreadable := apierr.New(apierr.CodeInvalidRequest, "attached Swath inventory is refused: not the attached dataset; re-attach a Swath dataset", nil)
+		client := localClient(t, heldSummaryBackend(t, heldLayouts{hold: 1, after: 2, fail: unreadable, held: held}))
+		_, err := client.GetFilePatternsWithResponse(t.Context(), "archive", nil)
+		select {
+		case <-held:
+		default:
+			t.Fatal("the read was never held")
+		}
+		wantFailure(t, err, apierr.CodeInventoryNotUsable, http.StatusConflict)
+	})
+
+	t.Run("caller cancels", func(t *testing.T) {
+		filePatternsLimit = time.Hour
+		for _, tc := range []struct {
+			name string
+			fail error
+		}{
+			{"read ends", nil},
+			{"read then fails", errors.New("the listing cannot be read")},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				held := make(chan struct{})
+				handler := NewHandler(heldSummaryBackend(t, heldLayouts{hold: 1, after: 2, fail: tc.fail, held: held}))
+				ctx, cancel := context.WithCancel(t.Context())
+				go func() {
+					<-held
+					cancel()
+				}()
+				request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/storage/archive/file-patterns", nil)
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, request)
+
+				var body struct {
+					Error struct {
+						Code string `json:"code"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+					t.Fatalf("answer %d %s: %v", response.Code, response.Body, err)
+				}
+				if response.Code != 499 || body.Error.Code != string(apierr.CodeCancelled) {
+					t.Fatalf("answer %d %s, want 499 CANCELLED", response.Code, response.Body)
+				}
+			})
+		}
+	})
+}

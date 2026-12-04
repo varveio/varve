@@ -1,0 +1,28 @@
+  - name: machine show
+    summary: Show a machine's details
+    usage: varve machine show [MACHINE]
+    operation: getMachine
+    operation_when:
+      - 'with MACHINE: `getMachine`'
+      - 'without: `getRecord`, whose `own_machine` is shown; when it is null the failure is `MACHINE_NOT_FOUND`, made by the command line'
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `machine list` for the machine'
+    description: |
+      Varve reads the machine's entry in the record, including its
+      description, tags and disk count. Leave out MACHINE to see the
+      record's own machine.
+    arguments:
+      - name: MACHINE
+        optional: true
+        help: A machine's slug or ID; this record's own when left out
+    lines:
+      - 'Slug: `slug`'
+      - 'ID: `id`'
+      - 'Description: When set, show `description`.'
+      - 'Tags: When tags are set, print one line for each, `key=value`, in key order.'
+      - 'Filesystems: `filesystem_count`'
+      - 'Added: `created_at`'
+      - 'Updated: `updated_at`'
+    examples:
+      - varve machine show

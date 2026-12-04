@@ -1,0 +1,79 @@
+# storage-add-conflict: a disk that is recorded has its slug, and adding
+# it with another is refused, naming the one it has, before anything is
+# done. --mount-only takes only the top of a mount. No refusal changes the
+# storage.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program storage-on-a-marked-disk. A condition names a program bare, so
+# PATH is that program's folder alone while the condition is read.
+exec sh where.sh marker storage-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:storage-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+exec sh where.sh native-mount
+capture MOUNT stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+varve storage show work -o json
+cp stdout work.json
+
+! varve storage add lab --slug second
+status 1
+empty stdout
+cmp stderr want/second.txt
+
+! varve storage add lab --slug second -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e --arg fs $FS '(.error | has("message") and has("details") and has("request_id")) and .error.code == "STORAGE_CONFLICT" and .error.details.slug == "work" and .error.details.field == "slug" and .error.details.storage_id == $fs'
+
+# A folder that comes with a refused request is not registered.
+! varve storage add third --slug second -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "STORAGE_CONFLICT" and .error.details.slug == "work" and .error.details.field == "slug"'
+! varve show third -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED"'
+
+# lab is not the top of a mount. The refusal says which mount holds it and
+# where lab is inside.
+exec sh lab-path.sh
+capture LAB stdout
+! varve storage add lab --mount-only -o json
+status 1
+stdin stderr
+exec jq -e --arg mount $MOUNT --arg lab $LAB '(.error | has("message") and has("details") and has("request_id")) and .error.code == "NOT_A_MOUNT" and .error.details.mount_path == $mount and .error.details.path_in_mount == $lab'
+
+varve storage list -o json
+stdin stdout
+exec jq -e --slurpfile work work.json 'has("next_cursor") and .total == 1 and .next_cursor == null and .items == $work'
+
+# Nothing in lab was written by any of it.
+cmp lab/.varveio-fs marker.orig
+exists lab/atlas/README.md
+exists lab/atlas/runs/42/result.txt
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab/.varveio-fs --
+fs_d6jc2s8fctc5g3p2m7g0
+-- marker.orig --
+fs_d6jc2s8fctc5g3p2m7g0
+-- third/notes.txt --
+More notes.
+-- want/second.txt --
+error: work is recorded already, and its --slug is not the one given
+  to change it: varve storage edit work --slug second

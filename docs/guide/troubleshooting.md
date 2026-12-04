@@ -1,0 +1,295 @@
+# Troubleshooting
+
+Start with the error, warning or note on standard error. Replace words
+such as `SLUG` in a suggested command with your own values. Add `--verbose`
+to trace Varve's requests to its own API, including which record it uses.
+See [Errors](../reference/errors.md).
+
+## warning: the listing is not complete
+
+> `warning: the listing is not complete`
+
+A listing can leave out folders the listing account cannot read. You also
+see this warning when you ask for totals above the scope of an imported
+listing. For the sign beside a figure, see
+[Size and space on disk](../concepts/sizes.md).
+
+If a live `du` or `summary` reached its time limit, allow longer or choose a smaller folder.
+For a saved listing, check `Coverage` in `varve inventory show ID`. Get read access before you
+[list again](list-a-storage.md), or browse within the imported scope.
+
+## … is not covered by the inventory in use
+
+> `TARGET is not covered by the inventory in use (scope: SLUG:PREFIX)`
+
+The listing covers another part of the storage. The error does not
+mean the path is missing. On your own disk with live listing on, rerun `ls`, `du` or `summary` with `--live` to read that path.
+
+To stay within the listing, browse the folder or prefix named in the error. For wider offline coverage, [switch to a whole-storage inventory](switch-inventories.md).
+See [INVENTORY_NOT_USABLE](../reference/errors.md#inventory_not_usable).
+
+## note: 1 registered path here was measured after this inventory
+
+> `note: 1 registered path here was measured after this inventory (out.dat); it does not have its newer figure`
+
+The table comes from a listing that lacks the path's newer measurement.
+Follow the `varve show` command in the note for that path's newer figure.
+To bring the table up to date, [list the storage again](list-a-storage.md).
+
+## … cannot be resumed
+
+> `INVENTORY_ID cannot be resumed: its files are gone`
+
+The saved files may be gone, or you may have chosen an inventory that
+has already completed. After Ctrl-C, look for the interrupted listing in
+`varve inventory list SLUG`. A listing on a server can keep running after
+you stop waiting.
+
+If the interrupted listing cannot resume, start a new one through
+[List a whole storage](list-a-storage.md).
+
+## archive is not read live
+
+Plain `ls`, `du` and `summary` report this on a Bucket or reachable local disk when live listing is off and no inventory is in use.
+Enable live listing or put a saved listing in use.
+
+Varve refuses `ls --live` before it sends any requests to a Bucket whose
+live listing is off. To try the refusal in an empty record, add the
+example Bucket. Varve records its address without contacting the provider.
+
+<!-- example: seed=empty -->
+```sh
+varve storage add s3://example-archive --s3-region eu-west-1 --slug archive --no-live-listing
+```
+
+The following read stops at the recorded setting and writes nothing.
+
+<!-- example: continue exit=1 -->
+```console
+$ varve ls archive: --live
+stderr> error: archive is not read live
+stderr>   to read it from its inventory: leave out --live
+stderr>   to allow live reads: varve storage edit archive --live-listing
+```
+
+Use the first suggestion if you have a listing in use. If you need to
+read the Bucket now, see [Change a storage's settings](change-storage-settings.md)
+and the [ls reference](../reference/cli/ls.md).
+
+## the listing of archive failed
+
+> `the listing of archive failed: access was denied or credentials were unavailable, so give the Varve server (or the command when no server is used) credentials that can list this bucket or list it anonymously if the bucket allows public listing.`
+
+If an anonymous listing failed with an access error, check the Bucket's
+region and endpoint with `varve storage show archive`.
+
+If the Bucket permits public listing, retry with `--anonymous`.
+If it requires credentials, use the provider setup in [Add a bucket](add-a-bucket.md).
+The verbose trace covers Varve's API calls and leaves out the provider's response.
+
+## Not in use because:
+
+> `Not in use because:  the inventory could not be put in use`
+
+A Swath listing of file names alone has no sizes Varve can use. The import
+can record it without putting it in use. Make a new listing with Swath's
+`stat` metadata and keep it to one filesystem, then import it.
+
+For a completed whole-storage listing, `inventory create` prints the reason
+after `was not put in use:`. Inspect that ID with `varve inventory show ID`.
+See
+[Import a listing](import-a-listing.md) and the
+[inventory import reference](../reference/cli/inventory-import.md).
+
+## Varve UI could not connect
+
+> `This UI session is not authorized. Restart varve ui and use its launch URL.`
+
+The new tab has no session. Return to the tab that already works. To use
+the new tab, open a launch URL that is still unused and has not expired.
+
+If you need a new URL, restarting `varve ui` ends the sessions from that
+run. See [Open the browser](open-the-browser.md) and
+[The server](../concepts/server.md).
+
+## warning: the marker was not written
+
+> `warning: the marker was not written:`
+
+With `storage add --write-marker`, the disk can be in the record even
+though Varve could not write its marker. If you use exFAT or vfat, mount
+the disk for your own account and remove group and other write access
+in the mount options. Then follow [Mark a disk](mark-a-disk.md) to write
+the marker.
+
+See [MARKER_CONFLICT](../reference/errors.md#marker_conflict).
+
+## --endpoint-url is not an endpoint
+
+> `--endpoint-url is not an endpoint: bucket endpoint names a link-local, unspecified or instance metadata address`
+
+Use the service's supported HTTPS endpoint. If you run the service, check
+that its address is in the form the reference accepts. See
+[Add a bucket at an S3-compatible store](add-an-s3-compatible-bucket.md)
+and the [storage add reference](../reference/cli/storage-add.md).
+
+## Varve cannot list …
+
+> `Varve cannot list SLUG: its storage account has a hierarchical namespace, or does not say which it has`
+
+Check that the Azure storage account uses a flat namespace. If it does,
+ask the account administrator whether the credentials can read that
+setting. If the container has a hierarchical namespace, use a flat
+container for Varve listings.
+
+If you already have a usable listing, see [Import a listing](import-a-listing.md).
+See [STORAGE_NOT_LISTABLE](../reference/errors.md#storage_not_listable).
+
+## note: 1 path cannot be typed as printed
+
+> `note: 1 path cannot be typed as printed; -o wide has the form to type`
+
+A path containing a character such as a tab can appear with `\u{9}` in
+the table. Rerun the read with `-o wide` and copy the shell word from
+`TYPE AS` when available. On Windows, paste a printed command into
+PowerShell.
+
+For scripts, get the path value from JSON. See
+[Use output in scripts](use-output-in-scripts.md) and
+[Output formats](../reference/output-formats.md).
+
+## … is a symbolic link, which is never registered or followed
+
+> `is a symbolic link, which is never registered or followed`
+
+Varve can also refuse a write when `..` comes after a symbolic link or
+a folder it cannot check. Type the real folder or file you mean, using a
+path that goes through neither the link nor the ambiguous `..`. See
+[Targets](../concepts/targets.md) and the
+[target rules](../../api/v1/spec/cli/targets-local.md#check-a-typed-path-before-a-write).
+
+## store is busy
+
+> `store is busy`
+
+Another writer can hold the record open for a change. Give concurrent
+writers one shared server to use. See [Serve a record](serve-a-record.md).
+
+If repeating the write is safe, retry once the other writer finishes.
+For a batch run without `--atomic`, check its per-item results and retry
+only the failed items.
+
+## the record cannot be written
+
+> `the record cannot be written: it was opened only for reading, or its file is read-only`
+
+Check that the server's account can write the database. After you restore
+write access, restart `varve serve` to reopen the record. A restart
+disconnects clients until the server comes back.
+
+See [Serve a record](serve-a-record.md) and the
+[serve reference](../reference/cli/serve.md).
+
+## The restore block stops without `restore done`
+
+The restore block prints a message when a check fails.
+
+- `Backup db/varve.db is missing or empty` — select a complete backup.
+- `Choose a record home other than /` — set `VARVE_HOME` to the intended folder.
+- `Record home is a dangling link` — restore the link's destination or choose a new home.
+- `Run the restore outside the record home` — change your working directory.
+- `Move the backup outside the record home` or `Choose a restore folder outside the backup` — use separate folders.
+- `exists: move it aside` — inspect the named folder before moving it. It may hold your old record.
+
+If the final move failed and the home is missing, move its `.damaged` copy
+back first. [Restore the record](restore.md).
+
+## stale Unix socket left in place
+
+> `stale Unix socket left in place`
+
+On macOS and other non-Linux Unix systems, a crashed server can leave a
+socket that stops the next server from starting. Check that no Varve
+server uses that socket. Then remove only the socket named in the error
+and start the server again. See [Serve a record](serve-a-record.md) and
+the [serve reference](../reference/cli/serve.md).
+
+## Remove the signature query from the address and try again.
+
+Varve refuses a signed address before it contacts the provider or
+changes the record. This address uses a dummy signature.
+
+<!-- example: continue exit=2 -->
+```console
+$ varve register 's3://example-archive/runs/42/out.dat?X-Amz-Signature=example'
+stderr> error: Remove the signature query from the address and try again.
+stderr>   see: varve register --help
+```
+
+Remove the signing query and try the plain address. If the query text is
+part of the real object key, use `SLUG:KEY` as described in
+[Targets](../concepts/targets.md). Keep signed addresses already saved in
+descriptions out of shared logs.
+
+## Adding a Bucket worked, but the first read fails
+
+> `archive cannot be reached: access was denied or credentials were unavailable. Check the bucket policy and the credentials available to the Varve server (or the command when no server is used).`
+
+Adding a Bucket normally checks no credentials. Plain `ls`, `du` and `summary` read it live when live listing is on and no inventory is in use.
+
+Anonymous reads report `archive cannot be reached: anonymous listing was denied, so check that this bucket allows public listing.`
+Check the saved address and region with `varve storage show archive`.
+
+For signed reads, configure credentials where Varve runs. Test one prefix with `varve ls archive:runs/ --live --limit 1`. The Bucket owner pays for LIST requests.
+
+A refused `storage add --lookup-location` names the Bucket ID. S3 honors `--anonymous`. GCS always needs lookup credentials. To supply the location yourself, see [Add a bucket](add-a-bucket.md).
+
+## The inventory in use cannot be read
+
+> `the inventory in use for work cannot be read (ID): its listing is gone, was replaced or cannot be opened`
+
+Read the `Location` in `varve inventory show ID`. A moved import or a
+restored record can still point at the old location. Put the original
+listing there with all its parts. Check that the server's account can
+read them. Alternatively, [switch to another completed listing](switch-inventories.md).
+
+For a current answer on a reachable local disk with live listing on, use `--live` with `ls`, `du` or `summary`.
+
+## The storage has no inventory in use
+
+> `work has no inventory in use`
+
+When live listing is off, refreshing a registered path below the root of a disk or Bucket needs an inventory in use.
+If you already have a listing, find its ID with `varve inventory list work`.
+Selecting it restores inventory reads for all clients. [Switch the inventory in use](switch-inventories.md).
+
+## The server asks for a token
+
+> `the server at URL needs a token`
+
+The TCP listener received no token. Give the client a private copy of the
+server's current `serve-token` with `--token-file FILE`. [Connect to a server](connect-to-a-server.md).
+
+## The client refuses plain HTTP to another machine
+
+> `http://devbox:7410 is plain http to another machine; --allow-http-host HOST allows it`
+
+Open an SSH tunnel to the server's loopback port. Use the forwarded
+loopback address on your own machine. [Connect to a server](connect-to-a-server.md).
+
+## A second server cannot start
+
+> `error: serve local API: "varve service is already running"`
+
+Another server owns the socket. Use its address if it serves the record
+you need. To replace it, stop it in its original terminal first.
+Connected clients lose access until the new server starts. [Serve a record](serve-a-record.md).
+
+## The scheduled refresh could not read the path in full
+
+> `TARGET could not be read in full; nothing was written`
+
+A job with `--require-full` exits with 1 and reports `INCOMPLETE_COVERAGE`
+in JSON. The previous figures still apply. Check that the job's account
+can read the folder. If the job hit its time or entry limit, raise that
+limit and retry. [Refresh on a schedule](refresh-on-a-schedule.md).

@@ -1,0 +1,52 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/MachineParam'
+get:
+  operationId: getMachine
+  tags: [machines]
+  summary: Get a recorded machine
+  description: >-
+    Varve reads the machine and its recorded metadata by ID or slug.
+  responses:
+    '200':
+      description: The machine.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/Machine.yaml'
+          examples:
+            devbox:
+              $ref: '../components/examples/machines.yaml#/MachineDevbox'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+patch:
+  operationId: updateMachine
+  tags: [machines]
+  summary: Update a machine's slug, description or tags
+  description: |
+    Varve applies the JSON Merge Patch in one transaction. A new slug
+    changes how you address the machine and updates Varve's own machine slug
+    tags in the record. The machine's description and tags apply only to the
+    machine.
+
+    The full rules are in spec/api/updateMachine.md, beside this file.
+  requestBody:
+    required: true
+    content:
+      application/merge-patch+json:
+        schema:
+          $ref: '../components/schemas/MachinePatch.yaml'
+        examples:
+          describe_and_tag:
+            $ref: '../components/examples/machines.yaml#/MachinePatchDescribe'
+  responses:
+    '200':
+      description: The machine after the patch.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/Machine.yaml'
+          examples:
+            devbox:
+              $ref: '../components/examples/machines.yaml#/MachineDevbox'
+    default:
+      $ref: '../components/responses.yaml#/Error'

@@ -1,0 +1,4 @@
+type: string
+x-experimental: true
+description: Experimental. What `resumeInventory` would do with an `interrupted` inventory (`Inventory.resume_reason`).
+enum: [checkpoint_available, not_started, restart_required, workspace_missing]

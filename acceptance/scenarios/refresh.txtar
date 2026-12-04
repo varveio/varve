@@ -1,0 +1,142 @@
+# refresh reads a registered path again, live, with the registered paths
+# under it: one request, one read and one time for them all. It changes
+# the path's observation and nothing else. A path that is not registered
+# is refused.
+
+cp $SCENARIO_HELPERS/build.sh build.sh
+cp $SCENARIO_HELPERS/du-total.sh du-total.sh
+cp $SCENARIO_HELPERS/error.jq error.jq
+cp $SCENARIO_HELPERS/members.jq members.jq
+cp $SCENARIO_HELPERS/place-inventory.jq place.jq
+cp $SCENARIO_HELPERS/text.jq text.jq
+cp $SCENARIO_HELPERS/views.jq views.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'a small NTFS file kept in the file table counts a few bytes on disk'
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and the scenario cannot add it to this one. where.sh makes bin/NAME when
+# it is so; PATH is that one folder while the condition is read.
+exec sh where.sh marker refresh-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:refresh-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+exec sh where.sh mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+# lab/data holds a.txt of 6 bytes, and sub/ with b.bin of 5000, which
+# build.sh writes, and c.txt of 5.
+exec sh build.sh
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/data --no-refresh
+varve register lab/data/sub --no-refresh
+varve show lab/data
+stdout '^Path measured: +never$'
+varve show lab/data -o json
+cp stdout data-before.json
+
+# The answer is the path named as it is stored now, what was read, and how
+# many paths got an observation.
+varve refresh lab/data -o json
+cp stdout got.json
+exec jq -S --slurpfile place place.json --arg view refresh -f views.jq got.json
+cmp stdout want/refresh-data.json
+
+# One read has one time: the answer's, the path's and that of the path
+# under it.
+varve show lab/data/sub -o json
+stdin stdout
+exec jq -e --slurpfile refresh got.json '$refresh[0].observed_at as $at | $refresh[0].registration.observation.observed_at == $at and (.observation | .observed_at == $at and .source == "live" and .subtree.file_count == 2 and .subtree.size_bytes == 5005)'
+
+# Space on disk is what `du -s` gives the folder.
+exec sh du-total.sh lab/data
+cp stdout du-total.txt
+exec jq -r '.registration.observation.subtree.allocated_bytes' got.json
+cmp stdout du-total.txt
+
+# Nothing but the observation changed: not what is written on the path,
+# and neither of its two times.
+exec jq -S 'del(.observation)' data-before.json
+cp stdout before.json
+exec jq -S '.registration | del(.observation)' got.json
+cmp stdout before.json
+
+varve refresh lab/data
+stdin stdout
+exec jq -Rr --slurpfile place place.json --arg slug work -f text.jq
+stdout '^Refreshed work:LAB/data(\s|$)'
+varve show lab/data
+stdout '^Kind: +directory$'
+stdout '^Files: +3$'
+
+# A path that is not registered is refused, and is not read.
+! varve refresh lab/nothing -o json
+status 1
+stdin stderr
+exec jq -c -f error.jq
+stdout '^\["PATH_NOT_REGISTERED"\]$'
+
+# Neither the live reads nor the refusal started a listing.
+varve inventory list -o json
+stdin stdout
+exec jq -c -f members.jq --args total items next_cursor
+stdout '^\[0,\[\],null\]$'
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta
+-- want/refresh-data.json --
+{
+  "inventory_id": null,
+  "observed_at": "TIME",
+  "registration": {
+    "attributes": {},
+    "description": null,
+    "effective_tags": {},
+    "observation": {
+      "coverage": "full",
+      "entry": null,
+      "exclusions": {
+        "io_error": 0,
+        "nested_mount": 0,
+        "over_budget": 0,
+        "permission_denied": 0,
+        "symlink": 0
+      },
+      "inventory_id": null,
+      "kind": "directory",
+      "observed_at": "TIME",
+      "source": "live",
+      "subtree": {
+        "allocated_bytes": "number",
+        "file_count": 3,
+        "last_modified_at": "TIME",
+        "size_bytes": 5011,
+        "unmeasured_entries": 0,
+        "unsized_files": 0
+      }
+    },
+    "path": "LAB/data",
+    "registered_at": "TIME",
+    "storage_id": "FS",
+    "tags": {},
+    "updated_at": "TIME"
+  },
+  "source": "live",
+  "target": {
+    "path": "LAB/data",
+    "storage_id": "FS"
+  },
+  "unchanged": [],
+  "unchanged_count": 0,
+  "updated_count": 2
+}

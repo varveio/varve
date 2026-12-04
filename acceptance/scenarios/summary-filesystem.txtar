@@ -1,0 +1,57 @@
+# summary of a folder of a Filesystem reads the inventory in use and
+# counts each file once, under its first listed name inside the folder.
+#
+# build.py makes lab/data/runs, beside lab/data/a.txt: README.md of 7 B,
+# raw/run-01 … 06.bin and logs/run-01 … 06.log of 11 B each, and
+# raw/run-07.bin, a hard link to README.md. So runs/ is two layouts of 6
+# files and README.md outside them: 13 files of 139 B. raw/ alone has the
+# link under its own name: 7 files of 73 B, all in its one layout. Each
+# figure has the space on disk beside the length, and what the layouts
+# cover, what is outside them and the folders' own blocks add up to the
+# folder's space.
+
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk already marked for another record, or a mount too large to list.
+exec sh where.sh marker on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh on-a-big-mount
+env PATH=$WORK/bin
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+exec python3 build.py
+varve inventory create work
+stdout 'completed.*in use'
+varve storage show work -o json
+cp stdout work.json
+
+varve summary lab/data/runs -o json
+stdin stdout
+exec jq -e --slurpfile storage work.json '.inventory_id == $storage[0].inventory_id and ([.rows[].template] | sort) == ["logs/run-{1}.log", "raw/run-{1}.bin"] and .covered.file_count == 12 and .covered.size_bytes == 132 and .outside.file_count == 1 and .outside.size_bytes == 7 and [.outside_examples[].path] == ["README.md"] and .subtree.file_count == 13 and .subtree.size_bytes == 139 and (.subtree.allocated_bytes | type) == "number" and .subtree.unmeasured_entries == 0 and .covered.allocated_bytes + .outside.allocated_bytes + .other_entries.allocated_bytes == .subtree.allocated_bytes and ([.largest_files[].allocated_bytes] | all(type == "number"))'
+
+varve summary lab/data/runs/raw -o json
+stdin stdout
+exec jq -e '.subtree.file_count == 7 and .subtree.size_bytes == 73 and .covered.file_count == 7 and .outside.file_count == 0'
+
+-- lab/data/a.txt --
+four
+-- build.py --
+import os
+from pathlib import Path
+
+root = Path("lab/data/runs")
+for name in ("raw", "logs"):
+    (root / name).mkdir(parents=True)
+(root / "README.md").write_bytes(b"example")
+for directory, suffix in (("raw", "bin"), ("logs", "log")):
+    for i in range(1, 7):
+        (root / directory / f"run-{i:02d}.{suffix}").write_bytes(b"x" * 11)
+# os.link, not Path.hardlink_to: that needs Python 3.10, and macOS ships 3.9.
+os.link(root / "README.md", root / "raw/run-07.bin")

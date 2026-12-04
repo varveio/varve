@@ -1,0 +1,98 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+get:
+  operationId: getStorage
+  tags: [storage]
+  summary: Get a recorded Filesystem or Bucket
+  description: >-
+    Varve reads the storage settings from the record. To check whether the
+    server can reach its marked Filesystems, use
+    `checkMachineFilesystemMarkers`.
+  responses:
+    '200':
+      description: The storage.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/Storage.yaml'
+          examples:
+            filesystem:
+              $ref: '../components/examples/storage.yaml#/StorageWork'
+            bucket:
+              $ref: '../components/examples/storage.yaml#/StorageArchive'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+patch:
+  operationId: updateStorage
+  tags: [storage]
+  summary: Update a storage in the record
+  description: |
+    Varve applies the JSON Merge Patch in one transaction and returns the
+    updated storage. Use it to change the slug, edit settings or put an
+    inventory in use. If you send `settings`, also specify the target kind
+    and, for a Bucket, its protocol.
+
+    When you change a Filesystem's mount point, Varve checks the new mount
+    and marker. Files stay on disk and registrations keep their relative
+    paths.
+
+    Putting an inventory in use updates path observations. Reading a
+    remote inventory can incur charges for the account that hosts it.
+
+    The full rules are in spec/api/updateStorage.md, beside this file.
+  parameters:
+    - $ref: '../components/parameters.yaml#/AllContainersParam'
+  requestBody:
+    required: true
+    content:
+      application/merge-patch+json:
+        schema:
+          $ref: '../components/schemas/StoragePatch.yaml'
+        examples:
+          rename_and_tag:
+            $ref: '../components/examples/storage.yaml#/StoragePatchRename'
+          move:
+            $ref: '../components/examples/storage.yaml#/StoragePatchMove'
+          use_an_inventory:
+            $ref: '../components/examples/storage.yaml#/StoragePatchUseInventory'
+  responses:
+    '200':
+      description: The storage after the patch.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/Storage.yaml'
+          examples:
+            renamed:
+              $ref: '../components/examples/storage.yaml#/StorageWorkRenamed'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+delete:
+  operationId: removeStorage
+  tags: [storage]
+  summary: Remove a storage and its registrations from the record
+  description: |
+    Varve removes the storage, its path registrations and its inventories
+    from the record. It deletes its own listing files and leaves source
+    data, external listings and the Filesystem marker in place.
+
+    Varve refuses while a listing is active: cancel it and wait for it
+    to end first. If the storage has inventories or registered paths
+    that count, you must set `force`. Without it, Varve returns
+    `STORAGE_NOT_EMPTY` with both counts.
+
+    The full rules are in spec/api/removeStorage.md, beside this file.
+  parameters:
+    - $ref: '../components/parameters.yaml#/StorageForceParam'
+  responses:
+    '200':
+      description: What was removed.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/StorageRemoval.yaml'
+          examples:
+            forced:
+              $ref: '../components/examples/storage.yaml#/StorageRemovalWork'
+    default:
+      $ref: '../components/responses.yaml#/Error'

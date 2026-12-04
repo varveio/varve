@@ -1,0 +1,84 @@
+type: object
+description: A question about the registered paths of the record.
+additionalProperties: false
+properties:
+  filter:
+    $ref: 'PathFilter.yaml'
+  include:
+    type: array
+    description: >-
+      The parts of the result to fill: `items` the page of paths,
+      `groups` the groups of `group_by`. Absent means `items`.
+      The value `groups` is experimental, as `group_by` is.
+    uniqueItems: true
+    minItems: 1
+    items:
+      type: string
+      enum: [items, groups]
+  sort:
+    allOf:
+      - $ref: 'PathSort.yaml'
+    description: >-
+      What to order the paths by. Absent: `path`, except in a
+      search, a request whose filter has `terms`. A search that
+      names no `sort` is ordered by the slug of each path's
+      storage (`storage_slug` of an item), comparing bytes, a
+      storage that has no slug before every other; then by
+      storage ID; then by path. That order is the default of a
+      search and has no word of its own: a search that sets
+      `sort: path` is ordered by storage ID and then by path, as
+      every other request is. `direction` turns the default of a
+      search round as it does any order.
+  direction:
+    $ref: 'Direction.yaml'
+  limit:
+    type: integer
+    minimum: 1
+    maximum: 1000
+    default: 100
+  cursor:
+    type: string
+  group_by:
+    type: array
+    x-experimental: true
+    description: Experimental (`PathGroup`). Tag keys to group the matching paths by, each by its effective value. Needs `groups` in `include`.
+    uniqueItems: true
+    minItems: 1
+    maxItems: 16
+    items:
+      $ref: 'Key.yaml'
+  group_sort:
+    type: string
+    x-experimental: true
+    description: |
+      Experimental, with `group_by`.
+      What to order each key's values by, largest first.
+
+      The full rules are in spec/api/schemas/PathQuery.md#group_sort, beside this file.
+    enum: [shown_bytes, allocated_bytes, size_bytes, file_count, path_count]
+    default: shown_bytes
+  group_limit:
+    type: integer
+    x-experimental: true
+    description: Experimental, with `group_by`. The most values to return for each key; `total_values` says how many there are.
+    minimum: 1
+    maximum: 1000
+    default: 100
+  group_unfiltered_keys:
+    type: boolean
+    default: false
+    x-experimental: true
+    description: >-
+      With `group_by`. Count each key of `group_by`
+      without the filter's own condition on that key, so that the
+      groups show the values the other conditions leave.
+      Experimental.
+example:
+  filter:
+    effective_tags:
+      project: [atlas]
+  include: [items, groups]
+  sort: size_bytes
+  direction: desc
+  limit: 50
+  group_by: [retention]

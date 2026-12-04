@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "service": "tigris",
+  "match": {
+    "provider": "s3",
+    "hosts": [
+      "t3.storage.dev",
+      "*.t3.storage.dev",
+      "fly.storage.tigris.dev",
+      "*.fly.storage.tigris.dev"
+    ]
+  },
+  "key": [],
+  "assumed": true,
+  "assumed_note": "at Tigris Global / Single-Region list prices (placement assumed); this Bucket's actual placement may cost more",
+  "unit": "USD per GiB-month",
+  "fetched": "2026-11-30",
+  "sources": [
+    {
+      "url": "https://www.tigrisdata.com/pricing/",
+      "published": "",
+      "attribution": "Tigris storage pricing. Assumes the Global / Single-Region placement tariff because the Bucket does not record placement. Storage class comes from the listing. Tigris defines a GB as 2^30 bytes, so its monthly rates are USD per GiB-month without conversion. Excludes free allowance, operations, retrieval, egress and early deletion."
+    }
+  ],
+  "locations": {
+    "global": {
+      "STANDARD": "0.02",
+      "STANDARD_IA": "0.01",
+      "GLACIER": "0.004",
+      "GLACIER_IR": "0.004"
+    }
+  }
+}

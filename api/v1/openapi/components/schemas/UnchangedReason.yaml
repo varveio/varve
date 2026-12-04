@@ -1,0 +1,14 @@
+type: string
+description: >-
+  Which rule of `refreshPath` (*What a read publishes* in
+  spec/api/refreshPath-publication.md) kept a
+  path's observation as it was. `superseded`: the path has an
+  observation from a read that ended later. `not_reached`: the
+  read does not speak for the path: it found nothing there and
+  left something out, here or anywhere else, so it cannot say
+  the path is gone. `registered_later`: the read left nothing
+  out and found nothing there, and the path was registered after
+  the read began, so it is not called `absent`. A client must
+  accept a value it does not know.
+enum: [superseded, not_reached, registered_later]
+example: registered_later

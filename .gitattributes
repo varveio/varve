@@ -1,0 +1,19 @@
+*.gen.go linguist-generated=true
+/internal/sqlite/sqlcgen/** linguist-generated=true
+/internal/sqlite/childsqlc/** linguist-generated=true
+/ui/src/api/v1.gen.ts linguist-generated=true
+/internal/objprice/rates/*.json linguist-generated=true
+go.sum linguist-generated=true
+/ui/package-lock.json linguist-generated=true
+/THIRD_PARTY_NOTICES linguist-generated=true
+# Contract fragments and generated regions are compared byte for byte.
+/api/v1/**/*.yaml text eol=lf
+/internal/apiv1/providers.gen.go text eol=lf
+/internal/cli/providers.gen.go text eol=lf
+/internal/storage/providers.gen.go text eol=lf
+/internal/contracttool/rebase.sh text eol=lf
+/api/v1/openapi.yaml linguist-generated=true
+/api/v1/cli.yaml linguist-generated=true
+/api/v1/openapi/components/schemas/settings-schemas.yaml linguist-generated=true
+/api/v1/openapi/components/schemas/create-schemas.yaml linguist-generated=true
+/api/v1/openapi/components/schemas/patch-schemas.yaml linguist-generated=true

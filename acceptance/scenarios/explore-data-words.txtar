@@ -1,0 +1,109 @@
+# Varve does not move, copy or read data and has no command that deletes
+# it. A person who types one of the twelve words for that is told so, and
+# what to do instead, in place of `unknown command`: exit 2, two lines on
+# standard error, whatever follows the word, --help included. Only the top
+# level is meant: in a group the word is an unknown command.
+
+! varve mv lab/old lab/new
+status 2
+empty stdout
+cmp stderr want/mv.txt
+! varve move lab/old lab/new
+status 2
+empty stdout
+cmp stderr want/mv.txt
+
+! varve cp old new
+status 2
+empty stdout
+cmp stderr want/cp.txt
+! varve copy old new
+status 2
+empty stdout
+cmp stderr want/cp.txt
+! varve sync old new
+status 2
+empty stdout
+cmp stderr want/cp.txt
+
+! varve put old new
+status 2
+empty stdout
+cmp stderr want/put.txt
+! varve upload old new
+status 2
+empty stdout
+cmp stderr want/put.txt
+
+! varve get archive:atlas/
+status 2
+empty stdout
+cmp stderr want/get.txt
+! varve download archive:atlas/
+status 2
+empty stdout
+cmp stderr want/get.txt
+
+! varve cat lab/notes.txt
+status 2
+empty stdout
+cmp stderr want/cat.txt
+
+! varve rm -rf lab/old
+status 2
+empty stdout
+cmp stderr want/rm.txt
+! varve delete lab/old
+status 2
+empty stdout
+cmp stderr want/rm.txt
+! varve delete --help
+status 2
+empty stdout
+cmp stderr want/rm.txt
+
+# A program gets the same sentence in the error object, alone on standard
+# error, with the word typed as its one detail.
+! varve download archive:atlas/ -o json
+status 2
+empty stdout
+stdin stderr
+exec jq -S .
+cmp stdout want/download.json
+
+! varve storage rm work
+status 2
+stderr '^error: unknown command "rm"$'
+
+# Nothing above read or wrote a record.
+absent $VARVE_HOME
+
+-- want/mv.txt --
+error: varve does not move data at this time: it keeps a record of where data is
+  move it with a tool such as aws s3 mv, gsutil mv, rclone or rsync, then point the record at the new place: varve relink SRC DST
+-- want/cp.txt --
+error: varve does not copy data at this time: it keeps a record of where data is
+  copy it with a tool such as aws s3 cp, gsutil cp, rclone or rsync, then register the copy: varve register TARGET
+-- want/put.txt --
+error: varve does not upload data at this time: it keeps a record of where data is
+  upload it with a tool such as aws s3 cp, gsutil cp, rclone or rsync, then register where it is: varve register TARGET
+-- want/get.txt --
+error: varve does not download data at this time: it keeps a record of where data is
+  download it with a tool of your own, such as: aws s3 cp, gsutil cp, rclone or rsync
+-- want/cat.txt --
+error: varve does not read file contents: it keeps a record of where data is
+  read the file with a tool of your own; to see what the record has of a registered path: varve show TARGET
+-- want/rm.txt --
+error: varve has no command that deletes data: it keeps a record of where data is
+  to take a path out of the record, which deletes nothing in storage: varve unregister TARGET
+-- want/download.json --
+{
+  "error": {
+    "code": "NOT_A_DATA_TOOL",
+    "details": {
+      "word": "download"
+    },
+    "message": "varve does not download data at this time: it keeps a record of where data is",
+    "request_id": null
+  }
+}

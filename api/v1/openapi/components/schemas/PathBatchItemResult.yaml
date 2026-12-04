@@ -1,0 +1,50 @@
+type: object
+x-experimental: true
+description: Experimental, with `applyPathBatch`. What happened to one item of a batch.
+required: [path, status, error, result]
+properties:
+  path:
+    type: string
+    description: The item's path as the request gave it.
+  status:
+    type: string
+    description: >-
+      `created`: the path was registered. `updated`: it was registered
+      already and something changed. `unchanged`: it was registered
+      already and nothing needed changing. `invalid`: the item was
+      refused; `error` says why. `failed`: the write failed.
+      `skipped`: a valid item of an atomic batch that was not written
+      because another item was invalid. In a dry run the first three
+      say what would happen. An item whose path is not registered is
+      `created` whatever else it holds: nothing but `path`, or only
+      removals.
+    enum: [created, updated, unchanged, invalid, failed, skipped]
+  error:
+    oneOf:
+      - $ref: 'ErrorBody.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: ErrorBody
+    description: Set for `invalid` and `failed`; otherwise null.
+  result:
+    oneOf:
+      - $ref: 'PathWriteResult.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: PathWriteResult
+    description: >-
+      When the item was written, what it did and the path as it is
+      stored after the whole batch (`applyPathBatch`, *What a result
+      shows* in spec/api/applyPathBatch.md); null in a dry run and when it
+      was not written.
+example:
+  path: atlas/Runs 44
+  status: invalid
+  error:
+    code: INVALID_KEY
+    message: the tag key "Stage" has an uppercase letter
+    details:
+      key: Stage
+      reason: grammar
+    request_id: null
+  result: null

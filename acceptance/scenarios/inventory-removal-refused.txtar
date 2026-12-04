@@ -1,0 +1,85 @@
+# A storage that has inventories is not removed without --force, whether or
+# not a path is registered in it. The refusal counts both, and changes
+# nothing: not the inventories, nor any file of a listing. The folders Varve
+# registers for itself count only once a person has written on one.
+
+cp $SCENARIO_HELPERS/copy-listing.sh copy-listing.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/tree.sh tree.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped. The helpers make the program named, and PATH is the scenario's
+# own bin alone while the condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+# Another record, with its own home, lists the same disk. Its inventory's
+# folder, copied to ext, is a listing made elsewhere for this record.
+env VARVE_HOME=$WORK/other-home
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve inventory create work
+exec sh copy-listing.sh other-home ext
+env VARVE_HOME=$WORK/.varve-home
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/data
+varve inventory create work
+varve inventory import work ext
+varve inventory list work -o json
+cp stdout list-before.json
+exec sh tree.sh .varve-home/inventories
+cp stdout managed-before.txt
+exec sh tree.sh ext
+cp stdout ext-before.txt
+exec sh tree.sh other-home/inventories
+cp stdout other-before.txt
+
+# The paths that count are lab and lab/data.
+! varve storage remove work
+status 1
+empty stdout
+stderr '\Aerror: work has 2 registered paths and 2 inventories\n  to remove it with them: varve storage remove work --force\n\z'
+! varve storage remove work -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "STORAGE_NOT_EMPTY" and .error.details.path_count == 2 and .error.details.inventory_count == 2'
+
+# With nothing registered the inventories alone refuse it.
+varve unregister lab/data
+varve unregister lab
+! varve storage remove work -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "STORAGE_NOT_EMPTY" and .error.details.path_count == 0 and .error.details.inventory_count == 2'
+
+# A folder of Varve's own counts once a person has tagged it.
+varve tag .varve-home/inventories keep=yes
+! varve storage remove work -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "STORAGE_NOT_EMPTY" and .error.details.path_count == 1 and .error.details.inventory_count == 2'
+varve untag .varve-home/inventories keep
+
+varve inventory list work -o json
+cmp stdout list-before.json
+exec sh tree.sh .varve-home/inventories
+cmp stdout managed-before.txt
+exec sh tree.sh ext
+cmp stdout ext-before.txt
+exec sh tree.sh other-home/inventories
+cmp stdout other-before.txt
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta

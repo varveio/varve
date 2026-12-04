@@ -1,0 +1,6 @@
+type: string
+description: >-
+  A cloud account's ID. It never changes. Read in either letter
+  case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+pattern: '^[Cc][Aa]_[0-9A-Va-v]{19}[0Gg]$'
+example: ca_d6jc2tgfctc5g3p2m7h0

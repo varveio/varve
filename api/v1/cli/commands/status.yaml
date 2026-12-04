@@ -1,0 +1,42 @@
+  - name: status
+    group: other
+    summary: Show the current record and where your folder fits
+    usage: varve status
+    operation: getRecord
+    formats: [table, json]
+    description: |
+      Varve reads the record to show where you are, what's still running
+      and which measurements need attention. If the record has no machine
+      yet, Varve shows you what to run first when it can.
+    flags:
+      - name: include
+        value: conventions
+        experimental: true
+        help: Show examples of where to put and how to tag data
+        sends: 'Includes placement examples in the status report. [Rules](spec/cli/commands/status.md#the-include-flag).'
+      - name: under
+        value: TARGET
+        experimental: true
+        help: Limit examples to TARGET and paths below it
+        sends: 'Shows placement examples at or below the selected path. [Rules](spec/cli/commands/status.md#the-under-flag).'
+      - name: tag
+        value: KEY=VALUE
+        repeatable: true
+        experimental: true
+        help: Show examples with this tag, whether set directly or inherited
+        sends: 'Selects placement examples with the requested tags. [Rules](spec/cli/commands/status.md#the-tag-flag).'
+    lines:
+      - 'Record: `home_path`; through a server, followed by ` at ` and the endpoint'
+      - 'Machine: Name of the record''s own machine. [Rules](spec/cli/commands/status.md#the-machine-line).'
+      - 'Here: Address of your current folder in the record. [Rules](spec/cli/commands/status.md#the-here-line).'
+      - 'ID: When the current folder is placed, show the storage’s external ID, as in `storage show`.'
+      - 'Nearest registered path: When your folder is at or below a registration, show the nearest registration’s address. [Rules](spec/cli/commands/status.md#the-nearest-registration-line).'
+      - 'When the nearest registration has effective tags, show them. [Rules](spec/cli/commands/status.md#effective-tags).'
+      - 'The number of Filesystems, Buckets and registered paths in the record. [Rules](spec/cli/commands/status.md#the-record-counts).'
+      - 'When inventories are running or need attention, show each nonzero count. [Rules](spec/cli/commands/status.md#the-inventory-activity-counts).'
+      - 'When paths await their first measurement or storages have newer observations than their inventories in use, show the applicable counts. [Rules](spec/cli/commands/status.md#measurements).'
+      - 'When the connection can be safely reproduced, give the read command (inventory list or find) for each activity or measurement line.'
+      - 'With examples requested, show applied scope and tags and up to five placement examples using the limits and ordering of RecordStatus.conventions. [Rules](spec/cli/commands/status.md#placement-examples).'
+    examples:
+      - varve status
+      - varve status --include conventions -o json

@@ -1,0 +1,19 @@
+x-experimental: true
+description: >-
+  Experimental.
+  One folder or key prefix, named as `UsageAddress` says.
+  `last_modified_at` is the newest modification time of its
+  files, null when one has none.
+allOf:
+  - $ref: 'UsageAddress.yaml'
+  - type: object
+    required: [subtree, last_modified_at]
+    properties:
+      subtree:
+        $ref: 'Measure.yaml'
+      last_modified_at:
+        oneOf:
+          - $ref: 'Timestamp.yaml'
+          - $ref: 'NullValue.yaml'
+        nullable: true
+        x-go-type: Timestamp

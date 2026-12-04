@@ -1,0 +1,33 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental. The descriptors of one name under the path of a
+  file pattern report (`FilePatternSummary.outside_examples`).
+required: [name, nearest, matched]
+properties:
+  name:
+    type: string
+    description: >-
+      The name the files have, without a folder and as it is
+      spelled (`README.md`).
+  nearest:
+    type: string
+    nullable: true
+    description: >-
+      The path of the one nearest the path summarised, relative
+      to it: the one with the fewest `/`, and of two such the
+      one that sorts first. Null where that path cannot be given
+      here (`FilePatternSummaryFile.path`).
+  matched:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: The files of that name under the path, added up.
+example:
+  name: README.md
+  nearest: README.md
+  matched:
+    file_count: 1
+    size_bytes: 1208
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0

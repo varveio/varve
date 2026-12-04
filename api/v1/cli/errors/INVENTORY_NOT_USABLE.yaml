@@ -1,0 +1,11 @@
+  - code: INVENTORY_NOT_USABLE
+    sentence: 'Say why the named inventory cannot be used or why the inventory in use cannot answer the read. [Rules](spec/cli/errors-inventories.md#the-unusable-inventory-sentence).'
+    steps:
+      - 'For `inventory use` or import’s `use_error` with `not_one_filesystem`, show how to list the storage again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'
+      - 'For `ls`, `du` or `summary` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).'
+      - 'Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).'
+      - 'For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](spec/cli/errors-inventories.md#the-named-inventory-step).'
+      - 'for `du`, `summary` or a grouped `find` with reason `multi_name_limit`, print no step: the listing is readable'
+      - 'For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`'
+      - 'For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`'
+      - 'For an unreadable inventory in use: `to read it again: put its listing back where it was`. [Rules](spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).'

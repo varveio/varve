@@ -1,0 +1,303 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+// Package server serves the v1 API over net/http.
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"path"
+	"runtime/debug"
+	"strings"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/storage"
+)
+
+// BuildStamp carries the executable's release flags before fallback metadata
+// is resolved for display.
+type BuildStamp struct {
+	Version string
+	Commit  string
+	Date    string
+}
+
+// Backend is the domain and record the handler serves. A handler built
+// from the zero Backend answers every operation NOT_IMPLEMENTED.
+type Backend struct {
+	// Build is the release stamp of the executable serving this backend.
+	Build BuildStamp
+
+	// Service writes registered paths and owns their validation.
+	Service *storage.Service
+
+	// Store reads what the record holds, each read in one snapshot.
+	Store *sqlite.Store
+
+	// Observer gives a path a call registers its first observation; nil
+	// takes none.
+	Observer *storage.Refresher
+
+	// Refresher reads storage again for refreshPath; nil leaves it
+	// NOT_IMPLEMENTED.
+	Refresher *storage.Refresher
+
+	// Home is the record's home on the server's machine, as getRecord
+	// reports it; "" leaves getRecord NOT_IMPLEMENTED.
+	Home string
+
+	// ListingHome is Home with every symbolic link in its path resolved
+	// once, when the backend is composed, as the lister resolved it: the
+	// root below which a managed listing is read again, following no link.
+	// A home whose link is retargeted later can then only refuse a read,
+	// never serve one from the new target. "" reads no managed listing.
+	ListingHome string
+
+	// Mounts reads the mount table of the server's machine for
+	// listMachineMounts; nil leaves it NOT_IMPLEMENTED.
+	Mounts func(context.Context) ([]mounts.Entry, error)
+
+	// FilesystemAdded registers Varve's own paths when the Filesystem
+	// createStorage has just added, or found recorded, holds the record's
+	// home; it never fails the request. nil registers none.
+	FilesystemAdded func(context.Context, extid.StorageID)
+
+	// Inventories imports listings made elsewhere; nil leaves
+	// importInventory NOT_IMPLEMENTED.
+	Inventories *storage.InventoryImporter
+
+	// Lister lists a storage as a new inventory and settles every listing
+	// no process carries any more; nil leaves createInventory
+	// NOT_IMPLEMENTED and settles nothing.
+	Lister *storage.InventoryLister
+
+	// InventoryDeleter deletes an inventory and what its lister wrote;
+	// nil leaves deleteInventory NOT_IMPLEMENTED.
+	InventoryDeleter *storage.InventoryDeleter
+}
+
+type operations struct {
+	backend Backend
+}
+
+var errNotImplemented = apierr.New(apierr.CodeNotImplemented, "operation is not implemented", nil)
+
+// NewHandler is NewLoggedHandler logging to the default logger.
+func NewHandler(backend Backend) http.Handler {
+	return NewLoggedHandler(backend, slog.Default())
+}
+
+// NewLoggedHandler mounts the v1 operations over backend under /api/v1.
+// What a request meets that its answer does not carry, an internal error's
+// cause, a failure of the record or files a deletion left, is logged to
+// logger.
+func NewLoggedHandler(backend Backend, logger *slog.Logger) http.Handler {
+	mux := http.NewServeMux()
+	strict := apiv1.NewStrictHandlerWithOptions(&operations{backend: backend}, nil, apiv1.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc:  invalidRequest,
+		ResponseErrorHandlerFunc: operationError,
+	})
+	apiv1.HandlerWithOptions(strict, apiv1.StdHTTPServerOptions{
+		BaseURL:          "/api/v1",
+		BaseRouter:       parameterRouter{mux},
+		ErrorHandlerFunc: invalidRequest,
+	})
+	noOperation := refuseRoute(mux)
+	mux.HandleFunc("/", noOperation)
+
+	return http.HandlerFunc(func(original http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(context.WithValue(r.Context(), loggerKey{}, logger))
+		w := &startedWriter{ResponseWriter: original}
+		defer recoverPanic(w, r)
+
+		// ServeMux cleans the escaped path and preserves a trailing slash.
+		escaped := r.URL.EscapedPath()
+		clean := path.Clean(escaped)
+		if clean != "/" && strings.HasSuffix(escaped, "/") {
+			clean += "/"
+		}
+		if !strings.HasPrefix(escaped, "/") || escaped != clean {
+			writeError(w, errNoRoute)
+			return
+		}
+
+		// ServeMux also matches HEAD to GET routes, and no operation takes HEAD.
+		if r.Method == http.MethodHead {
+			noOperation(w, r)
+			return
+		}
+
+		// An operation reads and checks the form of its body before it
+		// checks anything else of the request, its query included, so a
+		// fault of the body is the one reported. The body is read through
+		// the server's own writer, which closes the connection after a body
+		// over the budget; a refusal of the body is written through w, so a
+		// panic after it aborts the answer.
+		if _, pattern := mux.Handler(r); pattern != "/" {
+			if readBody(w, original, r, pattern) {
+				mux.ServeHTTP(w, r)
+			}
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// startedWriter notes whether the answer to a request has begun.
+type startedWriter struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (w *startedWriter) WriteHeader(status int) {
+	w.started = true
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *startedWriter) Write(data []byte) (int, error) {
+	w.started = true
+	return w.ResponseWriter.Write(data)
+}
+
+// Unwrap lets http.ResponseController reach the server's writer.
+func (w *startedWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+// recoverPanic, deferred, answers a request whose handling panicked as an
+// internal error: the panic value and stack are logged with its request ID
+// and never reach the answer, which may carry untrusted names. When the
+// answer has already begun it cannot be replaced, so the request is
+// aborted as net/http aborts it.
+func recoverPanic(w *startedWriter, r *http.Request) {
+	value := recover()
+	if value == nil {
+		return
+	}
+	if value == http.ErrAbortHandler {
+		panic(value)
+	}
+
+	cause := fmt.Errorf("panic: %v\n%s", value, debug.Stack())
+	if w.started {
+		requestLogger(r.Context()).ErrorContext(r.Context(), "unexpected server error", "request_id", newRequestID(), "error", cause.Error())
+		panic(http.ErrAbortHandler)
+	}
+	operationError(w, r, cause)
+}
+
+var errNoRoute = apierr.New(apierr.CodeNotFound, "no such route", nil)
+
+// routeMethods are the methods an operation can take, in the order Allow
+// lists them.
+var routeMethods = []string{
+	http.MethodDelete,
+	http.MethodGet,
+	http.MethodPatch,
+	http.MethodPost,
+	http.MethodPut,
+}
+
+// refuseRoute answers a request that no operation of mux takes. When an
+// operation has its route under another method it is refused with 405 and
+// those methods in Allow; otherwise the route is unknown and answers 404.
+func refuseRoute(mux *http.ServeMux) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var allow []string
+		for _, method := range routeMethods {
+			probe := &http.Request{Method: method, Host: r.Host, URL: r.URL}
+			if _, pattern := mux.Handler(probe); pattern != "/" {
+				allow = append(allow, method)
+			}
+		}
+		if len(allow) == 0 {
+			writeError(w, errNoRoute)
+			return
+		}
+
+		w.Header().Set("Allow", strings.Join(allow, ", "))
+		writeError(w, apierr.New(apierr.CodeInvalidRequest, "method not allowed", nil).WithHTTPStatus(http.StatusMethodNotAllowed))
+	}
+}
+
+// loggerKey holds, in a request's context, the logger of the handler
+// serving it.
+type loggerKey struct{}
+
+// requestLogger returns the logger of the handler serving ctx's request, or
+// the default logger when ctx is not a request's.
+func requestLogger(ctx context.Context) *slog.Logger {
+	if logger, ok := ctx.Value(loggerKey{}).(*slog.Logger); ok {
+		return logger
+	}
+
+	return slog.Default()
+}
+
+// invalidRequest answers a request the generated layer cannot bind. A
+// decoder's own refusal is answered as it is.
+func invalidRequest(w http.ResponseWriter, _ *http.Request, err error) {
+	var failure *apierr.Error
+	if errors.As(err, &failure) {
+		writeError(w, failure)
+		return
+	}
+
+	writeError(w, apierr.New(apierr.CodeInvalidRequest, err.Error(), requestDetails(err)))
+}
+
+func operationError(w http.ResponseWriter, r *http.Request, err error) {
+	var failure *apierr.Error
+	if !errors.As(err, &failure) {
+		failure = apierr.Wrap(apierr.CodeInternal, "internal error", nil, err)
+	}
+
+	if failure.Code() == apierr.CodeInternal {
+		requestID := failure.RequestID()
+		if requestID == nil {
+			id := newRequestID()
+			failure = failure.WithRequestID(id)
+			requestID = &id
+		}
+		cause := failure.Unwrap()
+		if cause == nil {
+			cause = err
+		}
+		requestLogger(r.Context()).ErrorContext(r.Context(), "unexpected server error", "request_id", *requestID, "error", cause.Error())
+	} else if sqlite.IsRecordFailure(failure) {
+		requestLogger(r.Context()).ErrorContext(r.Context(), "record failure", "message", failure.Message(), "error", failure.Unwrap().Error())
+	}
+
+	writeError(w, failure)
+}
+
+// WriteListenerRefusal writes a v1 error for a request refused at the HTTP listener.
+func WriteListenerRefusal(w http.ResponseWriter, failure *apierr.Error) {
+	writeError(w, failure.WithRequestID(newRequestID()))
+}
+
+func newRequestID() string {
+	return "req-" + rand.Text()
+}
+
+func writeError(w http.ResponseWriter, failure *apierr.Error) {
+	body := apiv1.Error{Error: apiv1.ErrorBody{
+		Code:      apiv1.ErrorCode(failure.Code()),
+		Message:   failure.Message(),
+		Details:   failure.Details(),
+		RequestID: failure.RequestID(),
+	}}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(failure.HTTPStatus())
+	_ = json.NewEncoder(w).Encode(body)
+}

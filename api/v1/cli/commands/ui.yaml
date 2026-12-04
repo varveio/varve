@@ -1,0 +1,27 @@
+  - name: ui
+    group: other
+    summary: Open your record in a browser
+    usage: varve ui
+    operation: '-'
+    description: |
+      Varve starts a browser server on a loopback address and opens the
+      launch URL in your browser. Press Ctrl-C to stop the server.
+
+      By default, Varve opens or creates the local record. If you select
+      a server endpoint, Varve uses that server's record. Your browser edits go
+      to the record you opened.
+    flags:
+      - name: listen
+        value: HOST:PORT
+        help: Listen on this loopback address. By default, try 127.0.0.1:7400, then a free port
+      - name: allowed-host
+        value: HOST
+        repeatable: true
+        help: Accept browser requests for this additional host name
+      - name: no-open
+        help: Print the launch URL on standard error without opening a browser
+      - name: insecure-no-auth
+        help: Skip the launch token and session checks. Anyone who reaches the port can read and edit the record
+    examples:
+      - varve ui
+      - varve ui --no-open

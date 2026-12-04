@@ -1,0 +1,138 @@
+# Path and placement errors
+
+The CLI selects the sentence and recovery steps from the target as typed, its placement and the command.
+
+## The invalid path sentence
+
+| Server response and output | Sentence |
+|---|---|
+| Human output for `ls`, with `details.reason` equal to `not_in_inventory` ([`listEntries`](../api/listEntries.md#a-path-the-inventory-does-not-have)) | `no such path in the inventory in use: TARGET`. Use the target as typed, for example `no such path in the inventory in use: scratch:disk/delta`. |
+| Human output for any other `INVALID_PATH` from `ls`, or a server refusal from another command | Use the operation’s message. |
+| `-o json` | Return the operation’s entire error. |
+
+For [invalid qualified targets](targets-forms.md#read-the-rest-of-a-qualified-target), the CLI supplies the sentence.
+
+| CLI refusal | Sentence |
+|---|---|
+| Leading slash after a Filesystem slug | `TARGET is not a path in SLUG: after a Filesystem's slug the path has no leading /` |
+| Drive-qualified path or a path beginning with a backslash after a Windows Filesystem slug | `TARGET is not a path in SLUG: after a Filesystem's slug the path is relative`. Give the same machine-path step for an absolute path or a single leading separator qualified by the Filesystem volume. Otherwise omit the step. |
+| Relative path after a machine slug | `TARGET is not a path on MACHINE: after a machine's slug the path is absolute` |
+| Machine alone where a path is required | `MACHINE: is a machine, not a path` |
+
+When a write operand has a `..` after a possible link, use the [typed-path check for `..`](targets-local.md#check-a-typed-path-before-a-write).
+In both cases WORD is the word as typed, without making it absolute. PATH is the absolute path on this machine after lexical cleanup.
+
+| First component that stops inspection | Sentence and examples |
+|---|---|
+| A symbolic link | `WORD has a .. after the symbolic link LINK; without following the link it is PATH`. LINK is the absolute path of the first link on this machine. Examples: `hop/../pick has a .. after the symbolic link /data/hop; without following the link it is /data/pick` and `outer/inner/../pick has a .. after the symbolic link /data/outer; without following the link it is /data/outer/pick`. |
+| A component the CLI could not inspect | `WORD has a .. after COMPONENT, which could not be checked for a link: REASON; as text it is PATH`. COMPONENT is its absolute path on this machine. Give the system’s own reason without calling the component a symbolic link. Example: `locked/sub/../pick has a .. after /data/locked/sub, which could not be checked for a link: permission denied; as text it is /data/locked/pick`. |
+
+## Inherited tags after an unregistered path
+
+Only `show` prints these lines. When `details.nearest_registered_path` is non-null, take the nearest registered path’s `effective_tags` from the one [`getPath` after the refusal](one-command-one-operation.md#one-read-after-a-refusal).
+Print them after the steps as the `Tags:` line does.
+
+1. In key order, print `key=value`, spaces and `(from slug:path)`, naming the path where the tag was set.
+2. When `inherited` is false, that path is the nearest registered path itself.
+3. Put two spaces before the first line’s label and indent subsequent values under the first. Example: `  Tags: project=atlas  (from work:atlas)`.
+
+Every tag is inherited by the requested path, so each has its `(from slug:path)`. Print no lines if the nearest path has no effective tags or if `details.nearest_registered_path` is null.
+Keep the [failure output](errors.md#print-a-text-error): standard error only, exit code 1.
+With `-o json`, print only the error object.
+
+## The missing storage sentence
+
+| What failed to resolve | Sentence |
+|---|---|
+| STORAGE operand | `no Filesystem or Bucket is called "STORAGE"` |
+| `HEAD` of a target | `no machine, Filesystem or Bucket is called "HEAD"` |
+| Path on a machine | `PATH is not in a Filesystem of this record`. PATH is the absolute path alone on the record’s own machine, or `machine:/path` on another. |
+| Path on this machine [refused through a server](targets-scope.md#place-an-unmapped-local-path-through-a-server) | `PATH is a path on this machine, and nothing here says which Filesystem of the record it is in`. PATH is the absolute path. |
+| URI | `URI names no Bucket of this record` |
+
+## Steps for a disk outside the record
+
+For a path on the record’s own machine, print one step. Only `du` and `summary` can add the second step below.
+
+| Condition on that machine path | First step |
+|---|---|
+| Existing folder reached without symbolic links; its mount can be looked up as `storage add` needs | `to add its disk: varve storage add ` followed by the path. |
+| Such a folder, but the mount cannot be looked up | `storage add cannot add its disk: the mount it is on cannot be looked up on this machine`. This is an explanation without a command. |
+| Path missing, a file, a symbolic link, reached through a link, or the CLI cannot inspect it through a server | `to see this machine's disks: varve machine mounts`. Omit `storage add`: it would refuse the path. |
+
+For `du` and `summary`, only after the add step, print `then list it once (CMD reads a saved listing, not live storage): varve inventory create SLUG`. Substitute `du` or `summary` for CMD.
+
+## Steps for a missing Bucket URI
+
+1. For a URI, print `to add it: varve storage add ` followed by its URI without the key. Only for `s3://`, append ` --s3-region REGION`: only the user knows the required region.
+2. For `du` and `summary`, when the add step printed, follow it with `then list it once (CMD reads a saved listing, not live storage): varve inventory create SLUG`. Use `du` or `summary` for CMD.
+
+## The bare storage name step
+
+For a machine path or a path on this machine refused through a server, apply [the other-spelling check](targets-forms.md#suggest-the-other-spelling-after-a-refusal).
+The TARGET must be a bare word with no `:` or `/`, with nothing at its local path.
+The [`getStorage` after the refusal](one-command-one-operation.md#one-read-after-a-refusal) must identify that word as a recorded Filesystem or Bucket slug or ID.
+
+After the other steps, print `to read the storage WORD: ` followed by the command with `:` after the word.
+Example: `varve du archive -d 1` gives `to read the storage archive: varve du --depth 1 archive:`. Reconstruct the command in this order.
+
+1. Write `varve` and the connection flags, which always follow `varve`.
+2. Write the command name, then the remaining typed flags in name order. Use long names and the values as typed. Write an enabled switch by name alone, a disabled one as `--NAME=false`.
+3. Add `--` if typed, then the operands with the target substitution.
+
+Omit the step if a typed word’s user information prints as `[redacted]`.
+Also omit it for SRC or DST of `relink`. A root cannot be relinked (`PATH_IS_ROOT`) and no path can be relinked to the root of its storage (`INVALID_REQUEST`).
+
+## The machine path step
+
+For [an invalid qualified target](#the-invalid-path-sentence), print this step when an absolute path follows a Filesystem slug.
+Also print it for a single leading separator qualified by its Windows volume.
+Print `if you meant the machine's path: MACHINE:REST`. MACHINE is the slug of the Filesystem's machine.
+
+## The parent component step
+
+If a `..` follows a symbolic link or a component that cannot be inspected, print this step after [the sentence](#the-invalid-path-sentence).
+The step is advice, not a command: `to name the folder you mean: type its path without ..`.
+
+## The live read after a missing inventory entry
+
+For `ls` with `not_in_inventory`, apply the [live-listing step](errors-inventories.md#the-live-listing-step) of `INVENTORY_REQUIRED`.
+Only where that storage qualifies for `to list this folder live`, print `to read it live: varve ls TARGET --live`.
+Use the TARGET of the sentence.
+
+## The missing machine sentence
+
+When the caller requested the record's own machine and `details.machine` is null, print `this record has no machine yet`.
+Otherwise print `no machine is called "MACHINE"`.
+
+## The other machine sentence
+
+For a machine operand, print `MACHINE is not the machine this record is on`.
+For the disk, print `SLUG is a disk of the machine MACHINE, not of the one this record is on`.
+
+## Reading a disk on another machine
+
+For a live `ls`, `du` or `summary` when an inventory is in use, print `to read it from its inventory: leave out --live`.
+With no inventory, run the command on the machine that has the disk.
+A refresh of a root has no step. Only the machine that has the disk can list its root anew.
+
+## The sentence for the root of a storage
+
+| Command | Sentence and step |
+|---|---|
+| `relink` | Print `SLUG: is the root of SLUG and is not relinked`. Give no step. |
+| Otherwise | Print `SLUG: is the root of SLUG and goes when the storage is removed`. Use the storage removal step in the [error entry](../../cli/errors/PATH_IS_ROOT.yaml). |
+
+## The unmapped local path steps
+
+For a path on this machine refused through a server, print two steps in order. Neither is a command.
+
+1. Print `to name it in the record: SLUG:path`, as written.
+2. Print `to map it: VARVE_PATH_MAP=`, followed by the PATH of the sentence and `=SLUG:path`.
+
+## The local filename step
+
+For the `HEAD` of a target, apply this step when the whole word names an existing entry relative to the working directory.
+Print `to name the file here: `. If the [preceding step](#the-bare-storage-name-step) prints, place this step after it.
+Use the [same command reconstruction](#the-bare-storage-name-step), adding `./` before the word.
+For `varve show run:1`, the step reads `to name the file here: varve show ./run:1`.

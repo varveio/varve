@@ -1,0 +1,110 @@
+# A refresh of a prefix writes into the inventory in use and into no other.
+# An older inventory of the same Bucket, put in use again by its ID, gives
+# exactly what it gave when it was made.
+#
+# The bucket is example-lake, served by provider.py from bucket.json, which
+# lake.py writes. Each object is a second newer than the one before it in
+# key order:
+#
+#   top.txt                1 B   STANDARD
+#   reg/x.txt              2 B   STANDARD
+#   reg/mid/f-1/c.txt      5 B   STANDARD     sorts before reg/mid/f/
+#   reg/mid/f.txt          3 B   STANDARD     so does this
+#   reg/mid/f/a.txt        4 B   STANDARD
+#   reg/mid/f/b.txt        8 B   GLACIER
+#   reg/mid/f/e-0000 … e-1049    1,050 empty objects, so that `ls` of
+#                                f/ has more than one page
+#   reg/mid/f/sub/d.bin   16 B   STANDARD_IA
+#   reg/mid/f0.txt         6 B   STANDARD     sorts after reg/mid/f/
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+env TZ=UTC
+mkdir a back
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve register lake:reg/ --tag owner=dana
+varve register lake:reg/mid/f/ --tag owner=lee
+capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+
+# Inventory A, as it is made.
+varve inventory create lake
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1,058 files, 45 B\), in use\n\z'
+capture A stdout '\A(inv_[0-9a-v]{19}[0g]) '
+varve ls lake:reg/mid/f/ --all -o json
+cp stdout a/folder-ls.json
+varve du lake:reg/ -d 9 -o json
+cp stdout a/reg-du.json
+exec jq -e '.total == 1053 and (any(.items[]; .display_name == "zz-new.txt") | not) and any(.items[]; .display_name == "b.txt")' a/folder-ls.json
+
+# Inventory B is made after zz-new.txt is added. Then b.txt is deleted and
+# f/ is refreshed.
+exec python3 lake.py put reg/mid/f/zz-new.txt 32 STANDARD
+varve inventory create lake
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1,059 files, 77 B\), in use\n\z'
+capture B stdout '\A(inv_[0-9a-v]{19}[0g]) '
+exec python3 lake.py delete reg/mid/f/b.txt
+varve register lake:reg/mid/f/
+capture LISTED stdout '^Path measured: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC), inventory '
+cmpvars stdout want/register.txt REGISTERED LISTED B
+varve refresh lake:reg/mid/f/
+capture MEASURED stdout '^Path measured: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC), live$'
+cmpvars stdout want/refresh.txt REGISTERED MEASURED
+
+# B, the inventory in use, has f/ as the bucket holds it now.
+varve ls lake:reg/mid/f/ --all -o json
+stdin stdout
+exec jq -e '.listing.inventory_id == env.B and .total == 1053 and any(.items[]; .display_name == "zz-new.txt") and (any(.items[]; .display_name == "b.txt") | not)'
+varve du lake:reg/mid/f/ -d 0 -o json
+stdin stdout
+exec jq -e '.subtree | .file_count == 1053 and .size_bytes == 52'
+
+# A gives what it gave when it was made, its ID and times included. Only
+# registration, the record's and no figure of the inventory, is left out.
+varve inventory use $A
+varve ls lake:reg/mid/f/ --all -o json
+cp stdout back/folder-ls.json
+varve du lake:reg/ -d 9 -o json
+stdin stdout
+exec jq -S .
+cp stdout back/reg-du.norm
+exec jq -S . a/reg-du.json
+cmp stdout back/reg-du.norm
+exec jq -S 'del(.items[].registration)' a/folder-ls.json
+cp stdout a/folder-ls.norm
+exec jq -S 'del(.items[].registration)' back/folder-ls.json
+cmp stdout a/folder-ls.norm
+
+# B is still there, with the refresh in it.
+varve inventory use $B
+varve ls lake:reg/mid/f/ --all -o json
+stdin stdout
+exec jq -e '.listing.inventory_id == env.B and .total == 1053 and any(.items[]; .display_name == "zz-new.txt") and (any(.items[]; .display_name == "b.txt") | not)'
+
+-- want/register.txt --
+lake:reg/mid/f/ is already registered
+Path:           lake:reg/mid/f/
+Registered:     @REGISTERED@
+Tags:           owner=lee
+Path measured:  @LISTED@, inventory @B@
+Kind:           prefix
+Coverage:       full
+Files:          1,054
+Size:           60 B
+Modified:       2026-11-21 10:01 UTC
+-- want/refresh.txt --
+Refreshed lake:reg/mid/f/ (1,053 files, 52 B)
+Path:           lake:reg/mid/f/
+Registered:     @REGISTERED@
+Tags:           owner=lee
+Path measured:  @MEASURED@, live
+Kind:           prefix
+Coverage:       full
+Files:          1,053
+Size:           52 B
+Modified:       2026-11-21 10:01 UTC

@@ -1,0 +1,402 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/varveio/swath/objfile"
+	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
+)
+
+// listingSource serves Bucket and Filesystem inventory browsing, live Bucket
+// listings, and storage usages.
+type listingSource struct {
+	inventories   *inventoryBrowser
+	recordHome    string
+	cursorKey     [32]byte
+	cursorErr     error
+	openLive      func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error)
+	openInventory func(*reader.Dataset) (swathsource.Inventory, error)
+	// summaryRows is the most entries a summary reads under its path
+	// (summaryRowLimit); a test lowers it.
+	summaryRows int64
+}
+
+// newListingSource builds the shared listing source. A nil handles reader
+// disables inventory browsing.
+func newListingSource(handles inventoryHandleReader) *listingSource {
+	source := &listingSource{
+		inventories: newInventoryBrowser(handles),
+		openLive: func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {
+			return swathsource.Open(ctx, swathsource.Request{Bucket: &bucket, Anonymous: anonymous})
+		},
+		openInventory: swathsource.OpenInventory,
+		summaryRows:   summaryRowLimit,
+	}
+	_, source.cursorErr = rand.Read(source.cursorKey[:])
+
+	return source
+}
+
+// Close closes the inventories the source keeps open.
+func (source *listingSource) Close() error {
+	return source.inventories.Close()
+}
+
+// bucketChildrenCursorVersion is the format of a children cursor. Version 3
+// has a live or an inventory producer only; a cursor of any other version is
+// refused whatever key signed it.
+const bucketChildrenCursorVersion = 3
+
+type bucketChildrenCursor struct {
+	Version  int    `json:"v"`
+	Producer string `json:"p"`
+	Bucket   string `json:"b"`
+	Scope    string `json:"s"`
+
+	// ProviderCursor continues the producer's listing: swath's page token,
+	// of the live Bucket or of its attached inventory.
+	ProviderCursor string `json:"c,omitempty"`
+
+	// Inventory pins the manifest and remote snapshot identity.
+	Inventory string `json:"d,omitempty"`
+
+	// Pricing pins the price line an inventory page's rows were priced at
+	// by its keyed digest (pricingDigest), so the cursor shows no region;
+	// empty for none.
+	Pricing string `json:"r,omitempty"`
+
+	Signature string `json:"h,omitempty"`
+}
+
+func (source *listingSource) ListBucketChildren(ctx context.Context, bucket storage.BucketRecord, request storage.BucketChildrenRequest) (storage.BucketChildrenResult, error) {
+	if source == nil || source.cursorErr != nil || request.ID.Type != extid.Bucket || request.Limit < 1 || request.Scope != "" && !strings.HasSuffix(request.Scope, "/") {
+		return storage.BucketChildrenResult{}, unavailableChildren()
+	}
+	if err := ctx.Err(); err != nil {
+		return storage.BucketChildrenResult{}, err
+	}
+	cursor, err := decodeBucketChildrenCursor(request.Cursor)
+	if err != nil {
+		return storage.BucketChildrenResult{}, err
+	}
+	if cursor.Producer != "" && !source.verifyCursor(cursor) {
+		return storage.BucketChildrenResult{}, invalidBucketChildrenCursor()
+	}
+	binding := request.ID.String()
+	if cursor.Producer != "" && (cursor.Bucket != binding || cursor.Scope != request.Scope) {
+		return storage.BucketChildrenResult{}, invalidBucketChildrenCursor()
+	}
+	if request.Live && cursor.Producer == "inventory" {
+		return storage.BucketChildrenResult{}, invalidBucketChildrenCursor()
+	}
+	if cursor.Producer == "live" {
+		return source.live(ctx, bucket, request, cursor)
+	}
+	if request.Live {
+		return source.live(ctx, bucket, request, bucketChildrenCursor{Version: bucketChildrenCursorVersion, Producer: "live", Bucket: binding, Scope: request.Scope})
+	}
+
+	handle, found, err := source.givenHandle(ctx, request.ID, request.Handle)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return storage.BucketChildrenResult{}, ctxErr
+		}
+		return storage.BucketChildrenResult{}, unavailableChildren()
+	}
+	if !found {
+		source.inventories.forget(request.ID)
+	}
+	if cursor.Producer == "inventory" {
+		if !found || cursor.Inventory != inventoryCursorIdentity(handle) || cursor.Pricing != source.pricingDigest(request.Classes) {
+			return storage.BucketChildrenResult{}, invalidBucketChildrenCursor()
+		}
+		return source.inventory(ctx, bucket, request, handle, cursor)
+	}
+	if found {
+		return source.inventory(ctx, bucket, request, handle, bucketChildrenCursor{Version: bucketChildrenCursorVersion, Producer: "inventory", Bucket: binding, Scope: request.Scope, Inventory: inventoryCursorIdentity(handle), Pricing: source.pricingDigest(request.Classes)})
+	}
+
+	return source.live(ctx, bucket, request, bucketChildrenCursor{Version: bucketChildrenCursorVersion, Producer: "live", Bucket: binding, Scope: request.Scope})
+}
+
+// givenHandle is the inventory handle a read of id uses: given, the one
+// its caller selected, when it is set, and otherwise the one attached now.
+func (source *listingSource) givenHandle(ctx context.Context, id extid.StorageID, given *storage.InventoryHandleRecord) (storage.InventoryHandleRecord, bool, error) {
+	if given != nil {
+		return *given, true, nil
+	}
+
+	return source.inventories.handle(ctx, id)
+}
+
+// live serves one page of the Bucket's provider listing. The cursor carries
+// swath's page token. A prefix row says nothing about an object at exactly
+// its key: that object is the Self of the prefix's own level, which a
+// contents row does not show. A Bucket whose live listing is off is refused,
+// whatever cursor the request carries, unless the request asks for the live
+// listing explicitly. A Bucket of a provider, or with a setting, that this
+// binary does not know, and an S3 directory bucket, are refused before the
+// provider is asked anything (directoryBucket). A page that
+// request.MaxDuration ends is truncated, with no rows.
+func (source *listingSource) live(ctx context.Context, bucket storage.BucketRecord, request storage.BucketChildrenRequest, cursor bucketChildrenCursor) (storage.BucketChildrenResult, error) {
+	if !bucket.LiveListing && !request.Live {
+		return storage.BucketChildrenResult{}, storage.LiveListingOff(request.ID)
+	}
+	if !bucket.Provider.Known() || bucket.UnreadSettings {
+		return storage.BucketChildrenResult{}, storage.ProviderNotListable(request.ID, bucket.Provider)
+	}
+	if storage.IsDirectoryBucket(bucket.Provider, bucket.Name) {
+		return storage.BucketChildrenResult{}, directoryBucketRefusal(request.ID, bucket.Provider, bucket.Slug)
+	}
+
+	lister, err := source.openLive(ctx, bucket, request.Anonymous)
+	if err != nil {
+		return storage.BucketChildrenResult{}, liveChildrenError(ctx, request.ID, bucket, unloadableCredentials(bucket.Provider, err))
+	}
+	defer func() { _ = lister.Close() }()
+
+	calls := new(bucketCalls)
+	pageCtx, cancel := childrenContext(objfile.WithObserver(ctx, calls), request.MaxDuration)
+	defer cancel()
+	page, err := lister.Page(pageCtx, listing.PageRequest{
+		Prefix: []byte(request.Scope),
+		Token:  cursor.ProviderCursor,
+		Limit:  request.Limit,
+	})
+	switch {
+	case err != nil && budgetExpired(pageCtx, ctx, request.MaxDuration):
+		return storage.BucketChildrenResult{Items: []storage.BucketChild{}, ObservedAt: time.Now().UTC(), Source: storage.EntrySourceLive, Truncated: true}, nil
+	case err != nil:
+		return storage.BucketChildrenResult{}, liveChildrenError(ctx, request.ID, bucket, err)
+	}
+
+	progress := storage.LiveProgress{Phase: "listing", Entries: int64(len(page.Entries)), APICalls: new(calls.count.Load())}
+	for _, entry := range page.Entries {
+		if entry.Size != nil {
+			progress.Bytes += *entry.Size
+		}
+	}
+	storage.ReportLiveProgress(ctx, progress)
+
+	result := storage.BucketChildrenResult{Items: liveBucketChildren(page.Entries), ObservedAt: time.Now().UTC(), Source: storage.EntrySourceLive}
+	if page.Next != "" {
+		state := cursor
+		state.ProviderCursor = page.Next
+		next, err := source.encodeCursor(state)
+		if err != nil {
+			return storage.BucketChildrenResult{}, unavailableChildren()
+		}
+		result.NextCursor = &next
+	}
+	return result, nil
+}
+
+// BucketObjectPresent checks one exact key in the selected Bucket source.
+// A confirmed inventory miss returns storage.ErrNotInInventory.
+func (source *listingSource) BucketObjectPresent(ctx context.Context, id extid.StorageID, bucket storage.BucketRecord, key string, handle *storage.InventoryHandleRecord, anonymous bool) (bool, error) {
+	if handle != nil {
+		object, absent, err := source.inventoryBucketObject(ctx, id, bucket, key, *handle)
+		if absent {
+			return false, storage.ErrNotInInventory
+		}
+		return object.Exact != nil, err
+	}
+	if !bucket.Provider.Known() || bucket.UnreadSettings || storage.IsDirectoryBucket(bucket.Provider, bucket.Name) {
+		return false, unavailableChildren()
+	}
+
+	lister, err := source.openLive(ctx, bucket, anonymous)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = lister.Close() }()
+
+	answer, err := lister.Lookup(ctx, []byte(key))
+	return err == nil && exactBucketObject(answer, key), err
+}
+
+// exactBucketObject requires the object itself. An Azure hierarchical
+// directory is returned as a prefix with a slash appended to the key.
+func exactBucketObject(answer listing.LookupResult, key string) bool {
+	return answer.State == listing.LookupPresent && answer.Entry != nil &&
+		answer.Entry.Kind == listing.KindObject && string(answer.Entry.Key) == key
+}
+
+// liveBucketChildren are a live page's rows: an object with its size and
+// modification time, and a navigable prefix.
+func liveBucketChildren(entries []listing.Entry) []storage.BucketChild {
+	items := make([]storage.BucketChild, 0, len(entries))
+	for _, entry := range entries {
+		child := storage.BucketChild{Path: string(entry.Key), Type: storage.EntryKindObject}
+		if entry.Kind == listing.KindPrefix {
+			child.Type = storage.EntryKindPrefix
+			child.Navigable = true
+		} else {
+			child.ExactBytes = entry.Size
+			if entry.LastModified != nil {
+				modified := entry.LastModified.UTC()
+				child.ExactModifiedAt = &modified
+			}
+		}
+		items = append(items, child)
+	}
+	return items
+}
+
+// liveChildrenError maps a failed live page: the caller's cancellation, a
+// page token issued for another level, a provider that refused or could
+// not be reached (STORAGE_UNREACHABLE with its reason), a level of an
+// Azure container that swath's lister does not answer (azureNotListable:
+// a level longer than one answer of Azure and out of byte order, or one
+// with a blob marked as a directory in an account whose namespace cannot
+// be told), else unavailable, which carries no provider detail.
+func liveChildrenError(ctx context.Context, id extid.StorageID, bucket storage.BucketRecord, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if errors.Is(err, listing.ErrInvalidToken) {
+		return invalidBucketChildrenCursor()
+	}
+	var unreachable *storage.BucketUnreachableError
+	if errors.As(err, &unreachable) {
+		return storage.BucketUnreachable(id, err)
+	}
+	if reason, ok := bucketUnreachableReason(err); ok {
+		return storage.BucketUnreachable(id, &storage.BucketUnreachableError{Reason: reason, Err: err})
+	}
+	if bucket.Provider == storage.BucketProviderAzure && azureNotListable(err) {
+		return storage.LevelNotListable(id, bucket)
+	}
+	return unavailableChildren()
+}
+
+// directoryBucketRefusal is STORAGE_NOT_LISTABLE for a live read of the
+// directory bucket id of provider, shown as shown.
+func directoryBucketRefusal(id extid.StorageID, provider storage.BucketProvider, shown string) error {
+	return apierr.New(apierr.CodeStorageNotListable, "Varve cannot list "+shown+": it is an S3 directory bucket, which Varve does not read live", map[string]any{
+		"storage_id": id.String(),
+		"protocol":   storage.ProviderName(provider),
+	})
+}
+
+// validBucketChildKey reports whether key can name a row beneath scope: valid
+// UTF-8 without NUL, strictly inside scope.
+func validBucketChildKey(scope, key string) bool {
+	return utf8.ValidString(key) && !strings.ContainsRune(key, '\x00') && strings.HasPrefix(key, scope) && key != scope
+}
+
+func childrenContext(ctx context.Context, duration time.Duration) (context.Context, context.CancelFunc) {
+	if duration <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, duration)
+}
+
+func budgetExpired(operation, caller context.Context, duration time.Duration) bool {
+	return duration > 0 && caller.Err() == nil && operation.Err() != nil
+}
+
+// pricingDigest is the keyed digest of the price line a split prices rows
+// at, "" for none: a cursor pins it without exposing the Bucket's location.
+func (source *listingSource) pricingDigest(split *storage.ClassSplit) string {
+	if split == nil || split.Pricing == "" {
+		return ""
+	}
+
+	mac := hmac.New(sha256.New, source.cursorKey[:])
+	_, _ = mac.Write([]byte(split.Pricing))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (source *listingSource) encodeCursor(value bucketChildrenCursor) (string, error) {
+	return encodeBucketChildrenCursor(source.cursorKey[:], value)
+}
+
+func (source *listingSource) verifyCursor(value bucketChildrenCursor) bool {
+	signature, err := base64.RawURLEncoding.DecodeString(value.Signature)
+	if err != nil {
+		return false
+	}
+	value.Signature = ""
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, source.cursorKey[:])
+	_, _ = mac.Write(payload)
+	return hmac.Equal(signature, mac.Sum(nil))
+}
+
+func encodeBucketChildrenCursor(cursorKey []byte, value bucketChildrenCursor) (string, error) {
+	value.Signature = ""
+	plain, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	mac := hmac.New(sha256.New, cursorKey)
+	_, _ = mac.Write(plain)
+	value.Signature = base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	plain, err = json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(plain), nil
+}
+
+func decodeBucketChildrenCursor(value *string) (bucketChildrenCursor, error) {
+	if value == nil {
+		return bucketChildrenCursor{}, nil
+	}
+	plain, err := base64.RawURLEncoding.DecodeString(*value)
+	if err != nil {
+		return bucketChildrenCursor{}, invalidBucketChildrenCursor()
+	}
+	var result bucketChildrenCursor
+	if json.Unmarshal(plain, &result) != nil || result.Version != bucketChildrenCursorVersion || (result.Producer != "live" && result.Producer != "inventory") || result.Bucket == "" || !validChildrenScope(result.Scope) {
+		return bucketChildrenCursor{}, invalidBucketChildrenCursor()
+	}
+	if result.Producer == "" && result.Signature != "" {
+		return bucketChildrenCursor{}, invalidBucketChildrenCursor()
+	}
+	if result.Producer != "" && result.Signature == "" {
+		return bucketChildrenCursor{}, invalidBucketChildrenCursor()
+	}
+	if result.Producer != "inventory" && result.Inventory != "" {
+		return bucketChildrenCursor{}, invalidBucketChildrenCursor()
+	}
+	if result.Producer == "inventory" && (result.Inventory == "" || result.ProviderCursor == "") {
+		return bucketChildrenCursor{}, invalidBucketChildrenCursor()
+	}
+	return result, nil
+}
+
+func validChildrenScope(scope string) bool {
+	return utf8.ValidString(scope) && !strings.ContainsRune(scope, '\x00') && (scope == "" || strings.HasSuffix(scope, "/"))
+}
+
+func unavailableChildren() error {
+	return apierr.New(apierr.CodeUnavailable, "bucket children producer is unavailable", nil)
+}
+
+func invalidBucketChildrenCursor() error {
+	return apierr.New(apierr.CodeInvalidCursor, "invalid bucket children cursor", nil)
+}
+
+var _ storage.BucketChildrenSource = (*listingSource)(nil)

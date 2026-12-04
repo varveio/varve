@@ -1,0 +1,120 @@
+# Summary layout totals and folders
+
+The layouts view accounts for groups and the files outside them. The folders view reports how much the layouts cover, then shows folders.
+
+## Account for groups and files outside the layouts
+
+After the layout rows, if groups were not selected, print `+ N smaller layouts · M files · SIZE · --all shows them`.
+N counts the unselected groups, with `1 smaller layout` for one. M and SIZE sum their figures.
+On this line, insert ` · more past the limit of 15` before ` · --all shows them` when `caps` has `model_limit` and the answer has 15 groups.
+Every group counts on its own line or on the smaller-layouts line.
+With `--all`, print each on its own.
+
+Then print `Outside all G layouts: N files · SIZE`. G counts every group in the answer, including those on the smaller-layouts line.
+For one group, print `Outside the layout: N files · SIZE`.
+N and SIZE come from `outside`. It holds the files of no row, including files of families left out by the limit of 15 groups.
+When `outside_unnamed_count` is N above 0, append ` · N empty, invalid or folder-marker names`. Use `name` for one.
+
+In the ordinary layouts report, name folders on the outside line only when they fit.
+When `abstained` is false, append ` · largest share in ` and the folders of `uncovered_branches` with more than one file, as many as the width leaves room for, if any.
+Print each such folder in the answer's order. Print its name, a `/`, a space and its `unexplained_bytes` as a size in round brackets.
+Join them with `, ` (`  Outside the layout: 3 files · 210 B · largest share in pair/ (110 B)`).
+A folder of one file is not named: one file repeats nothing, so it has no layout to explore.
+No folder is named when `abstained` is true: the branches of an abstained answer are measured against one family at most, not against the layouts the line counts.
+
+## Add outside details in the full layouts report
+
+In the full layouts report (`--all`), print every group whole and cut no line. Also print the figures the report leaves out to fit.
+The full report names no folder on the outside line.
+When `caps` has `model_limit` and the answer has 15 groups, end that line with ` · more past the limit of 15`.
+
+After the outside line, print `Outside, e.g. ` and the first two of `outside_examples` and the largest of the others, breaking ties by name.
+Print each as `PATH (SIZE)`, using `[path omitted]` for a null path. Join the examples with `, `.
+
+Then print one line for each folder of `uncovered_branches` with more than one file. Print `NAME/ · N files · SIZE`, with N and SIZE from its `subtree`.
+On these lines, X is the folder's `unexplained_bytes`. P is the share of its size accounted for by the size of its `covered`.
+
+| Full layouts report, uncovered folder with more than one file | Text after the folder figures |
+|---|---|
+| `abstained` is false | ` · X outside the layouts · P of its bytes in them` |
+| `abstained` is true and the answer counts one row for the folders ([`FilePatternSummaryBranch`](../../../openapi/components/schemas/FilePatternSummaryBranch.yaml)) | ` · X outside the largest layout · P of its bytes in it` |
+| `abstained` is true and no family is shown | The line ends with ` · X unexplained · P covered` |
+
+## Report other entries and a dominant file in the layouts view
+
+For a Filesystem, print `Folders and other entries: SIZE on disk` when its `other_entries` has `allocated_bytes` or `unmeasured_entries` above 0.
+Take SIZE from `other_entries`. This line follows the outside line and any lines that `--all` adds to it.
+
+Next, print `One file is P of the bytes: PATH (SIZE)` when all of the following hold.
+
+- `coverage` is not `truncated`.
+- `subtree.size_bytes` is known.
+- `subtree.unsized_files` is 0.
+- The first of `largest_files` has a known size greater than the rest of `subtree.size_bytes`.
+
+P is the share its bytes are of `subtree.size_bytes`. PATH is its path, or `[path omitted]` for a null path. SIZE is its size.
+
+## Add descriptors and folders in the full layouts report
+
+The descriptor line follows `One file is P of the bytes` where that line prints. Show the descriptor line when `descriptors.file_count` is above 0 and `descriptor_files` has a file.
+Print `README, LICENSE and similar files, in the layouts or outside them · N files · SIZE`, taking the figures from `descriptors`.
+Append ` · e.g. ` and the `nearest` of the first of `descriptor_files` when it has one.
+
+When `abstained` is true, the report prints `Largest repeated family (P of scope): TEMPLATE` if the answer counts one row for the folders ([`FilePatternSummaryBranch`](../../../openapi/components/schemas/FilePatternSummaryBranch.yaml)).
+P is that row's share of `subtree.size_bytes`, and TEMPLATE is its full displayed template.
+For an abstained answer, the full layouts report then shows the folders as the folders view prints them. Show every folder of `immediate_folders` and no line of smaller folders.
+In that folder listing, print the largest files last.
+
+## Finish the layouts view
+
+Then print `e.g. ` and the first of the `examples` of the first row of the first group printed.
+Then print the line of `{#}` when the braces were shortened.
+Then, when `uncovered_branches` has a folder of more than one file, print `Next: ` and the command that summarizes the first such folder.
+In the full report, the example and `Next:` follow its extra details. In the full report, every other uncovered folder has its own summary command on its line.
+The full report (`--all`) prints every figure in the answer that the report without it prints or counts, and `--fields` the fields of every row.
+
+## Open the folders view
+
+First print `No layout sums this up: N found · P of the files · Q of the bytes`.
+N counts the groups of rows, or the rows when `abstained` is true.
+P and Q are the shares of `subtree` that `covered` is.
+When `covered.file_count` is 0, print `No layout repeats here.` instead.
+
+## Select folders without the folder limit
+
+Take the folders of `immediate_folders` from largest to smallest by `subtree.size_bytes`, breaking ties by name.
+In the ordinary report, show the first 16 that hold at least 1% of the files or of the bytes of `subtree`.
+With `--all` and `--folders`, print every folder and no line of smaller folders.
+
+## Print the folder rows
+
+Without the folder limit, use the layout column heads with `FOLDER` in place of `LAYOUT`.
+Print one line per folder, with the two cells as for a group, then its name and a `/`.
+When its `layout_confirmed` is true, append `  · has a layout` (`         64   145.3 GiB  20110521/  · has a layout`).
+A folder whose `layout_confirmed` is false has no mark.
+
+## Account for files without the folder limit
+
+Print `+ N smaller folders · M files · SIZE` for folders not printed, using `1 smaller folder` for one.
+For files in no folder, print `N files directly in this folder · SIZE`.
+When every file is direct, use `All N files are directly in this folder, in no folder under it.` instead.
+For one file in that case, use `All 1 file is directly in this folder, in no folder under it.`.
+
+## Show folders when the answer has the folder limit
+
+When `caps` has `folder_limit`, `immediate_folders` has only the first 32 names.
+
+| Folders view with the folder limit | Folders to print | Column head |
+|---|---|---|
+| Without the full report | Every folder of `uncovered_branches`, from largest to smallest by `subtree.size_bytes` | `FOLDER (each holds 5% of the bytes or more)` |
+| With `--all` | All the folders of `immediate_folders` | `FOLDER (first 32 names)` |
+
+In either case, replace the smaller-folders and direct-files lines with `More than 32 folders here. To list them by size: ` and the command of `varve du`.
+
+## Finish the folders view
+
+Then print `Largest files: ` and the first of `largest_files` as `PATH (SIZE)`, using `[path omitted]` for a null path.
+Append `, ` and the second file in the same form where the width leaves room.
+
+When TARGET holds more than one file, print `Next: ` and the command that summarizes the first printed folder whose `layout_confirmed` is true.
+If TARGET holds more than one file and no printed folder has a confirmed layout, use the first printed folder when it holds more than one file.

@@ -1,0 +1,62 @@
+  - name: refresh
+    group: paths
+    summary: Update measurements for a path and registered paths below it
+    usage: varve refresh TARGET
+    operation: refreshPath
+    formats: [table, tsv, json]
+    columns:
+      row: 'TSV shows the registered path, the counts for an unregistered folder, or the inventory for a root refresh. [Rules](spec/cli/commands/refresh.md#the-tsv-row).'
+    description: |
+      Varve reads storage or a saved inventory and updates path
+      measurements. A partial read can replace a complete measurement
+      with a lower bound. Below the root, use --require-full to prevent
+      that.
+
+      At the root, Varve starts or joins a whole-storage listing and
+      waits unless you pass --no-wait. Putting the new inventory in use
+      can change shared figures and delete older managed listings.
+
+      For an unregistered folder or key prefix, Varve needs an unlimited
+      live read and a managed inventory it can update. It saves changes
+      only after a complete read and leaves the path unregistered.
+
+      Live Bucket reads can incur request charges for the owner.
+    arguments:
+      - name: TARGET
+        help: 'A registered path, a folder or key prefix to read into the inventory, or a root such as work:'
+    flags:
+      - name: inventory
+        value: INVENTORY
+        sends: inventory_id
+        experimental: true
+        help: Read a named Filesystem inventory, even if it isn't in use. Use on a registered path below the root
+      - name: max-entries
+        value: N
+        sends: max_entry_count
+        help: Cap a live read of a registered path below the root at N entries
+      - name: max-duration
+        value: DURATION
+        sends: max_duration_seconds
+        help: Set a time limit for a live read of a registered path below the root, such as 1s
+      - name: require-full
+        sends: 'require_full: true'
+        help: Leave the record as it is if the read is incomplete. Use below the root
+      - name: anonymous
+        sends: 'anonymous: true'
+        help: Read a public Bucket live without sending credentials
+      - {use_flag: no_wait}
+    prints:
+      - 'When the named registration receives a new observation, print `Refreshed slug:path` and its measurement. [Rules](spec/cli/commands/refresh.md#the-refreshed-line).'
+      - 'If the path kept its previous measurement, the receipt explains why. [Rules](spec/cli/commands/refresh.md#the-kept-line).'
+      - 'When registered paths below the target keep their previous measurements, print a note with their count. [Rules](spec/cli/commands/refresh.md#the-unchanged-descendants-note).'
+      - 'When a partial reading replaces a complete one, print a note with the date of the replaced reading. [Rules](spec/cli/commands/refresh.md#the-replaced-reading-note).'
+      - 'For a root refresh, report the inventory and confirm when it was put in use. [Rules](spec/cli/commands/refresh.md#the-root-receipt).'
+      - 'For a registered path, the details follow the receipt. [Rules](spec/cli/commands/refresh.md#the-registration-details).'
+      - 'For an unregistered folder or key prefix, the receipt shows its measured figures and how many registered paths below it were updated. [Rules](spec/cli/commands/refresh.md#the-unregistered-folder-receipt).'
+    exit_1_when: 'answered 202 and waited for: the inventory did not end `completed`, or was not put in use'
+    examples:
+      - varve refresh ./runs/42
+      - varve refresh work:atlas --max-duration 60s
+      - varve refresh archive:atlas/2026/
+      - varve refresh work:atlas/runs/42 --inventory inv_d6jg3b8fctc5g3p2m7m0
+      - 'varve refresh work:'

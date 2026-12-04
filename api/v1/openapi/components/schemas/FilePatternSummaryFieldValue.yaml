@@ -1,0 +1,20 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental. One value of a field of a summary, with the
+  files that have it.
+required: [value, file_count]
+properties:
+  value:
+    type: string
+    description: The value, as it is spelled in a name.
+  file_count:
+    type: integer
+    format: int64
+    minimum: 1
+    description: >-
+      How many of the files the row counts have this value at
+      the field's place.
+example:
+  value: '001'
+  file_count: 10

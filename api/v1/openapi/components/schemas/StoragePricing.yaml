@@ -1,0 +1,64 @@
+type: object
+x-experimental: true
+description: |
+  Experimental, with `EstimatedStorageCost`. The price line of one
+  Bucket: which of the price tables built into the server its costs
+  were worked out with, and the day that table was fetched from the
+  provider.
+
+  The full rules are in spec/api/schemas/StoragePricing.md, beside this file.
+required: [service, region, dimensions, currency, rates_as_of, price_basis]
+properties:
+  service:
+    type: string
+    description: 'The price table read: `aws-s3`, `gcp-gcs` or `azure-blob`; for an S3 Bucket at an endpoint the server recognises, `cloudflare-r2`, `backblaze-b2` or `tigris`.'
+  region:
+    type: string
+    description: >-
+      The provider's region or location the prices are for. For a
+      Bucket at an endpoint of its own it is not taken from the
+      Bucket's `region`; at an endpoint the server does not
+      recognise it is `us-east-1`. A table that has no regions,
+      as those of Cloudflare R2, of Backblaze B2 and of Tigris
+      have none, gives `global`.
+  dimensions:
+    type: object
+    description: >-
+      Every other setting the provider prices by, as words: a GCS
+      Bucket's location type, an Azure container's account kind and
+      redundancy. Empty for S3.
+    additionalProperties:
+      type: string
+  currency:
+    type: string
+    description: The currency of every amount; always `USD` in this release, as the name `monthly_usd` says.
+    enum: [USD]
+  rates_as_of:
+    type: string
+    format: date
+    description: >-
+      The day the table was fetched from the provider's price list,
+      as `YYYY-MM-DD`. It is a day and not a time, so it is not a
+      `Timestamp`.
+  price_basis:
+    allOf:
+      - $ref: 'PriceBasis.yaml'
+    description: >-
+      `provider` when this is the list of the Bucket's own
+      provider, at the location recorded for it; the lists of
+      Cloudflare R2 and of Backblaze B2 are so. `assumed` when
+      the Bucket is at an endpoint the server does not recognise:
+      the list is then
+      Amazon S3's for us-east-1, taken because nobody can tell
+      that service's prices, and what the service charges may
+      differ. `assumed` also at an endpoint of Tigris: the tariff
+      is then Global / Single-Region, taken because the Bucket's
+      placement is not recorded, and its actual placement may
+      cost more.
+example:
+  service: aws-s3
+  region: eu-west-1
+  dimensions: {}
+  currency: USD
+  rates_as_of: '2026-11-24'
+  price_basis: provider

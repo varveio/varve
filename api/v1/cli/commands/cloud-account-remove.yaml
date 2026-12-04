@@ -1,0 +1,19 @@
+  - name: cloud-account remove
+    summary: Remove a cloud account from the record
+    usage: varve cloud-account remove CLOUD_ACCOUNT
+    operation: removeCloudAccount
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `cloud-account list` for the account the operation answered, as it was when it was removed'
+    description: |
+      Unlink any Buckets before you remove the cloud account. Varve deletes
+      the entry from the record, prints its former details and makes no
+      changes at the provider.
+    arguments:
+      - name: CLOUD_ACCOUNT
+        help: A cloud account's slug, ID or name
+    prints:
+      - '`Removed cloud account SLUG`'
+      - 'The removed account’s details follow the receipt. [Rules](spec/cli/commands/cloud-account-remove.md#removed-account-details).'
+    examples:
+      - varve cloud-account remove lab-aws

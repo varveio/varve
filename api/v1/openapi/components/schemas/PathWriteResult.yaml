@@ -1,0 +1,50 @@
+type: object
+description: What a register or an edit did, with the stored state.
+required: [registration, created, changed, refresh]
+properties:
+  registration:
+    oneOf:
+      - $ref: 'Path.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Path
+    description: >-
+      The path as it is stored after the call. Null only for a patch
+      that removes things from a path that is not registered.
+  created:
+    type: boolean
+    description: True when this call registered the path.
+  changed:
+    type: boolean
+    description: True when this call changed anything that is stored.
+  refresh:
+    $ref: 'RegistrationRefresh.yaml'
+example:
+  registration:
+    storage_id: fs_d6jc2s8fctc5g3p2m7g0
+    path: atlas/tmp
+    registered_at: '2026-11-25T16:50:02.000481772Z'
+    updated_at: '2026-11-25T16:50:02.000481772Z'
+    description: null
+    tags: {}
+    effective_tags:
+      project:
+        value: atlas
+        inherited: true
+        inherited_from: atlas
+      retention:
+        value: keep
+        inherited: true
+        inherited_from: atlas
+      site:
+        value: lab-2
+        inherited: true
+        inherited_from: ''
+    attributes: {}
+    observation: null
+  created: true
+  changed: true
+  refresh:
+    outcome: skipped
+    source: null
+    error: null

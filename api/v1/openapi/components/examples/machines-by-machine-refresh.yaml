@@ -1,0 +1,28 @@
+MachineRefreshDevbox:
+  summary: The one Filesystem of `devbox`, being listed anew
+  value:
+    machine_id: mch_d6jc2rofctc5g3p2m7f0
+    items:
+    - storage_id: fs_d6jc2s8fctc5g3p2m7g0
+      slug: work
+      inventory:
+        id: inv_d6jf9a8fctc5g3p2m7kg
+        storage_id: fs_d6jc2s8fctc5g3p2m7g0
+        ownership: managed
+        status: pending
+        in_use: false
+        location: /home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf9a8fctc5g3p2m7kg
+        scope_prefix: null
+        anonymous: false
+        created_at: '2026-11-26T09:30:00.214500918Z'
+        attempt: 1
+        attempt_started_at: null
+        finished_at: null
+        cancel_requested_at: null
+        resumable: false
+        progress: null
+        result: null
+        error: null
+        use_error: null
+      created: true
+      error: null

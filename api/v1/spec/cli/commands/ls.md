@@ -1,0 +1,214 @@
+# varve ls: rules
+
+The rows are the folder's contents. Here and in the guide, *contents* is the one term for what `ls` prints and [`listEntries`](../../api/listEntries.md) answers.
+The first column is headed `NAME`.
+
+## Refresh before reading
+
+`--refresh` refreshes the target and reads from the updated managed
+inventory in use. See [Refresh before an inventory read](../one-command-one-operation.md#refresh-before-an-inventory-read).
+
+At the root, offer `varve inventory create STORAGE`. With
+`--live`, `--max-duration`, no inventory in use, an imported inventory
+or a refresh that leaves something out or cannot update the inventory,
+refuse and offer the same read with `--live` where that read is supported.
+With live listing off, offer `varve storage edit STORAGE --live-listing`.
+For a disk on another machine, direct the live read to that machine.
+Where a Bucket read needs an inventory, offer `varve inventory create STORAGE`.
+
+## Choose the source
+
+With an inventory in use and without `--live`, the CLI sends no `source`.
+For storage without an inventory in use, or for either storage with `--live`, the CLI sends `source: live`.
+The [live source requirements](../the-inventory-first-and-live-by-name.md#choose-the-source) apply to both automatic and explicit live reads.
+
+Without `--live`, an unreadable inventory in use gives `INVENTORY_NOT_USABLE` without a live retry.
+
+## List from an imported prefix
+
+Without `--live`, use the following rules when the inventory in use is an imported listing of one prefix.
+See [*What is read while it is in use*](../../api/importInventory-reads.md#what-is-read-while-it-is-in-use) for `importInventory`.
+
+| TARGET without a live read, with that one-prefix inventory in use | Contents or failure |
+|---|---|
+| At or under the prefix | List the TARGET as from any inventory. |
+| Above the prefix, including the root | Print one row for the folder or key prefix that leads to the imported prefix. |
+| Any TARGET outside the prefix that is not its ancestor | Fail with `INVENTORY_NOT_USABLE`, reason `outside_prefix`, exit 1. |
+
+For a TARGET above the imported prefix, use the listing's figures when the row is the prefix itself. Mark each such figure as a lower bound (`≥`).
+When that row is above the prefix, its `subtree` is null.
+Print `—` in FILES, ON DISK for a Filesystem or SIZE for a Bucket, and MODIFIED for that row above the prefix.
+For a TARGET above the imported prefix, print the warning `the listing is not complete` and make up no other row.
+
+On the outside-prefix refusal, print nothing on standard output ([`errors`](../../../cli/errors/INVENTORY_NOT_USABLE.yaml)).
+For an `outside_prefix` refusal on a Filesystem of the server's machine with live listing enabled, offer the same command with `--live` in the error text.
+For `outside_prefix`, print no table and do not report `no such path in the inventory`.
+
+## Identify the source
+
+With `table` or `wide`, standard output begins with the [source line](../output-terminal.md#source-lines).
+
+| Source in the answer's `listing` (the joined body's with --all) | Source line for table or wide output |
+|---|---|
+| `listing.source` is `inventory` | Print `Inventory as of ` followed by `listing.observed_at` as a time and its age. |
+| The source is `live` | Print `Listed live at HH:MM UTC · one level`. |
+
+For an empty folder listing, table and wide print the source line and no other on standard output.
+
+## Show what a live read returned
+
+On a live read the table is a live table, and it holds what that one read gave and nothing else.
+A file or an object has its own length and time, as the live read gave them.
+The live read covers one level, so it has no total for a folder or a key prefix.
+
+| Storage of a live row of kind `directory`, `prefix` or `object_and_prefix` | Cells that show `—` | Additional such cell in `wide` |
+|---|---|---|
+| Filesystem | FILES, ON DISK, MODIFIED | SIZE |
+| Bucket | FILES, SIZE, MODIFIED | ON DISK |
+
+No recorded figure goes in those cells, whether from the inventory in use or from a registered path's observation at that address (`registration.observation`).
+Do not use those recorded figures to order the live rows. Keep the operation's order.
+REGISTERED is no such figure.
+
+| Rows shown in a live `table` or `wide` answer | Line to print once after the source line |
+|---|---|
+| Filesystem with at least one `directory` row | `For folder totals: varve du TARGET` |
+| Bucket with at least one `prefix` or `object_and_prefix` row | `Folder totals require an inventory.` |
+
+## Report warnings
+
+Each of the page's `warnings` is a warning.
+A `listing.coverage` of `truncated` gives the warning `the listing is not complete`, subject to the unread-entries rule.
+With `listing.unread_entries_only`, print the [unread-entries note](../output-coverage.md#unread-entries) in place of that warning and of the warning of `unread_entries`.
+With --all, apply these rules to the [joined body](../output-formats.md#pages-joined), reporting each resulting warning or note once.
+
+## Report observations newer than the inventory
+
+For `table` and `wide` answers read from the inventory in use, the note below reports qualifying paths.
+A registered path qualifies if it lies in the answer's scope and its stored observation meets both conditions.
+The observation must be newer than the end of that inventory's listing and must not name that inventory ([`Observation.inventory_id`](../../../openapi/components/schemas/Observation.yaml)).
+
+When a path qualifies, print one note after the table and after every other note.
+For multiple paths, print `note: N registered paths here were measured after this inventory (P1, P2, P3, …); it does not have their newer figures`.
+For one path, print `note: 1 registered path here was measured after this inventory (P1); it does not have its newer figure`.
+Write N as a count. Name at most three qualifying paths, in path order.
+Use relative paths under the asked folder and a TARGET otherwise.
+Append `…` when there are more.
+
+Give the steps `for the newer figure: varve show TARGET` (TARGET the first path) and `to list SLUG again: varve inventory create SLUG`.
+`tsv` and JSON print no such note.
+
+## Print a listing stopped by its deadline
+
+`--max-duration` belongs to a live listing and needs `--live`.
+A page that the deadline stopped has no rows ([`listEntries`](../../api/listEntries.md)).
+With `--all`, keep the rows of the pages before it in every format ([*Pages joined*](../output-formats.md#pages-joined)).
+The exit code is 0 in every case of a stopped page.
+
+| Rows or body when the live deadline stopped a page | Without `--all` | With `--all` |
+|---|---|---|
+| `table` or `wide` | Print the source line with no row under it. | Print the kept rows under the source line. |
+| `tsv` | Print the [header row](../output-columns.md#tsv). | Print the kept rows under the header. |
+| `-o json` | Print the stopped page. | Print the joined body with the kept rows in `items`. |
+
+For a deadline-stopped `--all` listing in `table` or `wide`, apply the [folder totals hint](#show-what-a-live-read-returned) to the kept rows.
+With or without `--all`, table and wide print the warning `the listing is not complete` on standard error for a stopped page.
+
+With `tsv` or `json`, print no source line, folder totals hint or warning ([source lines](../output-terminal.md#source-lines)).
+In JSON, the `listing.coverage` of `truncated` and the `warnings` say the listing is not complete.
+Standard error is empty whenever the operation answered in JSON ([*JSON is the wire shape*](../output-formats.md#json-is-the-wire-shape), [*A failure in JSON*](../output-formats.md#a-failure-in-json)).
+
+## Report credentials sent to an HTTP endpoint
+
+When the command sends a Bucket's credentials to an endpoint whose scheme is `http`, table and wide print the [`storage add` note](storage-add.md) for that Bucket.
+Use the same words and the same step (`storage add`).
+Print the note on standard error once for the endpoint in a run of varve, whether or not the command failed.
+
+The command sends credentials only when a live read was made or tried.
+With `--live`, the answer's `listing.source` is `live` or the read failed, as with `STORAGE_UNREACHABLE`.
+With `--refresh`, apply [the credential rules for `refresh`](refresh.md#report-credentials-sent-over-http) to the refresh receipt.
+Never print the note when the Bucket is asked nothing.
+When reading the inventory in use, `ls` sends no request to the Bucket.
+The command asks nothing of the Bucket when the operation refuses it before any read.
+Examples are `INVENTORY_REQUIRED` on an inventory request with no inventory in use, and that refusal with `--live` on a Bucket whose live listing is off.
+
+With --anonymous, or for a Bucket added with it, the command sends no credentials. Omit the note.
+With `-o json` or `tsv`, omit the note.
+
+## Sort the contents
+
+Of the words `--sort` takes, `registered` is when the path was registered (`registered_at`).
+An entry that is no registered path has no such time and is last, either way round.
+
+`issue` is the entry's `issue`: an entry with none is last, either way round.
+`varve ls work: --sort issue` sends `sort=issue`.
+
+`size` and `on-disk` both send `sort=shown_bytes`.
+This orders entries by space on disk in a Filesystem and by length in a Bucket.
+`file-size` is the length (`size_bytes`).
+
+`tags` compares the tags that apply (`effective_tags`), inherited ones included, by the rule of [`EntrySort`](../../api/schemas/EntrySort.md).
+Compare tag by tag in key order, the key and then the value.
+Put entries with no tag last, either way round.
+Order rows with the same tags by their names.
+
+## The sort flag
+
+Follow the [sort rules](#sort-the-contents) and send these values for sort.
+
+| Word | Value |
+|---|---|
+| name, kind, issue, tags | The word itself |
+| size, on-disk | shown_bytes |
+| file-size | size_bytes |
+| files | file_count |
+| modified | last_modified_at |
+| registered | registered_at |
+
+## The FILES column
+
+Use the [file-count mapping](../output-columns.md#tsv) in both table and TSV: one for a file or object, otherwise subtree.file_count.
+The single-file count is derived and has no JSON member. In the table, print `—` when the listing has no count, including every [live folder or prefix](#show-what-a-live-read-returned).
+
+## The SIZE column
+
+Use the [single-figure headings](../output-human.md#read-a-byte-figure).
+
+| Storage | Entry | Other kinds |
+|---|---|---|
+| Filesystem, headed ON DISK | For a file use entry.allocated_bytes. | Use subtree.allocated_bytes. |
+| Bucket, headed SIZE | For an object use entry.size_bytes. | Use subtree.size_bytes. |
+
+[Live folders and prefixes](#show-what-a-live-read-returned) show `—`. In TSV, `size_bytes` gives the size.
+
+## The MODIFIED column
+
+Read entry.last_modified_at or subtree.last_modified_at using the [SIZE selection](#the-size-column).
+[Live folders and prefixes](#show-what-a-live-read-returned) show `—`.
+
+## The REGISTERED column
+
+Read registration.registered_at from the record for a registered entry. Leave the cell empty for any other entry. This time is independent of storage measurements.
+
+## The ON DISK column
+
+Apply the [two-figure headings](../output-human.md#read-both-byte-figures) and [SIZE selection](#the-size-column) for entry versus subtree.
+For a Filesystem, head the column SIZE and use entry.size_bytes or subtree.size_bytes.
+For a Bucket, use entry.allocated_bytes or subtree.allocated_bytes. [Live folders and prefixes](#show-what-a-live-read-returned) show `—`.
+In TSV, `allocated_bytes` gives space on disk.
+
+## The UNSIZED column
+
+Read subtree.unsized_files. Without a `subtree`, use the [TSV null `\N`](../output-columns.md#encode-a-tsv-value).
+
+## The UNMEASURED column
+
+Read subtree.unmeasured_entries. Without a `subtree`, use the [TSV null `\N`](../output-columns.md#encode-a-tsv-value).
+
+## The PATH column
+
+Use the [TSV null `\N`](../output-columns.md#encode-a-tsv-value) when the name is not UTF-8.
+
+## The TARGET argument
+
+Send the storage and `path` for one level of its contents.

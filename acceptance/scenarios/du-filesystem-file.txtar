@@ -1,0 +1,44 @@
+# du adds up a folder. On a file of a Filesystem it says what the file is,
+# with its size and where to see it, and fails under the source line
+# alone, with --by class too. JSON is the answer, with the file's seven
+# bytes in entry and in no count or size.
+
+cp $SCENARIO_HELPERS/allocated-size.py allocated-size.py
+cp $SCENARIO_HELPERS/cost-summary-fs-tree.sh tree.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk already marked for another record, or a mount too large to list.
+exec sh where.sh marker on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh on-a-big-mount
+env PATH=$WORK/bin
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+exec sh tree.sh
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve inventory create work
+exec python3 allocated-size.py lab/data/top.txt
+capture ONDISK stdout '^([0-9]+(?:\.[0-9]+)? (?:B|[KMGTPE]iB))$'
+
+! varve du lab/data/top.txt
+status 1
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n\z'
+stderr '\Aerror: work:(\S+/)?lab/data/top\.txt is a file \('${ONDISK@R}' on disk\), not a folder\n  to see it in its folder: varve ls ''?work:(\S+/)?lab/data''?\n\z'
+
+! varve du lab/data/top.txt -o json
+status 1
+empty stderr
+stdin stdout
+exec jq -e '.kind == "file" and .entry.size_bytes == 7 and .subtree.file_count == 0 and .subtree.size_bytes == 0 and .children == []'
+
+! varve du lab/data/top.txt --by class
+status 1
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n\z'
+stderr '\Aerror: work:(\S+/)?lab/data/top\.txt is a file \('${ONDISK@R}' on disk\), not a folder\n  to see it in its folder: varve ls ''?work:(\S+/)?lab/data''?\n\z'

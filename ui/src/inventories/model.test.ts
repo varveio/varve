@@ -1,0 +1,108 @@
+import { expect, it } from "vitest";
+import { archiveExternal, archiveFailed, archiveInUse, workNamesRefused } from "../test/v1-inventories";
+import { inventoryState, isActive, listsFromHere, refreshPlan } from "./model";
+
+it("offers Retry use and List again for a names-only import, with the reason it was refused", () => {
+  const state = inventoryState(workNamesRefused);
+
+  expect(state.status).toBe("Not in use");
+  expect(state.actions).toEqual(["use", "start"]);
+  expect(state.useLabel).toBe("Retry use");
+  expect(state.startLabel).toBe("List again");
+  expect(state.shown).toBe("Varve could not put this inventory in use.");
+  expect(state.detail).toBe("This listing cannot be used as it is. Try another listing for this storage.");
+});
+
+it("names the code of a refused use whose reason it has no sentence for", () => {
+  const refusal = { ...workNamesRefused.use_error, code: "INVENTORY_ACTIVE" as const, details: {} };
+
+  expect(inventoryState({ ...workNamesRefused, use_error: refusal }).detail).toBe("INVENTORY_ACTIVE");
+});
+
+it("says why a listing failed by its reason alone", () => {
+  expect(inventoryState(archiveFailed)).toMatchObject({ status: "Failed", shown: "The provider refused access or no credentials were found on the server.", detail: null });
+  expect(inventoryState({ ...archiveFailed, error: null })).toMatchObject({ shown: "The listing failed.", detail: null });
+});
+
+it("has a sentence for every reason the contract gives a failed listing, and names a host it did not find", () => {
+  const reasons = ["access_denied", "not_found", "network", "configuration", "timeout", "disk", "memory", "incomplete", "not_listable", "host_not_found", "unknown"];
+  for (const reason of reasons) {
+    const failed = { ...archiveFailed, error: { ...archiveFailed.error, details: { reason } } };
+    expect(inventoryState(failed).detail, reason).toBeNull();
+  }
+
+  const host = { ...archiveFailed, error: { ...archiveFailed.error, details: { reason: "host_not_found", host: "archive.s3.example.net" } } };
+  expect(inventoryState(host).shown).toBe("The host archive.s3.example.net was not found, so the listing did not start.");
+});
+
+it("says a refused listing without credentials was made without them", () => {
+  expect(inventoryState({ ...archiveFailed, anonymous: true }).shown).toBe("Access was refused to a listing without credentials: the storage may not be public.");
+});
+
+it("has a sentence for every reason the contract gives a refused use", () => {
+  for (const reason of ["other_storage", "scoped", "not_completed", "outside_prefix", "unreadable", "volume_changed"]) {
+    const refusal = { ...workNamesRefused.use_error, details: { reason } };
+    const detail = inventoryState({ ...workNamesRefused, use_error: refusal }).detail;
+    expect(detail, reason).not.toBe("INVENTORY_NOT_USABLE");
+  }
+});
+
+it("browses an inventory in use, and offers List again", () => {
+  expect(inventoryState(archiveInUse)).toMatchObject({ status: "In use", actions: ["browse", "start"], startLabel: "List again" });
+});
+
+const completedListings = [
+  { name: "external prefix", inventory: { ...archiveExternal, scope_prefix: "photos/" }, usable: true, refusal: "unreadable" },
+  { name: "managed prefix", inventory: { ...archiveInUse, in_use: false, scope_prefix: "photos" }, usable: false, refusal: "scoped" },
+  { name: "external whole", inventory: archiveExternal, usable: true, refusal: "unreadable" },
+  { name: "managed whole", inventory: { ...archiveInUse, in_use: false }, usable: true, refusal: "unreadable" },
+];
+
+it.each(completedListings)("offers actions for a completed $name listing", ({ inventory, usable }) => {
+  expect(inventoryState(inventory)).toMatchObject({
+    status: "Complete",
+    shown: null,
+    actions: usable ? ["use", "start"] : ["start"],
+    useLabel: "Use this one",
+    startLabel: "List again",
+  });
+});
+
+it.each(completedListings)("offers actions after refusing use of a $name listing", ({ inventory, usable, refusal }) => {
+  const use_error = { ...workNamesRefused.use_error, details: { reason: refusal } };
+
+  expect(inventoryState({ ...inventory, use_error })).toMatchObject({
+    status: "Not in use",
+    shown: "Varve could not put this inventory in use.",
+    actions: usable ? ["use", "start"] : ["start"],
+    useLabel: "Retry use",
+    startLabel: "List again",
+  });
+});
+
+it.each(["other_storage", "scoped"])("does not offer Retry use for an imported prefix refused as %s", (reason) => {
+  const use_error = { ...workNamesRefused.use_error, details: { reason } };
+
+  expect(inventoryState({ ...archiveExternal, scope_prefix: "photos/", use_error }).actions).toEqual(["start"]);
+});
+
+it("counts the contract's active statuses as active, and the old client's while ListingRun reads them", () => {
+  for (const status of ["pending", "running", "cancelling", "requested", "starting", "importing"]) expect(isActive(status)).toBe(true);
+  for (const status of ["completed", "failed", "cancelled", "interrupted"]) expect(isActive(status)).toBe(false);
+});
+
+it("plans a live read where the server lists, naming the source only with an inventory in use", () => {
+  expect(refreshPlan({ inventoryInUse: false, listsHere: true })).toEqual({ reads: "live", named: false });
+  expect(refreshPlan({ inventoryInUse: true, listsHere: true })).toEqual({ reads: "live", named: true });
+});
+
+it("plans only an inventory refresh where the server cannot list", () => {
+  expect(refreshPlan({ inventoryInUse: false, listsHere: false })).toBeUndefined();
+  expect(refreshPlan({ inventoryInUse: true, listsHere: false })).toEqual({ reads: "inventory", named: true });
+});
+
+it("lists every Bucket from here, an Azure container as an S3 one", () => {
+  expect(listsFromHere("bucket", {})).toBe(true);
+  expect(listsFromHere("filesystem", {})).toBe(true);
+  expect(listsFromHere("filesystem", { machine: "devbox" })).toBe(false);
+});

@@ -1,0 +1,66 @@
+x-experimental: true
+description: >-
+  Experimental. The usage of one folder of a machine
+  (`getMachineUsage`), with the Filesystems under it that it
+  could not count.
+type: object
+allOf:
+  - $ref: 'UsageFigures.yaml'
+  - $ref: 'UncountedFilesystems.yaml'
+  - $ref: 'UsageParts.yaml'
+required: [machine_id, path, inputs, observed_at, observed_from]
+properties:
+  machine_id:
+    $ref: 'MachineID.yaml'
+  path:
+    type: string
+    description: The absolute folder on the machine. Paths in this usage are absolute machine paths.
+  inputs:
+    type: array
+    description: The contributing Filesystem listings, or the placed listings considered for the timestamp when none yielded an entry.
+    items:
+      $ref: 'MachineUsageInput.yaml'
+  observed_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: The oldest contributing listing finish, or the oldest placed listing finish when none yielded an entry.
+  observed_from:
+    allOf:
+      - $ref: 'FilesystemInventory.yaml'
+    description: >-
+      The one of `inputs` that supplies `observed_at`, for an empty
+      scope as for any other. Among inputs whose listings ended at
+      the same earliest time it is the one with the smallest
+      `storage_id`, then the smallest `inventory_id`, comparing
+      bytes.
+  nested_mount_count:
+    type: integer
+    format: int64
+    minimum: 0
+    x-experimental: true
+    description: >-
+      The same count as `Observation.exclusions.nested_mount` for
+      the scope of this answer. Absent when the count is unknown.
+example:
+  machine_id: mch_d6jc2rofctc5g3p2m7f0
+  path: /work/empty
+  inputs:
+    - storage_id: fs_d6jc2s8fctc5g3p2m7g0
+      inventory_id: inv_d6jd41gfctc5g3p2m7j0
+      path: /work
+      observed_at: '2026-11-24T03:10:00.000000000Z'
+  observed_at: '2026-11-24T03:10:00.000000000Z'
+  observed_from: {storage_id: fs_d6jc2s8fctc5g3p2m7g0, inventory_id: inv_d6jd41gfctc5g3p2m7j0}
+  kind: null
+  entry: null
+  coverage: full
+  unread_entries: 0
+  pricing: null
+  subtree: {file_count: 0, size_bytes: 0, allocated_bytes: 0, unsized_files: 0, unmeasured_entries: 0}
+  estimated_storage_cost: null
+  direct: {file_count: 0, size_bytes: 0, allocated_bytes: 0, unsized_files: 0, unmeasured_entries: 0, estimated_storage_cost: null}
+  children: []
+  classes: []
+  registered: []
+  unregistered: {file_count: 0, size_bytes: 0, allocated_bytes: 0, unsized_files: 0, unmeasured_entries: 0}
+  uncounted_filesystems: []

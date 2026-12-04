@@ -1,0 +1,247 @@
+# The folder of an inventory says how the inventory ended. Varve registers
+# the folder of every inventory it lists itself once the listing has ended,
+# and writes the status on it in varve.inventory_status, with varve.in_use
+# beside it. provider.py refuses every request about example-archive, so
+# that listing fails at its first answer.
+
+cp $SCENARIO_HELPERS/build.sh build.sh
+cp $SCENARIO_HELPERS/folders.sh folders.sh
+cp $SCENARIO_HELPERS/inventory-core-provider.py provider.py
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/place-inventory.jq place.jq
+cp $SCENARIO_HELPERS/views.jq views.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+exec sh where.sh native-mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped. The helpers make the program named, and PATH is the scenario's
+# own bin alone while the condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+exec sh build.sh
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+# A completed listing's folder reads completed, and it is the folder of the
+# inventory the storage has in use.
+varve inventory create work
+varve storage show work -o json
+cp stdout first.json
+varve find --include-varve --tag varve.inventory_status=completed -o json
+cp stdout got.json
+exec jq -S --slurpfile place place.json --arg view found -f views.jq got.json
+cmp stdout want/completed.json
+exec jq -n -e --slurpfile found got.json --slurpfile storage first.json '($storage[0].inventory_id | type) == "string" and $found[0].items[0].attributes["varve.inventory_id"] == $storage[0].inventory_id'
+
+# A listing that fails is recorded as failed, with the reason, and is not
+# put in use.
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-archive --slug dead --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+! varve inventory create dead --anonymous
+status 1
+exists asked
+varve inventory list dead -o json
+cp stdout dead.json
+exec jq -S --slurpfile place place.json --arg view inventories -f views.jq dead.json
+cmp stdout want/one-failed.json
+exec sh folders.sh dead.json
+stdout '\Apresent\n\z'
+varve storage show dead -o json
+stdin stdout
+exec jq -e 'has("inventory_id") and .inventory_id == null'
+
+# Its folder is registered and reads failed, not in use, and it inherits
+# what Varve wrote on the Bucket's own folder.
+varve find --include-varve --tag varve.inventory_status=failed -o json
+cp stdout got.json
+exec jq -S --slurpfile place place.json --arg view found -f views.jq got.json
+cmp stdout want/failed.json
+exec jq -n -e --slurpfile found got.json --slurpfile list dead.json --slurpfile place place.json '$found[0].items[0] | .path == $place[0].home + "/inventories/" + $list[0].items[0].storage_id + "/" + $list[0].items[0].id and .attributes["varve.inventory_id"] == $list[0].items[0].id'
+
+# The completed one still reads completed, and it alone.
+varve find --include-varve --tag varve.inventory_status=completed -o json
+cp stdout got.json
+exec jq -S --slurpfile place place.json --arg view found -f views.jq got.json
+cmp stdout want/completed.json
+
+# A second listing of the Filesystem is put in use. Both its folders read
+# completed, and only the second's is in use.
+varve inventory create work
+varve storage show work -o json
+cp stdout second.json
+exec jq -n -e --slurpfile first first.json --slurpfile second second.json '($second[0].inventory_id | type) == "string" and $second[0].inventory_id != $first[0].inventory_id'
+varve find --include-varve --tag varve.inventory_status=completed -o json
+stdin stdout
+exec jq -e --slurpfile first first.json --slurpfile second second.json '.total == 2 and (.items | map([.attributes["varve.inventory_id"], .tags["varve.in_use"]]) | sort) == ([[$first[0].inventory_id, "false"], [$second[0].inventory_id, "true"]] | sort)'
+varve find --include-varve --tag varve.in_use=true -o json
+stdin stdout
+exec jq -e --slurpfile second second.json '.total == 1 and (.items | map(.tags["varve.inventory_status"])) == ["completed"] and .items[0].attributes["varve.inventory_id"] == $second[0].inventory_id'
+varve find --include-varve --tag varve.in_use=false -o json
+stdin stdout
+exec jq -e '.total == 2 and (.items | map(.tags["varve.inventory_status"]) | sort) == ["completed", "failed"]'
+
+# A question about the whole record leaves Varve's own folders out.
+varve find --tag varve.inventory_status=completed -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta
+-- want/completed.json --
+{
+  "items": [
+    {
+      "attributes": {
+        "varve.inventory_id": "INV"
+      },
+      "effective_tags": {
+        "varve.contents": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories",
+          "value": "inventories"
+        },
+        "varve.in_use": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "true"
+        },
+        "varve.inventory_status": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "completed"
+        },
+        "varve.machine_slug": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "devbox"
+        },
+        "varve.storage_id": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "FS"
+        },
+        "varve.storage_kind": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "filesystem"
+        },
+        "varve.storage_slug": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "work"
+        }
+      },
+      "path": "HOME/inventories/FS/INV",
+      "tags": {
+        "varve.in_use": "true",
+        "varve.inventory_status": "completed"
+      }
+    }
+  ],
+  "total": 1
+}
+-- want/failed.json --
+{
+  "items": [
+    {
+      "attributes": {
+        "varve.inventory_id": "INV"
+      },
+      "effective_tags": {
+        "varve.contents": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories",
+          "value": "inventories"
+        },
+        "varve.in_use": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "false"
+        },
+        "varve.inventory_status": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "failed"
+        },
+        "varve.protocol": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/BK",
+          "value": "s3"
+        },
+        "varve.storage_id": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/BK",
+          "value": "BK"
+        },
+        "varve.storage_kind": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/BK",
+          "value": "bucket"
+        },
+        "varve.storage_slug": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/BK",
+          "value": "dead"
+        }
+      },
+      "path": "HOME/inventories/BK/INV",
+      "tags": {
+        "varve.in_use": "false",
+        "varve.inventory_status": "failed"
+      }
+    }
+  ],
+  "total": 1
+}
+-- want/one-failed.json --
+{
+  "items": [
+    {
+      "anonymous": true,
+      "attempt": 1,
+      "attempt_started_at": "TIME-OR-NULL",
+      "cancel_requested_at": null,
+      "created_at": "TIME",
+      "error": {
+        "code": "LISTING_FAILED",
+        "details": {
+          "reason": "access_denied"
+        },
+        "message": "MESSAGE",
+        "request_id": null
+      },
+      "finished_at": "TIME",
+      "id": "INV",
+      "in_use": false,
+      "location": "MANAGED",
+      "ownership": "managed",
+      "progress": null,
+      "result": null,
+      "resumable": false,
+      "scope_prefix": null,
+      "status": "failed",
+      "storage_id": "BK",
+      "use_error": null
+    }
+  ],
+  "next_cursor": null,
+  "total": 1
+}

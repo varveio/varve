@@ -1,0 +1,166 @@
+# machines-cloud-account: a cloud account is a row in the record with a
+# slug, a name, a description and tags; recording one contacts no
+# provider. Adding it again hands it back as it was, one provider's
+# account is recorded once, and an edit is applied whole or not at all.
+
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+varve cloud-account add 'Lab AWS' --slug lab-aws --provider aws --account-id 123456789012
+capture CA stdout '^ID: +(ca_[0-9a-v]{19}[0g])$'
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture UPDATED stdout '^Updated: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/added.txt CA ADDED UPDATED
+varve cloud-account show lab-aws -o json
+cp stdout first.json
+exec jq -e --arg ca $CA '.id == $ca' first.json
+
+varve cloud-account add 'Lab AWS' --slug lab-aws --provider aws --account-id 123456789012 -o json
+stdin stdout
+exec jq -e --slurpfile first first.json 'has("cloud_account") and .created == false and .cloud_account == $first[0]'
+
+# The same account under another slug is refused, and the refusal names
+# the one recorded.
+! varve cloud-account add 'Lab AWS' --slug lab-aws-2 --provider aws --account-id 123456789012 -o json
+empty stdout
+stdin stderr
+exec jq -e --arg ca $CA '(.error | has("message") and has("details") and has("request_id")) and (.error | [.code, .details.field, .details.cloud_account_id] == ["CLOUD_ACCOUNT_CONFLICT", "slug", $ca])'
+
+varve cloud-account edit lab-aws --description 'The lab account' --tag billing=grant-7 --s3-profile lab-readonly
+stdout '\AUpdated lab-aws\n\z'
+varve cloud-account show lab-aws
+capture UPDATED stdout '^Updated: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/edited.txt CA ADDED UPDATED
+varve cloud-account show lab-aws -o json
+stdin stdout
+exec jq -S .
+cp stdout account.json
+exec jq -S --arg view account -f views.jq account.json
+cmp stdout want/lab-aws.json
+exec jq -e --slurpfile first first.json '[.id, .created_at] == [$first[0].id, $first[0].created_at]' account.json
+
+! varve cloud-account edit lab-aws --description 'half an edit' --tag Billing=grant-8 -o json
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and (.error | [.code, .details.key, .details.reason] == ["INVALID_KEY", "Billing", "grammar"])'
+varve cloud-account show lab-aws -o json
+stdin stdout
+exec jq -S .
+cmp stdout account.json
+
+# A cloud account may be called what a Filesystem is called. Without
+# --slug it takes its name, and a name that is not a slug needs one.
+exec sh where.sh marker machines-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:machines-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve cloud-account add work --provider gcp -o json
+stdin stdout
+exec jq -S --arg view added-account -f views.jq
+cmp stdout want/work-account-added.json
+! varve cloud-account add 'Lab Azure' --provider azure -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and (.error | [.code, .details.resource, .details.candidate, .details.reason] == ["SLUG_REQUIRED", "cloud_account", "Lab Azure", "invalid"])'
+varve cloud-account list -o json
+stdin stdout
+exec jq -e 'has("next_cursor") and [.total, .next_cursor, [.items[].slug]] == [2, null, ["lab-aws", "work"]]'
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- want/added.txt --
+Added cloud account lab-aws
+Slug:        lab-aws
+ID:          @CA@
+Name:        Lab AWS
+Provider:    aws
+Account ID:  123456789012
+Buckets:     0
+Added:       @ADDED@
+Updated:     @UPDATED@
+-- want/edited.txt --
+Slug:         lab-aws
+ID:           @CA@
+Name:         Lab AWS
+Provider:     aws
+Account ID:   123456789012
+Description:  The lab account
+Tags:         billing=grant-7
+Profile:      lab-readonly
+Buckets:      0
+Added:        @ADDED@
+Updated:      @UPDATED@
+-- views.jq --
+# Writes a time as TIME and an ID as the code of its kind, and stops when
+# a member the contract requires is missing; everything else is passed
+# through whole for comparison with want/.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+def never($word): if . == $word then error("varve returned \($word) itself") else . end;
+
+def a_time:
+  never("TIME")
+  | if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z$")
+    then "TIME"
+    else . end;
+
+def an_id($code; $word):
+  never($word)
+  | if type == "string" and test("^" + $code + "_[0-9a-v]{19}[0g]$")
+    then $word
+    else . end;
+
+def an_account:
+  need(["id", "slug", "name", "provider", "provider_account_id", "description", "tags", "aws", "bucket_count", "created_at", "updated_at"])
+  | .id |= an_id("ca"; "CA")
+  | .created_at |= a_time
+  | .updated_at |= a_time;
+
+if $view == "account" then
+  an_account
+elif $view == "added-account" then
+  need(["cloud_account", "created"])
+  | .cloud_account |= an_account
+else
+  error("views.jq: no view called \($view)")
+end
+-- want/lab-aws.json --
+{
+  "aws": {
+    "profile": "lab-readonly"
+  },
+  "bucket_count": 0,
+  "created_at": "TIME",
+  "description": "The lab account",
+  "id": "CA",
+  "name": "Lab AWS",
+  "provider": "aws",
+  "provider_account_id": "123456789012",
+  "slug": "lab-aws",
+  "tags": {
+    "billing": "grant-7"
+  },
+  "updated_at": "TIME"
+}
+-- want/work-account-added.json --
+{
+  "cloud_account": {
+    "aws": null,
+    "bucket_count": 0,
+    "created_at": "TIME",
+    "description": null,
+    "id": "CA",
+    "name": "work",
+    "provider": "gcp",
+    "provider_account_id": null,
+    "slug": "work",
+    "tags": {},
+    "updated_at": "TIME"
+  },
+  "created": true
+}

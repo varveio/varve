@@ -1,0 +1,45 @@
+type: object
+description: >-
+  Which Filesystems of a machine that require their marker are not
+  where they are recorded. It is a report, always returned whole,
+  and not a list in the sense of spec/api/wire-rules.md's paging
+  rule: both arrays are complete. A Filesystem with no marker is
+  not counted, so empty arrays say nothing of it; `eligible_count`
+  says how many were looked at.
+required: [machine_id, eligible_count, checked_count, unreachable, unchecked]
+properties:
+  machine_id:
+    allOf:
+      - $ref: 'MachineID.yaml'
+    description: The machine reported on, which is the record's own.
+  eligible_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many Filesystems of the machine require their marker:
+      those the report is about.
+  checked_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many of those had their place opened and checked:
+      `eligible_count` less the length of `unchecked`. Those
+      not in `unreachable` are in place.
+  unreachable:
+    type: array
+    description: In ID order. Nothing is read from or written to these until they are back.
+    items:
+      $ref: 'UnreachableFilesystem.yaml'
+  unchecked:
+    type: array
+    description: The Filesystems whose place was not opened; they are not reported as reachable.
+    items:
+      $ref: 'UncheckedFilesystem.yaml'
+example:
+  machine_id: mch_d6jc2rofctc5g3p2m7f0
+  eligible_count: 2
+  checked_count: 2
+  unreachable: []
+  unchecked: []

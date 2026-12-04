@@ -1,0 +1,366 @@
+# The tags Varve keeps on its own folders follow a rename. A storage's own
+# folder in the record carries its slug in varve.storage_slug and, for a
+# Filesystem, its machine's slug in varve.machine_slug; the inventory folder
+# beneath inherits both. A rename rewrites them in the same step.
+
+cp $SCENARIO_HELPERS/build.sh build.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/place-inventory.jq place.jq
+cp $SCENARIO_HELPERS/views.jq views.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+exec sh where.sh mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped. The helpers make the program named, and PATH is the scenario's
+# own bin alone while the condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+exec sh build.sh
+
+varve machine edit --slug devbox
+varve storage add lab --slug archive
+varve inventory create archive
+varve storage show archive -o json
+cp stdout storage.json
+
+# Two folders carry the slug: the storage's own, named by the storage's ID,
+# and the folder of the inventory in use beneath it, named by its ID.
+varve find --include-varve --tag varve.storage_slug=archive -o json
+cp stdout got.json
+exec jq -S --slurpfile place place.json --arg view found -f views.jq got.json
+cmp stdout want/archive-devbox.json
+exec jq -n -e --slurpfile storage storage.json --slurpfile found got.json --slurpfile place place.json -f named-by-id.jq
+
+# The folder they are in says what it holds.
+varve find --include-varve --tag varve.contents=inventories -o json
+cp stdout got.json
+exec jq -e --slurpfile place place.json '.total == 3 and ([.items[] | .path == $place[0].home + "/inventories" and .tags == {"varve.contents": "inventories"}] | sort) == [false, false, true]' got.json
+
+# A question about the whole record leaves Varve's own folders out.
+varve find --tag varve.storage_slug=archive -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+
+varve storage edit archive --slug cold
+varve find --include-varve --tag varve.storage_slug=cold -o json
+cp stdout got.json
+exec jq -S --slurpfile place place.json --arg view found -f views.jq got.json
+cmp stdout want/cold-devbox.json
+exec jq -n -e --slurpfile storage storage.json --slurpfile found got.json --slurpfile place place.json -f named-by-id.jq
+varve find --include-varve --tag varve.storage_slug=archive -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+
+varve machine edit --slug box
+varve find --include-varve --tag varve.machine_slug=box -o json
+cp stdout got.json
+exec jq -S --slurpfile place place.json --arg view found -f views.jq got.json
+cmp stdout want/cold-box.json
+exec jq -n -e --slurpfile storage storage.json --slurpfile found got.json --slurpfile place place.json -f named-by-id.jq
+varve find --include-varve --tag varve.machine_slug=devbox -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta
+-- named-by-id.jq --
+# Whether the two folders that find returned are named by the IDs: the
+# storage's own folder by the storage's ID, which its tag repeats, and the
+# inventory folder by the ID of the inventory in use, which its attribute
+# repeats.
+$place[0].home as $home
+| $storage[0] as $it
+| ($found[0].items | sort_by(.path)) as $rows
+| [
+    $rows[0].path == $home + "/inventories/" + $it.id,
+    $rows[0].tags["varve.storage_id"] == $it.id,
+    $rows[1].path == $home + "/inventories/" + $it.id + "/" + $it.inventory_id,
+    $rows[1].attributes["varve.inventory_id"] == $it.inventory_id
+  ]
+| all
+-- want/archive-devbox.json --
+{
+  "items": [
+    {
+      "attributes": {},
+      "effective_tags": {
+        "varve.contents": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories",
+          "value": "inventories"
+        },
+        "varve.machine_slug": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "devbox"
+        },
+        "varve.storage_id": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "FS"
+        },
+        "varve.storage_kind": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "filesystem"
+        },
+        "varve.storage_slug": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "archive"
+        }
+      },
+      "path": "HOME/inventories/FS",
+      "tags": {
+        "varve.machine_slug": "devbox",
+        "varve.storage_id": "FS",
+        "varve.storage_kind": "filesystem",
+        "varve.storage_slug": "archive"
+      }
+    },
+    {
+      "attributes": {
+        "varve.inventory_id": "INV"
+      },
+      "effective_tags": {
+        "varve.contents": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories",
+          "value": "inventories"
+        },
+        "varve.in_use": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "true"
+        },
+        "varve.inventory_status": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "completed"
+        },
+        "varve.machine_slug": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "devbox"
+        },
+        "varve.storage_id": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "FS"
+        },
+        "varve.storage_kind": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "filesystem"
+        },
+        "varve.storage_slug": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "archive"
+        }
+      },
+      "path": "HOME/inventories/FS/INV",
+      "tags": {
+        "varve.in_use": "true",
+        "varve.inventory_status": "completed"
+      }
+    }
+  ],
+  "total": 2
+}
+-- want/cold-devbox.json --
+{
+  "items": [
+    {
+      "attributes": {},
+      "effective_tags": {
+        "varve.contents": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories",
+          "value": "inventories"
+        },
+        "varve.machine_slug": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "devbox"
+        },
+        "varve.storage_id": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "FS"
+        },
+        "varve.storage_kind": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "filesystem"
+        },
+        "varve.storage_slug": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "cold"
+        }
+      },
+      "path": "HOME/inventories/FS",
+      "tags": {
+        "varve.machine_slug": "devbox",
+        "varve.storage_id": "FS",
+        "varve.storage_kind": "filesystem",
+        "varve.storage_slug": "cold"
+      }
+    },
+    {
+      "attributes": {
+        "varve.inventory_id": "INV"
+      },
+      "effective_tags": {
+        "varve.contents": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories",
+          "value": "inventories"
+        },
+        "varve.in_use": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "true"
+        },
+        "varve.inventory_status": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "completed"
+        },
+        "varve.machine_slug": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "devbox"
+        },
+        "varve.storage_id": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "FS"
+        },
+        "varve.storage_kind": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "filesystem"
+        },
+        "varve.storage_slug": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "cold"
+        }
+      },
+      "path": "HOME/inventories/FS/INV",
+      "tags": {
+        "varve.in_use": "true",
+        "varve.inventory_status": "completed"
+      }
+    }
+  ],
+  "total": 2
+}
+-- want/cold-box.json --
+{
+  "items": [
+    {
+      "attributes": {},
+      "effective_tags": {
+        "varve.contents": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories",
+          "value": "inventories"
+        },
+        "varve.machine_slug": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "box"
+        },
+        "varve.storage_id": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "FS"
+        },
+        "varve.storage_kind": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "filesystem"
+        },
+        "varve.storage_slug": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "cold"
+        }
+      },
+      "path": "HOME/inventories/FS",
+      "tags": {
+        "varve.machine_slug": "box",
+        "varve.storage_id": "FS",
+        "varve.storage_kind": "filesystem",
+        "varve.storage_slug": "cold"
+      }
+    },
+    {
+      "attributes": {
+        "varve.inventory_id": "INV"
+      },
+      "effective_tags": {
+        "varve.contents": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories",
+          "value": "inventories"
+        },
+        "varve.in_use": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "true"
+        },
+        "varve.inventory_status": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "completed"
+        },
+        "varve.machine_slug": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "box"
+        },
+        "varve.storage_id": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "FS"
+        },
+        "varve.storage_kind": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "filesystem"
+        },
+        "varve.storage_slug": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/FS",
+          "value": "cold"
+        }
+      },
+      "path": "HOME/inventories/FS/INV",
+      "tags": {
+        "varve.in_use": "true",
+        "varve.inventory_status": "completed"
+      }
+    }
+  ],
+  "total": 2
+}

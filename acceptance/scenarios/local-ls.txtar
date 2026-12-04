@@ -1,0 +1,81 @@
+# local-ls: paths --nearest lists the registered paths nearest below a
+# folder, and reads nothing; with nothing registered there it says so, and
+# how to see what is in the folder. ls --live marks what is registered,
+# and prints none of the figures the record has for it.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/targets-local-entries.jq entries.jq
+
+[windows] skip 'the tree needs sh, ln and du'
+
+exec sh build.sh
+exec sh lab-path.sh
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+varve paths lab/data --nearest
+empty stdout
+cmpvars stderr want/nothing-registered.txt LAB
+
+varve register lab/data
+varve register lab/data/plain.txt
+
+# sub is read when it is registered: two files, 5005 bytes.
+varve register lab/data/sub
+stdout '\ARegistered work:'${LAB@R}'/data/sub \(2 files, (—|[0-9.]+ (B|KiB|MiB)) on disk\)\n'
+
+# The width of PATH moves with the place of the work directory.
+varve paths lab/data --nearest
+stdout '^work:'${LAB@R}'/data/plain\.txt +file +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago$'
+stdout '^work:'${LAB@R}'/data/sub +directory +2 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago$'
+! stdout 'hard\.txt'
+
+# Under lab that is lab/data alone: plain.txt and sub are below it.
+varve paths lab --nearest -o json
+stdin stdout
+exec jq -S 'if has("next_cursor") then {total, next_cursor, paths: [.items[].path]} else error("next_cursor is missing") end'
+cmpvars stdout want/ls-lab.json LAB
+
+varve ls lab/data --live
+stdout '^sub +directory +— +— +— +[0-9]+[smhd] ago$'
+varve ls lab/data --live -o json
+cp stdout got.json
+exec jq -e '[.items[] | select(.registration != null) | .display_name] == ["plain.txt", "sub"]' got.json
+
+# entries.jq stops when the listing or an entry lacks a member the
+# contract requires.
+exec jq -f entries.jq got.json
+
+-- build.sh --
+# Builds the parts of the tree that a file in this archive cannot hold.
+set -eu
+head -c 5000 /dev/zero >lab/data/sub/zeros.bin
+dd if=/dev/zero of=lab/data/sparse.bin bs=1 count=0 seek=1048576 2>/dev/null
+ln lab/data/plain.txt lab/data/hard.txt
+ln -s plain.txt lab/data/link
+ln -s nowhere lab/data/dangling
+# Space on disk is compared with du. A disk may put off giving a new file
+# its blocks until it writes the file out; this has it done now.
+sync
+-- lab/data/plain.txt --
+hello
+-- lab/data/with space.txt --
+two words
+-- lab/data/naïve café.txt --
+été
+-- lab/data/sub/deep.txt --
+deep
+-- want/nothing-registered.txt --
+note: no registered paths under work:@LAB@/data
+  to list this folder live: varve ls work:@LAB@/data --live
+  to register it: varve register work:@LAB@/data
+-- want/ls-lab.json --
+{
+  "next_cursor": null,
+  "paths": [
+    "@LAB@/data"
+  ],
+  "total": 1
+}

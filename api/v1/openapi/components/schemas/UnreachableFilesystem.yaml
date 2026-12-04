@@ -1,0 +1,20 @@
+type: object
+description: A Filesystem that is not where it is recorded, and why.
+required: [storage_id, path, reason, marker_id]
+properties:
+  storage_id:
+    $ref: 'StorageID.yaml'
+  path:
+    type: string
+    description: Its recorded place, which is `settings.path`.
+  reason:
+    $ref: 'UnreachableReason.yaml'
+  marker_id:
+    type: string
+    nullable: true
+    description: The ID the marker found there names, when `reason` is `marker_mismatch`; otherwise null.
+example:
+  storage_id: fs_d6jc2s8fctc5g3p2m7g0
+  path: /mnt/work
+  reason: marker_missing
+  marker_id: null

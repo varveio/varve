@@ -1,0 +1,4 @@
+type: string
+description: Why a listing could not read an entry or go below it.
+enum: [nested_mount, permission_denied, changed_during_listing, io_error, entry_error]
+example: permission_denied

@@ -1,0 +1,621 @@
+-- name: ListStorageResources :many
+SELECT
+  storage_pk,
+  resource_kind,
+  storage_id
+FROM storage_resources;
+
+-- name: ListFilesystemLocators :many
+SELECT CAST(current_locator AS TEXT) AS current_locator
+FROM storage_resources
+WHERE resource_kind = 'filesystem'
+  AND machine_pk = (SELECT machine_pk FROM record_machine)
+ORDER BY current_locator;
+
+-- name: GetFilesystemByLocator :one
+SELECT
+  fs.storage_id,
+  fs.inventory_id,
+  fs.slug,
+  CAST(fs.declared_locator AS TEXT) AS declared_locator,
+  CAST(fs.current_locator AS TEXT) AS current_locator,
+  machines.machine_id,
+  machines.name AS machine_name,
+  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  fs.live_listing,
+  fs.inventory_retention,
+  fs.marker_expected,
+  fs.boot_volume_group,
+  fs.volume_id_kind,
+  fs.volume_id_value,
+  fs.created_at,
+  fs.updated_at
+FROM storage_resources AS fs
+JOIN machines ON machines.machine_pk = fs.machine_pk
+WHERE fs.resource_kind = 'filesystem'
+  AND fs.machine_pk = (SELECT machine_pk FROM record_machine)
+  AND fs.current_locator = ?;
+
+-- name: GetFilesystemBySlug :one
+SELECT
+  fs.storage_id,
+  fs.inventory_id,
+  fs.slug,
+  CAST(fs.declared_locator AS TEXT) AS declared_locator,
+  CAST(fs.current_locator AS TEXT) AS current_locator,
+  machines.machine_id,
+  machines.name AS machine_name,
+  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  fs.live_listing,
+  fs.inventory_retention,
+  fs.marker_expected,
+  fs.boot_volume_group,
+  fs.volume_id_kind,
+  fs.volume_id_value,
+  fs.created_at,
+  fs.updated_at
+FROM storage_resources AS fs
+JOIN machines ON machines.machine_pk = fs.machine_pk
+WHERE fs.resource_kind = 'filesystem'
+  AND fs.slug = ?;
+
+-- name: GetStorageResourceBySlug :one
+SELECT
+  resource_kind,
+  storage_id
+FROM storage_resources
+WHERE storage_resources.slug = sqlc.arg(slug)
+UNION ALL
+SELECT
+  'machine' AS resource_kind,
+  machine_id AS storage_id
+FROM machines
+WHERE name = sqlc.arg(slug);
+
+-- name: GetFilesystemByID :one
+SELECT
+  fs.storage_id,
+  fs.inventory_id,
+  fs.slug,
+  CAST(fs.declared_locator AS TEXT) AS declared_locator,
+  CAST(fs.current_locator AS TEXT) AS current_locator,
+  machines.machine_id,
+  machines.name AS machine_name,
+  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  fs.live_listing,
+  fs.inventory_retention,
+  fs.marker_expected,
+  fs.boot_volume_group,
+  fs.volume_id_kind,
+  fs.volume_id_value,
+  fs.created_at,
+  fs.updated_at
+FROM storage_resources AS fs
+JOIN machines ON machines.machine_pk = fs.machine_pk
+WHERE fs.resource_kind = 'filesystem'
+  AND fs.storage_id = ?;
+
+-- name: ListFilesystems :many
+SELECT
+  fs.storage_id,
+  fs.inventory_id,
+  fs.slug,
+  CAST(fs.declared_locator AS TEXT) AS declared_locator,
+  CAST(fs.current_locator AS TEXT) AS current_locator,
+  machines.machine_id,
+  machines.name AS machine_name,
+  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  fs.live_listing,
+  fs.inventory_retention,
+  fs.marker_expected,
+  fs.boot_volume_group,
+  fs.volume_id_kind,
+  fs.volume_id_value,
+  fs.created_at,
+  fs.updated_at
+FROM storage_resources AS fs
+JOIN machines ON machines.machine_pk = fs.machine_pk
+WHERE fs.resource_kind = 'filesystem'
+ORDER BY
+  fs.slug,
+  fs.storage_id;
+
+-- name: InsertFilesystem :execresult
+INSERT INTO storage_resources (
+  storage_id,
+  slug,
+  resource_kind,
+  declared_locator,
+  current_locator,
+  machine_pk,
+  live_listing,
+  inventory_retention,
+  marker_expected,
+  boot_volume_group,
+  volume_id_kind,
+  volume_id_value,
+  created_at,
+  updated_at
+) VALUES (
+  sqlc.arg(storage_id),
+  sqlc.narg(slug),
+  'filesystem',
+  sqlc.arg(declared_locator),
+  sqlc.arg(current_locator),
+  sqlc.arg(machine_pk),
+  sqlc.arg(live_listing),
+  sqlc.arg(inventory_retention),
+  sqlc.arg(marker_expected),
+  sqlc.narg(boot_volume_group),
+  sqlc.narg(volume_id_kind),
+  sqlc.narg(volume_id_value),
+  sqlc.arg(created_at),
+  sqlc.arg(updated_at)
+);
+
+-- name: InsertBucketResource :execresult
+INSERT INTO storage_resources (
+  storage_id,
+  slug,
+  resource_kind,
+  declared_locator,
+  current_locator,
+  live_listing,
+  inventory_retention,
+  created_at,
+  updated_at
+) VALUES (
+  ?,
+  ?,
+  'bucket',
+  NULL,
+  NULL,
+  ?,
+  ?,
+  ?,
+  ?
+);
+
+-- name: InsertBucketBinding :exec
+INSERT INTO bucket_bindings (
+  storage_pk,
+  provider,
+  namespace,
+  bucket_name,
+  cloud_account_pk,
+  settings
+) VALUES (
+  sqlc.arg(storage_pk),
+  sqlc.arg(provider),
+  sqlc.arg(namespace),
+  sqlc.arg(bucket_name),
+  sqlc.narg(cloud_account_pk),
+  sqlc.arg(settings)
+);
+
+-- name: SetBucketBinding :execrows
+UPDATE bucket_bindings
+SET
+  cloud_account_pk = sqlc.narg(cloud_account_pk),
+  settings = sqlc.arg(settings)
+WHERE storage_pk = (
+  SELECT storage_pk
+  FROM storage_resources
+  WHERE resource_kind = 'bucket'
+    AND storage_id = sqlc.arg(storage_id)
+);
+
+-- name: TouchBucket :exec
+UPDATE storage_resources
+SET updated_at = sqlc.arg(updated_at)
+WHERE resource_kind = 'bucket'
+  AND storage_id = sqlc.arg(storage_id);
+
+-- name: GetBucketByIdentity :one
+SELECT
+  resources.storage_id,
+  resources.inventory_id,
+  CAST(resources.slug AS TEXT) AS slug,
+  bindings.provider,
+  bindings.namespace,
+  bindings.bucket_name,
+  bindings.settings,
+  accounts.cloud_account_id,
+  accounts.settings AS cloud_account_settings,
+  resources.live_listing,
+  resources.inventory_retention,
+  resources.created_at,
+  resources.updated_at
+FROM storage_resources AS resources
+JOIN bucket_bindings AS bindings USING (storage_pk)
+LEFT JOIN cloud_accounts AS accounts
+  ON accounts.cloud_account_pk = bindings.cloud_account_pk
+WHERE resources.resource_kind = 'bucket'
+  AND bindings.provider = sqlc.arg(provider)
+  AND bindings.namespace = sqlc.arg(namespace)
+  AND bindings.bucket_name = sqlc.arg(bucket_name);
+
+-- name: GetBucketBySlug :one
+SELECT
+  resources.storage_id,
+  resources.inventory_id,
+  CAST(resources.slug AS TEXT) AS slug,
+  bindings.provider,
+  bindings.namespace,
+  bindings.bucket_name,
+  bindings.settings,
+  accounts.cloud_account_id,
+  accounts.settings AS cloud_account_settings,
+  resources.live_listing,
+  resources.inventory_retention,
+  resources.created_at,
+  resources.updated_at
+FROM storage_resources AS resources
+JOIN bucket_bindings AS bindings USING (storage_pk)
+LEFT JOIN cloud_accounts AS accounts
+  ON accounts.cloud_account_pk = bindings.cloud_account_pk
+WHERE resources.resource_kind = 'bucket'
+  AND resources.slug = ?;
+
+-- name: GetBucketByID :one
+SELECT
+  resources.storage_id,
+  resources.inventory_id,
+  CAST(resources.slug AS TEXT) AS slug,
+  bindings.provider,
+  bindings.namespace,
+  bindings.bucket_name,
+  bindings.settings,
+  accounts.cloud_account_id,
+  accounts.settings AS cloud_account_settings,
+  resources.live_listing,
+  resources.inventory_retention,
+  resources.created_at,
+  resources.updated_at
+FROM storage_resources AS resources
+JOIN bucket_bindings AS bindings USING (storage_pk)
+LEFT JOIN cloud_accounts AS accounts
+  ON accounts.cloud_account_pk = bindings.cloud_account_pk
+WHERE resources.resource_kind = 'bucket'
+  AND resources.storage_id = ?;
+
+-- name: ListSiblingBucketIDs :many
+SELECT resources.storage_id
+FROM storage_resources AS resources
+JOIN bucket_bindings AS bindings USING (storage_pk)
+WHERE bindings.provider = ?
+  AND bindings.namespace = ?
+  AND resources.storage_id <> ?
+ORDER BY bindings.bucket_name;
+
+-- name: ListBuckets :many
+SELECT
+  resources.storage_id,
+  resources.inventory_id,
+  CAST(resources.slug AS TEXT) AS slug,
+  bindings.provider,
+  bindings.namespace,
+  bindings.bucket_name,
+  bindings.settings,
+  accounts.cloud_account_id,
+  accounts.settings AS cloud_account_settings,
+  resources.live_listing,
+  resources.inventory_retention,
+  resources.created_at,
+  resources.updated_at
+FROM storage_resources AS resources
+JOIN bucket_bindings AS bindings USING (storage_pk)
+LEFT JOIN cloud_accounts AS accounts
+  ON accounts.cloud_account_pk = bindings.cloud_account_pk
+WHERE resources.resource_kind = 'bucket'
+ORDER BY resources.slug;
+
+-- name: SetStorageLiveListing :exec
+UPDATE storage_resources
+SET
+  live_listing = sqlc.arg(live_listing),
+  updated_at = sqlc.arg(updated_at)
+WHERE resource_kind = sqlc.arg(resource_kind)
+  AND storage_id = sqlc.arg(storage_id)
+  AND live_listing <> sqlc.arg(live_listing);
+
+-- name: SetStorageInventoryRetention :exec
+UPDATE storage_resources
+SET
+  inventory_retention = sqlc.arg(inventory_retention),
+  updated_at = sqlc.arg(updated_at)
+WHERE resource_kind = sqlc.arg(resource_kind)
+  AND storage_id = sqlc.arg(storage_id)
+  AND inventory_retention <> sqlc.arg(inventory_retention);
+
+-- name: GetStoragePK :one
+SELECT storage_pk
+FROM storage_resources
+WHERE resource_kind = ?
+  AND storage_id = ?;
+
+-- name: SetFilesystemMarkerExpected :exec
+UPDATE storage_resources
+SET
+  marker_expected = 1,
+  updated_at = sqlc.arg(updated_at)
+WHERE resource_kind = 'filesystem'
+  AND storage_id = sqlc.arg(storage_id)
+  AND marker_expected = 0;
+
+-- name: SetFilesystemPlace :execrows
+UPDATE storage_resources
+SET
+  declared_locator = sqlc.arg(declared_locator),
+  current_locator = sqlc.arg(current_locator),
+  marker_expected = sqlc.arg(marker_expected),
+  boot_volume_group = sqlc.narg(boot_volume_group),
+  updated_at = sqlc.arg(updated_at)
+WHERE resource_kind = 'filesystem'
+  AND storage_id = sqlc.arg(storage_id)
+  AND current_locator = sqlc.arg(previous_locator);
+
+-- name: RecordRepeatedFilesystemAdd :execresult
+UPDATE storage_resources
+SET
+  boot_volume_group = sqlc.narg(boot_volume_group),
+  marker_expected = MAX(marker_expected, sqlc.arg(marker_expected)),
+  updated_at = sqlc.arg(updated_at)
+WHERE resource_kind = 'filesystem'
+  AND storage_id = sqlc.arg(storage_id)
+  AND machine_pk = (SELECT machine_pk FROM record_machine)
+  AND current_locator = sqlc.arg(current_locator)
+  AND (
+    boot_volume_group IS NOT sqlc.narg(boot_volume_group)
+    OR marker_expected < sqlc.arg(marker_expected)
+  );
+
+-- name: ListOwnMachineFilesystemPlaces :many
+SELECT
+  storage_id,
+  CAST(current_locator AS TEXT) AS current_locator,
+  boot_volume_group
+FROM storage_resources
+WHERE resource_kind = 'filesystem'
+  AND machine_pk = (SELECT machine_pk FROM record_machine)
+ORDER BY storage_id;
+
+-- name: ListRecordMachineFilesystemPlaces :many
+SELECT
+  storage_id,
+  CAST(current_locator AS TEXT) AS current_locator,
+  boot_volume_group
+FROM storage_resources
+WHERE resource_kind = 'filesystem'
+  AND machine_pk = (SELECT machine_pk FROM record_machine);
+
+-- name: ListStorageRoots :many
+SELECT
+  resources.resource_kind,
+  resources.storage_id,
+  roots.description,
+  roots.updated_at
+FROM storage_resources AS resources
+JOIN paths AS roots
+  ON roots.storage_pk = resources.storage_pk
+  AND roots.path = '';
+
+-- name: ListStorageRootTags :many
+SELECT
+  resources.resource_kind,
+  resources.storage_id,
+  tags.key,
+  tags.value
+FROM storage_resources AS resources
+JOIN path_tags AS tags
+  ON tags.storage_pk = resources.storage_pk
+  AND tags.path = '';
+
+-- name: GetStorageRoot :one
+SELECT
+  roots.description,
+  roots.updated_at
+FROM storage_resources AS resources
+JOIN paths AS roots
+  ON roots.storage_pk = resources.storage_pk
+  AND roots.path = ''
+WHERE resources.resource_kind = sqlc.arg(resource_kind)
+  AND resources.storage_id = sqlc.arg(storage_id);
+
+-- name: ListStorageRootTagsOf :many
+SELECT
+  tags.key,
+  tags.value
+FROM storage_resources AS resources
+JOIN path_tags AS tags
+  ON tags.storage_pk = resources.storage_pk
+  AND tags.path = ''
+WHERE resources.resource_kind = sqlc.arg(resource_kind)
+  AND resources.storage_id = sqlc.arg(storage_id);
+
+-- name: InsertStorageRootTag :exec
+INSERT INTO path_tags (
+  storage_pk,
+  path,
+  key,
+  value
+) VALUES (
+  sqlc.arg(storage_pk),
+  '',
+  sqlc.arg(key),
+  sqlc.arg(value)
+);
+
+-- name: RenameStorage :execrows
+UPDATE storage_resources
+SET
+  slug = sqlc.arg(slug),
+  updated_at = sqlc.arg(updated_at)
+WHERE resource_kind = sqlc.arg(resource_kind)
+  AND storage_id = sqlc.arg(storage_id);
+
+-- name: TouchStorageSlugTagPaths :exec
+UPDATE paths
+SET
+  updated_at = sqlc.arg(updated_at)
+WHERE EXISTS (
+  SELECT 1
+  FROM path_tags AS owner
+  WHERE owner.storage_pk = paths.storage_pk
+    AND owner.path = paths.path
+    AND owner.key = 'varve.storage_id'
+    AND owner.value = sqlc.arg(storage_id)
+)
+AND NOT EXISTS (
+  SELECT 1
+  FROM path_tags AS slug
+  WHERE slug.storage_pk = paths.storage_pk
+    AND slug.path = paths.path
+    AND slug.key = 'varve.storage_slug'
+    AND slug.value = sqlc.arg(new_slug)
+);
+
+-- name: RewriteStorageSlugTags :exec
+INSERT INTO path_tags (
+  storage_pk,
+  path,
+  key,
+  value
+)
+SELECT
+  owner.storage_pk,
+  owner.path,
+  'varve.storage_slug',
+  sqlc.arg(new_slug)
+FROM path_tags AS owner
+WHERE owner.key = 'varve.storage_id'
+  AND owner.value = sqlc.arg(storage_id)
+ON CONFLICT (storage_pk, path, key) DO UPDATE
+SET
+  value = excluded.value
+WHERE path_tags.value <> excluded.value;
+
+-- name: SetStorageRoot :execrows
+UPDATE paths
+SET
+  description = sqlc.narg(description),
+  updated_at = sqlc.arg(updated_at)
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = '';
+
+-- name: SetStorageRootTag :exec
+INSERT INTO path_tags (
+  storage_pk,
+  path,
+  key,
+  value
+) VALUES (
+  sqlc.arg(storage_pk),
+  '',
+  sqlc.arg(key),
+  sqlc.arg(value)
+)
+ON CONFLICT (storage_pk, path, key) DO UPDATE
+SET
+  value = excluded.value;
+
+-- name: DeleteStorageRootTag :exec
+DELETE FROM path_tags
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = ''
+  AND key = sqlc.arg(key);
+
+-- name: ListStoragePathsWritten :many
+-- Every registered path of a storage but its root, with its description,
+-- whether it is the varve home's row Varve registered, and whether a tag
+-- or attribute whose key begins reserved, and one whose key does not, is
+-- written on it.
+SELECT
+  paths.path,
+  paths.description,
+  paths.varve_home,
+  CAST(
+    EXISTS (
+      SELECT 1
+      FROM path_tags
+      WHERE path_tags.storage_pk = paths.storage_pk
+        AND path_tags.path = paths.path
+        AND substr(path_tags.key, 1, length(sqlc.arg(reserved))) = sqlc.arg(reserved)
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM path_attributes
+      WHERE path_attributes.storage_pk = paths.storage_pk
+        AND path_attributes.path = paths.path
+        AND substr(path_attributes.key, 1, length(sqlc.arg(reserved))) = sqlc.arg(reserved)
+    ) AS INTEGER
+  ) AS reserved_keys,
+  CAST(
+    EXISTS (
+      SELECT 1
+      FROM path_tags
+      WHERE path_tags.storage_pk = paths.storage_pk
+        AND path_tags.path = paths.path
+        AND substr(path_tags.key, 1, length(sqlc.arg(reserved))) <> sqlc.arg(reserved)
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM path_attributes
+      WHERE path_attributes.storage_pk = paths.storage_pk
+        AND path_attributes.path = paths.path
+        AND substr(path_attributes.key, 1, length(sqlc.arg(reserved))) <> sqlc.arg(reserved)
+    ) AS INTEGER
+  ) AS other_keys
+FROM paths
+WHERE paths.storage_pk = sqlc.arg(storage_pk)
+  AND paths.path <> ''
+ORDER BY paths.path;
+
+-- name: ListStorageInventoriesToRemove :many
+-- Every inventory of a storage, in the order they were recorded.
+SELECT
+  id,
+  status,
+  ownership,
+  location,
+  attempt
+FROM inventories
+WHERE storage_pk = sqlc.arg(storage_pk)
+ORDER BY inventory_pk;
+
+-- name: DeleteReservedPathsAtOrUnder :exec
+-- The registrations at or under path that carry a tag or attribute whose
+-- key begins reserved, which only Varve writes; a person's registration
+-- there stays.
+DELETE FROM paths
+WHERE paths.storage_pk = sqlc.arg(storage_pk)
+  AND (
+    paths.path = sqlc.arg(path)
+    OR (
+      paths.path >= sqlc.arg(path) || '/'
+      AND paths.path < sqlc.arg(path) || '0'
+    )
+  )
+  AND (
+    EXISTS (
+      SELECT 1
+      FROM path_tags
+      WHERE path_tags.storage_pk = paths.storage_pk
+        AND path_tags.path = paths.path
+        AND substr(path_tags.key, 1, length(sqlc.arg(reserved))) = sqlc.arg(reserved)
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM path_attributes
+      WHERE path_attributes.storage_pk = paths.storage_pk
+        AND path_attributes.path = paths.path
+        AND substr(path_attributes.key, 1, length(sqlc.arg(reserved))) = sqlc.arg(reserved)
+    )
+  );
+
+-- name: DeleteStorageResource :execrows
+-- The storage's paths, with their tags and attributes, its inventories,
+-- its inventory handle and a Bucket's binding go with it by their
+-- foreign keys.
+DELETE FROM storage_resources
+WHERE storage_pk = sqlc.arg(storage_pk);

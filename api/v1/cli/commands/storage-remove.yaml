@@ -1,0 +1,26 @@
+  - name: storage remove
+    summary: Remove a Filesystem or Bucket from the record
+    usage: varve storage remove STORAGE
+    operation: removeStorage
+    formats: [table, json]
+    description: |
+      Varve refuses while a listing is active: cancel it and wait for it
+      to end first.
+      If Varve refuses removal because the storage has registered paths
+      or inventories, use --force to remove their records too.
+
+      Varve deletes its managed listing files from the record's home,
+      even if that home is on the Filesystem you remove. It leaves your
+      data, imported listing files and any disk marker in place.
+    arguments:
+      - name: STORAGE
+        help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
+    flags:
+      - use_flag: force
+        help: Remove the storage even if it has registered paths or inventories
+    prints:
+      - '`Removed Filesystem STORAGE` or `Removed Bucket STORAGE`, STORAGE as `storage add` prints it'
+      - 'When records were removed or external listings or disk markers remain, show the corresponding counts and locations. [Rules](spec/cli/commands/storage-remove.md#the-removal-details).'
+    examples:
+      - varve storage remove scratch
+      - varve storage remove work --force

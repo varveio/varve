@@ -1,0 +1,98 @@
+# listEntries: rules
+
+The operation lists one level.
+
+## Which source
+
+Without `source` the listing is read from the inventory in use, as with `source: inventory`.
+For either inventory request, refuse a storage with no inventory in use with `INVENTORY_REQUIRED` and the reason `no_inventory`.
+On that refusal the request reads no storage: it opens no folder and asks no provider anything, whatever the storage is, a Filesystem on the server's own disk included.
+
+Read the storage itself only for an explicit `source: live`.
+Never answer from the other source: a missing inventory is never made up for by a live read.
+A refused or failed live read never falls back to the inventory (`Storage.live_listing`, [*Live or the inventory*](schemas/Storage.md#live_listing)).
+The CLI explicitly selects live when no inventory is in use.
+A live listing reads the one level asked for and records nothing. It writes no observation and changes no registered path's figures.
+
+For a successful live Filesystem answer from `listEntries`, `getUsage` or `getFilePatterns`, the optional `Varve-Suggested-Inventory` header can name an available completed inventory.
+Selecting the suggested inventory requires a separate operation.
+
+## One source for every figure
+
+The figures of an entry are those of the listing that answered and of no other read.
+A live listing has the length and time of a file or object, and no total for a folder or key prefix.
+`subtree` is null in every entry of a live page (`Entry.subtree`).
+Never fill it from the inventory in use or from a registered path's observation at that address.
+On a live page, `sort` orders entries by what the live read gave (`EntrySort`).
+
+`registration` identifies a registered path and holds the path as the record has it, including its own `observation`.
+That observation belongs to the path, describes its own read at its own time and supplies no figure of the listing.
+
+## Pages
+
+Order entries over the whole level (`EntrySort`). A cursor marks a place in that order.
+The cursor does not keep a listing. The next page holds the entries that sort after the last entry of the page before.
+
+From an inventory the level is the same at every page, so the pages together are the level, each entry once;
+a cursor issued while another inventory was in use, or the same inventory at another version
+(its `manifest_digest`, which a refresh of a folder or prefix written into it changes), is refused with `INVALID_CURSOR`.
+
+A live listing reads the level anew for every page, and to its end.
+The first page costs what reading the whole level costs, whatever `limit` is.
+Each page comes from the level at that page's own read (`listing.observed_at`).
+
+An entry that was there at every live read, with the same value in the field of the sort, is on one page and only one.
+An entry that came or went between two live reads, or whose value in that field changed, may be on no page or on two.
+Ordered by `name`, no entry is ever on two live pages.
+Nothing more is promised of a live listing in pages: for a level that is large, slow to read or changing, the listing to page through is an inventory's.
+
+## A level of an Azure container, live
+
+The lister must be able to enumerate the level in the order of the keys' bytes, and Azure does not list a level in that order.
+Once enumerated, the level is sorted and paged by `EntrySort`, as any other is.
+A level that one answer of Azure holds whole is put in the order of the keys' bytes by the lister; an answer holds at most 5,000 entries, and Azure may end one sooner.
+
+A level that takes more than one answer is enumerated only as far as Azure's own order is that order: where it is not, the request is refused with `STORAGE_NOT_LISTABLE` and answers no page, since no page of such a level can be vouched for, and no entry is left out or given twice in silence.
+In a storage account with a flat namespace that takes two names that differ first at a character from U+E000 to U+FFFF in one and a character at or above U+10000 in the other, which is rare.
+
+In an account with a hierarchical namespace (Data Lake Storage Gen2), a level that contains a directory and takes more than one answer of Azure is refused with `STORAGE_NOT_LISTABLE`, whatever its entry count.
+A level that holds a blob marked as a directory, in an account whose namespace the lister cannot tell, is refused with `STORAGE_NOT_LISTABLE` too, even when one answer holds it: the lister cannot say whether that blob is an object or a directory.
+A level of a flat namespace that is refused is listed from an inventory, which is what a request without `source` reads.
+
+## An S3 directory bucket, live
+
+The lister does not read an S3 directory bucket (S3 Express One Zone), whose keys are not listed in the order of their bytes: a live listing of any level of one is refused with `STORAGE_NOT_LISTABLE` (`refreshPath`, [*What the lister does not read*](refreshPath-buckets.md#what-the-lister-does-not-read)).
+
+## A Bucket the server has no lister for, live
+
+A live listing of any level of a Bucket whose protocol, or one of whose stored settings, this server does not know is refused with `STORAGE_NOT_LISTABLE` (`refreshPath`, [*What the lister does not read*](refreshPath-buckets.md#what-the-lister-does-not-read)).
+
+## A path that is a file or an object
+
+A level is listed inside a folder or under a key prefix.
+If the answering listing has a file or an object at `path` and no folder or key prefix there, refuse the request with `INVALID_PATH`, status 400.
+The `details` give the `reason` `not_a_folder` beside `path`:
+`{"code":"INVALID_PATH","details":{"path":"special/dense-3MB.bin","reason":"not_a_folder"}}`.
+A client that asked for the contents can tell the address exists and is no folder. It can show the file instead.
+
+## A path the inventory does not have
+
+If the inventory that answers has nothing at `path`, no folder or key prefix and no file or object, refuse the request with `INVALID_PATH`, status 400.
+The `details` give the `reason` `not_in_inventory` beside `path`:
+`{"code":"INVALID_PATH","details":{"path":"disk/delta","reason":"not_in_inventory"}}`.
+A client can tell from it that it is the inventory that lacks the path, which the storage may hold all the same.
+For an inventory of one prefix, see [which paths it can answer](#an-imported-listing-of-one-prefix-in-use).
+
+**Live listings.** A live listing of a Filesystem that finds nothing at the path is refused with `INVALID_PATH` and no `reason`, and a live listing of a Bucket answers an empty level for a key prefix no key begins with.
+
+**Error details.** No `INVALID_PATH` of this operation has a `reason` but these two, `not_a_folder` and `not_in_inventory`. The member is experimental.
+
+## An imported listing of one prefix in use
+
+The inventory that answers may list one folder or key prefix and not the whole storage. See the full rule in `importInventory`, [*What is read while it is in use*](importInventory-reads.md#what-is-read-while-it-is-in-use).
+
+| Requested path, when the inventory that answers is an imported listing of one prefix | Answer |
+|---|---|
+| At or under the prefix | List the level as from any inventory. |
+| Above the prefix | Return the one entry that leads to it, a null `total` and a `listing.coverage` of `truncated`. |
+| Any other path (neither at, under nor above the prefix) | Refuse with `INVENTORY_NOT_USABLE` and the reason `outside_prefix`. Never answer as an empty level or as `not_in_inventory`. |

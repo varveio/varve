@@ -1,0 +1,568 @@
+{
+  "version": 1,
+  "service": "gcp-gcs",
+  "match": {
+    "provider": "gcs"
+  },
+  "key": [
+    "location_type",
+    "region"
+  ],
+  "rule": "gcs-dual-region",
+  "unit": "USD per GiB-month",
+  "fetched": "2026-11-24",
+  "sources": [
+    {
+      "url": "https://cloudbilling.googleapis.com/v1/services/95FF-2EF5-5EA1/skus",
+      "published": ""
+    }
+  ],
+  "locations": {
+    "dual-region/asia-east1": {
+      "ARCHIVE": "0.0017",
+      "COLDLINE": "0.0055",
+      "NEARLINE": "0.011",
+      "STANDARD": "0.022"
+    },
+    "dual-region/asia-south1": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0176",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/asia-south2": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0176",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/asia-southeast1": {
+      "ARCHIVE": "0.0017",
+      "COLDLINE": "0.0055",
+      "NEARLINE": "0.011",
+      "STANDARD": "0.022"
+    },
+    "dual-region/asia1": {
+      "ARCHIVE": "0.0056",
+      "COLDLINE": "0.0132",
+      "DURABLE_REDUCED_AVAILABILITY": "0.046",
+      "NEARLINE": "0.0352",
+      "STANDARD": "0.0506"
+    },
+    "dual-region/australia-southeast1": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0176",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/australia-southeast2": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0176",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/eur4": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0088",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.022",
+      "STANDARD": "0.044"
+    },
+    "dual-region/eur5": {
+      "ARCHIVE": "0.0041",
+      "COLDLINE": "0.0121",
+      "DURABLE_REDUCED_AVAILABILITY": "0.0473",
+      "NEARLINE": "0.0253",
+      "STANDARD": "0.0473"
+    },
+    "dual-region/eur7": {
+      "ARCHIVE": "0.0055",
+      "COLDLINE": "0.0143",
+      "DURABLE_REDUCED_AVAILABILITY": "0.0506",
+      "NEARLINE": "0.0286",
+      "STANDARD": "0.0506"
+    },
+    "dual-region/eur8": {
+      "ARCHIVE": "0.0055",
+      "COLDLINE": "0.0143",
+      "DURABLE_REDUCED_AVAILABILITY": "0.0528",
+      "NEARLINE": "0.0297",
+      "STANDARD": "0.0528"
+    },
+    "dual-region/europe-central2": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0143",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/europe-north1": {
+      "ARCHIVE": "0.0014",
+      "COLDLINE": "0.0044",
+      "NEARLINE": "0.011",
+      "STANDARD": "0.022"
+    },
+    "dual-region/europe-southwest1": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0143",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/europe-west1": {
+      "ARCHIVE": "0.0014",
+      "COLDLINE": "0.0044",
+      "NEARLINE": "0.011",
+      "STANDARD": "0.022"
+    },
+    "dual-region/europe-west10": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0077",
+      "NEARLINE": "0.0154",
+      "STANDARD": "0.0275"
+    },
+    "dual-region/europe-west12": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0143",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/europe-west3": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0143",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/europe-west4": {
+      "ARCHIVE": "0.0014",
+      "COLDLINE": "0.0044",
+      "NEARLINE": "0.011",
+      "STANDARD": "0.022"
+    },
+    "dual-region/europe-west8": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0143",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/europe-west9": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0143",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/nam4": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0088",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.022",
+      "STANDARD": "0.044"
+    },
+    "dual-region/northamerica-northeast1": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0077",
+      "NEARLINE": "0.0143",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/northamerica-northeast2": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0077",
+      "NEARLINE": "0.0143",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/us-central1": {
+      "ARCHIVE": "0.0014",
+      "COLDLINE": "0.0044",
+      "NEARLINE": "0.011",
+      "STANDARD": "0.022"
+    },
+    "dual-region/us-east1": {
+      "ARCHIVE": "0.0014",
+      "COLDLINE": "0.0044",
+      "NEARLINE": "0.011",
+      "STANDARD": "0.022"
+    },
+    "dual-region/us-east4": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0143",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/us-east5": {
+      "ARCHIVE": "0.0014",
+      "COLDLINE": "0.0044",
+      "NEARLINE": "0.011",
+      "STANDARD": "0.022"
+    },
+    "dual-region/us-south1": {
+      "ARCHIVE": "0.0014",
+      "COLDLINE": "0.0044",
+      "NEARLINE": "0.011",
+      "STANDARD": "0.022"
+    },
+    "dual-region/us-west1": {
+      "ARCHIVE": "0.0014",
+      "COLDLINE": "0.0044",
+      "NEARLINE": "0.011",
+      "STANDARD": "0.022"
+    },
+    "dual-region/us-west2": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0077",
+      "NEARLINE": "0.0176",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/us-west3": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0077",
+      "NEARLINE": "0.0176",
+      "STANDARD": "0.0253"
+    },
+    "dual-region/us-west4": {
+      "ARCHIVE": "0.0028",
+      "COLDLINE": "0.0066",
+      "NEARLINE": "0.0143",
+      "STANDARD": "0.0253"
+    },
+    "multi-region/asia": {
+      "ARCHIVE": "0.003",
+      "COLDLINE": "0.00875",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.015",
+      "STANDARD": "0.026"
+    },
+    "multi-region/eu": {
+      "ARCHIVE": "0.0024",
+      "COLDLINE": "0.007",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.015",
+      "STANDARD": "0.026"
+    },
+    "multi-region/us": {
+      "ARCHIVE": "0.0024",
+      "COLDLINE": "0.007",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.015",
+      "STANDARD": "0.026"
+    },
+    "region/africa-south1": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.0223642",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/asia-east1": {
+      "ARCHIVE": "0.0015",
+      "COLDLINE": "0.005",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/asia-east2": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.007",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.016",
+      "STANDARD": "0.023"
+    },
+    "region/asia-northeast1": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.016",
+      "STANDARD": "0.023"
+    },
+    "region/asia-northeast2": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.016",
+      "STANDARD": "0.023"
+    },
+    "region/asia-northeast3": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.016",
+      "STANDARD": "0.023"
+    },
+    "region/asia-south1": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.016",
+      "STANDARD": "0.023"
+    },
+    "region/asia-south2": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.016",
+      "STANDARD": "0.023"
+    },
+    "region/asia-southeast1": {
+      "ARCHIVE": "0.0015",
+      "COLDLINE": "0.005",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/asia-southeast2": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.016",
+      "STANDARD": "0.023"
+    },
+    "region/asia-southeast3": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.0055",
+      "DURABLE_REDUCED_AVAILABILITY": "0.021",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.021"
+    },
+    "region/asia-southeast4": {
+      "ARCHIVE": "0.0015",
+      "COLDLINE": "0.005",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.021"
+    },
+    "region/australia-southeast1": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.016",
+      "STANDARD": "0.023"
+    },
+    "region/australia-southeast2": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.016",
+      "STANDARD": "0.023"
+    },
+    "region/europe-central2": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/europe-north1": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/europe-north2": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/europe-southwest1": {
+      "ARCHIVE": "0.0021",
+      "COLDLINE": "0.0052",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.0115",
+      "STANDARD": "0.023"
+    },
+    "region/europe-west1": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/europe-west10": {
+      "ARCHIVE": "0.002499996",
+      "COLDLINE": "0.007",
+      "DURABLE_REDUCED_AVAILABILITY": "0.025",
+      "NEARLINE": "0.014",
+      "STANDARD": "0.025"
+    },
+    "region/europe-west12": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/europe-west2": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.007",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/europe-west3": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/europe-west4": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/europe-west6": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.007",
+      "DURABLE_REDUCED_AVAILABILITY": "0.025",
+      "NEARLINE": "0.014",
+      "STANDARD": "0.025"
+    },
+    "region/europe-west8": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/europe-west9": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/me-central1": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/me-central2": {
+      "ARCHIVE": "0.0027",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.03",
+      "NEARLINE": "0.018",
+      "STANDARD": "0.03"
+    },
+    "region/me-west1": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.021",
+      "NEARLINE": "0.0125",
+      "STANDARD": "0.021"
+    },
+    "region/northamerica-northeast1": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.007",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/northamerica-northeast2": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.007",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/northamerica-south1": {
+      "ARCHIVE": "0.0027",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.026",
+      "NEARLINE": "0.018",
+      "STANDARD": "0.026"
+    },
+    "region/southamerica-east1": {
+      "ARCHIVE": "0.003",
+      "COLDLINE": "0.007",
+      "DURABLE_REDUCED_AVAILABILITY": "0.035",
+      "NEARLINE": "0.02",
+      "STANDARD": "0.035"
+    },
+    "region/southamerica-west1": {
+      "ARCHIVE": "0.0027",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.03",
+      "NEARLINE": "0.018",
+      "STANDARD": "0.03"
+    },
+    "region/us-central1": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/us-east1": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/us-east4": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/us-east5": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/us-east7": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/us-south1": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/us-west1": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    },
+    "region/us-west2": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.007",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.016",
+      "STANDARD": "0.023"
+    },
+    "region/us-west3": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.007",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.016",
+      "STANDARD": "0.023"
+    },
+    "region/us-west4": {
+      "ARCHIVE": "0.0025",
+      "COLDLINE": "0.006",
+      "DURABLE_REDUCED_AVAILABILITY": "0.023",
+      "NEARLINE": "0.013",
+      "STANDARD": "0.023"
+    },
+    "region/us-west8": {
+      "ARCHIVE": "0.0012",
+      "COLDLINE": "0.004",
+      "DURABLE_REDUCED_AVAILABILITY": "0.02",
+      "NEARLINE": "0.01",
+      "STANDARD": "0.02"
+    }
+  }
+}

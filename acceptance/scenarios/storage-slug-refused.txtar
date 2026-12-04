@@ -1,0 +1,80 @@
+# storage-slug-refused: machines, Filesystems and Buckets share their
+# slugs; a slug that starts a URI, or the word of any scheme, is reserved,
+# and so is one shaped like an ID. A word that begins with a scheme Varve
+# does not read is no folder and no listing's place either. None of it
+# changes the storage.
+
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program storage-on-a-marked-disk. A condition names a program bare, so
+# PATH is that program's folder alone while the condition is read.
+exec sh where.sh marker storage-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:storage-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+capture MCH stdout '^ID: +(mch_[0-9a-v]{19}[0g])$'
+varve storage add lab --slug work
+varve storage edit work --description 'Scratch disk' --tag site=lab-2
+varve storage show work -o json
+cp stdout before.json
+
+! varve storage edit work --slug devbox -o json
+status 1
+stdin stderr
+exec jq -e --arg mch $MCH '(.error | has("message") and has("details") and has("request_id")) and .error.code == "SLUG_IN_USE" and .error.details.slug == "devbox" and .error.details.resource == "machine" and .error.details.id == $mch'
+
+! varve storage edit work --slug s3 -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST"'
+
+! varve storage edit work --slug fs_d6jc2s8fctc5g3p2m7g0 -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST"'
+
+! varve storage edit work --slug https -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST"'
+
+# Nothing is asked.
+! varve storage add http://example.com/lab
+status 2
+empty stdout
+cmp stderr want/http.txt
+
+! varve inventory import work ftp://example.com/listing
+status 2
+empty stdout
+cmp stderr want/ftp.txt
+
+varve storage show work -o json
+stdin stdout
+exec jq -e --slurpfile before before.json '. == $before[0]'
+
+# Nothing in lab was written by any of it.
+cmp lab/.varveio-fs marker.orig
+exists lab/atlas/README.md
+exists lab/atlas/runs/42/result.txt
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab/.varveio-fs --
+fs_d6jc2s8fctc5g3p2m7g0
+-- marker.orig --
+fs_d6jc2s8fctc5g3p2m7g0
+-- want/http.txt --
+error: http://example.com/lab has a scheme Varve does not read
+  see: varve storage add --help
+-- want/ftp.txt --
+error: ftp://example.com/listing has a scheme Varve does not read
+  see: varve inventory import --help

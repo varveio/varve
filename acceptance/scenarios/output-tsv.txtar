@@ -1,0 +1,40 @@
+# output-tsv: what a list looks like for a program. -o tsv has the
+# columns of wide under the names JSON has, one tab between two, null as
+# \N and a time as the wire has it; paths --nearest and show add the
+# attributes as JSON. -o json is the operation's answer, the page whole.
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve register archive:atlas/2026/ --no-refresh --tag project=atlas -d 'Results kept for the paper'
+varve storage show archive -o json
+stdin stdout
+exec jq -r .id
+capture BK stdout '^(bk_[0-9a-v]{20})$'
+
+varve find archive:atlas/ -o tsv
+capture REGISTERED stdout '\t([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)\t'
+cmpvars stdout want/find.tsv BK REGISTERED
+varve find archive:atlas/ -o tsv --no-header
+cmpvars stdout want/find-no-header.tsv BK REGISTERED
+
+varve paths archive:atlas/ --nearest -o tsv
+cmpvars stdout want/ls.tsv BK REGISTERED
+varve edit archive:atlas/2026/ --attr-json run=7
+varve show archive:atlas/2026/ -o tsv --no-header
+stdout '\t\{"run":7\}\t\\N\t\\N\n\z'
+varve edit archive:atlas/2026/ --remove-attr run -o tsv --no-header
+cmpvars stdout want/show.tsv BK REGISTERED
+
+varve find archive:atlas/ -o json
+stdin stdout
+exec jq -e '(keys | sort) == ["groups", "items", "next_cursor", "total"] and .total == 1 and .next_cursor == null and .groups == {} and (.items | length) == 1 and (.items[0] | .storage_id == $ENV.BK and .path == "atlas/2026/" and .tags == {"project": "atlas"} and .observation == null and .match == null)'
+
+-- want/find.tsv --
+storage_id	path	kind	file_count	size_bytes	observed_at	allocated_bytes	last_modified_at	coverage	registered_at	tags	description	unsized_files	unmeasured_entries
+@BK@	atlas/2026/	\N	\N	\N	\N	\N	\N	\N	@REGISTERED@	{"project":"atlas"}	Results kept for the paper	\N	\N
+-- want/find-no-header.tsv --
+@BK@	atlas/2026/	\N	\N	\N	\N	\N	\N	\N	@REGISTERED@	{"project":"atlas"}	Results kept for the paper	\N	\N
+-- want/ls.tsv --
+storage_id	path	kind	file_count	size_bytes	observed_at	allocated_bytes	last_modified_at	coverage	registered_at	tags	description	attributes	unsized_files	unmeasured_entries
+@BK@	atlas/2026/	\N	\N	\N	\N	\N	\N	\N	@REGISTERED@	{"project":"atlas"}	Results kept for the paper	{}	\N	\N
+-- want/show.tsv --
+@BK@	atlas/2026/	\N	\N	\N	\N	\N	\N	\N	@REGISTERED@	{"project":"atlas"}	Results kept for the paper	{}	\N	\N

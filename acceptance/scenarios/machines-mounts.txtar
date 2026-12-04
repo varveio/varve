@@ -1,0 +1,52 @@
+# machines-mounts: machine mounts reports this machine's disks. On a new
+# record it names no machine and no Filesystem, and asking creates
+# nothing. Once lab is added, the report names this machine, and the
+# Filesystem work at the mount df names, and gives every mount its shape.
+
+cp $SCENARIO_HELPERS/place-storage.jq place.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+exec sh where.sh native-mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+exec sh where.sh marker machines-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:machines-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine mounts
+stdout .
+varve machine mounts --all -o json
+stdin stdout
+exec jq -e 'has("machine_id") and has("mounts") and .machine_id == null and (.mounts | type == "array" and length > 0 and all(has("storage_id") and .storage_id == null))'
+varve machine list -o json
+stdin stdout
+exec jq -e 'has("next_cursor") and [.total, .next_cursor, .items] == [0, null, []]'
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve storage show work -o json
+cp stdout work.json
+varve machine mounts --all -o json
+cp stdout mounts.json
+exec jq -c --slurpfile place place.json --slurpfile work work.json -f mounts.jq mounts.json
+cmp stdout want/mounts.json
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- mounts.jq --
+# Whose the report is, where the Filesystem work is recorded, and which
+# members the mounts have.
+if has("machine_id") and has("mounts") then . else error("machine_id or mounts is missing") end
+| {
+    machine_is_the_filesystems: (.machine_id == $work[0].settings.machine_id),
+    work_is_recorded_at_the_mount_df_names: ([.mounts[] | select(.storage_id == $work[0].id) | .path] == [$place[0].mount]),
+    members_of_a_mount: ([.mounts[] | keys] | unique)
+  }
+-- want/mounts.json --
+{"machine_is_the_filesystems":true,"work_is_recorded_at_the_mount_df_names":true,"members_of_a_mount":[["container_root","covered_by","device","docker_volume","filesystem_type","kind","label","marker_recommended","omitted_mount_count","omitted_reason","parent_path","path","recommendation","space","storage_id"]]}

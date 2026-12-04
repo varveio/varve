@@ -1,0 +1,167 @@
+# interface-help-other: the help page of each command of the group other:
+# serve, ui, completion and help, compared whole with the page
+# api/v1/cli.yaml gives it, as help prints it and as --help does. Reading
+# help creates no record.
+
+varve help serve
+[!windows] cmp stdout help/serve.txt
+[windows] cmp stdout help/serve-windows.txt
+varve serve --help
+[!windows] cmp stdout help/serve.txt
+[windows] cmp stdout help/serve-windows.txt
+varve help ui
+cmp stdout help/ui.txt
+varve ui --help
+cmp stdout help/ui.txt
+varve help completion
+cmp stdout help/completion.txt
+varve completion --help
+cmp stdout help/completion.txt
+varve help help
+cmp stdout help/help.txt
+varve help --help
+cmp stdout help/help.txt
+
+absent $VARVE_HOME
+-- help/serve.txt --
+Serve the local record to other programs.
+
+Varve opens the local record or creates it if needed. Only your
+account can open the Unix socket to read and change the record.
+Press Ctrl-C to stop serving it.
+
+With --listen, Varve also opens a loopback TCP port and creates or
+reuses serve-token in the record's home. Every TCP request needs
+that token, which lets its holder read and change the record.
+
+Varve prints the socket path on standard error. For the TCP
+listener, it prints only the address and token file path there.
+
+Usage:
+  varve serve
+
+Examples:
+  varve serve
+  varve serve --listen 127.0.0.1:7410
+
+Flags:
+      --allowed-host HOST  Accept this additional name in the TCP request's Host header (repeatable)
+      --listen HOST:PORT   Also listen on this loopback address. Use port 0 for a free port
+      --socket PATH        Use this Unix socket path or Windows named pipe URL
+
+Global flags:
+  -h, --help               Show this help
+      --no-color           Never use color
+  -v, --verbose            Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/serve-windows.txt --
+Serve the local record to other programs.
+
+Varve opens the local record or creates it if needed. Only your
+account can open the named pipe to read and change the record.
+Press Ctrl-C to stop serving it.
+
+With --listen, Varve also opens a loopback TCP port and creates or
+reuses serve-token in the record's home. Every TCP request needs
+that token, which lets its holder read and change the record.
+
+Varve prints the pipe URL on standard error. For the TCP listener,
+it prints only the address and token file path there.
+
+Usage:
+  varve serve
+
+Examples:
+  varve serve
+  varve serve --listen 127.0.0.1:7410
+
+Flags:
+      --allowed-host HOST  Accept this additional name in the TCP request's Host header (repeatable)
+      --listen HOST:PORT   Also listen on this loopback address. Use port 0 for a free port
+      --socket PATH        Use this Unix socket path or Windows named pipe URL
+
+Global flags:
+  -h, --help               Show this help
+      --no-color           Never use color
+  -v, --verbose            Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/ui.txt --
+Open your record in a browser.
+
+Varve starts a browser server on a loopback address and opens the
+launch URL in your browser. Press Ctrl-C to stop the server.
+
+By default, Varve opens or creates the local record. If you select
+a server endpoint, Varve uses that server's record. Your browser edits go
+to the record you opened.
+
+Usage:
+  varve ui
+
+Examples:
+  varve ui
+  varve ui --no-open
+
+Flags:
+      --allowed-host HOST     Accept browser requests for this additional host name (repeatable)
+      --insecure-no-auth      Skip the launch token and session checks. Anyone who reaches the port can read and edit the record
+      --listen HOST:PORT      Listen on this loopback address. By default, try 127.0.0.1:7400, then a free port
+      --no-open               Print the launch URL on standard error without opening a browser
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/completion.txt --
+Print a shell completion script.
+
+The script completes Varve commands and flags in bash, zsh, fish
+or powershell. Varve prints it without opening the record.
+
+Load it in your current shell with one of these commands.
+
+  bash:        source <(varve completion bash)
+  zsh:         source <(varve completion zsh)
+  fish:        varve completion fish | source
+  powershell:  varve completion powershell | Out-String | Invoke-Expression
+
+To load it in new shells, put the command in ~/.bashrc, ~/.zshrc,
+~/.config/fish/config.fish or the file $PROFILE names in PowerShell.
+For bash, install bash-completion. For zsh, run this before you load
+the script.
+
+  autoload -U compinit; compinit
+
+Usage:
+  varve completion SHELL
+
+Examples:
+  varve completion zsh
+
+Flags:
+      --no-descriptions  Omit descriptions from the completion suggestions
+
+Global flags:
+  -h, --help             Show this help
+      --no-color         Never use color
+  -v, --verbose          Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/help.txt --
+Show help for a command or a topic.
+
+Without an argument, Varve shows the main help page. Varve reads no
+record and contacts no server.
+
+Topics: targets, output, environment, model, inventories, cost, limits.
+
+Usage:
+  varve help [COMMAND...|TOPIC]
+
+Examples:
+  varve help storage add
+  varve help targets
+
+Global flags:
+  -h, --help      Show this help
+      --no-color  Never use color
+  -v, --verbose   Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace

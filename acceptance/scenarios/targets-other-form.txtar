@@ -1,0 +1,89 @@
+# targets-other-form: a path given in the other form is refused with the
+# form that works. After a Filesystem's slug the path is inside it, after
+# a machine's slug it is absolute, and a machine alone is no path, though
+# find takes it for every path on the machine.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program targets-on-a-marked-disk. A condition names a program bare, so
+# PATH is that program's folder alone while the condition is read.
+exec sh where.sh marker targets-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:targets-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+# HERE is this folder as the system resolves it, LAB the registered path
+# of lab, both worked out without Varve.
+exec sh where.sh here
+capture HERE stdout
+[windows] env SEP='\'
+[!windows] env SEP='/'
+exec sh lab-path.sh
+capture LAB stdout
+
+# A Bucket with a path, and lab/atlas2 beside lab/atlas, are in the record
+# for the machine's questions to leave out.
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve register lab/atlas --no-refresh
+varve register lab/atlas2 --no-refresh
+varve register archive:atlas/2026/ --no-refresh
+
+! varve show work:${HERE}${SEP}lab${SEP}atlas
+status 1
+empty stdout
+[!windows] cmpvars stderr want/absolute-in-work.txt HERE SEP
+[windows] cmpvars stderr want/absolute-in-work-windows.txt HERE SEP
+
+! varve show work:${HERE}${SEP}lab${SEP}atlas -o json
+status 1
+stdin stderr
+exec jq -e --arg path ${HERE}${SEP}lab${SEP}atlas '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_PATH" and .error.details.path == $path'
+
+! varve show devbox:lab/atlas
+status 1
+empty stdout
+cmp stderr want/machine-relative.txt
+
+! varve show devbox:lab/atlas -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_PATH" and .error.details.path == "lab/atlas"'
+
+! varve show devbox:
+status 1
+empty stdout
+cmp stderr want/machine-alone.txt
+
+varve find devbox: -o json
+stdin stdout
+exec jq -e --arg a $LAB/atlas '(.items | map(.path) | index($a)) != null and (.items | map(.storage_id) | unique | length) == 1'
+
+# A machine's folder: the paths at or under it.
+varve find devbox:${HERE}${SEP}lab${SEP}atlas -o json
+stdin stdout
+exec jq -e --arg a $LAB/atlas '.total == 1 and .items[0].path == $a'
+
+-- lab/atlas/README.md --
+Atlas.
+-- lab/atlas2/README.md --
+Not atlas.
+-- lab/archive/keep.txt --
+A folder that has the Bucket's slug for its name.
+-- want/absolute-in-work-windows.txt --
+error: work:@HERE@@SEP@lab@SEP@atlas is not a path in work: after a Filesystem's slug the path is relative
+  if you meant the machine's path: devbox:@HERE@@SEP@lab@SEP@atlas
+-- want/absolute-in-work.txt --
+error: work:@HERE@@SEP@lab@SEP@atlas is not a path in work: after a Filesystem's slug the path has no leading /
+  if you meant the machine's path: devbox:@HERE@@SEP@lab@SEP@atlas
+-- want/machine-relative.txt --
+error: devbox:lab/atlas is not a path on devbox: after a machine's slug the path is absolute
+  a path on devbox looks like: devbox:/…
+-- want/machine-alone.txt --
+error: devbox: is a machine, not a path
+  a path on devbox looks like: devbox:/…

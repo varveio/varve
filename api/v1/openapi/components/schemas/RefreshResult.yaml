@@ -1,0 +1,144 @@
+type: object
+description: >-
+  What one refresh published. `updated_count` and
+  `unchanged_count` together are the number of registered paths
+  the read served: the path named, when it is registered, and
+  every registered path it is above.
+required: [target, registration, source, inventory_id, observed_at, updated_count, unchanged_count, unchanged]
+properties:
+  target:
+    allOf:
+      - $ref: 'StoragePath.yaml'
+    description: >-
+      The path named: its storage's ID and the path, registered or
+      not.
+  registration:
+    oneOf:
+      - $ref: 'Path.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Path
+    description: >-
+      The path named, as it is registered after the refresh. Null
+      only for a folder or key prefix that is not registered, which
+      the read was written into the inventory for (`refreshPath`,
+      *A folder that is not registered* in spec/api/refreshPath-unregistered-folder.md).
+  source:
+    allOf:
+      - $ref: 'Source.yaml'
+    description: What was read.
+  inventory_id:
+    oneOf:
+      - $ref: 'InventoryID.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryID
+    description: >-
+      The inventory the figure is in: the inventory read, when
+      `source` is `inventory`; the inventory in use a live refresh of
+      a folder or prefix wrote the path into, when it did
+      (`refreshPath`), which it always did when `registration` is null;
+      otherwise null.
+  observed_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      When this read of storage ended, which is the `observed_at`
+      of every observation it published: the end of the walk for a
+      live read, the inventory's `result.listing_finished_at`
+      otherwise.
+  updated_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The paths that got a new observation.
+  unchanged_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The paths that kept the observation they had, or their lack of one.
+  unchanged:
+    type: array
+    maxItems: 20
+    description: >-
+      The first twenty of the paths that kept what they had, in
+      path order, comparing bytes, each with the rule that kept
+      it. Empty when there is none.
+    items:
+      $ref: 'UnchangedPath.yaml'
+  replaced_full_observed_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+    description: >-
+      The `observed_at` of the path named's earlier observation,
+      when that one had coverage `full` and this read gave the path
+      a `truncated` one. Otherwise it does not apply, as when the
+      path had no observation or kept what it had, and the member
+      is left out. It is read in the
+      transaction that replaces the observation, so it names the
+      reading this one replaced.
+  subtree:
+    oneOf:
+      - $ref: 'SubtreeFacts.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: SubtreeFacts
+    description: >-
+      Everything at or under the path named, as the inventory's new
+      version holds it, when `registration` is null. Otherwise the member
+      is left out: the figures of a registered path are in its
+      `observation`.
+example:
+  target:
+    storage_id: fs_d6jc2s8fctc5g3p2m7g0
+    path: atlas/tmp
+  registration:
+    storage_id: fs_d6jc2s8fctc5g3p2m7g0
+    path: atlas/tmp
+    registered_at: '2026-11-25T16:50:02.000481772Z'
+    updated_at: '2026-11-25T16:50:02.000481772Z'
+    description: null
+    tags: {}
+    effective_tags:
+      project:
+        value: atlas
+        inherited: true
+        inherited_from: atlas
+      retention:
+        value: keep
+        inherited: true
+        inherited_from: atlas
+      site:
+        value: lab-2
+        inherited: true
+        inherited_from: ''
+    attributes: {}
+    observation:
+      observed_at: '2026-11-26T09:02:31.550012873Z'
+      source: live
+      inventory_id: null
+      kind: directory
+      coverage: truncated
+      entry: null
+      subtree:
+        file_count: 18
+        size_bytes: 40960
+        allocated_bytes: 73728
+        unsized_files: 0
+        unmeasured_entries: 0
+        last_modified_at: '2026-11-25T18:20:00.000000000Z'
+      exclusions:
+        permission_denied: 1
+        nested_mount: 0
+        symlink: 0
+        over_budget: 0
+        io_error: 0
+  source: live
+  inventory_id: null
+  observed_at: '2026-11-26T09:02:31.550012873Z'
+  updated_count: 1
+  unchanged_count: 0
+  unchanged: []

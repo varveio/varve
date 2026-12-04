@@ -1,0 +1,126 @@
+# targets-path-map: VARVE_PATH_MAP names a folder of this machine that
+# the record knows under another address, a path of this machine or a
+# storage. It is text, read by the client: /workspaces/proj need not
+# exist. An entry matches whole components, the one with the most
+# components wins, and a relative path is made absolute before it is
+# mapped.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program targets-on-a-marked-disk. A path map separates its entries with
+# commas and splits each at its first '=', so odd.sh makes the program
+# targets-in-a-folder-with-a-comma where this folder's path holds either.
+# A condition names a program bare, so PATH is those programs' folder
+# alone while the conditions are read.
+exec sh where.sh marker targets-on-a-marked-disk
+exec sh odd.sh targets-in-a-folder-with-a-comma
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:targets-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:targets-in-a-folder-with-a-comma] skip 'the path of the work directory holds a comma or an equals sign, which a path map cannot carry'
+env PATH=$HOSTPATH
+
+# HERE is this folder as the system resolves it, LAB the registered path
+# of lab, both worked out without Varve.
+exec sh where.sh here
+capture HERE stdout
+[windows] env SEP='\'
+[!windows] env SEP='/'
+[windows] env ALIAS=${HERE}${SEP}workspaces
+[!windows] env ALIAS=/workspaces
+[windows] env BAD=${HERE}${SEP}nowhere
+[!windows] env BAD=/nowhere
+exec sh lab-path.sh
+capture LAB stdout
+
+varve machine edit --slug devbox
+capture MCH stdout '^ID: +(mch_[0-9a-v]{19}[0g])$'
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+varve register lab/atlas --no-refresh
+varve register lab/atlas2 --no-refresh
+varve register archive:atlas/2026/report.pdf --no-refresh
+
+env VARVE_PATH_MAP=${ALIAS}${SEP}proj=devbox:${HERE}${SEP}lab
+varve show ${ALIAS}${SEP}proj${SEP}atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+# The folder itself is mapped too.
+env VARVE_PATH_MAP=${ALIAS}${SEP}proj=devbox:${HERE}${SEP}lab${SEP}atlas
+varve show ${ALIAS}${SEP}proj -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+# /workspaces/proj2 is not under /workspaces/proj, so it is not mapped to
+# lab/atlas2, which is registered: it is a path of this machine like any
+# other.
+! varve show ${ALIAS}${SEP}proj2 -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and (.error.code == "STORAGE_NOT_FOUND" or .error.code == "PATH_NOT_REGISTERED")'
+
+# Of several entries that fit, the one with the most components wins,
+# wherever it stands.
+env VARVE_PATH_MAP=$ALIAS=devbox:$BAD,${ALIAS}${SEP}proj=devbox:${HERE}${SEP}lab
+varve show ${ALIAS}${SEP}proj${SEP}atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+env VARVE_PATH_MAP=${ALIAS}${SEP}proj=devbox:${HERE}${SEP}lab,$ALIAS=devbox:$BAD
+varve show ${ALIAS}${SEP}proj${SEP}atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+# The other side may be a storage, by slug or by ID. After a root, or a
+# prefix that ends in a slash, the rest is joined on as it is.
+env VARVE_PATH_MAP=${ALIAS}${SEP}proj=$FS:
+varve show ${ALIAS}${SEP}proj${SEP}$LAB${SEP}atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+env VARVE_PATH_MAP=${ALIAS}${SEP}proj=archive:atlas/
+varve show ${ALIAS}${SEP}proj${SEP}2026${SEP}report.pdf -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/report.txt BK
+
+# From inside lab, with lab mapped to the Bucket, 2026/report.pdf is the
+# Bucket's.
+env VARVE_PATH_MAP=${HERE}${SEP}lab=archive:atlas
+cd lab
+varve show 2026/report.pdf -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout ../want/report.txt BK
+cd ..
+
+-- lab/atlas/README.md --
+Atlas.
+-- lab/atlas2/README.md --
+Not atlas.
+-- lab/archive/keep.txt --
+A folder that has the Bucket's slug for its name.
+-- odd.sh --
+# Makes the program bin/$1 when the path of this folder holds a comma or
+# an equals sign.
+set -eu
+case $(pwd -P) in
+*,* | *=*)
+	mkdir -p bin
+	printf '#!/bin/sh\n' >"bin/$1"
+	chmod +x "bin/$1"
+	;;
+esac
+-- want/atlas.txt --
+["@FS@","@LAB@/atlas"]
+-- want/report.txt --
+["@BK@","atlas/2026/report.pdf"]

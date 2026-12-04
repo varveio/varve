@@ -1,0 +1,95 @@
+# varve status: rules
+
+- When the examples were asked for and could not be read, the answer has `status.conventions_error` and no `conventions` (`RecordStatus`): the command prints every other line as it does without the examples, and on standard error, where the examples would end, the warning `the examples could not be read: ` and the error's `message`. The exit code stays 0, since the status was answered, and `-o json` prints the answer, which holds the error. An answer without the examples and without that error has none to show, and prints no warning
+
+- On a record that has no machine yet (`own_machine` is null), `table` ends with
+  one line more on standard output, after `Here:`, which is what to run first:
+  `To see this machine's disks, run varve machine mounts.`, exactly, with its
+  full stop, but that the command has the connection flags typed to `status` as
+  a step has them ([*Errors*](../errors.md)), with no token value:
+  `To see this machine's disks, run varve --endpoint URL machine mounts.`. A
+  connection that no command can carry has no such line. A record that has a
+  machine does not print it.
+
+- `-o json` prints the `Record` whole, and so the `features` of the server asked
+  ([`Server.features`](../../api/schemas/Server.md#features)). Its `lines` in the [command entry](../../../cli/commands/status.yaml) print none
+  of them.
+
+- Human and JSON output present the same requested sections. Even without flags,
+  `status` requests `view=status` in a single `getRecord` read. Its JSON includes
+  the experimental `status` member alongside the other top-level members of `Record`.
+  See [Stability](../stability.md). `location` is the working directory as
+  this client placed it, a storage ID and a path (`RecordLocation`), and every
+  place in the answer keeps its storage ID and path. Optional display data in
+  `status.here` supplies the address for the location and nearest registration.
+  A client that reads the record's own home and placed the working directory in
+  no storage itself sends the folder of the record's own machine,
+  `{"id": "-", "path": "/work/runs"}`, which the server places in that same read
+  (`RecordLocation`). The server is sent no TARGET: `--under` is resolved by
+  this client before the read, as `find --in` resolves one
+  ([machine scope](../targets-scope.md#search-under-a-machine-path)), and a TARGET that does not resolve is that
+  failure, exit 1, with no read sent. Display the sanitized endpoint in human
+  output.
+
+- Exit 0 for an answered read, including empty, unplaced, interrupted inventory or no examples. Reading a missing home leaves the home and database absent. Exit 1 for a failed read or unresolved explicit target, 2 for invalid syntax before sending, and 130 on interruption. An unavailable selected server gives UNAVAILABLE on stderr (standard error envelope for JSON), empty stdout and exit 1.
+
+## Placement examples
+
+When the caller requests examples, use the sample returned by [RecordStatus.conventions](../../../openapi/components/schemas/RecordStatus.yaml).
+
+| Returned sample | Last line |
+|---|---|
+| `items` is empty | Print `no suitable example shown` for this sample only. |
+| The sample has examples and `more` is true | Append `more suitable examples not shown` after its last example. |
+| The sample has examples and `more` is false | End at its last example. |
+
+For six described registrations under `work:`, print five examples followed by the omission message.
+
+## The include flag
+
+Send view=status and include=conventions.
+
+## The under flag
+
+Request view=status and include conventions. Send the exact identity in under (`RecordScope`) as resolved by the client, as `find --in` reads TARGET.
+
+| Resolved target | Identity |
+|---|---|
+| Path on a storage | Storage ID and path within that storage |
+| Machine path | Machine ID and absolute path |
+
+## The tag flag
+
+Request view=status and include conventions. Send tag for each supplied tag.
+
+## The Machine line
+
+Print the machine slug. If `own_machine` is null, print `none yet`.
+
+## The Here line
+
+When placed, show the working directory by address, for example `work:atlas/runs`. If display data is missing or has no typable address, use `ID:path`.
+Print `not in a recorded Filesystem` when no Filesystem holds the working directory.
+Use the same message [through a server](../targets-scope.md#place-an-unmapped-local-path-through-a-server) when neither the path map nor a marker places it.
+
+## The record counts
+
+Print Record contains N Filesystems, N Buckets, N registered paths. Pluralize each count.
+Use `status.counts.filesystem_count`, `status.counts.bucket_count` and `status.counts.registered_path_count` in that order.
+
+## The inventory activity counts
+
+Use `status.activity` for the counts. Show In progress when inventories are running.
+Needs attention counts interrupted inventories only. Its `interrupted_inventory_count` excludes superseded inventories.
+
+## The nearest registration line
+
+When the working directory is at or below a registration, print its address. Use the same fallback as [`Here:`](#the-here-line).
+
+## Effective tags
+
+Show this line when the nearest registration has any effective tags.
+
+## Measurements
+
+Use `status.measurements` for never-refreshed registrations and storages with observations newer than the inventory in use. Omit empty sections.

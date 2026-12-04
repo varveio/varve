@@ -1,0 +1,36 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental. One file of a summary, by its path and its two
+  sizes (*Sizes* in spec/api/wire-rules.md); its size is that of
+  `FilePatternSummary`, *Which size* in spec/api/schemas/FilePatternSummary.md.
+required: [path, size_bytes, allocated_bytes]
+properties:
+  path:
+    type: string
+    nullable: true
+    description: >-
+      The file's path, relative to the summary's `path`. Null
+      for a file whose name cannot be given here, because it is
+      longer than 1,024 bytes or is not UTF-8: such a file can
+      be among `largest_files`, where its size still counts, and
+      is never an example.
+  size_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: Its length; null when the listing does not record it.
+  allocated_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      Its space on disk on a Filesystem; null when the listing
+      does not record it, and always null on a Bucket, which has
+      no such figure.
+example:
+  path: README.md
+  size_bytes: 1208
+  allocated_bytes: null

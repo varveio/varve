@@ -1,0 +1,321 @@
+{
+ "taken_at": "2026-11-23T10:04:14Z",
+ "mounts": [
+  {
+   "on": "/",
+   "from": "/dev/disk3s1s1",
+   "fstype": "apfs",
+   "flags": [
+    "RDONLY",
+    "LOCAL",
+    "ROOTFS",
+    "DOVOLFS",
+    "JOURNALED",
+    "MULTILABEL",
+    "SNAPSHOT"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 4096,
+   "blocks": 242824745,
+   "bfree": 26122700,
+   "bavail": 26122700,
+   "stat": {
+    "dev": 16777229,
+    "mode": "drwxr-xr-x"
+   }
+  },
+  {
+   "on": "/dev",
+   "from": "devfs",
+   "fstype": "devfs",
+   "flags": [
+    "LOCAL",
+    "DONTBROWSE",
+    "MULTILABEL"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 512,
+   "blocks": 420,
+   "bfree": 0,
+   "bavail": 0,
+   "stat": {
+    "dev": 659158509,
+    "mode": "dr-xr-xr-x"
+   }
+  },
+  {
+   "on": "/System/Volumes/VM",
+   "from": "/dev/disk3s6",
+   "fstype": "apfs",
+   "flags": [
+    "NOEXEC",
+    "LOCAL",
+    "DOVOLFS",
+    "DONTBROWSE",
+    "JOURNALED",
+    "MULTILABEL",
+    "NOATIME"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 4096,
+   "blocks": 242824745,
+   "bfree": 14167949,
+   "bavail": 14167949,
+   "stat": {
+    "dev": 16777231,
+    "mode": "drwxr-xr-x"
+   }
+  },
+  {
+   "on": "/System/Volumes/Preboot",
+   "from": "/dev/disk3s2",
+   "fstype": "apfs",
+   "flags": [
+    "LOCAL",
+    "DOVOLFS",
+    "DONTBROWSE",
+    "JOURNALED",
+    "MULTILABEL"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 4096,
+   "blocks": 242824745,
+   "bfree": 26121660,
+   "bavail": 26121660,
+   "stat": {
+    "dev": 16777235,
+    "mode": "drwxr-xr-x"
+   }
+  },
+  {
+   "on": "/System/Volumes/Update",
+   "from": "/dev/disk3s4",
+   "fstype": "apfs",
+   "flags": [
+    "LOCAL",
+    "DOVOLFS",
+    "DONTBROWSE",
+    "JOURNALED",
+    "MULTILABEL"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 4096,
+   "blocks": 242824745,
+   "bfree": 14164900,
+   "bavail": 14164900,
+   "stat": {
+    "dev": 16777230,
+    "mode": "drwxr-xr-x"
+   }
+  },
+  {
+   "on": "/System/Volumes/xarts",
+   "from": "/dev/disk1s2",
+   "fstype": "apfs",
+   "flags": [
+    "NOEXEC",
+    "LOCAL",
+    "DOVOLFS",
+    "DONTBROWSE",
+    "JOURNALED",
+    "MULTILABEL",
+    "NOATIME"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 4096,
+   "blocks": 140800,
+   "bfree": 135738,
+   "bavail": 135738,
+   "stat": {
+    "dev": 16777223,
+    "mode": "drwxr-xr-x"
+   }
+  },
+  {
+   "on": "/System/Volumes/iSCPreboot",
+   "from": "/dev/disk1s1",
+   "fstype": "apfs",
+   "flags": [
+    "LOCAL",
+    "DOVOLFS",
+    "DONTBROWSE",
+    "JOURNALED",
+    "MULTILABEL"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 4096,
+   "blocks": 140800,
+   "bfree": 135738,
+   "bavail": 135738,
+   "stat": {
+    "dev": 16777221,
+    "mode": "drwxr-xr-x"
+   }
+  },
+  {
+   "on": "/System/Volumes/Hardware",
+   "from": "/dev/disk1s3",
+   "fstype": "apfs",
+   "flags": [
+    "LOCAL",
+    "DOVOLFS",
+    "DONTBROWSE",
+    "JOURNALED",
+    "MULTILABEL"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 4096,
+   "blocks": 140800,
+   "bfree": 135738,
+   "bavail": 135738,
+   "stat": {
+    "dev": 16777224,
+    "mode": "drwxr-xr-x"
+   }
+  },
+  {
+   "on": "/System/Volumes/Data",
+   "from": "/dev/disk3s5",
+   "fstype": "apfs",
+   "flags": [
+    "CPROTECT",
+    "LOCAL",
+    "DOVOLFS",
+    "DONTBROWSE",
+    "JOURNALED",
+    "MULTILABEL"
+   ],
+   "ext_root_data_vol": true,
+   "bsize": 4096,
+   "blocks": 242824745,
+   "bfree": 26122717,
+   "bavail": 26122717,
+   "stat": {
+    "dev": 16777229,
+    "mode": "drwxr-xr-x"
+   }
+  },
+  {
+   "on": "/System/Volumes/Data/home",
+   "from": "map auto_home",
+   "fstype": "autofs",
+   "flags": [
+    "DONTBROWSE",
+    "AUTOMOUNTED",
+    "MULTILABEL"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 1024,
+   "blocks": 0,
+   "bfree": 0,
+   "bavail": 0
+  },
+  {
+   "on": "/projects",
+   "from": "/dev/disk3s7",
+   "fstype": "apfs",
+   "flags": [
+    "CPROTECT",
+    "LOCAL",
+    "DOVOLFS",
+    "JOURNALED",
+    "MULTILABEL"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 4096,
+   "blocks": 242824745,
+   "bfree": 26122700,
+   "bavail": 26122700,
+   "stat": {
+    "dev": 16777234,
+    "mode": "drwxr-xr-x"
+   }
+  },
+  {
+   "on": "/Applications/alice/ExampleVM",
+   "from": "example-host:/example-share",
+   "fstype": "nfs",
+   "flags": [
+    "NOSUID",
+    "NODEV",
+    "MULTILABEL",
+    "NOATIME"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 512,
+   "blocks": 853540864,
+   "bfree": 199884088,
+   "bavail": 199884088
+  },
+  {
+   "on": "/System/Volumes/Update/SFR/mnt1",
+   "from": "/dev/disk2s1",
+   "fstype": "apfs",
+   "flags": [
+    "LOCAL",
+    "DOVOLFS",
+    "DONTBROWSE",
+    "JOURNALED",
+    "MULTILABEL"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 4096,
+   "blocks": 1310709,
+   "bfree": 969790,
+   "bavail": 969790,
+   "stat": {
+    "dev": 16777226,
+    "mode": "drwxr-xr-x"
+   }
+  },
+  {
+   "on": "/System/Volumes/Update/mnt1",
+   "from": "/dev/disk3s1",
+   "fstype": "apfs",
+   "flags": [
+    "LOCAL",
+    "DOVOLFS",
+    "DONTBROWSE",
+    "JOURNALED",
+    "MULTILABEL"
+   ],
+   "ext_root_data_vol": false,
+   "bsize": 4096,
+   "blocks": 242824745,
+   "bfree": 14163445,
+   "bavail": 14163445,
+   "stat": {
+    "dev": 16777232,
+    "mode": "drwxr-xr-x"
+   }
+  }
+ ],
+ "firmlinks": [
+  "/AppleInternal\tAppleInternal",
+  "/Applications\tApplications",
+  "/Library\tLibrary",
+  "/System/Library/Caches\tSystem/Library/Caches",
+  "/System/Library/Assets\tSystem/Library/Assets",
+  "/System/Library/PreinstalledAssets\tSystem/Library/PreinstalledAssets",
+  "/System/Library/AssetsV2\tSystem/Library/AssetsV2",
+  "/System/Library/PreinstalledAssetsV2\tSystem/Library/PreinstalledAssetsV2",
+  "/System/Library/CoreServices/CoreTypes.bundle/Contents/Library\tSystem/Library/CoreServices/CoreTypes.bundle/Contents/Library",
+  "/System/Library/Speech\tSystem/Library/Speech",
+  "/Users\tUsers",
+  "/Volumes\tVolumes",
+  "/cores\tcores",
+  "/opt\topt",
+  "/pkg\tpkg",
+  "/private\tprivate",
+  "/usr/local\tusr/local",
+  "/usr/libexec/cups\tusr/libexec/cups",
+  "/usr/share/snmp\tusr/share/snmp"
+ ],
+ "volumes_folder": [
+  {
+   "path": "/Volumes/Macintosh HD",
+   "mode": "Lrwxr-xr-x",
+   "symlink_target": "/"
+  }
+ ]
+}

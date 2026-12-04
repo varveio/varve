@@ -1,0 +1,32 @@
+Error:
+  description: >-
+    Any failure. The HTTP status follows the code, as `ErrorCode` lists.
+  content:
+    application/json:
+      schema:
+        $ref: 'schemas/Error.yaml'
+      examples:
+        path_not_registered:
+          $ref: 'examples/Error.yaml#/ErrorPathNotRegistered'
+        path_has_metadata:
+          $ref: 'examples/Error.yaml#/ErrorPathHasMetadata'
+        invalid_key:
+          $ref: 'examples/Error.yaml#/ErrorInvalidKey'
+        storage_not_empty:
+          $ref: 'examples/Error.yaml#/ErrorStorageNotEmpty'
+        marker_recorded_elsewhere:
+          $ref: 'examples/Error.yaml#/ErrorMarkerRecordedElsewhere'
+        slug_in_use:
+          $ref: 'examples/Error.yaml#/ErrorSlugInUse'
+        inventory_required:
+          $ref: 'examples/Error.yaml#/ErrorInventoryRequired'
+        no_inventory:
+          $ref: 'examples/Error.yaml#/ErrorNoInventory'
+        member_twice:
+          $ref: 'examples/Error.yaml#/ErrorMemberTwice'
+        body_too_long:
+          $ref: 'examples/Error.yaml#/ErrorBodyTooLong'
+        inventory_active:
+          $ref: 'examples/Error.yaml#/ErrorInventoryActive'
+        root_from_inventory:
+          $ref: 'examples/Error.yaml#/ErrorRootFromInventory'

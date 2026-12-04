@@ -1,0 +1,18 @@
+These are the limits of this release that a script or a reader is most
+likely to meet. [Known limits](../guide/known-limits.md) in the guide
+gives every limit, what happens and what to do instead.
+
+- **Platform coverage varies.** The release builds macOS and Windows
+  binaries on Linux. The exported CI workflow runs Go checks on Linux,
+  macOS and Windows and runs the acceptance suite on Linux and macOS.
+  Case handling on macOS remains unverified.
+  See [Windows arm64 lacks a native CI run](../guide/known-limits.md#windows-arm64-lacks-a-native-ci-run).
+- **An inventory of a Filesystem opens its root twice.** Varve checks the
+  root without following a symbolic link, and the listing then opens it
+  again by its path, so a root replaced by a link between the two is not
+  caught. See [A mount changes while a listing starts](../guide/known-limits.md#a-mount-changes-while-a-listing-starts).
+- **A removable disk without its own permissions takes no marker.** A
+  disk whose folders group or others can write, such as exFAT or vfat
+  mounted that way, is added with its marker `failed`.
+- **Azure live listing is the least exercised provider.** It has had
+  less use than S3 and Google Cloud Storage.

@@ -1,0 +1,42 @@
+type: object
+description: >-
+  A machine: an environment in which the paths of its Filesystems are
+  valid. It may be a container, and it is neither a host name nor a
+  piece of hardware. It is a plain resource, not a storage: it has no
+  paths, and its description and tags are its own. Nothing inherits
+  a machine's tags, not its Filesystems and not their paths.
+required: [id, slug, description, tags, filesystem_count, created_at, updated_at]
+properties:
+  id:
+    $ref: 'MachineID.yaml'
+  slug:
+    $ref: 'Slug.yaml'
+  description:
+    type: string
+    nullable: true
+    description: Free text about the machine; null when there is none.
+  tags:
+    allOf:
+      - $ref: 'Tags.yaml'
+    description: The tags set on the machine. They apply to the machine alone.
+  filesystem_count:
+    type: integer
+    format: int64
+    minimum: 0
+    readOnly: true
+    description: How many Filesystems are recorded on this machine.
+  created_at:
+    $ref: 'Timestamp.yaml'
+  updated_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: When its slug, description or tags last changed.
+example:
+  id: mch_d6jc2rofctc5g3p2m7f0
+  slug: devbox
+  description: The lab's shared dev box
+  tags:
+    owner: dana
+  filesystem_count: 1
+  created_at: '2026-11-18T10:02:11.482019334Z'
+  updated_at: '2026-11-18T10:07:15.300412008Z'

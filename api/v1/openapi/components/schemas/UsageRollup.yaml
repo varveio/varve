@@ -1,0 +1,36 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental.
+  The leading labels of a breakdown. `top` and `other` sum to the
+  files the filters keep.
+required: [top, other, distinct, capped]
+properties:
+  top:
+    type: array
+    description: >-
+      The labels with the most bytes (`subtree.size_bytes`), most
+      first; labels equal in bytes in the order of the labels,
+      comparing bytes. Where `capped` is true it leads among the
+      labels that were counted, and a label that was not may hold
+      more.
+    items:
+      $ref: 'UsageGroup.yaml'
+  other:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: The files of every label that is not in `top`, counted or not.
+  distinct:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many labels there are: exact where `capped` is false.
+      Where it is true, the labels counted before the limit, which
+      is a lower bound of the labels there are and is shown as
+      one, as a count under a `truncated` coverage is.
+  capped:
+    type: boolean
+    description: >-
+      True when counting labels stopped at a limit. The files are
+      all counted all the same, in `top` or in `other`.

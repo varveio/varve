@@ -1,0 +1,21 @@
+  - name: inventory cancel
+    summary: Ask an active listing to stop
+    usage: varve inventory cancel INVENTORY
+    operation: cancelInventory
+    formats: [table, tsv, json]
+    columns:
+      row: 'One row describes the inventory after the stop request. [Rules](spec/cli/commands/inventory-cancel.md#the-tsv-row).'
+    description: |
+      Varve records the stop request and returns immediately with the
+      inventory's status. A listing that has already written its full
+      result can still complete. The stop request leaves any listing
+      files in place.
+    arguments:
+      - name: INVENTORY
+        help: An inventory's ID
+    prints:
+      - 'The receipt says whether Varve requested a stop, the inventory was already stopping, or the listing had ended. [Rules](spec/cli/commands/inventory-cancel.md#the-stop-receipt).'
+      - 'then the inventory''s line, as `inventory create` prints it, with the status the operation answered'
+      - 'then, under that line, the lines of `inventory show` for the inventory as the operation answered it.'
+    examples:
+      - varve inventory cancel inv_d6jf8q0fctc5g3p2m7k0

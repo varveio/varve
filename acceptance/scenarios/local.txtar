@@ -1,0 +1,184 @@
+# local: ls --live lists one level of a folder on this machine's disk,
+# now, with the names a disk really holds: a space, letters outside ASCII,
+# a hard link and symbolic links. A link is listed as a link and never
+# followed, each name of a hard-linked file is an entry, entries come in
+# the order of their names' bytes, and a folder has no total in one level.
+
+cp $SCENARIO_HELPERS/du-total.sh du-total.sh
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/targets-local-entries.jq entries.jq
+
+# The tree, from this archive and build.sh:
+#
+#   lab/data/plain.txt          6 bytes
+#   lab/data/hard.txt           a second name for plain.txt
+#   lab/data/with space.txt     10 bytes
+#   lab/data/naïve café.txt     6 bytes
+#   lab/data/sparse.bin         1 MiB long, holding nothing
+#   lab/data/link               a symbolic link to plain.txt
+#   lab/data/dangling           a symbolic link to nothing
+#   lab/data/sub/deep.txt       5 bytes
+#   lab/data/sub/zeros.bin      5000 bytes
+#
+# Six files, plain.txt once: 6 + 10 + 6 + 1048576 + 5 + 5000 = 1053603
+# bytes long.
+
+[windows] skip 'the tree needs sh, ln and du'
+
+exec sh build.sh
+exec sh lab-path.sh
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+# The width of MODIFIED moves with the files' age.
+varve ls lab/data --live
+stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC · one level\nFor folder totals: varve du lab/data\nNAME +KIND +FILES +ON DISK +MODIFIED +REGISTERED\n'
+stdout '^dangling +symlink +— +— +— *$'
+stdout '^hard\.txt +file +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago *$'
+stdout '^link +symlink +— +— +— *$'
+stdout '^naïve café\.txt +file +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago *$'
+stdout '^plain\.txt +file +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago *$'
+stdout '^sparse\.bin +file +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago *$'
+stdout '^sub +directory +— +— +— *$'
+stdout '^with space\.txt +file +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago *$'
+! stdout 'deep\.txt'
+
+varve ls lab/data --live -o json
+cp stdout got.json
+capture LISTED got.json '"observed_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+exec jq -S -f entries.jq got.json
+cmpvars stdout want/entries.json LAB LISTED
+
+# Each file's space on disk is what du reports for it.
+exec sh du-files.sh lab/data
+cp stdout du-files.txt
+exec jq -r '.items[] | select(.kind == "file") | "\(.display_name)\t\(.entry.allocated_bytes)"' got.json
+cmp stdout du-files.txt
+
+-- build.sh --
+# Builds the parts of the tree that a file in this archive cannot hold.
+set -eu
+head -c 5000 /dev/zero >lab/data/sub/zeros.bin
+dd if=/dev/zero of=lab/data/sparse.bin bs=1 count=0 seek=1048576 2>/dev/null
+ln lab/data/plain.txt lab/data/hard.txt
+ln -s plain.txt lab/data/link
+ln -s nowhere lab/data/dangling
+# Space on disk is compared with du. A disk may put off giving a new file
+# its blocks until it writes the file out; this has it done now.
+sync
+-- lab/data/plain.txt --
+hello
+-- lab/data/with space.txt --
+two words
+-- lab/data/naïve café.txt --
+été
+-- lab/data/sub/deep.txt --
+deep
+-- du-files.sh --
+# Prints "name<TAB>bytes on disk" for each regular file directly in $1, in
+# byte order of the names, from du.
+set -eu
+LC_ALL=C
+export LC_ALL
+for file in "$1"/*; do
+	if [ -f "$file" ] && [ ! -L "$file" ]; then
+		printf '%s\t%s\n' "$(basename "$file")" "$(sh du-total.sh "$file")"
+	fi
+done
+-- want/entries.json --
+{
+  "entries": [
+    {
+      "has_raw_key": false,
+      "issue": null,
+      "kind": "symlink",
+      "name": "dangling",
+      "path": "@LAB@/data/dangling",
+      "registered": false,
+      "size_bytes": null,
+      "subtree": null
+    },
+    {
+      "has_raw_key": false,
+      "issue": null,
+      "kind": "file",
+      "name": "hard.txt",
+      "path": "@LAB@/data/hard.txt",
+      "registered": false,
+      "size_bytes": 6,
+      "subtree": null
+    },
+    {
+      "has_raw_key": false,
+      "issue": null,
+      "kind": "symlink",
+      "name": "link",
+      "path": "@LAB@/data/link",
+      "registered": false,
+      "size_bytes": null,
+      "subtree": null
+    },
+    {
+      "has_raw_key": false,
+      "issue": null,
+      "kind": "file",
+      "name": "naïve café.txt",
+      "path": "@LAB@/data/naïve café.txt",
+      "registered": false,
+      "size_bytes": 6,
+      "subtree": null
+    },
+    {
+      "has_raw_key": false,
+      "issue": null,
+      "kind": "file",
+      "name": "plain.txt",
+      "path": "@LAB@/data/plain.txt",
+      "registered": false,
+      "size_bytes": 6,
+      "subtree": null
+    },
+    {
+      "has_raw_key": false,
+      "issue": null,
+      "kind": "file",
+      "name": "sparse.bin",
+      "path": "@LAB@/data/sparse.bin",
+      "registered": false,
+      "size_bytes": 1048576,
+      "subtree": null
+    },
+    {
+      "has_raw_key": false,
+      "issue": null,
+      "kind": "directory",
+      "name": "sub",
+      "path": "@LAB@/data/sub",
+      "registered": false,
+      "size_bytes": null,
+      "subtree": null
+    },
+    {
+      "has_raw_key": false,
+      "issue": null,
+      "kind": "file",
+      "name": "with space.txt",
+      "path": "@LAB@/data/with space.txt",
+      "registered": false,
+      "size_bytes": 10,
+      "subtree": null
+    }
+  ],
+  "listing": {
+    "coverage": "full",
+    "inventory_id": null,
+    "nested_mount_count": 0,
+    "observed_at": "@LISTED@",
+    "source": "live"
+  },
+  "next_cursor": null,
+  "total": 8,
+  "warnings": []
+}

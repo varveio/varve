@@ -1,0 +1,93 @@
+# Targets
+
+A target is the address you give Varve for a folder, file, object or key
+prefix. A local path and an address in the record can name the same place.
+The recorded address also works from another machine.
+
+## How it works
+
+- A local path such as `./lab/runs/42` starts at your working folder. An
+  absolute path such as `/data/lab/runs/42` starts at the top of the
+  machine's directory tree. A bare word such as `work` is a local path.
+- A storage address such as `work:lab/runs/42` starts at the storage's
+  root. After a Filesystem slug, the path has no leading slash. `work:`
+  names the disk's root. See [Storage](storage.md).
+- A machine address such as `devbox:/data/lab/runs/42` names an absolute
+  path on the machine `devbox`. The path after the colon starts at that
+  machine's root.
+- A URI such as `s3://example-archive/atlas/2026/` names a path in a Bucket
+  you have added. Varve also accepts `gs://` and `az://` addresses. A
+  `file://` URI names an absolute path on the record's own machine.
+
+Varve normally prints a path as `slug:path`, which you can use as a target
+again. A storage ID can stand in for its slug.
+
+A local name containing a colon needs a slash before the colon, as in
+`./run:42`. Quotes keep a target with spaces in one argument.
+
+In PowerShell, single quotes keep the spaces inside one argument, as in
+`'D:\Work Files\lab\runs\42'` or `'devbox:D:\Work Files\lab\runs\42'`. After a
+Filesystem slug, the path inside the disk still uses forward slashes,
+as in `'work:Work Files/lab/runs/42'`.
+
+### A key and a prefix
+
+In a Bucket, the spelling after the colon matters to the last character.
+`archive:atlas/2026` names the one object with that key. With the final
+slash, `archive:atlas/2026/` names the prefix for listing or measuring
+what is under it. Each address can have its own registration.
+
+For a Filesystem path, adding a final slash leaves the target the same.
+For the rules on spelling and choosing a Filesystem, see the
+[target rules](../../api/v1/spec/cli/targets-forms.md#read-the-rest-of-a-qualified-target).
+
+### The path map
+
+A dev container can see the checkout at a different address from the
+host. `VARVE_PATH_MAP` pairs an absolute local folder with the target the
+host's record knows. Varve appends the part of the path below that folder
+to the target.
+
+Several mappings can share the same variable, separated by commas. Varve
+uses the deepest matching folder, comparing whole path components. Without
+a match, a command through an endpoint needs the disk's marker to place
+the local path. See the [environment reference](../reference/environment.md).
+
+## Example
+
+In this example the host calls the machine `devbox`, with the run
+registered under `lab`. The example represents the container's view
+with `container/lab`. The setup records the description without measuring
+the run.
+
+<!-- example: seed=empty -->
+```sh
+mkdir -p lab/runs/42 lab/runs/43
+head -c 4096 /dev/zero > lab/runs/42/out.dat
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register ./lab/runs/42 --description 'Baseline run' --no-refresh
+```
+
+With the map in effect, `show` resolves the container spelling to the
+address on `devbox` and returns the description already in the record.
+The lookup writes nothing.
+
+<!-- example: continue -->
+```console
+$ VARVE_PATH_MAP="$PWD/container/lab=devbox:$PWD/lab" varve show ./container/lab/runs/42 -o json | \
+  jq -r '.description'
+Baseline run
+```
+
+## What it does not do
+
+The map changes how the client reads local targets. URI targets, paths
+used to add storage and locations used to import listings keep their
+own addresses. Varve prints the recorded address in the result.
+
+## Related
+
+- [Targets reference](../reference/topics/targets.md)
+- [Register a path](../guide/register-a-path.md)
+- [Connect to a server](../guide/connect-to-a-server.md)

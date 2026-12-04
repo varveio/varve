@@ -1,0 +1,9 @@
+type: string
+description: >-
+  A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the
+  storage is added, never changes, and is not used again after the
+  storage is removed. A machine's ID is not one. Read in either
+  letter case and answered in lowercase (*IDs and slugs* in
+  spec/api/wire-rules.md).
+pattern: '^([Ff][Ss]|[Bb][Kk])_[0-9A-Va-v]{19}[0Gg]$'
+example: fs_d6jc2s8fctc5g3p2m7g0

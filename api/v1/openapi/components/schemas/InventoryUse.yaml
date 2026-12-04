@@ -1,0 +1,55 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental. The receipt of the inventory a storage has in use,
+  as it was put in use: where its files are, which listing they
+  are and since when it is read. Which inventory it is, is
+  `Storage.inventory_id` beside the receipt, the one place that
+  says so; the receipt does not repeat it.
+required: [location, manifest_digest, published_at, put_in_use_at]
+properties:
+  location:
+    type: string
+    description: >-
+      Where the inventory's files are: the inventory's
+      `Inventory.location`, in the one form and by the rules that
+      member states for a managed and for an external inventory.
+  manifest_digest:
+    allOf:
+      - $ref: 'ManifestDigest.yaml'
+    description: The digest of the listing's manifest, its `InventoryResult.manifest_digest`.
+  published_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+    description: >-
+      When the maker of the listing published it, by the maker's
+      clock, as the listing's manifest records it: for a managed
+      inventory the server's own lister, when it published the
+      result (`InventoryProgress.phase`, `publishing`); for an
+      external one whoever made the listing, on their machine.
+      Null when the manifest records no such time. It is not
+      `Inventory.finished_at`, which is the record's clock when
+      the inventory was completed or imported, and it is not
+      `put_in_use_at`. A live read of a folder or prefix written
+      into a managed inventory in use (`refreshPath`) moves it to
+      when the inventory's new version was published.
+  put_in_use_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      When the record attached the inventory to the storage: the
+      server's clock at the commit that made it
+      `Storage.inventory_id`. A listing imported, or put in use,
+      long after it was published has the later time here.
+  space:
+    allOf:
+      - $ref: 'MeasuredSpace.yaml'
+    description: >-
+      The space of the filesystem that holds the root of a
+      Filesystem's listing, as the lister measured it while it
+      made the listing: its `measured_at` is in that listing and
+      is not now. Absent for a Bucket, and where the listing
+      recorded no complete, plausible measurement.

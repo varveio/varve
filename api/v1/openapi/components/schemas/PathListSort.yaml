@@ -1,0 +1,16 @@
+type: string
+x-experimental: true
+description: >-
+  Experimental. What `listPaths` orders paths by: a `PathSort`
+  value, ordering as it does, or one of two more. `kind` follows
+  the order of `ObservedKind`'s list, by `observation.kind`; a
+  path never refreshed has no kind and sorts last in either
+  direction. `tags` orders by the tags that apply to the path, its
+  `effective_tags`, inherited ones included, by the rule
+  `EntrySort` gives for `tags`: a path that no tag applies to has
+  no value and sorts last in either direction, and paths with the
+  same tags are ordered by storage ID and then by path, ascending
+  in either direction.
+enum: [path, registered_at, observed_at, size_bytes, file_count, last_modified_at, allocated_bytes, shown_bytes, kind, tags]
+default: path
+example: size_bytes

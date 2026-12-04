@@ -1,0 +1,100 @@
+# find --group-by marks `*` a row whose amount is assumed, in whole or in
+# part, with one note for the mark of grouped totals, also when every
+# marked row is of one Bucket. A sum keeps its ≥ and its note of what is
+# unpriced. JSON and tsv have no mark and give each value's price basis.
+#
+# provider.py answers as GCS and as an S3 endpoint for example-kept and as
+# GCS for example-unplaced: see the scenarios cost, cost-endpoint and
+# cost-unplaced. The owners dana, lee and sam are those of
+# cost-find-owner. kai takes plain:atlas/, $1,196.23 assumed, and then
+# priced:mix/, $2.30 at its provider's prices with 3 GiB unpriced.
+
+cp $SCENARIO_HELPERS/cost-summary-kept-gcs.py provider.py
+
+freeport PROVIDER
+exec python3 provider.py $PROVIDER &
+waitfor tcp 127.0.0.1:$PROVIDER
+env STORAGE_EMULATOR_HOST=127.0.0.1:$PROVIDER
+varve storage add gs://example-kept --slug priced --gcs-location us-east4 --gcs-location-type region
+varve inventory create priced --anonymous
+varve storage add s3://example-kept --slug plain --s3-region sa-east-1 --endpoint-url http://127.0.0.1:$PROVIDER --s3-path-style
+varve inventory create plain --anonymous
+varve storage add gs://example-unplaced --slug unplaced
+varve inventory create unplaced --anonymous
+varve storage add gs://example-other --slug other --gcs-location us-east4 --gcs-location-type region
+rm asked
+varve register priced:atlas/ --no-refresh --tag project=atlas
+varve register priced:mix/ --no-refresh --tag project=mix
+varve register plain:atlas/ --no-refresh
+varve register plain:mix/ --no-refresh
+varve register unplaced:atlas/ --no-refresh
+varve register other:atlas/ --no-refresh --tag project=atlas
+
+# dana: a folder of the disk and priced:atlas/. lee: priced:cold/ and
+# unplaced:logs/, 1,500 objects with no price. sam: a folder of the disk.
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/runs --tag owner=dana
+stdout '^Registered work:\S*lab/runs \(2 files, (—|[0-9.]+ (B|KiB|MiB)) on disk\)$'
+varve register lab/solo --tag owner=sam
+varve tag priced:atlas/ owner=dana --no-refresh
+varve register priced:cold/ --no-refresh --tag owner=lee
+varve register unplaced:logs/ --no-refresh --tag owner=lee
+
+# kai's amount is assumed whole, and marked, with the note of the mark of
+# grouped totals even when every marked row is of one Bucket.
+varve tag plain:atlas/ owner=kai --no-refresh
+varve find plain: --group-by owner
+stdout '^owner +kai +1 +2 +50\.8 TiB +\$1,196\*$'
+stderr '^note: \* includes amounts estimated using a fallback price list or an assumed tariff; actual prices may differ$'
+! stderr 'this endpoint'
+
+# kai also takes priced:mix/: the sum keeps its ≥ and its note of what is
+# unpriced, and is marked because a part of it is assumed.
+varve tag priced:mix/ owner=kai --no-refresh
+varve find --group-by owner
+stdout '^owner +dana +2 +4 +50\.8 TiB +≥\$1,196$'
+stdout '^owner +kai +2 +4 +50\.9 TiB +≥\$1,198\*$'
+stdout '^owner +lee +2 +1,501 +283\.2 TiB +≥\$724$'
+stdout '^owner +sam +1 +1 +3 B +—$'
+stderr -count=1 '^note: \* '
+stderr '^note: \* includes amounts estimated using a fallback price list or an assumed tariff; actual prices may differ$'
+stderr '^note: owner=kai: 1 file, 3\.0 GiB have no price and are not in COST/MO$'
+
+varve find --group-by owner -o wide
+stdout '^owner +kai +2 +4 +50\.9 TiB +≥\$1,198\* .* 0 +1 file, 3\.0 GiB$'
+stdout '^owner +lee +2 +1,501 +283\.2 TiB +≥\$724 .* 0 +1,500 files, 1\.5 MiB$'
+stderr '^note: \* includes amounts estimated using a fallback price list or an assumed tariff; actual prices may differ$'
+
+varve find --group-by owner -o json
+empty stderr
+cp stdout got.json
+exec jq -c '[.groups.owner.values[] | select(.value != null) | [.value, (.estimated_storage_cost | if . == null then null else [.monthly_usd, .unpriced_objects, .price_basis] end)]] | sort' got.json
+cmp stdout want/owner-basis.json
+exec jq -c '[.groups.owner.storages[] | select(.pricing != null) | [.pricing.service, .pricing.region, .pricing.price_basis]] | sort' got.json
+cmp stdout want/owner-pricing.json
+
+# tsv has each value's basis in its column before the four counts of
+# what the sizes leave out, and \N with no amount.
+varve find --group-by owner -o tsv
+! stdout '\*'
+stdin stdout
+exec awk -F '\t' '{ print $2 "=" $(NF-4) }'
+stdout '^value=price_basis$'
+stdout '^dana=provider$'
+stdout '^kai=assumed$'
+stdout '^lee=provider$'
+stdout '^sam=\\N$'
+
+absent asked
+
+-- lab/runs/a.txt --
+four
+-- lab/runs/b.txt --
+abc
+-- lab/solo/c.txt --
+ab
+-- want/owner-basis.json --
+[["dana",["1196.230000",2,"provider"]],["kai",["1198.530000",1,"assumed"]],["lee",["725.000000",1500,"provider"]],["sam",null]]
+-- want/owner-pricing.json --
+[["aws-s3","us-east-1","assumed"],["gcp-gcs","us-east4","provider"]]

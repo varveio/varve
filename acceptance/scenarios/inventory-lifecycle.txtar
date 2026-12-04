@@ -1,0 +1,265 @@
+# Varve lists the whole Filesystem into a folder of its own record, puts
+# the listing in use when it completes, and gives every registered path its
+# observation from it: a folder its figures, and a path at which it found
+# nothing is gone when the listing left nothing out. A Filesystem is the
+# whole mount that holds the work directory: only the figures of the
+# folders built here are compared, and whether a listing left anything out
+# is the machine's.
+
+cp $SCENARIO_HELPERS/build.sh build.sh
+cp $SCENARIO_HELPERS/du-total.sh du-total.sh
+cp $SCENARIO_HELPERS/folders.sh folders.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/place-inventory.jq place.jq
+cp $SCENARIO_HELPERS/views.jq views.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'PortableGit du and the inventory report different allocated sizes on Windows'
+
+exec sh where.sh native-mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped. The helpers make the program named, and PATH is the scenario's
+# own bin alone while the condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+# lab/data holds three files of 5011 bytes: a.txt of 6, sub/b.bin of 5000
+# and sub/c.txt of 5.
+exec sh build.sh
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/data
+
+# lab/gone, where there is nothing, is registered a second before anything
+# is listed.
+varve register lab/gone --no-refresh
+exec sleep 1
+
+# The order of members is not part of the contract: jq -S sorts them.
+varve inventory list work -o json
+stdin stdout
+exec jq -S .
+cmp stdout want/none.json
+varve storage show work -o json
+stdin stdout
+exec jq -e 'has("inventory_id") and .inventory_id == null'
+
+varve inventory create work
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \((at least )?[0-9]{1,3}(,[0-9]{3})* files, (—|[0-9.]+ (B|KiB|MiB|GiB|TiB)) on disk\), in use\n\z'
+capture ID stdout '\A(inv_[0-9a-v]{19}[0g]) '
+
+# One inventory: Varve's own, completed, in use, and kept in the folder of
+# the record that its location names. managed-footprint.sh adds to the
+# expected list the bytes of the files the manifest names.
+varve inventory list work -o json
+cp stdout list1.json
+exec jq -S --slurpfile place place.json --arg view inventories -f views.jq list1.json
+cp stdout actual-managed.json
+exec sh managed-footprint.sh list1.json want/one-managed.json
+cmp stdout actual-managed.json
+exec sh folders.sh list1.json
+stdout '\Apresent\n\z'
+exec jq -e --arg id $ID '.items[0].id == $id' list1.json
+exec jq -e '.items[0].result | .listing_started_at <= .listing_finished_at and .file_count >= 3 and .size_bytes >= 5011' list1.json
+varve storage show work -o json
+stdin stdout
+exec jq -e --arg id $ID '.inventory_id == $id'
+
+varve inventory list work
+stdout '\AID +STORAGE +PREFIX +STATUS +OWNERSHIP +IN-USE +FILES +ON DISK +ENDED\n'$ID' +work +completed +managed +yes +'
+
+# lab/data has the figures of its three files, read from the inventory, at
+# the time the listing ended. A listing counts the entries it could not
+# read anywhere on the mount, without saying where, so every folder
+# measured from it is truncated with that count as its io_error: listed.sh
+# reads the count from the lister's manifest, and the inventory's own
+# coverage must be truncated when it is not 0.
+varve show lab/data -o json
+cp stdout got.json
+exec sh listed.sh list1.json unread-only
+cp stdout listed.json
+exec jq -e --slurpfile listed listed.json '($listed[0].io_error == 0) or (.items[0].result.coverage == "truncated")' list1.json
+exec jq -S --slurpfile listed listed.json '.coverage = $listed[0].coverage | .exclusions.io_error = $listed[0].io_error | if $listed[0] | has("unread_entries_only") then .unread_entries_only = $listed[0].unread_entries_only else . end' want/data-from-inventory.json
+cp stdout want-data.json
+exec jq -S --slurpfile place place.json --arg view observation -f views.jq got.json
+cmp stdout want-data.json
+exec jq -n -e --slurpfile path got.json --slurpfile list list1.json '$path[0].observation | .inventory_id == $list[0].items[0].id and .observed_at == $list[0].items[0].result.listing_finished_at'
+exec sh du-total.sh lab/data
+cp stdout du-total.txt
+exec jq -r '.observation.subtree.allocated_bytes' got.json
+cmp stdout du-total.txt
+
+# lab/gone was registered before the listing began, which found nothing
+# there. A listing that left nothing out says that it is gone; one that
+# left anything out cannot, and the path stays never refreshed.
+varve show lab/gone -o json
+cp stdout got.json
+exec jq -n -e --slurpfile path got.json --slurpfile list list1.json -f gone.jq
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta
+-- want/none.json --
+{
+  "items": [],
+  "next_cursor": null,
+  "total": 0
+}
+-- managed-footprint.sh --
+# Add the footprint to the expected JSON using the manifest and the files it names.
+set -eu
+location=$(jq -er '.items[0].location' "$1")
+files=$(jq -er '"manifest.json", .parts[].path' "$location/manifest.json")
+total=0
+while IFS= read -r file; do
+	bytes=$(wc -c < "$location/$file")
+	total=$((total + bytes))
+done <<EOF
+$files
+EOF
+listed=$(sh listed.sh "$1" unread-only)
+jq -S --argjson bytes "$total" --argjson listed "$listed" '.items[0].stored_bytes = $bytes | if $listed | has("unread_entries_only") then .items[0].result.unread_entries_only = $listed.unread_entries_only else . end' "$2"
+-- listed.sh --
+# Reads a list of inventories as varve printed it, and writes what the
+# first of them, which is the newest, gives every folder measured from it:
+# listed.jq, read on the manifest in the folder its location names. The
+# manifest is the lister's own account of the listing, and not Varve's.
+set -eu
+location=$(jq -er '.items[0].location' "$1")
+jq -c --arg member "${2:-}" -f listed.jq "$location/manifest.json"
+-- listed.jq --
+# What a listing of a Filesystem gives every folder measured from it, read
+# from the listing's manifest: its coverage, and how many entries count as
+# io_error. The manifest counts the entries the listing could not read
+# (extensions.swath.coverage.unreadable) and does not say where they were.
+# With none the folder is full, with no io_error of the listing's; with
+# any it is truncated, and each of them is one io_error. A member that is
+# missing stops the scenario, and so does a count that is no count.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+need(["extensions"])
+| .extensions
+| need(["swath"])
+| .swath
+| need(["coverage"])
+| .coverage
+| need(["unreadable"])
+| . as $coverage
+| .unreadable
+| if type != "number" or . != floor or . < 0 then
+    error("the manifest counts \(tojson) unreadable entries")
+  elif . == 0 then
+    {coverage: "full", io_error: 0}
+  else
+    {coverage: "truncated", io_error: .} +
+    (if $member == "unread-only" and $coverage.stop_reason == "end_of_scope"
+        and $coverage.complete == false and $coverage.exclusions == []
+        and ($coverage.filters == [] or $coverage.filters == [{filter: "one_file_system", value: null}])
+     then {unread_entries_only: .} else {} end)
+  end
+-- gone.jq --
+# Whether lab/gone has what the first listing may give it. A listing whose
+# coverage is full left nothing out: the path is absent, every member of
+# that observation as it should be. One whose coverage is truncated left
+# something out somewhere: the path has no observation. A member that is
+# missing stops the scenario.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+($list[0] | need(["items"]) | .items[0] | need(["id", "result"])) as $inventory
+| ($inventory.result | need(["coverage", "listing_finished_at"])) as $result
+| ($path[0] | need(["observation"]) | .observation) as $seen
+| if $result.coverage == "full" then
+    $seen
+    | need(["observed_at", "source", "inventory_id", "kind", "coverage", "entry", "subtree", "exclusions"])
+    | [.kind, .coverage, .source, .inventory_id == $inventory.id,
+       .observed_at == $result.listing_finished_at, .entry, .subtree, .exclusions]
+      == ["absent", "full", "inventory", true, true, null, null, null]
+  elif $result.coverage == "truncated" then
+    $seen == null
+  else
+    error("the coverage of the listing is \($result.coverage | tojson)")
+  end
+-- want/one-managed.json --
+{
+  "items": [
+    {
+      "anonymous": false,
+      "attempt": 1,
+      "attempt_started_at": "TIME",
+      "cancel_requested_at": null,
+      "created_at": "TIME",
+      "error": null,
+      "finished_at": "TIME",
+      "id": "INV",
+      "in_use": true,
+      "location": "MANAGED",
+      "ownership": "managed",
+      "progress": null,
+      "result": {
+        "allocated_bytes": "ALLOCATED",
+        "artifact_state": "available",
+        "coverage": "COVERAGE",
+        "file_count": "COUNT",
+        "listing_finished_at": "TIME",
+        "listing_started_at": "TIME",
+        "manifest_digest": "DIGEST",
+        "size_bytes": "SIZE",
+        "unmeasured_entries": 0,
+        "unsized_files": 0
+      },
+      "resumable": false,
+      "scope_prefix": null,
+      "status": "completed",
+      "storage_id": "FS",
+      "use_error": null
+    }
+  ],
+  "next_cursor": null,
+  "total": 1
+}
+-- want/data-from-inventory.json --
+{
+  "coverage": "full",
+  "entry": null,
+  "exclusions": {
+    "io_error": 0,
+    "nested_mount": 0,
+    "over_budget": 0,
+    "permission_denied": 0,
+    "symlink": 0
+  },
+  "inventory_id": "INV",
+  "kind": "directory",
+  "observed_at": "TIME",
+  "source": "inventory",
+  "subtree": {
+    "allocated_bytes": "number",
+    "file_count": 3,
+    "last_modified_at": "TIME",
+    "size_bytes": 5011,
+    "unmeasured_entries": 0,
+    "unsized_files": 0
+  }
+}

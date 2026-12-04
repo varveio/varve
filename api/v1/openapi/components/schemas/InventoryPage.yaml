@@ -1,0 +1,20 @@
+type: object
+description: One page of inventories.
+required: [items, total, next_cursor]
+properties:
+  items:
+    type: array
+    items:
+      $ref: 'Inventory.yaml'
+  total:
+    type: integer
+    format: int64
+    minimum: 0
+    description: How many inventories match, on every page together.
+  next_cursor:
+    type: string
+    nullable: true
+example:
+  items: []
+  total: 0
+  next_cursor: null

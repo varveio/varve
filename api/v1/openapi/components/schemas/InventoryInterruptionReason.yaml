@@ -1,0 +1,15 @@
+type: string
+x-experimental: true
+description: >-
+  Experimental. Why the listing of an `interrupted` inventory
+  stopped (`Inventory.interruption_reason`). `stopped`: the lister
+  was told to stop, by a signal or by the process that carried
+  it, as a command line that is interrupted while it waits tells
+  its own. `folder_in_use`: another run of the lister held the
+  inventory's folder. `network`, `timeout`, `disk` and
+  `configuration`: the lister met what the same word names as
+  the `reason` of `LISTING_FAILED`, and another attempt can
+  carry its listing on. `process_lost`: the process that carried
+  the listing ended and the lister left no account of how the
+  listing ended. `unknown`: anything else.
+enum: [stopped, folder_in_use, network, timeout, disk, configuration, process_lost, unknown]

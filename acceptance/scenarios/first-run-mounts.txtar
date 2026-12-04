@@ -1,0 +1,17 @@
+# first-run-mounts: the first command of a new user reads the mount table,
+# prints at least one mount, exits 0 and creates no machine. Its JSON
+# names no machine, and no mount has a Filesystem recorded: both members
+# are there, and null. Standard error is empty or, when this host has a
+# mount marked add, exactly the note counting those mounts and its step.
+
+varve machine mounts
+stdout .
+stderr '\A(\z|note: (1 disk marked add is|[0-9,]+ disks marked add are) not in the record yet\n  to add a disk: varve storage add [^\n]+\n\z)'
+varve machine mounts --all -o json
+stdin stdout
+exec jq -e 'has("machine_id") and .machine_id == null and (.mounts | type) == "array" and (.mounts | length) > 0 and (.mounts | all(has("path") and has("recommendation") and has("storage_id") and .storage_id == null))'
+
+varve machine list -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+absent $VARVE_HOME

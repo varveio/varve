@@ -1,0 +1,87 @@
+# du of a Filesystem folder with --by class, -o wide, tsv and json. Files
+# have no storage class and no cost: --by class prints the source line
+# alone with a note, tsv keeps the cost columns empty, and JSON says so
+# with nulls and an empty list.
+
+cp $SCENARIO_HELPERS/cost-summary-fs-tree.sh tree.sh
+cp $SCENARIO_HELPERS/cost-summary-disk-size.sh disk-size.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk already marked for another record, or a mount too large to list.
+exec sh where.sh marker on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh on-a-big-mount
+env PATH=$WORK/bin
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+exec sh tree.sh
+# Separate the allocated sizes of big, small and many even when the
+# directory index for 1,200 empty files takes more space than tiny files.
+# Write data that will still occupy space on a compressed filesystem.
+exec sh allocate.sh
+exec sh disk-size.sh lab/data/many
+capture MANY stdout
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve inventory create work
+
+varve du lab/data --by class
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n\z'
+stderr '^note: work is a Filesystem: its files have no storage class$'
+
+# wide adds the apparent size beside the space on disk. The coverage is
+# the whole mount's, full or truncated.
+varve du lab/data -o wide
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\nPATH +FILES +ON DISK +SIZE +COVERAGE +UNPRICED\n'
+stdout '^many +≥?1,200 +≥?'$MANY' +≥?0 B +(full|truncated) *$'
+
+varve du lab/data -o tsv
+stdin stdout
+exec cut -f 3-5,9-10
+cmp stdout want/data.tsv
+
+varve du lab/data -d 2 -o json
+empty stderr
+stdin stdout
+exec jq -c -f overview.jq
+cmp stdout want/overview.json
+
+-- allocate.sh --
+set -eu
+head -c 3145728 /dev/urandom >lab/data/big/b.bin
+head -c 1048576 /dev/urandom >lab/data/big/deep/d.bin
+head -c 2097152 /dev/urandom >lab/data/small/a.txt
+sync
+-- overview.jq --
+# The cost, price line and classes of lab/data; its files and size, and
+# those directly in it; then each folder under it as its path after
+# lab/data/, kind, files, size, cost and folders. A missing member stops
+# the scenario here.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+def row:
+  need(["path", "kind", "subtree", "estimated_storage_cost", "children"])
+  | [(.path | sub("^.*lab/data/"; "")), .kind, .subtree.file_count, .subtree.size_bytes,
+     .estimated_storage_cost, [.children[] | row | .[0:5]]];
+
+need(["estimated_storage_cost", "pricing", "classes", "subtree", "direct", "children"])
+| [.estimated_storage_cost, .pricing, .classes, .subtree.file_count, .subtree.size_bytes,
+   .direct.file_count, .direct.size_bytes, [.children[] | row]]
+-- want/overview.json --
+[null,null,[],1205,6291468,1,7,[["big","directory",2,4194304,null,[["big/deep","directory",1,1048576,null]]],["small","directory",2,2097157,null,[]],["many","directory",1200,0,null,[]]]]
+-- want/data.tsv --
+file_count	size_bytes	monthly_usd	unpriced_objects	unpriced_bytes
+1205	6291468	\N	\N	\N
+2	4194304	\N	\N	\N
+2	2097157	\N	\N	\N
+1200	0	\N	\N	\N

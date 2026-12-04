@@ -1,0 +1,10 @@
+type: string
+description: >-
+  An inventory's ID. It is given when the inventory is recorded,
+  never changes, and is not used again after the inventory is
+  deleted. An inventory has no slug, by the one exception
+  spec/api/wire-rules.md names (*IDs and slugs*): this is the only
+  way to name one. Read in either letter case and answered in
+  lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+pattern: '^[Ii][Nn][Vv]_[0-9A-Va-v]{19}[0Gg]$'
+example: inv_d6jd41gfctc5g3p2m7j0

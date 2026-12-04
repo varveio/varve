@@ -1,0 +1,6 @@
+# The version command exits 0, prints at least one line on standard output
+# and creates no record.
+
+varve version
+stdout .
+absent $VARVE_HOME

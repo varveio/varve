@@ -1,0 +1,54 @@
+# A live refresh saves figures for a disk folder and a Bucket prefix
+# without saving the names of the file and object it counted.
+
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+varve storage add lab --slug work
+varve register lab/runs --no-refresh
+varve refresh lab/runs
+varve show lab/runs -o json
+stdin stdout
+exec jq -e '.observation | .source == "live" and .subtree.file_count == 1 and .subtree.size_bytes == 5'
+
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve register lake:runs/ --no-refresh
+varve refresh lake:runs/
+varve show lake:runs/ -o json
+stdin stdout
+exec jq -e '.observation | .source == "live" and .subtree.file_count == 1 and .subtree.size_bytes == 7'
+
+varve inventory list --all -o json
+stdin stdout
+exec jq -e '.items == []'
+exists $VARVE_HOME/db/varve.db
+exec python3 check-names.py $VARVE_HOME private-disk-8e5d91.txt private-object-4f7c26.bin
+
+-- lab/runs/private-disk-8e5d91.txt --
+data
+-- bucket.json --
+{"runs/private-object-4f7c26.bin": [7, "STANDARD", "2026-11-20T10:00:00.000Z"]}
+-- check-names.py --
+# Search the entire record, including binary files. An unreadable file or
+# directory fails the check instead of being treated as free of names.
+import os
+from pathlib import Path
+import sys
+
+
+def unreadable(error):
+    raise error
+
+
+names = [os.fsencode(name) for name in sys.argv[2:]]
+for folder, dirs, files in os.walk(sys.argv[1], onerror=unreadable):
+    for entry in dirs + files:
+        path = Path(folder) / entry
+        if any(name in os.fsencode(entry) for name in names):
+            sys.exit(f"private name in record path: {path}")
+        if entry in files:
+            contents = path.read_bytes()
+            if any(name in contents for name in names):
+                sys.exit(f"private name in record file: {path}")

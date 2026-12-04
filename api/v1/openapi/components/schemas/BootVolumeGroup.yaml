@@ -1,0 +1,20 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental: it may change or leave in any release. On a Mac the
+  boot disk is two volumes shown as one tree. The Filesystem is the
+  Data volume, recorded at its own mount point, and this says which
+  folders of `/` are really folders of it, so that a path a person
+  types under `/` can be placed in the Filesystem. It is written by
+  the server when the Filesystem is added and never by a request.
+required: [firmlinks]
+properties:
+  firmlinks:
+    type: array
+    description: Each folder of `/` that is a folder of the Data volume, in the order of `machine_path`.
+    items:
+      $ref: 'Firmlink.yaml'
+example:
+  firmlinks:
+    - machine_path: /Users
+      filesystem_path: Users

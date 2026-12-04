@@ -1,0 +1,4 @@
+  - code: ON_OTHER_MACHINE
+    sentence: 'Identify the machine that owns the disk or the machine named by the operand. [Rules](spec/cli/errors-paths.md#the-other-machine-sentence).'
+    steps:
+      - 'For a live `ls`, `du` or `summary`, explain how to read the disk’s saved listing or run a live read on its machine. [Rules](spec/cli/errors-paths.md#reading-a-disk-on-another-machine).'

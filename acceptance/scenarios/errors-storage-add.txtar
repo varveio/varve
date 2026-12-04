@@ -1,0 +1,74 @@
+# errors-storage-add: what adding a storage refuses. An S3 Bucket needs
+# its region, shaped as an AWS region, and a bucket whose name cannot be a
+# slug needs one. A disk is recorded once, and a slug names one thing.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk whose top has a .varveio-fs belongs to some other record, and
+# the scenario skips on it. PATH is bin alone while the condition is read.
+exec sh where.sh marker errors-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:errors-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+# LAB is the path of lab in its Filesystem.
+exec sh lab-path.sh
+capture LAB stdout '^(.*lab)$'
+
+varve machine edit --slug devbox
+
+# Mistakes of the command line, found before any request.
+! varve storage add s3://example-archive
+status 2
+empty stdout
+cmp stderr want/s3-without-region.txt
+! varve storage add s3://example-archive --s3-region us-east1
+status 2
+empty stdout
+cmp stderr want/s3-misshapen-region.txt
+
+! varve storage add s3://Example.Bucket_1 --s3-region us-east-1
+status 1
+empty stdout
+cmp stderr want/slug-required.txt
+
+varve storage add lab --slug work
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+
+# The step gives the disk the slug that was asked for, and runs as it is
+# printed.
+! varve storage add lab --slug second
+status 1
+cmp stderr want/storage-conflict.txt
+! varve storage edit work --slug devbox
+status 1
+cmp stderr want/slug-in-use.txt
+
+# Every refusal left the record as it was: two storages, work and archive,
+# and under lab only lab, which storage add registered.
+varve storage list -o json
+stdin stdout
+exec jq -e '[.items[].slug] == ["archive", "work"]'
+varve find lab -o json
+stdin stdout
+exec jq -e '.total == 1 and [.items[].path] == [$ENV.LAB]'
+
+-- lab/atlas/runs/42/result.txt --
+ok
+-- want/s3-without-region.txt --
+error: s3://example-archive needs --s3-region
+  see: varve storage add --help
+-- want/s3-misshapen-region.txt --
+error: --s3-region needs an AWS region such as us-east-1, got "us-east1"
+  see: varve storage add --help
+-- want/slug-required.txt --
+error: "Example.Bucket_1" cannot be the slug of this Bucket: it is not a valid slug
+  to give it one: --slug example.bucket_1
+-- want/storage-conflict.txt --
+error: work is recorded already, and its --slug is not the one given
+  to change it: varve storage edit work --slug second
+-- want/slug-in-use.txt --
+error: the slug "devbox" is the machine devbox

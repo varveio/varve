@@ -1,0 +1,141 @@
+# inheritance: tags go down the tree of registered paths. A path has the
+# tags set on it (tags) and the tags that apply to it (effective_tags),
+# each saying where its value is set. The nearest path above wins, a value
+# set on the path itself wins over all of them, and removing it reveals
+# the value above.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+# LAB is the registered path of lab, worked out without Varve.
+[!windows] exec sh lab-path.sh
+[windows] exec jq -n -r --arg work $WORK -f lab-path-windows.jq
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+# lab/atlas is a folder and is not registered: inheritance does not need
+# every level.
+varve tag lab project=atlas retention=keep
+varve register lab/atlas/runs
+varve register lab/atlas/runs/42 --tag retention=scratch
+
+# runs has no tag of its own and inherits both.
+varve show lab/atlas/runs -o json
+stdin stdout
+exec jq -S '{path, tags, effective_tags}'
+cmpvars stdout want/runs-inherits.json LAB
+
+# 42 inherits one and overrides the other.
+varve show lab/atlas/runs/42 -o json
+stdin stdout
+exec jq -S '{path, tags, effective_tags}'
+cmpvars stdout want/run42-overrides.json LAB
+
+# As text, an inherited tag names the path it comes from; a tag set here
+# names nothing.
+varve show lab/atlas/runs/42
+stdout '^Tags: +project=atlas +\(from work:'${LAB@R}'\)\n +retention=scratch\n'
+
+# A nearer path above sets the value too. The value set on 42 still wins.
+varve tag lab/atlas/runs retention=review
+varve show lab/atlas/runs/42 -o json
+stdin stdout
+exec jq -S '{path, tags, effective_tags}'
+cmpvars stdout want/run42-overrides.json LAB
+
+# Removing it reveals the value above: review from runs, not keep from lab.
+varve untag lab/atlas/runs/42 retention
+varve show lab/atlas/runs/42 -o json
+stdin stdout
+exec jq -S '{path, tags, effective_tags}'
+cmpvars stdout want/run42-from-runs.json LAB
+
+varve show lab/atlas/runs/42
+stdout '^ +retention=review +\(from work:'${LAB@R}'/atlas/runs\)$'
+
+# Removing that one reveals the next: keep from lab.
+varve untag lab/atlas/runs retention
+varve show lab/atlas/runs/42 -o json
+stdin stdout
+exec jq -S '{path, tags, effective_tags}'
+cmpvars stdout want/run42-from-lab.json LAB
+
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab/atlas/runs-old/result.txt --
+recall 0.64
+-- lab-path-windows.jq --
+# The same on Windows, where a Filesystem is a drive: the work directory
+# without its drive letter, with / between folders, and then /lab.
+$work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
+-- want/runs-inherits.json --
+{
+  "effective_tags": {
+    "project": {
+      "inherited": true,
+      "inherited_from": "@LAB@",
+      "value": "atlas"
+    },
+    "retention": {
+      "inherited": true,
+      "inherited_from": "@LAB@",
+      "value": "keep"
+    }
+  },
+  "path": "@LAB@/atlas/runs",
+  "tags": {}
+}
+-- want/run42-overrides.json --
+{
+  "effective_tags": {
+    "project": {
+      "inherited": true,
+      "inherited_from": "@LAB@",
+      "value": "atlas"
+    },
+    "retention": {
+      "inherited": false,
+      "inherited_from": null,
+      "value": "scratch"
+    }
+  },
+  "path": "@LAB@/atlas/runs/42",
+  "tags": {
+    "retention": "scratch"
+  }
+}
+-- want/run42-from-runs.json --
+{
+  "effective_tags": {
+    "project": {
+      "inherited": true,
+      "inherited_from": "@LAB@",
+      "value": "atlas"
+    },
+    "retention": {
+      "inherited": true,
+      "inherited_from": "@LAB@/atlas/runs",
+      "value": "review"
+    }
+  },
+  "path": "@LAB@/atlas/runs/42",
+  "tags": {}
+}
+-- want/run42-from-lab.json --
+{
+  "effective_tags": {
+    "project": {
+      "inherited": true,
+      "inherited_from": "@LAB@",
+      "value": "atlas"
+    },
+    "retention": {
+      "inherited": true,
+      "inherited_from": "@LAB@",
+      "value": "keep"
+    }
+  },
+  "path": "@LAB@/atlas/runs/42",
+  "tags": {}
+}

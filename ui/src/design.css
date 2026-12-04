@@ -1,0 +1,945 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+/* The selected Base UI recipes expose these attributes directly. */
+@custom-variant data-open (&[data-open]);
+@custom-variant data-closed (&[data-closed]);
+@custom-variant data-active (&[data-active]);
+
+@theme inline {
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--action);
+  --color-primary-foreground: var(--action-foreground);
+  --color-secondary: var(--chip);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--hover);
+  --color-muted-foreground: var(--secondary-text);
+  --color-accent: var(--hover);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--error);
+  --color-border: var(--divider);
+  --color-input: var(--field-border);
+  --color-ring: var(--focus);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--secondary-text);
+  --color-sidebar-primary: var(--action);
+  --color-sidebar-primary-foreground: var(--action-foreground);
+  --color-sidebar-accent: var(--hover);
+  --color-sidebar-accent-foreground: var(--foreground);
+  --color-sidebar-border: var(--divider);
+  --color-sidebar-ring: var(--focus);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 12px;
+}
+
+/* Neutrals derive from one ink channel; petrol is reserved for links, focus and checks, and the brand teal for the logo mark, the active navigation icon and the active segment's count. */
+:root {
+  --ink: 11 11 11;
+  --background: #FCFCFB;
+  --sidebar: #F7F7F5;
+  --surface: #FFFFFF;
+  --popover: #FFFFFF;
+  --foreground: #0B0B0B;
+  --secondary-text: #52514E;
+  --dim: #6D6B67;
+  --dim-on-fill: #5F5E5A;
+  --sunken: rgb(var(--ink) / 4%);
+  --chip: rgb(var(--ink) / 5%);
+  --hover: rgb(var(--ink) / 5%);
+  --selected: rgb(var(--ink) / 8%);
+  --row-divider: rgb(var(--ink) / 6%);
+  --divider: rgb(var(--ink) / 10%);
+  --field-border: rgb(var(--ink) / 16%);
+  --control-border: rgb(var(--ink) / 20%);
+  --action: #0B0B0B;
+  --action-foreground: #FFFFFF;
+  --accent: #1E5763;
+  --accent-tint: rgb(30 87 99 / 10%);
+  --on-accent: #FFFFFF;
+  --link: var(--accent);
+  --focus: var(--accent);
+  /* The logo mark's four strokes step from light to deep teal; decoration, not text. */
+  --mark-1: #5BB6C4;
+  --mark-2: #3C95A4;
+  --mark-3: #2B7A88;
+  --mark-4: #143C44;
+  /* The brand teal marks the active navigation icon; it is brighter than the link petrol so it reads as teal, not black. */
+  --brand: #2A8597;
+  --success: #17732F;
+  --warning: #8A5300;
+  --error: #B42330;
+  --popup-shadow: 0 4px 8px rgb(var(--ink) / 8%), 0 12px 28px -2px rgb(var(--ink) / 8%);
+}
+
+.dark {
+  color-scheme: dark;
+  --ink: 240 239 236;
+  --background: #151515;
+  --sidebar: #0B0B0B;
+  --surface: #1A1A19;
+  --popover: #20201F;
+  --foreground: #F0EFEC;
+  --secondary-text: #C3C2B7;
+  --dim: #9A988F;
+  --dim-on-fill: #ABA9A0;
+  --chip: rgb(var(--ink) / 8%);
+  --action: #F0EFEC;
+  --action-foreground: #0B0B0B;
+  --accent: #46AABA;
+  --accent-tint: rgb(70 170 186 / 14%);
+  --mark-1: #7FC9D5;
+  --mark-2: #5BB6C4;
+  --mark-3: #46AABA;
+  --mark-4: #2B7A88;
+  --brand: #5BBFCF;
+  --on-accent: #0B0B0B;
+  --success: #4CC07A;
+  --warning: #E8B45A;
+  --error: #F08A93;
+  --popup-shadow: 0 4px 8px rgb(0 0 0 / 32%), 0 12px 28px -2px rgb(0 0 0 / 48%);
+}
+
+@layer base {
+  * { border-color: var(--divider); }
+  html, body, #root { min-width: 320px; min-height: 100%; margin: 0; }
+  html, body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+  body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 14px; line-height: 20px; }
+  button, input, select, textarea { font: inherit; }
+  /* Native controls keep a fallback; owned recipes and caller utilities win. */
+  button:not([data-slot]) { min-height: 32px; border-radius: 8px; font-size: 14px; }
+  button, a, summary { -webkit-tap-highlight-color: transparent; }
+  button:not(:disabled), summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  h1, h2, h3, p { margin: 0; }
+  a { color: var(--link); text-underline-offset: 4px; }
+  /* Prose links carry no component class; component links style themselves. */
+  a:not([class]) { text-decoration-line: underline; }
+  code, .font-mono { font-family: var(--font-mono); font-variant-ligatures: none; }
+  code { font-size: 13px; }
+  mark { color: inherit; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--foreground); }
+  svg.lucide { stroke-width: 1.5; }
+}
+
+/* Shared menu metrics; control appearance belongs to its component recipe. */
+[data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"], [data-slot="select-item"] { min-height: 32px; font-size: 14px; line-height: 20px; white-space: nowrap; }
+[data-slot="tooltip-content"] { font-size: 13px; line-height: 18px; }
+.panel { background: var(--surface); border: 1px solid var(--divider); border-radius: 12px; min-width: 0; }
+.page-title { font-size: 22px; font-weight: 550; line-height: 28px; overflow-wrap: anywhere; }
+.meta { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.secondary { color: var(--secondary-text); }
+.dim { color: var(--dim); }
+.loading-region { display: flex; align-items: center; gap: 8px; padding: 16px; color: var(--secondary-text); }
+.notice { font-size: 14px; line-height: 20px; padding: 8px 0; overflow-wrap: anywhere; }
+.notice-error { color: var(--error); }
+.notice-warning { color: var(--warning); }
+.notice-success { color: var(--success); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.session-error { max-width: 640px; margin: 64px auto; padding: 24px; }
+/* Intentional accessibility floor, including buttons rendered as links. */
+@media (max-width: 768px), (pointer: coarse) {
+  button, [data-slot="button"], [data-slot="input"], [data-slot="select-trigger"], [data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"], [data-slot="select-item"] { min-height: 44px; }
+  [data-slot="button"][data-size^="icon"] { min-width: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+/* One resource navigator at every width: a 248 px sidebar from 1024 px, a 56 px icon rail from 600 px
+   whose expansion overlays the page, and a drawer with a slim top row below 600 px. */
+.app-column { flex: 1; min-width: 0; }
+.mobile-top-bar { display: none; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; background: var(--background); border-bottom: 1px solid var(--divider); position: sticky; top: 0; z-index: 10; }
+.mobile-status { display: flex; align-items: center; margin-left: auto; }
+/* 16 px puts the first line of every page (breadcrumb or title) level with the 56 px logo row. */
+.app-main { padding: 16px 32px 48px; outline: none; min-width: 0; }
+.resource-logo { flex-direction: row; align-items: center; justify-content: space-between; height: 56px; padding: 0 12px 0 20px; }
+.resource-logo.collapsed { justify-content: center; padding: 0; }
+.resource-navigation { padding: 8px 12px; }
+.resource-label { color: var(--dim); font-size: 13px; line-height: 18px; font-weight: 500; padding: 24px 8px 8px; }
+.resource-label a { color: inherit; text-decoration: none; }
+.resource-label a:hover { color: var(--foreground); text-decoration: underline; }
+.resource-divider { border: 0; border-top: 1px solid var(--divider); margin: 8px 10px; }
+/* A machine is an entry with the places you go under it, flat, one line each. */
+.resource-machine { margin-top: 16px; }
+.resource-machine > .resource-label { padding-top: 8px; }
+.resource-machine > ul + ul { margin-top: 4px; }
+[data-slot="sidebar"][data-collapsible="icon"] .resource-machine { margin-top: 0; }
+.resource-navigation .font-mono { font-size: 13px; }
+/* A Filesystem's line never wraps: the path is cut at its start, so as much of its end as fits
+   stays; an aliased Filesystem's line is its alias alone. */
+[data-slot="sidebar-menu-button"].resource-path > span:last-child { display: flex; min-width: 0; align-items: baseline; white-space: nowrap; overflow: hidden; }
+.resource-path-text { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.resource-own-dot { display: inline-block; width: 6px; height: 6px; margin-left: 8px; vertical-align: middle; border-radius: 3px; background: var(--secondary-text); }
+.resource-footer { flex-direction: row; align-items: center; gap: 4px; border-top: 1px solid var(--divider); padding: 12px; }
+.resource-footer.collapsed { flex-direction: column; padding: 12px 0; }
+.resource-footer .server-status { flex: 1; min-width: 0; }
+.resource-footer.collapsed .server-status { flex: none; justify-content: center; }
+.server-status { display: inline-flex; align-items: center; gap: 8px; color: var(--secondary-text); font-size: 13px; min-height: 32px; white-space: nowrap; }
+.server-status > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.status-dot { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: var(--success); }
+.connecting .status-dot { background: var(--warning); }
+.offline .status-dot { background: var(--error); }
+.varve-logo { height: 20px; display: block; color: var(--foreground); }
+.varve-logo .mark-start { stroke: var(--mark-1); }
+.varve-logo .mark-middle { stroke: var(--mark-2); }
+.varve-logo .mark-end { stroke: var(--mark-3); }
+.varve-logo .mark-base { stroke: var(--mark-4); }
+[data-slot="sidebar-menu-button"] { font-size: 14px; line-height: 20px; min-height: 36px; }
+/* The one brand touch in navigation: the active item's icon; its text and fill stay neutral. */
+[data-slot="sidebar-menu-button"][data-active] svg { color: var(--brand); }
+[data-slot="sidebar"][data-collapsible="icon"] .resource-navigation { padding: 8px 5px; }
+[data-slot="sidebar"][data-collapsible="icon"] [data-slot="sidebar-menu-button"] { margin-inline: auto; }
+@media (max-width: 1199px) { .app-main { padding: 16px 24px 40px; } [data-slot="sidebar-menu-button"] { min-height: 44px; } }
+@media (min-width: 600px) and (max-width: 1023px) {
+  [data-slot="sidebar-gap"] { width: var(--sidebar-width-icon) !important; }
+  [data-slot="sidebar"][data-state="expanded"] [data-slot="sidebar-container"] { z-index: 30; box-shadow: var(--popup-shadow); }
+}
+@media (max-width: 599px) {
+  .mobile-top-bar { display: flex; }
+  .app-main { padding: 20px 16px 40px; }
+}
+@media (max-width: 768px), (pointer: coarse) { [data-slot="sidebar"][data-collapsible="icon"] [data-slot="sidebar-menu-button"] { min-width: 44px; } }
+
+.location-breadcrumb { font-size: 13px; line-height: 18px; color: var(--secondary-text); margin-bottom: 8px; }
+.location-breadcrumb ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; list-style: none; margin: 0; padding: 0; }
+.location-breadcrumb li { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; overflow-wrap: anywhere; }
+.location-breadcrumb a { color: var(--secondary-text); text-decoration-line: none; }
+.location-breadcrumb a:hover { color: var(--foreground); text-decoration-line: underline; }
+.location-breadcrumb [aria-current] { color: var(--foreground); font-weight: 500; }
+.path-parent { color: var(--secondary-text); font-weight: 400; }
+.path-final { color: var(--foreground); font-weight: 500; }
+.copy-selector { position: relative; z-index: 1; color: var(--dim); flex-shrink: 0; }
+.observation-marker { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.tag-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.tag-chip { display: inline-flex; border: 1px solid transparent; border-radius: 6px; background: var(--chip); max-width: min(240px, 100%); min-width: 0; vertical-align: middle; white-space: nowrap; }
+.tag-chip.inherited { background: transparent; border-color: var(--field-border); border-style: dashed; }
+.tag-chip.inherited .tag-value { color: var(--secondary-text); }
+.tag-action, .tag-content { display: inline-flex; gap: 4px; align-items: center; padding: 0 6px; min-height: 20px; min-width: 0; max-width: 100%; font-size: 12px; line-height: 16px; border-radius: 5px; background: transparent; white-space: nowrap; }
+.tag-action:hover { background: var(--hover); }
+/* Key and value never wrap inside a chip: a long key ends in an ellipsis at 12em, and so does a long value. */
+.tag-key { flex: none; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim-on-fill); font-weight: 400; }
+.tag-value { color: var(--foreground); font-weight: 500; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; min-width: 24px; }
+.tag-remove { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; border-radius: 5px; color: var(--secondary-text); }
+.tag-overflow { font-size: 12px; line-height: 16px; color: var(--secondary-text); }
+/* A "+N" that opens the full list is a neutral badge; its trigger stays transparent so a 44 px touch target never paints. */
+.tag-overflow-trigger { flex: none; height: 18px; min-height: 18px; padding: 0; border-radius: 6px; background: transparent; }
+.tag-overflow-trigger .tag-overflow { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 6px; background: var(--chip); white-space: nowrap; }
+.tag-overflow-trigger:hover { background: transparent; }
+.tag-overflow-trigger:hover .tag-overflow { background: var(--selected); }
+/* A fitted row is one line: chips that do not fit stay measurable but leave the flow, and only the first may shrink. */
+.tag-fit { position: relative; flex-wrap: nowrap; overflow-x: clip; }
+.tag-fit > .tag-chip { flex: none; max-width: 240px; }
+.tag-fit > .tag-chip:first-child { flex: 0 1 auto; }
+.tag-fit > .tag-chip[data-overflowed] { position: absolute; visibility: hidden; }
+/* Tags shown on a row's detail line take the width it leaves; the fit hides what does not fit behind +N. */
+/* Touch keeps 44 px hit areas around the small chips without growing them. */
+@media (max-width: 768px), (pointer: coarse) {
+  .tag-action, .tag-remove { position: relative; }
+  .tag-action::after, .tag-remove::after { content: ""; position: absolute; inset: -12px 0; }
+  .tag-remove::after { inset: -12px; }
+  .tags-field .tag-row { row-gap: 8px; }
+  .tags-field .tag-row > .add-entry { margin-block: -11px; }
+  .tag-overflow-trigger { height: auto; min-height: 44px; margin-block: -13px; }
+  .location-breadcrumb a { min-height: 44px; display: inline-flex; align-items: center; margin-block: -8px; }
+}
+
+/* Registered and Browse populations share one semantic list and one row layout, flat on the canvas.
+   The grid bleeds 12 px past the content edges so the hover pill extends beyond the text. */
+/* The scrolling grid contains its visually hidden labels, so wide optional columns never widen the page. */
+.path-list-grid { display: grid; grid-template-columns: var(--path-tracks); column-gap: 16px; min-width: 0; overflow-x: auto; margin-inline: -12px; position: relative; container-type: inline-size; }
+.path-list-grid > *, .path-subgrid > * { min-width: 0; }
+.path-list-grid > * { grid-column: 1 / -1; }
+.path-subgrid { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.path-list-panel > * { grid-column: 1 / -1; }
+.path-list-panel:has(#registered-paths-heading:focus) { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
+/* Hairlines span the content width, not the hover bleed. */
+.path-list-header, .path-list-row, .loading-row { background-image: linear-gradient(var(--line), var(--line)); background-size: calc(100% - 24px) 1px; background-position: center bottom; background-repeat: no-repeat; }
+.path-list-header { --line: var(--divider); min-height: 32px; padding: 0 12px; color: var(--secondary-text); font-size: 13px; line-height: 18px; font-weight: 500; align-items: center; }
+.path-list-header > :not(:first-child) { justify-self: end; }
+.path-list-header > .sort-header[data-field="path"], .path-list-header .tag-cell, .path-list-header .optional-cell { justify-self: start; }
+.sort-control { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; white-space: nowrap; }
+.sort-control.active, .sort-control:hover { color: var(--foreground); }
+.sort-control[aria-disabled] { cursor: default; color: var(--dim); }
+.path-list-row { --line: var(--row-divider); list-style: none; align-items: start; padding: 8px 12px; min-height: 44px; position: relative; border-radius: 8px; }
+.path-list-row:not(:has(.path-detail)) { align-items: center; }
+.path-list-row:hover, .path-list-row:focus-within { background-color: var(--hover); background-image: none; }
+.path-list-row:has(+ .path-list-row:is(:hover, :focus-within, [data-selected])) { background-image: none; }
+.path-list-row[data-selected] { background-color: var(--selected); background-image: none; }
+/* Dim text keeps 4.5:1 on the hover and selected fills. */
+.path-list-row:is(:hover, :focus-within, [data-selected]) .dim { color: var(--dim-on-fill); }
+.path-identity { min-width: 0; }
+.path-name { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.path-name > .path-kind { margin-top: 2px; color: var(--dim); }
+.path-link { font-family: var(--font-mono); font-variant-ligatures: none; font-size: 13px; line-height: 20px; color: var(--foreground); overflow-wrap: break-word; min-width: 0; }
+/* The name and its status badge share one inline flow, so the badge follows the name and never squeezes it; Copy follows the flow. */
+.path-flow { flex: 0 1 auto; min-width: 0; font-family: var(--font-mono); font-size: 13px; line-height: 20px; }
+.path-flow > .path-link { display: inline; }
+/* A row's location leads its path in the same line, dim, and wraps with it. */
+.path-location { overflow-wrap: anywhere; }
+.path-flow > .observation-marker { vertical-align: top; }
+/* A path wraps between components; a component wider than the line breaks inside itself only as a last resort. */
+.path-segment { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.path-link:hover .path-segment { text-decoration-line: underline; text-underline-offset: 3px; }
+/* Pressing a registered row opens its details, so only the path link opens the location; a folder row is its link. */
+.path-list-row[data-inspectable] { cursor: pointer; }
+.folder-row a.path-link::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
+.path-list-row .copy-selector { opacity: 0; transition: opacity 80ms; margin-block: -2px; }
+.path-list-row:is(:hover, :focus-within, [data-selected]) .copy-selector { opacity: 1; }
+/* A pointer presses the row itself; Details is the keyboard and screen-reader route. It is the row's last
+   control and shows at the row's right end only while focused, so it costs the path no width. */
+.path-list-row .row-details:not(:focus) { position: absolute; width: 1px; height: 1px; min-height: 0; min-width: 0; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+.path-list-row .row-details:focus { position: absolute; top: 6px; right: 12px; width: 24px; height: 24px; min-height: 0; min-width: 0; margin: 0; background-color: var(--background); color: var(--secondary-text); }
+.path-name .observation-marker { display: inline-flex; font-family: var(--font-sans); align-items: center; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--chip); font-size: 12px; line-height: 16px; white-space: nowrap; }
+/* Line 2: the description on one line, and "+N tags" after it while Show tags is off. Line 3, with Show tags on: the chips that fit. */
+.path-detail { display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 24px; margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--secondary-text); }
+.path-tag-line { padding-left: 24px; margin-top: 2px; min-height: 20px; }
+.path-tag-line :is(.tag-action, .tag-content), .contents-tag-line :is(.tag-action, .tag-content) { min-height: 18px; }
+.path-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-facts { display: none; }
+.tag-cell { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 20px; }
+.project-value { min-height: 20px; max-width: 100%; padding: 0; border-radius: 4px; background: transparent; font-size: 14px; line-height: 20px; color: var(--foreground); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-value:hover { text-decoration: underline; text-underline-offset: 3px; }
+.numeric-cell { justify-self: end; font-size: 14px; line-height: 20px; color: var(--foreground); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.path-list-row > :is([data-label="Registered"], [data-label="Modified"], [data-label="Observed"]):not(.dim) { color: var(--secondary-text); }
+.optional-cell { font-size: 14px; line-height: 20px; color: var(--secondary-text); }
+.folder-row .path-identity { grid-column: 1 / -1; }
+/* A row where another Filesystem starts fills the Size and Files tracks with that Filesystem's own figures. */
+.folder-row.volume-row .path-identity { grid-column: auto; }
+.loading-row { --line: var(--row-divider); display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 8px 12px; }
+.loading-line { display: flex; align-items: center; height: 20px; padding-left: 24px; }
+.loading-line.detail { height: 20px; margin-top: 2px; }
+/* The toolbar spans the visible list width, not the tracks, so it wraps instead of scrolling with wide columns. */
+.record-toolbar { position: sticky; left: 0; width: 100cqw; padding: 0 12px 12px; }
+.record-message { margin: 12px; padding: 16px; color: var(--secondary-text); }
+.record-qualification { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 0; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.record-count { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+@media (pointer: coarse) { .path-list-row .copy-selector { opacity: 1; } }
+@media (min-width: 769px) and (pointer: fine) { .path-list-row .copy-selector { min-height: 24px; width: 24px; } }
+@media (max-width: 1199px) {
+  .path-list-grid { grid-template-columns: var(--path-tracks-narrow); }
+}
+@media (max-width: 767px) {
+  .path-list-grid { grid-template-columns: var(--path-tracks-compact); }
+  .project-cell { display: none; }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .sort-control { min-height: 44px; }
+  a.path-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  /* A touch on a registered row opens its inspector, whose Open location is the 44 px route to the path; the
+     path and age links stay for the keyboard. Inline controls keep 44 px hit areas without growing the row. */
+  .path-list-row a.path-link { display: inline; min-height: 0; min-width: 0; }
+  .path-list-row[data-inspectable] :is(a.path-link, a.age-cell) { pointer-events: none; }
+  .path-list-row .copy-selector { margin: -12px -10px; }
+  .tag-cell .project-value { height: auto; min-height: 44px; margin-block: -13px; }
+}
+@media (max-width: 599px) {
+  .path-list-grid, .path-list-panel, ul.path-subgrid { display: block; }
+  .path-list-header { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+  .path-list-header > :not(.sort-header) { display: none; }
+  .path-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+  .path-list-row > :not(.path-identity):not([data-label="Size"]):not(.row-details) { display: none; }
+  .path-list-row > [data-label="Size"] { grid-column: 2; grid-row: 1; }
+  .path-tag-line, .path-detail .tag-overflow-trigger { display: none; }
+  .path-detail:not(:has(.path-description)) { display: none; }
+  .mobile-facts { display: block; padding-left: 24px; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
+}
+
+.record-filters { display: flex; flex-direction: column; gap: 8px; }
+.record-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.value-rows { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
+.value-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.value-row-key { flex: 0 0 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--secondary-text); }
+/* One line: values past its end are hidden and reached through More. */
+.value-row-values { display: flex; flex: 1; flex-wrap: wrap; gap: 6px; min-width: 0; height: 28px; overflow: hidden; }
+.value-row-values > button { max-width: 240px; }
+.value-row-count { color: var(--secondary-text); font-weight: 400; font-variant-numeric: tabular-nums; }
+.value-rows [aria-pressed="true"] { background: var(--chip); color: var(--foreground); font-weight: 600; box-shadow: inset 0 0 0 1px var(--foreground); }
+.value-rows [aria-pressed="true"] .value-row-count { color: inherit; }
+.value-row-clear { width: 14px; height: 14px; margin-right: -2px; }
+.value-row-more { flex: none; color: var(--secondary-text); }
+.active-filters-clear { margin-left: auto; }
+.columns-control { display: flex; align-items: center; gap: 8px; }
+.record-search { display: flex; align-items: center; position: relative; flex: 1 1 260px; max-width: 360px; }
+.record-search > svg { position: absolute; left: 10px; color: var(--dim); pointer-events: none; z-index: 1; }
+.record-search input { padding-left: 34px; }
+.record-match-count { flex: none; font-size: 13px; line-height: 18px; color: var(--secondary-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.record-match-count:empty { display: none; }
+.columns-control { margin-left: auto; }
+.since-unavailable { color: var(--dim); cursor: default; }
+.record-overflow { width: auto; min-width: 200px; gap: 4px; padding: 8px; }
+.record-overflow > * { justify-content: flex-start; width: 100%; }
+.filter-select { display: inline-flex; align-items: center; position: relative; }
+.filter-select-trigger { gap: 6px; }
+.filter-select-label { color: var(--secondary-text); font-weight: 400; }
+.filter-select-value { color: var(--foreground); font-weight: 500; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.filter-select-trigger svg { color: var(--dim); }
+.filter-select[data-active] .filter-select-trigger { background: var(--selected); padding-right: 30px; }
+.filter-select-clear { position: absolute; right: 2px; display: inline-flex; align-items: center; justify-content: center; width: 28px; min-height: 28px; height: 28px; border-radius: 6px; color: var(--secondary-text); }
+.filter-select-clear:hover { background: var(--hover); color: var(--foreground); }
+.active-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.active-filter { display: inline-flex; align-items: center; border-radius: 6px; background: var(--chip); color: var(--foreground); font-size: 13px; line-height: 18px; }
+.active-filter > button, .active-filter > span { padding: 3px 8px; border-radius: 6px; }
+.active-filter button:hover { background: var(--hover); }
+.filter-picker { padding: 0; gap: 0; width: 340px; max-width: calc(100vw - 32px); max-height: min(600px, var(--available-height)); overflow-y: auto; }
+.filter-search { width: 100%; min-height: 40px; border: 0; border-bottom: 1px solid var(--row-divider); border-radius: 0; padding: 8px 14px; background: transparent; color: var(--foreground); font-size: 14px; line-height: 20px; }
+.filter-search:focus-visible { outline-offset: -2px; }
+.filter-search::placeholder { color: var(--dim); opacity: 1; }
+.filter-options { padding: 4px; max-height: 360px; overflow-y: auto; }
+.filter-group + .filter-group { margin-top: 4px; }
+.filter-group-label { padding: 6px 10px 2px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--dim); }
+.filter-option { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; min-height: 32px; border-radius: 8px; font-size: 14px; line-height: 20px; text-align: left; outline-offset: -2px; }
+.filter-option > span:first-child:not(.filter-check) { flex: 1; }
+.filter-option:hover, .filter-option[data-highlighted] { background: var(--hover); }
+.filter-option[aria-selected="true"], .filter-option[aria-checked="true"] { color: var(--foreground); }
+.filter-option[aria-disabled] { color: var(--dim); }
+.filter-trailing { font-size: 13px; line-height: 18px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.filter-check { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex-shrink: 0; color: var(--foreground); }
+.filter-note:empty { display: none; }
+.filter-note { padding: 8px 14px; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.filter-title, .filter-sort { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--row-divider); }
+.tag-source > button { flex: 1; }
+.filter-title h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
+.filter-range { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; padding: 12px 8px; }
+/* A segment that does not fit takes the next line, so every view stays wholly visible. */
+/* A view control's row; the Overview's measure switch ends it at the right and wraps under it when narrow. */
+.view-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.segmented { display: inline-flex; flex-wrap: wrap; align-self: flex-start; max-width: 100%; gap: 2px; padding: 2px; border-radius: 8px; background: var(--sunken); }
+.segment { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: 28px; padding: 0 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: var(--secondary-text); white-space: nowrap; text-decoration: none; transition: color 80ms, background-color 80ms; }
+.segment:hover { color: var(--foreground); }
+.segment[aria-current="page"], .segment[aria-pressed="true"] { background: var(--surface); color: var(--foreground); font-weight: 500; box-shadow: 0 0 0 1px var(--divider); }
+.segment-count { padding: 0 6px; border-radius: 4px; background: var(--chip); font-size: 12px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.segment[aria-current="page"] .segment-count { background: var(--accent-tint); color: var(--accent); }
+.segment-hint { font-size: 13px; color: var(--secondary-text); font-weight: 400; }
+@media (max-width: 768px), (pointer: coarse) { .filter-option, .active-filter > button, .filter-select-clear, .tag-source > button { min-height: 44px; } .filter-select-clear { width: 44px; height: 44px; right: 0; } .filter-select[data-active] .filter-select-trigger { padding-right: 48px; } .segment { min-height: 44px; } .filter-search { min-height: 44px; } }
+@media (max-width: 599px) { .record-search { flex-basis: 0; flex-grow: 1; max-width: none; min-width: 0; } .segment-hint { display: none; } .record-controls { flex-wrap: nowrap; } }
+
+/* Location header: on the canvas with one left edge; hover fills bleed outside it. */
+.location-header { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.location-title-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.location-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+/* A storage account and a cloud account side by side read as two names, not one. */
+.location-name .account-name + .account-name::before { content: "·" / ""; margin-inline-end: 8px; }
+.location-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+/* The title's copy button shows on hover or keyboard focus, and always on touch screens; on a phone it keeps its 44 px target without heightening the row. */
+@media (hover: hover) and (pointer: fine) {
+  .location-name .copy-selector { opacity: 0; transition: opacity 80ms; }
+  .location-name:is(:hover, :focus-within) .copy-selector { opacity: 1; }
+}
+@media (max-width: 768px), (pointer: coarse) { .location-name .copy-selector { margin-block: -12px; } }
+/* A location's description and tags share one line; an open editor takes the line's width. */
+.meaning-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.meaning-separator { font-size: 14px; line-height: 20px; color: var(--secondary-text); }
+.meaning-line:has(.metadata-editing, .description-input) { flex-direction: column; align-items: stretch; }
+.meaning-line:has(.metadata-editing, .description-input) > .meaning-separator { display: none; }
+.location-header > .loading-region { padding-inline: 0; }
+.location-unregistered { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.facts-label { font-size: 13px; line-height: 18px; color: var(--dim); }
+.disclosure { display: flex; align-items: center; gap: 4px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--secondary-text); min-height: 32px; list-style: none; cursor: pointer; width: fit-content; }
+.disclosure::-webkit-details-marker { display: none; }
+.disclosure:hover { color: var(--foreground); }
+.disclosure svg { transition: transform 150ms; }
+details[open] > .disclosure svg { transform: rotate(90deg); }
+
+/* One editor recipe: description, tags and attributes edit where they rest, at most 640 px wide. */
+.description-field, .metadata-editor, .metadata-editing { max-width: 640px; min-width: 0; }
+.description-trigger { display: flex; align-items: flex-start; gap: 8px; width: calc(100% + 16px); min-height: 28px; margin: -4px -8px; padding: 4px 8px; border-radius: 8px; background: transparent; color: var(--foreground); font-size: 14px; line-height: 20px; text-align: left; }
+.description-trigger:hover { background: var(--hover); }
+.description-text, .description-static { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.description-pencil { width: 14px; height: 14px; margin-top: 3px; flex-shrink: 0; color: var(--dim); }
+/* A written description reveals its pencil on hover or keyboard focus; an empty one and touch screens always show it. */
+@media (hover: hover) and (pointer: fine) {
+  .description-trigger:not([data-empty]) .description-pencil { opacity: 0; transition: opacity 80ms; }
+  .description-trigger:hover .description-pencil, .description-trigger:focus-visible .description-pencil { opacity: 1; }
+}
+/* The right padding stands in for the resting pencil, so the text keeps its line breaks. */
+.description-field .description-input { width: calc(100% + 16px); min-height: 28px; margin: -4px -8px; padding: 3px 29px 3px 7px; font-size: 14px; line-height: 20px; }
+.description-field .editor-actions { margin-right: -8px; }
+.editor-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.editor-actions .meta { color: var(--dim); }
+.metadata-editing { display: flex; flex-direction: column; gap: 12px; }
+/* The header's chips and "+ Add tag" wrap as one row. */
+.tags-field .tag-row .tag-row { display: contents; }
+.filesystems-below { margin: 4px 0 0; max-width: 640px; }
+/* A location's one header line: one fact, figures in ink; its links are words in the line. */
+.header-line { margin: 0; font-size: 14px; line-height: 20px; color: var(--secondary-text); overflow-wrap: anywhere; }
+.header-figure { color: var(--foreground); font-weight: 500; font-variant-numeric: tabular-nums; }
+.header-link { display: inline; height: auto; min-height: 0; padding: 0; border: 0; font: inherit; vertical-align: baseline; white-space: normal; text-align: start; }
+@media (max-width: 768px), (pointer: coarse) { .header-link { min-height: 0; padding-block: 12px; margin-block: -12px; } }
+.folder-tags-summary { margin: 0; }
+.folder-tags { display: grid; gap: 4px; margin-top: 8px; max-width: 640px; }
+.folder-tag { display: inline-flex; align-items: center; gap: 4px; }
+.add-entry { height: 22px; padding: 0 6px; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--secondary-text); }
+.add-entry:first-child, .metadata-rows + .add-entry { margin-left: -6px; }
+.metadata-rows + .add-entry { margin-top: 4px; }
+.metadata-rows, .facts-grid { display: grid; grid-template-columns: 128px minmax(0, 1fr); column-gap: 16px; margin: 0; min-width: 0; }
+.metadata-row, .facts-row { display: contents; }
+.metadata-row dt, .facts-row dt { padding: 5px 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.metadata-row dt { color: var(--secondary-text); }
+.facts-row dt { color: var(--dim); }
+.metadata-row dd { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 28px; margin: 0; }
+.facts-row dd { min-width: 0; margin: 0; padding: 4px 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.metadata-value { min-width: 0; min-height: 24px; margin-left: -6px; padding: 2px 6px; border-radius: 6px; background: transparent; color: var(--foreground); font-size: 14px; line-height: 20px; text-align: left; overflow-wrap: anywhere; }
+button.metadata-value:hover { background: var(--hover); }
+.metadata-source { font-size: 13px; color: var(--dim); }
+.metadata-remove { margin-left: auto; color: var(--secondary-text); }
+
+[data-slot="sheet-content"][data-side="inspector"] { inset: auto 0 0 0; max-height: 92dvh; gap: 0; border-radius: 12px 12px 0 0; box-shadow: 0 0 0 1px var(--divider), var(--popup-shadow); overflow: hidden; }
+[data-slot="sheet-content"][data-side="inspector"][data-starting-style], [data-slot="sheet-content"][data-side="inspector"][data-ending-style] { transform: translateY(2.5rem); }
+/* The page stays legible beside the wide inspector, so its row keeps its context; an outside press closes it. */
+.inspector-overlay { backdrop-filter: none; }
+/* A pointer open focuses the sheet itself; it is a container, not a control, so it shows no ring. */
+[data-slot="sheet-content"][data-side="inspector"]:focus-visible { outline: none; }
+.inspector-header { display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 4px 20px; }
+.inspector-trail { flex: 1; min-width: 0; padding-top: 5px; font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
+.inspector-controls { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.inspector-body { display: flex; flex-direction: column; gap: 20px; flex: 1; min-height: 0; padding: 4px 20px 24px; overflow-y: auto; }
+.inspector-title-row { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.inspector-title { min-width: 0; font-family: var(--font-mono); font-variant-ligatures: none; font-size: 16px; line-height: 24px; font-weight: 500; overflow-wrap: anywhere; }
+.inspector-open { font-size: 13px; line-height: 18px; white-space: nowrap; text-decoration-line: none; }
+.inspector-open:hover { text-decoration-line: underline; }
+.inspector-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.inspector-section h3 { font-size: 14px; line-height: 20px; font-weight: 500; }
+.inspector-disclosure .facts-grid { margin-top: 8px; }
+@media (min-width: 600px) {
+  .inspector-overlay { background: transparent; }
+  [data-slot="sheet-content"][data-side="inspector"] { inset: 0 0 0 auto; width: min(560px, 100vw); max-height: none; border-radius: 0; box-shadow: -1px 0 0 var(--divider); }
+  [data-slot="sheet-content"][data-side="inspector"][data-starting-style], [data-slot="sheet-content"][data-side="inspector"][data-ending-style] { transform: translateX(2.5rem); }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .description-trigger, button.metadata-value, .inspector-open { min-height: 44px; }
+  .inspector-open { display: inline-flex; align-items: center; }
+  .metadata-row dt { padding-block: 13px; }
+}
+.empty-region { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 32px 20px; text-align: center; }
+.empty-region h2 { font-size: 15px; line-height: 20px; font-weight: 600; }
+.contents-source, .browse-source { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.contents-source-end { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.browse-source { flex-wrap: wrap; min-height: 32px; }
+.browse-source > p { flex: 1; margin: 0; min-width: 0; }
+.browse-source a[data-slot="button"] { color: var(--foreground); text-decoration: none; }
+.contents-observed { text-decoration: underline dotted; text-underline-offset: 3px; }
+.contents-row[data-inspectable] { cursor: pointer; }
+.contents-row[data-selected] > td { background-color: var(--selected); }
+/* Dim text stays readable over the selected fill, as in the path lists. */
+.contents-row[data-selected] :is(.dim, .secondary, .meta) { color: var(--dim-on-fill); }
+.contents-details { opacity: 0; }
+.contents-row:hover .contents-details, .contents-details:focus-visible, .contents-row[data-selected] .contents-details { opacity: 1; }
+@media (pointer: coarse) { .contents-details { opacity: 1; } }
+.contents-unread { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+/* Storage contents sits on the canvas like the path lists: the region bleeds 12 px so the hover fill
+   extends past the text, and the hairlines stop at the content edges. */
+.contents-region { margin-inline: -12px; }
+.contents-table { width: 100%; font-size: 14px; line-height: 20px; }
+.contents-table tr, .contents-table tbody tr:hover { border-bottom: 0; background-color: transparent; }
+.contents-table th, .contents-table td { padding: 0 12px; background-image: linear-gradient(var(--line), var(--line)); background-size: 100% 1px; background-position: center bottom; background-repeat: no-repeat; }
+.contents-table :is(th, td):first-child { background-size: calc(100% - 12px) 1px; background-position: right bottom; }
+.contents-table :is(th, td):last-child { background-size: calc(100% - 12px) 1px; background-position: left bottom; }
+.contents-table th { --line: var(--divider); height: 32px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--secondary-text); }
+/* Name takes the free width; the facts keep fixed minimum tracks, and the bookmark and Details hold one icon each. */
+.contents-table th.contents-size, .contents-table th.contents-modified { width: 96px; }
+.contents-table th.contents-items, .contents-table th.contents-cost { width: 80px; }
+.contents-table th.contents-mark { width: 40px; }
+.contents-table th.contents-actions { width: 52px; }
+.contents-table .contents-mark { padding-right: 0; }
+.contents-table .contents-unreadable { text-align: center; }
+.contents-table td { --line: var(--row-divider); height: 44px; padding-block: 8px; vertical-align: middle; white-space: normal; }
+.contents-table tbody tr:last-child td { background-image: none; }
+.contents-table tbody tr:is(:hover, :focus-within) td { background-color: var(--hover); background-image: none; }
+.contents-table tbody tr:has(+ tr:is(:hover, :focus-within)) td { background-image: none; }
+.contents-table tbody td:first-child { border-radius: 8px 0 0 8px; }
+.contents-table tbody td:last-child { border-radius: 0 8px 8px 0; }
+.contents-table tbody tr:is(:hover, :focus-within) .dim { color: var(--dim-on-fill); }
+.contents-table .contents-number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* A registered entry's description and tag lines follow the path rows; they never widen the Name column. */
+.contents-detail { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--secondary-text); contain: inline-size; }
+.contents-tag-line { margin-top: 2px; contain: inline-size; }
+.contents-mobile-facts { display: none; }
+/* A row's bookmark is always shown: filled when registered, an outline that registers it otherwise. */
+.row-mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-block: -4px; border-radius: 6px; color: var(--secondary-text); vertical-align: middle; }
+.row-mark svg { width: 16px; height: 16px; }
+a.row-mark:hover, button.row-mark:hover { color: var(--foreground); }
+@media (max-width: 768px), (pointer: coarse) { .row-mark { width: 44px; height: 44px; margin-block: -12px; } }
+.contents-pagination { padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; border-top: 1px solid var(--divider); }
+@media (max-width: 768px), (pointer: coarse) { .disclosure { min-height: 44px; } }
+@media (max-width: 599px) {
+  .contents-table { table-layout: fixed; }
+  .contents-table .wide-only { display: none; }
+  .contents-table th.contents-mark { width: 56px; }
+  /* As in the path rows, a phone leaves tags to the path's own page. */
+  .contents-tag-line, .contents-detail .tag-overflow-trigger, .contents-detail:not(:has(.path-description)):not(.contents-newer), .contents-columns { display: none; }
+  /* The live control's sentence and the entry count wrap under the source line, not past the screen. */
+  .contents-source-end { flex-wrap: wrap; white-space: normal; }
+  .contents-mobile-facts { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; line-height: 18px; color: var(--secondary-text); margin-top: 2px; }
+}
+
+.window-choice input { accent-color: var(--accent); width: 16px; height: 16px; flex-shrink: 0; }
+.window-choice:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* Storage overview: a dashboard of one attached run. Chart hues were checked with a palette
+   validator against the panel surface in each scheme; text never wears a data color. */
+:root {
+  --chart-lead: #0B8BA6;
+  --chart-rest: rgb(11 139 166 / 42%);
+  --chart-pair: #C76A28;
+  --chart-muted: rgb(var(--ink) / 20%);
+}
+.dark {
+  --chart-lead: #22A5BE;
+  --chart-rest: rgb(34 165 190 / 42%);
+  --chart-pair: #CC7832;
+  --chart-muted: rgb(var(--ink) / 24%);
+}
+.section-title { font-size: 14px; font-weight: 600; line-height: 20px; }
+.overview { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.overview-note { font-size: 12px; line-height: 16px; color: var(--secondary-text); }
+.overview-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.overview-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 8px; background: var(--chip); color: var(--foreground); font-size: 13px; line-height: 18px; max-width: 320px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.overview-chip:hover { background: var(--hover); }
+/* The Overview's totals strip: one panel, one row of cells, each a figure over one quiet line. */
+.overview-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.overview-total { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 14px; border-left: 1px solid var(--divider); }
+.overview-total:first-child { border-left: 0; }
+/* A figure wraps rather than being cut, so a narrow cell still shows all of it. */
+.overview-total-value { overflow-wrap: anywhere; font-size: 22px; font-weight: 550; line-height: 28px; font-variant-numeric: tabular-nums; }
+.overview-total-detail { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.overview-total .overview-strip { margin: 2px 0; }
+.overview-info { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; color: var(--secondary-text); }
+.overview-info:hover { background: var(--hover); color: var(--foreground); }
+.overview-info svg { width: 14px; height: 14px; }
+/* On touch, the info button keeps a 44 px target without growing its line. */
+@media (max-width: 768px), (pointer: coarse) {
+  .overview-info { min-width: 44px; margin-block: -12px; }
+}
+.overview-popover { gap: 8px; font-size: 13px; line-height: 18px; }
+.overview-popover .overview-dim { color: var(--secondary-text); }
+.overview-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+.overview-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; grid-column: span 4; }
+.overview-panel[data-span="8"] { grid-column: span 8; }
+.overview-panel[data-span="12"] { grid-column: span 12; }
+.overview-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-height: 24px; }
+.overview-takeaway { font-size: 13px; line-height: 18px; }
+.overview-tabs { display: flex; flex-wrap: wrap; gap: 2px; }
+/* A one-line strip, such as the names panel's in a third of the page, keeps its tabs on one line and scrolls inside itself. */
+.overview-tabs[data-one-line] { flex-wrap: nowrap; min-width: 0; max-width: 100%; overflow-x: auto; }
+.overview-tabs[data-one-line] .overview-tab { flex: none; padding-inline: 4px; }
+.overview-tab { padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 500; line-height: 20px; color: var(--secondary-text); }
+.overview-tab[aria-pressed="true"] { background: var(--chip); color: var(--foreground); font-weight: 600; }
+.overview-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.overview-table th { padding: 0 6px 4px; font-size: 12px; font-weight: 500; line-height: 16px; text-align: left; white-space: nowrap; color: var(--secondary-text); }
+.overview-table td { padding: 3px 6px; border-top: 1px solid var(--sunken); vertical-align: middle; }
+.overview-table .overview-number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.overview-table .overview-dim { color: var(--secondary-text); }
+.overview-name { max-width: 0; width: 42%; overflow: hidden; }
+.overview-name-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; white-space: nowrap; }
+/*
+ * The name grows only to its own width and keeps at least ten characters beside the tag chip: where it would get
+ * fewer, the chip takes its own line, and a name longer than its line ends in an ellipsis.
+ */
+.overview-name-line > .overview-path { flex: 1 1 10ch; max-width: max-content; }
+.overview-path { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; color: var(--foreground); }
+a.overview-path:hover, .overview-link:hover { color: var(--link); text-decoration: underline; text-underline-offset: 4px; }
+/* A folder's tag chip is never cut: the name before it takes the ellipsis, and a chip wider than the line takes its own line and wraps. */
+.overview-hint { flex: 0 1 auto; max-width: 100%; }
+.overview-hint .tag-content, .overview-hint .tag-value { white-space: normal; }
+.overview-hint .tag-value { overflow: visible; overflow-wrap: anywhere; }
+.overview-volumes { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.overview-mobile-facts, .phone-facts { display: none; }
+.overview-description { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; line-height: 16px; color: var(--secondary-text); }
+.overview-bar-cell { width: 22%; min-width: 72px; }
+.overview-track { display: block; height: 8px; border-radius: 4px; background: var(--sunken); overflow: hidden; }
+.overview-fill { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--chart-lead); }
+.overview-fill[data-tone="muted"] { background: var(--chart-muted); }
+.overview-fill[data-tone="files"] { background: var(--chart-pair); }
+.overview-fill[data-tone="inclusive"] { background: var(--chart-rest); }
+.overview-stack { position: relative; }
+.overview-stack > .overview-fill { position: absolute; top: 0; left: 0; }
+.overview-strip { display: flex; gap: 2px; height: 12px; min-width: 0; overflow: hidden; border-radius: 4px; }
+.overview-strip[data-size="small"] { height: 8px; }
+.overview-strip > span { display: block; min-width: 0; background: var(--chart-lead); }
+.overview-strip > span[data-tone="muted"] { background: var(--chart-muted); }
+.overview-strip > span[data-step="1"], .overview-key[data-step="1"] { opacity: 72%; }
+.overview-strip > span[data-step="2"], .overview-key[data-step="2"] { opacity: 48%; }
+.overview-strip > span[data-step="3"], .overview-key[data-step="3"] { opacity: 30%; }
+.overview-strip > span[data-step="4"], .overview-key[data-step="4"] { opacity: 16%; }
+.overview-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; line-height: 16px; color: var(--secondary-text); }
+.overview-key { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--chart-lead); }
+.overview-key[data-tone="files"] { background: var(--chart-pair); }
+.overview-tag { display: flex; flex-direction: column; gap: 6px; }
+.overview-tag-key { font-size: 13px; font-weight: 600; line-height: 18px; }
+.overview-tag-values { display: flex; flex-direction: column; }
+.overview-tag-value { display: grid; grid-template-columns: 14px minmax(0, 1fr) 40px 80px; align-items: center; gap: 4px; font-size: 13px; line-height: 20px; }
+.overview-tag-value > a { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--foreground); }
+.overview-tag-value > .overview-number { text-align: right; font-variant-numeric: tabular-nums; }
+.overview-tag-value > .overview-dim { color: var(--secondary-text); }
+.overview-every { padding-top: 8px; border-top: 1px solid var(--sunken); font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
+.overview-every strong { color: var(--foreground); font-weight: 600; }
+.overview-more { align-self: flex-start; font-size: 13px; line-height: 18px; color: var(--link); text-decoration: underline; text-underline-offset: 4px; }
+.overview-columns { display: flex; align-items: flex-end; gap: 2px; height: 150px; min-width: 0; }
+.overview-column { display: flex; flex: 1 1 0; align-items: flex-end; min-width: 0; height: 100%; }
+.overview-column:hover { background: var(--hover); }
+.overview-column > span { display: block; width: 100%; border-radius: 3px 3px 0 0; background: var(--chart-lead); }
+.overview-axis { display: flex; justify-content: space-between; padding-top: 2px; border-top: 1px solid var(--divider); font-size: 12px; line-height: 16px; color: var(--secondary-text); }
+.overview-values summary { font-size: 12px; line-height: 16px; color: var(--secondary-text); cursor: pointer; }
+.overview-values table { width: 100%; margin-top: 4px; font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.overview-values th { font-weight: 400; text-align: left; }
+.overview-values td { text-align: right; color: var(--secondary-text); }
+.overview-pairs { display: flex; flex-direction: column; gap: 6px; }
+.overview-pair { display: grid; grid-template-columns: 96px minmax(0, 1fr) 44px; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; }
+.overview-pair > a { color: var(--foreground); }
+.overview-pair-bars { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.overview-pair-bars .overview-track { height: 7px; }
+.overview-pair-values { font-size: 12px; line-height: 14px; text-align: right; color: var(--secondary-text); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 900px) {
+  .overview-panel, .overview-panel[data-span="8"] { grid-column: span 12; }
+  .overview-bar-cell { display: none; }
+}
+/*
+ * On a phone the totals strip takes two cells to a row. The Folders table keeps Folder and its value; the rest is a quiet line under the name, and names and volume
+ * lines wrap. No name cell grows past the panel: a description takes at most two lines, its full text on hover, and
+ * column labels wrap so a table of several figures still fits.
+ */
+@media (max-width: 599px) {
+  .overview-folders .overview-wide { display: none; }
+  .overview-folders .overview-name { width: 100%; max-width: 0; }
+  .overview-folders .overview-name-line, .overview-folders .overview-path, .overview-folders .overview-volumes, .overview-folders .overview-volumes .path-description { white-space: normal; overflow-wrap: anywhere; }
+  .overview-table .overview-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .overview-table th, .overview-table th.overview-number { white-space: normal; }
+  .overview-mobile-facts { display: block; font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
+  .phone-facts { display: inline; }
+  .overview-total { border-left: 0; border-top: 1px solid var(--divider); }
+  .overview-total:nth-child(-n+2) { border-top: 0; }
+  .overview-total:nth-child(even) { border-left: 1px solid var(--divider); }
+  /* An odd last cell takes the whole row, so three cells read as two over one, never a gap. */
+  .overview-total:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
+/* The Overview's Tags panel, a value and its amount to a row, and the totals strip's third and fourth cells, which wrap on a phone. */
+#overview-tags .overview-tag-value:has(> :nth-child(3):last-child) { grid-template-columns: 14px minmax(0, 1fr) auto; }
+@media (min-width: 600px) {
+  .overview-totals[data-cells="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .overview-totals[data-cells="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Inventory panel: one hairline-separated region under a bucket root's header, on the canvas. */
+.inventory-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 16px; border-top: 1px solid var(--divider); }
+.inventory-panel > .loading-region { padding-inline: 0; }
+.inventory-title-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.inventory-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.inventory-heading .section-title { font-size: 15px; }
+.inventory-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.inventory-actions a[data-slot="button"] { color: var(--foreground); text-decoration: none; }
+.inventory-access { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; cursor: pointer; }
+.inventory-progress { overflow-wrap: anywhere; }
+.inventory-number { font-weight: 500; font-variant-numeric: tabular-nums; }
+.inventory-detail { overflow-wrap: anywhere; }
+.inventory-facts { overflow-wrap: anywhere; }
+.inventory-id { font-size: 13px; color: var(--secondary-text); }
+.inventory-recent { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; min-width: 0; }
+.inventory-recent ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.inventory-recent li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 32px; border-top: 1px solid var(--row-divider); }
+.inventory-recent li:first-child { border-top: 0; }
+.inventory-recent-link { display: inline-flex; align-items: baseline; gap: 12px; min-width: 0; color: var(--foreground); text-decoration: none; overflow-wrap: anywhere; }
+.inventory-recent-link:hover .inventory-recent-status { text-decoration: underline; text-underline-offset: 4px; }
+.inventory-recent-link[aria-current] .inventory-recent-status { font-weight: 600; }
+.inventory-recent-status { min-width: 88px; font-size: 14px; line-height: 20px; }
+@media (max-width: 768px), (pointer: coarse) { .inventory-recent li { min-height: 44px; } }
+.inventory-import { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--divider); min-width: 0; }
+.inventory-import-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+.inventory-import-row > div { flex: 1 1 280px; max-width: 560px; }
+/* Every inventory: the contents table's canvas rows; below 768 px each row stacks its facts under their labels. */
+.inventories-summary { font-size: 14px; line-height: 20px; }
+.all-inventories-table td { white-space: nowrap; }
+@media (max-width: 767px) {
+  .all-inventories-table thead { display: none; }
+  .all-inventories-table, .all-inventories-table tbody, .all-inventories-table tr { display: block; width: 100%; }
+  .all-inventories-table tr { padding: 8px 12px; border-bottom: 1px solid var(--row-divider); }
+  .all-inventories-table tbody tr:last-child { border-bottom: 0; }
+  .all-inventories-table td { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; height: auto; min-height: 28px; padding: 2px 0; background-image: none; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  .all-inventories-table td::before { content: attr(data-label); flex-shrink: 0; font-size: 13px; line-height: 18px; color: var(--secondary-text); text-align: left; }
+}
+.inventory-chip-details { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 16px; border: 1px solid var(--divider); border-radius: 8px; font-size: 14px; line-height: 20px; }
+.inventory-chip-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 24px; margin: 0; }
+.inventory-chip-fact-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.inventory-chip-fact-row dd { margin: 0; overflow-wrap: anywhere; }
+.inventory-strip { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px 12px; border: 1px solid var(--divider); border-radius: 8px; }
+.inventory-strip-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; font-size: 14px; line-height: 20px; }
+.inventory-strip-line > p { flex: 1 1 240px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.add-storage-form { display: flex; flex-direction: column; gap: 20px; max-width: 640px; min-width: 0; }
+.add-storage-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.add-storage-section > legend { margin-bottom: 8px; padding: 0; }
+.add-storage-check { display: inline-flex; align-items: center; gap: 8px; width: fit-content; font-size: 14px; line-height: 20px; cursor: pointer; }
+.add-storage-choices { display: flex; flex-direction: column; gap: 4px; }
+.add-storage-choice { display: flex; align-items: baseline; gap: 8px; min-height: 32px; font-size: 14px; line-height: 20px; cursor: pointer; }
+.add-storage-choice-label { display: block; font-weight: 500; }
+.add-storage-choice .meta { display: block; }
+.add-storage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 768px), (pointer: coarse) { .add-storage-choice { min-height: 44px; } }
+
+/* This machine's filesystems: one panel of places, one line each, whose details open in place. */
+.setup { display: flex; flex-direction: column; gap: 16px; max-width: 760px; min-width: 0; }
+.setup-list { list-style: none; margin: 0; padding: 0; }
+.setup-inside { display: flex; flex-direction: column; gap: 6px; padding: 0 16px 10px 44px; }
+.setup-inside .setup-row, .setup-inside .setup-result { padding: 8px 0; }
+.setup-inside .setup-list > li:first-child > .setup-row { border-top: 0; }
+.setup-end { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.setup-chevron svg { transition: transform 150ms; }
+.setup-more { align-self: flex-start; }
+.setup-outcome { padding: 4px 0; }
+.scan-progress-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.scan-progress-row > .scan-progress-bar { flex: 1 1 240px; }
+.setup-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding: 10px 16px; border-top: 1px solid var(--row-divider); }
+.panel > .setup-list > li:first-child > .setup-row { border-top: 0; }
+/* A result row has its own classes, so no tick-list rule, at any width, can reach it. */
+.setup-result { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding: 10px 16px; border-top: 1px solid var(--row-divider); }
+.panel > .setup-list > li:first-child > .setup-result { border-top: 0; }
+.setup-result-state { justify-self: end; }
+.setup-check { width: 16px; height: 16px; margin-top: 2px; accent-color: var(--accent); }
+.setup-title { display: block; font-size: 14px; font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
+.setup-title.font-mono { font-size: 13px; }
+.setup-facts { font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
+.setup-state { justify-self: end; }
+.setup-hidden-toggle { align-self: flex-start; }
+.setup-machine { display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 20px; }
+.setup-machine-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.setup-machine-input { width: 16rem; max-width: 100%; }
+.setup-marker { margin-top: 6px; font-size: 13px; line-height: 18px; }
+.setup-explain { font-size: 14px; line-height: 20px; color: var(--secondary-text); }
+/* The guided first run: a welcome under the title, then numbered steps on the one page. */
+.setup-welcome { max-width: 640px; font-size: 15px; line-height: 22px; color: var(--secondary-text); }
+.setup-step { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-top: 8px; }
+.setup-step-title { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 550; line-height: 24px; }
+.setup-step-number { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--chip); font-size: 13px; font-weight: 550; line-height: 1; font-variant-numeric: tabular-nums; }
+.setup-step-line { max-width: 640px; font-size: 14px; line-height: 20px; color: var(--secondary-text); }
+.setup-result-summary { display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 20px; }
+.setup-result-heading { font-size: 16px; font-weight: 550; line-height: 24px; }
+a.setup-title { color: var(--foreground); text-decoration: none; }
+a.setup-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.setup-result-bar { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--chip); overflow: hidden; }
+.setup-result-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--chart-lead); }
+
+/* Scan progress: one plain track with one accent fill, as far as the work done; a failure never
+   colours it. While work runs, a soft accent band moves over the part not yet filled, from
+   --scan-filled; without motion that part is a still tint. */
+.scan-progress { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.scan-progress-bar { position: relative; height: 6px; min-width: 0; border-radius: 3px; background: var(--chip); overflow: hidden; }
+.scan-progress-fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 300ms ease-out; }
+.scan-progress-running::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--scan-filled, 0%);
+  right: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 55%, transparent), transparent) no-repeat;
+  background-size: 40% 100%;
+  animation: scan-band 1.6s ease-in-out infinite;
+}
+.scan-progress-line { font-size: 13px; line-height: 18px; color: var(--secondary-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@keyframes scan-band { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+@media (prefers-reduced-motion: reduce) { .scan-progress-running::after { animation: none; background: var(--accent-tint); } }
+.inventory-strip-line > .scan-progress { flex: 1 1 240px; }
+@media (max-width: 599px) {
+  /* A phone stacks a row's badge under its text: a tick-list row keeps its checkbox column
+     and its chevron at the right, and a result row, which has none, is one column. */
+  .setup-row { padding: 10px 12px; }
+  .setup-row > .setup-end { display: contents; }
+  .setup-row .setup-chevron { grid-column: 3; grid-row: 1; }
+  .setup-state { grid-column: 2; justify-self: start; }
+  .setup-result { grid-template-columns: minmax(0, 1fr); padding: 10px 12px; }
+  .setup-result > .setup-end { justify-content: flex-start; }
+  .setup-inside { padding: 0 12px 10px 40px; }
+}
+
+/* Add storage: a choice of options drawn as segments. */
+.segment-choice { cursor: pointer; }
+.segment-choice:has(input:checked) { background: var(--surface); color: var(--foreground); font-weight: 500; box-shadow: 0 0 0 1px var(--divider); }
+.segment-choice:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+.resource-add { margin-top: 16px; }
+
+/* The record home's Storage section: on the canvas, one line per machine or Bucket, no sums. */
+.record-storage { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 720px; }
+.record-storage-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 32px; }
+.record-storage-summary { font-size: 14px; line-height: 20px; color: var(--secondary-text); }
+.record-storage-list { margin: 0; padding: 0; list-style: none; }
+.record-storage-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(48px, 160px) minmax(88px, max-content); align-items: center; gap: 0 16px; min-height: 32px; font-size: 14px; line-height: 20px; }
+.record-storage-row + .record-storage-row { border-top: 1px solid var(--row-divider); }
+.record-storage-name { min-width: 0; overflow-wrap: anywhere; }
+.record-storage-name > a { font-weight: 500; color: var(--foreground); }
+.record-storage-name > a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.record-storage-fact { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 768px), (pointer: coarse) { .record-storage-row { min-height: 44px; } .record-storage-name > a { display: inline-flex; align-items: center; min-height: 44px; } }
+/* A machine's list of Filesystems: on the canvas, one line each, its name and its own size, no sums. */
+.machine-filesystems { margin: 0; padding: 0; list-style: none; max-width: 720px; }
+.machine-filesystem { display: grid; grid-template-columns: minmax(0, 1fr) minmax(88px, max-content); align-items: center; gap: 0 16px; min-height: 32px; font-size: 14px; line-height: 20px; }
+.machine-filesystem + .machine-filesystem { border-top: 1px solid var(--row-divider); }
+.machine-filesystem-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; overflow-wrap: anywhere; }
+.machine-filesystem-name > a:not(.path-link) { font-weight: 500; color: var(--foreground); }
+.machine-filesystem-name > a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.machine-filesystem-path { font-family: var(--font-mono); font-variant-ligatures: none; font-size: 13px; color: var(--secondary-text); overflow-wrap: anywhere; }
+.machine-filesystem-size { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 768px), (pointer: coarse) { .machine-filesystem { min-height: 44px; } .machine-filesystem-name > a { display: inline-flex; align-items: center; min-height: 44px; } }
+/* After a scan, one dismissible line at the top of the machine's page, on the canvas. */
+.scan-notice { display: flex; align-items: center; gap: 8px; max-width: 640px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.scan-notice-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+
+/*
+ * File patterns: the repeating layouts of a Bucket prefix, under the location's view. The layouts are
+ * one outlined list read like a file listing: a line each, its template on one monospace line with
+ * numbered placeholders in the accent colour, its figures quiet at the right. An open line wraps its
+ * template and shows its example files and a dense Fields table, which scrolls on its own on a phone.
+ */
+.summary-panel { margin-top: 12px; }
+.summary-toggle { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; }
+.summary-toggle::after { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 120ms; }
+.summary-toggle[aria-expanded="true"]::after { transform: rotate(45deg); }
+.summary-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.summary-layouts { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--divider); border-radius: 8px; }
+.summary-layout { min-width: 0; border-top: 1px solid var(--divider); }
+.summary-layout:first-child { border-top: 0; }
+.summary-layout summary { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; cursor: pointer; list-style: none; font-size: 13px; line-height: 18px; }
+.summary-layout summary::-webkit-details-marker { display: none; }
+.summary-layout summary:hover { background: var(--hover); }
+.summary-chevron { flex: none; width: 6px; height: 6px; margin: 0 2px; border-right: 1.5px solid var(--secondary-text); border-bottom: 1.5px solid var(--secondary-text); transform: translateY(-2px) rotate(-45deg); transition: transform 120ms; }
+.summary-layout details[open] .summary-chevron { transform: translateY(-3px) rotate(45deg); }
+.summary-template { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.summary-layout details[open] .summary-template { white-space: normal; overflow-wrap: break-word; }
+.summary-field, .summary-field-number { color: var(--accent); }
+.summary-layout-value { flex: none; margin-left: auto; font-size: 12px; color: var(--secondary-text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.summary-layout-details { display: flex; flex-direction: column; gap: 12px; padding: 2px 10px 10px 26px; }
+.summary-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.summary-label { margin-top: 4px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--secondary-text); }
+.summary-examples { display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.summary-fields-scroll { max-width: 100%; overflow-x: auto; }
+.summary-fields { border-collapse: collapse; font-size: 12px; line-height: 16px; white-space: nowrap; }
+.summary-fields th { padding: 2px 16px 2px 0; text-align: left; font-weight: 500; color: var(--secondary-text); border-bottom: 1px solid var(--divider); }
+.summary-fields td { padding: 3px 16px 3px 0; vertical-align: baseline; }
+.summary-fields .summary-number { text-align: right; font-variant-numeric: tabular-nums; }
+.summary-values { display: inline-flex; gap: 8px; }
+.summary-more-values { color: var(--secondary-text); }
+.summary-more { align-self: flex-start; font-size: 13px; line-height: 18px; color: var(--link); }
+.summary-more:hover { text-decoration: underline; text-underline-offset: 4px; }
+.summary-remainder { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
+.summary-remainder a { color: var(--link); }
+/* On a phone a template takes the whole width, and its figures go on a line under it. */
+@media (max-width: 599px) {
+  .summary-layout summary { flex-wrap: wrap; row-gap: 0; }
+  .summary-template { flex-basis: calc(100% - 22px); }
+  .summary-layout-value { margin-left: 22px; }
+  .summary-layout-details { padding-left: 10px; }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .summary-toggle, .summary-more, .summary-layout summary { min-height: 44px; }
+}

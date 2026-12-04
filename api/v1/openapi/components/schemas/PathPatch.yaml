@@ -1,0 +1,61 @@
+type: object
+description: >-
+  A JSON Merge Patch (RFC 7386) of what a person writes on a path. An
+  absent member is unchanged, null removes, a value sets; in `tags`
+  and `attributes` the same holds for each key. The whole patch is
+  checked before anything is written, and it is applied in one
+  transaction or not at all.
+additionalProperties: false
+# The x-go-* lines are for the Go generator alone: they give each
+# member a type that tells absent from null from a value. They say
+# nothing about the wire.
+properties:
+  description:
+    type: string
+    nullable: true
+    minLength: 1
+    description: Null removes the description. An empty string is refused.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  tags:
+    type: object
+    nullable: true
+    description: >-
+      A value sets one tag and null removes one; other tags are left
+      alone. Null for the whole member removes every tag a request
+      may remove: a tag whose key begins `varve.` stays, and its
+      presence does not refuse the patch.
+    additionalProperties:
+      type: string
+      nullable: true
+      minLength: 1
+    x-go-type: wire.Field[map[string]*string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  attributes:
+    type: object
+    nullable: true
+    description: >-
+      A string, number or boolean sets one attribute and null removes
+      one; other attributes are left alone. Null for the whole member
+      removes every attribute a request may remove: one whose key
+      begins `varve.` stays.
+    additionalProperties:
+      $ref: 'AttributeWriteValue.yaml'
+    x-go-type: wire.Field[map[string]any]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+example:
+  description: 'Run 42: baseline, reranker off'
+  tags:
+    retention: scratch
+    stage: null
+  attributes:
+    seed: 7

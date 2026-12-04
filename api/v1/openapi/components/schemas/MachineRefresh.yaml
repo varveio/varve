@@ -1,0 +1,17 @@
+type: object
+description: The listings that a refresh of a machine started, one for each of its Filesystems.
+required: [machine_id, items]
+properties:
+  machine_id:
+    $ref: 'MachineID.yaml'
+  items:
+    type: array
+    description: >-
+      One item for each Filesystem of the machine: first those that
+      have no slug, in the order of their IDs, then those that have
+      one, in slug order. Empty when it has none.
+    items:
+      $ref: 'MachineRefreshItem.yaml'
+example:
+  machine_id: mch_d6jc2rofctc5g3p2m7f0
+  items: []

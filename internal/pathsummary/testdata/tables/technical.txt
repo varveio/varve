@@ -1,0 +1,25 @@
+technical  118,663 files · 242.1 TiB · inventory of fixture
+  15 layouts hold 74,326 files (63%) · 200.5 TiB (83%) · from 65,536 sampled names
+      FILES        SIZE  LAYOUT
+     26,598   926.7 GiB  per suffix: pilot3_exon_targetted_GRCh37_bams/data/NA{A=06986..20828 · >256 values}/alignment/NA{=A}.chrom{1..22}.ILLUMINA.bwa.{code · 6 values}.exon_targetted.{20100311,20100611}{.bam,.bam.bai,.bam.bas}
+                .bam 8,866 files · 924.6 GiB | .bam.bai 8,866 files · 2.1 GiB | .bam.bas 8,866 files · 5.4 MiB
+     25,212   193.0 GiB  per suffix: pilot3_exon_targetted_GRCh37_bams/data/NA{A=06984..19475 · >256 values}/alignment/NA{=A}.chrom{1..22}.LS454.ssaha2.{code · 6 values}.exon_targetted.{20100311,20100611}{.bam,.bam.bai,.bam.bas}
+                .bam 8,404 files · 191.3 GiB | .bam.bai 8,404 files · 1.7 GiB | .bam.bas 8,404 files · 4.9 MiB
+      2,535    77.2 TiB  working/20130718_phase3_samples_cortex_graphs/{name · 26 values}/{HG,NA}{00096..21144 · >256 values}.uncleaned.q10.k31.ctx
+      7,476     1.3 TiB  per suffix: ncbi_varpipe_data/alignment/{A=HG,NA}{B=00096..21103 · >256 values}/{=A}{=B}.chrom{11,20}.illumina.mosaik.{code · 19 values}.low_coverage.20111114{.bam,.bam.bai,.bam.bas}
+                .bam 2,492 files · 1.3 TiB | .bam.bai 2,492 files · 678.2 MiB | .bam.bas 2,492 files · 5.1 MiB
+      1,443    39.0 TiB  working/20121015_cortex_phase2/{name · 19 values}/{HG,NA}{00096..21137 · >256 values}.uncleaned.q10.k31.{20121015..20130121 · 7 values}.ctx
+      1,436     6.0 TiB  method_development/cSRA/{A=name · 19 values}/{HG,NA}{00096..21137 · >256 values}.ILLUMINA.bwa.{=A}.low_coverage.{20111114,20120522}.csra
+      2,492    22.4 TiB  per suffix: ncbi_varpipe_data/alignment/{A=HG,NA}{B=00096..21103 · >256 values}/{=A}{=B}.mapped.illumina.mosaik.{code · 19 values}.low_coverage.20111114{.bam,.bam.bai}
+                .bam 1,246 files · 22.4 TiB | .bam.bai 1,246 files · 10.1 GiB
+      3,546    17.5 TiB  per suffix: other_exome_alignments/{A=HG,NA}{B=00096..21144 · >256 values}/exome_alignment/{=A}{=B}.mapped.illumina.mosaik.{code · 19 values}.exome.20111114{.bam,.bam.bai,.bam.bas}
+                .bam 1,182 files · 17.5 TiB | .bam.bai 1,182 files · 7.7 GiB | .bam.bas 1,182 files · 3.0 MiB
+        196    12.6 TiB  ncbi_varpipe_data/alignment/{A=HG,NA}{B=00097..21144 · 196 values}/{=A}{=B}.mapped.solid.mosaik.{code · 17 values}.low_coverage.20111114.bam
+        380    10.5 TiB  other_exome_alignments/{A=HG,NA}{B=00097..20541 · >256 values}/exome_alignment/{=A}{=B}.mapped.solid.mosaik.{code · 15 values}.exome.20111114.bam
+      1,242     2.7 TiB  method_development/cSRA/{A=name · 19 values}/{HG,NA}{00096..21144 · >256 values}.ILLUMINA.bwa.{=A}.exome.{20111114,20120522}.csra
+        190     3.7 TiB  working/20130513_p3l_alignment_data/{A=HG,NA}{B=00100..20822 · 187 values}/alignment/{=A}{=B}.mapped.ILLUMINA.bwa.{code · 21 values}.low_coverage.{20120522..20130422 · 4 values}.bam
+        194     3.0 TiB  method_development/cSRA/{A=name · 17 values}/{HG,NA}{00097..21144 · 194 values}.SOLID.bfast.{=A}.low_coverage.20111114.csra
+         23     3.1 TiB  working/20150511_IGSR_highcov_cram_no_alt/{A=HG,NA}{B=00096..20845 · 23 values}/high_cov_alignment/{=A}{=B}.bwamem_GRCh38primary.20150424.high_coverage.bam.cram
+      1,363   308.8 GiB  working/20130718_phase3_samples_cortex_graphs/per_sample_vcfs/{HG,NA}{00096..21144 · >256 values}.vcf.gz
+  Outside all 15 layouts: 44,337 files · 41.6 TiB · 12 empty, invalid or folder-marker names · largest share in working/ (33.1 TiB)
+  e.g. pilot3_exon_targetted_GRCh37_bams/data/NA06986/alignment/NA06986.chrom1.ILLUMINA.bwa.CEU.exon_targetted.20100311.bam

@@ -1,0 +1,196 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package usage
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"runtime"
+
+	"github.com/varveio/swath/reader/listing"
+)
+
+// ErrInvalidObject reports an object of a damaged run, which the usage report
+// cannot count: a key that holds a NUL, which no path can carry and
+// reporting would invent, or an object with no size.
+var ErrInvalidObject = errors.New("usage: invalid object")
+
+// errRescan is a Scanner's request to count its scope again: it found,
+// after handing objects over, a place the count must stop at, and will
+// leave out what lies below it from now on (walkedObjects).
+var errRescan = errors.New("usage: count the scope again")
+
+// scan counts every object under the plan's scope, in the batches objects
+// hands over from up to GOMAXPROCS readers, into GOMAXPROCS tallies at
+// once, and merges the tallies. Each tally counts the batches serial
+// counting would give it (batchPool), so the merged figures do not depend
+// on the schedule. The names of hard-linked files are held back and
+// counted after the merge in key order (linkedNames), so the smallest
+// name of a file is the one each figure counts, as in a refresh, whatever
+// order the readers hand them over in. The first failure stops the scan; a
+// scanner that asks for it counts the scope again with fresh tallies.
+//
+// DuckDB: read_parquet and the WHERE clause in the view; the engine schedules
+// the work itself.
+func scan(ctx context.Context, objects Scanner, plan *scanPlan) (*tally, error) {
+	for {
+		merged, err := scanOnce(ctx, objects, plan)
+		if !errors.Is(err, errRescan) {
+			return merged, err
+		}
+	}
+}
+
+func scanOnce(ctx context.Context, objects Scanner, plan *scanPlan) (*tally, error) {
+	workers := runtime.GOMAXPROCS(0)
+	tallies := make([]*tally, workers)
+	for index := range tallies {
+		tallies[index] = newTally(plan)
+	}
+
+	linked := &linkedNames{inodes: map[FileID]struct{}{}}
+	pool := startPool(ctx, workers, func(index int, batch Batch) error {
+		return countBatch(batch, tallies[index], linked)
+	})
+	scanCtx := context.WithValue(pool.ctx, walkFailureKey{}, pool.cancel)
+	if err := pool.wait(objects.ScanBatches(scanCtx, plan.scope, workers, pool.deliver)); err != nil {
+		return nil, err
+	}
+
+	// In the order serial counting leaves them: from the tally after the
+	// last batch's.
+	next := int(pool.delivered.Load())
+	merged := tallies[next%workers]
+	for step := 1; step < workers; step++ {
+		merged.merge(tallies[(next+step)%workers])
+	}
+	for _, item := range linked.inKeyOrder() {
+		merged.add(item)
+	}
+
+	return merged, nil
+}
+
+// countBatch adds one batch of objects to counts and holds back the names
+// of hard-linked files in linked. The scan has already refused a negative
+// size and an out-of-range time; a missing length is unknownLength, a
+// missing modification time is unknown, and a missing storage class is
+// counted with an empty one.
+// Nothing borrowed from the batch outlives the call: the tally and linked
+// copy what they keep.
+func countBatch(batch Batch, counts *tally, linked *linkedNames) error {
+	issues, _ := batch.(interface{ folderIssue(int) FolderIssue })
+	for index := range batch.Len() {
+		key := batch.Key(index)
+		if bytes.IndexByte(key, 0) >= 0 {
+			return fmt.Errorf("%w: a key holds a NUL", ErrInvalidObject)
+		}
+
+		item := object{key: key, size: batch.Size(index)}
+		item.modified, item.dated = batch.LastModified(index)
+		item.class, _ = batch.StorageClass(index)
+		item.kind, item.entry = batch.Kind(index)
+		if item.entry {
+			item.identity = batch.Identity(index)
+			if issues != nil {
+				item.issue = issues.folderIssue(index)
+			}
+		}
+		if item.identity.Linked {
+			if err := linked.keep(item); err != nil {
+				return err
+			}
+			continue
+		}
+
+		counts.add(item)
+	}
+
+	return nil
+}
+
+// ErrSizeOverflow is a Tally's refusal of rows whose lengths, or whose
+// space on disk, add up past what a figure can hold.
+var ErrSizeOverflow = errors.New("usage: sizes add up past the largest figure")
+
+// Tally counts the rows its caller reads, on one goroutine, into the
+// figures Compute gives the scope "" with no filter or registration: Total,
+// NonFiles, Direct and every folder in Children. A reader that walks a
+// scope for its own ends counts it by these rules with no second walk.
+// bytes and allocated add up every row's length and space on disk, which
+// no figure exceeds, so that a figure that would overflow is refused.
+type Tally struct {
+	counts           *tally
+	linked           linkedNames
+	classes          map[string][]byte
+	bytes, allocated int64
+}
+
+// NewTally returns an empty Tally.
+func NewTally() *Tally {
+	plan := newScanPlan(Run{}, Request{FilesystemMeasures: true}, newRegistry(nil, true, false), "")
+	return &Tally{counts: newTally(plan), linked: linkedNames{inodes: map[FileID]struct{}{}}, classes: map[string][]byte{}}
+}
+
+// AddObject counts a Bucket's object of size, or unknownLength.
+func (counts *Tally) AddObject(key []byte, size int64) error {
+	if err := counts.add(&counts.bytes, size); err != nil {
+		return err
+	}
+	counts.counts.add(object{key: key, size: size})
+	return nil
+}
+
+// AddEntries counts Filesystem entries as WalkedLengths does, bounds
+// telling the directories on another device. Each must be Identified.
+func (counts *Tally) AddEntries(entries []listing.Entry, bounds *Bounds) error {
+	batch := entryBatch{lengths: true, entries: entries, classes: counts.classes, bounds: bounds}
+	if err := batch.check(); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Size != nil {
+			if err := counts.add(&counts.bytes, *entry.Size); err != nil {
+				return err
+			}
+		}
+		if entry.AllocatedBytes != nil {
+			if err := counts.add(&counts.allocated, *entry.AllocatedBytes); err != nil {
+				return err
+			}
+		}
+	}
+	return countBatch(batch, counts.counts, &counts.linked)
+}
+
+// add adds size, where it is known, to sum, or refuses it with
+// ErrSizeOverflow.
+func (counts *Tally) add(sum *int64, size int64) error {
+	if size <= 0 {
+		return nil
+	}
+	if *sum > math.MaxInt64-size {
+		return ErrSizeOverflow
+	}
+	*sum += size
+	return nil
+}
+
+// Result counts the hard-linked names in key order, as scan does, and
+// returns the figures. It is called once.
+func (counts *Tally) Result() Result {
+	for _, item := range counts.linked.inKeyOrder() {
+		counts.counts.add(item)
+	}
+	return counts.counts.result(Request{TopChildren: math.MaxInt}, "")
+}
+
+// Identified reports whether a refresh's tally counts a Filesystem entry
+// (Identity).
+func Identified(entry listing.Entry) bool {
+	return identifiedEntry(&entry).Counted
+}

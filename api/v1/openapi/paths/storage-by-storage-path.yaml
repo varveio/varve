@@ -1,0 +1,88 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+  - $ref: '../components/parameters.yaml#/PathParam'
+get:
+  operationId: getPath
+  tags: [paths]
+  summary: Get a registered path
+  description: >-
+    Varve reads the path's registration from the record. If the path is
+    unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest
+    registered ancestor, if any.
+  responses:
+    '200':
+      description: The registered path.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/Path.yaml'
+          examples:
+            inherits_and_overrides:
+              $ref: '../components/examples/storage-by-storage-paths.yaml#/PathRun42'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+patch:
+  operationId: updatePath
+  tags: [paths]
+  summary: Update a path's description, tags and attributes
+  description: >-
+    Varve applies the JSON Merge Patch in one transaction. Setting a value
+    on an unregistered path registers it, checks its metadata on a locally
+    readable Filesystem and normally takes a first observation. A patch that
+    only removes values from an unregistered path writes nothing and returns
+    a null `registration`.
+
+    A live first observation can bill the Bucket owner. Set `refresh=false`
+    to skip the observation.
+
+    The full rules are in spec/api/updatePath.md, beside this file.
+  parameters:
+    - $ref: '../components/parameters.yaml#/RefreshParam'
+  requestBody:
+    required: true
+    content:
+      application/merge-patch+json:
+        schema:
+          $ref: '../components/schemas/PathPatch.yaml'
+        examples:
+          set_and_remove:
+            $ref: '../components/examples/storage-by-storage-paths.yaml#/PathPatchSetAndRemove'
+  responses:
+    '200':
+      description: The stored state after the patch.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/PathWriteResult.yaml'
+          examples:
+            edited:
+              $ref: '../components/examples/storage-by-storage-paths.yaml#/PathWriteResultEdited'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+delete:
+  operationId: unregisterPath
+  tags: [paths]
+  summary: Remove a path's registration
+  description: >-
+    Varve deletes one registration and returns the path as it was. It
+    leaves the data and descendant registrations in place. Descendants
+    inherit tags from their remaining ancestors.
+
+    Use `force` to discard a description, tags or attributes with the
+    registration. Without it, `PATH_HAS_METADATA` tells you what the path
+    has. To remove a root registration, remove its storage from the
+    record.
+  parameters:
+    - $ref: '../components/parameters.yaml#/ForceParam'
+  responses:
+    '200':
+      description: The path as it was just before it was removed.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/Path.yaml'
+          examples:
+            removed:
+              $ref: '../components/examples/storage-by-storage-paths.yaml#/PathRun42'
+    default:
+      $ref: '../components/responses.yaml#/Error'

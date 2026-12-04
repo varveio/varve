@@ -1,0 +1,145 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/usage"
+)
+
+func TestTemporaryInventoryCleanup(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	t.Setenv("TEMP", temp)
+	rootDir := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if err := os.WriteFile(filepath.Join(rootDir, name), []byte("sample"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	root, err := localfs.OpenDirectory(t.Context(), rootDir)
+	if errors.Is(err, listing.ErrUnsupported) {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	for _, tc := range []struct {
+		name  string
+		limit int64
+		code  apierr.Code
+	}{
+		{name: "success", limit: 2},
+		{name: "entry limit", limit: 1, code: apierr.CodeFilePatternsRowLimit},
+		{name: "interrupt", limit: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			source := &listingSource{summaryRows: tc.limit}
+			held, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+			defer close(release)
+			ctx = storage.WithLiveProgress(ctx, func(update storage.LiveProgress) {
+				if update.Phase == "summarizing" {
+					close(held)
+					<-release
+				}
+			})
+			go func() {
+				summary, _, err := source.temporaryLayouts(ctx, extid.StorageID{Type: extid.Filesystem}, root, rootDir, 0)
+				if tc.name == "entry limit" {
+					var failure *apierr.Error
+					if errors.As(err, &failure) && failure.Details()["file_count"] != int64(1) {
+						t.Errorf("row-limit file_count = %v, want 1", failure.Details()["file_count"])
+					}
+				}
+				if tc.name == "success" && summary.Total.Count != 2 {
+					t.Errorf("file count = %d, want 2", summary.Total.Count)
+				}
+				finished <- err
+			}()
+			select {
+			case <-held:
+			case err := <-finished:
+				t.Fatalf("summary never reached the hold: %v", err)
+			case <-time.After(10 * time.Second):
+				t.Fatal("summary never reached the hold")
+			}
+			dirs, err := filepath.Glob(filepath.Join(temp, "varve-summary-*", "listing.jsonl"))
+			if err != nil || len(dirs) != 1 {
+				t.Errorf("temporary inventory while held = %v, error = %v, want one", dirs, err)
+			}
+
+			if tc.name == "interrupt" {
+				cancel()
+			}
+			release <- struct{}{}
+			select {
+			case err := <-finished:
+				switch {
+				case tc.name == "interrupt":
+					if !errors.Is(err, context.Canceled) {
+						t.Errorf("interrupted read = %v, want cancellation", err)
+					}
+				case tc.code != "":
+					var failure *apierr.Error
+					if !errors.As(err, &failure) || failure.Code() != tc.code {
+						t.Errorf("summary error = %v, want %s", err, tc.code)
+					}
+				case err != nil:
+					t.Errorf("summary failed: %v", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("held summary did not finish")
+			}
+
+			dirs, err = filepath.Glob(filepath.Join(temp, "varve-summary-*"))
+			if err != nil || len(dirs) != 0 {
+				t.Errorf("temporary inventory after exit = %v, error = %v, want none", dirs, err)
+			}
+		})
+	}
+}
+
+type heldUsageWalk struct{ swathsource.Lister }
+
+func (heldUsageWalk) Walk(ctx context.Context, _ listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	if err := emit(listing.WalkBatch{Entries: []listing.Entry{{
+		Key: []byte("sample"), Kind: listing.KindFile,
+		Size: new(int64(3)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1)),
+	}}}); err != nil {
+		return listing.WalkSummary{}, err
+	}
+	<-ctx.Done()
+	return listing.WalkSummary{Entries: 1}, ctx.Err()
+}
+
+// TestLiveUsageBudgetKeepsDeliveredRows holds a walk after a known row
+// until its own budget ends. The parent is still live to fold that row.
+func TestLiveUsageBudgetKeepsDeliveredRows(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var facts storage.LiveRead
+	walk := &liveUsageWalk{Lister: heldUsageWalk{}, budget: time.Millisecond, facts: &facts}
+	run := usage.Run{Objects: usage.WalkedLiveFilesystem(walk, new(uint64(1)))}
+	result, err := usage.Compute(ctx, run, usage.Request{Components: true, FilesystemMeasures: true})
+	if err != nil || !facts.Stopped || result.Scoped.Objects != 1 || result.Scoped.Bytes != 3 || result.Scoped.Allocation.Bytes != 4096 {
+		t.Fatalf("after budget: result = %+v, stopped = %v, err = %v; want one delivered file", result.Scoped, facts.Stopped, err)
+	}
+}

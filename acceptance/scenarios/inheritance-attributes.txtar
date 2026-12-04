@@ -1,0 +1,15 @@
+# inheritance-attributes: attributes are not inherited. An attribute on lab
+# leaves the path below it with none.
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+varve register lab/atlas/runs/42
+
+varve edit lab --attr-json budget=12
+varve show lab/atlas/runs/42 -o json
+stdin stdout
+exec jq -e '.attributes == {}'
+
+-- lab/atlas/runs/42/result.txt --
+recall 0.71

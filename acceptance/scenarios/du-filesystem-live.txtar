@@ -1,0 +1,102 @@
+# ls on a Filesystem folder reads the inventory in use; ls --live
+# reads one level from the disk now, with no folder totals and nothing of
+# the inventory in their place. late.txt, put on the disk after the
+# inventory, tells the two apart. A live listing records nothing: the
+# registered folder big keeps its observation, and the inventory in use
+# is unchanged.
+#
+# Each path prints after the way to it inside the mount, and a figure of
+# the inventory may be a lower bound with `≥` before it: see du-filesystem.
+
+cp $SCENARIO_HELPERS/cost-summary-fs-tree.sh tree.sh
+cp $SCENARIO_HELPERS/cost-summary-disk-size.sh disk-size.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk already marked for another record, or a mount too large to list.
+exec sh where.sh marker on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh on-a-big-mount
+env PATH=$WORK/bin
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+exec sh tree.sh
+exec sh disk-size.sh lab/data
+capture TOTAL stdout
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve inventory create work
+capture INV stdout '^inv_[0-9a-v]{19}[0g]'
+cp late.txt lab/data/late.txt
+
+varve ls lab/data
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\nNAME +KIND +FILES +ON DISK +MODIFIED +REGISTERED\n'
+stdout '^big +directory +≥?2 +≥?(—|[0-9.]+ (B|KiB|MiB)) +'
+stdout '^small +directory +≥?2 +≥?(—|[0-9.]+ (B|KiB|MiB)) +'
+stdout '^many +directory +≥?1,200 +≥?(—|[0-9.]+ (B|KiB|MiB)) +'
+stdout '^top\.txt +file +1 +(—|[0-9.]+ (B|KiB|MiB)) +'
+! stdout 'late\.txt'
+! stdout 'Folder totals require an inventory'
+! stdout 'Listed live'
+capture ASOF stdout '^Inventory as of (.+ UTC) · [0-9]+[smhd] ago$'
+
+varve ls lab/data -o tsv
+! stdout 'Inventory as of'
+varve ls lab/data -o json
+stdin stdout
+exec jq -e '.listing.source == "inventory" and .listing.inventory_id != null and ([.items[].display_name] | sort) == ["big", "many", "small", "top.txt"]'
+
+varve ls lab/data --live
+stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC · one level\nFor folder totals: varve du lab/data\nNAME +KIND +FILES +ON DISK +MODIFIED +REGISTERED\n'
+stdout '^big +directory +— +— +— *$'
+stdout '^small +directory +— +— +— *$'
+stdout '^many +directory +— +— +— *$'
+stdout '^top\.txt +file +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago *$'
+stdout '^late\.txt +file +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago *$'
+! stdout 'MiB'
+! stdout '1,200'
+! stdout 'Inventory as of'
+varve ls lab/data --live -o json
+stdin stdout
+exec jq -e '.listing.source == "live" and .listing.inventory_id == null and ([.items[] | select(.kind == "directory") | .subtree] | unique) == [null] and ([.items[].display_name] | sort) == ["big", "late.txt", "many", "small", "top.txt"]'
+
+# Registering big takes its figures from that inventory, by its ID and
+# the minute ls printed.
+varve register lab/data/big
+stdout '^Registered work:\S*lab/data/big \((at least )?2 files, (—|[0-9.]+ (B|KiB|MiB)) on disk, from inventory '${INV@R}' of '${ASOF@R}'\)$'
+varve show lab/data/big -o json
+stdin stdout
+exec jq -S .observation
+cp stdout observation-before.json
+exec jq -e '.source == "inventory" and .subtree.file_count == 2' observation-before.json
+
+# A live table marks the registered folder as registered, and no more.
+varve ls lab/data --live
+stdout '^big +directory +— +— +— +[0-9]+[smhd] ago$'
+! stdout 'MiB'
+varve ls lab/data --live -o json
+stdin stdout
+exec jq -e '.items[] | select(.display_name == "big") | .subtree == null and .registration != null'
+varve ls lab/data/big --live
+stdout '^b\.bin +file +1 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago *$'
+stdout '^deep +directory +— +— +— *$'
+
+varve show lab/data/big -o json
+stdin stdout
+exec jq -S .observation
+cmp stdout observation-before.json
+
+varve ls lab/data
+stdout '\AInventory as of '${ASOF@R}' · [0-9]+[smhd] ago\n'
+stdout '^big +directory +≥?2 +≥?(—|[0-9.]+ (B|KiB|MiB)) +'
+! stdout 'late\.txt'
+varve du lab/data -d 0
+stdout '^work:(\S+/)?lab/data +≥?1,205 +≥?'$TOTAL'$'
+
+-- late.txt --
+late

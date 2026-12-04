@@ -1,0 +1,243 @@
+# interface: the command line's root page and its help topics, compared
+# whole with the pages api/v1/cli.yaml gives. The page of each command is
+# in the interface-help-* scenarios, the version in interface-version and
+# the mistakes of the command line in the other interface-* scenarios.
+# Reading help creates no record.
+
+# varve alone, --help, -h and help print the root page on standard
+# output, and nothing on standard error.
+varve
+cmp stdout help/varve.txt
+empty stderr
+varve --help
+cmp stdout help/varve.txt
+empty stderr
+varve -h
+cmp stdout help/varve.txt
+varve help
+cmp stdout help/varve.txt
+
+# The topics have pages of their own.
+varve help targets
+cmp stdout help/topic-targets.txt
+varve help inventories
+cmp stdout help/topic-inventories.txt
+varve help limits
+cmp stdout help/topic-limits.txt
+varve help output
+cmp stdout help/topic-output.txt
+varve help environment
+cmp stdout help/topic-environment.txt
+
+absent $VARVE_HOME
+-- help/varve.txt --
+Varve keeps a record of the folders and prefixes that matter: what they
+are, how big they are, and when that was last read.
+
+Usage:
+  varve COMMAND [ARGUMENTS] [FLAGS]
+
+Start here:
+  varve machine mounts          See this machine's disks
+  varve storage add PATH|URI    Add a disk or a bucket
+  varve register TARGET         Register a folder in it
+  varve paths [TARGET]          List the registered paths at or under TARGET
+  varve show TARGET             Show a registered path's details
+  varve du TARGET               See what a folder or bucket holds
+
+Paths:
+  ls            List the contents of a folder or key prefix
+  paths         List the registered paths at or under TARGET
+  show          Show a registered path's details
+  find          Find registered paths by location, tags, size and age
+  search        Search registered paths and their metadata for text
+  du            Show folder or prefix sizes and estimated Bucket costs
+  summary       Summarize repeating file name layouts under a folder or Bucket prefix
+  register      Register a path and save its metadata
+  edit          Edit a path's description, tags and attributes
+  tag           Set tags on a path or list tags in the record
+  untag         Remove tags set directly on a path
+  unregister    Remove a path's registration
+  relink        Move registrations to where the data now lives
+  refresh       Update measurements for a path and registered paths below it
+
+Things you set up:
+  storage          Manage Filesystems and Buckets in the record
+  machine          View and manage machines in the record
+  cloud-account    Manage cloud accounts in the record
+  inventory        Create, import and manage inventories
+
+Other:
+  status        Show the current record and where your folder fits
+  version       Print the Varve version and build details
+  serve         Serve the local record to other programs
+  ui            Open your record in a browser
+  completion    Print a shell completion script
+  help          Show help for a command or a topic
+
+Flags:
+  -h, --help       Show help for varve or for a command
+      --version    Print the version
+
+A write that registers a path can give it a first size, from the
+inventory in use or else a short read of storage; --no-refresh skips
+it. A batch (register -f) takes it from the inventory only. Nothing
+else reads storage unless its help says so.
+
+Run "varve help COMMAND" for a command, and "varve help targets" for the
+ways to name a path. Start with "varve help model"; the other topics are
+inventories, cost, limits, output and environment. The guide is at
+https://github.com/varveio/varve/tree/main/docs/guide
+-- help/topic-targets.txt --
+A TARGET names one path. There are four ways to write it.
+
+  runs/42, ./runs/42, /mnt/work/atlas
+  D:\Projects\Atlas (Windows)
+      A path on this machine. A word with no colon is always a path; on
+      Windows, so is an absolute drive path such as D:\Projects\Atlas.
+  work:atlas/runs/42
+      A path inside the Filesystem or Bucket called work. work: is its
+      root. An ID does as well: fs_d6jc2s8fctc5g3p2m7g0:atlas
+  devbox:/mnt/work/atlas
+  devbox:D:\Projects\Atlas (Windows)
+      An absolute path on the machine called devbox.
+  s3://example-archive/atlas/2026/
+      A key in a recorded Bucket; also gs:// and az://ACCOUNT/CONTAINER/
+
+After a Filesystem's slug the path is inside it and has no leading
+slash. After a Bucket's slug it is the key, whatever the key begins
+with, with one case apart: a key that begins // after a slug that
+reads as a scheme, which is a slug that begins with a letter and has
+no _. archive://x is a URI, so that key is written after the Bucket's
+ID; lab_disk://x is the key //x of the Bucket lab_disk. After a
+machine's slug it is absolute.
+
+In a Bucket a path is the key to the letter: atlas/2026 and atlas/2026/
+are two paths. In a Filesystem a slash at the end changes nothing.
+
+A file here whose name has a colon is written with a slash before it:
+./a:b
+
+A command that writes through a path on this machine (register,
+edit, tag, untag, unregister, refresh, relink, and a PATH or a
+LOCATION typed as a path) refuses the path when a .. in it comes
+after a symbolic link, or after a name that could not be checked
+for one, and names that link or that name: type the path of the
+folder you mean without ..
+
+Varve prints a path as slug:path, and that form can be typed back.
+A path that holds a character a terminal acts on, or a space at the
+start or end of a name between its slashes, is printed with \u{HEX}
+in its place and cannot: use the labelled form to type where show
+or -o wide prints one, or -o json for the exact path.
+
+A folder that the record knows under another address, such as a
+checkout seen inside a container, is mapped with VARVE_PATH_MAP:
+
+  VARVE_PATH_MAP=/workspaces/proj=mac:/Users/me/proj
+
+Then ./runs in /workspaces/proj is mac:/Users/me/proj/runs. Several
+entries are separated by commas. The map is experimental: its form
+may change. See: varve help environment
+-- help/topic-inventories.txt --
+Inventories and their dates.
+
+An inventory is a saved listing. varve inventory create STORAGE starts
+a listing, and varve inventory show INVENTORY shows its status.
+varve inventory use INVENTORY chooses the completed whole-storage
+listing for ls, du and summary. With no inventory in use, these
+commands read a local disk live if live listing is on.
+varve show TARGET gives the registered path's stored observation,
+which can describe another date.
+
+  Inventory date
+      The inventory date is when the listing finished reading the
+      storage.
+
+When du reads an inventory, its table begins with the date:
+  Inventory as of 2026-11-29 11:00 UTC · 3d ago.
+-- help/topic-limits.txt --
+Reading limits.
+
+A live ls lists one level without recording an observation. Folder
+totals in ls require an inventory. Use --max-duration to bound a live
+du or summary. A live refresh below the root can stop at a requested
+limit, --max-entries or --max-duration. Use --require-full if a
+partial refresh or one that cannot reach a registered path should fail
+without publishing new observations. A Filesystem read can skip
+symlinks and nested mounts under its read rules.
+
+See also: varve help output
+-- help/topic-output.txt --
+-o, --output chooses how a result is printed:
+
+  table   For people, and the default: a table for a list, labelled
+          lines for one thing, one line for a write.
+  wide    A list's table with more columns.
+  tsv     Tab-separated rows with a header row of column names.
+          Null is \N. For cut, awk and spreadsheets.
+  json    The answer of the API, whole. For programs.
+
+Results go to standard output. Errors, warnings and notes go to
+standard error. With -o json a request that was refused or failed,
+or a mistake of the command line, is one JSON object on standard
+error, {"error": {"code", "message", "details", "request_id"}}, and
+code is what a program reads. With -o json a request that was
+answered prints its result on standard output and nothing on
+standard error, whatever the exit code: a command can exit 1 with
+its result there.
+
+A list that takes --limit and --all prints 100 rows unless one of
+them says otherwise. find --group-by takes neither: --group-limit
+caps the values printed for each key.
+
+Exit codes:
+
+  0     Done.
+  1     The command was understood and could not do what was asked.
+  2     The command line itself was wrong; nothing was sent, but for
+        the read storage edit makes before it checks --s3-region and
+        the reads relink makes to know that SRC and DST are in one storage.
+  130   Interrupted.
+
+A number that is only a lower bound is printed as "at least 18", or
+≥18 in a table, never bare. An inventory's lines say it once, before
+the count of files: "(at least 18 files, 4.9 KiB)", and "Files: at
+least 18" above a Size: line that has no such words. In tsv and json
+the number is bare, and a coverage of truncated says it is a lower
+bound: keep the column or member that holds it, coverage
+(result.coverage for an inventory, listing.coverage in the json of
+ls), or in find --group-by a truncated_count above 0. Where a
+read reached its end and its one known shortfall is entries it
+could not read (unread_entries_only beside the coverage in json),
+the numbers print bare and one note says so once: "note: 33 entries
+could not be read", "entry" for a count of one.
+-- help/topic-environment.txt --
+Varve keeps its record in one folder, ~/.varveio.
+
+  VARVE_HOME               Keep the record in this folder instead.
+  VARVE_ENDPOINT           Use the server at this URL: --endpoint.
+  VARVE_TOKEN_FILE         The file that holds its token: --token-file.
+  VARVE_TOKEN              The token itself, when no file is named.
+  VARVE_ALLOW_HTTP_HOSTS   Hosts a plain http:// endpoint may name,
+                           separated by commas: --allow-http-host.
+  VARVE_OUTPUT             The format when -o is not given.
+  VARVE_PATH_MAP           Folders of this machine that the record
+                           knows under another address:
+                           LOCAL=TARGET, separated by commas.
+                           Experimental: its form may change.
+  NO_COLOR                 Set to anything: never use color.
+
+A flag wins over its variable.
+
+VARVE_TOKEN_FILE and VARVE_TOKEN go with VARVE_ENDPOINT: the token
+is sent to that server and to no other, so an --endpoint that names
+another server gets none. When VARVE_ENDPOINT is not set, a plain
+http:// --endpoint at a loopback address gets the token and no
+other endpoint does.
+--token-file gives a server its token whatever is set:
+
+  varve ls --endpoint https://HOST:8443 --token-file FILE
+
+Varve checks for no update and reports no usage: it contacts nothing
+that a command did not name.

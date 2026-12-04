@@ -1,0 +1,25 @@
+type: object
+description: >-
+  The mounts of a machine as its mount table lists them now. It is a
+  report, always returned whole, and not a list in the sense of
+  spec/api/wire-rules.md's paging rule: it has no `items`, `total` or
+  `next_cursor`. A machine has a handful of mounts.
+required: [machine_id, mounts]
+properties:
+  machine_id:
+    oneOf:
+      - $ref: 'MachineID.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: MachineID
+    description: >-
+      The machine reported on, which is the record's own; null when
+      the record has no machine yet (`listMachineMounts`).
+  mounts:
+    type: array
+    description: In path order, each mount before the mounts under it.
+    items:
+      $ref: 'Mount.yaml'
+example:
+  machine_id: mch_d6jc2rofctc5g3p2m7f0
+  mounts: []

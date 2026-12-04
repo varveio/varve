@@ -1,0 +1,18 @@
+  environment: |
+    Varve keeps its record in one folder, ~/.varveio.
+
+    {{environment}}
+
+    A flag wins over its variable.
+
+    VARVE_TOKEN_FILE and VARVE_TOKEN go with VARVE_ENDPOINT: the token
+    is sent to that server and to no other, so an --endpoint that names
+    another server gets none. When VARVE_ENDPOINT is not set, a plain
+    http:// --endpoint at a loopback address gets the token and no
+    other endpoint does.
+    --token-file gives a server its token whatever is set:
+
+      varve ls --endpoint https://HOST:8443 --token-file FILE
+
+    Varve checks for no update and reports no usage: it contacts nothing
+    that a command did not name.

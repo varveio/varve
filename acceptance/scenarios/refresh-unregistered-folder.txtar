@@ -1,0 +1,119 @@
+# Refreshing an unregistered folder updates its registered child and parent,
+# and leaves its sibling and its own registration alone. A new folder with
+# no registered child also goes into the same inventory.
+
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk already marked for another record, or a mount too large to list.
+exec sh where.sh marker on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh on-a-big-mount
+env PATH=$WORK/bin
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+
+env TZ=UTC
+varve machine edit --slug devbox
+exec python3 seed.py $VARVE_HOME/db/varve.db $WORK/tree
+exec sh -c 'printf s >tree/notes/sibling.txt'
+varve register work: --no-refresh
+varve register work:notes --no-refresh
+varve register work:notes/drafts/ready --no-refresh
+varve inventory create work -o json
+capture INV stdout '"id": *"(inv_[0-9a-v]{19}[0g])"'
+exec sh change.sh
+
+varve refresh work:notes/drafts
+stdout '\ARefreshed work:notes/drafts \(3 files, (—|[0-9.]+ (B|KiB|MiB)) on disk\)\n1 registered path under it updated\n\z'
+! varve refresh work:notes/drafts --max-entries 1 --max-duration 1s -o json
+status 1
+stdin stderr
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "max_entry_count"'
+! varve refresh work:notes/drafts --inventory $INV --max-entries 1 -o json
+status 1
+stdin stderr
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "inventory_id"'
+! varve show work:notes/drafts -o json
+status 1
+stdin stderr
+exec jq -e '.error.code == "PATH_NOT_REGISTERED"'
+varve show work:notes/drafts/ready -o json
+stdin stdout
+exec jq -e --arg inv $INV '.observation | .source == "live" and .inventory_id == $inv and .subtree.size_bytes == 6'
+varve show work:notes -o json
+stdin stdout
+exec jq -e --arg inv $INV '.observation | .source == "inventory" and .inventory_id == $inv and .subtree.size_bytes == 10'
+
+varve ls work:notes --all -o json
+stdin stdout
+exec jq -S -f ls.jq
+cp stdout refreshed-ls.json
+varve du work:notes -d 0 -o json
+stdin stdout
+exec jq -S '.subtree'
+cp stdout refreshed-du.json
+varve summary work:notes/drafts -o json
+stdin stdout
+exec jq -S '.subtree'
+cp stdout refreshed-summary.json
+
+varve refresh work:loose -o json
+stdin stdout
+exec jq -e --arg inv $INV 'has("registration") and .registration == null and .inventory_id == $inv and .updated_count == 0 and .unchanged_count == 0 and .subtree.size_bytes == 4'
+varve refresh work:loose
+stdout '\ARefreshed work:loose \(1 file, (—|[0-9.]+ (B|KiB|MiB)) on disk\)\nno registered path under it\n\z'
+varve ls work:loose --all -o json
+stdin stdout
+exec jq -e '.items | map(.display_name) == ["new.txt"]'
+
+# The fresh listing sees the same sibling the range update kept.
+exec cp -p sibling-before tree/notes/sibling.txt
+varve inventory create work
+varve ls work:notes --all -o json
+stdin stdout
+exec jq -S -f ls.jq
+cmp stdout refreshed-ls.json
+varve du work:notes -d 0 -o json
+stdin stdout
+exec jq -S '.subtree'
+cmp stdout refreshed-du.json
+varve summary work:notes/drafts -o json
+stdin stdout
+exec jq -S '.subtree'
+cmp stdout refreshed-summary.json
+
+-- seed.py --
+# Give the scenario a Filesystem rooted at its fixture, as for an imported record.
+from pathlib import Path
+import sqlite3
+import sys
+
+root = Path(sys.argv[2]).resolve().as_uri()
+stamp = "2026-11-29T00:00:00Z"
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute(
+        "INSERT INTO storage_resources (storage_id, slug, resource_kind, declared_locator,"
+        " current_locator, machine_pk, created_at, updated_at, live_listing)"
+        " SELECT ?, 'work', 'filesystem', ?, ?, machine_pk, ?, ?, 1"
+        " FROM machines WHERE name = 'devbox'",
+        (bytes(range(13, 25)), root, root, stamp, stamp),
+    )
+-- tree/notes/drafts/ready/start.txt --
+x
+-- tree/notes/drafts/draft.txt --
+ab
+-- tree/notes/sibling.txt --
+-- change.sh --
+set -eu
+printf abcd >tree/notes/drafts/ready/new.txt
+cp -p tree/notes/sibling.txt sibling-before
+printf sibling-changed >tree/notes/sibling.txt
+mkdir tree/loose
+printf data >tree/loose/new.txt
+-- ls.jq --
+.items | map({display_name, kind, entry, subtree})

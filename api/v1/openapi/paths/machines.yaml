@@ -1,0 +1,24 @@
+get:
+  operationId: listMachines
+  tags: [machines]
+  summary: List recorded machines
+  description: >-
+    Varve reads machines from the record in slug order. The list can include
+    the server's own machine and machines whose Filesystems were brought
+    into the record. The API has no dedicated operation to add or remove a
+    machine.
+  parameters:
+    - $ref: '../components/parameters.yaml#/LimitParam'
+    - $ref: '../components/parameters.yaml#/CursorParam'
+  responses:
+    '200':
+      description: One page of machines.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/MachinePage.yaml'
+          examples:
+            one:
+              $ref: '../components/examples/machines.yaml#/MachinePageStory'
+    default:
+      $ref: '../components/responses.yaml#/Error'

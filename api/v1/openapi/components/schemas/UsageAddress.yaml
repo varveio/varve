@@ -1,0 +1,34 @@
+type: object
+x-experimental: true
+description: |
+  Experimental. How a child of a usage report, and a file row or a
+  folder row of its parts, names what it counts, by the rule a
+  listed entry has
+  (`Entry.path`, `Entry.raw_key`, `Entry.display_name`).
+
+  The full rules are in spec/api/schemas/UsageAddress.md, beside this file.
+required: [path, raw_key, display_name]
+properties:
+  path:
+    type: string
+    nullable: true
+    description: >-
+      The whole path inside the storage, or in a machine's
+      usage on the machine. Null when its bytes are not valid
+      UTF-8.
+  raw_key:
+    type: string
+    format: byte
+    nullable: true
+    description: The bytes of the path when `path` is null; otherwise null.
+  display_name:
+    type: string
+    description: >-
+      The row's own name, for showing: the last component of the
+      path, with the `/` that ends a key prefix kept. Bytes that
+      are not UTF-8 are shown as U+FFFD. Never send it back as a
+      path.
+example:
+  path: atlas/runs/weights.bin
+  raw_key: null
+  display_name: weights.bin

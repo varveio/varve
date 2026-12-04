@@ -1,0 +1,84 @@
+# local-odd-name: a name that is not UTF-8 is listed live, with its bytes
+# and with no path: it can be seen and not addressed. It is no warning.
+# Where the disk refuses to hold such a name, build-odd.sh leaves the
+# folder empty and expects an empty listing.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/targets-local-entries.jq entries.jq
+
+[!linux] skip 'a name that is not UTF-8 is made on Linux'
+
+exec sh build-odd.sh
+exec sh lab-path.sh
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+varve ls lab/odd --live -o json
+cp stdout got-odd.json
+capture LISTED got-odd.json '"observed_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+exec jq -S -f entries.jq got-odd.json
+cmpvars stdout odd-entries.json LISTED
+exec sh raw-key-tail.sh got-odd.json
+cmp stdout odd-tail.txt
+
+-- build-odd.sh --
+# A file whose name has the byte 0xff, which is not UTF-8, and what the
+# listing of lab/odd is then expected to be. A disk that refuses such a name
+# leaves the folder empty, and the listing is expected empty.
+set -eu
+mkdir -p lab/odd
+if printf 'odd\n' 2>/dev/null >"lab/odd/bad-$(printf '\377').txt"; then
+	cp want/entries-odd.json odd-entries.json
+	printf '6f64642f6261642dff2e747874\n' >odd-tail.txt
+else
+	cp want/entries-odd-none.json odd-entries.json
+	printf '\n' >odd-tail.txt
+fi
+-- raw-key-tail.sh --
+# Prints, in hexadecimal, the last 13 bytes of the first entry's raw_key in
+# the listing $1: the bytes of "odd/bad-", 0xff and ".txt". An empty listing
+# prints an empty line.
+set -eu
+jq -r '.items[0].raw_key // empty' "$1" | base64 -d | tail -c 13 | od -An -tx1 | tr -d ' \n'
+printf '\n'
+-- want/entries-odd.json --
+{
+  "entries": [
+    {
+      "has_raw_key": true,
+      "issue": null,
+      "kind": "file",
+      "name": "bad-�.txt",
+      "path": null,
+      "registered": false,
+      "size_bytes": 4,
+      "subtree": null
+    }
+  ],
+  "listing": {
+    "coverage": "full",
+    "inventory_id": null,
+    "nested_mount_count": 0,
+    "observed_at": "@LISTED@",
+    "source": "live"
+  },
+  "next_cursor": null,
+  "total": 1,
+  "warnings": []
+}
+-- want/entries-odd-none.json --
+{
+  "entries": [],
+  "listing": {
+    "coverage": "full",
+    "inventory_id": null,
+    "nested_mount_count": 0,
+    "observed_at": "@LISTED@",
+    "source": "live"
+  },
+  "next_cursor": null,
+  "total": 0,
+  "warnings": []
+}

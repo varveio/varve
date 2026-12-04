@@ -1,0 +1,175 @@
+member: azure_blob
+order: 3
+stored: azblob
+scheme: az
+account: azure
+noun: an Azure container
+identity: [storage_account, container]
+browser-create: []
+read-schema: AzureBlobSettings
+create-schema: NewAzureBlobContainer
+patch-schema: AzureBlobPatch
+settings-schemas: |2
+      AzureBlobSettings:
+        type: object
+        description: |
+          One container of an Azure storage account.
+
+          The full rules are in spec/api/schemas/AzureBlobSettings.md, beside this file.
+        required: [storage_account, container, region, account_kind, redundancy]
+        properties:
+          storage_account:
+            type: string
+            pattern: '^[a-z0-9]{3,24}$'
+            description: The storage account the container is in. Fixed when the Bucket is added.
+          container:
+            type: string
+            minLength: 3
+            maxLength: 63
+            pattern: '^([a-z0-9]+(-[a-z0-9]+)*|\$root|\$web|\$logs)$'
+            description: The container's name. Fixed when the Bucket is added.
+          region:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[a-z0-9-]+$'
+            nullable: true
+            description: The Azure location the storage account is priced at, in lowercase, such as `eastus`; null when not stated.
+          account_kind:
+            oneOf:
+              - $ref: 'settings-schemas.yaml#/AzureAccountKind'
+              - $ref: 'NullValue.yaml'
+            nullable: true
+            x-go-type: AzureAccountKind
+          redundancy:
+            oneOf:
+              - $ref: 'settings-schemas.yaml#/AzureRedundancy'
+              - $ref: 'NullValue.yaml'
+            nullable: true
+            x-go-type: AzureRedundancy
+        example:
+          storage_account: mediastore
+          container: images
+          region: eastus
+          account_kind: StorageV2
+          redundancy: LRS
+      AzureAccountKind:
+        type: string
+        description: >-
+          An Azure storage account's kind, in Azure's own spelling:
+          general-purpose v2, or the legacy Blob Storage account.
+        enum: [StorageV2, BlobStorage]
+        example: StorageV2
+      AzureRedundancy:
+        type: string
+        description: An Azure storage account's redundancy, in Azure's own spelling.
+        enum: [LRS, ZRS, GRS, RA-GRS, GZRS, RA-GZRS]
+        example: LRS
+create-schemas: |2
+      NewAzureBlobContainer:
+        type: object
+        description: >-
+          An Azure container to add. The members mean what they mean in
+          `AzureBlobSettings`; `region`, `account_kind` and `redundancy` are
+          given together or not at all.
+        additionalProperties: false
+        required: [storage_account, container]
+        properties:
+          storage_account:
+            type: string
+            pattern: '^[a-z0-9]{3,24}$'
+          container:
+            type: string
+            minLength: 3
+            maxLength: 63
+            pattern: '^([a-z0-9]+(-[a-z0-9]+)*|\$root|\$web|\$logs)$'
+          region:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[a-z0-9-]+$'
+          account_kind:
+            $ref: 'settings-schemas.yaml#/AzureAccountKind'
+          redundancy:
+            $ref: 'settings-schemas.yaml#/AzureRedundancy'
+        example:
+          storage_account: mediastore
+          container: images
+patch-schemas: |2
+      AzureBlobPatch:
+        type: object
+        description: >-
+          The part of a storage's patch that only an Azure container takes:
+          how its storage account is priced. The patch is refused unless,
+          after it, the three are all set or all null. It changes this
+          container alone, unless the call gives `all_containers`
+          (`updateStorage`).
+        additionalProperties: false
+        properties:
+          region:
+            type: string
+            nullable: true
+            minLength: 1
+            maxLength: 128
+            x-go-type: wire.Field[string]
+            x-go-type-import:
+              path: github.com/varveio/varve/internal/wire
+            x-go-type-skip-optional-pointer: true
+            x-omitzero: true
+          account_kind:
+            type: string
+            nullable: true
+            description: An `AzureAccountKind`.
+            x-go-type: wire.Field[string]
+            x-go-type-import:
+              path: github.com/varveio/varve/internal/wire
+            x-go-type-skip-optional-pointer: true
+            x-omitzero: true
+          redundancy:
+            type: string
+            nullable: true
+            description: An `AzureRedundancy`.
+            x-go-type: wire.Field[string]
+            x-go-type-import:
+              path: github.com/varveio/varve/internal/wire
+            x-go-type-skip-optional-pointer: true
+            x-omitzero: true
+        example:
+          region: westeurope
+          account_kind: StorageV2
+          redundancy: ZRS
+cli-add-flags: |2
+        - name: azure-region
+          value: REGION
+          for: 'az://'
+          sends: settings.region
+          help: Set the storage account's region (for example, eastus)
+        - name: azure-account-kind
+          value: KIND
+          for: 'az://'
+          sends: settings.account_kind
+          help: 'StorageV2 or BlobStorage'
+        - name: azure-redundancy
+          value: REDUNDANCY
+          for: 'az://'
+          sends: settings.redundancy
+          help: 'LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS'
+cli-edit-flags: |2
+        - name: azure-region
+          value: REGION
+          sends: settings.region
+          help: Set the Azure container's region (for example, eastus)
+        - name: azure-account-kind
+          value: KIND
+          sends: settings.account_kind
+          help: Set the Azure account kind (StorageV2 or BlobStorage)
+        - name: azure-redundancy
+          value: REDUNDANCY
+          sends: settings.redundancy
+          help: Set the Azure account redundancy (for example, LRS)
+        - name: remove-azure-pricing
+          sends: 'Clear the container’s region, account kind and redundancy. [Rules](spec/cli/commands/storage-edit.md#removing-azure-pricing).'
+          help: Clear the container's recorded region, account kind and redundancy
+        - name: all-containers
+          sends: 'all_containers: true'
+          help: Apply this container's region, account kind and redundancy to every recorded container in its storage account

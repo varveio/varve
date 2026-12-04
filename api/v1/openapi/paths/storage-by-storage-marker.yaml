@@ -1,0 +1,37 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+post:
+  operationId: writeStorageMarker
+  tags: [storage]
+  summary: Write a Filesystem marker on disk
+  description: |
+    Varve creates `.varveio-fs` at the top of a local Filesystem's mount.
+    The marker holds the Filesystem ID, so Varve can recognise the disk when
+    it mounts again.
+
+    Varve leaves any existing marker in place. Once the call succeeds, the
+    record requires the disk to carry its matching marker. Varve writes to
+    storage only when you ask it to write a marker.
+
+    The full rules are in spec/api/writeStorageMarker.md, beside this file.
+  requestBody:
+    required: false
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/WriteMarkerRequest.yaml'
+        examples:
+          plain:
+            $ref: '../components/examples/storage-by-storage-marker.yaml#/WriteMarkerRequestPlain'
+  responses:
+    '200':
+      description: The Filesystem and what was done with its marker.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/WriteMarkerResult.yaml'
+          examples:
+            written:
+              $ref: '../components/examples/storage-by-storage-marker.yaml#/WriteMarkerResultWritten'
+    default:
+      $ref: '../components/responses.yaml#/Error'

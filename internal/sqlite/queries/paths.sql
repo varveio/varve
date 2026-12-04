@@ -1,0 +1,323 @@
+-- name: InsertEmptyRegisteredPath :exec
+INSERT INTO paths (
+  storage_pk,
+  path,
+  description,
+  registered_at,
+  updated_at
+) VALUES (
+  sqlc.arg(storage_pk),
+  '',
+  sqlc.narg(description),
+  sqlc.arg(registered_at),
+  sqlc.arg(updated_at)
+);
+
+-- name: GetRegisteredPath :one
+SELECT
+  registration_pk,
+  description,
+  registered_at,
+  updated_at,
+  refresh_generation,
+  kind,
+  coverage,
+  entry_size_bytes,
+  entry_allocated_bytes,
+  entry_last_modified_at,
+  subtree_file_count,
+  subtree_size_bytes,
+  subtree_allocated_bytes,
+  subtree_last_modified_at,
+  subtree_unsized_files,
+  subtree_unmeasured_entries,
+  observed_at,
+  permission_denied_count,
+  nested_mount_count,
+  symlink_count,
+  over_budget_count,
+  io_error_count,
+  unread_entries_only,
+  observation_source,
+  observation_inventory_id,
+  observation_run,
+  version_inventory_id,
+  version_manifest_sha256
+FROM paths
+WHERE storage_pk = ?
+  AND path = ?;
+
+-- name: ListRegisteredDescendantPathsAtRoot :many
+SELECT path
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path > ''
+ORDER BY path COLLATE BINARY;
+
+-- name: ListRegisteredDescendantPathsInRange :many
+SELECT path
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path > sqlc.arg(lower_path)
+  AND path < sqlc.arg(upper_path)
+ORDER BY path COLLATE BINARY;
+
+-- name: ListStoragePaths :many
+SELECT path
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+ORDER BY path COLLATE BINARY;
+
+-- name: ListStoragePathsInRange :many
+SELECT path
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path >= sqlc.arg(lower_path)
+  AND path < sqlc.arg(upper_path)
+ORDER BY path COLLATE BINARY;
+
+-- name: ListTagsForPaths :many
+SELECT
+  path,
+  key,
+  value
+FROM path_tags
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path IN (sqlc.slice('paths'))
+ORDER BY
+  path,
+  key;
+
+-- name: ListFilterTags :many
+SELECT
+  path,
+  key,
+  value
+FROM path_tags
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND key IN (sqlc.slice('keys'))
+ORDER BY
+  path,
+  key;
+
+-- name: ListAttributesForPath :many
+SELECT
+  key,
+  value_json
+FROM path_attributes
+WHERE storage_pk = ?
+  AND path = ?
+ORDER BY key;
+
+-- name: ListStorageTagKeys :many
+SELECT
+  tags.key,
+  COUNT(*) AS registered_count
+FROM path_tags AS tags
+GROUP BY tags.key
+ORDER BY tags.key;
+
+-- name: ListUsagePaths :many
+SELECT
+  path,
+  description
+FROM paths
+WHERE storage_pk = ?
+ORDER BY path;
+
+-- name: ListUsageTags :many
+SELECT
+  path,
+  key,
+  value
+FROM path_tags
+WHERE storage_pk = ?
+ORDER BY path, key;
+
+-- name: UpsertRegistration :execresult
+INSERT INTO paths (
+  storage_pk,
+  path,
+  registered_at,
+  updated_at
+) VALUES (
+  ?,
+  ?,
+  ?,
+  ?
+)
+ON CONFLICT(storage_pk, path) DO NOTHING;
+
+-- name: SetDescription :execresult
+UPDATE paths
+SET
+  description = ?,
+  updated_at = ?
+WHERE storage_pk = ?
+  AND path = ?
+  AND description IS NOT ?;
+
+-- name: SetVarveHomeDescription :exec
+-- The varve home's row, just inserted by Varve: its description, and the
+-- mark that Varve registered it.
+UPDATE paths
+SET
+  description = sqlc.arg(description),
+  varve_home = 1,
+  updated_at = sqlc.arg(updated_at)
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path);
+
+-- name: ClearDescription :execresult
+UPDATE paths
+SET
+  description = NULL,
+  updated_at = ?
+WHERE storage_pk = ?
+  AND path = ?
+  AND description IS NOT NULL;
+
+-- name: UpsertTag :execresult
+INSERT INTO path_tags (
+  storage_pk,
+  path,
+  key,
+  value
+) VALUES (
+  ?,
+  ?,
+  ?,
+  ?
+)
+ON CONFLICT(storage_pk, path, key) DO UPDATE SET
+  value = excluded.value
+WHERE path_tags.value <> excluded.value;
+
+-- name: DeleteDirectTag :execresult
+DELETE FROM path_tags
+WHERE storage_pk = ?
+  AND path = ?
+  AND key = ?;
+
+-- name: UpsertAttribute :execresult
+INSERT INTO path_attributes (
+  storage_pk,
+  path,
+  key,
+  value_json
+) VALUES (
+  ?,
+  ?,
+  ?,
+  ?
+)
+ON CONFLICT(storage_pk, path, key) DO UPDATE SET
+  value_json = excluded.value_json
+WHERE path_attributes.value_json <> excluded.value_json;
+
+-- name: DeleteDirectAttribute :execresult
+DELETE FROM path_attributes
+WHERE storage_pk = ?
+  AND path = ?
+  AND key = ?;
+
+-- name: TouchRegisteredPath :exec
+UPDATE paths
+SET updated_at = ?
+WHERE storage_pk = ?
+  AND path = ?;
+
+-- name: DeleteWritableTags :execresult
+DELETE FROM path_tags
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path)
+  AND NOT key GLOB CAST(sqlc.arg(reserved_glob) AS TEXT);
+
+-- name: DeleteWritableAttributes :execresult
+DELETE FROM path_attributes
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path)
+  AND NOT key GLOB CAST(sqlc.arg(reserved_glob) AS TEXT);
+
+-- name: GetStoragePKWithSlug :one
+SELECT storage_pk
+FROM storage_resources
+WHERE resource_kind = sqlc.arg(resource_kind)
+  AND storage_id = sqlc.arg(storage_id)
+  AND slug = CAST(sqlc.arg(slug) AS TEXT);
+
+-- name: DeleteRegisteredPath :execrows
+DELETE FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path)
+  AND path <> '';
+
+-- name: GetFirstReservedKey :one
+-- The first key in Varve's namespace among the direct tags and attributes
+-- of one path, '' when it has none.
+SELECT CAST(coalesce(min(key), '') AS TEXT) AS reserved_key
+FROM (
+  SELECT tag.key
+  FROM path_tags AS tag
+  WHERE tag.storage_pk = sqlc.arg(storage_pk)
+    AND tag.path = sqlc.arg(path)
+    AND tag.key GLOB CAST(sqlc.arg(reserved_glob) AS TEXT)
+  UNION ALL
+  SELECT attribute.key
+  FROM path_attributes AS attribute
+  WHERE attribute.storage_pk = sqlc.arg(storage_pk)
+    AND attribute.path = sqlc.arg(path)
+    AND attribute.key GLOB CAST(sqlc.arg(reserved_glob) AS TEXT)
+);
+
+-- name: CopyRegisteredPath :execrows
+-- A new row at to_path with the description of the row at from_path, made
+-- at now and with no observation.
+INSERT INTO paths (
+  storage_pk,
+  path,
+  description,
+  registered_at,
+  updated_at
+)
+SELECT
+  source.storage_pk,
+  CAST(sqlc.arg(to_path) AS TEXT),
+  source.description,
+  CAST(sqlc.arg(now) AS TEXT),
+  CAST(sqlc.arg(now) AS TEXT)
+FROM paths AS source
+WHERE source.storage_pk = sqlc.arg(storage_pk)
+  AND source.path = sqlc.arg(from_path);
+
+-- name: CopyPathTags :exec
+INSERT INTO path_tags (
+  storage_pk,
+  path,
+  key,
+  value
+)
+SELECT
+  source.storage_pk,
+  CAST(sqlc.arg(to_path) AS TEXT),
+  source.key,
+  source.value
+FROM path_tags AS source
+WHERE source.storage_pk = sqlc.arg(storage_pk)
+  AND source.path = sqlc.arg(from_path);
+
+-- name: CopyPathAttributes :exec
+INSERT INTO path_attributes (
+  storage_pk,
+  path,
+  key,
+  value_json
+)
+SELECT
+  source.storage_pk,
+  CAST(sqlc.arg(to_path) AS TEXT),
+  source.key,
+  source.value_json
+FROM path_attributes AS source
+WHERE source.storage_pk = sqlc.arg(storage_pk)
+  AND source.path = sqlc.arg(from_path);

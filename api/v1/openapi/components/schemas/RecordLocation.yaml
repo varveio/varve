@@ -1,0 +1,30 @@
+x-experimental: true
+description: |
+  Experimental, with the status view. Where a client is, as the
+  client found it, one of four.
+
+  The full rules are in spec/api/schemas/RecordLocation.md, beside this file.
+oneOf:
+  - $ref: 'StoragePath.yaml'
+  - $ref: 'MachineScope.yaml'
+  - type: object
+    additionalProperties: false
+    required: [unplaced]
+    properties:
+      unplaced:
+        type: string
+        description: >-
+          Why there is no place, which `here.state` then repeats.
+        enum: [outside_recorded_filesystem, unavailable, ambiguous, conflicting]
+  - type: object
+    additionalProperties: false
+    required: [id, path]
+    properties:
+      id:
+        type: string
+        description: The one character `-`, the record's own machine.
+        enum: ['-']
+      path:
+        type: string
+        description: An absolute path on that machine, `/`-separated.
+        minLength: 1

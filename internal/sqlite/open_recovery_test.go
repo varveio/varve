@@ -1,0 +1,580 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package sqlite
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/pressly/goose/v3/database"
+)
+
+// recordOpen is one of the two ways the production path opens a record.
+type recordOpen struct {
+	name string
+	open func(ctx context.Context, path string) (*Store, error)
+}
+
+var recordOpens = []recordOpen{
+	{name: "Open", open: Open},
+	{name: "OpenRead", open: func(ctx context.Context, path string) (*Store, error) {
+		store, exists, err := OpenRead(ctx, path)
+		if err == nil && !exists {
+			return nil, os.ErrNotExist
+		}
+		return store, err
+	}},
+}
+
+// TestOpenRecoversAFirstOpenCutShort leaves each state a first open can
+// leave behind when its process dies before the schema is committed, and
+// opens it as the production path does.
+func TestOpenRecoversAFirstOpenCutShort(t *testing.T) {
+	interrupted := []struct {
+		name  string
+		leave func(t *testing.T, path string)
+	}{
+		{name: "empty file", leave: leaveEmptyFile},
+		{name: "database with no tables", leave: leaveDatabaseWithNoTables},
+		{name: "version table without schema", leave: leaveVersionTableOnly},
+		{name: "lock file of a dead process", leave: leaveLockFile},
+		{name: "empty write-ahead files beside an empty file", leave: leaveEmptyWriteAheadFiles},
+		{name: "write-ahead log holding the version table", leave: leaveWriteAheadLog},
+	}
+
+	want := schemaOf(t, freshRecord(t))
+	for _, state := range interrupted {
+		for _, opening := range recordOpens {
+			t.Run(state.name+"/"+opening.name, func(t *testing.T) {
+				ctx := context.Background()
+				path := filepath.Join(t.TempDir(), "home", "varve.db")
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				state.leave(t, path)
+
+				for attempt := 1; attempt <= 2; attempt++ {
+					store, err := opening.open(ctx, path)
+					if err != nil {
+						t.Fatalf("open %d: %v", attempt, err)
+					}
+					if err := store.Close(); err != nil {
+						t.Fatal(err)
+					}
+					if got := schemaOf(t, path); !reflect.DeepEqual(got, want) {
+						t.Fatalf("schema after open %d = %v, want %v", attempt, got, want)
+					}
+					assertSchemaVersion(t, path, latestSchemaVersion)
+				}
+			})
+		}
+	}
+}
+
+// TestOpenRefusesADatabaseItCannotRecover covers files that are not a first
+// open cut short: each is refused and left byte for byte as it was.
+func TestOpenRefusesADatabaseItCannotRecover(t *testing.T) {
+	refused := []struct {
+		name      string
+		leave     func(t *testing.T, path string)
+		refusal   string
+		namesFile bool
+		sidecar   string
+	}{
+		{name: "not a SQLite database", leave: leaveTextFile, refusal: "ping database for schema validation: file is not a database"},
+		{name: "tables without a version table", leave: leaveTablesWithoutVersion, refusal: "is not a record this binary can open", namesFile: true},
+		{name: "version 0 beside tables", leave: leaveTablesAtVersionZero, refusal: "is not a record this binary can open", namesFile: true},
+		{name: "empty version table", leave: leaveEmptyVersionTable, refusal: "is not a record this binary can open", namesFile: true},
+		{name: "version table holding only an unapplied row", leave: leaveUnappliedVersionOnly, refusal: "is not a record this binary can open", namesFile: true},
+		{name: "unapplied version 1 beside the zero row", leave: leaveUnappliedVersionBesideZero, refusal: "is not a record this binary can open", namesFile: true},
+		{name: "sequence table left by a dropped table", leave: leaveSequenceTableOnly, refusal: "is not a record this binary can open", namesFile: true},
+		{name: "trigger on the version table", leave: leaveVersionTableWithTrigger, refusal: "is not a record this binary can open", namesFile: true},
+		{name: "view named as the version table", leave: leaveVersionView, refusal: "is not a record this binary can open", namesFile: true},
+		{name: "version table with another column", leave: leaveVersionTableWithExtraColumn, refusal: "is not a record this binary can open", namesFile: true},
+		{name: "sequence row goose does not leave", leave: leaveEditedSequence, refusal: "is not a record this binary can open", namesFile: true},
+		{name: "foreign table in WAL", leave: leaveForeignWAL, refusal: "is not a record this binary can open", namesFile: true, sidecar: "-wal"},
+		{name: "version 999 in WAL", leave: leaveNewerWAL, refusal: "schema version 999 is newer than supported", sidecar: "-wal"},
+		{name: "foreign file with hot journal", leave: leaveHotJournal, refusal: "is accessible and writable", sidecar: "-journal"},
+	}
+
+	for _, state := range refused {
+		for _, opening := range recordOpens {
+			t.Run(state.name+"/"+opening.name, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "varve.db")
+				state.leave(t, path)
+				files := []string{path}
+				// Both read-only validation paths update bytes in the copied -shm index today.
+				if state.sidecar != "" {
+					files = append(files, path+state.sidecar)
+				}
+				before := make(map[string][]byte)
+				for _, file := range files {
+					before[file] = readFixtureFile(t, file)
+				}
+
+				store, err := opening.open(context.Background(), path)
+				if err == nil || store != nil || !strings.Contains(err.Error(), state.refusal) {
+					t.Errorf("open = (%v, %v), want refusal %q", store, err, state.refusal)
+				}
+				if store != nil {
+					defer store.Close()
+				}
+				if state.namesFile && err != nil && !strings.Contains(err.Error(), path) {
+					t.Errorf("refusal %q does not name %s", err, path)
+				}
+
+				for _, file := range files {
+					after, err := os.ReadFile(file)
+					if err != nil {
+						t.Error(err)
+					} else if !bytes.Equal(before[file], after) {
+						t.Errorf("refusal changed %s", filepath.Base(file))
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestOpenWithHeldWriter(t *testing.T) {
+	path := freshRecord(t)
+	writer := rawDatabase(t, path)
+	defer writer.Close()
+
+	tx, err := writer.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("UPDATE goose_db_version SET version_id = version_id WHERE version_id = 0"); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatalf("Open with writer held: %v", err)
+	}
+	defer store.Close()
+}
+
+func TestOpenReadMigratesEmptyFileAndReturnsReadOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "varve.db")
+	leaveEmptyFile(t, path)
+
+	store, exists, err := OpenRead(context.Background(), path)
+	if err != nil || !exists || store == nil {
+		t.Fatalf("OpenRead = (%v, %v, %v), want an existing record", store, exists, err)
+	}
+	defer store.Close()
+
+	if got, want := schemaOf(t, path), schemaOf(t, freshRecord(t)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("migrated schema = %v, want %v", got, want)
+	}
+	assertSchemaVersion(t, path, latestSchemaVersion)
+	if _, err := store.db.Exec("CREATE TABLE writable_probe (id INTEGER)"); err == nil || !strings.Contains(err.Error(), "readonly") {
+		t.Fatalf("write through OpenRead = %v, want readonly refusal", err)
+	}
+}
+
+// TestOpenFindsAVersionTableSpelledInCapitals opens a current record whose
+// version table is named in capitals, which SQLite resolves as it resolves
+// goose_db_version.
+func TestOpenFindsAVersionTableSpelledInCapitals(t *testing.T) {
+	for _, opening := range recordOpens {
+		t.Run(opening.name, func(t *testing.T) {
+			path := freshRecord(t)
+			db := rollbackDatabase(t, path)
+			execAll(t, db,
+				"ALTER TABLE goose_db_version RENAME TO goose_db_version_renamed",
+				"ALTER TABLE goose_db_version_renamed RENAME TO GOOSE_DB_VERSION",
+			)
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			for attempt := 1; attempt <= 2; attempt++ {
+				store, err := opening.open(context.Background(), path)
+				if err != nil {
+					t.Fatalf("open %d: %v", attempt, err)
+				}
+				if err := store.Close(); err != nil {
+					t.Fatal(err)
+				}
+				assertSchemaVersion(t, path, latestSchemaVersion)
+			}
+		})
+	}
+}
+
+func leaveEmptyFile(t *testing.T, path string) {
+	t.Helper()
+
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveDatabaseWithNoTables(t *testing.T, path string) {
+	t.Helper()
+
+	db := rawDatabase(t, path)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Size() == 0 {
+		t.Fatalf("database with no tables = (%v, %v), want a SQLite header", info, err)
+	}
+}
+
+// leaveVersionTableOnly commits goose's version table and its zero row, the
+// first of the two transactions a first open runs, and stops.
+func leaveVersionTableOnly(t *testing.T, path string) {
+	t.Helper()
+
+	db := rawDatabase(t, path)
+	leaveVersionTable(t, db)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveLockFile(t *testing.T, path string) {
+	t.Helper()
+
+	leaveEmptyFile(t, path)
+	if err := os.WriteFile(path+".migrate.lock", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveEmptyWriteAheadFiles(t *testing.T, path string) {
+	t.Helper()
+
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		leaveEmptyFile(t, path+suffix)
+	}
+}
+
+// leaveWriteAheadLog copies the files of a database whose connection is still
+// open, as a process that died holding it leaves them: the version table is
+// committed to the -wal file and not checkpointed into the database.
+func leaveWriteAheadLog(t *testing.T, path string) {
+	t.Helper()
+
+	source := filepath.Join(t.TempDir(), "varve.db")
+	db := rawDatabase(t, source)
+	defer db.Close()
+	leaveVersionTable(t, db)
+
+	copyLiveWAL(t, source, path)
+}
+
+func leaveForeignWAL(t *testing.T, path string) {
+	t.Helper()
+
+	source := filepath.Join(t.TempDir(), "varve.db")
+	db := rawDatabase(t, source)
+	defer db.Close()
+	execAll(t, db, "CREATE TABLE notes (body TEXT)")
+	copyLiveWAL(t, source, path)
+}
+
+func leaveNewerWAL(t *testing.T, path string) {
+	t.Helper()
+
+	source := freshRecord(t)
+	db := rawDatabase(t, source)
+	defer db.Close()
+	execAll(t, db, "INSERT INTO goose_db_version (version_id, is_applied) VALUES (999, 1)")
+	copyLiveWAL(t, source, path)
+}
+
+func leaveHotJournal(t *testing.T, path string) {
+	t.Helper()
+
+	source := filepath.Join(t.TempDir(), "varve.db")
+	db := rollbackDatabase(t, source)
+	defer db.Close()
+	// Spill dirty pages before copying the still-uncommitted transaction.
+	execAll(t, db,
+		"PRAGMA cache_size = 5",
+		"CREATE TABLE notes (body BLOB)",
+		"INSERT INTO notes VALUES (zeroblob(131072))",
+		"BEGIN IMMEDIATE",
+		"UPDATE notes SET body = randomblob(131072)",
+	)
+	copyFixtureFiles(t, source, path, "", "-journal")
+}
+
+func readFixtureFile(t *testing.T, path string) []byte {
+	t.Helper()
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return content
+}
+
+func copyFixtureFiles(t *testing.T, source, path string, suffixes ...string) {
+	t.Helper()
+
+	for _, suffix := range suffixes {
+		if err := os.WriteFile(path+suffix, readFixtureFile(t, source+suffix), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func copyLiveWAL(t *testing.T, source, path string) {
+	t.Helper()
+
+	copyFixtureFiles(t, source, path, "", "-wal", "-shm")
+	if info, err := os.Stat(path + "-wal"); err != nil || info.Size() == 0 {
+		t.Fatalf("write-ahead log = (%v, %v), want committed frames", info, err)
+	}
+}
+
+func leaveTextFile(t *testing.T, path string) {
+	t.Helper()
+
+	if err := os.WriteFile(path, bytes.Repeat([]byte("not a database\n"), 100), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveTablesWithoutVersion(t *testing.T, path string) {
+	t.Helper()
+
+	db := rawDatabase(t, path)
+	if _, err := db.Exec("CREATE TABLE machines (name TEXT); INSERT INTO machines VALUES ('work')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveTablesAtVersionZero(t *testing.T, path string) {
+	t.Helper()
+
+	leaveTablesWithoutVersion(t, path)
+	db := rawDatabase(t, path)
+	leaveVersionTable(t, db)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The fixtures below are in rollback-journal mode, so a writable open that
+// switches the file to write-ahead logging changes its bytes.
+
+func leaveEmptyVersionTable(t *testing.T, path string) {
+	t.Helper()
+
+	db := rollbackDatabase(t, path)
+	execAll(t, db, gooseVersionTable)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveUnappliedVersionOnly(t *testing.T, path string) {
+	t.Helper()
+
+	db := rollbackDatabase(t, path)
+	execAll(t, db,
+		gooseVersionTable,
+		"INSERT INTO goose_db_version (version_id, is_applied) VALUES (1, 0)",
+	)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveUnappliedVersionBesideZero(t *testing.T, path string) {
+	t.Helper()
+
+	db := rollbackDatabase(t, path)
+	execAll(t, db,
+		gooseVersionTable,
+		"INSERT INTO goose_db_version (version_id, is_applied) VALUES (0, 1)",
+		"INSERT INTO goose_db_version (version_id, is_applied) VALUES (1, 0)",
+	)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveSequenceTableOnly(t *testing.T, path string) {
+	t.Helper()
+
+	db := rollbackDatabase(t, path)
+	execAll(t, db,
+		"CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT)",
+		"INSERT INTO notes (body) VALUES ('work')",
+		"DROP TABLE notes",
+	)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveVersionTableWithTrigger(t *testing.T, path string) {
+	t.Helper()
+
+	db := rollbackDatabase(t, path)
+	execAll(t, db,
+		gooseVersionTable,
+		"INSERT INTO goose_db_version (version_id, is_applied) VALUES (0, 1)",
+		"CREATE TRIGGER refuse_versions BEFORE INSERT ON goose_db_version BEGIN SELECT RAISE(ABORT, 'refused'); END",
+	)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveVersionView(t *testing.T, path string) {
+	t.Helper()
+
+	db := rollbackDatabase(t, path)
+	execAll(t, db, "CREATE VIEW goose_db_version AS SELECT 0 AS version_id, 1 AS is_applied")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveVersionTableWithExtraColumn(t *testing.T, path string) {
+	t.Helper()
+
+	db := rollbackDatabase(t, path)
+	execAll(t, db,
+		strings.Replace(gooseVersionTable, "tstamp TIMESTAMP", "notes TEXT,\n\ttstamp TIMESTAMP", 1),
+		"INSERT INTO goose_db_version (version_id, is_applied, notes) VALUES (0, 1, 'work')",
+	)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaveEditedSequence(t *testing.T, path string) {
+	t.Helper()
+
+	db := rollbackDatabase(t, path)
+	execAll(t, db,
+		gooseVersionTable,
+		"INSERT INTO goose_db_version (version_id, is_applied) VALUES (0, 1)",
+		"UPDATE sqlite_sequence SET seq = 42",
+	)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// gooseVersionTable is the version table as the pinned goose creates it.
+const gooseVersionTable = `CREATE TABLE goose_db_version (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	version_id INTEGER NOT NULL,
+	is_applied INTEGER NOT NULL,
+	tstamp TIMESTAMP DEFAULT (datetime('now'))
+)`
+
+func execAll(t *testing.T, db *sql.DB, statements ...string) {
+	t.Helper()
+
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// rollbackDatabase opens path in SQLite's default rollback-journal mode.
+func rollbackDatabase(t *testing.T, path string) *sql.DB {
+	t.Helper()
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	return db
+}
+
+func leaveVersionTable(t *testing.T, db *sql.DB) {
+	t.Helper()
+
+	store, err := database.NewStore(database.DialectSQLite3, "goose_db_version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := store.CreateVersionTable(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Insert(ctx, db, database.InsertRequest{Version: 0}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// rawDatabase opens path in WAL mode without creating the record schema.
+func rawDatabase(t *testing.T, path string) *sql.DB {
+	t.Helper()
+
+	db, err := openDatabase(context.Background(), writableDataSourceName(path, "rwc")+"&_pragma=journal_mode(WAL)", "database")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func freshRecord(t *testing.T) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "varve.db")
+	store, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// schemaOf lists every object of the database's schema with its statement.
+func schemaOf(t *testing.T, path string) []string {
+	t.Helper()
+
+	db, err := sql.Open("sqlite", readDataSourceName(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	rows, err := db.Query("SELECT type || ' ' || name || ' ' || coalesce(sql, '') FROM sqlite_schema ORDER BY type, name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+
+	var objects []string
+	for rows.Next() {
+		var object string
+		if err := rows.Scan(&object); err != nil {
+			t.Fatal(err)
+		}
+		objects = append(objects, object)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return objects
+}

@@ -1,0 +1,55 @@
+{
+  "format": "seekparquet",
+  "format_version": 0,
+  "draft_revision": 1,
+  "schema_id": "swath/s3-objects/v1",
+  "parts": [
+    {
+      "path": "data/part-00000.parquet",
+      "rows": 1050,
+      "bytes": 3957,
+      "min_key_base64": "YQ==",
+      "max_key_base64": "YnVsay8wMTA0Mw==",
+      "sha256": "1a4e93cf6d25f6a54e2508cd269ce44ec1d86b2feebde345a15233f114636985"
+    },
+    {
+      "path": "data/part-00001.parquet",
+      "rows": 59,
+      "bytes": 2653,
+      "min_key_base64": "YnVsay8wMTA0NA==",
+      "max_key_base64": "eg==",
+      "sha256": "dda878744bd8e3cbeff2743516eb95f7994c22206990b9c4b5b85584f75af1c3"
+    }
+  ],
+  "extensions": {
+    "swath": {
+      "version": 1,
+      "published_at": "2026-11-18T00:59:56.572320Z",
+      "source": {
+        "kind": "s3",
+        "uri": "s3://fixture-bucket",
+        "container": "fixture-bucket"
+      },
+      "scope": {
+        "kind": "whole"
+      },
+      "coverage": {
+        "complete": true,
+        "stop_reason": "end_of_scope",
+        "unreadable": 0,
+        "exclusions": [],
+        "filters": [],
+        "listing_started_at": "2026-11-18T00:59:56.539905Z",
+        "listing_finished_at": "2026-11-18T00:59:56.569791Z"
+      },
+      "collected": {
+        "columns": []
+      },
+      "committed_object_bytes": 606685
+    }
+  },
+  "key": {
+    "column": "key",
+    "unique": true
+  }
+}

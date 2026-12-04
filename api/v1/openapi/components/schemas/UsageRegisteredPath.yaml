@@ -1,0 +1,36 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental.
+  One registered path in a usage report, with what it holds itself and
+  what it holds in all.
+required: [path, description, own, subtree]
+properties:
+  path:
+    type: string
+  description:
+    type: string
+    nullable: true
+  own:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: The files this is the nearest registered path of.
+  subtree:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: Every file at or under it, those of the registered paths below it included.
+example:
+  path: atlas/2026/
+  description: Atlas results kept for the 2026 paper
+  own:
+    file_count: 310
+    size_bytes: 8246337208
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+  subtree:
+    file_count: 310
+    size_bytes: 8246337208
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0

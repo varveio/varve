@@ -1,0 +1,8 @@
+anyOf:
+  - $ref: 'FilesystemSettings.yaml'
+# providers:begin read-any-of
+  - $ref: 'settings-schemas.yaml#/S3Settings'
+  - $ref: 'settings-schemas.yaml#/GCSSettings'
+  - $ref: 'settings-schemas.yaml#/AzureBlobSettings'
+# providers:end read-any-of
+  - $ref: 'OpaqueStorageSettings.yaml'

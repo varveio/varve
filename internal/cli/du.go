@@ -1,0 +1,671 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+)
+
+func (a *app) newDu() *cobra.Command {
+	var depth, sort, by string
+	var live liveReadFlags
+	command := &cobra.Command{
+		Use:   "du TARGET",
+		Short: "Show what a folder or prefix holds and what it costs to keep",
+		Args:  operands([]string{"TARGET"}, 0, false),
+	}
+	operationCommand(command)
+	setFormats(command, listFormats)
+	live.add(command)
+	stringFlag(command, &depth, "depth", "d", formN, "Print the folders down to N levels under TARGET")
+	wordFlag(command, &sort, "sort", "FIELD", []string{"size", "file-size", "cost", "files", "name"}, "Order the rows under each folder")
+	wordFlag(command, &by, "by", "WHAT", []string{"class"}, "Print one row for each storage class")
+
+	command.RunE = func(command *cobra.Command, args []string) error {
+		if err := (rules{excludes: [][2]string{{"by", "depth"}}}).check(command); err != nil {
+			return err
+		}
+		levels := 1
+		if by == "class" {
+			levels = 0
+		} else if depth != "" {
+			var err error
+			levels, err = strconv.Atoi(depth)
+			if err != nil {
+				return mistakef("--depth needs N, got %q", displayWord(depth))
+			}
+		}
+		params := apiv1.GetUsageParams{Depth: &levels}
+		if sort != "" {
+			order := map[string]apiv1.UsageSort{
+				"size":      apiv1.UsageSortSizeBytes,
+				"file-size": apiv1.UsageSortSizeBytes,
+				"cost":      apiv1.UsageSortMonthlyUsd,
+				"files":     apiv1.UsageSortFileCount,
+				"name":      apiv1.UsageSortName,
+			}[sort]
+			params.Sort = &order
+		}
+		typed, err := a.refreshReadTarget(args[0], live.refresh)
+		if err != nil {
+			return err
+		}
+
+		return a.run(command, refreshReadAccess(live.refresh), 0, func(ctx context.Context, s *session) error {
+			at, err := s.resolve(ctx, typed)
+			if err != nil {
+				return err
+			}
+			if live.refresh {
+				if err := s.refreshBeforeRead(ctx, at, args[0]); err != nil {
+					return err
+				}
+			}
+			params.Path = &at.path
+			params.Source, params.MaxDurationSeconds, err = live.params(at)
+			if err != nil {
+				return err
+			}
+			// A Filesystem's rows are ordered by space on disk, the
+			// figure they show, with --sort size and without --sort.
+			if (sort == "size" || sort == "") && at.storage.Kind == apiv1.StorageKindFilesystem {
+				params.Sort = new(apiv1.UsageSortAllocatedBytes)
+			}
+			view := a.drawsDuView(depth, by, command.Flags().Changed("sort"))
+			if view {
+				params.Depth, params.View = new(0), new(apiv1.UsageViewLargest)
+			}
+			readCtx, done := s.liveReadContext(ctx, at, params.Source != nil, readLimit)
+			response, err := s.duUsage(readCtx, at, params)
+			done()
+			if params.Source != nil && (err == nil || liveReadFailed(err)) {
+				s.noteCredentialedUse(at.storage)
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err != nil {
+				return s.liveReadRefusal(at, args[0], err)
+			}
+			usage := *response.JSON200
+			if err := s.checkRefreshedInventory(at, usage.InventoryID, args[0]); err != nil {
+				return err
+			}
+			refusal := duRefusal(at, usage, a.format == formatTSV)
+			if a.format == formatJSON {
+				if err := writeJSON(command.OutOrStdout(), response.Body); err != nil || refusal == nil {
+					return err
+				}
+				return errReported
+			}
+
+			// The view counts the lines of this note before its rows and
+			// writes it under them: one answer, read once, as the fixed
+			// table reads it after its rows.
+			scope := apiv1.PathFilter{UnderPath: &at.path}
+			now := a.now()
+			var measured func()
+			var stale func()
+			if refusal == nil && params.Source == nil {
+				stale = s.inventoryAgeNote(ctx, at, args[0], now.Sub(usage.ObservedAt.Time))
+			}
+			after := func() error {
+				if params.Source != nil {
+					s.inventoryTip(at, response.HTTPResponse.Header.Get("Varve-Suggested-Inventory"))
+					return nil
+				}
+				if measured == nil {
+					var err error
+					if measured, err = s.measuredAfterNote(ctx, at.storage, scope, &at.path, usage.ObservedAt.Time); err != nil {
+						return err
+					}
+				}
+				measured()
+				if stale != nil {
+					stale()
+				}
+				return nil
+			}
+			if err := s.writeDu(now, at, usage, by == "class", refusal, after); err != nil {
+				return err
+			}
+			return after()
+		})
+	}
+
+	return command
+}
+
+// duUsage asks getUsage for at, and refuses an answer that is not
+// 200.
+func (s *session) duUsage(ctx context.Context, at resolved, params apiv1.GetUsageParams) (*apiv1.GetUsageResponse, error) {
+	response, err := s.client.GetUsageWithResponse(ctx, string(at.storage.ID), &params)
+	if err != nil {
+		return nil, err
+	}
+	if response.JSON200 == nil {
+		return nil, unexpected(response.Status())
+	}
+
+	return response, nil
+}
+
+// duRefusal is du's failure when TARGET is no folder or key prefix to add
+// up (api/v1/spec/cli/commands/du.md, the note of `kind`): a file or
+// another entry that is no folder, whatever the coverage, or a path that a
+// complete listing does not have. It is nil for a folder, and for a path
+// that an incomplete listing does not have, which du adds up with a
+// warning. With wire, for -o tsv, it spells a path as every command does;
+// otherwise as du's table does (shown). (-o json prints no message.)
+func duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error {
+	spell := at.shown
+	if wire {
+		spell = at.at
+	}
+	target := printableTarget(spell(usage.Path))
+	above := spell(duParent(at.storage.Kind, usage.Path))
+
+	if usage.Issue != nil && *usage.Issue == apiv1.EntryIssueNestedMount {
+		path := usage.Path
+		if settings := readStorageSettings(at.storage).filesystem; settings != nil {
+			path = joinMachinePath(settings.Path, path)
+		}
+		return newFailure(apierr.CodeInvalidPath, nil, target+" is on another disk",
+			step{"to add that disk", commandLine(programName+" storage add", path)})
+	}
+
+	if usage.Kind == nil {
+		if usage.Coverage == apiv1.CoverageTruncated {
+			return nil
+		}
+		message := "no such path in this inventory: "
+		if usage.InventoryID == nil && at.storage.Kind == apiv1.StorageKindFilesystem {
+			message = "no such path on disk: "
+		}
+		return newFailure(apierr.CodeInvalidPath, nil, message+target,
+			step{"to see what is there", commandLine(programName+" ls", above)})
+	}
+
+	inFolder := step{"to see it in its folder", commandLine(programName+" ls", above)}
+	switch *usage.Kind {
+	case apiv1.EntryKindFile, apiv1.EntryKindObject:
+		var size, allocated *int64
+		if usage.Entry != nil {
+			size, allocated = usage.Entry.SizeBytes, usage.Entry.AllocatedBytes
+		}
+		figure := sizeOrUnknown(size)
+		if at.storage.Kind == apiv1.StorageKindFilesystem {
+			figure = onDiskText(allocated)
+		}
+		return newFailure(apierr.CodeInvalidPath, nil, target+" is a file ("+figure+"), not a folder", inFolder)
+	case apiv1.EntryKindSymlink, apiv1.EntryKindOther:
+		return newFailure(apierr.CodeInvalidPath, nil, target+" is not a folder", inFolder)
+	}
+
+	return nil
+}
+
+// shown is another path of the same storage as du's table and wide and
+// summary's header print it: as at spells it, but a firmlink's own folder
+// without its trailing /, mac:/Users for the Data volume's Users.
+func (r resolved) shown(path string) string {
+	spelled := r.at(path)
+	settings := readStorageSettings(r.storage).filesystem
+	if r.storage.Slug != nil || r.machine == nil || settings == nil || settings.BootVolumeGroup == nil {
+		return spelled
+	}
+	for _, link := range settings.BootVolumeGroup.Firmlinks {
+		if link.FilesystemPath == path && spelled == address(r.machine.Slug, joinMachinePath(link.MachinePath, "")) {
+			return strings.TrimSuffix(spelled, "/")
+		}
+	}
+
+	return spelled
+}
+
+// duParent is the folder above path: a Filesystem path without its last
+// component, a Bucket key prefix that ends before its last one, and the
+// root for a path of one component.
+func duParent(kind apiv1.StorageKind, path string) string {
+	trimmed := path
+	if kind == apiv1.StorageKindBucket {
+		trimmed = strings.TrimSuffix(path, "/")
+	}
+	slash := strings.LastIndexByte(trimmed, '/')
+	if slash < 0 {
+		return ""
+	}
+	if kind == apiv1.StorageKindBucket {
+		return trimmed[:slash+1]
+	}
+
+	return trimmed[:slash]
+}
+
+// duRow is one row of du. path is the row's whole path as it is shown;
+// inexact says that it is not the path itself, which a child whose bytes
+// are not valid UTF-8 has none of. label is what PATH prints: TARGET's
+// address on the first row, and each child's path relative to TARGET.
+type duRow struct {
+	label      string
+	path       string
+	inexact    bool
+	class      *string
+	subtree    apiv1.Measure
+	cost       *apiv1.EstimatedStorageCost
+	tiered     bool
+	observedAt *apiv1.Timestamp
+	issue      *apiv1.EntryIssue
+}
+
+// duRows are du's rows of usage report: its storage classes with byClass, or
+// else TARGET and each child under it, labelled relative to TARGET. The
+// answer has the classes of TARGET alone, so a child's row never has the
+// mark of Intelligent-Tiering (tierAssumed).
+func duRows(at resolved, usage apiv1.PathUsage, byClass bool) []duRow {
+	if byClass {
+		rows := make([]duRow, 0, len(usage.Classes))
+		for _, class := range usage.Classes {
+			label := unknownCell
+			if class.StorageClass != nil {
+				label = *class.StorageClass
+			}
+			tiered := tierAssumed([]apiv1.UsageClass{class})
+			rows = append(rows, duRow{label: label, class: class.StorageClass, subtree: class.Subtree, cost: &class.EstimatedStorageCost, tiered: tiered})
+		}
+		return rows
+	}
+
+	rows := []duRow{{label: printableTarget(at.shown(usage.Path)), path: usage.Path, observedAt: usage.RowObservedAt, subtree: usage.Subtree, cost: usage.EstimatedStorageCost, tiered: tierAssumed(usage.Classes)}}
+	// A child's label follows TARGET's path up to its last delimiter, the
+	// one a disk folder's children add: under a Bucket's key prefix that
+	// does not end in one, a child keeps what follows TARGET's parent, as
+	// in the adaptive view.
+	under := usage.Path
+	if at.storage.Kind == apiv1.StorageKindFilesystem && under != "" {
+		under += "/"
+	}
+	under = under[:strings.LastIndexByte(under, '/')+1]
+	var appendChildren func([]apiv1.UsageChild)
+	appendChildren = func(children []apiv1.UsageChild) {
+		for _, child := range children {
+			path, exact := childPath(child)
+			rows = append(rows, duRow{label: printablePath(strings.TrimPrefix(path, under)), path: path, inexact: !exact, observedAt: child.ObservedAt, subtree: child.Subtree, cost: child.EstimatedStorageCost, issue: child.Issue})
+			appendChildren(child.Children)
+		}
+	}
+	appendChildren(usage.Children)
+	return rows
+}
+
+// childPath is a child's whole path for showing, and whether it is the
+// exact path. A child whose bytes are not valid UTF-8 has no path
+// (UsageAddress): its bytes are shown with one U+FFFD for each byte that
+// no string holds, and what is shown is not to be typed or kept as its
+// path.
+func childPath(child apiv1.UsageChild) (string, bool) {
+	if child.Path != nil {
+		return *child.Path, true
+	}
+	if child.RawKey == nil {
+		return child.DisplayName, false
+	}
+
+	// A conversion to runes gives each invalid byte its own U+FFFD;
+	// strings.ToValidUTF8 would give a run of them one.
+	return string([]rune(string(*child.RawKey))), false
+}
+
+// observed is when the read that a row's figures draw on ended: its own
+// time, or the listing's for a row that has none.
+func (row duRow) observed(listing apiv1.Timestamp) apiv1.Timestamp {
+	if row.observedAt != nil {
+		return *row.observedAt
+	}
+
+	return listing
+}
+
+// writeDuSource writes du's source line, which tsv and a TARGET on another
+// disk have none of; newer says that a shown row draws on a later read.
+func (s *session) writeDuSource(now time.Time, usage apiv1.PathUsage, newer bool) error {
+	if s.app.format == formatTSV || (usage.Issue != nil && *usage.Issue == apiv1.EntryIssueNestedMount) {
+		return nil
+	}
+	line := inventorySourceLine(now, usage.ObservedAt, newer)
+	if s.readingLive() {
+		line = listedLive(usage.ObservedAt)
+	}
+	_, err := fmt.Fprintln(s.command.OutOrStdout(), line)
+
+	return err
+}
+
+// writeDu writes du's rows and the notes under them; after writes the
+// notes that du prints next, which the adaptive view leaves room for.
+func (s *session) writeDu(now time.Time, at resolved, usage apiv1.PathUsage, byClass bool, refusal error, after func() error) error {
+	if usage.Largest != nil && len(*usage.Largest) > 0 && refusal == nil {
+		return s.writeDuView(now, at, usage, *usage.Largest, after)
+	}
+
+	rows := duRows(at, usage, byClass)
+	var newer, aged bool
+	for _, row := range rows {
+		observed := row.observed(usage.ObservedAt)
+		newer = newer || observed.After(usage.ObservedAt.Time)
+		aged = aged || !observed.Equal(usage.ObservedAt.Time)
+	}
+	if refusal != nil || byClass {
+		newer = false
+	}
+	if err := s.writeDuSource(now, usage, newer); err != nil {
+		return err
+	}
+
+	if refusal != nil {
+		if s.app.format == formatTSV {
+			columns := duColumns(usage, at.storage.Kind, byClass, false, false, s.app.format, now)
+			if err := writeTSV(s.command.OutOrStdout(), s.app.listOptions(), columns, nil); err != nil {
+				return err
+			}
+		}
+		return refusal
+	}
+
+	if byClass && at.storage.Kind == apiv1.StorageKindFilesystem && s.app.format != formatTSV {
+		if usage.Kind == nil || usage.UnreadEntriesOnly != nil {
+			s.warnDuCoverage(at, usage)
+		}
+		if usage.Kind == nil {
+			return nil
+		}
+		s.app.note(s.command, at.label()+" is a Filesystem: its files have no storage class")
+		return nil
+	}
+	for i := range rows {
+		if rows[i].issue != nil && *rows[i].issue == apiv1.EntryIssueNestedMount && s.app.format != formatTSV {
+			rows[i].label += " (on another disk)"
+			rows[i].subtree = apiv1.Measure{}
+		}
+	}
+	hasCost := slices.ContainsFunc(rows, func(row duRow) bool { return hasAmount(row.cost) })
+	columns := duColumns(usage, at.storage.Kind, byClass, hasCost, aged, s.app.format, now)
+	var marks costMarks
+	if hasCost {
+		marks = markedCells(columnCells(columns, "COST/MO", rows))
+	}
+	target := func(row duRow) string { return at.at(row.path) }
+	if !byClass {
+		columns = append(columns, typeAsColumn(target))
+	}
+	options := s.app.listOptions()
+	options.counts = nil
+	var err error
+	if s.app.format == formatTSV {
+		// TSV keeps its header row when no class has a row.
+		err = writeTSV(s.command.OutOrStdout(), options, columns, rows)
+	} else {
+		err = writeList(s.command.OutOrStdout(), s.app.format, options, columns, rows)
+	}
+	if err != nil {
+		return err
+	}
+
+	if !byClass {
+		noteUntyped(s.app, s.command, rows, target)
+	}
+	s.noteDuLeftOut(at, usage)
+	if usage.NestedMountCount != nil && !byClass {
+		s.app.noteOtherDisks(s.command, *usage.NestedMountCount)
+	}
+	s.noteDu(at, usage, hasCost, marks, true)
+	return nil
+}
+
+// duColumns are the columns of du's rows. A Filesystem's size is headed
+// ON DISK, and table and wide show OBSERVED only when aged, a row's
+// figures drawing on a read other than the listing, and then for every
+// row; tsv has it whatever the times.
+func duColumns(usage apiv1.PathUsage, kind apiv1.StorageKind, byClass, hasCost, aged bool, format outputFormat, now time.Time) []column[duRow] {
+	first := column[duRow]{
+		header:   "PATH",
+		tsvNames: []string{"storage_id", "path"},
+		fit:      true,
+		text:     func(row duRow) string { return row.label },
+		tsv: func(row duRow) []string {
+			path := tsvNull
+			if !row.inexact {
+				path = tsvValue(row.path)
+			}
+			return []string{tsvValue(string(usage.StorageID)), path}
+		},
+	}
+	if byClass {
+		first.header = "CLASS"
+		first.tsvNames = []string{"storage_class"}
+		first.tsv = func(row duRow) []string { return []string{tsvValue(row.class)} }
+	}
+
+	truncated := usage.Coverage == apiv1.CoverageTruncated && usage.UnreadEntriesOnly == nil
+	sizeText := func(row duRow, bytes *int64) string {
+		if row.issue != nil && (*row.issue == apiv1.EntryIssuePermissionDenied || *row.issue == apiv1.EntryIssueIoError) {
+			return "unreadable"
+		}
+		return sizeCell(bytes, truncated)
+	}
+	size := func(row duRow) *int64 { return row.subtree.SizeBytes }
+	sizeHeader := "SIZE"
+	if kind == apiv1.StorageKindFilesystem && !byClass {
+		size = func(row duRow) *int64 { return row.subtree.AllocatedBytes }
+		sizeHeader = "ON DISK"
+	}
+	columns := []column[duRow]{
+		first,
+		{
+			header:   "FILES",
+			tsvNames: []string{"file_count"},
+			text:     func(row duRow) string { return countCell(row.subtree.FileCount, truncated) },
+			tsv:      func(row duRow) []string { return []string{tsvValue(row.subtree.FileCount)} },
+		},
+		{
+			header:   sizeHeader,
+			tsvNames: []string{"size_bytes"},
+			text:     func(row duRow) string { return sizeText(row, size(row)) },
+			tsv:      func(row duRow) []string { return []string{tsvValue(row.subtree.SizeBytes)} },
+		},
+	}
+	if hasCost || format == formatTSV {
+		columns = append(columns, column[duRow]{
+			header:   "COST/MO",
+			tsvNames: []string{"monthly_usd"},
+			text: func(row duRow) string {
+				if !hasAmount(row.cost) {
+					return unknownCell
+				}
+				bounded := truncated || row.cost.UnpricedObjects > 0
+				return costCell(row.cost, bounded, row.tiered)
+			},
+			tsv: func(row duRow) []string {
+				if row.cost == nil {
+					return []string{tsvNull}
+				}
+				return []string{tsvValue(row.cost.MonthlyUsd)}
+			},
+		})
+	}
+	if !byClass {
+		ages := column[duRow]{
+			header:   "OBSERVED",
+			tsvNames: []string{"observed_at"},
+			text:     func(row duRow) string { return age(now, row.observed(usage.ObservedAt)) },
+			tsv:      func(row duRow) []string { return []string{wireTime(row.observed(usage.ObservedAt))} },
+		}
+		if !aged {
+			ages.show = tsvOnly
+		}
+		secondary := wide(column[duRow]{
+			header:   "ALLOCATED",
+			tsvNames: []string{"allocated_bytes"},
+			text:     func(row duRow) string { return sizeText(row, row.subtree.AllocatedBytes) },
+			tsv:      func(row duRow) []string { return []string{tsvValue(row.subtree.AllocatedBytes)} },
+		})
+		if kind == apiv1.StorageKindFilesystem {
+			secondary.header = "SIZE"
+			secondary.text = func(row duRow) string { return sizeText(row, row.subtree.SizeBytes) }
+		}
+		columns = append(columns,
+			ages,
+			secondary,
+			wide(valueColumn("COVERAGE", "coverage", func(duRow) any { return string(usage.Coverage) })),
+		)
+	}
+
+	columns = append(columns,
+		wide(column[duRow]{
+			header:   "UNPRICED",
+			tsvNames: []string{"unpriced_objects", "unpriced_bytes"},
+			text:     func(row duRow) string { return duUnpricedLabel(row.cost, truncated) },
+			tsv: func(row duRow) []string {
+				if row.cost == nil {
+					return []string{tsvNull, tsvNull}
+				}
+				return []string{tsvValue(row.cost.UnpricedObjects), tsvValue(row.cost.UnpricedBytes)}
+			},
+		}),
+		column[duRow]{
+			header:   "PRICE BASIS",
+			tsvNames: []string{"price_basis"},
+			show:     tsvOnly,
+			tsv:      func(row duRow) []string { return []string{priceBasisTSV(row.cost)} },
+		},
+		column[duRow]{
+			header:   "UNSIZED",
+			tsvNames: []string{"unsized_files"},
+			show:     tsvOnly,
+			tsv:      func(row duRow) []string { return []string{tsvValue(row.subtree.UnsizedFiles)} },
+		},
+	)
+	if !byClass {
+		columns = append(columns, column[duRow]{
+			header:   "UNMEASURED",
+			tsvNames: []string{"unmeasured_entries"},
+			show:     tsvOnly,
+			tsv:      func(row duRow) []string { return []string{tsvValue(row.subtree.UnmeasuredEntries)} },
+		})
+	}
+	return columns
+}
+
+// noteDuLeftOut says once, from the answer's subtree, which holds every
+// row, what the sizes printed leave out (Measure): the entries of no
+// recorded space on disk in a Filesystem's ON DISK and, with wide, the
+// files of no recorded length in its SIZE; the files of no recorded length
+// in a Bucket's SIZE.
+func (s *session) noteDuLeftOut(at resolved, usage apiv1.PathUsage) {
+	if s.app.format != formatTable && s.app.format != formatWide {
+		return
+	}
+	under := " under " + printableTarget(at.at(usage.Path))
+	files, entries := usage.Subtree.UnsizedFiles, usage.Subtree.UnmeasuredEntries
+	diskColumn := "SIZE"
+	if at.storage.Kind == apiv1.StorageKindFilesystem {
+		diskColumn = "ON DISK"
+		if s.app.format != formatWide {
+			files = 0
+		}
+	}
+
+	switch {
+	case entries > 0 && files > 0:
+		s.app.note(s.command, leftOut(entries, "entry", "entries", under, "space on disk", diskColumn)+", and "+leftOut(files, "file", "files", "", "length", "SIZE"))
+	case entries > 0:
+		s.app.note(s.command, leftOut(entries, "entry", "entries", under, "space on disk", diskColumn))
+	case files > 0:
+		s.app.note(s.command, leftOut(files, "file", "files", under, "length", "SIZE"))
+	}
+}
+
+// leftOut is the sentence of count things under a target that a size
+// leaves out: "N files under slug:path have no recorded length and are not
+// in SIZE", with has and is for one.
+func leftOut(count int64, one, many, under, what, column string) string {
+	if count == 1 {
+		return "1 " + one + under + " has no recorded " + what + " and is not in " + column
+	}
+	return FormatCount(count) + " " + many + under + " have no recorded " + what + " and are not in " + column
+}
+
+// warnDuCoverage describes what the listing left out. If the listing lacks
+// TARGET, it also warns that the path may be missing or among those omissions.
+func (s *session) warnDuCoverage(at resolved, usage apiv1.PathUsage) {
+	if usage.Coverage != apiv1.CoverageTruncated {
+		return
+	}
+	if usage.UnreadEntriesOnly != nil {
+		s.app.noteUnreadEntries(s.command, *usage.UnreadEntriesOnly, usage.Path != "" && !s.readingLive())
+	} else {
+		s.app.warn(s.command, "the listing is not complete")
+	}
+	if usage.Kind == nil {
+		s.app.warn(s.command, printableTarget(at.at(usage.Path))+" is not in this inventory, which is incomplete: it may be missing, or in what the listing left out")
+	}
+}
+
+// noteDu writes du's warnings and notes after its rows; marks says what
+// the cells of COST/MO have, and byRow that the rows are the fixed table,
+// which -o wide gives an UNPRICED column.
+func (s *session) noteDu(at resolved, usage apiv1.PathUsage, hasCost bool, marks costMarks, byRow bool) {
+	s.warnDuCoverage(at, usage)
+	if hasCost && usage.Pricing != nil {
+		s.noteCosts(estimateNote(usage.Pricing.RatesAsOf.Time, false), marks, bucketCostNote(usage.Pricing, marks.assumed), isAzure(usage.Pricing))
+		if note := tieringNote(usage); note != "" {
+			s.app.note(s.command, note)
+		}
+	}
+
+	cost := usage.EstimatedStorageCost
+	if cost == nil || cost.UnpricedObjects == 0 {
+		return
+	}
+	target := printableTarget(at.at(usage.Path))
+	if !hasCost && !hasAmount(cost) {
+		message := "nothing under " + target + " could be priced"
+		if usage.Pricing == nil {
+			message += ": " + at.label() + " has no list price"
+		}
+		s.app.note(s.command, message)
+		return
+	}
+	var steps []step
+	if byRow && s.app.format == formatTable {
+		steps = append(steps, step{"to see them by row", "-o wide"})
+	}
+	truncated := usage.Coverage == apiv1.CoverageTruncated && usage.UnreadEntriesOnly == nil
+	s.app.note(s.command, duUnpricedLabel(cost, truncated)+" under "+target+" have no price and are not in COST/MO", steps...)
+}
+
+// duUnpricedLabel is unpricedCostLabel with a lower-bound mark before the
+// count and a known size when the answer is truncated.
+func duUnpricedLabel(cost *apiv1.EstimatedStorageCost, truncated bool) string {
+	if !truncated || cost == nil || cost.UnpricedObjects == 0 {
+		return unpricedCostLabel(cost)
+	}
+
+	unit := " files"
+	if cost.UnpricedObjects == 1 {
+		unit = " file"
+	}
+
+	return cellBound(costGroupedDigits(cost.UnpricedObjects), true) + unit + ", " + sizeCell(cost.UnpricedBytes, true)
+}

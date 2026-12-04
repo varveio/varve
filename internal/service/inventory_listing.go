@@ -1,0 +1,546 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"log/slog"
+	"sort"
+	"strings"
+	"time"
+
+	seekparquet "github.com/varveio/seekparquet/go"
+	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
+)
+
+// objectSummary sizes a Bucket page's prefixes by their objects, split by
+// storage class and size band when split asks.
+func objectSummary(split *storage.ClassSplit) listing.SummaryOptions {
+	options := listing.SummaryOptions{Kinds: []listing.Kind{listing.KindObject}}
+	if split != nil {
+		options.Split = listing.Split{StorageClass: true, SizeBounds: split.SizeBounds}
+	}
+
+	return options
+}
+
+// inventory serves one contents page of the Bucket's attached inventory
+// (readInventory). The cursor carries the inventory's page token, which a
+// first page has none of.
+func (source *listingSource) inventory(ctx context.Context, bucket storage.BucketRecord, request storage.BucketChildrenRequest, handle storage.InventoryHandleRecord, cursor bucketChildrenCursor) (storage.BucketChildrenResult, error) {
+	result := storage.BucketChildrenResult{Items: []storage.BucketChild{}, ObservedAt: handle.PublishedAt, Source: storage.EntrySourceInventory}
+
+	child, err := storage.InventoryScopeChild(request.ID, handle, request.Scope)
+	if err != nil {
+		return storage.BucketChildrenResult{}, err
+	}
+	var page listing.Page
+	read := func(ctx, limited context.Context, inventory swathsource.Inventory, _ reader.Metadata, _ rootDevice) (bool, error) {
+		if child != "" {
+			row := storage.BucketChild{Path: child, Type: storage.EntryKindPrefix, Navigable: true}
+			if child == handle.ScopePrefix {
+				entries := []listing.Entry{{Key: []byte(child), Kind: listing.KindPrefix}}
+				totals, err := folderSummaries(ctx, limited, inventory, entries, objectSummary(request.Classes))
+				if err != nil {
+					return false, err
+				}
+				if total := totals[0]; total != nil {
+					if row.ListingStats, err = prefixStats(total); err != nil {
+						return false, err
+					}
+					row.Classes = prefixClasses(total, request.Classes)
+				}
+			}
+			result.Items = append(result.Items, row)
+			return false, nil
+		}
+
+		var err error
+		page, err = inventory.Page(limited, listing.PageRequest{
+			Prefix: []byte(request.Scope),
+			Token:  cursor.ProviderCursor,
+			Limit:  request.Limit,
+		})
+		switch {
+		case err != nil && timeLimitEnded(ctx, limited):
+			return true, nil
+		case err != nil:
+			return false, err
+		}
+
+		if request.Scope != "" && cursor.ProviderCursor == "" && page.Self == nil && len(page.Entries) == 0 && page.Next == "" {
+			return false, missingPath()
+		}
+
+		summaries, err := folderSummaries(ctx, limited, inventory, page.Entries, objectSummary(request.Classes))
+		if err != nil {
+			return false, err
+		}
+		result.Items, err = bucketInventoryChildren(ctx, inventory, request, page.Entries, summaries)
+		return false, err
+	}
+	truncated, err := source.readInventory(ctx, recordInventorySource(bucket), request.ID, handle, request.MaxDuration, read)
+	switch {
+	case err != nil:
+		return storage.BucketChildrenResult{}, err
+	case truncated:
+		result.Truncated = true
+		return result, nil
+	case page.Next == "":
+		if request.Cursor == nil && child == "" {
+			total := int64(len(result.Items))
+			result.Total = &total
+		}
+		return result, nil
+	}
+
+	state := cursor
+	state.ProviderCursor = page.Next
+	next, err := source.encodeCursor(state)
+	if err != nil {
+		return storage.BucketChildrenResult{}, unavailableChildren()
+	}
+	result.NextCursor = &next
+	return result, nil
+}
+
+// InventoryBucketObject looks up one exact key in the Bucket's inventory
+// handle: the object at it, with its size and time, or none when the
+// inventory has no object at exactly that key. A key that only begins
+// other keys is no object.
+func (source *listingSource) InventoryBucketObject(ctx context.Context, id extid.StorageID, bucket storage.BucketRecord, key string, handle storage.InventoryHandleRecord) (storage.InventoryObject, error) {
+	object, _, err := source.inventoryBucketObject(ctx, id, bucket, key, handle)
+	return object, err
+}
+
+func (source *listingSource) inventoryBucketObject(ctx context.Context, id extid.StorageID, bucket storage.BucketRecord, key string, handle storage.InventoryHandleRecord) (storage.InventoryObject, bool, error) {
+	if err := storage.CheckInventoryScope(id, handle, key); err != nil {
+		return storage.InventoryObject{}, false, err
+	}
+
+	var object storage.InventoryObject
+	var absent bool
+	read := func(_, limited context.Context, inventory swathsource.Inventory, metadata reader.Metadata, _ rootDevice) (bool, error) {
+		answer, err := inventory.Lookup(limited, []byte(key))
+		if err != nil {
+			return false, err
+		}
+
+		absent = answer.State == listing.LookupAbsent
+		object.UnreadEntries = unreadEntries(metadata)
+		if exactBucketObject(answer, key) {
+			object.Exact = &storage.EntryExact{SizeBytes: answer.Entry.Size, ModifiedAt: answer.Entry.LastModified}
+			object.Class = storageClass(answer.Entry.StorageClass)
+		}
+		return false, nil
+	}
+	if _, err := source.readInventory(ctx, recordInventorySource(bucket), id, handle, 0, read); err != nil {
+		return storage.InventoryObject{}, false, err
+	}
+
+	return object, absent, nil
+}
+
+// bucketInventoryChildren are a page's rows as a live listing presents
+// them: an object, and a prefix with its objects' totals (folderSummaries),
+// when they were counted. A prefix that an object has exactly the key of,
+// such as "a/", is one navigable object row that keeps the prefix's totals,
+// and a plain object row when the totals count that object alone;
+// prefixObjects reads those objects. A key no row can carry is skipped,
+// unless the request keeps raw keys: then only a key outside the level, or
+// the level itself, is. With a split, each row also has its objects by
+// class and size band.
+func bucketInventoryChildren(ctx context.Context, inventory swathsource.Inventory, request storage.BucketChildrenRequest, entries []listing.Entry, summaries []*listing.TargetSummary) ([]storage.BucketChild, error) {
+	objects, err := prefixObjects(ctx, inventory, entries)
+	if err != nil {
+		return nil, err
+	}
+
+	scope, split := request.Scope, request.Classes
+	items := make([]storage.BucketChild, 0, len(entries))
+	for index, entry := range entries {
+		path := string(entry.Key)
+		if !keptBucketChildKey(scope, path, request.RawKeys) {
+			continue
+		}
+		child := storage.BucketChild{Path: path, Type: storage.EntryKindObject}
+		object := &entry
+		if entry.Kind == listing.KindPrefix {
+			object = objects[path]
+		}
+		counted := summaries[index]
+		switch {
+		case entry.Kind != listing.KindPrefix:
+			child.Classes = objectClasses(entry, split)
+		case object != nil && counted != nil && counted.Entries == 1:
+			// The prefix holds only its own object, "a/" with no key
+			// under it: an object, as a refresh of it says.
+			child.Classes = objectClasses(*object, split)
+		default:
+			child.Navigable = true
+			if object == nil {
+				child.Type = storage.EntryKindPrefix
+			}
+			if counted != nil {
+				if child.ListingStats, err = prefixStats(counted); err != nil {
+					return nil, err
+				}
+			}
+			child.Classes = prefixClasses(counted, split)
+		}
+		if object != nil {
+			child.ExactBytes, child.ExactModifiedAt = object.Size, object.LastModified
+		}
+		items = append(items, child)
+	}
+	return items, nil
+}
+
+// keptBucketChildKey reports whether an inventory row of key is kept
+// beneath scope: one validBucketChildKey admits, or with raw any key strictly
+// inside scope, for a caller that carries keys as bytes.
+func keptBucketChildKey(scope, key string, raw bool) bool {
+	if raw {
+		return strings.HasPrefix(key, scope) && key != scope
+	}
+	return validBucketChildKey(scope, key)
+}
+
+// prefixObjects are the objects whose keys are exactly a prefix entry's, by
+// key, read in one call.
+func prefixObjects(ctx context.Context, inventory swathsource.Inventory, entries []listing.Entry) (map[string]*listing.Entry, error) {
+	var targets []listing.Target
+	for _, entry := range entries {
+		if entry.Kind == listing.KindPrefix {
+			targets = append(targets, listing.Target{Key: entry.Key})
+		}
+	}
+	if len(targets) == 0 {
+		return nil, nil
+	}
+
+	summaries, _, err := inventory.Summarize(ctx, targets, listing.SummaryOptions{})
+	if err != nil {
+		return nil, err
+	}
+	objects := make(map[string]*listing.Entry, len(summaries))
+	for _, summary := range summaries {
+		if summary.State == listing.LookupPresent && summary.Self != nil {
+			objects[string(summary.Self.Key)] = summary.Self
+		}
+	}
+	return objects, nil
+}
+
+// prefixClasses are a counted prefix's objects by class and size band, nil
+// without a split or a summary, and when the summary did not read
+// everything under the prefix, an object has no size, or a sum overflows.
+// The groups recombine to the summary's totals, so a byte total means every
+// group has a size band and a byte sum.
+func prefixClasses(summary *listing.TargetSummary, split *storage.ClassSplit) []storage.ClassBand {
+	if split == nil || summary == nil || !summary.Complete || summary.Bytes == nil {
+		return nil
+	}
+
+	bands := make([]storage.ClassBand, 0, len(summary.Groups))
+	for _, group := range summary.Groups {
+		bands = append(bands, storage.ClassBand{
+			Class:   storageClass(group.StorageClass),
+			Below:   bandBound(split.SizeBounds, group.SizeBand),
+			Objects: group.Entries,
+			Bytes:   *group.Bytes,
+		})
+	}
+	return bands
+}
+
+// objectClasses is an object row's own object as one class band, by the
+// band rule of listing.Split, nil without a split or a size.
+func objectClasses(object listing.Entry, split *storage.ClassSplit) []storage.ClassBand {
+	if split == nil || object.Size == nil {
+		return nil
+	}
+
+	size := *object.Size
+	band := sort.Search(len(split.SizeBounds), func(index int) bool { return size < split.SizeBounds[index] })
+	return []storage.ClassBand{{
+		Class:   storageClass(object.StorageClass),
+		Below:   bandBound(split.SizeBounds, band),
+		Objects: 1,
+		Bytes:   size,
+	}}
+}
+
+// prefixStats is a prefix's totals on an entry page: the sum of the
+// lengths its objects have and the count of those with none. Sizes whose
+// sum overflows refuse the page, as they refuse a refresh
+// (inventoryResult).
+func prefixStats(total *listing.TargetSummary) (*storage.ListingStats, error) {
+	if total.BytesOverflow {
+		return nil, refuseInventory("the sizes overflow")
+	}
+	return &storage.ListingStats{Count: total.Entries, Bytes: total.KnownBytes, ModifiedAt: total.Newest, LeftOut: storage.LeftOut{UnsizedFiles: total.SizeMissing}}, nil
+}
+
+// bandBound is the exclusive upper size bound of band, 0 for the last band.
+func bandBound(bounds []int64, band int) int64 {
+	if band < len(bounds) {
+		return bounds[band]
+	}
+	return 0
+}
+
+func storageClass(class *string) string {
+	if class == nil {
+		return ""
+	}
+	return *class
+}
+
+// folderSummaries count a page's child folders (its KindDir and KindPrefix
+// entries) with one Summarize of them as subtree targets, counting and
+// splitting as options say, under limited. The summaries align with
+// entries, nil for any other entry; when limited's time limit ends first,
+// every summary is nil and the page shows no sizes.
+func folderSummaries(ctx, limited context.Context, inventory swathsource.Inventory, entries []listing.Entry, options listing.SummaryOptions) ([]*listing.TargetSummary, error) {
+	var targets []listing.Target
+	var folders []int
+	for index, entry := range entries {
+		if entry.Kind == listing.KindDir || entry.Kind == listing.KindPrefix {
+			targets = append(targets, listing.Target{Key: entry.Key, Subtree: true})
+			folders = append(folders, index)
+		}
+	}
+	aligned := make([]*listing.TargetSummary, len(entries))
+	if len(targets) == 0 {
+		return aligned, nil
+	}
+
+	summaries, _, err := inventory.Summarize(limited, targets, options)
+	switch {
+	case err != nil && timeLimitEnded(ctx, limited):
+		return aligned, nil
+	case err != nil:
+		return nil, err
+	}
+	for target, index := range folders {
+		aligned[index] = &summaries[target]
+	}
+	return aligned, nil
+}
+
+// timeLimitEnded reports whether a call under limited, ctx bounded by the
+// page's time limit, failed because that limit ended rather than ctx.
+func timeLimitEnded(ctx, limited context.Context) bool {
+	return ctx.Err() == nil && limited.Err() != nil
+}
+
+// inventoryRead reads one contents page through an attached inventory.
+// limited is ctx bounded by the page's time limit. The callback uses it
+// for the page and its totals, and uses ctx for other reads. truncated
+// reports a page the time limit ended before its rows were read.
+type inventoryRead func(ctx, limited context.Context, inventory swathsource.Inventory, metadata reader.Metadata, root rootDevice) (truncated bool, err error)
+
+// CheckInventoryListing rechecks the manifest before serving cached inventory rows.
+func (*listingSource) CheckInventoryListing(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error {
+	if err := recheckManifest(ctx, handle); err != nil {
+		outcome := listingOutcome(ctx, ctx, 0, err, outcomeOpenFailed)
+		return inventoryChildrenError(ctx, outcome, inventoryListingRefusal(id, handle, err))
+	}
+	return nil
+}
+
+// readInventory runs read on the attached inventory of id, held open by a
+// lease, and logs the page (logListing). budget, the page's time limit,
+// bounds opening the inventory and read's limited calls; a page it ends
+// before its rows are read is truncated, never an error.
+// An inventory the reader refuses, when it is reopened or read, fails with
+// the cause and the recovery, and a refused open inventory is evicted; any
+// other failure is reported like a live provider failure
+// (inventoryChildrenError), never by switching producer.
+func (source *listingSource) readInventory(ctx context.Context, inventory inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord, budget time.Duration, read inventoryRead) (bool, error) {
+	start := time.Now()
+	operationCtx, cancel := childrenContext(ctx, budget)
+	defer cancel()
+	lease, err := source.inventories.acquire(operationCtx, inventory, id, handle)
+	if err != nil {
+		outcome := listingOutcome(operationCtx, ctx, budget, err, outcomeOpenFailed)
+		source.inventories.logListing(ctx, openInventory{}, outcome, time.Since(start))
+		if outcome == outcomeBudgetExpired {
+			return true, nil
+		}
+		return false, inventoryChildrenError(ctx, outcome, inventoryListingRefusal(id, handle, err))
+	}
+	defer lease.release()
+
+	truncated, err := source.readDataset(ctx, operationCtx, lease, handle.InventoryID, read)
+	if err != nil {
+		outcome := listingOutcome(ctx, ctx, 0, err, outcomeReadFailed)
+		source.inventories.logListing(ctx, lease.openInventory, outcome, time.Since(start))
+		if outcome == outcomeInvalidInventory {
+			source.inventories.evict(id, lease.listing)
+		}
+		return false, inventoryChildrenError(ctx, outcome, inventoryListingRefusal(id, handle, err))
+	}
+
+	outcome := outcomeOK
+	if truncated {
+		outcome = outcomeBudgetExpired
+	}
+	source.inventories.logListing(ctx, lease.openInventory, outcome, time.Since(start))
+	return truncated, nil
+}
+
+// readDataset runs read on the validated lease's inventory.
+func (source *listingSource) readDataset(ctx, limited context.Context, lease *inventoryLease, inventoryID *extid.Payload, read inventoryRead) (bool, error) {
+	listing := lease.listing
+	inventory, err := source.openInventory(listing.dataset)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = inventory.Close() }()
+
+	root := func(ctx context.Context) (*uint64, error) {
+		return lease.entry.root.get(ctx, inventoryID, inventory)
+	}
+	return read(ctx, limited, inventory, listing.Metadata(), root)
+}
+
+// listingOutcomeClass is the outcome class of a inventory-backed contents page,
+// the only failure detail its log record carries.
+type listingOutcomeClass string
+
+const (
+	outcomeOK               listingOutcomeClass = "ok"
+	outcomeBudgetExpired    listingOutcomeClass = "budget_expired"
+	outcomeCanceled         listingOutcomeClass = "canceled"
+	outcomeInvalidInventory listingOutcomeClass = "invalid_inventory"
+	outcomeUnsupported      listingOutcomeClass = "unsupported_feature"
+	outcomeOpenFailed       listingOutcomeClass = "open_failed"
+	outcomeReadFailed       listingOutcomeClass = "read_failed"
+)
+
+// listingOutcome classifies a failed inventory page: the duration budget, the
+// caller's cancellation, an invalid inventory (one the reader refuses, or a
+// page that breaks the listing contract), a feature the reader does not
+// read, or otherwise failure.
+func listingOutcome(operationCtx, ctx context.Context, budget time.Duration, err error, failure listingOutcomeClass) listingOutcomeClass {
+	_, unsupported := unsupportedFeature(err)
+	switch {
+	case budgetExpired(operationCtx, ctx, budget):
+		return outcomeBudgetExpired
+	case ctx.Err() != nil:
+		return outcomeCanceled
+	case invalidInventory(err) || errors.Is(err, listing.ErrInvalidPage):
+		return outcomeInvalidInventory
+	case unsupported:
+		return outcomeUnsupported
+	default:
+		return failure
+	}
+}
+
+// inventoryChildrenError maps a failed inventory page: the caller's
+// cancellation, a portable error, a refused inventory with its recovery, a
+// feature the reader does not read, a page token issued for another level,
+// a path the inventory has as another kind, or proves absent, else
+// unavailable.
+func inventoryChildrenError(ctx context.Context, outcome listingOutcomeClass, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	var portable *apierr.Error
+	unsupported, _ := unsupportedFeature(err)
+	switch {
+	case errors.As(err, &portable):
+		return portable
+	case outcome == outcomeInvalidInventory:
+		return refusedInventoryHandle(err)
+	case outcome == outcomeUnsupported:
+		return unsupportedInventoryHandle(unsupported)
+	case errors.Is(err, listing.ErrInvalidToken):
+		return invalidBucketChildrenCursor()
+	case errors.Is(err, listing.ErrNotDirectory):
+		return notAContainer()
+	case errors.Is(err, listing.ErrNotFound):
+		return missingPath()
+	}
+	return unavailableChildren()
+}
+
+// inventoryListingRefusal reports a recorded listing that is missing, has
+// an unreadable or different manifest, or has unreadable Parquet data.
+func inventoryListingRefusal(id extid.StorageID, handle storage.InventoryHandleRecord, err error) error {
+	if handle.InventoryID == nil {
+		return err
+	}
+	code := seekparquet.RefusalCodeOf(err)
+	unreadableParquet := code == seekparquet.CodeInvalidPageIndex || code == seekparquet.CodeInvalidParquet
+	switch {
+	case unreadableParquet, errors.Is(err, errDatasetMissing), errors.Is(err, errManifestMismatch), errors.Is(err, errManifestPermission):
+	default:
+		return err
+	}
+
+	return apierr.New(apierr.CodeInventoryNotUsable, "the listing of the inventory in use cannot be read", map[string]any{
+		"storage_id":   id.String(),
+		"inventory_id": extid.NewInventoryID(*handle.InventoryID).String(),
+		"reason":       storage.UseRefusedUnreadable,
+	})
+}
+
+func notAContainer() error {
+	return apierr.New(apierr.CodeNotAContainer, "selected path is not a container", nil)
+}
+
+func missingPath() error {
+	return apierr.Wrap(apierr.CodeInvalidPath, "selected path does not exist", nil, storage.ErrNotInInventory)
+}
+
+// logListing records one inventory-backed contents page: its outcome class,
+// the open inventory's instance number and its duration. It records no key,
+// prefix, location, pin or error text. Successful and cancelled pages log
+// at Debug and failures at Warn.
+func (browser *inventoryBrowser) logListing(ctx context.Context, opened openInventory, outcome listingOutcomeClass, duration time.Duration) {
+	if browser == nil || browser.logger == nil {
+		return
+	}
+	level := slog.LevelWarn
+	if outcome == outcomeOK || outcome == outcomeBudgetExpired || outcome == outcomeCanceled {
+		level = slog.LevelDebug
+	}
+	if !browser.logger.Enabled(ctx, level) {
+		return
+	}
+
+	browser.logger.LogAttrs(ctx, level, "Swath listing",
+		slog.String("outcome", string(outcome)),
+		slog.Uint64("inventory_instance", opened.instance),
+		slog.Float64("duration_ms", milliseconds(duration)),
+	)
+}
+
+func milliseconds(duration time.Duration) float64 {
+	return float64(duration) / float64(time.Millisecond)
+}
+
+// inventoryCursorIdentity pins a local handle's manifest, and a remote one's
+// recorded object versions too, without putting their names or opaque
+// provider pins in cursors.
+func inventoryCursorIdentity(handle storage.InventoryHandleRecord) string {
+	if len(handle.Snapshot) == 0 {
+		return handle.ManifestSHA256
+	}
+
+	sum := sha256.Sum256(handle.Snapshot)
+	return handle.ManifestSHA256 + ":" + hex.EncodeToString(sum[:])
+}

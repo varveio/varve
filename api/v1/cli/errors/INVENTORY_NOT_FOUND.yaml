@@ -1,0 +1,4 @@
+  - code: INVENTORY_NOT_FOUND
+    sentence: '`no inventory has the ID INVENTORY`'
+    steps:
+      - '`to see what is recorded: varve inventory list`'

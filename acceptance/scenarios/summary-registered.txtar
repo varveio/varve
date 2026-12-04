@@ -1,0 +1,49 @@
+# summary counts every file at or under the prefix, those of registered
+# paths below it among them: registering runs/, which reads no storage,
+# changes no line of the root's report and nothing of its answer. summary
+# itself registers nothing and asks the bucket nothing.
+#
+# provider.py lists example-layouts: see the scenario summary. runs/ holds
+# 61 of its 156 objects.
+
+cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-summary.jq summary.jq
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-layouts --slug kept --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+varve inventory create kept --anonymous
+exists asked
+rm asked
+varve storage show kept -o json
+cp stdout kept.json
+varve inventory list kept -o json
+cp stdout list.json
+
+varve summary kept:
+cp stdout report.txt
+varve summary kept: --all
+cp stdout full-report.txt
+varve summary kept: -o json
+stdin stdout
+exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq
+cp stdout answer.json
+
+varve register kept:runs/ --no-refresh
+stdout '^Registered kept:runs/$'
+
+varve summary kept:
+cmp stdout report.txt
+varve summary kept: --all
+cmp stdout full-report.txt
+varve summary kept: -o json
+stdin stdout
+exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq
+cmp stdout answer.json
+
+# The one registered path is the one registered here.
+varve paths kept: --nearest -o json
+stdin stdout
+exec jq -e '[.items[].path] == ["runs/"]'
+absent asked

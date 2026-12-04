@@ -1,0 +1,33 @@
+WriteMarkerRequestPlain:
+  summary: Write the marker where there is none
+  value: {}
+WriteMarkerResultWritten:
+  summary: The marker was written, and the Filesystem now requires it
+  value:
+    storage:
+      id: fs_d6jc2s8fctc5g3p2m7g0
+      slug: work
+      kind: filesystem
+      uri: file:///mnt/work
+      description: Scratch disk of the lab's dev box
+      tags:
+        site: lab-2
+      live_listing: true
+      inventory_retention: two
+      inventory_id: null
+      inventory_use: null
+      created_at: '2026-11-18T10:02:11.482019334Z'
+      updated_at: '2026-11-26T09:14:03.550871246Z'
+      settings:
+        machine_id: mch_d6jc2rofctc5g3p2m7f0
+        path: /mnt/work
+        marker_required: true
+        boot_volume_group: null
+      protocol: null
+      cloud_account_id: null
+      anonymous: false
+      pricing: null
+    marker:
+      path: /mnt/work/.varveio-fs
+      outcome: written
+      error: null

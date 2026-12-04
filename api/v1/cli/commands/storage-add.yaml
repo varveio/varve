@@ -1,0 +1,141 @@
+  - name: storage add
+    summary: Add a Filesystem or Bucket to the record
+    usage: varve storage add PATH|URI
+    operation: addStorage
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `storage list` for `storage`, the Filesystem or Bucket as it was added or as it already was'
+    description: |
+      Give Varve an existing folder reached without symbolic links.
+      Varve records its whole Filesystem. Below the mount point, it also
+      registers the folder and normally takes a first measurement.
+
+      Use s3://BUCKET, gs://BUCKET or az://ACCOUNT/CONTAINER for a
+      Bucket. With --anonymous, omit --s3-profile and --cloud-account.
+      Only --lookup-location contacts the provider, and a GCS lookup
+      uses server credentials even with --anonymous.
+
+      Repeating an add keeps the recorded settings. On a recorded
+      Filesystem you can still register another folder or request a
+      marker.
+
+      For an S3-compatible endpoint, use HTTPS with a certificate Varve
+      trusts. Anyone on the network path can read or change requests
+      over plain HTTP.
+    arguments:
+      - name: PATH|URI
+        help: A folder on this machine, or the URI of a bucket or container
+        sends: 'A Bucket URI supplies its protocol and address. A path supplies the absolute Filesystem path. [Rules](spec/cli/commands/storage-add.md#the-storage-operand).'
+    flags:
+      - {use_flag: slug}
+      - {use_flag: description}
+      - {use_flag: tag}
+      - name: live-listing
+        sends: 'live_listing: true'
+        help: Allow direct reads (the default for new storage). The Bucket owner pays for live listing requests
+      - name: no-live-listing
+        sends: 'live_listing: false'
+        help: Require inventory reads for browsing and non-root refreshes
+      - name: inventory-retention
+        value: RETENTION
+        sends: inventory_retention
+        help: Set retention for inventories Varve makes (latest, two by default, or all)
+      - name: mount-only
+        for: PATH
+        sends: 'settings.mount_only: true'
+        help: Require the folder to be a mount point
+      - name: write-marker
+        for: PATH
+        sends: 'settings.write_marker: true'
+        help: Also write .varveio-fs at the top of the mount
+      - use_flag: no_refresh
+        for: PATH
+        help: Register the folder without a first size reading
+      - name: anonymous
+        for: a URI
+        sends: 'anonymous: true'
+        help: Read a public Bucket without credentials
+      - name: lookup-location
+        for: a URI
+        sends: 'lookup_location: true'
+        help: Save the location from S3 or GCS in place of your settings. If Varve skips the S3 lookup, it keeps the region you gave
+      - name: cloud-account
+        value: CLOUD_ACCOUNT
+        for: a URI
+        sends: 'cloud_account_id, the ID of the cloud account named (read with `getCloudAccount`)'
+        help: Link the Bucket to a cloud account. A Bucket with --endpoint-url cannot use this flag
+# providers:begin add-flags
+      - name: s3-region
+        value: REGION
+        for: 's3://'
+        sends: settings.region
+        help: Set the region (required for s3://)
+      - name: endpoint-url
+        value: URL
+        for: 's3://'
+        sends: settings.endpoint_url
+        help: Set the S3-compatible endpoint URL (HTTPS or unencrypted HTTP)
+      - name: s3-path-style
+        for: 's3://'
+        sends: 'settings.path_style: true'
+        help: Put the bucket name in the URL path
+      - name: no-s3-path-style
+        for: 's3://'
+        sends: 'settings.path_style: false'
+        help: Put the bucket name in the hostname (the default except for HTTP to a non-loopback host)
+      - name: s3-profile
+        value: NAME
+        for: 's3://'
+        sends: settings.profile
+        help: Use this AWS profile for Bucket reads
+      - name: gcs-location
+        value: LOCATION
+        for: 'gs://'
+        sends: settings.location
+        help: Set the Bucket's location (for example, us-central1)
+      - name: gcs-location-type
+        value: TYPE
+        for: 'gs://'
+        sends: settings.location_type
+        help: 'region, dual-region or multi-region'
+      - name: gcs-data-location
+        value: REGION
+        repeatable: true
+        for: 'gs://'
+        sends: settings.data_locations
+        help: Set one of the two regions in a dual-region location
+      - name: azure-region
+        value: REGION
+        for: 'az://'
+        sends: settings.region
+        help: Set the storage account's region (for example, eastus)
+      - name: azure-account-kind
+        value: KIND
+        for: 'az://'
+        sends: settings.account_kind
+        help: 'StorageV2 or BlobStorage'
+      - name: azure-redundancy
+        value: REDUNDANCY
+        for: 'az://'
+        sends: settings.redundancy
+        help: 'LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS'
+# providers:end add-flags
+    excludes:
+      - [live-listing, no-live-listing]
+      - [s3-path-style, no-s3-path-style]
+      - [anonymous, s3-profile]
+      - [anonymous, cloud-account]
+    prints:
+      - 'When `created`, print `Added Filesystem STORAGE` or `Added Bucket STORAGE`. Otherwise report that the storage is already added. [Rules](spec/cli/commands/storage-add.md#the-added-line).'
+      - 'The storage details follow the receipt, including the connection settings for a Bucket. [Rules](spec/cli/commands/storage-add.md#the-storage-details).'
+      - 'When Varve also registers a path, print its registration receipt after the storage details. [Rules](spec/cli/commands/storage-add.md#the-registration-line).'
+      - 'When the answer includes a marker result, report whether Varve wrote a marker, found one there, or could not write it. [Rules](spec/cli/commands/storage-add.md#the-marker-line).'
+      - 'With `location_lookup_skipped: true`, then print `Location lookup skipped`.'
+    exit_1_when: '`marker.outcome` is `failed`'
+    examples:
+      - varve storage add /mnt/work/atlas --slug work
+      - varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
+      - varve storage add az://mediastore/images --slug media
+      - varve storage add gs://example-public --anonymous --slug open-data
+# providers:begin add-examples
+# providers:end add-examples

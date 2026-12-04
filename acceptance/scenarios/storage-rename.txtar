@@ -1,0 +1,132 @@
+# storage-rename: storage edit --slug gives a storage a new slug and
+# changes nothing else. The old slug names nothing from then on, and a
+# Bucket may take it; every registered path, Varve's own rows among them,
+# is as it was and prints under the new slug.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program storage-on-a-marked-disk. A condition names a program bare, so
+# PATH is that program's folder alone while the condition is read.
+exec sh where.sh marker storage-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:storage-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+# LAB is the registered path of lab, worked out without Varve.
+exec sh lab-path.sh
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve storage edit work --description 'Scratch disk' --tag site=lab-2
+varve storage show work -o json
+cp stdout edited.json
+
+# Varve keeps its own record in .varve-home beside lab, on this disk, and
+# registers that folder and its database folder in the Filesystem.
+exec jq -n -r --arg lab $LAB '$lab | sub("lab$"; ".varve-home")'
+capture VHOME stdout
+varve find .varve-home -o json
+cp stdout own-before.json
+exec jq -c --arg home $VHOME -f own.jq own-before.json
+stdout '^\{"home_rows":1,"database_rows":1,"rows_elsewhere":0\}$'
+
+varve show lab -o json
+cp stdout lab-before.json
+
+varve storage edit work --slug disk
+cmp stdout want/updated.txt
+
+# Only the slug and updated_at differ.
+varve storage show disk -o json
+cp stdout disk.json
+exec jq -e --slurpfile before edited.json '.slug == "disk" and del(.slug, .updated_at) == ($before[0] | del(.slug, .updated_at))' disk.json
+
+! varve storage show work
+status 1
+empty stdout
+cmp stderr want/no-work.txt
+
+! varve storage show work -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "STORAGE_NOT_FOUND" and .error.details.storage == "work"'
+
+! varve show work: -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "STORAGE_NOT_FOUND" and .error.details.storage == "work"'
+
+varve show disk:
+stdout '^Path: +disk:$'
+
+varve show lab
+stdout '^Path: +disk:'${LAB@R}'$'
+
+varve show lab -o json
+stdin stdout
+exec jq -e --slurpfile before lab-before.json '. == $before[0]'
+
+varve find .varve-home -o json
+stdin stdout
+exec jq -e --slurpfile before own-before.json '. == $before[0]'
+
+varve find .varve-home --tag varve.contents=database
+stdout '^disk:'${VHOME@R}'/'
+! stdout 'work:'
+
+# Varve keeps the tag varve.storage_slug on a storage's own folder inside
+# its record, and a rename rewrites it. Nothing here has such a folder yet
+# (it comes with a storage's first inventory), so this shows only that the
+# old slug is nowhere; the inventory scenarios show the rest.
+varve find --include-varve --tag varve.storage_slug=work -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+
+# The old slug is free, and a Bucket takes it. Adding a Bucket writes the
+# record only: no network, no credentials.
+varve storage add s3://example-archive --slug work --s3-region eu-west-1
+stdout '\AAdded Bucket work\n'
+
+# Both are listed, in slug order, and the Filesystem is the one shown just
+# after the rename, to the last digit.
+varve storage list
+stdout '^disk: +filesystem +file://'
+stdout '^work: +bucket +s3://example-archive(\s|$)'
+varve storage list -o json
+stdin stdout
+exec jq -e --slurpfile disk disk.json 'has("next_cursor") and .next_cursor == null and .total == 2 and (.items | length) == 2 and .items[0] == $disk[0] and (.items[1] | .slug == "work" and .kind == "bucket" and .uri == "s3://example-archive")'
+
+# Nothing in lab was written by any of it.
+cmp lab/.varveio-fs marker.orig
+exists lab/atlas/README.md
+exists lab/atlas/runs/42/result.txt
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab/.varveio-fs --
+fs_d6jc2s8fctc5g3p2m7g0
+-- marker.orig --
+fs_d6jc2s8fctc5g3p2m7g0
+-- own.jq --
+# Counts the rows a find returned by where they are: Varve's home, the
+# database folder inside it (the row tagged varve.contents=database), and
+# rows that are neither the home nor under it.
+.items
+| {
+    home_rows: (map(select(.path == $home)) | length),
+    database_rows: (map(select((.path | startswith($home + "/")) and .tags["varve.contents"] == "database")) | length),
+    rows_elsewhere: (map(select(.path != $home and (.path | startswith($home + "/") | not))) | length)
+  }
+-- want/updated.txt --
+Updated disk
+-- want/no-work.txt --
+error: no Filesystem or Bucket is called "work"
+  to see what is recorded: varve storage list

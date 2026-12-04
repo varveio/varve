@@ -1,0 +1,95 @@
+get:
+  operationId: getRecord
+  tags: [machines]
+  summary: Get the record location, machine and server features
+  description: >-
+    Varve returns the record's home (`VARVE_HOME`, or `~/.varveio` by
+    default), the server's own machine and the features it supports. This is
+    the route for discovering server features. On a new record,
+    `own_machine` is null and the call creates nothing.
+
+    Use `view=status` to include counts, inventory status and information
+    about where a path fits in the record.
+
+    The full rules are in spec/api/getRecord.md, beside this file.
+  parameters:
+    - name: view
+      in: query
+      x-experimental: true
+      description: >-
+        What the answer has besides the members it always has, as
+        `view` of `getUsage` adds one to a usage report. `status`
+        adds `Record.status`. Absent: the answer has no such member,
+        and none of its counts is made. A value that `RecordView`
+        does not list is `INVALID_REQUEST` with `details.field`
+        `view`. Experimental.
+      schema:
+        $ref: '../components/schemas/RecordView.yaml'
+      example: status
+    - name: location
+      in: query
+      x-experimental: true
+      description: >-
+        With `view=status`: where the client is, as JSON
+        (`RecordLocation`), by exact identity: the client resolves
+        what a person typed before it asks. Absent is the same as
+        `{"unplaced":"unavailable"}`. Experimental.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/RecordLocation.yaml'
+    - name: include
+      in: query
+      x-experimental: true
+      description: >-
+        With `view=status`: `conventions` adds the placement
+        examples, `status.conventions`. Absent: the status has no
+        such member, unless `under` or `tag` asks for it.
+        Experimental.
+      schema: {type: string, enum: [conventions]}
+    - name: under
+      in: query
+      x-experimental: true
+      description: >-
+        With `view=status`: limit the examples to one place and
+        what is under it, as JSON (`RecordScope`), by exact
+        identity: the client resolves what a person typed before it
+        asks, as it does for `location`. Implies conventions.
+        Experimental.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/RecordScope.yaml'
+    - name: tag
+      in: query
+      x-experimental: true
+      # UsageTagFilterParam rules: spec/api/schemas/UsageTagFilterParam.md
+      description: >-
+        With `view=status`: limit the examples to the registered
+        paths whose effective tags match, each condition as
+        `KEY=VALUE`, read as `UsageTagFilterParam` reads a
+        repeated `tag` and so as `TagFilter` matches: KEY is a `Key`
+        and VALUE a `TagValue`, by those grammars and no other, the
+        values given for one key are alternatives, and every key
+        given must be matched. `KEY=`, which only the usage
+        takes, is `INVALID_REQUEST` here with `details.field` `tag`.
+        Implies conventions. Experimental.
+      style: form
+      explode: true
+      schema:
+        type: array
+        items:
+          type: string
+          minLength: 3
+  responses:
+    '200':
+      description: The record, with its status when the status view was asked for.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/Record.yaml'
+          examples:
+            devbox:
+              $ref: '../components/examples/record.yaml#/RecordStory'
+    default:
+      $ref: '../components/responses.yaml#/Error'

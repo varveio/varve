@@ -1,0 +1,85 @@
+# Waiting for a listing
+
+A refresh of a root, `machine refresh`, `inventory create` and `inventory
+resume` start or join a listing of the whole storage.
+The operation answers at once (202, 201 or 200) and the server carries on.
+The command waits for the listing by default, with a server and without one.
+
+## When to stop polling
+
+The command asks `getInventory` again until the answer's `status` is one of the four that end a listing (`completed`, `failed`, `cancelled`, `interrupted`).
+It stops at that answer and prints the inventory as the answer gave it.
+It waits for nothing after that answer.
+
+The operation [settles a listing in one transaction](../api/createInventory.md#one-transaction-settles-it).
+For a `completed` listing, that transaction also puts it in use or records in `use_error` why it was not (`createInventory`).
+No answer shows an inventory `completed` whose use is undecided.
+
+## Exit status after waiting
+
+An inventory that lists a whole storage *was put in use* when it is `completed` and its `use_error` is null.
+Its `in_use` can be false by then only because another inventory has been put in use since.
+
+The four commands that start or join the listing promise a listing in use.
+They exit 0 only when every inventory they waited for was put in use, and 1 for any other end.
+A script that waits and then reads what the storage has would otherwise go on with the inventory that was in use before.
+
+`varve inventory show INVENTORY --wait` waits in the same way and promises the same.
+
+| End of the inventory shown with the wait flag | Result |
+|---|---|
+| The inventory ended `completed` and its `use_error` is null | The command exits 0. |
+| The inventory reached one of the three other ends | The exit code is 1. |
+| The inventory ended `completed` and its `use_error` is not null | The exit code is 1. The command shows its line `Not in use because:`. |
+
+An inventory that nobody asked to put in use keeps its previous `use_error`.
+This covers one imported with `--no-use`, or an imported listing of one prefix beside a listing of the whole storage in use.
+The value is null unless an earlier import of that inventory tried to put it in use and was refused.
+With a null value, the command exits 0 for such an inventory.
+
+Without `--wait`, `varve inventory show INVENTORY` shows the inventory as it is and exits 0.
+
+## Return before the listing ends
+
+`--no-wait` prints the operation's answer at once and waits for nothing.
+The part of the entry's [`exit_1_when`](../../cli/commands/) that is about waiting then does not apply.
+
+The flag needs a server to carry the listing.
+Without an endpoint the listing lives only as long as the command (`createInventory`, [Who carries the listing](../api/createInventory.md#who-carries-the-listing)).
+There, `--no-wait` is a [command-line mistake](errors.md#command-line-mistakes).
+`varve inventory show INVENTORY --wait` waits for a listing started with the no-wait flag.
+
+## Progress while waiting
+
+While it waits, the command shows progress under the [terminal output rules](output-terminal.md#progress), as `swath
+list` shows its own.
+It shows nothing for the first second, so a listing that ends sooner shows none.
+Then it writes a line every second over the last, showing how far the listing had got at the last answer.
+
+The line shows the phase with the storage.
+
+| Inventory status at the last answer | Phase on the progress line |
+|---|---|
+| `pending` | `starting` |
+| `running` | `listing` |
+| `cancelling` | `cancelling` |
+
+The line shows the entries listed.
+For a Bucket, show their size, leaving it out while it is zero.
+For a Filesystem, show their space on disk with `on disk` after it.
+Show `0 B on disk` when it is nothing and `— on disk` while it is unknown, including before the first progress.
+
+The line shows the time the command has waited and the entries a second since the last line.
+It also shows the listing's average, its entries over the time it had run at its last progress.
+The first line has no line before it and shows the average for both.
+
+A line leaves out whole parts at its end rather than pass the width of the terminal.
+`NO_COLOR`, `--no-color` and `TERM=dumb` stop its color.
+The command removes the line when the wait ends, however it ends.
+Standard output is the same with it and without it.
+
+## Interrupt a wait
+
+Interrupting a command that waits (Ctrl-C) ends the command with exit 130.
+Without a server that ends the listing, which is then `interrupted` and can be resumed.
+With a server the listing goes on.

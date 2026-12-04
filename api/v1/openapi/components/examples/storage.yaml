@@ -1,0 +1,370 @@
+StorageWork:
+  summary: The Filesystem `work`
+  value:
+    id: fs_d6jc2s8fctc5g3p2m7g0
+    slug: work
+    kind: filesystem
+    uri: file:///mnt/work
+    description: Scratch disk of the lab's dev box
+    tags:
+      site: lab-2
+    live_listing: true
+    inventory_retention: two
+    inventory_id: null
+    inventory_use: null
+    created_at: '2026-11-18T10:02:11.482019334Z'
+    updated_at: '2026-11-18T10:05:40.006120933Z'
+    settings:
+      machine_id: mch_d6jc2rofctc5g3p2m7f0
+      path: /mnt/work
+      marker_required: false
+      boot_volume_group: null
+    protocol: null
+    cloud_account_id: null
+    anonymous: false
+    pricing: null
+StorageArchive:
+  summary: The Bucket `archive`, an S3 bucket with an inventory in use
+  value:
+    id: bk_d6jc2u0fctc5g3p2m7hg
+    slug: archive
+    kind: bucket
+    uri: s3://example-archive
+    description: Results kept after a project ends
+    tags: {}
+    live_listing: false
+    inventory_retention: two
+    inventory_id: inv_d6jd41gfctc5g3p2m7j0
+    inventory_use:
+      location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0
+      manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
+      published_at: '2026-11-24T03:10:04.512000000Z'
+      put_in_use_at: '2026-11-24T03:10:04.871200316Z'
+    created_at: '2026-11-19T11:41:37.905220118Z'
+    updated_at: '2026-11-19T11:43:10.402771935Z'
+    protocol: s3
+    cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
+    anonymous: false
+    settings:
+      bucket: example-archive
+      region: eu-west-1
+      endpoint_url: null
+      path_style: false
+      profile: null
+    pricing:
+      service: aws-s3
+      region: eu-west-1
+      dimensions: {}
+      currency: USD
+      rates_as_of: '2026-11-24'
+      price_basis: provider
+StoragePageStory:
+  summary: Both kinds in one list, a Filesystem without a slug first
+  value:
+    items:
+    - id: fs_d6jc2s0fctc5g3p2m7e0
+      slug: null
+      kind: filesystem
+      uri: file:///mnt/photos
+      description: null
+      tags: {}
+      live_listing: true
+      inventory_retention: two
+      inventory_id: null
+      inventory_use: null
+      created_at: '2026-11-18T09:12:40.118201933Z'
+      updated_at: '2026-11-18T09:12:40.118201933Z'
+      settings:
+        machine_id: mch_d6jc2rofctc5g3p2m7f0
+        path: /mnt/photos
+        marker_required: false
+        boot_volume_group: null
+      protocol: null
+      cloud_account_id: null
+      anonymous: false
+      pricing: null
+    - id: bk_d6jc2u0fctc5g3p2m7hg
+      slug: archive
+      kind: bucket
+      uri: s3://example-archive
+      description: Results kept after a project ends
+      tags: {}
+      live_listing: false
+      inventory_retention: two
+      inventory_id: inv_d6jd41gfctc5g3p2m7j0
+      inventory_use:
+        location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0
+        manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
+        published_at: '2026-11-24T03:10:04.512000000Z'
+        put_in_use_at: '2026-11-24T03:10:04.871200316Z'
+      created_at: '2026-11-19T11:41:37.905220118Z'
+      updated_at: '2026-11-19T11:43:10.402771935Z'
+      protocol: s3
+      cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
+      anonymous: false
+      settings:
+        bucket: example-archive
+        region: eu-west-1
+        endpoint_url: null
+        path_style: false
+        profile: null
+      pricing:
+        service: aws-s3
+        region: eu-west-1
+        dimensions: {}
+        currency: USD
+        rates_as_of: '2026-11-24'
+        price_basis: provider
+    - id: fs_d6jc2s8fctc5g3p2m7g0
+      slug: work
+      kind: filesystem
+      uri: file:///mnt/work
+      description: Scratch disk of the lab's dev box
+      tags:
+        site: lab-2
+      live_listing: true
+      inventory_retention: two
+      inventory_id: null
+      inventory_use: null
+      created_at: '2026-11-18T10:02:11.482019334Z'
+      updated_at: '2026-11-18T10:05:40.006120933Z'
+      settings:
+        machine_id: mch_d6jc2rofctc5g3p2m7f0
+        path: /mnt/work
+        marker_required: false
+        boot_volume_group: null
+      protocol: null
+      cloud_account_id: null
+      anonymous: false
+      pricing: null
+    total: 3
+    next_cursor: null
+CreateStorageRequestFolder:
+  summary: Add the disk that holds a folder, and register the folder
+  description: '`/mnt/work/atlas` is a folder on the disk mounted at `/mnt/work`. The Filesystem added is that disk, and `atlas` becomes a registered path in it.'
+  value:
+    slug: work
+    kind: filesystem
+    settings:
+      path: /mnt/work/atlas
+CreateStorageRequestBucket:
+  summary: Add an S3 bucket that belongs to a cloud account
+  value:
+    slug: archive
+    cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
+    kind: bucket
+    protocol: s3
+    settings:
+      bucket: example-archive
+      region: eu-west-1
+CreateStorageResultFolder:
+  summary: The Filesystem was added, and the folder registered and read
+  value:
+    storage:
+      id: fs_d6jc2s8fctc5g3p2m7g0
+      slug: work
+      kind: filesystem
+      uri: file:///mnt/work
+      description: null
+      tags: {}
+      live_listing: true
+      inventory_retention: two
+      inventory_id: null
+      inventory_use: null
+      created_at: '2026-11-18T10:02:11.482019334Z'
+      updated_at: '2026-11-18T10:02:11.482019334Z'
+      settings:
+        machine_id: mch_d6jc2rofctc5g3p2m7f0
+        path: /mnt/work
+        marker_required: false
+        boot_volume_group: null
+      protocol: null
+      cloud_account_id: null
+      anonymous: false
+      pricing: null
+    created: true
+    registration_result:
+      registration:
+        storage_id: fs_d6jc2s8fctc5g3p2m7g0
+        path: atlas
+        registered_at: '2026-11-18T10:02:11.482019334Z'
+        updated_at: '2026-11-18T10:02:11.482019334Z'
+        description: null
+        tags: {}
+        effective_tags: {}
+        attributes: {}
+        observation:
+          observed_at: '2026-11-18T10:02:12.911340562Z'
+          source: live
+          inventory_id: null
+          kind: directory
+          coverage: full
+          entry: null
+          subtree:
+            file_count: 4106
+            size_bytes: 162604646400
+            allocated_bytes: 162605457408
+            unsized_files: 0
+            unmeasured_entries: 0
+            last_modified_at: '2026-11-17T19:40:12.000000000Z'
+          exclusions:
+            permission_denied: 0
+            nested_mount: 0
+            symlink: 2
+            over_budget: 0
+            io_error: 0
+      created: true
+      changed: true
+      refresh:
+        outcome: succeeded
+        source: live
+        error: null
+    marker: null
+CreateStorageResultBucket:
+  summary: The Bucket was added; nothing was read
+  value:
+    storage:
+      id: bk_d6jc2u0fctc5g3p2m7hg
+      slug: archive
+      kind: bucket
+      uri: s3://example-archive
+      description: null
+      tags: {}
+      live_listing: false
+      inventory_retention: two
+      inventory_id: null
+      inventory_use: null
+      created_at: '2026-11-19T11:41:37.905220118Z'
+      updated_at: '2026-11-19T11:41:37.905220118Z'
+      protocol: s3
+      cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
+      anonymous: false
+      settings:
+        bucket: example-archive
+        region: eu-west-1
+        endpoint_url: null
+        path_style: false
+        profile: null
+      pricing:
+        service: aws-s3
+        region: eu-west-1
+        dimensions: {}
+        currency: USD
+        rates_as_of: '2026-11-24'
+        price_basis: provider
+    created: true
+    registration_result: null
+    marker: null
+CreateStorageResultRepeat:
+  summary: 'The same Bucket again: nothing is added and nothing changes'
+  value:
+    storage:
+      id: bk_d6jc2u0fctc5g3p2m7hg
+      slug: archive
+      kind: bucket
+      uri: s3://example-archive
+      description: Results kept after a project ends
+      tags: {}
+      live_listing: false
+      inventory_retention: two
+      inventory_id: inv_d6jd41gfctc5g3p2m7j0
+      inventory_use:
+        location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0
+        manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
+        published_at: '2026-11-24T03:10:04.512000000Z'
+        put_in_use_at: '2026-11-24T03:10:04.871200316Z'
+      created_at: '2026-11-19T11:41:37.905220118Z'
+      updated_at: '2026-11-19T11:43:10.402771935Z'
+      protocol: s3
+      cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
+      anonymous: false
+      settings:
+        bucket: example-archive
+        region: eu-west-1
+        endpoint_url: null
+        path_style: false
+        profile: null
+      pricing:
+        service: aws-s3
+        region: eu-west-1
+        dimensions: {}
+        currency: USD
+        rates_as_of: '2026-11-24'
+        price_basis: provider
+    created: false
+    registration_result: null
+    marker: null
+StoragePatchRename:
+  summary: Give the Filesystem a new slug, change one tag and remove the description
+  description: The tags not named stay. The old slug `work` stops naming the Filesystem at once.
+  value:
+    slug: scratch
+    description: null
+    tags:
+      site: lab-3
+StoragePatchMove:
+  summary: The disk is now mounted at another path
+  value:
+    kind: filesystem
+    settings:
+      path: /mnt/work2
+StorageWorkRenamed:
+  summary: 'The Filesystem after the rename: the same ID, a new slug'
+  value:
+    id: fs_d6jc2s8fctc5g3p2m7g0
+    slug: scratch
+    kind: filesystem
+    uri: file:///mnt/work
+    description: null
+    tags:
+      site: lab-3
+    live_listing: true
+    inventory_retention: two
+    inventory_id: null
+    inventory_use: null
+    created_at: '2026-11-18T10:02:11.482019334Z'
+    updated_at: '2026-11-26T09:02:17.660913482Z'
+    settings:
+      machine_id: mch_d6jc2rofctc5g3p2m7f0
+      path: /mnt/work
+      marker_required: false
+      boot_volume_group: null
+    protocol: null
+    cloud_account_id: null
+    anonymous: false
+    pricing: null
+StorageRemovalWork:
+  summary: The Filesystem `work` removed with `force`, and the two paths registered in it
+  description: '`atlas` and `atlas/runs/42` went with it. Nothing on the disk changed.'
+  value:
+    storage:
+      id: fs_d6jc2s8fctc5g3p2m7g0
+      slug: work
+      kind: filesystem
+      uri: file:///mnt/work
+      description: Scratch disk of the lab's dev box
+      tags:
+        site: lab-2
+      live_listing: true
+      inventory_retention: two
+      inventory_id: null
+      inventory_use: null
+      created_at: '2026-11-18T10:02:11.482019334Z'
+      updated_at: '2026-11-18T10:05:40.006120933Z'
+      settings:
+        machine_id: mch_d6jc2rofctc5g3p2m7f0
+        path: /mnt/work
+        marker_required: false
+        boot_volume_group: null
+      protocol: null
+      cloud_account_id: null
+      anonymous: false
+      pricing: null
+    path_count: 2
+    inventory_count: 0
+    external_inventory_locations: []
+    marker_path: null
+StoragePatchUseInventory:
+  summary: Put an inventory of the Bucket in use
+  value:
+    inventory_id: inv_d6jd2n8fctc5g3p2m7jg

@@ -1,0 +1,12 @@
+type: object
+description: How to list a storage. Every member is optional, and so is the body.
+additionalProperties: false
+properties:
+  anonymous:
+    type: boolean
+    default: false
+    description: >-
+      List a Bucket without credentials, as a public bucket
+      allows. A Bucket whose `Storage.anonymous` is true is listed
+      so without it. Refused for a Filesystem, whichever value it
+      has.

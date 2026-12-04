@@ -1,0 +1,46 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+post:
+  operationId: createInventory
+  tags: [inventories]
+  summary: Start an inventory of a whole Filesystem or Bucket
+  description: |
+    Varve starts a whole-storage listing even when live browsing is off.
+    It creates a folder for the listing in the record and returns a
+    pending inventory immediately. If the storage already has an active
+    listing, Varve returns that inventory instead.
+
+    The Bucket owner can incur LIST request charges. Putting a completed
+    listing in use can delete older managed listings.
+
+    The full rules are in spec/api/createInventory.md, beside this file.
+  requestBody:
+    required: false
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/CreateInventoryRequest.yaml'
+        examples:
+          plain:
+            $ref: '../components/examples/inventories.yaml#/CreateInventoryRequestPlain'
+  responses:
+    '200':
+      description: The storage is being listed already; that inventory.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateInventoryResult.yaml'
+          examples:
+            joined:
+              $ref: '../components/examples/inventories.yaml#/CreateInventoryResultJoined'
+    '201':
+      description: The listing was started by this call.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateInventoryResult.yaml'
+          examples:
+            listing_started:
+              $ref: '../components/examples/inventories.yaml#/CreateInventoryResultStarted'
+    default:
+      $ref: '../components/responses.yaml#/Error'

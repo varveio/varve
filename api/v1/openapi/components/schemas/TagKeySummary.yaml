@@ -1,0 +1,20 @@
+type: object
+description: One tag key in use.
+required: [key, path_count, value_count]
+properties:
+  key:
+    $ref: 'Key.yaml'
+  path_count:
+    type: integer
+    format: int64
+    minimum: 1
+    description: The registered paths the key is set on. A path that only inherits it is not counted.
+  value_count:
+    type: integer
+    format: int64
+    minimum: 1
+    description: The different values it is set to.
+example:
+  key: retention
+  path_count: 2
+  value_count: 2

@@ -1,0 +1,166 @@
+  - name: find
+    group: paths
+    summary: Find registered paths by location, tags, size and age
+    usage: varve find [TARGET]
+    operation: queryPaths
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve searches registered paths. Omit TARGET to search the whole
+      record. Use --include-varve to include Varve's own folders in that
+      search.
+
+      Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
+      With --group-by, Varve totals the matches by tag value from
+      inventories in use where available. Reading a remote inventory can
+      incur charges for the account that hosts it.
+
+      Without an inventory, Varve adds saved path measurements.
+      Overlapping paths can count a file more than once, and missing
+      measurements can leave totals incomplete.
+    arguments:
+      - name: TARGET
+        optional: true
+        help: Only paths at or under it
+        sends: 'TARGET limits the search to a path in one storage or to a machine and its Filesystems. [Rules](spec/cli/commands/find.md#the-target-argument).'
+    flags:
+      - name: tag
+        short: t
+        value: KEY=VALUE
+        repeatable: true
+        sends: 'filter.effective_tags.KEY, the values given for one key in one list'
+        help: Only paths the tag applies to, inherited or set
+      - name: own-tag
+        value: KEY=VALUE
+        repeatable: true
+        sends: 'filter.tags.KEY, the values given for one key in one list'
+        help: Only paths the tag is set on
+      - name: missing-tag
+        value: KEY
+        repeatable: true
+        sends: filter.missing_tags
+        help: Only paths no value of KEY applies to
+      - name: refresh-status
+        value: STATUS
+        repeatable: true
+        sends: filter.observation_status
+        help: 'Only paths whose last refresh is: never, absent, truncated or full'
+      - name: min-size
+        value: SIZE
+        sends: filter.shown_bytes.gte
+        help: 'Only paths of at least SIZE: on disk for a Filesystem'
+      - name: max-size
+        value: SIZE
+        sends: 'filter.shown_bytes.lt, one byte more than SIZE'
+        help: 'Only paths of at most SIZE: on disk for a Filesystem'
+      - name: min-file-size
+        value: SIZE
+        sends: filter.size_bytes.gte
+        help: Only paths whose files add up to at least SIZE
+      - name: max-file-size
+        value: SIZE
+        sends: 'filter.size_bytes.lt, one byte more than SIZE'
+        help: Only paths whose files add up to at most SIZE
+      - name: registered-since
+        value: TIME
+        sends: filter.registered_at.gte
+        help: Only paths registered at or after TIME
+      - name: registered-before
+        value: TIME
+        sends: filter.registered_at.lt
+        help: Only paths registered before TIME
+      - name: refreshed-since
+        value: TIME
+        sends: filter.observed_at.gte
+        help: Only paths refreshed at or after TIME
+      - name: refreshed-before
+        value: TIME
+        sends: filter.observed_at.lt
+        help: Only paths last refreshed before TIME
+      - name: modified-since
+        value: TIME
+        sends: filter.last_modified_at.gte
+        help: Only paths with a file modified at or after TIME
+      - name: modified-before
+        value: TIME
+        sends: filter.last_modified_at.lt
+        help: Only paths with no file modified at or after TIME
+      - name: include-varve
+        sends: 'filter.include_varve: true'
+        help: Also the folders Varve registers for itself
+      - name: sort
+        value: FIELD
+        one_of: [path, registered, refreshed, size, on-disk, file-size, files, modified]
+        sends: 'Orders matching paths by the selected field. [Rules](spec/cli/commands/find-columns.md#the-sort-flag).'
+        help: 'Order by: path, registered, refreshed, size, on-disk, file-size, files or modified'
+      - name: reverse
+        sends: 'direction: desc'
+        help: Reverse the sort order
+      - name: group-by
+        value: KEY
+        repeatable: true
+        sends: 'Shows totals by tag value. [Rules](spec/cli/commands/find-columns.md#the-group-by-flag).'
+        experimental: true
+        requires_capabilities: [query.groups]
+        help: 'Show totals by tag value'
+      - name: group-sort
+        value: FIELD
+        one_of: [size, file-size, files, paths]
+        sends: 'Orders tag values by the chosen measure. [Rules](spec/cli/commands/find-columns.md#the-group-sort-flag).'
+        needs: group-by
+        experimental: true
+        requires_capabilities: [query.groups]
+        help: 'Sort tag values by size, file-size, files or paths'
+      - name: group-limit
+        value: N
+        sends: group_limit
+        needs: group-by
+        experimental: true
+        requires_capabilities: [query.groups]
+        help: Print at most N values of each key (default 100)
+      - {use_flag: limit}
+      - {use_flag: all}
+    excludes:
+      - [limit, all]
+      - [group-by, limit]
+      - [group-by, all]
+      - [group-by, sort]
+    columns:
+      paths:
+        - [PATH, 'storage_id, path', 'Registered path, identified by its storage and path within that storage. [Rules](spec/cli/commands/find-columns.md#the-path-path-column).']
+        - [KIND, kind, 'Kind of entry found when the path was measured. [Rules](spec/cli/commands/find-columns.md#the-path-kind-column).']
+        - [FILES, file_count, 'observation.subtree.file_count; 1 for a file or object']
+        - [SIZE, size_bytes, 'In the default table, Filesystem rows show space on disk and Bucket rows show file size. [Rules](spec/cli/commands/find.md#the-size-column).']
+        - [REFRESHED, observed_at, 'How long ago the path was measured. [Rules](spec/cli/commands/find-columns.md#the-path-refreshed-column).']
+        - [ON DISK, allocated_bytes, 'Wide output shows space on disk and file length. TSV gives space on disk. [Rules](spec/cli/commands/find-columns.md#the-path-on-disk-column).']
+        - [MODIFIED, last_modified_at, wide]
+        - [COVERAGE, coverage, wide]
+        - [REGISTERED, registered_at, wide]
+        - [TAGS, tags, 'wide; the tags set on the path, `key=value` in key order, separated by a space']
+        - [DESCRIPTION, description, wide]
+        - [UNSIZED, unsized_files, 'In TSV, count files with no recorded length. [Rules](spec/cli/commands/find-columns.md#the-path-unsized-column).']
+        - [UNMEASURED, unmeasured_entries, 'In TSV, count entries with no recorded space on disk. [Rules](spec/cli/commands/find-columns.md#the-path-unmeasured-column).']
+      groups:
+        - [KEY, key, 'Tag key used to group these paths. [Rules](spec/cli/commands/find-columns.md#the-grouped-key-column).']
+        - [VALUE, value, 'Tag value shared by these paths. [Rules](spec/cli/commands/find-columns.md#the-grouped-value-column).']
+        - [PATHS, path_count, '']
+        - [FILES, file_count, 'Number of files counted for this tag value. [Rules](spec/cli/commands/find-columns.md#the-grouped-files-column).']
+        - [SIZE, size_bytes, 'Combined file length counted for this tag value. [Rules](spec/cli/commands/find-columns.md#the-grouped-size-column).']
+        - [COST/MO, monthly_usd, 'When any group has an amount, show each group’s `estimated_storage_cost` in the table. TSV always includes the cost column. [Rules](spec/cli/commands/find.md#the-grouped-cost-column).']
+        - [ALLOCATED, allocated_bytes, 'In wide output, show the space used on disk by paths with this tag value. [Rules](spec/cli/commands/find-columns.md#the-grouped-allocated-column).']
+        - [MODIFIED, last_modified_at, wide]
+        - [UNREFRESHED, unobserved_count, wide]
+        - [TRUNCATED, truncated_count, wide]
+        - [OLDEST, oldest_observed_at, 'wide; the oldest `observed_at` among the value''s paths, as a time']
+        - [NEWEST, newest_observed_at, 'wide; the newest']
+        - [UNCOSTED, cost_unknown_count, 'In wide output, show the number of paths with this tag value whose storage cost is unknown. [Rules](spec/cli/commands/find-columns.md#the-grouped-uncosted-column).']
+        - [UNPRICED, 'unpriced_objects, unpriced_bytes', 'In wide output and TSV, show the number and size of unpriced files with this tag value. [Rules](spec/cli/commands/find-columns.md#the-grouped-unpriced-column).']
+        - [PRICE BASIS, price_basis, 'In TSV, show whether this tag value''s cost uses provider prices or assumed prices. [Rules](spec/cli/commands/find-columns.md#the-grouped-price-basis-column).']
+        - [UNSIZED, unsized_files, 'tsv only']
+        - [UNMEASURED, unmeasured_entries, 'tsv only']
+        - [SIZE UNKNOWN, size_unknown_count, 'tsv only']
+        - [ALLOCATED UNKNOWN, allocation_unknown_count, 'tsv only, the last column']
+    examples:
+      - varve find
+      - varve find ./runs --tag project=atlas
+      - varve find --min-size 10G --refreshed-before 30d
+      - 'varve find work: --group-by retention'

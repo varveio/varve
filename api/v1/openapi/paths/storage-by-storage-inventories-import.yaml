@@ -1,0 +1,47 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+post:
+  operationId: importInventory
+  tags: [inventories]
+  summary: Import an existing listing as an external inventory
+  description: |
+    Varve reads and validates a Swath listing where it is, then records a
+    completed external inventory. The import leaves the listing files in
+    place and unchanged. Reading a remote listing can bill the account that
+    hosts it.
+
+    Varve normally tries to put the inventory in use. Set `use: false` to
+    skip that step. A failed switch leaves the import recorded and returns
+    `use_error`.
+
+    The full rules are in spec/api/importInventory.md, beside this file.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/ImportInventoryRequest.yaml'
+        examples:
+          from_a_bucket:
+            $ref: '../components/examples/inventories.yaml#/ImportInventoryRequestS3'
+  responses:
+    '200':
+      description: The listing was already an inventory of the storage.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateInventoryResult.yaml'
+          examples:
+            repeat:
+              $ref: '../components/examples/inventories.yaml#/ImportInventoryResultRepeat'
+    '201':
+      description: The listing was recorded by this call.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateInventoryResult.yaml'
+          examples:
+            imported:
+              $ref: '../components/examples/inventories.yaml#/ImportInventoryResultImported'
+    default:
+      $ref: '../components/responses.yaml#/Error'

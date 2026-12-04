@@ -1,0 +1,168 @@
+# A GCS Bucket whose location nobody stated has no price line: nothing is
+# priced, every object is counted as unpriced, the table has no COST/MO
+# column, and one note says so in place of an amount.
+#
+# provider.py answers as GCS: example-unplaced holds the objects of
+# example-kept (see the scenario cost).
+
+cp $SCENARIO_HELPERS/cost-summary-kept-gcs.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-cost.jq cost.jq
+
+freeport PROVIDER
+exec python3 provider.py $PROVIDER &
+waitfor tcp 127.0.0.1:$PROVIDER
+env STORAGE_EMULATOR_HOST=127.0.0.1:$PROVIDER
+varve storage add gs://example-unplaced --slug unplaced
+varve inventory create unplaced --anonymous
+rm asked
+
+varve du unplaced:
+capture STAMP stdout '\AInventory as of ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC) · [0-9]+[smhd] ago$'
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/unplaced.txt STAMP AGE
+stderr '\Anote: nothing under unplaced: could be priced: unplaced has no list price\n\z'
+
+varve du unplaced: -o json
+stdin stdout
+exec jq -S -f cost.jq
+cmp stdout want/unplaced.json
+
+absent asked
+
+-- want/unplaced.txt --
+Inventory as of @STAMP@ · @AGE@
+PATH       FILES       SIZE
+unplaced:  1,507  334.1 TiB
+cold/          1  283.2 TiB
+atlas/         2   50.8 TiB
+mix/           2  103.0 GiB
+logs/      1,500    1.5 MiB
+empty/         1        0 B
+-- want/unplaced.json --
+{
+  "children": [
+    {
+      "children": [],
+      "cost": {
+        "billable_bytes": 0,
+        "monthly_usd": null,
+        "objects_at_minimum": 0,
+        "price_basis": null,
+        "unpriced_bytes": 311385128960000,
+        "unpriced_objects": 1
+      },
+      "files": 1,
+      "path": "cold/",
+      "size": 311385128960000
+    },
+    {
+      "children": [],
+      "cost": {
+        "billable_bytes": 0,
+        "monthly_usd": null,
+        "objects_at_minimum": 0,
+        "price_basis": null,
+        "unpriced_bytes": 55845312266240,
+        "unpriced_objects": 2
+      },
+      "files": 2,
+      "path": "atlas/",
+      "size": 55845312266240
+    },
+    {
+      "children": [],
+      "cost": {
+        "billable_bytes": 0,
+        "monthly_usd": null,
+        "objects_at_minimum": 0,
+        "price_basis": null,
+        "unpriced_bytes": 110595407872,
+        "unpriced_objects": 2
+      },
+      "files": 2,
+      "path": "mix/",
+      "size": 110595407872
+    },
+    {
+      "children": [],
+      "cost": {
+        "billable_bytes": 0,
+        "monthly_usd": null,
+        "objects_at_minimum": 0,
+        "price_basis": null,
+        "unpriced_bytes": 1536000,
+        "unpriced_objects": 1500
+      },
+      "files": 1500,
+      "path": "logs/",
+      "size": 1536000
+    },
+    {
+      "children": [],
+      "cost": {
+        "billable_bytes": 0,
+        "monthly_usd": null,
+        "objects_at_minimum": 0,
+        "price_basis": null,
+        "unpriced_bytes": 0,
+        "unpriced_objects": 1
+      },
+      "files": 1,
+      "path": "empty/",
+      "size": 0
+    }
+  ],
+  "classes": [
+    {
+      "cost": {
+        "billable_bytes": 0,
+        "monthly_usd": null,
+        "objects_at_minimum": 0,
+        "price_basis": null,
+        "unpriced_bytes": 311385128960000,
+        "unpriced_objects": 1
+      },
+      "files": 1,
+      "size": 311385128960000,
+      "storage_class": "ARCHIVE"
+    },
+    {
+      "cost": {
+        "billable_bytes": 0,
+        "monthly_usd": null,
+        "objects_at_minimum": 0,
+        "price_basis": null,
+        "unpriced_bytes": 55952687984740,
+        "unpriced_objects": 1505
+      },
+      "files": 1505,
+      "size": 55952687984740,
+      "storage_class": "STANDARD"
+    },
+    {
+      "cost": {
+        "billable_bytes": 0,
+        "monthly_usd": null,
+        "objects_at_minimum": 0,
+        "price_basis": null,
+        "unpriced_bytes": 3221225472,
+        "unpriced_objects": 1
+      },
+      "files": 1,
+      "size": 3221225472,
+      "storage_class": "REGIONAL"
+    }
+  ],
+  "cost": {
+    "billable_bytes": 0,
+    "monthly_usd": null,
+    "objects_at_minimum": 0,
+    "price_basis": null,
+    "unpriced_bytes": 367341038170212,
+    "unpriced_objects": 1507
+  },
+  "files": 1507,
+  "path": "",
+  "pricing": null,
+  "size": 367341038170212
+}

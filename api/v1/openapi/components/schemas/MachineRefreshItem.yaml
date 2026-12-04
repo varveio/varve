@@ -1,0 +1,44 @@
+type: object
+description: >-
+  One Filesystem of a refreshed machine. Exactly one of
+  `inventory` and `error` is set.
+required: [storage_id, slug, inventory, created, error]
+properties:
+  storage_id:
+    $ref: 'StorageID.yaml'
+  slug:
+    oneOf:
+      - $ref: 'Slug.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Slug
+    description: The Filesystem's slug; null when it has none.
+  inventory:
+    oneOf:
+      - $ref: 'Inventory.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Inventory
+    description: The inventory that lists the Filesystem; null when none could be started.
+  created:
+    type: boolean
+    description: True when this call started that listing; false when it joined one on its way, and when there is none.
+  error:
+    oneOf:
+      - $ref: 'ErrorBody.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: ErrorBody
+    description: Why no listing was started; null when one was.
+example:
+  storage_id: fs_d6jc2s8fctc5g3p2m7g0
+  slug: work
+  inventory: null
+  created: false
+  error:
+    code: STORAGE_UNREACHABLE
+    message: work is not mounted at /mnt/work
+    details:
+      storage_id: fs_d6jc2s8fctc5g3p2m7g0
+      reason: not_a_mount
+    request_id: null

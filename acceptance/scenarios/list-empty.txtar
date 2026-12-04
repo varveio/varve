@@ -1,0 +1,53 @@
+# A list with no row prints nothing on standard output and exits 0, in
+# table and in wide: `inventory list`, `storage list`, `machine list` and
+# `cloud-account list` on a new record, and the inventories of a storage
+# that has none. With -o json the answer is a page with no item. The note
+# and steps the contract gives each of these lists on standard error when
+# it has no row are not read here.
+
+varve inventory list
+empty stdout
+varve inventory list -o wide
+empty stdout
+varve storage list
+empty stdout
+varve storage list -o wide
+empty stdout
+varve machine list
+empty stdout
+varve machine list -o wide
+empty stdout
+varve cloud-account list
+empty stdout
+varve cloud-account list -o wide
+empty stdout
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+
+# Every storage's inventories, this one's, and this one's with a status
+# that nothing has.
+varve inventory list
+empty stdout
+varve inventory list archive
+empty stdout
+varve inventory list archive --status completed
+empty stdout
+varve inventory list archive -o wide
+empty stdout
+
+# The page is there whole, with next_cursor present and null. Other
+# members may be there and are not read.
+varve inventory list archive -o json
+empty stderr
+stdin stdout
+exec jq -e -f empty-page.jq
+varve inventory list archive --status completed -o json
+empty stderr
+stdin stdout
+exec jq -e -f empty-page.jq
+
+-- empty-page.jq --
+type == "object"
+and has("items") and .items == []
+and has("total") and .total == 0
+and has("next_cursor") and .next_cursor == null

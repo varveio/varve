@@ -1,0 +1,33 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+  - $ref: '../components/parameters.yaml#/PathParam'
+post:
+  operationId: relinkPath
+  tags: [paths]
+  summary: Move path registrations within the same storage
+  description: |
+    Use this after moving data with another tool. Varve moves the
+    registration and those below it to `to_path` in one transaction, keeping
+    their relative paths and direct metadata. It refuses destinations with
+    existing registrations at or below them.
+
+    Varve checks path metadata on locally readable Filesystems and leaves
+    the data in place. The new registrations have no observations and
+    inherit tags from their new ancestors.
+
+    The full rules are in spec/api/relinkPath.md, beside this file.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/RelinkRequest.yaml'
+  responses:
+    '200':
+      description: Every path that was moved, as it is stored now.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/RelinkResult.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

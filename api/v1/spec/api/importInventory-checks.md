@@ -1,0 +1,71 @@
+# Validate an import
+
+The server checks the request and listing before looking for a repeat.
+
+## The order of the checks
+
+1. Check the body (`INVALID_REQUEST`).
+2. Look up the storage (`STORAGE_NOT_FOUND`).
+3. Check the form of `location` (`INVALID_REQUEST`).
+4. Run the [listing checks](#check-the-listing) in order.
+5. Only then look up the listing as a [repeat](importInventory-record.md#a-repeat-is-safe).
+
+## What can be imported
+
+The `location` is an absolute path on the server's machine or the URI of a key prefix in an object store.
+The URI forms are `s3://BUCKET/PREFIX`, `gs://BUCKET/PREFIX` and `az://ACCOUNT/CONTAINER/PREFIX`.
+The server reads a URI with the credentials the provider's own tools would find there.
+For an `az://` address those are Entra ID through the Azure SDK's default chain and nothing else: the reader of a listing takes no shared access signature and no account key from the environment, though a live read of a container does ([`AzureBlobSettings`](schemas/AzureBlobSettings.md)).
+
+Any other form is `INVALID_REQUEST`, with `location` as its `details.field`.
+A listing of any storage can come from any of the three kinds of address, or from a path.
+When the server cannot read an address, for want of credentials or any other reason, it treats the manifest as unreadable (`not_a_listing`).
+
+## Check the listing
+
+The first check that fails refuses the import with `INVALID_INVENTORY` and that `reason`.
+A refusal records nothing.
+
+1. `in_varve_store` — `location` is at or under the folder `inventories` of Varve's record. What Varve wrote is never external.
+2. `not_a_listing` — The server cannot read the manifest at `location`, or the manifest or a file it names fails the lister's own checks. A missing beginning or end time also fails this check.
+3. `digest_mismatch` — The manifest's digest is not `expected_manifest_digest`.
+4. `other_storage` — The listing does not identify this [Bucket](#match-the-storage) or [Filesystem](importInventory-prefix.md#place-the-filesystem-folder).
+5. `scoped` — The listing identifies this storage but describes a part other than [one recordable folder or key prefix](importInventory-prefix.md#a-listing-of-one-prefix-imported).
+6. `ends_in_future` — The manifest says the listing began or ended more than 5 minutes after the time on the server's clock.
+
+At the storage identity check, a Filesystem listing must show that its root is the Filesystem's `path` or a folder placed inside this Filesystem.
+A root that cannot be shown to be one of the two is `other_storage` too.
+
+For a part of this storage, the scope check refuses two scope forms at once, a key prefix without a final `/`, or a part with an empty prefix.
+It also refuses a prefix the listing's own source contradicts or a prefix naming a folder that cannot be placed.
+The server imports one recordable folder or key prefix as what it is.
+
+## Report a future time
+
+No listing ended later than now. The 5 minutes allow for a clock that runs ahead where the listing was made.
+If the final check finds the beginning or end more than 5 minutes ahead of the server's clock, the server refuses the import. It records nothing and never moves the time back to now, so no observation gets a future time.
+The `message` gives the time the manifest states in the [Times](wire-rules.md#times) format.
+
+| Time beyond the 5 minutes at the final listing check | Example message |
+|---|---|
+| End, even if the beginning is also beyond the tolerance | `the listing says it ended at 2099-01-01T00:00:00.000000000Z, later than now` |
+| Beginning, when the end is within the tolerance | `the listing says it began at 2099-01-01T00:00:00.000000000Z, later than now` |
+
+## Match the storage
+
+For a Bucket, use its provider, the scope in which that provider keeps names unique, and its name ([*Which storage it is* in `addStorage`](addStorage.md)).
+A same-name container in another Azure account and a same-name S3 bucket with a different recorded partition or endpoint are other storage.
+A listing that leaves even one of the three unknown is `other_storage`, with the S3 name match below as the exception.
+
+## A listing of an S3 bucket
+
+Swath's listings of an S3 bucket record its name and not its AWS partition or endpoint.
+The partition or endpoint scopes the name ([*Which storage it is* in `addStorage`](addStorage.md)).
+
+For an S3 Bucket, match an S3 listing with no partition and no endpoint by name when its recorded name equals `settings.bucket`.
+Accept that match without the missing scope.
+Whoever imports it names the Bucket, and so says which bucket of that name the listing is of. This check cannot tell a bucket of the same name in another partition or at another endpoint from the Bucket's own, so the match is never silent.
+The inventory carries `storage_match: name_only`, in this answer and wherever it is returned afterwards.
+
+A listing of another provider's bucket, and a listing of an S3 bucket of another name, is `other_storage` whatever else it records.
+A listing of an S3 bucket that does record its partition or its endpoint is held to the whole identity: it is of the Bucket only when that scope is the Bucket's, by the table and the rule for endpoints of [`addStorage`](addStorage.md), and the inventory then has no `storage_match`; with another scope it is `other_storage`.

@@ -1,0 +1,79 @@
+# Glossary
+
+The words Varve uses, one line each.
+The two contracts define every term: the command line in
+[`api/v1/cli/`](../api/v1/cli/), the operations and fields in
+[`api/v1/openapi/`](../api/v1/openapi/). The last column names where.
+When this page and a contract disagree, the contract is right.
+
+## Storage and the record
+
+| Term | One line | In the contract |
+|---|---|---|
+| **the record** | What Varve keeps: the machines, storage, cloud accounts and inventories added to it, and the paths registered in that storage with what was written about them and what the last refresh of each found. | `Record`, `getRecord` |
+| **machine** | An environment in which the paths of its Filesystems are valid, possibly a container; not a host name and not hardware. It is not storage: it has no paths, and its description and tags are its own. | `Machine`, `varve machine` |
+| **storage** | A Filesystem or a Bucket: a place whose paths can be registered. A machine and a cloud account are not storage. | [`Storage`](../api/v1/spec/api/schemas/Storage.md), `StorageKind`, `varve storage` |
+| **Filesystem** | One mounted filesystem of a machine, added as storage. | `StorageKind` (`filesystem`) |
+| **Bucket** | An S3 or S3-compatible bucket, a GCS bucket, or an Azure Blob container, added as storage. | `StorageKind` (`bucket`), `StorageProtocol` |
+| **cloud account** | The level a provider bills and grants access by: an AWS account, a Google Cloud project or an Azure subscription. Buckets say which one they belong to. It is not storage, has no paths and holds no credential. Always "cloud account", never "account" alone. | [`CloudAccount`](../api/v1/spec/api/schemas/CloudAccount.md), `varve cloud-account` |
+| **storage account** | The Azure account a container is named within. It is not a cloud account; what is recorded of it is on each of its containers. | [`AzureBlobSettings`](../api/v1/spec/api/schemas/AzureBlobSettings.md) |
+| **slug** | The short handle a person types for a machine, a Bucket or a cloud account, and for a Filesystem that is given one. It can be changed; `slug:path` names one path. A Filesystem without one is named `machine:/path`. | [`Slug`](../api/v1/spec/api/schemas/Slug.md) |
+| **ID** | A resource's identifier, which never changes: `mch_`, `fs_`, `bk_`, `ca_` or `inv_` and twenty characters. A registered path has no ID: its storage and its path identify it. | `MachineID`, `StorageID`, `CloudAccountID`, `InventoryID` |
+| **feature** | A name the server lists for something it can do. | [`Server.features`](../api/v1/spec/api/schemas/Server.md#features) |
+
+## Paths
+
+| Term | One line | In the contract |
+|---|---|---|
+| **path** | The address inside one storage; empty for the root. Also the ordinary word for what a command is given. | `Path.path` |
+| **TARGET** | What a command is given to name one path of one storage: a path on this machine, a URI, or `slug:path`. | `api/v1/spec/cli/targets.md` |
+| **registered path** | An address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there. The product's noun for what it keeps. | `Path` |
+| **register** | Put a path in the record. A path is registered when the record has it, and only then; writing a description, a tag or an attribute on a path not yet registered registers it. | `registerPath`, `varve register` |
+| **unregister** | Take one path out of the record. The registered paths under it stay, and nothing in storage is touched. | `unregisterPath`, `varve unregister` |
+| **root** | A storage's path `""`. Its description and tags are the storage's own. | [`Storage`](../api/v1/spec/api/schemas/Storage.md), `Path.path` |
+| **description** | Free text about one path alone. | `Path.description` |
+| **tag** | A `key=value` pair set on a path. It applies to every registered path under it that does not set the key itself. | `Tags`, `varve tag` |
+| **effective tags** | Every tag that applies to a path: its own, and for each other key the value of the nearest path above it that sets the key; `inherited_from` names that path. Nothing is inherited from a machine or a cloud account. | `Path.effective_tags`, `EffectiveTag` |
+| **attribute** | A fact about one path, with a string, number or boolean value. Attributes are never inherited. | `Attributes`, `AttributeValue` |
+| **nearest** | The first registered path on each branch below a path. | `listPaths` (`nearest`) |
+
+## Reading storage
+
+| Term | One line | In the contract |
+|---|---|---|
+| **refresh** | Measure a registered path and record what was found, read live or from the inventory in use. A live refresh can also give subtree figures for an unregistered folder or key prefix when it can update the managed inventory in use, leaving that path without a registration or observation. A write that registers a path also takes its first observation unless told otherwise. | `refreshPath`, `varve refresh` |
+| **observation** | What the last refresh of a path found: when, from which source, its kind, coverage, `entry` and `subtree` facts, and exclusions. Null when the path was never refreshed. A refresh never changes what was written, and an edit never changes the observation. | [`Observation`](../api/v1/spec/api/schemas/Observation.md) |
+| **kind** | What was found at a path. A Filesystem gives `absent`, `file`, `directory`, `symlink` or `other`; a Bucket gives `absent`, `object`, `prefix` or `object_and_prefix`. A symbolic link is reported and never followed. | `ObservedKind`, [`EntryKind`](../api/v1/spec/api/schemas/EntryKind.md) |
+| **absent** | Nothing was at the path when it was last read. The registered path and what was written about it stay. | `ObservedKind` |
+| **entry** | One file, folder or object at one address, as a listing shows it; an observation's `entry` holds the facts of that one address: its size, its space on disk and when it was modified. | `Entry`, `EntryFacts`, `listEntries` |
+| **subtree** | Everything at or under an address: the files counted, the sum of their sizes, space on disk, and the newest modification. The subtrees of nested paths overlap. | `SubtreeFacts` |
+| **coverage** | `full` when everything was read; `truncated` when the read stopped early or left something out, and its figures are then a lower bound. | `Coverage` |
+| **exclusions** | How many entries a walk left out of a subtree's figures, by reason. | `Exclusions` |
+| **live** | Read from storage now. With live listing on and no inventory in use, plain `ls`, `du` and `summary` read a reachable local disk live. Their `--live` flag also requests one live answer. These reads record nothing. | `Source` (`live`), `api/v1/spec/cli/the-inventory-first-and-live-by-name.md` |
+| **inventory** | One listing of what a storage holds, kept as files, with an `inv_` ID: listed by Varve, or made elsewhere and imported. A live refresh of a folder or key prefix can write it into the inventory in use, when Varve listed it, which keeps its ID. | `Inventory`, `varve inventory`, `refreshPath` |
+| **inventory in use** | The selected listing for inventory reads of a storage. It can cover the whole storage or, for an imported listing, one folder or key prefix. | [`Storage.inventory_id`](../api/v1/spec/api/schemas/Storage.md#inventory_id), `varve inventory use` |
+| **find** | Query registered paths across storage. Plain `find` reads their recorded metadata and observations. Grouped totals can also read the inventory in use. | `queryPaths`, `varve find` |
+| **search** | `find` with words: each word must be in the path, the description, a tag value, or an attribute's key or string value. | `queryPaths`, `varve search` |
+
+## Words Varve does not use
+
+| Word | Use instead |
+|---|---|
+| `dataset` | registered path, or inventory for a listing |
+| `storage root` | root |
+| `stats` | `subtree` |
+| `capability` | feature |
+| `pin` | register |
+| `inventory handle` | inventory in use |
+| `attached inventory` | inventory in use |
+| `exact facts` | `entry` |
+| `storage resource` | storage, or the resource's own name |
+
+Other words imply more than Varve records.
+
+| Not used | Why |
+|---|---|
+| **catalog** or **index** for the record | They promise automatic discovery and completeness. The record holds what was registered. |
+| **scan** | It suggests a walk of everything. A refresh measures the paths it is asked to. |
+| **fresh**, **aging**, **stale** | A label needs a threshold nobody has set. Varve shows when a path was refreshed and leaves the judgement to the reader. |
+| **backup**, **sync**, **versioning** | Varve keeps a record of where data is. It does not copy data or keep it. |

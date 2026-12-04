@@ -1,0 +1,106 @@
+type: object
+description: >-
+  A registered path: an address in one storage that someone chose to
+  record, with what they wrote about it and what Varve last measured
+  there. It is identified by its storage and its path and has no ID
+  of its own. What a person wrote (`description`, `tags`,
+  `attributes`) and what Varve measured (`observation`) are kept
+  apart; a refresh never changes the first, and an edit never changes
+  the second.
+required:
+  - storage_id
+  - path
+  - registered_at
+  - updated_at
+  - description
+  - tags
+  - effective_tags
+  - attributes
+  - observation
+properties:
+  storage_id:
+    $ref: 'StorageID.yaml'
+  path:
+    type: string
+    description: The path inside the storage; empty for the root.
+  registered_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: When the path was registered.
+  updated_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: When its description, tags or attributes last changed. A refresh does not move it.
+  description:
+    type: string
+    nullable: true
+    description: Free text about this path alone; null when there is none.
+  tags:
+    allOf:
+      - $ref: 'Tags.yaml'
+    description: >-
+      The tags set on this path, exactly as written. This is the map a
+      patch changes.
+  effective_tags:
+    allOf:
+      - $ref: 'EffectiveTags.yaml'
+    readOnly: true
+    description: >-
+      Every tag that applies to this path: its own, and for each other
+      key the value of the nearest path above it in the same storage
+      that sets the key, *above* as spec/api/wire-rules.md defines
+      it. A value set here always wins. Nothing is inherited from a
+      machine or a cloud account.
+  attributes:
+    $ref: 'Attributes.yaml'
+  observation:
+    oneOf:
+      - $ref: 'Observation.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Observation
+    readOnly: true
+    description: What the last refresh found; null when the path was never refreshed.
+example:
+  storage_id: fs_d6jc2s8fctc5g3p2m7g0
+  path: atlas
+  registered_at: '2026-11-18T10:02:11.482019334Z'
+  updated_at: '2026-11-19T08:30:00.120000000Z'
+  description: 'Atlas: retrieval experiments'
+  tags:
+    project: atlas
+    retention: keep
+  effective_tags:
+    project:
+      value: atlas
+      inherited: false
+      inherited_from: null
+    retention:
+      value: keep
+      inherited: false
+      inherited_from: null
+    site:
+      value: lab-2
+      inherited: true
+      inherited_from: ''
+  attributes: {}
+  observation:
+    observed_at: '2026-11-25T16:48:41.192735911Z'
+    source: live
+    inventory_id: null
+    kind: directory
+    coverage: full
+    entry: null
+    subtree:
+      file_count: 5310
+      size_bytes: 214748364800
+      allocated_bytes: 214749413376
+      unsized_files: 0
+      unmeasured_entries: 0
+      last_modified_at: '2026-11-24T22:15:03.000000000Z'
+    exclusions:
+      permission_denied: 0
+      nested_mount: 0
+      symlink: 2
+      over_budget: 0
+      io_error: 0

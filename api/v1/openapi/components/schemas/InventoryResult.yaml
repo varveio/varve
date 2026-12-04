@@ -1,0 +1,123 @@
+# Measure rules: spec/api/schemas/Measure.md
+type: object
+description: >-
+  What a completed listing holds. `coverage`, `file_count`,
+  `size_bytes`, `allocated_bytes`, `unsized_files` and
+  `unmeasured_entries` are those of the `subtree`
+  that an observation of the path the inventory lists has when
+  it is read from this inventory, so the two never differ. That
+  path is the storage's root, or for a listing of one prefix
+  the path at `scope_prefix`.
+required:
+  - coverage
+  - file_count
+  - size_bytes
+  - allocated_bytes
+  - unsized_files
+  - unmeasured_entries
+  - listing_started_at
+  - listing_finished_at
+  - manifest_digest
+properties:
+  coverage:
+    allOf:
+      - $ref: 'Coverage.yaml'
+    description: |
+      `truncated` when the listing left out anything of what
+      it lists: an entry it could not read, an entry whose device
+      or kind it could not establish on a Filesystem, or, for an
+      external inventory, what its maker filtered.
+
+      The full rules are in spec/api/schemas/InventoryResult.md#coverage, beside this file.
+  unread_entries_only:
+    allOf:
+      - $ref: 'UnreadEntriesOnly.yaml'
+    description: >-
+      The entries the listing counted and could not read, of
+      everything it lists, when they are the only known reason
+      `coverage` is `truncated` (`UnreadEntriesOnly`); absent
+      otherwise, and always for an external listing whose maker
+      filtered what it lists.
+  file_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      The files and objects listed. Folders are not counted, and a
+      file with several hard links counts once. A listing of names
+      alone is the exception: it does not record which names are one
+      file, so it counts every name, and a file with several hard
+      links once for each name; every other listing counts it once.
+  size_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      The sum of their lengths that the listing records, by the
+      rule of `SubtreeFacts.size_bytes`, whose figure it is
+      (`Measure`, *A sum of what is known* in spec/api/schemas/Measure.md).
+      `coverage` and
+      `file_count` mean what they mean beside a figure: a listing
+      of names alone that read every entry is `full`. Where it
+      lists a file its size is null and every file is in
+      `unsized_files`; where it lists none its size is 0.
+  allocated_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      Their space on disk, as `SubtreeFacts.allocated_bytes`
+      defines it; null for a Bucket, and where the listing records
+      it for no entry.
+  unsized_files:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`).
+  unmeasured_entries:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The entries listed that `allocated_bytes` leaves out (`SubtreeFacts.unmeasured_entries`).
+  listing_started_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      When the lister began to read the storage: the beginning of
+      the earliest attempt from which the result keeps anything
+      (`createInventory`, *Attempts* in spec/api/createInventory.md). A
+      path registered at or
+      after this time is never reported `absent` from this
+      inventory (`refreshPath`).
+  listing_finished_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      When the lister finished reading the storage, which is the
+      end of its last attempt. It is the `observed_at` of every
+      observation read from this inventory but those of the
+      registered paths above a folder or prefix a refresh wrote
+      into it, which are observed when that refresh's read ended
+      (`refreshPath`).
+  manifest_digest:
+    $ref: 'ManifestDigest.yaml'
+  artifact_state:
+    type: string
+    enum: [available, archived, deleted]
+    x-experimental: true
+    description: >-
+      Whether the inventory's files are there to read: `available`,
+      `archived` to a class that must be restored first, or
+      `deleted`. Experimental.
+example:
+  coverage: full
+  file_count: 48210
+  size_bytes: 1318554959872
+  allocated_bytes: null
+  unsized_files: 0
+  unmeasured_entries: 0
+  listing_started_at: '2026-11-24T02:58:07.912000000Z'
+  listing_finished_at: '2026-11-24T03:10:00.000000000Z'
+  manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2

@@ -1,0 +1,48 @@
+  - name: inventory list
+    summary: List inventories in the record
+    usage: varve inventory list [STORAGE]
+    operation: listInventories
+    formats: [table, wide, tsv, json]
+    description: |
+      Give STORAGE to list inventories for one Filesystem or Bucket.
+      Omit it to list inventories across the record. Use --all to see
+      every match.
+
+      Varve records the outcome of stopped listings in scope before
+      filtering or paging. This can mark a listing completed without
+      putting it in use. It keeps the current selection and deletes no
+      listings.
+    arguments:
+      - name: STORAGE
+        optional: true
+        help: Only this Filesystem's or Bucket's
+        sends: storage
+    flags:
+      - name: status
+        value: STATUS
+        repeatable: true
+        sends: 'status, once for each'
+        help: Filter by pending, running, cancelling, completed, failed, cancelled or interrupted. Repeat to match any given status
+      - {use_flag: limit}
+      - {use_flag: all}
+    excludes:
+      - [limit, all]
+    columns:
+      inventories:
+        - [ID, id, '']
+        - [STORAGE, storage_id, 'in a table the storage''s slug']
+        - [PREFIX, scope_prefix, 'For a one-prefix listing, show its folder or key prefix. Otherwise leave the cell empty. [Rules](spec/cli/commands/inventory-list.md#the-prefix-column).']
+        - [STATUS, status, '']
+        - [OWNERSHIP, ownership, '']
+        - [IN-USE, in_use, '`yes`, or empty']
+        - [FILES, result.file_count, 'With a result, show the number of files in the listing. Otherwise show `—` in the table. [Rules](spec/cli/commands/inventory-list.md#the-files-column).']
+        - [SIZE, result.size_bytes, 'Space on disk for a Filesystem or size for a Bucket. Wide output shows both figures. [Rules](spec/cli/commands/inventory-list.md#the-size-columns).']
+        - [ENDED, finished_at, 'When the listing has ended, show how long ago. Leave the table cell empty while active. [Rules](spec/cli/commands/inventory-list.md#the-ended-column).']
+        - [COVERAGE, result.coverage, wide]
+        - [CREATED, created_at, wide]
+        - [LOCATION, location, wide]
+        - [UNSIZED, result.unsized_files, 'TSV only. Files whose lengths are unknown. [Rules](spec/cli/commands/inventory-list.md#the-unsized-column).']
+        - [UNMEASURED, result.unmeasured_entries, 'TSV only. Entries whose space on disk is unknown. [Rules](spec/cli/commands/inventory-list.md#the-unmeasured-column).']
+    examples:
+      - varve inventory list
+      - varve inventory list work --status completed

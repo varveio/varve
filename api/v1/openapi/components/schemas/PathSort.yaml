@@ -1,0 +1,8 @@
+type: string
+description: |
+  What to order paths by.
+
+  The full rules are in spec/api/schemas/PathSort.md, beside this file.
+enum: [path, registered_at, observed_at, size_bytes, file_count, last_modified_at, allocated_bytes, shown_bytes]
+default: path
+example: size_bytes

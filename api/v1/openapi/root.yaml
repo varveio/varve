@@ -1,0 +1,456 @@
+openapi: 3.0.3
+info:
+  title: Varve API
+  version: 1.0.0
+  description: |
+    The HTTP contract of Varve: its operations, wire shapes and errors,
+    beside `cli.yaml`. Varve lists a storage whole. An imported listing
+    can cover one Filesystem folder or Bucket key prefix and can be put
+    in use (`importInventory`, *A listing of one prefix, imported* in
+    spec/api/importInventory-prefix.md). A refresh can name a Filesystem listing
+    (*A listing named* in spec/api/refreshPath-named-listing.md).
+
+    The examples tell one story. A machine `devbox` has a Filesystem `work`
+    mounted at `/mnt/work`. A Bucket `archive` is the S3 bucket
+    `example-archive`, with an inventory in use; it belongs to the cloud
+    account `lab-aws`. Four paths are registered:
+    the root of `work`, tagged `site=lab-2`; `atlas`, tagged `project=atlas`
+    and `retention=keep`; `atlas/runs/42`, which inherits `project` and
+    `site` and overrides `retention` with `scratch`; and `atlas/2026/` in
+    the Bucket.
+
+    The rules that hold everywhere, and what is stable, are in
+    spec/api/README.md, beside this file.
+servers:
+  - url: /api/v1
+tags:
+  - name: storage
+    description: Filesystems and Buckets, one resource with the standard methods.
+  - name: machines
+    description: The record, its machines, and what is mounted on the server's own.
+  - name: cloud-accounts
+    description: The provider accounts Buckets belong to.
+  - name: paths
+    description: Registered paths, one resource with the standard methods.
+  - name: query
+    description: Finding registered paths across storage, and the tags in use.
+  - name: contents
+    description: What is in a folder or under a key prefix, and its usage.
+  - name: inventories
+    description: Whole-storage listings made by Varve, imported listings of a whole storage or one folder or key prefix, and the inventory in use.
+  - name: refresh
+    description: Reading storage again for the registered paths.
+
+paths:
+  # ── Paths ────────────────────────────────────────────────────────────────
+  /storage/{storage}/path: {$ref: paths/storage-by-storage-path.yaml}
+
+  /storage/{storage}/path/refresh: {$ref: paths/storage-by-storage-path-refresh.yaml}
+
+  /storage/{storage}/path/relink: {$ref: paths/storage-by-storage-path-relink.yaml}
+
+  /storage/{storage}/paths: {$ref: paths/storage-by-storage-paths.yaml}
+
+  /storage/{storage}/paths/batch: {$ref: paths/storage-by-storage-paths-batch.yaml}
+
+  /paths/query: {$ref: paths/paths-query.yaml}
+
+  /tag-keys: {$ref: paths/tag-keys.yaml}
+
+  /tag-keys/{tag_key}/values: {$ref: paths/tag-keys-by-tag-key-values.yaml}
+
+  /storage/{storage}/entries: {$ref: paths/storage-by-storage-entries.yaml}
+
+  /storage/{storage}/usage: {$ref: paths/storage-by-storage-usage.yaml}
+
+  /storage/{storage}/file-patterns: {$ref: paths/storage-by-storage-file-patterns.yaml}
+
+  # ── Storage ──────────────────────────────────────────────────────────────
+  /storage: {$ref: paths/storage.yaml}
+
+  /storage/{storage}: {$ref: paths/storage-by-storage.yaml}
+
+  /storage/{storage}/marker: {$ref: paths/storage-by-storage-marker.yaml}
+
+  # ── The record and its machines ──────────────────────────────────────────
+  /record: {$ref: paths/record.yaml}
+
+  /record/machine: {$ref: paths/record-machine.yaml}
+
+  /machines: {$ref: paths/machines.yaml}
+
+  /machines/{machine}: {$ref: paths/machines-by-machine.yaml}
+
+  /machines/{machine}/usage: {$ref: paths/machines-by-machine-usage.yaml}
+
+  /machines/{machine}/mounts: {$ref: paths/machines-by-machine-mounts.yaml}
+
+  /machines/{machine}/filesystem-check: {$ref: paths/machines-by-machine-filesystem-check.yaml}
+
+  # ── Cloud accounts ───────────────────────────────────────────────────────
+  /cloud-accounts: {$ref: paths/cloud-accounts.yaml}
+
+  /cloud-accounts/{cloud_account}: {$ref: paths/cloud-accounts-by-cloud-account.yaml}
+
+  # ── Inventories and refresh ──────────────────────────────────────────────
+  /storage/{storage}/inventories: {$ref: paths/storage-by-storage-inventories.yaml}
+
+  /storage/{storage}/inventories/import: {$ref: paths/storage-by-storage-inventories-import.yaml}
+
+  /inventories: {$ref: paths/inventories.yaml}
+
+  /inventories/{inventory}: {$ref: paths/inventories-by-inventory.yaml}
+
+  /inventories/{inventory}/cancel: {$ref: paths/inventories-by-inventory-cancel.yaml}
+
+  /inventories/{inventory}/resume: {$ref: paths/inventories-by-inventory-resume.yaml}
+
+  /machines/{machine}/refresh: {$ref: paths/machines-by-machine-refresh.yaml}
+
+components:
+  parameters:
+    # A parameter is named *Param so that it never shares a name with a
+    # schema; the generator refuses two components called `Path`.
+    StorageParam: {$ref: components/parameters.yaml#/StorageParam}
+    PathParam: {$ref: components/parameters.yaml#/PathParam}
+    OptionalPathParam: {$ref: components/parameters.yaml#/OptionalPathParam}
+    UsageDepthParam: {$ref: components/parameters.yaml#/UsageDepthParam}
+    UsageSortParam: {$ref: components/parameters.yaml#/UsageSortParam}
+    UsageViewParam: {$ref: components/parameters.yaml#/UsageViewParam}
+    MachinePathParam: {$ref: components/parameters.yaml#/MachinePathParam}
+    UsageTagFilterParam: {$ref: components/parameters.yaml#/UsageTagFilterParam}
+    UsageIncludeParam: {$ref: components/parameters.yaml#/UsageIncludeParam}
+    UsageSizeBandParam: {$ref: components/parameters.yaml#/UsageSizeBandParam}
+    UsageExtensionParam: {$ref: components/parameters.yaml#/UsageExtensionParam}
+    UsageModifiedAtGteParam: {$ref: components/parameters.yaml#/UsageModifiedAtGteParam}
+    UsageModifiedAtLtParam: {$ref: components/parameters.yaml#/UsageModifiedAtLtParam}
+    UsageResolutionParam: {$ref: components/parameters.yaml#/UsageResolutionParam}
+    PathSortParam: {$ref: components/parameters.yaml#/PathSortParam}
+    PathDirectionParam: {$ref: components/parameters.yaml#/PathDirectionParam}
+    TagValueBasisParam: {$ref: components/parameters.yaml#/TagValueBasisParam}
+    UnderPathParam: {$ref: components/parameters.yaml#/UnderPathParam}
+    NearestDescendantsParam: {$ref: components/parameters.yaml#/NearestDescendantsParam}
+    ForceParam: {$ref: components/parameters.yaml#/ForceParam}
+    RefreshParam: {$ref: components/parameters.yaml#/RefreshParam}
+    SourceParam: {$ref: components/parameters.yaml#/SourceParam}
+    EntrySortParam: {$ref: components/parameters.yaml#/EntrySortParam}
+    DirectionParam: {$ref: components/parameters.yaml#/DirectionParam}
+    MaxDurationSecondsParam: {$ref: components/parameters.yaml#/MaxDurationSecondsParam}
+    LimitParam: {$ref: components/parameters.yaml#/LimitParam}
+    CursorParam: {$ref: components/parameters.yaml#/CursorParam}
+    IncludeVarveParam: {$ref: components/parameters.yaml#/IncludeVarveParam}
+    TagKeyParam: {$ref: components/parameters.yaml#/TagKeyParam}
+    MachineParam: {$ref: components/parameters.yaml#/MachineParam}
+    MachineOrOwnParam: {$ref: components/parameters.yaml#/MachineOrOwnParam}
+    CloudAccountParam: {$ref: components/parameters.yaml#/CloudAccountParam}
+    StorageKindParam: {$ref: components/parameters.yaml#/StorageKindParam}
+    StorageForceParam: {$ref: components/parameters.yaml#/StorageForceParam}
+    AllContainersParam: {$ref: components/parameters.yaml#/AllContainersParam}
+    AllMountsParam: {$ref: components/parameters.yaml#/AllMountsParam}
+    InventoryParam: {$ref: components/parameters.yaml#/InventoryParam}
+    InventoryStorageParam: {$ref: components/parameters.yaml#/InventoryStorageParam}
+    InventoryStatusParam: {$ref: components/parameters.yaml#/InventoryStatusParam}
+
+  responses:
+    Error: {$ref: components/responses.yaml#/Error}
+
+  schemas:
+    # ── Shared ─────────────────────────────────────────────────────────────
+    Error: {$ref: components/schemas/Error.yaml}
+    ErrorBody: {$ref: components/schemas/ErrorBody.yaml}
+    ErrorCode: {$ref: components/schemas/ErrorCode.yaml}
+    Timestamp: {$ref: components/schemas/Timestamp.yaml}
+    TimestampInput: {$ref: components/schemas/TimestampInput.yaml}
+    NullValue: {$ref: components/schemas/NullValue.yaml}
+    StorageID: {$ref: components/schemas/StorageID.yaml}
+    FilesystemID: {$ref: components/schemas/FilesystemID.yaml}
+    MachineID: {$ref: components/schemas/MachineID.yaml}
+    CloudAccountID: {$ref: components/schemas/CloudAccountID.yaml}
+    InventoryID: {$ref: components/schemas/InventoryID.yaml}
+    ManifestDigest: {$ref: components/schemas/ManifestDigest.yaml}
+    Slug: {$ref: components/schemas/Slug.yaml}
+    Key: {$ref: components/schemas/Key.yaml}
+    TagValue: {$ref: components/schemas/TagValue.yaml}
+    Tags: {$ref: components/schemas/Tags.yaml}
+    AttributeValue: {$ref: components/schemas/AttributeValue.yaml}
+    AttributeWriteValue: {$ref: components/schemas/AttributeWriteValue.yaml}
+    Attributes: {$ref: components/schemas/Attributes.yaml}
+    Source: {$ref: components/schemas/Source.yaml}
+    Coverage: {$ref: components/schemas/Coverage.yaml}
+    UnreadEntriesOnly: {$ref: components/schemas/UnreadEntriesOnly.yaml}
+    Direction: {$ref: components/schemas/Direction.yaml}
+    EntryFacts: {$ref: components/schemas/EntryFacts.yaml}
+    SubtreeFacts: {$ref: components/schemas/SubtreeFacts.yaml}
+    Measure: {$ref: components/schemas/Measure.yaml}
+
+    # ── Paths ──────────────────────────────────────────────────────────────
+    Path: {$ref: components/schemas/Path.yaml}
+    EffectiveTags: {$ref: components/schemas/EffectiveTags.yaml}
+    EffectiveTag: {$ref: components/schemas/EffectiveTag.yaml}
+    Observation: {$ref: components/schemas/Observation.yaml}
+    ObservedKind: {$ref: components/schemas/ObservedKind.yaml}
+    Exclusions: {$ref: components/schemas/Exclusions.yaml}
+    PathPage: {$ref: components/schemas/PathPage.yaml}
+    PathPatch: {$ref: components/schemas/PathPatch.yaml}
+    CreatePathRequest: {$ref: components/schemas/CreatePathRequest.yaml}
+    PathWriteResult: {$ref: components/schemas/PathWriteResult.yaml}
+    RegistrationRefresh: {$ref: components/schemas/RegistrationRefresh.yaml}
+    PathBatchRequest: {$ref: components/schemas/PathBatchRequest.yaml}
+    PathBatchItem: {$ref: components/schemas/PathBatchItem.yaml}
+    PathBatchResult: {$ref: components/schemas/PathBatchResult.yaml}
+    PathBatchItemResult: {$ref: components/schemas/PathBatchItemResult.yaml}
+
+    # ── Query ──────────────────────────────────────────────────────────────
+    PathQuery: {$ref: components/schemas/PathQuery.yaml}
+    PathSort: {$ref: components/schemas/PathSort.yaml}
+    PathListSort: {$ref: components/schemas/PathListSort.yaml}
+    PathFilter: {$ref: components/schemas/PathFilter.yaml}
+    MachineScope: {$ref: components/schemas/MachineScope.yaml}
+    TagFilter: {$ref: components/schemas/TagFilter.yaml}
+    TimeRange: {$ref: components/schemas/TimeRange.yaml}
+    SizeRange: {$ref: components/schemas/SizeRange.yaml}
+    PathQueryResult: {$ref: components/schemas/PathQueryResult.yaml}
+    PathQueryItem: {$ref: components/schemas/PathQueryItem.yaml}
+    PathMatch: {$ref: components/schemas/PathMatch.yaml}
+    PathGroup: {$ref: components/schemas/PathGroup.yaml}
+    PathGroupStorage: {$ref: components/schemas/PathGroupStorage.yaml}
+    PathGroupValue: {$ref: components/schemas/PathGroupValue.yaml}
+    TagKeyPage: {$ref: components/schemas/TagKeyPage.yaml}
+    TagKeySummary: {$ref: components/schemas/TagKeySummary.yaml}
+    TagValuePage: {$ref: components/schemas/TagValuePage.yaml}
+    TagValueSummary: {$ref: components/schemas/TagValueSummary.yaml}
+
+    # ── Contents ───────────────────────────────────────────────────────────
+    Entry: {$ref: components/schemas/Entry.yaml}
+    EntryKind: {$ref: components/schemas/EntryKind.yaml}
+    EntryIssue: {$ref: components/schemas/EntryIssue.yaml}
+    EntrySort: {$ref: components/schemas/EntrySort.yaml}
+    EntryPage: {$ref: components/schemas/EntryPage.yaml}
+    EntryListing: {$ref: components/schemas/EntryListing.yaml}
+    EntryWarning: {$ref: components/schemas/EntryWarning.yaml}
+    PathUsage: {$ref: components/schemas/PathUsage.yaml}
+    UsageFigures: {$ref: components/schemas/UsageFigures.yaml}
+    UsageChild: {$ref: components/schemas/UsageChild.yaml}
+    UsageLargestEntry: {$ref: components/schemas/UsageLargestEntry.yaml}
+    UsageClass: {$ref: components/schemas/UsageClass.yaml}
+    UsageSort: {$ref: components/schemas/UsageSort.yaml}
+    UsageView: {$ref: components/schemas/UsageView.yaml}
+    PriceBasis: {$ref: components/schemas/PriceBasis.yaml}
+    EstimatedStorageCost: {$ref: components/schemas/EstimatedStorageCost.yaml}
+    StoragePricing: {$ref: components/schemas/StoragePricing.yaml}
+    UsageRegisteredPath: {$ref: components/schemas/UsageRegisteredPath.yaml}
+    UsagePart: {$ref: components/schemas/UsagePart.yaml}
+    UsageParts: {$ref: components/schemas/UsageParts.yaml}
+    UsageSizeBand: {$ref: components/schemas/UsageSizeBand.yaml}
+    UsageSizeBandGroup: {$ref: components/schemas/UsageSizeBandGroup.yaml}
+    UsageGroup: {$ref: components/schemas/UsageGroup.yaml}
+    UsageRollup: {$ref: components/schemas/UsageRollup.yaml}
+    UsageTimeline: {$ref: components/schemas/UsageTimeline.yaml}
+    UsageTimeBin: {$ref: components/schemas/UsageTimeBin.yaml}
+    UsageAddress: {$ref: components/schemas/UsageAddress.yaml}
+    UsageFile: {$ref: components/schemas/UsageFile.yaml}
+    UsageInspection: {$ref: components/schemas/UsageInspection.yaml}
+    UsageFolder: {$ref: components/schemas/UsageFolder.yaml}
+    UsageTag: {$ref: components/schemas/UsageTag.yaml}
+    UsageTagValue: {$ref: components/schemas/UsageTagValue.yaml}
+    UsageTagAmount: {$ref: components/schemas/UsageTagAmount.yaml}
+    UsageKind: {$ref: components/schemas/UsageKind.yaml}
+    MeasuredSpace: {$ref: components/schemas/MeasuredSpace.yaml}
+    MachineUsage: {$ref: components/schemas/MachineUsage.yaml}
+    FilesystemInventory: {$ref: components/schemas/FilesystemInventory.yaml}
+    MachineUsageInput: {$ref: components/schemas/MachineUsageInput.yaml}
+    UncountedFilesystems: {$ref: components/schemas/UncountedFilesystems.yaml}
+    UncountedFilesystem: {$ref: components/schemas/UncountedFilesystem.yaml}
+    FilePatternSummary: {$ref: components/schemas/FilePatternSummary.yaml}
+    FilePatternSummaryRow: {$ref: components/schemas/FilePatternSummaryRow.yaml}
+    FilePatternSummaryField: {$ref: components/schemas/FilePatternSummaryField.yaml}
+    FilePatternSummaryFieldValue: {$ref: components/schemas/FilePatternSummaryFieldValue.yaml}
+    FilePatternSummaryDescriptor: {$ref: components/schemas/FilePatternSummaryDescriptor.yaml}
+    FilePatternSummaryFile: {$ref: components/schemas/FilePatternSummaryFile.yaml}
+    FilePatternSummaryFolder: {$ref: components/schemas/FilePatternSummaryFolder.yaml}
+    FilePatternSummaryBranch: {$ref: components/schemas/FilePatternSummaryBranch.yaml}
+
+    # ── Storage ────────────────────────────────────────────────────────────
+    StorageKind: {$ref: components/schemas/StorageKind.yaml}
+    InventoryRetention: {$ref: components/schemas/InventoryRetention.yaml}
+    StorageProtocol: {$ref: components/schemas/StorageProtocol.yaml}
+    Storage: {$ref: components/schemas/Storage.yaml}
+    StorageSettings: {$ref: components/schemas/StorageSettings.yaml}
+    OpaqueStorageSettings: {$ref: components/schemas/OpaqueStorageSettings.yaml}
+    FilesystemVolumeID: {$ref: components/schemas/FilesystemVolumeID.yaml}
+
+    FilesystemSettings: {$ref: components/schemas/FilesystemSettings.yaml}
+    BootVolumeGroup: {$ref: components/schemas/BootVolumeGroup.yaml}
+    Firmlink: {$ref: components/schemas/Firmlink.yaml}
+# providers:begin settings-schemas
+    S3Settings: {$ref: components/schemas/settings-schemas.yaml#/S3Settings}
+    AWSProfile: {$ref: components/schemas/settings-schemas.yaml#/AWSProfile}
+    GCSSettings: {$ref: components/schemas/settings-schemas.yaml#/GCSSettings}
+    GCSLocationType: {$ref: components/schemas/settings-schemas.yaml#/GCSLocationType}
+    AzureBlobSettings: {$ref: components/schemas/settings-schemas.yaml#/AzureBlobSettings}
+    AzureAccountKind: {$ref: components/schemas/settings-schemas.yaml#/AzureAccountKind}
+    AzureRedundancy: {$ref: components/schemas/settings-schemas.yaml#/AzureRedundancy}
+# providers:end settings-schemas
+    InventoryUse: {$ref: components/schemas/InventoryUse.yaml}
+    StoragePage: {$ref: components/schemas/StoragePage.yaml}
+    CreateStorageRequest: {$ref: components/schemas/CreateStorageRequest.yaml}
+    NewStorageSettings: {$ref: components/schemas/NewStorageSettings.yaml}
+    NewFilesystem: {$ref: components/schemas/NewFilesystem.yaml}
+# providers:begin create-schemas
+    NewS3Bucket: {$ref: components/schemas/create-schemas.yaml#/NewS3Bucket}
+    NewGCSBucket: {$ref: components/schemas/create-schemas.yaml#/NewGCSBucket}
+    NewAzureBlobContainer: {$ref: components/schemas/create-schemas.yaml#/NewAzureBlobContainer}
+# providers:end create-schemas
+    CreateStorageResult: {$ref: components/schemas/CreateStorageResult.yaml}
+    StoragePatch: {$ref: components/schemas/StoragePatch.yaml}
+    StorageSettingsPatch: {$ref: components/schemas/StorageSettingsPatch.yaml}
+    FilesystemPatch: {$ref: components/schemas/FilesystemPatch.yaml}
+# providers:begin patch-schemas
+    S3Patch: {$ref: components/schemas/patch-schemas.yaml#/S3Patch}
+    GCSPatch: {$ref: components/schemas/patch-schemas.yaml#/GCSPatch}
+    AzureBlobPatch: {$ref: components/schemas/patch-schemas.yaml#/AzureBlobPatch}
+# providers:end patch-schemas
+    StorageRemoval: {$ref: components/schemas/StorageRemoval.yaml}
+    WriteMarkerRequest: {$ref: components/schemas/WriteMarkerRequest.yaml}
+    WriteMarkerResult: {$ref: components/schemas/WriteMarkerResult.yaml}
+    MarkerOutcome: {$ref: components/schemas/MarkerOutcome.yaml}
+
+    # ── The record and its machines ────────────────────────────────────────
+    StoragePath: {$ref: components/schemas/StoragePath.yaml}
+    RecordScope: {$ref: components/schemas/RecordScope.yaml}
+    RecordLocation: {$ref: components/schemas/RecordLocation.yaml}
+    RecordView: {$ref: components/schemas/RecordView.yaml}
+    RecordStatus: {$ref: components/schemas/RecordStatus.yaml}
+
+    Record: {$ref: components/schemas/Record.yaml}
+    Server: {$ref: components/schemas/Server.yaml}
+    Machine: {$ref: components/schemas/Machine.yaml}
+    MachinePatch: {$ref: components/schemas/MachinePatch.yaml}
+    MachinePage: {$ref: components/schemas/MachinePage.yaml}
+    MountReport: {$ref: components/schemas/MountReport.yaml}
+    Mount: {$ref: components/schemas/Mount.yaml}
+    MountOmittedReason: {$ref: components/schemas/MountOmittedReason.yaml}
+    MountKind: {$ref: components/schemas/MountKind.yaml}
+    Space: {$ref: components/schemas/Space.yaml}
+    FilesystemMarkerCheck: {$ref: components/schemas/FilesystemMarkerCheck.yaml}
+    UnreachableFilesystem: {$ref: components/schemas/UnreachableFilesystem.yaml}
+    UnreachableReason: {$ref: components/schemas/UnreachableReason.yaml}
+    UncheckedFilesystem: {$ref: components/schemas/UncheckedFilesystem.yaml}
+
+    # ── Cloud accounts ─────────────────────────────────────────────────────
+    CloudProvider: {$ref: components/schemas/CloudProvider.yaml}
+    CloudAccount: {$ref: components/schemas/CloudAccount.yaml}
+    AWSAccountSettings: {$ref: components/schemas/AWSAccountSettings.yaml}
+    CloudAccountPage: {$ref: components/schemas/CloudAccountPage.yaml}
+    CreateCloudAccountRequest: {$ref: components/schemas/CreateCloudAccountRequest.yaml}
+    NewAWSAccount: {$ref: components/schemas/NewAWSAccount.yaml}
+    CreateCloudAccountResult: {$ref: components/schemas/CreateCloudAccountResult.yaml}
+    CloudAccountPatch: {$ref: components/schemas/CloudAccountPatch.yaml}
+    AWSAccountPatch: {$ref: components/schemas/AWSAccountPatch.yaml}
+    # ── Inventories and refresh ────────────────────────────────────────────
+    Inventory: {$ref: components/schemas/Inventory.yaml}
+    InventoryStage: {$ref: components/schemas/InventoryStage.yaml}
+    InventoryResumeReason: {$ref: components/schemas/InventoryResumeReason.yaml}
+    InventoryInterruptionReason: {$ref: components/schemas/InventoryInterruptionReason.yaml}
+    InventoryOwnership: {$ref: components/schemas/InventoryOwnership.yaml}
+    InventoryStatus: {$ref: components/schemas/InventoryStatus.yaml}
+    StorageMatch: {$ref: components/schemas/StorageMatch.yaml}
+    InventoryProgress: {$ref: components/schemas/InventoryProgress.yaml}
+    InventoryResult: {$ref: components/schemas/InventoryResult.yaml}
+    InventoryPage: {$ref: components/schemas/InventoryPage.yaml}
+    CreateInventoryRequest: {$ref: components/schemas/CreateInventoryRequest.yaml}
+    CreateInventoryResult: {$ref: components/schemas/CreateInventoryResult.yaml}
+    InventoryChangeResult: {$ref: components/schemas/InventoryChangeResult.yaml}
+    ImportInventoryRequest: {$ref: components/schemas/ImportInventoryRequest.yaml}
+    RefreshRequest: {$ref: components/schemas/RefreshRequest.yaml}
+    RelinkRequest: {$ref: components/schemas/RelinkRequest.yaml}
+    RelinkResult: {$ref: components/schemas/RelinkResult.yaml}
+    RelinkedPath: {$ref: components/schemas/RelinkedPath.yaml}
+    RefreshResult: {$ref: components/schemas/RefreshResult.yaml}
+    UnchangedPath: {$ref: components/schemas/UnchangedPath.yaml}
+    UnchangedReason: {$ref: components/schemas/UnchangedReason.yaml}
+    MachineRefresh: {$ref: components/schemas/MachineRefresh.yaml}
+    MachineRefreshItem: {$ref: components/schemas/MachineRefreshItem.yaml}
+
+  examples:
+    # One story; see info.description.
+    PathRun42: {$ref: components/examples/storage-by-storage-paths.yaml#/PathRun42}
+    CreatePathRequestRun42: {$ref: components/examples/storage-by-storage-paths.yaml#/CreatePathRequestRun42}
+    PathWriteResultRegistered: {$ref: components/examples/storage-by-storage-paths.yaml#/PathWriteResultRegistered}
+    PathWriteResultRepeat: {$ref: components/examples/storage-by-storage-paths.yaml#/PathWriteResultRepeat}
+    PathPatchSetAndRemove: {$ref: components/examples/storage-by-storage-paths.yaml#/PathPatchSetAndRemove}
+    PathWriteResultEdited: {$ref: components/examples/storage-by-storage-paths.yaml#/PathWriteResultEdited}
+    PathPageUnderAtlas: {$ref: components/examples/storage-by-storage-paths.yaml#/PathPageUnderAtlas}
+    PathBatchRequestTwo: {$ref: components/examples/storage-by-storage-paths-batch.yaml#/PathBatchRequestTwo}
+    PathBatchResultOneInvalid: {$ref: components/examples/storage-by-storage-paths-batch.yaml#/PathBatchResultOneInvalid}
+    PathQueryByTag: {$ref: components/examples/paths-query.yaml#/PathQueryByTag}
+    PathQueryResultByTag: {$ref: components/examples/paths-query.yaml#/PathQueryResultByTag}
+    PathQuerySearch: {$ref: components/examples/paths-query.yaml#/PathQuerySearch}
+    PathQueryResultSearch: {$ref: components/examples/paths-query.yaml#/PathQueryResultSearch}
+    TagKeyPageStory: {$ref: components/examples/tag-keys.yaml#/TagKeyPageStory}
+    TagValuePageRetention: {$ref: components/examples/tag-keys-by-tag-key-values.yaml#/TagValuePageRetention}
+    EntryPageRuns: {$ref: components/examples/storage-by-storage-entries.yaml#/EntryPageRuns}
+    EntryPageNamesOnly: {$ref: components/examples/storage-by-storage-entries.yaml#/EntryPageNamesOnly}
+    UsageAtlas: {$ref: components/examples/storage-by-storage-usage.yaml#/UsageAtlas}
+    UsageAtlasLargest: {$ref: components/examples/storage-by-storage-usage.yaml#/UsageAtlasLargest}
+    ErrorPathNotRegistered: {$ref: components/examples/Error.yaml#/ErrorPathNotRegistered}
+    ErrorPathHasMetadata: {$ref: components/examples/Error.yaml#/ErrorPathHasMetadata}
+    ErrorInvalidKey: {$ref: components/examples/Error.yaml#/ErrorInvalidKey}
+    StorageWork: {$ref: components/examples/storage.yaml#/StorageWork}
+    StorageArchive: {$ref: components/examples/storage.yaml#/StorageArchive}
+    StoragePageStory: {$ref: components/examples/storage.yaml#/StoragePageStory}
+    CreateStorageRequestFolder: {$ref: components/examples/storage.yaml#/CreateStorageRequestFolder}
+    CreateStorageRequestBucket: {$ref: components/examples/storage.yaml#/CreateStorageRequestBucket}
+    CreateStorageResultFolder: {$ref: components/examples/storage.yaml#/CreateStorageResultFolder}
+    CreateStorageResultBucket: {$ref: components/examples/storage.yaml#/CreateStorageResultBucket}
+    CreateStorageResultRepeat: {$ref: components/examples/storage.yaml#/CreateStorageResultRepeat}
+    StoragePatchRename: {$ref: components/examples/storage.yaml#/StoragePatchRename}
+    StoragePatchMove: {$ref: components/examples/storage.yaml#/StoragePatchMove}
+    StorageWorkRenamed: {$ref: components/examples/storage.yaml#/StorageWorkRenamed}
+    StorageRemovalWork: {$ref: components/examples/storage.yaml#/StorageRemovalWork}
+    WriteMarkerRequestPlain: {$ref: components/examples/storage-by-storage-marker.yaml#/WriteMarkerRequestPlain}
+    WriteMarkerResultWritten: {$ref: components/examples/storage-by-storage-marker.yaml#/WriteMarkerResultWritten}
+    RecordStory: {$ref: components/examples/record.yaml#/RecordStory}
+    MachineDevbox: {$ref: components/examples/machines.yaml#/MachineDevbox}
+    MachinePageStory: {$ref: components/examples/machines.yaml#/MachinePageStory}
+    MachinePatchSlug: {$ref: components/examples/machines.yaml#/MachinePatchSlug}
+    MachinePatchDescribe: {$ref: components/examples/machines.yaml#/MachinePatchDescribe}
+    MountReportDevbox: {$ref: components/examples/machines-by-machine-mounts.yaml#/MountReportDevbox}
+    FilesystemMarkerCheckUnplugged: {$ref: components/examples/machines-by-machine-filesystem-check.yaml#/FilesystemMarkerCheckUnplugged}
+    CloudAccountLabAws: {$ref: components/examples/cloud-accounts.yaml#/CloudAccountLabAws}
+    CloudAccountLabAwsRemoved: {$ref: components/examples/cloud-accounts.yaml#/CloudAccountLabAwsRemoved}
+    CloudAccountPageStory: {$ref: components/examples/cloud-accounts.yaml#/CloudAccountPageStory}
+    CreateCloudAccountRequestAws: {$ref: components/examples/cloud-accounts.yaml#/CreateCloudAccountRequestAws}
+    CreateCloudAccountResultAdded: {$ref: components/examples/cloud-accounts.yaml#/CreateCloudAccountResultAdded}
+    CreateCloudAccountResultRepeat: {$ref: components/examples/cloud-accounts.yaml#/CreateCloudAccountResultRepeat}
+    CloudAccountPatchTag: {$ref: components/examples/cloud-accounts.yaml#/CloudAccountPatchTag}
+    ErrorStorageNotEmpty: {$ref: components/examples/Error.yaml#/ErrorStorageNotEmpty}
+    ErrorMarkerRecordedElsewhere: {$ref: components/examples/Error.yaml#/ErrorMarkerRecordedElsewhere}
+    ErrorSlugInUse: {$ref: components/examples/Error.yaml#/ErrorSlugInUse}
+    RefreshRequestLimit: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshRequestLimit}
+    RefreshResultRun42: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultRun42}
+    RefreshResultFromInventory: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFromInventory}
+    RefreshResultFolderNotRegistered: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFolderNotRegistered}
+    CreateInventoryRequestPlain: {$ref: components/examples/inventories.yaml#/CreateInventoryRequestPlain}
+    RefreshRequestNamed: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshRequestNamed}
+    CreateInventoryResultStarted: {$ref: components/examples/inventories.yaml#/CreateInventoryResultStarted}
+    CreateInventoryResultJoined: {$ref: components/examples/inventories.yaml#/CreateInventoryResultJoined}
+    ImportInventoryRequestS3: {$ref: components/examples/inventories.yaml#/ImportInventoryRequestS3}
+    ImportInventoryResultImported: {$ref: components/examples/inventories.yaml#/ImportInventoryResultImported}
+    ImportInventoryResultRepeat: {$ref: components/examples/inventories.yaml#/ImportInventoryResultRepeat}
+    InventoryArchiveInUse: {$ref: components/examples/inventories.yaml#/InventoryArchiveInUse}
+    InventoryArchiveRunning: {$ref: components/examples/inventories.yaml#/InventoryArchiveRunning}
+    InventoryChangeResultCancelling: {$ref: components/examples/inventories.yaml#/InventoryChangeResultCancelling}
+    InventoryChangeResultNotActive: {$ref: components/examples/inventories.yaml#/InventoryChangeResultNotActive}
+    InventoryArchiveInterrupted: {$ref: components/examples/inventories.yaml#/InventoryArchiveInterrupted}
+    InventoryChangeResultResumed: {$ref: components/examples/inventories.yaml#/InventoryChangeResultResumed}
+    InventoryArchiveExternal: {$ref: components/examples/inventories.yaml#/InventoryArchiveExternal}
+    InventoryPageArchive: {$ref: components/examples/inventories.yaml#/InventoryPageArchive}
+    MachineRefreshDevbox: {$ref: components/examples/machines-by-machine-refresh.yaml#/MachineRefreshDevbox}
+    StoragePatchUseInventory: {$ref: components/examples/storage.yaml#/StoragePatchUseInventory}
+    ErrorInventoryRequired: {$ref: components/examples/Error.yaml#/ErrorInventoryRequired}
+    ErrorNoInventory: {$ref: components/examples/Error.yaml#/ErrorNoInventory}
+    ErrorMemberTwice: {$ref: components/examples/Error.yaml#/ErrorMemberTwice}
+    ErrorBodyTooLong: {$ref: components/examples/Error.yaml#/ErrorBodyTooLong}
+    ErrorInventoryActive: {$ref: components/examples/Error.yaml#/ErrorInventoryActive}
+    ErrorRootFromInventory: {$ref: components/examples/Error.yaml#/ErrorRootFromInventory}

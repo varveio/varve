@@ -1,0 +1,45 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema:
+      - migrations
+      - sqlc_schema.sql
+    queries:
+      - queries/schema.sql
+      - queries/storage.sql
+      - queries/machines.sql
+      - queries/paths.sql
+      - queries/search.sql
+      - queries/refresh.sql
+      - queries/cloud_accounts.sql
+      - queries/inventory_handles.sql
+      - queries/inventory_use.sql
+      - queries/inventories.sql
+      - queries/inventory_delete.sql
+      - queries/query_tags.sql
+      - queries/status.sql
+      - queries/inventory_retention.sql
+      - queries/inventory_attempt.sql
+    gen:
+      go:
+        package: sqlcgen
+        out: sqlcgen
+        emit_db_tags: true
+        emit_json_tags: false
+        emit_interface: false
+        emit_empty_slices: true
+  - engine: sqlite
+    schema:
+      - migrations
+      - sqlc_schema.sql
+    queries: queries/children.sql
+    gen:
+      go:
+        package: childsqlc
+        out: childsqlc
+        emit_db_tags: true
+        emit_json_tags: false
+        emit_interface: false
+        emit_empty_slices: true
+        emit_prepared_queries: true
+        omit_unused_structs: true

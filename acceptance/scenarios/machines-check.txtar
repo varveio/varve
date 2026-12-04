@@ -1,0 +1,118 @@
+# machines-check: machine check prints a line for each Filesystem whose
+# disk is not in place, its path and the reason, and exits 1. No scenario
+# can unplug a disk, so check.py stands between the command line and
+# varve serve and answers the check itself: work is not in place at
+# /mnt/unplugged-disk, its disk having no marker. Every other request is
+# passed on to the server.
+
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+exec sh where.sh marker machines-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:machines-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve storage show work -o json
+capture WORK stdout '"id": *"(fs_[^"]+)"'
+freeport SERVER
+[!windows] varve serve --listen 127.0.0.1:$SERVER &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$SERVER &
+waitfor tcp 127.0.0.1:$SERVER
+waitfor file $VARVE_HOME/serve-token
+freeport RELAY
+exec python3 check.py $RELAY $SERVER $WORK &
+waitfor tcp 127.0.0.1:$RELAY
+env VARVE_ENDPOINT=http://127.0.0.1:$RELAY
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+! varve machine check
+status 1
+stdout '(?-m)\Awork +/mnt/unplugged-disk +its disk has no marker\n\z'
+
+env VARVE_ENDPOINT=
+env VARVE_TOKEN_FILE=
+interrupt
+[!windows] status 0
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- check.py --
+# Stands between the command line and `varve serve`: python3 check.py PORT
+# SERVER FS listens on PORT of this machine and passes each request on to
+# the server at the port SERVER of this machine, except the check of a
+# machine's Filesystems (GET .../filesystem-check), which it answers
+# itself: the Filesystem FS is unreachable at /mnt/unplugged-disk, its disk
+# having no marker, and nothing is unchecked.
+import http.client
+import http.server
+import json
+import os
+import signal
+import sys
+
+SERVER = int(sys.argv[2])
+FILESYSTEM = sys.argv[3]
+
+
+class Relay(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def relay(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        path = self.path.split("?")[0]
+        if self.command == "GET" and path.endswith("/filesystem-check"):
+            machine = path.split("/")[-2]
+            report = {
+                "machine_id": machine,
+                "unreachable": [
+                    {
+                        "storage_id": FILESYSTEM,
+                        "path": "/mnt/unplugged-disk",
+                        "reason": "marker_missing",
+                        "marker_id": None,
+                    }
+                ],
+                "unchecked": [],
+            }
+            self.answer(200, [("Content-Type", "application/json")], json.dumps(report).encode())
+            return
+
+        # The server refuses a Host that is not its own: the connection
+        # to it writes that header.
+        headers = {name: value for name, value in self.headers.items() if name.lower() != "host"}
+        server = http.client.HTTPConnection("127.0.0.1", SERVER)
+        server.request(self.command, self.path, body, headers)
+        answer = server.getresponse()
+        data = answer.read()
+        server.close()
+
+        kept = [
+            (name, value)
+            for name, value in answer.getheaders()
+            if name.lower() not in ("connection", "content-length", "date", "server", "transfer-encoding")
+        ]
+        self.answer(answer.status, kept, data)
+
+    def answer(self, status, headers, data):
+        self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = relay
+
+    def log_message(self, *args):
+        pass
+
+
+signal.signal(signal.SIGTERM, lambda *args: os._exit(0))
+signal.signal(signal.SIGINT, lambda *args: os._exit(0))
+relay = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Relay)
+relay.daemon_threads = True
+relay.serve_forever()

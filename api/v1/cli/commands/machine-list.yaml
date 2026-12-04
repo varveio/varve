@@ -1,0 +1,22 @@
+  - name: machine list
+    summary: List machines in the record
+    usage: varve machine list
+    operation: listMachines
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve reads the record to show machine slugs, disk counts and
+      descriptions.
+    flags:
+      - {use_flag: limit}
+      - {use_flag: all}
+    excludes:
+      - [limit, all]
+    columns:
+      machines:
+        - [SLUG, slug, 'Machine name, with the record’s own machine marked in the table. [Rules](spec/cli/commands/machine-list.md#the-slug-column).']
+        - [FILESYSTEMS, filesystem_count, '']
+        - [DESCRIPTION, description, '']
+        - [ID, id, wide]
+        - [TAGS, tags, 'wide; `key=value` in key order, separated by a space']
+    examples:
+      - varve machine list

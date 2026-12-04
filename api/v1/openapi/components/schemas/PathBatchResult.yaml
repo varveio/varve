@@ -1,0 +1,24 @@
+type: object
+x-experimental: true
+description: Experimental, with `applyPathBatch`. What a batch did, item by item.
+required: [storage_id, dry_run, atomic, items]
+properties:
+  storage_id:
+    $ref: 'StorageID.yaml'
+  dry_run:
+    type: boolean
+  atomic:
+    type: boolean
+  items:
+    type: array
+    items:
+      $ref: 'PathBatchItemResult.yaml'
+example:
+  storage_id: fs_d6jc2s8fctc5g3p2m7g0
+  dry_run: true
+  atomic: false
+  items:
+    - path: atlas/runs/43
+      status: created
+      error: null
+      result: null

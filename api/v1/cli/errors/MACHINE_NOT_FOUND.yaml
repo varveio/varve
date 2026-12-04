@@ -1,0 +1,5 @@
+  - code: MACHINE_NOT_FOUND
+    sentence: 'Say which machine name is missing or that the record has no machine yet. [Rules](spec/cli/errors-paths.md#the-missing-machine-sentence).'
+    steps:
+      - 'when the record has none: `to name it: varve machine edit --slug SLUG`'
+    made_by_the_command_line: 'When the record''s own machine is asked for and there is none, with `details.machine` null.'

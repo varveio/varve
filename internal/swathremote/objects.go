@@ -1,0 +1,125 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+// Package swathremote opens swath dataset roots in S3, Cloud Storage and Azure
+// Blob Storage as
+// SeekParquet's Source, which the swath reader opens, through objfile: the provider's default
+// credentials (objfile/remote), varve's bound on requests in flight, and
+// pins that hold every opened file to its stored version, across opens and,
+// through a snapshot, across restarts.
+package swathremote
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"sync/atomic"
+
+	seekparquet "github.com/varveio/seekparquet/go"
+	"github.com/varveio/swath/objfile"
+	"github.com/varveio/swath/objfile/remote"
+	"github.com/varveio/swath/objfile/spsource"
+)
+
+// maxConcurrentReads bounds the requests one ObjectSource has in flight. In
+// region a ranged read costs about one round trip almost regardless of size,
+// so the reader's concurrent page fetches finish in fewer rounds with more
+// permits; 64 stays below the usual 100-stream HTTP/2 limit of one
+// connection.
+const maxConcurrentReads = 64
+
+// ValidateLocation checks a dataset root URI of a scheme swath reads
+// datasets from (objfile.ParseLocation) without configuring credentials or
+// contacting the provider. The prefix is literal.
+func ValidateLocation(location string) error {
+	_, err := objfile.ParseLocation(location)
+	return err
+}
+
+// ObjectSource is a swath dataset root in S3, Cloud Storage or Azure Blob
+// Storage, SeekParquet's Source. Every file it opens is pinned
+// (objfile.Pinned): a later open of
+// the name, here or in a source restored from its Snapshot, fails with
+// objfile.ErrObjectChanged unless it finds the same stored version. Reads
+// go through objfile's SeekParquet adapter (spsource), which gives the
+// reader one-request manifest reads, part opens at their manifest sizes and
+// batched range reads; without it every part costs a metadata request and
+// every range its own GET. The reader's Dataset over the source is closed
+// before the source.
+type ObjectSource struct {
+	pinned *objfile.Pinned
+	files  *spsource.Source
+	store  *remote.Store
+	closed atomic.Bool
+}
+
+var _ seekparquet.Source = (*ObjectSource)(nil)
+
+// OpenObjects opens the dataset root location with the provider's default
+// credentials. A nil recorded pins each file at its first open; a non-nil
+// one, from Snapshot, restores the source sealed to its files, and fails
+// with objfile.ErrInvalidSnapshot when it is malformed, of another version
+// or of another location. cache, which may be nil, keeps validated bytes of
+// the pinned versions it reads (objfile.Cache, keyed by the store's scope,
+// the name and the version's identity, so a replaced file is never served
+// from it); a caller that reopens the same dataset passes the same cache to
+// keep its reads warm.
+func OpenObjects(ctx context.Context, location string, recorded []byte, cache *objfile.ByteCache) (*ObjectSource, error) {
+	if err := ValidateLocation(location); err != nil {
+		return nil, err
+	}
+	store, err := remote.Open(ctx, location)
+	if err != nil {
+		return nil, err
+	}
+
+	opener := objfile.Limit(objfile.Cache(store, store.Scope(), cache), maxConcurrentReads)
+	if recorded == nil {
+		pinned := objfile.Pin(opener, store.Scope())
+		return &ObjectSource{pinned: pinned, files: spsource.New(pinned), store: store}, nil
+	}
+	pinned, err := objfile.Restore(opener, store.Scope(), recorded)
+	if err != nil {
+		return nil, errors.Join(err, store.Close())
+	}
+	return &ObjectSource{pinned: pinned, files: spsource.New(pinned), store: store}, nil
+}
+
+// Open opens name through the pins; after Close it fails with fs.ErrClosed.
+func (source *ObjectSource) Open(ctx context.Context, name string) (seekparquet.SourceFile, error) {
+	if source.closed.Load() {
+		return nil, fs.ErrClosed
+	}
+	return source.files.Open(ctx, name)
+}
+
+// OpenSized opens name at the size its manifest entry gives, so the first
+// read proves the size instead of a metadata request.
+func (source *ObjectSource) OpenSized(ctx context.Context, name string, size int64) (seekparquet.SourceFile, error) {
+	if source.closed.Load() {
+		return nil, fs.ErrClosed
+	}
+	return source.files.OpenSized(ctx, name, size)
+}
+
+// ReadManifest reads the manifest whole, in one request.
+func (source *ObjectSource) ReadManifest(ctx context.Context, maxBytes int64) ([]byte, string, error) {
+	if source.closed.Load() {
+		return nil, "", fs.ErrClosed
+	}
+	return source.files.ReadManifest(ctx, maxBytes)
+}
+
+// Snapshot returns the pins, without credentials, for OpenObjects to
+// restore in another process.
+func (source *ObjectSource) Snapshot() ([]byte, error) {
+	return source.pinned.Snapshot()
+}
+
+// Close releases the provider clients; later opens fail. It is idempotent.
+func (source *ObjectSource) Close() error {
+	if source.closed.Swap(true) {
+		return nil
+	}
+	return source.store.Close()
+}

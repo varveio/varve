@@ -1,0 +1,68 @@
+flags:
+  description: &description
+    name: description
+    short: d
+    value: TEXT
+    sends: description
+    help: Set the description
+  remove_description: &remove_description
+    name: remove-description
+    sends: 'description: null'
+    help: Remove the description
+  tag: &tag
+    name: tag
+    short: t
+    value: KEY=VALUE
+    repeatable: true
+    sends: 'tags.KEY: VALUE'
+    help: Set a tag
+  remove_tag: &remove_tag
+    name: remove-tag
+    value: KEY
+    repeatable: true
+    sends: 'tags.KEY: null'
+    help: Remove a tag
+  attr: &attr
+    name: attr
+    value: KEY=VALUE
+    repeatable: true
+    sends: 'attributes.KEY: VALUE, a string'
+    help: Set an attribute to a string
+  attr_json: &attr_json
+    name: attr-json
+    value: KEY=JSON
+    repeatable: true
+    sends: 'attributes.KEY: the JSON value'
+    help: Set an attribute to a JSON string, number or boolean
+  remove_attr: &remove_attr
+    name: remove-attr
+    value: KEY
+    repeatable: true
+    sends: 'attributes.KEY: null'
+    help: Remove an attribute
+  no_refresh: &no_refresh
+    name: no-refresh
+    sends: 'refresh: false'
+    help: Do not read storage for a first size when this registers a path
+  limit: &limit
+    name: limit
+    short: L
+    value: N
+    sends: limit
+    help: Print at most N rows, up to 1000 (default 100)
+  all: &all
+    name: all
+    sends: every page, by cursor
+    help: Print every row
+  slug: &slug
+    name: slug
+    value: SLUG
+    sends: slug
+    help: The handle to give it
+  force: &force
+    name: force
+    sends: 'force: true'
+    help: Do it although something would be lost with it
+  no_wait: &no_wait
+    name: no-wait
+    help: Do not wait for the listing; needs a server

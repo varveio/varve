@@ -1,0 +1,21 @@
+  - name: version
+    group: other
+    summary: Print the Varve version and build details
+    usage: varve version
+    operation: '-'
+    formats: [table, tsv, json]
+    description: |
+      Varve prints its version, build commit and build time without opening
+      a record. Use varve --version to print only the first line.
+    lines:
+      - 'first line: `varve VERSION`'
+      - 'commit: the commit it was built from'
+      - 'built: when, as a wire timestamp'
+    columns:
+      version:
+        - [VERSION, version, 'tsv only']
+        - [COMMIT, commit, 'tsv only']
+        - [BUILT, built_at, 'tsv only; a wire timestamp']
+    examples:
+      - varve version
+      - varve --version

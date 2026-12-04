@@ -1,0 +1,31 @@
+  - name: machine refresh
+    summary: Refresh the listings of this machine's disks
+    usage: varve machine refresh [MACHINE]
+    operation: refreshMachine
+    formats: [table, tsv, json]
+    columns:
+      inventories: 'One row per returned inventory in answer order, using the columns of `inventory list`. [Rules](spec/cli/commands/machine-refresh.md#the-inventory-rows).'
+    description: |
+      Varve starts or joins a whole-disk listing for each Filesystem
+      recorded for the server's own machine. A listing can take minutes
+      and saves file names and sizes. It can omit unreadable entries and
+      skips the contents of nested mounts on other devices.
+
+      Putting a new listing in use updates the figures other readers
+      see. Depending on retention, Varve can delete older managed
+      listings without asking.
+
+      The command waits by default. If one disk cannot be listed, Varve
+      still tries the others.
+    arguments:
+      - name: MACHINE
+        optional: true
+        help: A machine's slug or ID; this record's own when left out
+    flags:
+      - {use_flag: no_wait}
+    prints:
+      - 'One line per Filesystem reports its listing or the error. [Rules](spec/cli/commands/machine-refresh.md#the-filesystem-result-lines).'
+      - 'When the answer has no items, print the note `MACHINE has no Filesystems`.'
+    exit_1_when: 'an item has an `error`; or, when waited for, an inventory did not end `completed` or was not put in use'
+    examples:
+      - varve machine refresh

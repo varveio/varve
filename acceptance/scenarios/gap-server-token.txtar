@@ -1,0 +1,31 @@
+# A saved TCP token works across a restart. Removing serve-token while
+# the server is stopped revokes the old token on the next start.
+
+[windows] skip 'restarting serve here requires sending Ctrl-C'
+
+freeport FIRST
+varve serve --listen 127.0.0.1:$FIRST &
+waitfor tcp 127.0.0.1:$FIRST
+waitfor file $VARVE_HOME/serve-token
+cp $VARVE_HOME/serve-token saved-token
+varve storage list --endpoint http://127.0.0.1:$FIRST --token-file saved-token -o json
+interrupt
+
+freeport SECOND
+varve serve --listen 127.0.0.1:$SECOND &
+waitfor tcp 127.0.0.1:$SECOND
+varve storage list --endpoint http://127.0.0.1:$SECOND --token-file saved-token -o json
+interrupt
+
+rm $VARVE_HOME/serve-token
+freeport THIRD
+varve serve --listen 127.0.0.1:$THIRD &
+waitfor tcp 127.0.0.1:$THIRD
+waitfor file $VARVE_HOME/serve-token
+! varve storage list --endpoint http://127.0.0.1:$THIRD --token-file saved-token -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "UNAUTHORIZED"'
+varve storage list --endpoint http://127.0.0.1:$THIRD --token-file $VARVE_HOME/serve-token -o json
+interrupt

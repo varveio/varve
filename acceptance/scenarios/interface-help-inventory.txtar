@@ -1,0 +1,308 @@
+# interface-help-inventory: the help page of each inventory command,
+# compared whole with the page api/v1/cli.yaml gives it, as help prints it
+# and as --help does. Reading help creates no record.
+
+varve help inventory
+cmp stdout help/inventory.txt
+varve inventory --help
+cmp stdout help/inventory.txt
+varve help inventory create
+cmp stdout help/inventory-create.txt
+varve inventory create --help
+cmp stdout help/inventory-create.txt
+varve help inventory import
+cmp stdout help/inventory-import.txt
+varve inventory import --help
+cmp stdout help/inventory-import.txt
+varve help inventory list
+cmp stdout help/inventory-list.txt
+varve inventory list --help
+cmp stdout help/inventory-list.txt
+varve help inventory show
+cmp stdout help/inventory-show.txt
+varve inventory show --help
+cmp stdout help/inventory-show.txt
+varve help inventory use
+cmp stdout help/inventory-use.txt
+varve inventory use --help
+cmp stdout help/inventory-use.txt
+varve help inventory cancel
+cmp stdout help/inventory-cancel.txt
+varve inventory cancel --help
+cmp stdout help/inventory-cancel.txt
+varve help inventory resume
+cmp stdout help/inventory-resume.txt
+varve inventory resume --help
+cmp stdout help/inventory-resume.txt
+varve help inventory remove
+cmp stdout help/inventory-remove.txt
+varve inventory remove --help
+cmp stdout help/inventory-remove.txt
+
+absent $VARVE_HOME
+-- help/inventory.txt --
+Create, import and manage inventories.
+
+An inventory saves file names or object keys and their available sizes.
+Use it to browse a Filesystem or Bucket and see sizes from the time
+of the listing.
+
+Usage:
+  varve inventory COMMAND
+
+Commands:
+  create  Save a new listing of a whole Filesystem or Bucket
+  import  Import a Swath listing into the record
+  list    List inventories in the record
+  show    Show an inventory by ID
+  use     Put a saved listing in use for its storage
+  cancel  Ask an active listing to stop
+  resume  Resume an interrupted listing
+  remove  Remove an inventory from the record
+
+Global flags:
+  -h, --help      Show this help
+      --no-color  Never use color
+  -v, --verbose   Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+Run "varve inventory COMMAND --help" for a command.
+-- help/inventory-create.txt --
+Save a new listing of a whole Filesystem or Bucket.
+
+Varve saves names and sizes for the whole storage. A disk listing
+can take minutes and miss unreadable entries. Bucket owners can
+incur LIST request charges.
+
+Varve starts or joins a whole-storage listing and waits by
+default.
+
+Varve tries to put the completed listing in use for everyone and
+update registered paths. If the switch fails, Varve keeps the
+previous selection and reports why.
+
+Retention can delete older managed listings, keeping two
+by default. Before starting, use inventory show to find the
+Location of any listing you need to copy. Resume an interrupted
+listing with inventory resume ID.
+
+Usage:
+  varve inventory create STORAGE
+
+Examples:
+  varve inventory create work
+  varve inventory create open-data --anonymous
+
+Flags:
+      --anonymous             List a public Bucket without credentials. Varve always does this for a Bucket added with --anonymous
+      --no-wait               Do not wait for the listing; needs a server
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/inventory-import.txt --
+Import a Swath listing into the record.
+
+Give a Swath listing folder on the server's machine or an s3://,
+gs:// or az:// prefix. Varve reads the listing in place, records the
+inventory, and leaves the files untouched. Reads of a remote listing
+can incur charges for the account that hosts it.
+
+Varve tries to put the listing in use unless you pass --no-use.
+An import of one folder or key prefix keeps an existing whole-storage
+listing in use.
+
+Usage:
+  varve inventory import STORAGE LOCATION
+
+Examples:
+  varve inventory import media /data/listings/media-2026-11-20
+  varve inventory import archive s3://example-inventories/archive/2026-11-20/ --no-use
+
+Flags:
+      --expected-digest DIGEST  Require the manifest to match DIGEST (sha256:…)
+      --no-use                  Keep the current inventory selection
+
+Global flags:
+      --allow-http-host HOST    Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL            Use the server at URL instead of the record on this machine
+  -h, --help                    Show this help
+      --no-color                Never use color
+      --no-header               Leave out the header row
+  -o, --output FORMAT           How to print the result: table, tsv or json
+      --token-file FILE         Read the server's token from FILE
+  -v, --verbose                 Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/inventory-list.txt --
+List inventories in the record.
+
+Give STORAGE to list inventories for one Filesystem or Bucket.
+Omit it to list inventories across the record. Use --all to see
+every match.
+
+Varve records the outcome of stopped listings in scope before
+filtering or paging. This can mark a listing completed without
+putting it in use. It keeps the current selection and deletes no
+listings.
+
+Usage:
+  varve inventory list [STORAGE]
+
+Examples:
+  varve inventory list
+  varve inventory list work --status completed
+
+Flags:
+      --all                   Print every row
+  -L, --limit N               Print at most N rows, up to 1000 (default 100)
+      --status STATUS         Filter by pending, running, cancelling, completed, failed, cancelled or interrupted. Repeat to match any given status (repeatable)
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+      --no-truncate           Never cut a long path to fit the terminal
+  -o, --output FORMAT         How to print the result: table, wide, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/inventory-show.txt --
+Show an inventory by ID.
+
+Varve shows the inventory's status, recorded location and whether
+it is in use. For a completed listing, check Coverage to see
+whether it left anything out.
+
+If the listing has stopped, Varve records its outcome. This can
+put a completed inventory in use and update path measurements for
+everyone. Older listings stay in the record.
+
+Usage:
+  varve inventory show INVENTORY
+
+Examples:
+  varve inventory show inv_d6jd41gfctc5g3p2m7j0
+
+Flags:
+      --wait                  Wait for the listing to end
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/inventory-use.txt --
+Put a saved listing in use for its storage.
+
+To switch inventories, Varve reads the chosen listing and updates
+eligible registered paths. The switch changes what other readers see
+in ls and grouped find.
+Reads of a remote listing can incur charges for the account that hosts it.
+
+An imported listing of one folder or key prefix can leave totals above
+it incomplete. You can only browse the listed folder or prefix, its
+parents and its contents. To clear the selection, run varve storage
+edit STORAGE --no-inventory.
+
+Usage:
+  varve inventory use INVENTORY
+
+Examples:
+  varve inventory use inv_d6jd41gfctc5g3p2m7j0
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/inventory-cancel.txt --
+Ask an active listing to stop.
+
+Varve records the stop request and returns immediately with the
+inventory's status. A listing that has already written its full
+result can still complete. The stop request leaves any listing
+files in place.
+
+Usage:
+  varve inventory cancel INVENTORY
+
+Examples:
+  varve inventory cancel inv_d6jf8q0fctc5g3p2m7k0
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/inventory-resume.txt --
+Resume an interrupted listing.
+
+Varve starts another attempt under the same ID and waits by default.
+It uses the saved checkpoint if it can, or starts listing from the
+beginning if the working folder is present but has no usable checkpoint.
+The provider can charge the Bucket owner for more LIST requests.
+
+If Varve puts the completed listing in use, it updates eligible
+registered paths. It can also silently delete older managed listings
+of the whole storage beyond retention.
+
+Usage:
+  varve inventory resume INVENTORY
+
+Examples:
+  varve inventory resume inv_d6jf8q0fctc5g3p2m7k0
+
+Flags:
+      --no-wait               Do not wait for the listing; needs a server
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/inventory-remove.txt --
+Remove an inventory from the record.
+
+Varve deletes the inventory's record and any listing files it wrote.
+It also removes the managed listing folder's registration and any
+metadata on it. Imported listing files stay where they are.
+
+To remove an active listing, cancel it and wait for it to end. To
+remove the inventory in use, switch to another one or clear the
+selection first.
+
+Usage:
+  varve inventory remove INVENTORY
+
+Examples:
+  varve inventory remove inv_d6jd41gfctc5g3p2m7j0
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+  -o, --output FORMAT         How to print the result: table or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace

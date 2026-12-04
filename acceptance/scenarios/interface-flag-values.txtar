@@ -1,0 +1,90 @@
+# interface-flag-values: a flag with no value, or with one it cannot read,
+# is a mistake of the command line: exit 2, nothing on standard output,
+# and on standard error what the flag needs and the help to read. A flag
+# may stand before the command, and with -o json the mistake is the
+# contract's error object, alone on standard error. Nothing creates a
+# record.
+
+! varve find --limit
+status 2
+empty stdout
+cmp stderr want/flag-without-value.txt
+! varve find --limit many
+status 2
+empty stdout
+cmp stderr want/flag-not-a-number.txt
+! varve register lab/a --tag retention
+status 2
+empty stdout
+cmp stderr want/flag-not-a-pair.txt
+! varve find --min-size big
+status 2
+empty stdout
+cmp stderr want/flag-not-a-size.txt
+! varve refresh lab/a --max-duration soon
+status 2
+empty stdout
+cmp stderr want/flag-not-a-duration.txt
+! varve find --min-allocated 1
+status 2
+empty stdout
+cmp stderr want/unknown-size-flag.txt
+! varve ls lab/a --sort allocated
+status 2
+empty stdout
+cmp stderr want/flag-not-a-word.txt
+! varve ls lab/a --fields bytes
+status 2
+empty stdout
+cmp stderr want/unknown-field.txt
+
+! varve show lab/a -o wide
+status 2
+empty stdout
+cmp stderr want/no-such-format.txt
+! varve find -o yaml
+status 2
+empty stdout
+cmp stderr want/unknown-format.txt
+! varve -o wide show lab/a
+status 2
+empty stdout
+cmp stderr want/no-such-format.txt
+
+! varve show -o json
+status 2
+empty stdout
+stdin stderr
+exec jq -e '. == {"error": {"code": "INVALID_REQUEST", "message": "varve show needs TARGET", "details": {}, "request_id": null}}'
+
+absent $VARVE_HOME
+-- want/flag-without-value.txt --
+error: --limit needs N
+  see: varve find --help
+-- want/flag-not-a-number.txt --
+error: --limit needs N, got "many"
+  see: varve find --help
+-- want/flag-not-a-pair.txt --
+error: --tag needs KEY=VALUE, got "retention"
+  see: varve register --help
+-- want/flag-not-a-size.txt --
+error: --min-size needs SIZE, got "big"
+  see: varve find --help
+-- want/flag-not-a-duration.txt --
+error: --max-duration needs DURATION, got "soon"
+  see: varve refresh --help
+-- want/unknown-size-flag.txt --
+error: unknown flag --min-allocated
+  see: varve find --help
+-- want/unknown-field.txt --
+error: unknown field "bytes"
+  see: varve ls --help
+-- want/flag-not-a-word.txt --
+error: --sort needs name, kind, size, on-disk, file-size, files, modified, registered, issue or tags, got "allocated"
+  see: varve ls --help
+-- want/no-such-format.txt --
+error: varve show has no -o wide
+  see: varve show --help
+-- want/unknown-format.txt --
+error: varve find has no -o yaml
+  see: varve find --help

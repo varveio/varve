@@ -1,0 +1,38 @@
+# An imported inventory of one prefix cannot take an unregistered refresh,
+# even inside the prefix. The same target can refresh a managed inventory.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve inventory create lake -o json
+capture MANAGED stdout '"id": *"(inv_[0-9a-v]{19}[0g])"'
+varve swath list s3://example-lake/reg/mid/f/ --output external --endpoint-url http://127.0.0.1:$S3 --s3-region us-east-1 --anonymous
+varve inventory import lake external -o json
+capture IMPORTED stdout '"id": *"(inv_[0-9a-v]{19}[0g])"'
+varve inventory use $IMPORTED
+varve inventory show $IMPORTED -o json
+stdin stdout
+exec jq -e '.in_use and .ownership == "external" and .scope_prefix == "reg/mid/f/"'
+
+exec python3 lake.py put reg/mid/f/sub/new.txt 10 STANDARD
+varve inventory show $IMPORTED -o json
+cp stdout imported.json
+! varve refresh lake:reg/mid/f/sub/ -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "PATH_NOT_REGISTERED"'
+varve inventory show $IMPORTED -o json
+cmp stdout imported.json
+
+varve inventory use $MANAGED
+varve refresh lake:reg/mid/f/sub/
+cmp stdout want/refresh.txt
+-- want/refresh.txt --
+Refreshed lake:reg/mid/f/sub/ (2 files, 26 B)
+no registered path under it

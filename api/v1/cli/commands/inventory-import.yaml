@@ -1,0 +1,39 @@
+  - name: inventory import
+    summary: Import a Swath listing into the record
+    usage: varve inventory import STORAGE LOCATION
+    operation: importInventory
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `inventory list` for the inventory the operation answered'
+    description: |
+      Give a Swath listing folder on the server's machine or an s3://,
+      gs:// or az:// prefix. Varve reads the listing in place, records the
+      inventory, and leaves the files untouched. Reads of a remote listing
+      can incur charges for the account that hosts it.
+
+      Varve tries to put the listing in use unless you pass --no-use.
+      An import of one folder or key prefix keeps an existing whole-storage
+      listing in use.
+    arguments:
+      - name: STORAGE
+        help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
+      - name: LOCATION
+        help: Where the listing is
+        sends: 'Supply the listing’s cloud address or its path on the server machine. [Rules](spec/cli/commands/inventory-import.md#the-listing-location).'
+    flags:
+      - name: no-use
+        sends: 'use: false'
+        help: Keep the current inventory selection
+      - name: expected-digest
+        value: DIGEST
+        sends: expected_manifest_digest
+        help: 'Require the manifest to match DIGEST (sha256:…)'
+    prints:
+      - 'The inventory line uses the format of `inventory create` and names the folder or key prefix when the import covers one prefix. [Rules](spec/cli/commands/inventory-import.md#the-inventory-line).'
+      - 'The imported inventory’s details follow the receipt and precede any error putting the listing in use. [Rules](spec/cli/commands/inventory-import.md#the-inventory-details).'
+      - 'When a prefix import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the prefix. [Rules](spec/cli/commands/inventory-import.md#the-whole-storage-listing-note).'
+      - 'For a Bucket matched by name alone, print the name-match note. [Rules](spec/cli/commands/inventory-import.md#the-bucket-name-match-note).'
+    exit_1_when: '`use_error` is not null'
+    examples:
+      - varve inventory import media /data/listings/media-2026-11-20
+      - varve inventory import archive s3://example-inventories/archive/2026-11-20/ --no-use

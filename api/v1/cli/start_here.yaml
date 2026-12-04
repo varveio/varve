@@ -1,0 +1,13 @@
+start_here:
+  - example: varve machine mounts
+    help: See this machine's disks
+  - example: varve storage add PATH|URI
+    help: Add a disk or a bucket
+  - example: varve register TARGET
+    help: Register a folder in it
+  - example: varve paths [TARGET]
+    summary_of: paths
+  - example: varve show TARGET
+    summary_of: show
+  - example: varve du TARGET
+    help: See what a folder or bucket holds

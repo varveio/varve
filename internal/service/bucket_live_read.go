@@ -1,0 +1,170 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/varveio/swath/objfile"
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/pathsummary"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/usage"
+)
+
+// bucketCalls counts physical provider attempts, including retries.
+type bucketCalls struct {
+	count atomic.Int64
+}
+
+func (calls *bucketCalls) Begin(objfile.Request) func(objfile.RequestResult) {
+	calls.count.Add(1)
+	return nil
+}
+
+func (*bucketCalls) BatchPlanned(int64, int64, int64) {}
+func (*bucketCalls) CacheHit(int64)                   {}
+
+func (source *listingSource) openBucketRead(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID) (swathsource.Lister, error) {
+	if !bucket.Provider.Known() || bucket.UnreadSettings || swathsource.WalkRefused(bucket) {
+		return nil, storage.ProviderNotListable(id, bucket.Provider)
+	}
+	if storage.IsDirectoryBucket(bucket.Provider, bucket.Name) {
+		return nil, directoryBucketRefusal(id, bucket.Provider, bucket.Slug)
+	}
+
+	lister, err := source.openLive(ctx, bucket, false)
+	if err != nil {
+		return nil, liveChildrenError(ctx, id, bucket, unloadableCredentials(bucket.Provider, err))
+	}
+	return lister, nil
+}
+
+type liveBucketWalk struct {
+	swathsource.Lister
+	bucket storage.BucketRecord
+	id     extid.StorageID
+	budget time.Duration
+	facts  storage.LiveRead
+	counts storage.LiveProgress
+}
+
+// Walk counts and times the listing independently of final aggregation.
+func (walk *liveBucketWalk) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	calls := new(bucketCalls)
+	listCtx, cancel := listingContext(objfile.WithObserver(ctx, calls), walk.budget)
+	defer cancel()
+
+	var emitted error
+	summary, err := walk.Lister.Walk(listCtx, request, func(batch listing.WalkBatch) error {
+		for _, entry := range batch.Entries {
+			if entry.Size != nil {
+				walk.counts.Bytes += *entry.Size
+			}
+		}
+		walk.counts.Entries += int64(len(batch.Entries))
+		walk.counts.APICalls = new(calls.count.Load())
+		storage.ReportLiveProgress(ctx, walk.counts)
+		emitted = emit(batch)
+		return emitted
+	})
+	walk.facts.Finished, walk.facts.Unread = time.Now().UTC(), summary.Unread
+	walk.counts.APICalls = new(calls.count.Load())
+	storage.ReportLiveProgress(ctx, walk.counts)
+	switch {
+	case emitted != nil:
+		return summary, emitted
+	case err != nil && budgetExpired(listCtx, ctx, walk.budget) && errors.Is(err, context.DeadlineExceeded):
+		walk.facts.Stopped = true
+		return summary, nil
+	case err != nil:
+		return summary, liveChildrenError(ctx, walk.id, walk.bucket, err)
+	}
+	return summary, nil
+}
+
+// LiveBucketUsage folds a live prefix listing through the usage engine.
+func (source *listingSource) LiveBucketUsage(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, storage.LiveRead, error) {
+	lister, err := source.openBucketRead(ctx, bucket, id)
+	if err != nil {
+		return usage.Result{}, storage.LiveRead{}, err
+	}
+	defer lister.Close()
+
+	if path != "" && !strings.HasSuffix(path, "/") {
+		found, err := lister.Lookup(ctx, []byte(path))
+		facts := storage.LiveRead{Finished: time.Now().UTC()}
+		if err != nil {
+			return usage.Result{}, facts, liveChildrenError(ctx, id, bucket, err)
+		}
+		if exactBucketObject(found, path) {
+			facts.Kind = new(storage.EntryKindObject)
+			facts.Entry = &storage.EntryExact{SizeBytes: found.Entry.Size, ModifiedAt: found.Entry.LastModified}
+		}
+		return usage.Result{}, facts, nil
+	}
+
+	walk := &liveBucketWalk{Lister: lister, bucket: bucket, id: id, budget: budget, counts: storage.LiveProgress{Phase: "listing"}}
+	input.Reference = time.Now().UTC()
+	result, err := usage.Compute(ctx, usage.Run{Objects: usage.Walked(walk)}, input)
+	if path == "" || walk.counts.Entries > 0 {
+		walk.facts.Kind = new(storage.EntryKindPrefix)
+	}
+	return result, walk.facts, err
+}
+
+// LiveBucketLayouts lists once and replays the same bounded set of names
+// for discovery and recount. Neither pass persists storage rows.
+func (source *listingSource) LiveBucketLayouts(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, budget time.Duration) (pathsummary.Summary, storage.LiveRead, error) {
+	lister, err := source.openBucketRead(ctx, bucket, id)
+	if err != nil {
+		return pathsummary.Summary{}, storage.LiveRead{}, err
+	}
+	defer lister.Close()
+
+	walk := &liveBucketWalk{Lister: lister, bucket: bucket, id: id, budget: budget, counts: storage.LiveProgress{Phase: "listing"}}
+	type row struct {
+		key  string
+		size int64
+	}
+	var rows []row
+	_, err = walk.Walk(ctx, listing.WalkRequest{Prefix: []byte(path), Workers: 1}, func(batch listing.WalkBatch) error {
+		for _, entry := range batch.Entries {
+			if int64(len(rows)) == source.summaryRows {
+				return summaryRowsExceeded(source.summaryRows+1, source.summaryRows)
+			}
+			key, ok := strings.CutPrefix(string(entry.Key), path)
+			if !ok {
+				return usage.ErrInvalidObject
+			}
+			size := int64(pathsummary.UnknownLength)
+			if entry.Size != nil {
+				size = *entry.Size
+			}
+			rows = append(rows, row{key, size})
+		}
+		return nil
+	})
+	if err != nil {
+		return pathsummary.Summary{}, walk.facts, err
+	}
+
+	walk.counts.Phase = "summarizing"
+	storage.ReportLiveProgress(ctx, walk.counts)
+	result, err := pathsummary.Compute(ctx, func(emit func(string, int64) error) error {
+		for _, row := range rows {
+			if err := emit(row.key, row.size); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return result, walk.facts, err
+}

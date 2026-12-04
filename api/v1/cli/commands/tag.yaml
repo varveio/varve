@@ -1,0 +1,55 @@
+  - name: tag
+    group: paths
+    summary: Set tags on a path or list tags in the record
+    usage: varve tag TARGET KEY=VALUE...
+    usage_also:
+      - varve tag --list [KEY]
+    operation: updatePath
+    operation_when:
+      - 'with TARGET: `updatePath` with `tags`, as `edit --tag` for each pair'
+      - 'with --list and no KEY, and with no operand at all: `listTagKeys`'
+      - 'with --list KEY: `listTagValues` with `basis: effective`'
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve saves tag values on the path, registering it if needed even
+      if the path doesn't exist. Registered paths below it in the same
+      storage inherit the tag unless a nearer value applies.
+
+      Run varve tag --list to count paths where each key is set. Add KEY
+      to count paths by value, including paths that inherit it. Use wide
+      output only when listing.
+
+      When tagging a new path, use --no-refresh to skip its first
+      measurement. Live requests can incur charges for the Bucket owner.
+    arguments:
+      - name: TARGET
+        help: The path to tag
+      - name: KEY=VALUE
+        repeatable: true
+        help: A tag to set
+    flags:
+      - name: list
+        help: List tag keys or list the values for KEY
+      - name: include-varve
+        sends: 'include_varve: true'
+        help: Include tags from Varve's own folders when listing
+      - {use_flag: no_refresh}
+      - {use_flag: limit}
+      - {use_flag: all}
+    excludes:
+      - [limit, all]
+      - [list, no-refresh]
+    columns:
+      keys:
+        - [KEY, key, '']
+        - [PATHS, path_count, 'When listing keys, count registered paths that set the key. Exclude paths that only inherit it.']
+        - [VALUES, value_count, '']
+      values:
+        - [VALUE, value, '']
+        - [PATHS, path_count, 'When listing values, count registered paths with this value, including paths that inherit it. [Rules](spec/cli/commands/tag.md#the-paths-column).']
+    prints:
+      - 'With TARGET in table or TSV output, show the edit receipt or the returned registration row, respectively. [Rules](spec/cli/commands/tag.md#the-tagged-path-receipt).'
+    examples:
+      - varve tag ./runs/42 retention=scratch owner=dana
+      - varve tag --list
+      - varve tag --list retention

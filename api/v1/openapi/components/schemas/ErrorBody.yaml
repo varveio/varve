@@ -1,0 +1,29 @@
+type: object
+description: >-
+  One failure. It is also the shape of a failure reported inside a
+  successful response, such as one item of a batch.
+required: [code, message, details, request_id]
+properties:
+  code:
+    $ref: 'ErrorCode.yaml'
+  message:
+    type: string
+    description: One sentence for a person. Not for a program to match.
+  details:
+    type: object
+    description: >-
+      Facts a program can use; empty when there are none. Each code's
+      keys are listed under `ErrorCode`.
+    additionalProperties: true
+  request_id:
+    type: string
+    nullable: true
+    description: The server's ID for the request when it has one; null in local mode.
+example:
+  code: PATH_NOT_REGISTERED
+  message: atlas/runs/43 is not registered in work
+  details:
+    storage_id: fs_d6jc2s8fctc5g3p2m7g0
+    path: atlas/runs/43
+    nearest_registered_path: atlas
+  request_id: null

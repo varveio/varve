@@ -1,0 +1,194 @@
+x-experimental: true
+type: object
+description: Experimental. The figures shared by storage and machine usage reports.
+required:
+  - kind
+  - entry
+  - coverage
+  - unread_entries
+  - pricing
+  - subtree
+  - estimated_storage_cost
+  - direct
+  - children
+  - classes
+  - registered
+  - unregistered
+properties:
+  kind:
+    oneOf:
+      - $ref: 'EntryKind.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: EntryKind
+    description: |
+      What the inventory in use has at the path itself.
+
+      The full rules are in spec/api/schemas/UsageFigures.md#kind, beside this file.
+  entry:
+    oneOf:
+      - $ref: 'EntryFacts.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: EntryFacts
+    description: >-
+      The file or the object at the path, when `kind` is `file`
+      or `object`: its length, its space on disk and its time, as
+      the inventory records them. A Bucket object's
+      `allocated_bytes` is null.
+      Null for every other kind and where `kind` is null. It is
+      counted in no `Measure` of this usage, but for an object
+      in the `subtree` of its class (`classes`).
+  coverage:
+    allOf:
+      - $ref: 'Coverage.yaml'
+    description: |
+      The coverage of the inventory read, its `result.coverage`:
+      `truncated` when its listing left out anything, wherever in
+      the storage that was. Every count and every known size of
+      this usage is then a lower bound.
+
+      The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
+  unread_entries:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many entries the inventory could not read. Each is
+      missing from this usage with everything under it. The
+      count is the inventory's, of all it lists and not of
+      this path alone, and is the one a page of `listEntries` gives
+      in its warning `unread_entries`. `coverage` is `truncated`
+      whenever it is above 0, and may be for another reason when it
+      is 0. In a machine's usage it is the sum over `inputs`,
+      the count of each inventory added once however many of the
+      paths answered are read from it.
+  unread_entries_only:
+    allOf:
+      - $ref: 'UnreadEntriesOnly.yaml'
+    description: >-
+      `unread_entries`, when those entries are the only known reason
+      `coverage` is `truncated` (`UnreadEntriesOnly`); absent
+      otherwise. A machine's usage gives it only when every
+      contributing listing that is `truncated` is so for this reason
+      alone, and then counts each inventory once.
+  pricing:
+    oneOf:
+      - $ref: 'StoragePricing.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: StoragePricing
+    description: >-
+      The prices every cost of this usage was worked out with.
+      It is given once, here, and not on each cost, because a price
+      line belongs to the Bucket and not to a set of its objects:
+      every cost of one usage report has the same. Null for a
+      Filesystem, and for a Bucket that has no price line
+      (`StoragePricing`), where no cost of the usage has an
+      amount.
+  subtree:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: |
+      Every file at or under the path, but for a file of a
+      Filesystem or an object of a Bucket at exactly the path
+      (`kind` is `object`): `entry` describes it, and it is
+      counted in no `Measure` of this usage, but for an object
+      in the `subtree` of its class (`classes`).
+
+      The full rules are in spec/api/schemas/UsageFigures.md#subtree, beside this file.
+  estimated_storage_cost:
+    oneOf:
+      - $ref: 'EstimatedStorageCost.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: EstimatedStorageCost
+    description: >-
+      What keeping the objects that `subtree` counts stored costs a
+      month. Null for a Filesystem and never null for a Bucket,
+      here and on each child and class. Where `kind` is `object`
+      it is the cost of that one object, which `subtree` does not
+      count: the object at its storage class, from the one exact
+      lookup that gave `entry`, with nothing under it added up.
+      An object that has no price (`EstimatedStorageCost`) is
+      counted as any unpriced object is: `unpriced_objects` is 1,
+      `unpriced_bytes` is its length, null where the listing
+      records none, and `monthly_usd` is null.
+  direct:
+    x-go-type-name: UsageDirect
+    allOf:
+      - $ref: 'Measure.yaml'
+      - type: object
+        required: [estimated_storage_cost]
+        properties:
+          estimated_storage_cost:
+            oneOf:
+              - $ref: 'EstimatedStorageCost.yaml'
+              - $ref: 'NullValue.yaml'
+            nullable: true
+            x-go-type: EstimatedStorageCost
+            x-experimental: true
+            description: >-
+              What keeping the objects that `direct` counts stored
+              costs a month, with those of them that have no price
+              counted in it as in every cost (`unpriced_objects`).
+              Null for a Filesystem and never null for a Bucket,
+              as the cost beside `subtree` is. That cost still
+              prices the whole subtree, these objects included.
+              Experimental.
+    description: >-
+      The files whose parent folder is the path itself: a `Measure`,
+      with its count and its two sizes as its own members, and
+      here with what keeping them costs as well.
+  children:
+    type: array
+    description: >-
+      The folders or key prefixes directly inside the path, every
+      one of them, in the order `sort` gives: largest first unless
+      it says otherwise. `direct` and the children's subtrees add
+      up to `subtree` on a Bucket. Empty when `depth` is 0.
+    items:
+      $ref: 'UsageChild.yaml'
+  classes:
+    type: array
+    description: >-
+      The objects at or under the path by storage class: one item
+      for each class that at least one of them has, in the order
+      `sort` gives, and for a key prefix or the Bucket root their
+      `subtree`s add up to `subtree`. Empty
+      for a Filesystem, whose files have no storage class, and
+      where the path holds nothing. Where `kind` is `object` it
+      has one item, for the object's class, from the same exact
+      lookup: its `subtree` counts the object itself, a
+      `file_count` of 1 and the object's `size_bytes`, which the
+      `subtree` of the usage does not, and its
+      `estimated_storage_cost` is the usage's.
+    items:
+      $ref: 'UsageClass.yaml'
+  registered:
+    type: array
+    description: >-
+      The registered paths at or under the path that hold the most,
+      by `own`: on a Filesystem by its space on disk, the known part
+      where `allocated_bytes` is null, and on a Bucket by its
+      `size_bytes`; then by path.
+    items:
+      $ref: 'UsageRegisteredPath.yaml'
+  unregistered:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: The files under the path that no registered path at or under it holds.
+  largest:
+    type: array
+    x-experimental: true
+    description: |
+      Experimental. Given only in the answer to a request with `view=largest`;
+      the answer to any other request has no such member. What
+      holds the most at or under the path, at whatever depth it
+      is: folders or key prefixes and files or objects alike, each
+      with what the adaptive view of `varve du` chooses and draws
+      its rows from.
+
+      The full rules are in spec/api/schemas/UsageFigures.md#largest, beside this file.
+    items:
+      $ref: 'UsageLargestEntry.yaml'

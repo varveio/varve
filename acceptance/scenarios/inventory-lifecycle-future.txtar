@@ -1,0 +1,101 @@
+# A listing may say that it ended at most five minutes after Varve's clock,
+# and no later. A later one is refused, in words that give the time its
+# manifest states, and records nothing.
+#
+# future-listing.sh copies the listing in ext and has the copy's manifest
+# end a number of seconds after now by this machine's clock, which varve
+# reads after it, rounded to a whole second down or up. Rounded down, 300
+# seconds on is at most five minutes after varve's now; rounded up, 330
+# seconds on is later than that unless 30 seconds pass before varve reads
+# its clock.
+
+cp $SCENARIO_HELPERS/copy-listing.sh copy-listing.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped. The helpers make the program named, and PATH is the scenario's
+# own bin alone while the condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+# Another record, with its own home, lists the same disk. Its inventory's
+# folder, copied to ext, is a listing made elsewhere for this record.
+env VARVE_HOME=$WORK/other-home
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve inventory create work
+exec sh copy-listing.sh other-home ext
+env VARVE_HOME=$WORK/.varve-home
+
+# Two listings of Varve's own, and ext attached and put in use. Neither
+# import below may change or delete a row of them.
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve inventory create work
+varve inventory create work
+varve inventory import work ext -o json
+stdin stdout
+exec jq -r .inventory.id
+capture EXT stdout '\A(inv_[0-9a-v]{19}[0g])$'
+varve inventory list -o json
+cp stdout list-before.json
+exec jq -e '.total == 3 and (.items | map([.ownership, .in_use])) == [["external", true], ["managed", false], ["managed", false]]' list-before.json
+
+exec sh future-listing.sh ext late 330 up
+capture LATE stdout '\A([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})Z$'
+! varve inventory import work late
+status 1
+empty stdout
+stderr '\Aerror: the listing says it ended at '$LATE'\.000000000Z, later than now\n\z'
+! varve inventory import work late -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_INVENTORY" and .error.details.reason == "ends_in_future"'
+varve inventory list -o json
+cmp stdout list-before.json
+
+# The copy that ends five minutes on is attached and put in use. ext is put
+# back in use and the copy removed, which leaves the list as it was.
+exec sh future-listing.sh ext near 300 down
+varve inventory import work near -o json
+cp stdout got.json
+exec jq -e '.created == true and .inventory.ownership == "external" and .inventory.status == "completed" and .inventory.in_use == true' got.json
+exec jq -r .inventory.id got.json
+capture NEAR stdout '\A(inv_[0-9a-v]{19}[0g])$'
+varve inventory use $EXT
+varve inventory remove $NEAR
+varve inventory list -o json
+cmp stdout list-before.json
+
+-- lab/data/a.txt --
+alpha
+-- future-listing.sh --
+# Copies the listing in the folder $1 to $2, has the manifest of the copy
+# say that the listing ended $3 seconds after now by this machine's clock,
+# with now rounded to a whole second $4 ("down" or "up"), and prints that
+# time. The manifest is the lister's own account of the listing; one that
+# states no time at which the listing ended stops the scenario here.
+set -eu
+ended=$(jq -n -r --argjson after "$3" --arg round "$4" '
+  (now
+    | if $round == "down" then floor
+      elif $round == "up" then ceil
+      else error("round \($round): want down or up")
+      end)
+  + $after
+  | todate')
+cp -R "$1" "$2"
+jq --arg ended "$ended" '
+  if .extensions.swath.coverage | type == "object" and has("listing_finished_at")
+  then .extensions.swath.coverage.listing_finished_at = $ended
+  else error("the manifest does not say when the listing ended")
+  end' "$1/manifest.json" >"$2/manifest.json"
+printf '%s\n' "$ended"

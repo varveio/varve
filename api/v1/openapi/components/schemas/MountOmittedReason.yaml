@@ -1,0 +1,6 @@
+type: string
+description: >-
+  Why a Filesystem at a mount leaves out part of the disk:
+  `sealed_system` is a Mac's read-only system volume.
+enum: [sealed_system]
+example: sealed_system

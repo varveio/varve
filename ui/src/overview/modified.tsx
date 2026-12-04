@@ -1,0 +1,126 @@
+import type { ReactNode } from "react";
+import { vocabulary } from "../api/vocabulary.gen";
+import { useRouter } from "@tanstack/react-router";
+import { ChevronDown } from "lucide-react";
+import type { Measure, PathUsage } from "../api/v1/usage";
+import { LocationLink } from "../components/LocationLink";
+import { Button } from "../components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
+import { RESOLUTIONS, type Resolution } from "../navigation";
+import { formatBytes } from "../paths/metrics";
+import { type Band, basisName, bytesOf, Columns, type MeasureKey, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, wholeOf } from "./charts";
+import { filesLabel } from "./cost";
+import { type FilterLinks, instantLabel, periodLabel } from "./filters";
+
+const RESOLUTION_NAMES: Record<Resolution, string> = { hour: "Hour", day: "Day", week: "Week", month: "Month", quarter: "Quarter", year: "Year" };
+
+/**
+ * RecentBasis is what the 30 days are a share of: a Filesystem's space on disk (`allocated`), a
+ * Bucket's size (`length`), or the files (`files`), under the Files measure or where the ages give
+ * a Filesystem no space on disk, as from a server that sends none for them.
+ */
+export type RecentBasis = "allocated" | "length" | "files";
+
+/**
+ * recentWrites is what was modified in the 30 days before the listing ended, the analysis's first
+ * two age bands, newest first: its files, `unknown` where none are but some file has no date or
+ * one after the listing, so whether anything was is not known, and its amount, the whole that
+ * amount is a share of, and the share, all on one basis. A Filesystem's is its space on disk,
+ * never its length, which beside its on-disk total would read as on disk; with no space on disk
+ * in the ages it is the files. It is undefined where the analysis gives no ages.
+ */
+export function recentWrites(ages: PathUsage["ages"], subtree: Measure, measure: MeasureKey, kind: StorageKind = "bucket") {
+  if (ages === undefined) return undefined;
+
+  const recent = ages.slice(0, 2);
+  const counts = recent.map((band) => band.subtree.file_count);
+  if (!counts.every((count) => count !== null)) return undefined;
+
+  const files = counts.reduce((sum, count) => sum + count, 0);
+  const total = wholeOf(subtree, ages.map((band) => band.subtree));
+  const bytes = sizeBasis(kind, [...recent.map((band) => band.subtree), total]);
+  const basis: RecentBasis = measure === "objects" || (kind === "filesystem" && bytes === "length") ? "files" : bytes;
+  const sizes = recent.map((band) => bytesOf(band.subtree, bytes));
+  const amount = basis === "files" ? files : sizes.every((size) => size !== null) ? sizes.reduce((sum, size) => sum + size, 0) : null;
+  const whole = basis === "files" ? subtree.file_count : bytesOf(total, bytes);
+  const text = basis === "files" ? filesLabel(files) : formatBytes(amount);
+  const unknown = files === 0 && ages.some((band) => (band.label === "unknown" || band.label === "future") && band.subtree.file_count !== 0);
+
+  return { amount, basis, files, share: shareLabel(amount, whole), text, unknown, whole };
+}
+
+/** RecentWrites is what recentWrites finds. */
+export type RecentWrites = NonNullable<ReturnType<typeof recentWrites>>;
+
+/**
+ * recentTitle is the amount behind the 30 days' share, as its hover: the size, on disk for a
+ * Filesystem, or the files, against the whole here.
+ */
+export function recentTitle(recent: RecentWrites) {
+  const before = "modified in the 30 days before the listing";
+  if (recent.basis === "files") return `${recent.files.toLocaleString()} of ${filesLabel(recent.whole)} ${before}`;
+
+  return `${recent.text}${recent.basis === "allocated" ? " on disk" : ""} of ${formatBytes(recent.whole)}, files ${before}`;
+}
+
+/** navigateTo opens href; as LocationLink does, a Bucket path with an empty segment keeps native navigation. */
+export function navigateTo(router: ReturnType<typeof useRouter>, href: string) {
+  if (href.split(/[?#]/, 1)[0].includes("//")) window.location.assign(href);
+  else void router.navigate({ href });
+}
+
+/** ResolutionControl chooses the timeline's unit; Auto lets the server fit the dates. */
+function ResolutionControl({ chosen, links, used }: { chosen: Resolution | undefined; links: FilterLinks; used: Resolution }) {
+  const router = useRouter();
+  const name = `${RESOLUTION_NAMES[used]}${chosen === undefined ? " · auto" : ""}`;
+  const choose = (value: string) => navigateTo(router, links.filter("o.res", value === "auto" ? undefined : value));
+
+  return <DropdownMenu>
+    <DropdownMenuTrigger render={<Button aria-label={`Resolution: ${name}`} size="sm" variant="ghost" />}>
+      {name}<ChevronDown aria-hidden data-icon="inline-end" />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" aria-label="Resolution">
+      <DropdownMenuRadioGroup onValueChange={choose} value={chosen ?? "auto"}>
+        <DropdownMenuRadioItem value="auto">Auto</DropdownMenuRadioItem>
+        {RESOLUTIONS.map((resolution) => <DropdownMenuRadioItem key={resolution} value={resolution}>{RESOLUTION_NAMES[resolution]}</DropdownMenuRadioItem>)}
+      </DropdownMenuRadioGroup>
+    </DropdownMenuContent>
+  </DropdownMenu>;
+}
+
+/**
+ * ModifiedPanel is Last modified: what was modified in the last 30 days, then the files by the
+ * timeline's unit, each bar zooming into its period, and a link to the files older than the first.
+ * A Filesystem's bars and amounts are its space on disk where every bin has one, else the length,
+ * named so under the bars.
+ */
+export function ModifiedPanel({ ages, chosen, kind, links, measure, status, subtree, timeline, toggle }: { ages: PathUsage["ages"]; chosen: Resolution | undefined; kind?: StorageKind; links: FilterLinks; measure: MeasureKey; status?: ReactNode; subtree: Measure; timeline: PathUsage["timeline"]; toggle?: PanelToggle }) {
+  if (!timeline) return <Panel id="overview-modified" title="Last modified" toggle={toggle}>{status}</Panel>;
+
+  const { bins, older, resolution } = timeline;
+  const bands: Band[] = bins.map((bin) => ({
+    href: links.filters({ "o.before": bin.end, "o.from": bin.start }),
+    key: bin.start,
+    label: periodLabel(bin.start, bin.end),
+    subtree: bin.subtree,
+  }));
+  const recent = recentWrites(ages, subtree, measure, kind);
+  const basis = sizeBasis(kind, [...bins.map((bin) => bin.subtree), older]);
+
+  return <Panel control={<ResolutionControl chosen={chosen} links={links} used={resolution} />} id="overview-modified" title="Last modified" toggle={toggle}>
+    {recent && subtree.file_count !== null && subtree.file_count > 0 && <p className="overview-takeaway">{recent.unknown ? "No known recent changes" : recent.files === 0 ? "Nothing modified in the past 30 days" : `${recent.text} (${recent.share}) last modified in the past 30 days`}</p>}
+    {bands.length > 0 && <>
+      <Columns axis={[bands[0].label, bands[bands.length - 1].label]} bands={bands} basis={basis} kind={kind} label={`Files by ${resolution} of last modification`} measure={measure} />
+      <p className="overview-note">
+        {measure === "bytes" ? basisName(kind, basis) : "Files"} by {resolution}{chosen === undefined && " (auto)"}, in UTC. Click a bar to zoom into it.
+      </p>
+    </>}
+    {older.file_count !== null && older.file_count > 0 && bins.length > 0 && <LocationLink className="overview-more" href={links.filters({ "o.before": bins[0].start, "o.from": undefined })}>
+      {older.file_count.toLocaleString()} older {older.file_count === 1 ? "file" : "files"} ({formatBytes(bytesOf(older, basis))}) before {instantLabel(bins[0].start)}
+    </LocationLink>}
+    <p className="overview-note">
+      Files in the inventory, by write date. {vocabulary["inventory-date"].sentence}
+      {timeline.undated_count > 0 && ` ${timeline.undated_count.toLocaleString()} files have no usable date.`}
+    </p>
+  </Panel>;
+}

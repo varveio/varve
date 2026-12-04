@@ -1,0 +1,30 @@
+  - name: completion
+    group: other
+    summary: Print a shell completion script
+    usage: varve completion SHELL
+    operation: '-'
+    description: |
+      The script completes Varve commands and flags in bash, zsh, fish
+      or powershell. Varve prints it without opening the record.
+
+      Load it in your current shell with one of these commands.
+
+        bash:        source <(varve completion bash)
+        zsh:         source <(varve completion zsh)
+        fish:        varve completion fish | source
+        powershell:  varve completion powershell | Out-String | Invoke-Expression
+
+      To load it in new shells, put the command in ~/.bashrc, ~/.zshrc,
+      ~/.config/fish/config.fish or the file $PROFILE names in PowerShell.
+      For bash, install bash-completion. For zsh, run this before you load
+      the script.
+
+        autoload -U compinit; compinit
+    arguments:
+      - name: SHELL
+        help: bash, zsh, fish or powershell
+    flags:
+      - name: no-descriptions
+        help: Omit descriptions from the completion suggestions
+    examples:
+      - varve completion zsh

@@ -1,0 +1,285 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/varveio/varve/internal/apiclient"
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/loopback"
+	"github.com/varveio/varve/internal/storagepath"
+)
+
+// connectEndpoint opens a client for the server at --endpoint or
+// VARVE_ENDPOINT (cli.yaml, `environment`): unix:///path, on Windows
+// npipe:///NAME, http://HOST:PORT or https://HOST[:PORT], the client adding
+// /api/v1. A plain http:// endpoint must name a loopback address or an
+// allowed host, or it is a mistake of the command line, found before
+// anything is sent. localhost is a loopback address when every address it
+// resolves to is one (loopback.Resolve); it is resolved once and only those
+// addresses are dialled. ctx bounds the lookup.
+func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*apiv1.ClientWithResponses, func() error, error) {
+	endpoint := a.endpointValue(command)
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.User != nil || strings.ContainsAny(endpoint, "?#") {
+		return nil, nil, invalidEndpoint(endpoint)
+	}
+
+	unreachable := func(cause error) error {
+		return apierr.Wrap(apierr.CodeUnavailable, fmt.Sprintf("the server at %s cannot be reached", redactedEndpoint(endpoint)), nil, cause)
+	}
+
+	switch parsed.Scheme {
+	case "unix":
+		if storagepath.NativeWindows || parsed.Host != "" || parsed.Path == "" {
+			return nil, nil, invalidEndpoint(endpoint)
+		}
+		socket := parsed.Path
+		return localClient(func(ctx context.Context) (net.Conn, error) {
+			var dialer net.Dialer
+			return dialer.DialContext(ctx, "unix", socket)
+		}, unreachable)
+	case "npipe":
+		dial := pipeDialer(endpoint)
+		if dial == nil {
+			return nil, nil, invalidEndpoint(endpoint)
+		}
+		return localClient(dial, unreachable)
+	case "http", "https":
+		if parsed.Hostname() == "" || parsed.Opaque != "" || redactedEndpoint(endpoint) != endpoint {
+			return nil, nil, invalidEndpoint(endpoint)
+		}
+	default:
+		return nil, nil, invalidEndpoint(endpoint)
+	}
+
+	// A plain http:// endpoint verified to be a loopback address is pinned
+	// to it, allowed or not; an allowed host that is not one is dialled by
+	// name and gets no inherited token.
+	var pinned []netip.Addr
+	if parsed.Scheme == "http" {
+		pinned, err = loopback.Resolve(ctx, parsed.Hostname(), lookupLocalhost)
+		switch {
+		case err == nil:
+		case slices.Contains(a.allowedHTTPHosts(command), parsed.Hostname()):
+			pinned = nil
+		case errors.Is(err, loopback.ErrNotThisMachine):
+			return nil, nil, mistakef("%s is plain http to another machine; --allow-http-host HOST allows it", redactedEndpoint(endpoint))
+		default:
+			return nil, nil, unreachable(err)
+		}
+	}
+
+	token, err := a.token(command, pinned != nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	a.sentToken = token != ""
+
+	direct := &http.Transport{}
+	if standard, ok := http.DefaultTransport.(*http.Transport); ok && standard != nil {
+		direct = standard.Clone()
+	}
+	// Environment proxies must never receive requests to the server.
+	direct.Proxy = nil
+	if pinned != nil {
+		direct.DialContext = dialPinned(direct.DialContext, pinned)
+	}
+
+	baseURL := strings.TrimSuffix(endpoint, "/") + "/api/v1"
+	client, err := apiclient.RemoteWithBearer(baseURL, noRedirects(failing{direct, unreachable}), token)
+
+	return client, func() error {
+		direct.CloseIdleConnections()
+		return nil
+	}, err
+}
+
+// localClient is a client of the server on this machine that dial reaches.
+// It sends no token, and a failed dial is unreachable's error.
+func localClient(dial func(context.Context) (net.Conn, error), unreachable func(error) error) (*apiv1.ClientWithResponses, func() error, error) {
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return dial(ctx)
+	}}
+	client, err := apiclient.Remote("http://varve.local/api/v1", noRedirects(failing{transport, unreachable}))
+
+	return client, noRelease, err
+}
+
+func invalidEndpoint(endpoint string) error {
+	return mistakef("--endpoint needs URL, got %q", redactedEndpoint(endpoint))
+}
+
+// redactedEndpoint treats misplaced URL delimiters as part of a possible
+// password while preserving ordinary socket paths containing an @.
+func redactedEndpoint(endpoint string) string {
+	const redacted = "[redacted]"
+	at := strings.LastIndexByte(endpoint, '@')
+	suffix := ""
+	if cut := strings.IndexAny(endpoint, "?#"); cut >= 0 {
+		if cut < at {
+			return redacted
+		}
+		endpoint, suffix = endpoint[:cut], redacted
+	}
+	if at < 0 {
+		return endpoint + suffix
+	}
+
+	for _, prefix := range []string{"//", "http://", "https://", "unix://"} {
+		if len(endpoint) >= len(prefix) && strings.EqualFold(endpoint[:len(prefix)], prefix) {
+			beforeAt := endpoint[len(prefix):at]
+			if prefix == "unix://" && strings.Contains(beforeAt, "/") && !strings.ContainsAny(beforeAt, ":@") {
+				return endpoint + suffix
+			}
+			return endpoint[:len(prefix)] + redacted + endpoint[at:] + suffix
+		}
+	}
+	return redacted
+}
+
+// noRedirects is an HTTP client over transport that follows no redirect:
+// the answer is the redirect itself, so neither the token nor the request
+// reaches a host the endpoint did not name, and an unallowed plain-HTTP
+// host is never dialled.
+func noRedirects(transport http.RoundTripper) *http.Client {
+	return &http.Client{
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+func noRelease() error {
+	return nil
+}
+
+// allowedHTTPHosts is --allow-http-host, which replaces
+// VARVE_ALLOW_HTTP_HOSTS, a list separated by commas.
+func (a *app) allowedHTTPHosts(command *cobra.Command) []string {
+	if command.Flags().Changed("allow-http-host") {
+		return a.flags.allowHTTPHosts
+	}
+
+	var hosts []string
+	for _, host := range strings.Split(a.env.get("VARVE_ALLOW_HTTP_HOSTS"), ",") {
+		if host = strings.TrimSpace(host); host != "" {
+			hosts = append(hosts, host)
+		}
+	}
+
+	return hosts
+}
+
+// lookupLocalhost resolves localhost for a plain-HTTP endpoint. A test
+// replaces it, so no test depends on the machine's resolver.
+var lookupLocalhost loopback.LookupFunc = net.DefaultResolver.LookupNetIP
+
+// dialPinned dials the endpoint's port on the loopback addresses its host
+// was verified to name, in order, and never the name itself: a resolver
+// asked again at dial time could answer with another machine.
+func dialPinned(dial func(context.Context, string, string) (net.Conn, error), addresses []netip.Addr) func(context.Context, string, string) (net.Conn, error) {
+	if dial == nil {
+		var dialer net.Dialer
+		dial = dialer.DialContext
+	}
+
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		_, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+
+		var dialErr error
+		for _, pinned := range addresses {
+			conn, err := dial(ctx, network, net.JoinHostPort(pinned.String(), port))
+			if err == nil {
+				return conn, nil
+			}
+			dialErr = errors.Join(dialErr, err)
+		}
+
+		return nil, dialErr
+	}
+}
+
+// token returns the credential for the selected HTTP endpoint. A token file
+// passed on the command line is scoped to that invocation. Inherited settings
+// follow VARVE_ENDPOINT. Without that pairing, only a plain HTTP endpoint
+// verified to be a loopback address of this machine uses them, preserving
+// the local server workflow: another machine, an allowed host included,
+// gets none.
+func (a *app) token(command *cobra.Command, loopbackEndpoint bool) (string, error) {
+	file := a.flags.tokenFile
+	if !command.Flags().Changed("token-file") {
+		configured := a.env.get("VARVE_ENDPOINT")
+		if configured != "" {
+			if command.Flags().Changed("endpoint") && strings.TrimSuffix(a.flags.endpoint, "/") != strings.TrimSuffix(configured, "/") {
+				return "", nil
+			}
+		} else if !loopbackEndpoint {
+			return "", nil
+		}
+		file = a.env.get("VARVE_TOKEN_FILE")
+		if file == "" {
+			return strings.TrimSpace(a.env.get("VARVE_TOKEN")), nil
+		}
+	}
+
+	token, err := loopback.ReadBearerTokenFile(file)
+	if err != nil {
+		return "", newFailure(apierr.CodeUnauthorized, nil, "the token file "+file+" cannot be read")
+	}
+
+	return token, nil
+}
+
+// failing turns a connection that fails into UNAVAILABLE.
+type failing struct {
+	next http.RoundTripper
+	wrap func(error) error
+}
+
+func (f failing) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := f.next.RoundTrip(request)
+	if err != nil && request.Context().Err() == nil {
+		return nil, f.wrap(err)
+	}
+
+	return response, err
+}
+
+// traceRequests writes a --verbose line for each request the client makes.
+func (a *app) traceRequests(client *apiv1.ClientWithResponses, stderr io.Writer) {
+	inner, ok := client.ClientInterface.(*apiv1.Client)
+	if !ok {
+		return
+	}
+	base, err := url.Parse(inner.Server)
+	if err != nil {
+		return
+	}
+
+	// Resolve the directory the same way the generated client resolves
+	// operation paths, so dot segments in the endpoint are normalized.
+	directory := base.ResolveReference(&url.URL{Path: "./"}).EscapedPath()
+	inner.RequestEditors = append(inner.RequestEditors, func(_ context.Context, request *http.Request) error {
+		fmt.Fprintf(stderr, "verbose: %s %s\n", request.Method, printable(a.requestShown(request.URL, directory)))
+		return nil
+	})
+}

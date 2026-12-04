@@ -1,0 +1,8 @@
+type: string
+description: >-
+  What a refresh found at a path. A Filesystem gives `absent`, `file`,
+  `directory`, `symlink` or `other`; a Bucket gives `absent`,
+  `object`, `prefix` or `object_and_prefix`. A symbolic link is
+  reported and never followed.
+enum: [absent, file, directory, symlink, other, object, prefix, object_and_prefix]
+example: directory

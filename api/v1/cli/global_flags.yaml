@@ -1,0 +1,40 @@
+global_flags:
+  - name: help
+    short: h
+    help: Show this help
+    taken_by: all
+  - name: verbose
+    short: v
+    help: Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+    taken_by: all
+  - name: no-color
+    help: Never use color
+    taken_by: all
+  - name: endpoint
+    value: URL
+    env: VARVE_ENDPOINT
+    help: Use the server at URL instead of the record on this machine
+    taken_by: [operation, ui]
+  - name: token-file
+    value: FILE
+    env: VARVE_TOKEN_FILE
+    help: Read the server's token from FILE
+    taken_by: [operation, ui]
+  - name: allow-http-host
+    value: HOST
+    repeatable: true
+    env: VARVE_ALLOW_HTTP_HOSTS
+    help: Let a plain http:// endpoint name HOST, which is not loopback
+    taken_by: [operation, ui]
+  - name: output
+    short: o
+    value: FORMAT
+    env: VARVE_OUTPUT
+    help: 'How to print the result: FORMATS'
+    taken_by: [prints]
+  - name: no-header
+    help: Leave out the header row
+    taken_by: [tsv]
+  - name: no-truncate
+    help: Never cut a long path to fit the terminal
+    taken_by: [list]

@@ -1,0 +1,8 @@
+  - name: storage
+    group: things
+    summary: Manage Filesystems and Buckets in the record
+    usage: varve storage COMMAND
+    commands: [add, list, show, edit, remove, write-marker]
+    description: |
+      Use these commands to record a Filesystem or Bucket, inspect it,
+      change its settings or remove it from the record.

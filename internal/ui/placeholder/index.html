@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Varve UI was not built into this binary" />
+    <meta name="csp-nonce" content="__VARVE_CSP_NONCE__" />
+    <title>Varve UI not built</title>
+  </head>
+  <body>
+    <h1>The UI was not built into this binary</h1>
+    <p>
+      The browser UI is compiled from the TypeScript sources under
+      <code>ui/</code> and embedded at build time. This binary was compiled
+      without it, so only the API and CLI are available.
+    </p>
+    <p>
+      To build a binary that carries the UI, run <code>make build</code> from a
+      checkout. It builds the frontend bundle and then compiles the executable
+      with the <code>embedui</code> tag. Node is required for that step.
+    </p>
+    <p>
+      The API is unaffected and continues to serve requests under
+      <code>/api</code>.
+    </p>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+  - code: MARKER_CONFLICT
+    sentence: the message
+    message: 'As `addStorage` states: it prints `marker_path` and names no command.'
+    steps:
+      - 'For `storage add` with `recorded_elsewhere` and a slug, show how to change the recorded path if this is the same disk. [Rules](spec/cli/errors-storage.md#the-disk-move-step).'

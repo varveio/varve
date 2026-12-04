@@ -1,0 +1,51 @@
+# Automatic live reads see a new file without saving its measurement
+# or creating an inventory.
+
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'the mount guards need sh, df and find'
+
+# A disk already marked for another record, or a mount too large to list.
+exec sh where.sh marker live-read-saves-nothing-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:live-read-saves-nothing-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh live-read-saves-nothing-big-mount
+env PATH=$WORK/bin
+[exec:live-read-saves-nothing-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work --no-refresh
+
+varve register lab/data
+varve find lab/data --all -o json
+cp stdout before.json
+exec jq -e '.items | length == 1 and (.[0].observation | .subtree.file_count == 1 and .subtree.size_bytes == 4 and (.observed_at | type) == "string")' before.json
+
+cp new.txt lab/data/new.txt
+varve du lab/data --depth 0 -o json
+stdin stdout
+exec jq -e 'has("inventory_id") and .inventory_id == null and .subtree.file_count == 2 and .subtree.size_bytes == 13'
+varve summary lab/data -o json
+stdin stdout
+exec jq -e 'has("inventory_id") and .inventory_id == null and .subtree.file_count == 2 and .subtree.size_bytes == 13'
+varve ls lab/data -o json
+stdin stdout
+exec jq -e '.listing.source == "live" and (.listing | has("inventory_id") and .inventory_id == null) and ([.items[].display_name] | sort) == ["new.txt", "old.txt"]'
+
+varve inventory list -o json
+stdin stdout
+exec jq -e '.items == []'
+varve find lab/data --all -o json
+cmp stdout before.json
+varve storage show work -o json
+stdin stdout
+exec jq -e 'has("inventory_id") and .inventory_id == null'
+
+-- lab/data/old.txt --
+old
+-- new.txt --
+new file

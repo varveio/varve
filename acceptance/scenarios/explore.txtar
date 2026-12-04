@@ -1,0 +1,37 @@
+# A command that does not exist is a mistake of the command line, even
+# with --help or -h after it: exit 2, nothing on standard output, and on
+# standard error `unknown command` with the help of the group the word was
+# typed in. A word that is no command has no page of help.
+
+varve --help
+stdout '^Start here:$'
+empty stderr
+
+! varve no-such-command add --help
+status 2
+empty stdout
+cmp stderr want/unknown-command.txt
+
+! varve no-such-command add -h
+status 2
+empty stdout
+cmp stderr want/unknown-command.txt
+
+# In a group it is the same: the group's own page is not the page of a
+# word the group does not have.
+varve storage --help
+stdout '^Commands:$'
+! varve storage rename --help
+status 2
+empty stdout
+cmp stderr want/rename.txt
+
+# Nothing above read or wrote a record.
+absent $VARVE_HOME
+
+-- want/unknown-command.txt --
+error: unknown command "no-such-command"
+  see: varve --help
+-- want/rename.txt --
+error: unknown command "rename"
+  see: varve storage --help

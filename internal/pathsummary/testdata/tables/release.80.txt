@@ -1,0 +1,12 @@
+release  2,207 files · 3.1 TiB · inventory of fixture
+  No layout sums this prefix up. Default shows 0 layout groups.
+  No layout sums this up: 26 found · 26% of the files · 72% of the bytes
+      FILES        SIZE  FOLDER
+      1,976     2.6 TiB  20130502/
+         56   290.2 GiB  20100804/
+         64   145.3 GiB  20110521/  · has a layout
+         71    31.7 GiB  20101123/  · has a layout
+  + 6 smaller folders · 39 files · 2.4 GiB
+  1 file directly in this folder · 0 B
+  Largest files: 20130502/…/Affy60_Coriell_CEL_files.tar.gz (106.7 GiB)
+  Next: varve summary release:20110521/

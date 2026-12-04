@@ -1,0 +1,54 @@
+  - name: storage list
+    summary: List Filesystems and Buckets in the record
+    usage: varve storage list
+    operation: listStorage
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve reads the record and prints up to 100 entries by default.
+      Use --all to see every entry.
+    flags:
+      - name: kind
+        value: KIND
+        sends: kind
+        help: Show only the given kind (filesystem or bucket)
+      - name: fields
+        value: NAMES
+        help: Print only these columns, in the order you give
+      - name: add-field
+        value: NAMES
+        repeatable: true
+        help: Append these columns
+      - {use_flag: limit}
+      - {use_flag: all}
+    excludes:
+      - [limit, all]
+    columns:
+      storage:
+        - [ADDRESS, slug, 'Address of the root. [Rules](spec/cli/commands/storage-list.md#the-address-column).']
+        - [KIND, kind, '']
+        - [URI, uri, '']
+        - [DESCRIPTION, description, '']
+        - [ID, id, wide]
+        - [MACHINE, filesystem.machine_id, 'Wide output names the machine that owns the Filesystem. [Rules](spec/cli/commands/storage-list.md#the-machine-column).']
+        - [PROTOCOL, protocol, wide]
+        - [LIVE, live_listing, 'wide; `yes` or `no`']
+        - [INVENTORY, inventory_id, wide]
+        - [TAGS, tags, 'wide; `key=value` in key order, separated by a space']
+        - [REGION, region, 'Wide output shows the location reported by the provider. [Rules](spec/cli/commands/storage-list.md#the-region-column).']
+        - [ENDPOINT, endpoint_url, 'wide; `settings.endpoint_url` with credentials, query and fragment redacted']
+        - [PROFILE, s3.profile, 'wide; `settings.profile`']
+        - [CLOUD-ACCOUNT, cloud_account_id, wide]
+        - [MARKER, filesystem.marker_required, 'wide; expected or not expected for a Filesystem in the table; from `settings.marker_required`']
+        - [CREATED, created_at, wide]
+        - [UPDATED, updated_at, wide]
+        - [STORAGE ACCOUNT, storage_account, 'wide; `settings.storage_account`']
+        - [PATH STYLE, path_style, 'Wide output shows whether an S3 Bucket uses path-style addressing. [Rules](spec/cli/commands/storage-list.md#the-path-style-column).']
+        - [REDUNDANCY, redundancy, 'wide; `settings.redundancy`']
+        - [ACCOUNT KIND, account_kind, 'wide; `settings.account_kind`']
+        - [INVENTORY RETENTION, inventory_retention, 'wide; `latest`, `two` or `all`']
+        - [INVENTORY DIGEST, inventory_use.manifest_digest, 'TSV only. Digest of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-digest-column).']
+        - [INVENTORY PUBLISHED, inventory_use.published_at, 'TSV only. Publication time of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-published-column).']
+        - [IN USE SINCE, inventory_use.put_in_use_at, 'TSV only. Time the inventory was put in use. [Rules](spec/cli/commands/storage-list.md#the-in-use-since-column).']
+    examples:
+      - varve storage list
+      - varve storage list --kind bucket -o json

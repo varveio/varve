@@ -1,0 +1,28 @@
+# du refuses a bad command line with exit 2, before it reads or creates anything.
+
+! varve du
+status 2
+empty stdout
+stderr '\Aerror: varve du needs TARGET\n  see: varve du --help\n\z'
+
+! varve du plain: --by class --depth 2
+status 2
+empty stdout
+stderr '\Aerror: --by and --depth cannot be used together\n  see: varve du --help\n\z'
+
+! varve du plain: --sort age
+status 2
+empty stdout
+stderr '\Aerror: --sort needs size, file-size, cost, files or name, got "age"\n  see: varve du --help\n\z'
+
+! varve du plain: -d deep
+status 2
+empty stdout
+stderr '\Aerror: --depth needs N, got "deep"\n  see: varve du --help\n\z'
+
+! varve du plain: --by tag
+status 2
+empty stdout
+stderr '\Aerror: --by needs class, got "tag"\n  see: varve du --help\n\z'
+
+absent .varve-home

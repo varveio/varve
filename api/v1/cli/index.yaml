@@ -1,0 +1,288 @@
+# The command line of Varve: the contract of its commands, flags and
+# output, beside openapi.yaml. It is data, so that a table and a help page
+# can be made from it and a command tree can be checked against it.
+#
+# Where this file and openapi.yaml seem to disagree about what an operation
+# does, openapi.yaml is right: the command line owns no second semantics.
+cli: {$ref: cli.yaml}
+version: {$ref: version.yaml}
+
+description: {$ref: description.yaml}
+
+# ── Flags every command shares ─────────────────────────────────────────────
+#
+# `taken_by` says which commands take a global flag: `all`, or a list of the
+# sets named under `sets`.
+global_flags: {$ref: global_flags.yaml}
+
+sets: {$ref: sets.yaml}
+
+# ── Words a flag's value is read as ────────────────────────────────────────
+values: {$ref: values.yaml}
+
+# ── Commands ───────────────────────────────────────────────────────────────
+#
+# `operation` is the operationId called; `-` means none. `formats` are the
+# values of -o the command takes. A flag has `name`, maybe `short`, `value`
+# (the word shown in help; none for a switch), `repeatable`, `required`,
+# `sends` (the member or parameter of the operation it sets, and with what),
+# and `help`; on `storage add` alone, `for` (the form of operand the flag
+# belongs to). `experimental: true` marks a flag that may change or leave in
+# any release (*Stability*); help prints ` (experimental)` after it.
+#
+# A top-level command's `group` is the `id` of the group of `groups` it is
+# listed under, and `unlisted: true` keeps it off the root page. On a
+# command or a flag, `requires_capabilities` lists the names of
+# `Server.features` (*What a server can do*) that a server lists when it
+# has what the command or the flag reaches. It names features and never
+# a plan or an edition, and like the list itself it refuses nothing.
+
+flags: {$ref: flags.yaml}
+
+commands:
+  # ── The record ───────────────────────────────────────────────────────────
+  - {$ref: commands/status.yaml}
+
+  - {$ref: commands/version.yaml}
+
+  # ── Paths ────────────────────────────────────────────────────────────────
+  - {$ref: commands/ls.yaml}
+
+  - {$ref: commands/paths.yaml}
+
+  - {$ref: commands/show.yaml}
+
+  - {$ref: commands/find.yaml}
+
+  - {$ref: commands/search.yaml}
+
+  - {$ref: commands/du.yaml}
+
+  - {$ref: commands/summary.yaml}
+
+  - {$ref: commands/register.yaml}
+
+  - {$ref: commands/edit.yaml}
+
+  - {$ref: commands/tag.yaml}
+
+  - {$ref: commands/untag.yaml}
+
+  - {$ref: commands/unregister.yaml}
+
+  - {$ref: commands/relink.yaml}
+
+  - {$ref: commands/refresh.yaml}
+
+  # ── Storage ──────────────────────────────────────────────────────────────
+  - {$ref: commands/storage.yaml}
+
+  - {$ref: commands/storage-add.yaml}
+
+  - {$ref: commands/storage-list.yaml}
+
+  - {$ref: commands/storage-show.yaml}
+
+  - {$ref: commands/storage-edit.yaml}
+
+  - {$ref: commands/storage-remove.yaml}
+
+  - {$ref: commands/storage-write-marker.yaml}
+
+  # ── Machines ─────────────────────────────────────────────────────────────
+  - {$ref: commands/machine.yaml}
+
+  - {$ref: commands/machine-list.yaml}
+
+  - {$ref: commands/machine-show.yaml}
+
+  - {$ref: commands/machine-edit.yaml}
+
+  - {$ref: commands/machine-mounts.yaml}
+
+  - {$ref: commands/machine-check.yaml}
+
+  - {$ref: commands/machine-refresh.yaml}
+
+  # ── Cloud accounts ───────────────────────────────────────────────────────
+  - {$ref: commands/cloud-account.yaml}
+
+  - {$ref: commands/cloud-account-add.yaml}
+
+  - {$ref: commands/cloud-account-list.yaml}
+
+  - {$ref: commands/cloud-account-show.yaml}
+
+  - {$ref: commands/cloud-account-edit.yaml}
+
+  - {$ref: commands/cloud-account-remove.yaml}
+
+  # ── Inventories ──────────────────────────────────────────────────────────
+  - {$ref: commands/inventory.yaml}
+
+  - {$ref: commands/inventory-create.yaml}
+
+  - {$ref: commands/inventory-import.yaml}
+
+  - {$ref: commands/inventory-list.yaml}
+
+  - {$ref: commands/inventory-show.yaml}
+
+  - {$ref: commands/inventory-use.yaml}
+
+  - {$ref: commands/inventory-cancel.yaml}
+
+  - {$ref: commands/inventory-resume.yaml}
+
+  - {$ref: commands/inventory-remove.yaml}
+
+  # ── The rest ─────────────────────────────────────────────────────────────
+  - {$ref: commands/serve.yaml}
+
+  - {$ref: commands/ui.yaml}
+
+  - {$ref: commands/completion.yaml}
+
+  - {$ref: commands/help.yaml}
+
+# Not in the help and not part of the stable surface: `varve swath ARGS…`
+# hands its arguments to the lister built into the binary, calls no
+# operation and may change in any release.
+hidden: {$ref: hidden.yaml}
+
+# Words and letters kept for later (*Words and letters kept for later*). None
+# is a command or a flag of this release, and none does anything: each is an
+# unknown command or an unknown flag, as any other word is, but for the twelve
+# words of `data_words`, each of which is a mistake of the command line with
+# the sentence and the step of its row (*Words for data*). A step is the line
+# under the sentence as it is printed after its two spaces, and names only
+# commands that are in this file. `data_words` has one word that is not kept,
+# `add`, the name of `storage add`: typed at the top it is answered as the
+# twelve are.
+reserved: {$ref: reserved.yaml}
+
+# No command has an alias.
+aliases: {$ref: aliases.yaml}
+
+# ── The root page ──────────────────────────────────────────────────────────
+#
+# The root page is `root_help` with its line `{{commands}}` replaced by the
+# top-level commands under the titles of `groups`, in that order, each title
+# followed by `:` and the commands whose `group` is its `id`, in the order of
+# `commands`, one empty line between two groups. A command's line is two
+# spaces, its name, spaces up to the longest name of its group and four
+# more, and its `summary`. A command marked `unlisted` is not on the root
+# page; it is in its group everywhere else, and its page is made as every
+# page is.
+#
+# Its line `{{start_here}}` is replaced by the rows of `start_here`, in
+# order: two spaces, its `example`, spaces up to the longest `example` and
+# four more, and its `help`, or the `summary` of the command `summary_of`
+# names.
+groups: {$ref: groups.yaml}
+
+start_here: {$ref: start_here.yaml}
+
+root_help: {$ref: root_help.yaml}
+
+# ── Topics of `varve help` ─────────────────────────────────────────────────
+#
+# A topic is printed as written, but for three lines, each replaced by rows:
+# `{{output_formats}}` by those of `output_formats`, `{{exit_codes}}` by
+# those of `exit_codes`, and `{{environment}}` by the rows of `environment`
+# that have a `help`. A row is two spaces, its `name` or `code`, spaces up
+# to the longest of its block and three more, and its `help`; each further
+# line of the `help` is indented to where its first line begins. A line
+# that names an entry of `vocabulary` is replaced as that map says. The
+# `{{topics}}` in the description of `help` is the names of the topics in
+# the order written here, joined by commas.
+topics:
+  targets: {$ref: topics/targets.yaml}
+  output: {$ref: topics/output.yaml}
+  environment: {$ref: topics/environment.yaml}
+  model: {$ref: topics/model.yaml}
+  inventories: {$ref: topics/inventories.yaml}
+  cost: {$ref: topics/cost.yaml}
+  limits: {$ref: topics/limits.yaml}
+
+# ── Words the topics define ────────────────────────────────────────────────
+#
+# A line of a topic that is `{{vocabulary.KEY}}` alone, after any spaces,
+# is replaced by that entry: its `term` at the line's indent, and under it
+# its `sentence`, four spaces further in and wrapped at 72 columns. The
+# first five entries are each used by a topic. A topic need not use an
+# entry of *Short forms*, below them.
+vocabulary: {$ref: vocabulary.yaml}
+
+# ── What the binary reads from the environment ─────────────────────────────
+#
+# What a variable is read as is its `help` and then its `reads`, or its
+# `reads` alone when it has no `help`. `help` is its row in `varve help
+# environment`, which lists the rows that have one, in this order.
+environment: {$ref: environment.yaml}
+
+# ── Exit codes ─────────────────────────────────────────────────────────────
+#
+# The closed table of exit codes (*Errors*), in order. What a code means is
+# its `help`, which is its row in `varve help output`, and then its `detail`.
+exit_codes: {$ref: exit_codes.yaml}
+
+# ── Output formats ─────────────────────────────────────────────────────────
+#
+# The values of `-o` and `VARVE_OUTPUT` (*Output*), in order. What a format
+# is, who it is for and what it prints, is its `help`, which is its row in
+# `varve help output`, and then its `detail`.
+output_formats: {$ref: output_formats.yaml}
+
+# ── Errors: the sentence and the next steps, by code ───────────────────────
+#
+# `sentence` is what follows `error: `. Words in capitals are filled from the
+# error's `details`: PATH is `details.path` printed as a TARGET with the
+# storage's slug, SLUG the slug of `details.storage_id`. `the message` means
+# the error's `message` as the server wrote it, and `message` then says what
+# that message has to hold. `steps` are the lines under it, in this order,
+# each left out when the detail it needs is null. A step that is a command
+# is printed as *Errors* says, each word as a shell reads one word. A code
+# not listed here prints its message and no step. `exit` is always 1 for a
+# code the server answers.
+errors:
+  - {$ref: errors/INVALID_REQUEST.yaml}
+  - {$ref: errors/INVALID_PATH.yaml}
+  - {$ref: errors/INVALID_KEY.yaml}
+  - {$ref: errors/INVALID_CURSOR.yaml}
+  - {$ref: errors/SLUG_REQUIRED.yaml}
+  - {$ref: errors/INVALID_INVENTORY.yaml}
+  - {$ref: errors/UNAUTHORIZED.yaml}
+  - {$ref: errors/FORBIDDEN.yaml}
+  - {$ref: errors/NOT_FOUND.yaml}
+  - {$ref: errors/STORAGE_NOT_FOUND.yaml}
+  - {$ref: errors/MACHINE_NOT_FOUND.yaml}
+  - {$ref: errors/CLOUD_ACCOUNT_NOT_FOUND.yaml}
+  - {$ref: errors/PATH_NOT_REGISTERED.yaml}
+  - {$ref: errors/INVENTORY_NOT_FOUND.yaml}
+  - {$ref: errors/PATH_HAS_METADATA.yaml}
+  - {$ref: errors/PATH_ALREADY_REGISTERED.yaml}
+  - {$ref: errors/PATH_IS_ROOT.yaml}
+  - {$ref: errors/INVENTORY_REQUIRED.yaml}
+  - {$ref: errors/SLUG_IN_USE.yaml}
+  - {$ref: errors/STORAGE_CONFLICT.yaml}
+  - {$ref: errors/STORAGE_NOT_EMPTY.yaml}
+  - {$ref: errors/NOT_A_MOUNT.yaml}
+  - {$ref: errors/MARKER_CONFLICT.yaml}
+  - {$ref: errors/STORAGE_UNREACHABLE.yaml}
+  - {$ref: errors/ON_OTHER_MACHINE.yaml}
+  - {$ref: errors/CLOUD_ACCOUNT_CONFLICT.yaml}
+  - {$ref: errors/CLOUD_ACCOUNT_IN_USE.yaml}
+  - {$ref: errors/INVENTORY_ACTIVE.yaml}
+  - {$ref: errors/INVENTORY_IN_USE.yaml}
+  - {$ref: errors/INVENTORY_NOT_USABLE.yaml}
+  - {$ref: errors/INVENTORY_NOT_RESUMABLE.yaml}
+  - {$ref: errors/INVENTORY_CONFLICT.yaml}
+  - {$ref: errors/STORAGE_NOT_LISTABLE.yaml}
+  - {$ref: errors/INCOMPLETE_COVERAGE.yaml}
+  - {$ref: errors/FILE_PATTERNS_TIME_LIMIT.yaml}
+  - {$ref: errors/FILE_PATTERNS_ROW_LIMIT.yaml}
+  - {$ref: errors/CANCELLED.yaml}
+  - {$ref: errors/INTERNAL.yaml}
+  - {$ref: errors/NOT_IMPLEMENTED.yaml}
+  - {$ref: errors/UNAVAILABLE.yaml}

@@ -1,0 +1,215 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package storage
+
+import (
+	"errors"
+	"time"
+
+	"github.com/varveio/varve/internal/extid"
+)
+
+// InventoryStatus is where an inventory's listing is: three statuses are
+// active, while the storage is being listed, and four have ended.
+type InventoryStatus string
+
+// The seven statuses of an inventory.
+const (
+	InventoryPending     InventoryStatus = "pending"
+	InventoryRunning     InventoryStatus = "running"
+	InventoryCancelling  InventoryStatus = "cancelling"
+	InventoryCompleted   InventoryStatus = "completed"
+	InventoryFailed      InventoryStatus = "failed"
+	InventoryCancelled   InventoryStatus = "cancelled"
+	InventoryInterrupted InventoryStatus = "interrupted"
+)
+
+// Valid reports whether status is one of the seven.
+func (status InventoryStatus) Valid() bool {
+	switch status {
+	case InventoryPending, InventoryRunning, InventoryCancelling,
+		InventoryCompleted, InventoryFailed, InventoryCancelled, InventoryInterrupted:
+		return true
+	}
+	return false
+}
+
+// Active reports whether the storage is being listed in this status.
+func (status InventoryStatus) Active() bool {
+	return status == InventoryPending || status == InventoryRunning || status == InventoryCancelling
+}
+
+// Listing reports whether the lister reports progress in this status.
+func (status InventoryStatus) Listing() bool {
+	return status == InventoryRunning || status == InventoryCancelling
+}
+
+// InterruptionReason records why a managed inventory attempt stopped.
+type InterruptionReason string
+
+// Causes of an interrupted inventory attempt.
+const (
+	InterruptionStopped       InterruptionReason = "stopped"
+	InterruptionFolderInUse   InterruptionReason = "folder_in_use"
+	InterruptionNetwork       InterruptionReason = "network"
+	InterruptionTimeout       InterruptionReason = "timeout"
+	InterruptionDisk          InterruptionReason = "disk"
+	InterruptionConfiguration InterruptionReason = "configuration"
+	InterruptionProcessLost   InterruptionReason = "process_lost"
+	InterruptionUnknown       InterruptionReason = "unknown"
+)
+
+// InventoryOwnership says whose an inventory's files are.
+type InventoryOwnership string
+
+// The two ownerships: Varve listed the storage into its own record, or a
+// listing made elsewhere was imported where it is.
+const (
+	InventoryManaged  InventoryOwnership = "managed"
+	InventoryExternal InventoryOwnership = "external"
+)
+
+// InventoryCoverage is whether a listing left anything of its storage out.
+type InventoryCoverage string
+
+// The two coverages of a listing's result.
+const (
+	InventoryCoverageFull      InventoryCoverage = "full"
+	InventoryCoverageTruncated InventoryCoverage = "truncated"
+)
+
+// InventoryStorageMatch is how an imported listing was found to be of its
+// storage, when that was by less than the storage's whole identity; the
+// zero value is a listing that settled the whole identity, and every
+// managed inventory.
+type InventoryStorageMatch string
+
+// InventoryMatchedByName is a listing of an S3 bucket that records no
+// partition and no endpoint, matched to the Bucket by its provider and
+// bucket name (*A listing of an S3 bucket* in api/v1/spec/api/importInventory-checks.md).
+const InventoryMatchedByName InventoryStorageMatch = "name_only"
+
+// ErrInventoryNotFound reports an inventory ID the record has no row for.
+var ErrInventoryNotFound = errors.New("inventory not found")
+
+// InventoryStage is the phase of a pending inventory.
+type InventoryStage string
+
+// InventoryStageStarting marks an attempt whose lister is starting.
+const InventoryStageStarting InventoryStage = "starting"
+
+// InventoryRecord is one inventory from the record. The server decides
+// which fields the status admits, since the record does not tie its
+// columns to the status. A lister may add current workspace facts to it.
+type InventoryRecord struct {
+	ID                 extid.Payload
+	StorageID          extid.StorageID
+	Ownership          InventoryOwnership
+	Status             InventoryStatus
+	Stage              InventoryStage
+	InterruptionReason InterruptionReason
+
+	// InUse is true when the storage names this inventory as the one in
+	// use; the two are read together.
+	InUse bool
+
+	// Location is where the listing's files are, nil for a managed row
+	// that records none: its folder is then the one its IDs name.
+	Location    *string
+	ScopePrefix *string
+	Anonymous   bool
+
+	// StorageMatch is how the imported listing was found to be of the
+	// storage, recorded at import; empty for every other inventory.
+	StorageMatch InventoryStorageMatch
+
+	CreatedAt         time.Time
+	Attempt           *int64
+	AttemptStartedAt  *time.Time
+	FinishedAt        *time.Time
+	CancelRequestedAt *time.Time
+
+	Progress    *InventoryProgress
+	Result      *InventoryResult
+	StoredBytes *int64
+
+	// Supervised and ResumeReason describe the workspace when it was read.
+	Supervised   *bool
+	ResumeReason InventoryResumeReason
+
+	// ListingError is why the listing failed; nil when the row holds none.
+	ListingError *InventoryError
+
+	// UseError is why the inventory was not put in use; nil when the row
+	// holds none.
+	UseError *InventoryError
+}
+
+// InventoryProgress is the latest report of the current attempt.
+type InventoryProgress struct {
+	// RetainedEntryCount is the number carried forward, or nil when unknown.
+	RetainedEntryCount *int64
+
+	EntryCount     int64
+	SizeBytes      *int64
+	AllocatedBytes *int64
+	UpdatedAt      time.Time
+	Phase          InventoryProgressPhase
+}
+
+// InventoryResult is what a completed listing holds. ManifestSHA256 is
+// the hex SHA-256 of its manifest.
+type InventoryResult struct {
+	// VolumeID is the observed volume identity, or nil when unavailable.
+	VolumeID *VolumeID
+
+	// UnreadEntriesOnly counts unread entries when they alone truncated coverage.
+	UnreadEntriesOnly *int64
+
+	Coverage          InventoryCoverage
+	FileCount         *int64
+	SizeBytes         *int64
+	AllocatedBytes    *int64
+	ListingStartedAt  *time.Time
+	ListingFinishedAt time.Time
+	ManifestSHA256    string
+	ArtifactState     InventoryArtifactState
+	LeftOut
+}
+
+// InventoryArtifactState is the recorded state of a listing artifact.
+type InventoryArtifactState string
+
+// InventoryError is a refusal or failure recorded on an inventory: the
+// contract's code and its details. Its message is never stored; it is
+// written from the code and details when the error is shown, so nothing a
+// listing or an adapter said reaches it as free text.
+type InventoryError struct {
+	Code    string
+	Details map[string]any
+}
+
+// InventoryFilter selects the inventories of a list: of one storage, or
+// of all when Storage is nil, and in any of the selected statuses, or
+// in all statuses when Status is empty.
+type InventoryFilter struct {
+	Storage *extid.StorageID
+	Status  InventoryStatusSelection
+}
+
+// InventoryStatusSelection encodes sorted, unique, validated status names
+// separated by commas for the inventory query and its cursor.
+type InventoryStatusSelection string
+
+// InventoryKey is where a page of inventories ends, in their order: the
+// time the last one was recorded and its ID.
+type InventoryKey struct {
+	CreatedAt time.Time
+	ID        extid.Payload
+}
+
+// ManifestDigest is the contract's form of a manifest's hex SHA-256.
+func ManifestDigest(sha256 string) string {
+	return "sha256:" + sha256
+}

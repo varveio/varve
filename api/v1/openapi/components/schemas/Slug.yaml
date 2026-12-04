@@ -1,0 +1,10 @@
+type: string
+description: |
+  The handle a person types for a resource: lowercase letters, digits,
+  `.`, `_` and `-`, starting and ending with a letter or digit.
+
+  The full rules are in spec/api/schemas/Slug.md, beside this file.
+minLength: 1
+maxLength: 222
+pattern: '^[a-z0-9](?:[a-z0-9._-]{0,220}[a-z0-9])?$'
+example: work

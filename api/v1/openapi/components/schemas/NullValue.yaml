@@ -1,0 +1,11 @@
+nullable: true
+enum:
+  - null
+description: >-
+  Null and nothing else. OpenAPI 3.0 has no null type, and `nullable`
+  beside a reference does not make the referenced schema accept null.
+  So a member that is a reference and may be null is written as
+  `oneOf` the reference and this schema, with `nullable: true` beside
+  it; its `x-go-type` line, for the Go generator alone, names the
+  referenced type, of which the generator then makes a pointer.
+example: null

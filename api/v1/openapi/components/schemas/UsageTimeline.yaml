@@ -1,0 +1,24 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental.
+  The files by last modification, in contiguous UTC calendar bins of
+  `resolution`, oldest first, each from `start` up to, not
+  including, `end`. `older` is the files before the first bin, and
+  `undated_count` those with no modification time or one after the
+  listing's end.
+required: [resolution, bins, older, undated_count]
+properties:
+  resolution:
+    type: string
+    enum: [hour, day, week, month, quarter, year]
+  bins:
+    type: array
+    items:
+      $ref: 'UsageTimeBin.yaml'
+  older:
+    $ref: 'Measure.yaml'
+  undated_count:
+    type: integer
+    format: int64
+    minimum: 0

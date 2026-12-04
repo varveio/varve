@@ -1,0 +1,25 @@
+root_help: |
+  Varve keeps a record of the folders and prefixes that matter: what they
+  are, how big they are, and when that was last read.
+
+  Usage:
+    varve COMMAND [ARGUMENTS] [FLAGS]
+
+  Start here:
+  {{start_here}}
+
+  {{commands}}
+
+  Flags:
+    -h, --help       Show help for varve or for a command
+        --version    Print the version
+
+  A write that registers a path can give it a first size, from the
+  inventory in use or else a short read of storage; --no-refresh skips
+  it. A batch (register -f) takes it from the inventory only. Nothing
+  else reads storage unless its help says so.
+
+  Run "varve help COMMAND" for a command, and "varve help targets" for the
+  ways to name a path. Start with "varve help model"; the other topics are
+  inventories, cost, limits, output and environment. The guide is at
+  https://github.com/varveio/varve/tree/main/docs/guide

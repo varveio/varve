@@ -1,0 +1,17 @@
+type: object
+description: The part of a cloud account's patch that only an AWS one takes.
+additionalProperties: false
+properties:
+  profile:
+    type: string
+    nullable: true
+    minLength: 1
+    maxLength: 128
+    description: An `AWSProfile`. Null removes it.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+example:
+  profile: lab-readonly

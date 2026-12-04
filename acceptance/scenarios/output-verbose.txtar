@@ -1,0 +1,25 @@
+# output-verbose: --verbose traces on standard error, in lines that begin
+# "verbose: ", and standard output is what it is without the flag. With
+# -o json a failure's error object follows the trace on standard error.
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+
+varve storage list
+cp stdout plain.txt
+varve --verbose storage list
+stderr '\A(?:verbose: [^\n]*\n)+\z'
+cmp stdout plain.txt
+
+varve -v storage list -o json
+stderr '\A(?:verbose: [^\n]*\n)+\z'
+stdin stdout
+exec jq -e -s 'length == 1 and .[0].total == 1 and [.[0].items[].slug] == ["archive"]'
+
+! varve -v storage show nowhere -o json
+status 1
+empty stdout
+stderr '\A(?:verbose: [^\n]*\n)+\{'
+stdin stderr
+exec jq -Rs 'sub("^(verbose: [^\n]*\n)+"; "") | fromjson'
+stdin stdout
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "STORAGE_NOT_FOUND" and .error.details.storage == "nowhere"'

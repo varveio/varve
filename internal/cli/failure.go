@@ -1,0 +1,274 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+)
+
+// Exit statuses (cli.yaml, *Errors*, *Exit codes*).
+const (
+	exitDone        = 0
+	exitFailure     = 1
+	exitUsage       = 2
+	exitInterrupted = 130
+)
+
+// errReported ends a command whose failure it has already written.
+var errReported = errors.New("failure reported")
+
+// usageError is a mistake of the command line itself, found before any
+// request was sent: exit 2, with a step that points at the help of the
+// command typed. help is that command's path after varve, or empty for
+// the command the mistake was found in; root names the root's help.
+// field, when set, is the JSON error's details.field, which only a
+// member given twice in the FILE of register -f carries; it may be empty.
+type usageError struct {
+	sentence string
+	help     string
+	root     bool
+	field    *string
+}
+
+func (e *usageError) Error() string {
+	return e.sentence
+}
+
+// mistake is a usageError whose step names the command it was found in.
+func mistake(sentence string) error {
+	return &usageError{sentence: sentence}
+}
+
+// mistakef is mistake with a format.
+func mistakef(format string, args ...any) error {
+	return mistake(fmt.Sprintf(format, args...))
+}
+
+// failureText is a failure as a person reads it: the sentence after
+// "error: " and the steps under it.
+type failureText struct {
+	sentence string
+	steps    []step
+
+	// Serve errors can carry already escaped lines from errors.Join.
+	printableSentence bool
+}
+
+// step is one line under an error, a warning or a note: two spaces, its
+// label, ": " and its text. A text that is a command is made by
+// commandLine, so a shell reads each word of it as one word.
+type step struct {
+	label string
+	text  string
+}
+
+// madeFailure is a failure the command line found in what the record
+// holds, such as a target that names nothing: exit 1, printed with its own
+// sentence, and in JSON as the error object it carries.
+type madeFailure struct {
+	err  *apierr.Error
+	text failureText
+}
+
+func (f *madeFailure) Error() string {
+	return f.err.Error()
+}
+
+func (f *madeFailure) Unwrap() error {
+	return f.err
+}
+
+// explained is failure, which an operation answered, printed with text in
+// place of the table's: for a command whose sentence or steps need what was
+// typed to it, such as storage add's step for STORAGE_CONFLICT. In JSON it
+// is the failure as the operation answered it.
+func explained(failure *apierr.Error, text failureText) error {
+	return &madeFailure{err: failure, text: text}
+}
+
+// newFailure makes a madeFailure whose message is its sentence.
+func newFailure(code apierr.Code, details map[string]any, sentence string, steps ...step) error {
+	if details == nil {
+		details = map[string]any{}
+	}
+
+	return &madeFailure{
+		err:  apierr.New(code, sentence, details),
+		text: failureText{sentence: sentence, steps: steps},
+	}
+}
+
+// writeMessage writes an error, a warning or a note with its steps on
+// writer: "error: " and the sentence, then each step indented by two
+// spaces. Text from the record is escaped here, in the sentence and in
+// each step; a command that commandLine quoted is escaped already and is
+// left as it is.
+func writeMessage(writer io.Writer, kind, sentence string, steps []step) {
+	writeMessageText(writer, kind, failureText{sentence: sentence, steps: steps})
+}
+
+func writeMessageText(writer io.Writer, kind string, text failureText) {
+	if !text.printableSentence {
+		text.sentence = printable(text.sentence)
+	}
+	var out strings.Builder
+	// One empty line sets the first note or warning apart from rows
+	// printed above it on the same terminal (rowsPrinted).
+	if terminal, ok := writer.(colourTerminal); ok && kind != "error" && terminal.app.screen.printed.Swap(false) {
+		out.WriteString("\n")
+	}
+	out.WriteString(colourKind(writer, kind) + ": " + text.sentence + "\n")
+	for _, s := range text.steps {
+		out.WriteString("  ")
+		if s.label != "" {
+			out.WriteString(printable(s.label) + ": ")
+		}
+		out.WriteString(printable(s.text) + "\n")
+	}
+
+	_, _ = io.WriteString(writer, out.String())
+}
+
+// warn writes a warning on standard error unless the format is json or
+// tsv.
+func (a *app) warn(command *cobra.Command, sentence string) {
+	if a.format == formatJSON || a.format == formatTSV {
+		return
+	}
+	a.writeDiagnostic(command.ErrOrStderr(), "warning", false, "", failureText{sentence: sentence, steps: a.connected(command, nil)}, nil, nil)
+}
+
+// note writes a note on standard error unless the format is json or tsv.
+func (a *app) note(command *cobra.Command, sentence string, steps ...step) {
+	if a.format == formatJSON || a.format == formatTSV {
+		return
+	}
+	steps = a.connected(command, steps)
+	writeMessage(command.ErrOrStderr(), "note", sentence, steps)
+}
+
+// writeErrorJSON writes the contract's error object on writer.
+func writeErrorJSON(writer io.Writer, code apierr.Code, message string, details map[string]any, requestID *string) {
+	if details == nil {
+		details = map[string]any{}
+	}
+	body, err := json.MarshalIndent(apiv1.Error{Error: apiv1.ErrorBody{
+		Code:      apiv1.ErrorCode(code),
+		Message:   message,
+		Details:   details,
+		RequestID: requestID,
+	}}, "", "  ")
+	if err != nil {
+		body = []byte(`{"error": {"code": "INTERNAL", "message": "the error could not be written", "details": {}, "request_id": null}}`)
+	}
+
+	_, _ = fmt.Fprintf(writer, "%s\n", body)
+}
+
+// reportUsage writes a mistake of the command line: in JSON as the error
+// object with INVALID_REQUEST, its details holding field when it is set,
+// otherwise as the sentence and the step that names the command's help.
+func (a *app) reportUsage(stderr io.Writer, asJSON bool, help, sentence string, field *string) {
+	if asJSON {
+		var details map[string]any
+		if field != nil {
+			details = map[string]any{"field": *field}
+		}
+		a.writeDiagnostic(stderr, "error", true, apierr.CodeInvalidRequest, failureText{sentence: sentence}, details, nil)
+		return
+	}
+
+	see := programName + " --help"
+	if help != "" {
+		see = programName + " " + help + " --help"
+	}
+	a.writeDiagnostic(stderr, "error", false, apierr.CodeInvalidRequest, failureText{sentence: sentence, steps: []step{{"see", see}}}, nil, nil)
+}
+
+// temporaryFolder is a failure in the temporary folder the process was
+// given, not in the record's home, which VARVE_HOME cannot fix.
+type temporaryFolder interface {
+	TemporaryFolder() bool
+}
+
+// report writes a failed command's error on standard error and returns
+// errReported, or the error itself when it is a mistake of the command
+// line, which Run writes, or errReported, which a command returns after
+// printing an answer that reports what was not done (exit 1). A failure whose operation answered prints its
+// sentence and steps by the table of errors (describe); one the command
+// line made prints its own. Either has one step more when the target was
+// typed as a bare word that is a storage's slug or ID (colonSteps).
+func (s *session) report(ctx context.Context, err error) error {
+	var usage *usageError
+	if errors.As(err, &usage) || errors.Is(err, errReported) {
+		return err
+	}
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		return err
+	}
+
+	stderr := s.command.ErrOrStderr()
+	var made *madeFailure
+	var failure *apierr.Error
+	homePermission := s.client == nil && s.endpoint == "" && errors.Is(err, fs.ErrPermission)
+	switch {
+	case errors.As(err, &made):
+		failure = made.err
+	case errors.As(err, &failure):
+	case homePermission:
+		// Home resolution can fail while inspecting the folder before SQLite opens.
+		failure = apierr.Wrap(apierr.CodeUnavailable, err.Error(), nil, err)
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil:
+		// The command's own time limit ended the call: the caller gave
+		// up, which the server answers as CANCELLED when it sees it.
+		failure = apierr.Wrap(apierr.CodeCancelled, "the request was cancelled", nil, err)
+	default:
+		failure = apierr.New(apierr.CodeInternal, err.Error(), nil)
+	}
+
+	details := failure.Details()
+	if s.app.format == formatJSON {
+		s.app.writeDiagnostic(stderr, "error", true, failure.Code(), failureText{sentence: failure.Message()}, details, failure.RequestID())
+		return errReported
+	}
+
+	text := failureText{}
+	if made != nil {
+		text = made.text
+	} else {
+		text = s.describeWithDetails(ctx, failure, failureDetails(details))
+		var temporary temporaryFolder
+		recordFolder := homePermission && !(errors.As(err, &temporary) && temporary.TemporaryFolder())
+		if recordFolder && failure.Code() == apierr.CodeUnavailable {
+			text.steps = append(text.steps, step{"to use another record folder", "set VARVE_HOME to a writable directory"})
+		}
+	}
+	text.steps = append(slices.Clone(text.steps), s.colonSteps(ctx)...)
+	text.steps = s.app.connected(s.command, text.steps)
+	s.app.writeDiagnostic(stderr, "error", false, failure.Code(), text, details, failure.RequestID())
+
+	return errReported
+}
+
+// writeDiagnostic writes the failure in the requested output format.
+func (a *app) writeDiagnostic(stderr io.Writer, kind string, asJSON bool, code apierr.Code, text failureText, details map[string]any, requestID *string) {
+	if asJSON {
+		writeErrorJSON(stderr, code, text.sentence, details, requestID)
+		return
+	}
+
+	writeMessageText(stderr, kind, text)
+}

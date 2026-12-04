@@ -1,0 +1,68 @@
+type: object
+description: What adding a storage did, with the stored state.
+required: [storage, created, registration_result, marker]
+properties:
+  storage:
+    $ref: 'Storage.yaml'
+  created:
+    type: boolean
+    description: True when this call added the storage; false when it was already recorded.
+  registration_result:
+    oneOf:
+      - $ref: 'PathWriteResult.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: PathWriteResult
+    description: >-
+      For a Filesystem added by a folder inside its mount: the
+      folder's registration, as `registerPath` answers. Null for a
+      Bucket and when the folder is the top of the mount.
+  marker:
+    oneOf:
+      - $ref: 'MarkerOutcome.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: MarkerOutcome
+    description: What was done with the marker; null unless the request set `write_marker`.
+  location_lookup_skipped:
+    type: boolean
+    x-experimental: true
+    x-go-type-skip-optional-pointer: true
+    description: >-
+      True on a successful add or repeat when the request set
+      `lookup_location: true` and the stated settings are kept because
+      the Bucket's protocol does not support the lookup or an S3 endpoint
+      answers 405 or 501 or returns no region. Absent otherwise.
+example:
+  storage:
+    id: bk_d6jc2u0fctc5g3p2m7hg
+    slug: archive
+    kind: bucket
+    uri: s3://example-archive
+    description: null
+    tags: {}
+    live_listing: false
+    inventory_retention: two
+    inventory_id: null
+    inventory_use: null
+    created_at: '2026-11-19T11:41:37.905220118Z'
+    updated_at: '2026-11-19T11:41:37.905220118Z'
+    protocol: s3
+    cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
+    anonymous: false
+    settings:
+      bucket: example-archive
+      region: eu-west-1
+      endpoint_url: null
+      path_style: false
+      profile: null
+    pricing:
+      service: aws-s3
+      region: eu-west-1
+      dimensions: {}
+      currency: USD
+      rates_as_of: '2026-11-24'
+      price_basis: provider
+  created: true
+  registration_result: null
+  marker: null

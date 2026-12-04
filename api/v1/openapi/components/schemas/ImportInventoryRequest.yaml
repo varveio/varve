@@ -1,0 +1,29 @@
+type: object
+description: A listing made elsewhere, to attach to a storage.
+additionalProperties: false
+required: [location]
+properties:
+  location:
+    type: string
+    minLength: 1
+    description: >-
+      Where the listing is: an absolute path on the server's
+      machine, or the URI of a key prefix (`s3://`, `gs://` or
+      `az://ACCOUNT/CONTAINER/PREFIX`).
+  use:
+    type: boolean
+    default: true
+    description: >-
+      Whether to put the inventory in use once it is recorded. A
+      listing of one prefix is put in use by an import only into
+      a storage that has no listing of the whole storage in use
+      (`importInventory`, *Its use* in spec/api/importInventory-record.md).
+  expected_manifest_digest:
+    allOf:
+      - $ref: 'ManifestDigest.yaml'
+    description: >-
+      The digest the listing's manifest must have. Without it any
+      manifest at the location is taken.
+example:
+  location: s3://example-inventories/archive/2026-11-20/
+  use: false

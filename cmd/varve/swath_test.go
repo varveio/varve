@@ -1,0 +1,68 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/testtemp"
+)
+
+// runAsVarve makes this test binary the varve executable when it is started
+// with it set: the built-in swath needs the real process.
+const runAsVarve = "VARVE_TEST_RUN_AS_VARVE"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(runAsVarve) == "1" {
+		main()
+	}
+
+	testtemp.Resolve()
+
+	// The tests add Filesystems at temporary folders, never the top of a
+	// mount: each folder is taken as the top of its own.
+	localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+		return mounts.Location{Point: directory}, nil
+	})
+
+	os.Exit(m.Run())
+}
+
+// varveProcess returns this test binary started as varve with args, over
+// the varve home at home and with extra environment.
+func varveProcess(t *testing.T, home string, args []string, extra ...string) *exec.Cmd {
+	t.Helper()
+
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := exec.Command(executable, args...)
+	process.Env = append(os.Environ(), runAsVarve+"=1", "VARVE_HOME="+home, "VARVE_ENDPOINT=", "VARVE_OUTPUT=")
+	process.Env = append(process.Env, extra...)
+	return process
+}
+
+func TestSwathVersionNamesTheBuiltInCopy(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	process := varveProcess(t, home, []string{"swath", "--version"})
+	output, err := process.Output()
+	if err != nil {
+		t.Fatalf("varve swath --version: %v", err)
+	}
+
+	if !strings.Contains(string(output), "the copy built into varve") {
+		t.Fatalf("varve swath --version = %q", output)
+	}
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Fatalf("varve swath opened the record: %v", err)
+	}
+}

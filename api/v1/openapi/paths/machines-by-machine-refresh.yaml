@@ -1,0 +1,30 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/MachineParam'
+post:
+  operationId: refreshMachine
+  tags: [refresh]
+  summary: Start inventory listings for the server's Filesystems
+  description: >-
+    Varve starts or joins a whole-storage listing for each Filesystem of
+    the server's recorded machine. It returns 202 immediately, with one
+    item per Filesystem in storage list order. A machine with no
+    Filesystems gets an empty report.
+
+    Varve refuses a missing or nonlocal machine before starting any
+    listings. Each completed listing can become the inventory in use
+    independently.
+
+    A Filesystem whose listing cannot be started (`STORAGE_UNREACHABLE`)
+    has its error in its item and stops no other.
+  responses:
+    '202':
+      description: One item for each Filesystem of the machine, in the order of `listStorage`.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/MachineRefresh.yaml'
+          examples:
+            devbox:
+              $ref: '../components/examples/machines-by-machine-refresh.yaml#/MachineRefreshDevbox'
+    default:
+      $ref: '../components/responses.yaml#/Error'

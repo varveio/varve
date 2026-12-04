@@ -1,0 +1,440 @@
+type: object
+x-experimental: true
+description: |
+  Experimental. The repeating layouts of the names under one
+  folder of a Filesystem or one path of a Bucket, read from the
+  inventory in use or a temporary live inventory (`getFilePatterns`).
+
+  The full rules are in spec/api/schemas/FilePatternSummary.md, beside this file.
+required:
+  - storage_id
+  - path
+  - inventory_id
+  - observed_at
+  - coverage
+  - subtree
+  - direct
+  - algorithm_version
+  - sampled_file_count
+  - candidate_count
+  - caps
+  - abstained
+  - rows
+  - covered
+  - outside
+  - outside_unnamed_count
+  - outside_examples
+  - descriptors
+  - descriptor_files
+  - immediate_folders
+  - uncovered_branches
+  - largest_files
+properties:
+  storage_id:
+    $ref: 'StorageID.yaml'
+  path:
+    type: string
+    description: The path summarised; empty for the root.
+  inventory_id:
+    oneOf:
+      - $ref: 'InventoryID.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryID
+    description: The inventory read, or null for a live answer.
+  observed_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: When the inventory's listing ended.
+  coverage:
+    allOf:
+      - $ref: 'Coverage.yaml'
+    description: >-
+      The coverage of the inventory read, as `PathUsage.coverage`
+      is; and for a folder of a Filesystem `truncated` also where
+      the inventory records `full` and the summary left out a file
+      or a folder the listing could not give (`getFilePatterns`, *A
+      folder of a Filesystem* in spec/api/getFilePatterns.md).
+  unread_entries_only:
+    allOf:
+      - $ref: 'UnreadEntriesOnly.yaml'
+    description: >-
+      The inventory's count of entries it could not read, when they
+      are the only known reason `coverage` is `truncated`
+      (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is;
+      absent otherwise.
+  subtree:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: >-
+      Every file at or under the path, and on a Filesystem every
+      entry's space on disk (*Which size*).
+  direct:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: >-
+      The files directly in the path and in no folder under it,
+      as `getUsage` counts them (`PathUsage.direct`).
+  other_entries:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: >-
+      A Filesystem's alone: the own blocks of the folders, symbolic
+      links and other entries in `subtree`, the path's own folder
+      among them. Its `file_count` and `size_bytes` are 0.
+  algorithm_version:
+    type: string
+    minLength: 1
+    description: >-
+      The name of the way the rows were made, `sample-frozen-8`
+      in this version. It is another name wherever a build may
+      give other rows, or another profile of a field, for the
+      same inventory: a client that keeps an answer compares the
+      two names and reads nothing else in them, and accepts a
+      name it does not know. No count or size of an answer
+      depends on it for a given set of rows.
+  sampled_file_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many names the rows were learned from. It is every name
+      that can take part when `caps` has no `sample_limit`, and a
+      sample of 65,536 of them when it has. A name that cannot take part
+      (`caps`) is not among them, so the count may be below
+      `subtree.file_count` without a sample. It says how the
+      rows were found and nothing of the figures, which are of
+      every file.
+  candidate_count:
+    type: integer
+    minimum: 0
+    description: >-
+      How many different layouts were found in the names the
+      rows were learned from, before any was left out
+      (`getFilePatterns`). At most 50 of them go on to be counted
+      over every file, so the number may be above 50, and `caps`
+      then has `model_limit`. It says how the rows were found
+      and nothing of the figures.
+  caps:
+    type: array
+    uniqueItems: true
+    description: |
+      Each limit that shaped this answer, in the order of their
+      names; empty when none did.
+
+      The full rules are in spec/api/schemas/FilePatternSummary.md#caps, beside this file.
+    items:
+      type: string
+    example: []
+  abstained:
+    type: boolean
+    description: >-
+      True when the rows cover too little of the path to be shown
+      as its layout: when the files in the rows, less one file
+      for each row, are fewer than half the files under the path,
+      the half rounded up; when the bytes in the rows are fewer
+      than a quarter of the bytes under the path, the quarter
+      rounded up, which is asked only where both sizes are known;
+      and when there is no file. A client then shows
+      `immediate_folders` and `largest_files` in place of the
+      rows, and says what the rows cover.
+  rows:
+    type: array
+    maxItems: 50
+    description: >-
+      The layouts: the candidates of at most 15 groups, of the
+      up to 50 that were counted (`getFilePatterns`). They are in
+      the order in which a client shows them, and a client keeps
+      it: as a rule a row that was counted to have more comes
+      before one that has less, and the rows of one group need
+      not follow one another. They are given whether or not
+      `abstained` is true. A layout that was found and is no row
+      adds its files to `outside`.
+    items:
+      $ref: 'FilePatternSummaryRow.yaml'
+  covered:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: >-
+      The files in `rows`, added up. The two shares of the
+      coverage are its `file_count` of `subtree.file_count` and
+      its `size_bytes` of `subtree.size_bytes`; they are given as
+      the figures themselves, so that neither is rounded on the
+      wire.
+  outside:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: The files under the path that are in no row.
+  outside_unnamed_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many of the files `outside` counts have a name that
+      took no part and is given nowhere in the answer: an empty
+      name, one that cannot be read as a name, or the marker of
+      a folder. They are counted in `outside` and in `subtree`
+      as every file is.
+  outside_examples:
+    type: array
+    maxItems: 8
+    description: >-
+      A few of the files that `outside` counts, at most eight
+      and none twice. First up to four that a reader should not
+      miss: a descriptor before any other file, then the file
+      with fewer `/` in its path, then in the order of the bytes.
+      A descriptor is a file named `README`, `LICENSE`,
+      `COPYING`, `manifest`, `dataset_config` or
+      `dataset_description`, in any case and with any extension.
+      Then the four largest of all the files `outside` counts,
+      largest first and of two of one size the one whose path
+      sorts first, less each that is already among the first
+      four.
+    items:
+      $ref: 'FilePatternSummaryFile.yaml'
+  descriptors:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: >-
+      Every descriptor under the path (`outside_examples`),
+      whether a row counts it or not: the files a reader looks
+      for first to learn what the path holds.
+  descriptor_files:
+    type: array
+    maxItems: 8
+    description: >-
+      The descriptors by their names, at most eight, in the
+      order of the names. A client that shows one shows the
+      first.
+    items:
+      $ref: 'FilePatternSummaryDescriptor.yaml'
+  immediate_folders:
+    type: array
+    maxItems: 32
+    description: >-
+      The folders directly under the path, which are the first
+      components of the names that have a `/`: the one with the
+      most files first; of two with the same count, one whose
+      size (`subtree.size_bytes`) is known before one whose size
+      is null, and of two known sizes the larger first; and of
+      two that are the same in all of this, the one whose name
+      sorts first, comparing bytes. At most 32 are kept track of
+      (`caps`, `folder_limit`). They are given in every answer; a
+      client shows them when `abstained` is true.
+    items:
+      $ref: 'FilePatternSummaryFolder.yaml'
+  uncovered_branches:
+    type: array
+    maxItems: 5
+    description: |
+      The folders directly under the path that the rows say
+      little of (`getFilePatterns`): the bytes of each that no
+      row holds (`unexplained_bytes`) are a twentieth or more
+      of `subtree.size_bytes`.
+
+      The full rules are in spec/api/schemas/FilePatternSummary.md#uncovered_branches, beside this file.
+    items:
+      $ref: 'FilePatternSummaryBranch.yaml'
+  largest_files:
+    type: array
+    maxItems: 4
+    description: >-
+      The largest files under the path, in a row or not, at most
+      four: largest first, and of two of one size the one whose
+      path sorts first. They are given in every answer; a client
+      shows them when `abstained` is true.
+    items:
+      $ref: 'FilePatternSummaryFile.yaml'
+example:
+  storage_id: bk_d6jc2u0fctc5g3p2m7hg
+  path: atlas/2026/
+  inventory_id: inv_d6jd41gfctc5g3p2m7j0
+  observed_at: '2026-11-24T03:10:00.000000000Z'
+  coverage: full
+  subtree:
+    file_count: 310
+    size_bytes: 8246337208
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+  direct:
+    file_count: 0
+    size_bytes: 0
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+  algorithm_version: sample-frozen-8
+  sampled_file_count: 310
+  candidate_count: 2
+  caps: []
+  abstained: false
+  rows:
+    - template: runs/run-{1}/checkpoints/step-{2}.safetensors
+      group: 1
+      matched:
+        file_count: 300
+        size_bytes: 8245800000
+        allocated_bytes: null
+        unsized_files: 0
+        unmeasured_entries: 0
+      fields:
+        - placeholder: 1
+          name: null
+          type: counter
+          min: '001'
+          max: '030'
+          values: null
+          same_as_field: null
+          distinct: 30
+          distinct_more_than: null
+          range_status: complete
+          fixed_width: 3
+          calendar_timestamp: false
+          top_values:
+            - value: '001'
+              file_count: 10
+            - value: '002'
+              file_count: 10
+            - value: '003'
+              file_count: 10
+            - value: '004'
+              file_count: 10
+            - value: '005'
+              file_count: 10
+        - placeholder: 2
+          name: null
+          type: counter
+          min: '01000'
+          max: '10000'
+          values: null
+          same_as_field: null
+          distinct: 10
+          distinct_more_than: null
+          range_status: incomplete
+          fixed_width: 5
+          calendar_timestamp: false
+          top_values:
+            - value: '01000'
+              file_count: 30
+            - value: '02000'
+              file_count: 30
+            - value: '03000'
+              file_count: 30
+            - value: '04000'
+              file_count: 30
+            - value: '05000'
+              file_count: 30
+      examples:
+        - runs/run-001/checkpoints/step-01000.safetensors
+        - runs/run-001/checkpoints/step-02000.safetensors
+        - runs/run-001/checkpoints/step-03000.safetensors
+    - template: logs/part-{1}.log.gz
+      group: 2
+      matched:
+        file_count: 8
+        size_bytes: 512000
+        allocated_bytes: null
+        unsized_files: 0
+        unmeasured_entries: 0
+      fields:
+        - placeholder: 1
+          name: null
+          type: counter
+          min: '0000'
+          max: '0007'
+          values: null
+          same_as_field: null
+          distinct: 8
+          distinct_more_than: null
+          range_status: complete
+          fixed_width: 4
+          calendar_timestamp: false
+          top_values:
+            - value: '0000'
+              file_count: 1
+            - value: '0001'
+              file_count: 1
+            - value: '0002'
+              file_count: 1
+            - value: '0003'
+              file_count: 1
+            - value: '0004'
+              file_count: 1
+      examples:
+        - logs/part-0000.log.gz
+        - logs/part-0001.log.gz
+        - logs/part-0002.log.gz
+  covered:
+    file_count: 308
+    size_bytes: 8246312000
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+  outside:
+    file_count: 2
+    size_bytes: 25208
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+  outside_unnamed_count: 0
+  outside_examples:
+    - path: README.md
+      size_bytes: 1208
+      allocated_bytes: null
+    - path: manifest.json
+      size_bytes: 24000
+      allocated_bytes: null
+  descriptors:
+    file_count: 2
+    size_bytes: 25208
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+  descriptor_files:
+    - name: README.md
+      nearest: README.md
+      matched:
+        file_count: 1
+        size_bytes: 1208
+        allocated_bytes: null
+        unsized_files: 0
+        unmeasured_entries: 0
+    - name: manifest.json
+      nearest: manifest.json
+      matched:
+        file_count: 1
+        size_bytes: 24000
+        allocated_bytes: null
+        unsized_files: 0
+        unmeasured_entries: 0
+  immediate_folders:
+    - name: runs
+      subtree:
+        file_count: 300
+        size_bytes: 8245800000
+        allocated_bytes: null
+        unsized_files: 0
+        unmeasured_entries: 0
+      layout_confirmed: null
+    - name: logs
+      subtree:
+        file_count: 8
+        size_bytes: 512000
+        allocated_bytes: null
+        unsized_files: 0
+        unmeasured_entries: 0
+      layout_confirmed: null
+  uncovered_branches: []
+  largest_files:
+    - path: runs/run-001/checkpoints/step-01000.safetensors
+      size_bytes: 27486000
+      allocated_bytes: null
+    - path: runs/run-001/checkpoints/step-02000.safetensors
+      size_bytes: 27486000
+      allocated_bytes: null
+    - path: runs/run-001/checkpoints/step-03000.safetensors
+      size_bytes: 27486000
+      allocated_bytes: null
+    - path: runs/run-001/checkpoints/step-04000.safetensors
+      size_bytes: 27486000
+      allocated_bytes: null

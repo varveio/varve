@@ -1,0 +1,121 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"math"
+	"net/http"
+	"time"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
+)
+
+const (
+	defaultEntryLimit = 100
+	maxEntryLimit     = 1000
+)
+
+// ListEntries answers one page of the entries of one level of a storage,
+// read from the inventory in use or live as the request and the storage
+// allow.
+func (ops *operations) ListEntries(ctx context.Context, request apiv1.ListEntriesRequestObject) (apiv1.ListEntriesResponseObject, error) {
+	if !ops.servesPaths() {
+		return nil, errNotImplemented
+	}
+	entries, err := entriesRequest(request.Params)
+	if err != nil {
+		return nil, err
+	}
+	id, err := ops.resolveStorage(ctx, request.Storage)
+	if err != nil {
+		return nil, err
+	}
+	if request.Params.Anonymous != nil && id.Type == extid.Filesystem {
+		return nil, invalidParameter("anonymous", "only a Bucket is read with or without credentials")
+	}
+	path := ""
+	if request.Params.Path != nil {
+		path = *request.Params.Path
+	}
+
+	page, err := ops.backend.Service.ListEntries(ctx, id, path, entries)
+	if err != nil {
+		return nil, domainErrorWithContext(ctx, err, request.Storage)
+	}
+	body, err := entryPageFromDomain(page, id.Type == extid.Bucket)
+	if err != nil {
+		return nil, err
+	}
+
+	if body.Listing.Source == apiv1.SourceLive {
+		return liveEntriesResponse{body, ops.liveInventorySuggestion(ctx, id, true)}, nil
+	}
+	return apiv1.ListEntries200JSONResponse(body), nil
+}
+
+type liveEntriesResponse struct {
+	apiv1.EntryPage
+	suggestedInventory string
+}
+
+// VisitListEntriesResponse writes a live page and its optional inventory step.
+func (response liveEntriesResponse) VisitListEntriesResponse(w http.ResponseWriter) error {
+	setLiveInventorySuggestion(w, response.suggestedInventory)
+	return apiv1.ListEntries200JSONResponse(response.EntryPage).VisitListEntriesResponse(w)
+}
+
+// entriesRequest checks the parameters the generated decoder reads as
+// plain values against the rules of their schemas.
+func entriesRequest(params apiv1.ListEntriesParams) (storage.EntriesRequest, error) {
+	request := storage.EntriesRequest{Sort: storage.EntrySortName, Limit: defaultEntryLimit, Cursor: params.Cursor}
+	source := storage.EntrySourceInventory
+	if params.Source != nil {
+		if !params.Source.Valid() {
+			return storage.EntriesRequest{}, invalidParameter("source", "source must be live or inventory")
+		}
+		source = storage.EntrySource(*params.Source)
+	}
+	request.Source = &source
+
+	if params.Anonymous != nil {
+		if source != storage.EntrySourceLive {
+			return storage.EntriesRequest{}, invalidParameter("anonymous", "anonymous needs source live")
+		}
+		request.Anonymous = *params.Anonymous
+	}
+	if params.Sort != nil {
+		if !params.Sort.Valid() {
+			return storage.EntriesRequest{}, invalidParameter("sort", "sort is not a field entries are ordered by")
+		}
+		request.Sort = storage.EntrySort(*params.Sort)
+	}
+	if params.Direction != nil {
+		if !params.Direction.Valid() {
+			return storage.EntriesRequest{}, invalidParameter("direction", "direction must be asc or desc")
+		}
+		request.Descending = *params.Direction == apiv1.DirectionDesc
+	}
+	if params.Limit != nil {
+		if *params.Limit < 1 || *params.Limit > maxEntryLimit {
+			return storage.EntriesRequest{}, invalidParameter("limit", "limit must be from 1 to 1000")
+		}
+		request.Limit = *params.Limit
+	}
+	if seconds := params.MaxDurationSeconds; seconds != nil {
+		if *seconds < 1 {
+			return storage.EntriesRequest{}, invalidParameter("max_duration_seconds", "max_duration_seconds must be at least 1")
+		}
+		request.MaxDuration = time.Duration(min(int64(*seconds), math.MaxInt64/int64(time.Second))) * time.Second
+	}
+
+	return request, nil
+}
+
+func invalidParameter(field, message string) error {
+	return apierr.New(apierr.CodeInvalidRequest, message, map[string]any{"field": field})
+}

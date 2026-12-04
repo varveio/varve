@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "service": "cloudflare-r2",
+  "match": {
+    "provider": "s3",
+    "hosts": ["*.r2.cloudflarestorage.com"]
+  },
+  "key": [],
+  "provider_note": "at Cloudflare R2 list prices",
+  "unit": "USD per GB-month",
+  "fetched": "2026-11-30",
+  "sources": [
+    {
+      "url": "https://developers.cloudflare.com/r2/pricing/",
+      "published": "",
+      "attribution": "Cloudflare, R2 Pricing. Varve takes only the first-band at-rest rates and converts them for byte-based estimates."
+    }
+  ],
+  "locations": {
+    "global": {
+      "STANDARD": "0.015",
+      "STANDARD_IA": "0.010"
+    }
+  }
+}

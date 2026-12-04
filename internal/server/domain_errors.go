@@ -1,0 +1,120 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
+)
+
+// domainError is the one mapping of a failure of the domain or the record to
+// the contract's errors. storageParam is the storage as the request named
+// it, which STORAGE_NOT_FOUND reports. Codes the present domain still uses
+// under older names are renamed here; a code the contract does not have
+// becomes INTERNAL, keeping the domain's message, so no code outside the
+// contract reaches a client.
+func domainError(err error, storageParam string) error {
+	return domainErrorWithContext(context.Background(), err, storageParam)
+}
+
+// domainErrorWithContext gives the caller's cancellation precedence over
+// the cause of a classified provider refusal.
+func domainErrorWithContext(ctx context.Context, err error, storageParam string) error {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return apierr.Wrap(apierr.CodeCancelled, "the request was cancelled", nil, ctx.Err())
+	}
+
+	var failure *apierr.Error
+	classified := errors.As(err, &failure)
+	if classified && failure.Code() == apierr.CodeStorageUnreachable && failure.Details()["reason"] == "access_denied" {
+		return failure
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return apierr.Wrap(apierr.CodeCancelled, "the request was cancelled", nil, err)
+	}
+	if errors.Is(err, storage.ErrStorageNotFound) || errors.Is(err, storage.ErrFilesystemNotFound) || errors.Is(err, storage.ErrBucketNotFound) {
+		return storageNotFound(storageParam)
+	}
+
+	if !classified {
+		return apierr.Wrap(apierr.CodeInternal, "internal error", nil, err)
+	}
+	switch failure.Code() {
+	case apierr.CodeFilesystemNotFound, apierr.CodeBucketNotFound:
+		return storageNotFound(storageParam)
+	case apierr.CodeFilesystemOnOtherMachine:
+		return apierr.Wrap(apierr.CodeOnOtherMachine, failure.Message(), failure.Details(), err)
+	case apierr.CodeFilesystemNotReachable:
+		return storageUnreachable(failure, err)
+	}
+	if !apiv1.ErrorCode(failure.Code()).Valid() {
+		return apierr.Wrap(apierr.CodeInternal, fmt.Sprintf("%s (%s)", failure.Message(), failure.Code()), nil, err)
+	}
+
+	return failure
+}
+
+// unreachableReasons are the domain's reasons a Filesystem is not reachable
+// by the contract's names. A reason the contract has no name for becomes
+// INTERNAL, as a code it does not have does.
+var unreachableReasons = map[storage.UnreachableFilesystemReason]apiv1.UnreachableReason{
+	storage.UnreachableNotAMount:        apiv1.UnreachableReasonNotAMount,
+	storage.UnreachableMarkerMissing:    apiv1.UnreachableReasonMarkerMissing,
+	storage.UnreachableMarkerOther:      apiv1.UnreachableReasonMarkerMismatch,
+	storage.UnreachableMarkerUnreadable: apiv1.UnreachableReasonMarkerUnreadable,
+}
+
+// storageUnreachable is STORAGE_UNREACHABLE for the domain's
+// FILESYSTEM_NOT_REACHABLE, with the details the contract names and no
+// other.
+func storageUnreachable(failure *apierr.Error, err error) error {
+	details := failure.Details()
+	domainReason, _ := details["reason"].(string)
+	reason, known := unreachableReasons[storage.UnreachableFilesystemReason(domainReason)]
+	if !known {
+		return apierr.Wrap(apierr.CodeInternal, fmt.Sprintf("%s (%s)", failure.Message(), domainReason), nil, err)
+	}
+
+	return apierr.Wrap(apierr.CodeStorageUnreachable, failure.Message(), map[string]any{
+		"storage_id": details["storage_id"],
+		"reason":     string(reason),
+	}, err)
+}
+
+func storageNotFound(storageParam string) error {
+	return apierr.New(apierr.CodeStorageNotFound, fmt.Sprintf(`no Filesystem or Bucket is called "%s"`, storageParam), map[string]any{"storage": storageParam})
+}
+
+func invalidPath(path string) error {
+	return apierr.New(apierr.CodeInvalidPath, fmt.Sprintf(`"%s" is not a valid path for this storage`, path), map[string]any{"path": path})
+}
+
+// invalidMember is INVALID_REQUEST for the one request member or parameter
+// at fault, named in details.field.
+func invalidMember(field, problem string) error {
+	return apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf(`"%s" %s`, field, problem), map[string]any{"field": field})
+}
+
+// errorBody is a failure as it is reported inside a successful response.
+func errorBody(err error) apiv1.ErrorBody {
+	var failure *apierr.Error
+	if !errors.As(err, &failure) {
+		failure = apierr.New(apierr.CodeInternal, "internal error", nil)
+	}
+
+	return apiv1.ErrorBody{
+		Code:      apiv1.ErrorCode(failure.Code()),
+		Message:   failure.Message(),
+		Details:   failure.Details(),
+		RequestID: failure.RequestID(),
+	}
+}

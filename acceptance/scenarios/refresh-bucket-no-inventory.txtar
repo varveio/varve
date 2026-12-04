@@ -1,0 +1,34 @@
+# Explicitly disabling live listing on a new Bucket leaves refresh needing
+# an inventory for a registered prefix. Editing the setting reads nothing.
+
+cp $SCENARIO_HELPERS/error.jq error.jq
+cp $SCENARIO_HELPERS/members.jq members.jq
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1 --no-live-listing
+varve register archive:atlas/2026/ --no-refresh
+! varve refresh archive:atlas/2026/ -o json
+status 1
+stdin stderr
+exec jq -c -f error.jq --args reason
+stdout '^\["INVENTORY_REQUIRED","no_inventory"\]$'
+
+# An Azure container likewise.
+varve storage add az://mediastore/images --slug media --no-live-listing
+varve register media:shots/2026/ --no-refresh
+! varve refresh media:shots/2026/ -o json
+status 1
+stdin stderr
+exec jq -c -f error.jq --args reason
+stdout '^\["INVENTORY_REQUIRED","no_inventory"\]$'
+
+# Live listing is turned on for it as for any Bucket. The edit records the
+# setting and reads nothing.
+varve storage edit media --live-listing
+varve storage show media -o json
+stdin stdout
+exec jq -e '.live_listing == true'
+
+varve inventory list -o json
+stdin stdout
+exec jq -c -f members.jq --args total items next_cursor
+stdout '^\[0,\[\],null\]$'

@@ -1,0 +1,17 @@
+# interface-version: --version prints one line, `varve version` that line
+# and then the commit and the time of the build, and -o json the three as
+# the members version, commit and built_at.
+
+varve --version
+stdout '\Avarve \S+\n\z'
+empty stderr
+capture VERSION stdout '\Avarve (\S+)\n\z'
+
+varve version
+stdout '\Avarve '${VERSION@R}'\ncommit: +\S+\nbuilt: +[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z\n\z'
+
+varve version -o json
+stdin stdout
+exec jq -e --arg version $VERSION '(keys | sort) == ["built_at", "commit", "version"] and .version == $version and (.built_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z$"))'
+
+absent $VARVE_HOME

@@ -1,0 +1,4071 @@
+{
+  "version": 1,
+  "service": "azure-blob",
+  "match": {
+    "provider": "azblob"
+  },
+  "key": [
+    "region",
+    "account_kind",
+    "hierarchical_namespace",
+    "redundancy"
+  ],
+  "unit": "USD per GiB-month",
+  "fetched": "2026-11-24",
+  "sources": [
+    {
+      "url": "https://prices.azure.com/api/retail/prices?%24filter=serviceName+eq+%27Storage%27+and+priceType+eq+%27Consumption%27+and+%28productName+eq+%27Blob+Storage%27+or+productName+eq+%27General+Block+Blob+v2%27+or+productName+eq+%27General+Block+Blob+v2+Hierarchical+Namespace%27%29",
+      "published": "2026-11-01T00:00:00Z"
+    }
+  ],
+  "locations": {
+    "attatlanta1/BlobStorage/false/GRS": {
+      "Archive": "0.004",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "attatlanta1/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "attatlanta1/BlobStorage/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "attatlanta1/StorageV2/false/GRS": {
+      "Archive": "0.004",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "attatlanta1/StorageV2/false/GZRS": {
+      "Cool": "0.0225",
+      "Hot": "0.0414"
+    },
+    "attatlanta1/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "attatlanta1/StorageV2/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "attatlanta1/StorageV2/false/RA-GZRS": {
+      "Cool": "0.028125",
+      "Hot": "0.05175"
+    },
+    "attatlanta1/StorageV2/true/GRS": {
+      "Archive": "0.004",
+      "Cool": "0.02",
+      "Hot": "0.037"
+    },
+    "attatlanta1/StorageV2/true/GZRS": {
+      "Cool": "0.022",
+      "Hot": "0.042"
+    },
+    "attatlanta1/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "attatlanta1/StorageV2/true/RA-GRS": {
+      "Archive": "0.004",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "attatlanta1/StorageV2/true/RA-GZRS": {
+      "Cool": "0.028",
+      "Hot": "0.0499"
+    },
+    "attdallas1/BlobStorage/false/GRS": {
+      "Archive": "0.00339",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "attdallas1/BlobStorage/false/LRS": {
+      "Archive": "0.0024",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "attdallas1/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00339",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "attdallas1/StorageV2/false/GRS": {
+      "Archive": "0.00339",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "attdallas1/StorageV2/false/GZRS": {
+      "Cool": "0.0168",
+      "Hot": "0.0252"
+    },
+    "attdallas1/StorageV2/false/LRS": {
+      "Archive": "0.0024",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "attdallas1/StorageV2/false/RA-GRS": {
+      "Archive": "0.00339",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "attdallas1/StorageV2/false/RA-GZRS": {
+      "Cool": "0.0132",
+      "Hot": "0.0312"
+    },
+    "attdallas1/StorageV2/true/GRS": {
+      "Archive": "0.00339",
+      "Cool": "0.02",
+      "Hot": "0.0339"
+    },
+    "attdallas1/StorageV2/true/GZRS": {
+      "Cool": "0.0168",
+      "Hot": "0.024"
+    },
+    "attdallas1/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cool": "0.01",
+      "Hot": "0.0173"
+    },
+    "attdallas1/StorageV2/true/RA-GRS": {
+      "Archive": "0.00339",
+      "Cool": "0.025",
+      "Hot": "0.0442"
+    },
+    "attdallas1/StorageV2/true/RA-GZRS": {
+      "Cool": "0.0132",
+      "Hot": "0.0288"
+    },
+    "australiacentral/BlobStorage/false/GRS": {
+      "Archive": "0.00826",
+      "Cold": "0.009",
+      "Cool": "0.03",
+      "Hot": "0.04"
+    },
+    "australiacentral/BlobStorage/false/LRS": {
+      "Archive": "0.00326",
+      "Cold": "0.0045",
+      "Cool": "0.015",
+      "Hot": "0.02"
+    },
+    "australiacentral/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00826",
+      "Cold": "0.0113",
+      "Cool": "0.0375",
+      "Hot": "0.05"
+    },
+    "australiacentral/StorageV2/false/GRS": {
+      "Archive": "0.00826",
+      "Cold": "0.009",
+      "Cool": "0.03",
+      "Hot": "0.04"
+    },
+    "australiacentral/StorageV2/false/LRS": {
+      "Archive": "0.00326",
+      "Cold": "0.0045",
+      "Cool": "0.015",
+      "Hot": "0.02"
+    },
+    "australiacentral/StorageV2/false/RA-GRS": {
+      "Archive": "0.00826",
+      "Cold": "0.0113",
+      "Cool": "0.0375",
+      "Hot": "0.05"
+    },
+    "australiacentral/StorageV2/true/GRS": {
+      "Archive": "0.0107",
+      "Cold": "0.009",
+      "Cool": "0.03",
+      "Hot": "0.04"
+    },
+    "australiacentral/StorageV2/true/LRS": {
+      "Archive": "0.00424",
+      "Cold": "0.0045",
+      "Cool": "0.015",
+      "Hot": "0.02"
+    },
+    "australiacentral/StorageV2/true/RA-GRS": {
+      "Archive": "0.0107",
+      "Cold": "0.0113",
+      "Cool": "0.038",
+      "Hot": "0.05"
+    },
+    "australiacentral2/BlobStorage/false/GRS": {
+      "Archive": "0.00826",
+      "Cold": "0.009",
+      "Cool": "0.03",
+      "Hot": "0.04"
+    },
+    "australiacentral2/BlobStorage/false/LRS": {
+      "Archive": "0.005",
+      "Cold": "0.0045",
+      "Cool": "0.015",
+      "Hot": "0.02"
+    },
+    "australiacentral2/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00826",
+      "Cold": "0.0113",
+      "Cool": "0.0375",
+      "Hot": "0.05"
+    },
+    "australiacentral2/StorageV2/false/GRS": {
+      "Archive": "0.00826",
+      "Cold": "0.009",
+      "Cool": "0.03",
+      "Hot": "0.04"
+    },
+    "australiacentral2/StorageV2/false/LRS": {
+      "Archive": "0.005",
+      "Cold": "0.0045",
+      "Cool": "0.015",
+      "Hot": "0.02"
+    },
+    "australiacentral2/StorageV2/false/RA-GRS": {
+      "Archive": "0.00826",
+      "Cold": "0.0113",
+      "Cool": "0.0375",
+      "Hot": "0.05"
+    },
+    "australiacentral2/StorageV2/true/GRS": {
+      "Archive": "0.0107",
+      "Cold": "0.009",
+      "Cool": "0.03",
+      "Hot": "0.04"
+    },
+    "australiacentral2/StorageV2/true/LRS": {
+      "Archive": "0.00144",
+      "Cold": "0.0045",
+      "Cool": "0.015",
+      "Hot": "0.02"
+    },
+    "australiacentral2/StorageV2/true/RA-GRS": {
+      "Archive": "0.0107",
+      "Cold": "0.0113",
+      "Cool": "0.038",
+      "Hot": "0.05"
+    },
+    "australiaeast/BlobStorage/false/GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.00954",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "australiaeast/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "australiaeast/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.0119",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "australiaeast/StorageV2/false/GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.00954",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "australiaeast/StorageV2/false/GZRS": {
+      "Cold": "0.01",
+      "Cool": "0.0288",
+      "Hot": "0.045"
+    },
+    "australiaeast/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "australiaeast/StorageV2/false/RA-GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.0119",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "australiaeast/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0126",
+      "Cool": "0.0359",
+      "Hot": "0.0563"
+    },
+    "australiaeast/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "australiaeast/StorageV2/true/GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.00954",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "australiaeast/StorageV2/true/GZRS": {
+      "Cold": "0.01",
+      "Cool": "0.0335",
+      "Hot": "0.0466"
+    },
+    "australiaeast/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "australiaeast/StorageV2/true/RA-GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.0119",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "australiaeast/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0126",
+      "Cool": "0.047481",
+      "Hot": "0.0578"
+    },
+    "australiaeast/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "australiasoutheast/BlobStorage/false/GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.00954",
+      "Cool": "0.03",
+      "Hot": "0.04"
+    },
+    "australiasoutheast/BlobStorage/false/LRS": {
+      "Archive": "0.0029",
+      "Cold": "0.00504",
+      "Cool": "0.015",
+      "Hot": "0.02"
+    },
+    "australiasoutheast/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.0119",
+      "Cool": "0.0375",
+      "Hot": "0.05"
+    },
+    "australiasoutheast/StorageV2/false/GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.00954",
+      "Cool": "0.03",
+      "Hot": "0.04"
+    },
+    "australiasoutheast/StorageV2/false/LRS": {
+      "Archive": "0.0029",
+      "Cold": "0.00504",
+      "Cool": "0.015",
+      "Hot": "0.02"
+    },
+    "australiasoutheast/StorageV2/false/RA-GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.0119",
+      "Cool": "0.0375",
+      "Hot": "0.05"
+    },
+    "australiasoutheast/StorageV2/true/GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.00954",
+      "Cool": "0.03",
+      "Hot": "0.04"
+    },
+    "australiasoutheast/StorageV2/true/LRS": {
+      "Archive": "0.0029",
+      "Cold": "0.00504",
+      "Cool": "0.015",
+      "Hot": "0.02"
+    },
+    "australiasoutheast/StorageV2/true/RA-GRS": {
+      "Archive": "0.0049",
+      "Cold": "0.0119",
+      "Cool": "0.0375",
+      "Hot": "0.05"
+    },
+    "austriaeast/BlobStorage/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "austriaeast/StorageV2/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "austriaeast/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0131",
+      "Hot": "0.024"
+    },
+    "austriaeast/StorageV2/true/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "austriaeast/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.024"
+    },
+    "belgiumcentral/BlobStorage/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "belgiumcentral/StorageV2/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "belgiumcentral/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0131",
+      "Hot": "0.024"
+    },
+    "belgiumcentral/StorageV2/true/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "belgiumcentral/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.024"
+    },
+    "brazilsouth/BlobStorage/false/GRS": {
+      "Archive": "0.0056",
+      "Cold": "0.0118",
+      "Cool": "0.0354",
+      "Hot": "0.0652"
+    },
+    "brazilsouth/BlobStorage/false/LRS": {
+      "Archive": "0.0032",
+      "Cold": "0.00747",
+      "Cool": "0.0177",
+      "Hot": "0.0326"
+    },
+    "brazilsouth/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0056",
+      "Cold": "0.0147",
+      "Cool": "0.0443",
+      "Hot": "0.0832"
+    },
+    "brazilsouth/StorageV2/false/GRS": {
+      "Archive": "0.0056",
+      "Cold": "0.0118",
+      "Cool": "0.0354",
+      "Hot": "0.0652"
+    },
+    "brazilsouth/StorageV2/false/GZRS": {
+      "Cold": "0.0126",
+      "Cool": "0.0684",
+      "Hot": "0.086112"
+    },
+    "brazilsouth/StorageV2/false/LRS": {
+      "Archive": "0.0032",
+      "Cold": "0.00747",
+      "Cool": "0.0177",
+      "Hot": "0.0326"
+    },
+    "brazilsouth/StorageV2/false/RA-GRS": {
+      "Archive": "0.0056",
+      "Cold": "0.0147",
+      "Cool": "0.0443",
+      "Hot": "0.0832"
+    },
+    "brazilsouth/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0158",
+      "Cool": "0.0855",
+      "Hot": "0.10764"
+    },
+    "brazilsouth/StorageV2/false/ZRS": {
+      "Cold": "0.0083",
+      "Cool": "0.0221",
+      "Hot": "0.04075"
+    },
+    "brazilsouth/StorageV2/true/GRS": {
+      "Archive": "0.00723",
+      "Cold": "0.0118",
+      "Cool": "0.0354",
+      "Hot": "0.065"
+    },
+    "brazilsouth/StorageV2/true/GZRS": {
+      "Cold": "0.0126",
+      "Cool": "0.042625",
+      "Hot": "0.0775"
+    },
+    "brazilsouth/StorageV2/true/LRS": {
+      "Archive": "0.00362",
+      "Cold": "0.00747",
+      "Cool": "0.0177",
+      "Hot": "0.033"
+    },
+    "brazilsouth/StorageV2/true/RA-GRS": {
+      "Archive": "0.00723",
+      "Cold": "0.0147",
+      "Cool": "0.0443",
+      "Hot": "0.083"
+    },
+    "brazilsouth/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0158",
+      "Cool": "0.053281",
+      "Hot": "0.0962"
+    },
+    "brazilsouth/StorageV2/true/ZRS": {
+      "Cold": "0.0083",
+      "Cool": "0.0221",
+      "Hot": "0.0407"
+    },
+    "brazilsoutheast/BlobStorage/false/GRS": {
+      "Cold": "0.0172",
+      "Cool": "0.04784",
+      "Hot": "0.07498"
+    },
+    "brazilsoutheast/BlobStorage/false/LRS": {
+      "Cold": "0.00971",
+      "Cool": "0.02704",
+      "Hot": "0.04238"
+    },
+    "brazilsoutheast/BlobStorage/false/RA-GRS": {
+      "Cold": "0.0215",
+      "Cool": "0.0598",
+      "Hot": "0.09373"
+    },
+    "brazilsoutheast/StorageV2/false/GRS": {
+      "Cold": "0.0172",
+      "Cool": "0.04784",
+      "Hot": "0.07498"
+    },
+    "brazilsoutheast/StorageV2/false/LRS": {
+      "Cold": "0.00971",
+      "Cool": "0.02704",
+      "Hot": "0.04238"
+    },
+    "brazilsoutheast/StorageV2/false/RA-GRS": {
+      "Cold": "0.0215",
+      "Cool": "0.0598",
+      "Hot": "0.09373"
+    },
+    "brazilsoutheast/StorageV2/true/GRS": {
+      "Cold": "0.0172",
+      "Cool": "0.04784",
+      "Hot": "0.07498"
+    },
+    "brazilsoutheast/StorageV2/true/LRS": {
+      "Cold": "0.00971",
+      "Cool": "0.02704",
+      "Hot": "0.04238"
+    },
+    "brazilsoutheast/StorageV2/true/RA-GRS": {
+      "Cold": "0.0215",
+      "Cool": "0.0598",
+      "Hot": "0.09373"
+    },
+    "canadacentral/BlobStorage/false/GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "canadacentral/BlobStorage/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "canadacentral/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "canadacentral/StorageV2/false/GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "canadacentral/StorageV2/false/GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.0248",
+      "Hot": "0.045"
+    },
+    "canadacentral/StorageV2/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "canadacentral/StorageV2/false/RA-GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "canadacentral/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0119",
+      "Cool": "0.038812",
+      "Hot": "0.070313"
+    },
+    "canadacentral/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.01375",
+      "Hot": "0.025"
+    },
+    "canadacentral/StorageV2/true/GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "canadacentral/StorageV2/true/GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.0358",
+      "Hot": "0.065"
+    },
+    "canadacentral/StorageV2/true/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "canadacentral/StorageV2/true/RA-GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.0113",
+      "Cool": "0.028",
+      "Hot": "0.05"
+    },
+    "canadacentral/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0119",
+      "Cool": "0.0258",
+      "Hot": "0.0624"
+    },
+    "canadacentral/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "canadaeast/BlobStorage/false/GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "canadaeast/BlobStorage/false/LRS": {
+      "Archive": "0.0024",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "canadaeast/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "canadaeast/StorageV2/false/GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "canadaeast/StorageV2/false/LRS": {
+      "Archive": "0.0024",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "canadaeast/StorageV2/false/RA-GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "canadaeast/StorageV2/true/GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "canadaeast/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "canadaeast/StorageV2/true/RA-GRS": {
+      "Archive": "0.0042",
+      "Cold": "0.0113",
+      "Cool": "0.028",
+      "Hot": "0.05"
+    },
+    "centralindia/BlobStorage/false/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "centralindia/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "centralindia/BlobStorage/false/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "centralindia/StorageV2/false/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "centralindia/StorageV2/false/GZRS": {
+      "Cold": "0.0104",
+      "Cool": "0.04788",
+      "Hot": "0.060278"
+    },
+    "centralindia/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "centralindia/StorageV2/false/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "centralindia/StorageV2/false/RA-GZRS": {
+      "Cold": "0.013",
+      "Cool": "0.05985",
+      "Hot": "0.075348"
+    },
+    "centralindia/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "centralindia/StorageV2/true/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "centralindia/StorageV2/true/GZRS": {
+      "Cold": "0.0104",
+      "Cool": "0.0588",
+      "Hot": "0.0466"
+    },
+    "centralindia/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "centralindia/StorageV2/true/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "centralindia/StorageV2/true/RA-GZRS": {
+      "Cold": "0.013",
+      "Cool": "0.0239",
+      "Hot": "0.0578"
+    },
+    "centralindia/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "centralus/BlobStorage/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.00803",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "centralus/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.00443",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "centralus/BlobStorage/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.01",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "centralus/StorageV2/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.00803",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "centralus/StorageV2/false/GZRS": {
+      "Cold": "0.00852",
+      "Cool": "0.0225",
+      "Hot": "0.0414"
+    },
+    "centralus/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.00443",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "centralus/StorageV2/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.01",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "centralus/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0106",
+      "Cool": "0.028125",
+      "Hot": "0.05175"
+    },
+    "centralus/StorageV2/false/ZRS": {
+      "Cold": "0.00492",
+      "Cool": "0.0125",
+      "Hot": "0.023"
+    },
+    "centralus/StorageV2/true/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.00803",
+      "Cool": "0.02",
+      "Hot": "0.037"
+    },
+    "centralus/StorageV2/true/GZRS": {
+      "Cold": "0.00852",
+      "Cool": "0.028",
+      "Hot": "0.042"
+    },
+    "centralus/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.00443",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "centralus/StorageV2/true/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.01",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "centralus/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0106",
+      "Cool": "0.022",
+      "Hot": "0.052"
+    },
+    "centralus/StorageV2/true/ZRS": {
+      "Cold": "0.00492",
+      "Cool": "0.013",
+      "Hot": "0.023"
+    },
+    "chilecentral/BlobStorage/false/LRS": {
+      "Cold": "0.00504",
+      "Cool": "0.02128",
+      "Hot": "0.02576"
+    },
+    "chilecentral/StorageV2/false/LRS": {
+      "Cold": "0.00504",
+      "Cool": "0.02128",
+      "Hot": "0.02576"
+    },
+    "chilecentral/StorageV2/false/ZRS": {
+      "Cold": "0.006287",
+      "Cool": "0.026543",
+      "Hot": "0.0322"
+    },
+    "chilecentral/StorageV2/true/LRS": {
+      "Cold": "0.00504",
+      "Cool": "0.02128",
+      "Hot": "0.02576"
+    },
+    "chilecentral/StorageV2/true/ZRS": {
+      "Cold": "0.0063",
+      "Cool": "0.026599",
+      "Hot": "0.0322"
+    },
+    "denmarkeast/BlobStorage/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "denmarkeast/StorageV2/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "denmarkeast/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0131",
+      "Hot": "0.024"
+    },
+    "denmarkeast/StorageV2/true/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "denmarkeast/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.024"
+    },
+    "eastasia/BlobStorage/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.048"
+    },
+    "eastasia/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.024"
+    },
+    "eastasia/BlobStorage/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.06"
+    },
+    "eastasia/StorageV2/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.048"
+    },
+    "eastasia/StorageV2/false/GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.0568",
+      "Hot": "0.0836"
+    },
+    "eastasia/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.024"
+    },
+    "eastasia/StorageV2/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.06"
+    },
+    "eastasia/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0119",
+      "Cool": "0.0455",
+      "Hot": "0.105"
+    },
+    "eastasia/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.03"
+    },
+    "eastasia/StorageV2/true/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.048"
+    },
+    "eastasia/StorageV2/true/GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.03105",
+      "Hot": "0.060254"
+    },
+    "eastasia/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.024"
+    },
+    "eastasia/StorageV2/true/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.06"
+    },
+    "eastasia/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0119",
+      "Cool": "0.038812",
+      "Hot": "0.0694"
+    },
+    "eastasia/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.03"
+    },
+    "eastus/BlobStorage/false/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0081",
+      "Cool": "0.0334",
+      "Hot": "0.0458"
+    },
+    "eastus/BlobStorage/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.0152",
+      "Hot": "0.0208"
+    },
+    "eastus/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0101",
+      "Cool": "0.0425",
+      "Hot": "0.0589"
+    },
+    "eastus/StorageV2/false/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0081",
+      "Cool": "0.0334",
+      "Hot": "0.0458"
+    },
+    "eastus/StorageV2/false/GZRS": {
+      "Cold": "0.0085",
+      "Cool": "0.0342",
+      "Hot": "0.0468"
+    },
+    "eastus/StorageV2/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.0152",
+      "Hot": "0.0208"
+    },
+    "eastus/StorageV2/false/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0101",
+      "Cool": "0.0425",
+      "Hot": "0.0589"
+    },
+    "eastus/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0106",
+      "Cool": "0.04275",
+      "Hot": "0.0585"
+    },
+    "eastus/StorageV2/false/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.019",
+      "Hot": "0.026"
+    },
+    "eastus/StorageV2/true/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0081",
+      "Cool": "0.033",
+      "Hot": "0.046"
+    },
+    "eastus/StorageV2/true/GZRS": {
+      "Cold": "0.0085",
+      "Cool": "0.042",
+      "Hot": "0.046"
+    },
+    "eastus/StorageV2/true/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.015",
+      "Hot": "0.021"
+    },
+    "eastus/StorageV2/true/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0101",
+      "Cool": "0.043",
+      "Hot": "0.059"
+    },
+    "eastus/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0106",
+      "Cool": "0.034",
+      "Hot": "0.058"
+    },
+    "eastus/StorageV2/true/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.019",
+      "Hot": "0.026"
+    },
+    "eastus2/BlobStorage/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.00803",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "eastus2/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "eastus2/BlobStorage/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.01",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "eastus2/StorageV2/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.00803",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "eastus2/StorageV2/false/GZRS": {
+      "Cold": "0.00842",
+      "Cool": "0.0225",
+      "Hot": "0.0414"
+    },
+    "eastus2/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "eastus2/StorageV2/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.01",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "eastus2/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0105",
+      "Cool": "0.028125",
+      "Hot": "0.05175"
+    },
+    "eastus2/StorageV2/false/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.0125",
+      "Hot": "0.023"
+    },
+    "eastus2/StorageV2/true/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.00803",
+      "Cool": "0.02",
+      "Hot": "0.037"
+    },
+    "eastus2/StorageV2/true/GZRS": {
+      "Cold": "0.00842",
+      "Cool": "0.022",
+      "Hot": "0.042"
+    },
+    "eastus2/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "eastus2/StorageV2/true/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.01",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "eastus2/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0105",
+      "Cool": "0.028",
+      "Hot": "0.052"
+    },
+    "eastus2/StorageV2/true/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.013",
+      "Hot": "0.023"
+    },
+    "francecentral/BlobStorage/false/GRS": {
+      "Archive": "0.00484",
+      "Cold": "0.0104",
+      "Cool": "0.021",
+      "Hot": "0.0384"
+    },
+    "francecentral/BlobStorage/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.0105",
+      "Hot": "0.0192"
+    },
+    "francecentral/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00484",
+      "Cold": "0.0129",
+      "Cool": "0.02625",
+      "Hot": "0.048"
+    },
+    "francecentral/StorageV2/false/GRS": {
+      "Archive": "0.00484",
+      "Cold": "0.0104",
+      "Cool": "0.021",
+      "Hot": "0.0384"
+    },
+    "francecentral/StorageV2/false/GZRS": {
+      "Cold": "0.0109",
+      "Cool": "0.0687",
+      "Hot": "0.0612"
+    },
+    "francecentral/StorageV2/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.0105",
+      "Hot": "0.0192"
+    },
+    "francecentral/StorageV2/false/RA-GRS": {
+      "Archive": "0.00484",
+      "Cold": "0.0129",
+      "Cool": "0.02625",
+      "Hot": "0.048"
+    },
+    "francecentral/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0136",
+      "Cool": "0.055",
+      "Hot": "0.0765"
+    },
+    "francecentral/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0131",
+      "Hot": "0.024"
+    },
+    "francecentral/StorageV2/true/GRS": {
+      "Archive": "0.00422",
+      "Cold": "0.0104",
+      "Cool": "0.021",
+      "Hot": "0.038"
+    },
+    "francecentral/StorageV2/true/GZRS": {
+      "Cold": "0.0109",
+      "Cool": "0.0525",
+      "Hot": "0.0453"
+    },
+    "francecentral/StorageV2/true/LRS": {
+      "Archive": "0.00211",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.019"
+    },
+    "francecentral/StorageV2/true/RA-GRS": {
+      "Archive": "0.00422",
+      "Cold": "0.0129",
+      "Cool": "0.026",
+      "Hot": "0.048"
+    },
+    "francecentral/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0136",
+      "Cool": "0.041756",
+      "Hot": "0.0562"
+    },
+    "francecentral/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.024"
+    },
+    "francesouth/BlobStorage/false/GRS": {
+      "Archive": "0.00484",
+      "Cold": "0.0104",
+      "Cool": "0.0273",
+      "Hot": "0.04992"
+    },
+    "francesouth/BlobStorage/false/LRS": {
+      "Archive": "0.00304",
+      "Cold": "0.00585",
+      "Cool": "0.01365",
+      "Hot": "0.02496"
+    },
+    "francesouth/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00484",
+      "Cold": "0.0129",
+      "Cool": "0.034125",
+      "Hot": "0.0624"
+    },
+    "francesouth/StorageV2/false/GRS": {
+      "Archive": "0.00484",
+      "Cold": "0.0104",
+      "Cool": "0.0273",
+      "Hot": "0.04992"
+    },
+    "francesouth/StorageV2/false/LRS": {
+      "Archive": "0.00304",
+      "Cold": "0.00585",
+      "Cool": "0.01365",
+      "Hot": "0.02496"
+    },
+    "francesouth/StorageV2/false/RA-GRS": {
+      "Archive": "0.00484",
+      "Cold": "0.0129",
+      "Cool": "0.034125",
+      "Hot": "0.0624"
+    },
+    "francesouth/StorageV2/true/GRS": {
+      "Cold": "0.0104",
+      "Cool": "0.027",
+      "Hot": "0.05"
+    },
+    "francesouth/StorageV2/true/LRS": {
+      "Cold": "0.00585",
+      "Cool": "0.014",
+      "Hot": "0.025"
+    },
+    "francesouth/StorageV2/true/RA-GRS": {
+      "Cold": "0.0129",
+      "Cool": "0.034",
+      "Hot": "0.062"
+    },
+    "germanynorth/BlobStorage/false/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0392"
+    },
+    "germanynorth/BlobStorage/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "germanynorth/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "germanynorth/StorageV2/false/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0392"
+    },
+    "germanynorth/StorageV2/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "germanynorth/StorageV2/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "germanynorth/StorageV2/true/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.039"
+    },
+    "germanynorth/StorageV2/true/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "germanynorth/StorageV2/true/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "germanywestcentral/BlobStorage/false/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0392"
+    },
+    "germanywestcentral/BlobStorage/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "germanywestcentral/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "germanywestcentral/StorageV2/false/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0392"
+    },
+    "germanywestcentral/StorageV2/false/GZRS": {
+      "Cold": "0.0086",
+      "Cool": "0.0231",
+      "Hot": "0.046"
+    },
+    "germanywestcentral/StorageV2/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "germanywestcentral/StorageV2/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "germanywestcentral/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0108",
+      "Cool": "0.0236",
+      "Hot": "0.0575"
+    },
+    "germanywestcentral/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0131",
+      "Hot": "0.0225"
+    },
+    "germanywestcentral/StorageV2/true/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.039"
+    },
+    "germanywestcentral/StorageV2/true/GZRS": {
+      "Cold": "0.0086",
+      "Cool": "0.028",
+      "Hot": "0.062475"
+    },
+    "germanywestcentral/StorageV2/true/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "germanywestcentral/StorageV2/true/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "germanywestcentral/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0108",
+      "Cool": "0.0442",
+      "Hot": "0.0555"
+    },
+    "germanywestcentral/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.024"
+    },
+    "indiasouthcentral/BlobStorage/false/GRS": {
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "indiasouthcentral/BlobStorage/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "indiasouthcentral/BlobStorage/false/RA-GRS": {
+      "Cold": "0.01125",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "indiasouthcentral/StorageV2/false/GRS": {
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "indiasouthcentral/StorageV2/false/GZRS": {
+      "Cold": "0.010125",
+      "Cool": "0.02475",
+      "Hot": "0.045"
+    },
+    "indiasouthcentral/StorageV2/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "indiasouthcentral/StorageV2/false/RA-GRS": {
+      "Cold": "0.01125",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "indiasouthcentral/StorageV2/false/RA-GZRS": {
+      "Cold": "0.012656",
+      "Cool": "0.030938",
+      "Hot": "0.05625"
+    },
+    "indiasouthcentral/StorageV2/false/ZRS": {
+      "Cold": "0.005625",
+      "Cool": "0.01375",
+      "Hot": "0.025"
+    },
+    "indiasouthcentral/StorageV2/true/GRS": {
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "indiasouthcentral/StorageV2/true/GZRS": {
+      "Cold": "0.010125",
+      "Cool": "0.02475",
+      "Hot": "0.045"
+    },
+    "indiasouthcentral/StorageV2/true/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "indiasouthcentral/StorageV2/true/RA-GRS": {
+      "Cold": "0.01125",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "indiasouthcentral/StorageV2/true/RA-GZRS": {
+      "Cold": "0.012656",
+      "Cool": "0.030938",
+      "Hot": "0.05625"
+    },
+    "indiasouthcentral/StorageV2/true/ZRS": {
+      "Cold": "0.005625",
+      "Cool": "0.01375",
+      "Hot": "0.025"
+    },
+    "indonesiacentral/BlobStorage/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.00405",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "indonesiacentral/StorageV2/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.00405",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "indonesiacentral/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0125",
+      "Hot": "0.0225"
+    },
+    "indonesiacentral/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.00405",
+      "Cool": "0.011",
+      "Hot": "0.0184"
+    },
+    "indonesiacentral/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.0236"
+    },
+    "israelcentral/BlobStorage/false/GRS": {
+      "Cold": "0.011583",
+      "Cool": "0.024",
+      "Hot": "0.065494"
+    },
+    "israelcentral/BlobStorage/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01104",
+      "Hot": "0.02"
+    },
+    "israelcentral/BlobStorage/false/RA-GRS": {
+      "Cold": "0.014443",
+      "Cool": "0.03",
+      "Hot": "0.084227"
+    },
+    "israelcentral/StorageV2/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01104",
+      "Hot": "0.02"
+    },
+    "israelcentral/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "israelcentral/StorageV2/true/GRS": {
+      "Cool": "0.024",
+      "Hot": "0.06578"
+    },
+    "israelcentral/StorageV2/true/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01104",
+      "Hot": "0.02"
+    },
+    "israelcentral/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "israelnorthwest/BlobStorage/false/GRS": {
+      "Cold": "0.009",
+      "Cool": "0.02208",
+      "Hot": "0.04"
+    },
+    "israelnorthwest/BlobStorage/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01104",
+      "Hot": "0.02"
+    },
+    "israelnorthwest/BlobStorage/false/RA-GRS": {
+      "Cold": "0.01125",
+      "Cool": "0.0276",
+      "Hot": "0.05"
+    },
+    "israelnorthwest/StorageV2/false/GRS": {
+      "Cold": "0.009",
+      "Cool": "0.02208",
+      "Hot": "0.04"
+    },
+    "israelnorthwest/StorageV2/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01104",
+      "Hot": "0.02"
+    },
+    "israelnorthwest/StorageV2/false/RA-GRS": {
+      "Cold": "0.01125",
+      "Cool": "0.0276",
+      "Hot": "0.05"
+    },
+    "israelnorthwest/StorageV2/true/GRS": {
+      "Cold": "0.009",
+      "Cool": "0.02208",
+      "Hot": "0.04"
+    },
+    "israelnorthwest/StorageV2/true/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01104",
+      "Hot": "0.02"
+    },
+    "israelnorthwest/StorageV2/true/RA-GRS": {
+      "Cold": "0.01125",
+      "Cool": "0.0276",
+      "Hot": "0.05"
+    },
+    "italynorth/BlobStorage/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0192"
+    },
+    "italynorth/StorageV2/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0192"
+    },
+    "italynorth/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0131",
+      "Hot": "0.024"
+    },
+    "italynorth/StorageV2/true/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0192"
+    },
+    "italynorth/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.024"
+    },
+    "japaneast/BlobStorage/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "japaneast/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "japaneast/BlobStorage/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "japaneast/StorageV2/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "japaneast/StorageV2/false/GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.0248",
+      "Hot": "0.045"
+    },
+    "japaneast/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "japaneast/StorageV2/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "japaneast/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0119",
+      "Cool": "0.0309",
+      "Hot": "0.0563"
+    },
+    "japaneast/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "japaneast/StorageV2/true/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "japaneast/StorageV2/true/GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.0248",
+      "Hot": "0.045"
+    },
+    "japaneast/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "japaneast/StorageV2/true/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "japaneast/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0119",
+      "Cool": "0.0239",
+      "Hot": "0.0578"
+    },
+    "japaneast/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "japanwest/BlobStorage/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "japanwest/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "japanwest/BlobStorage/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "japanwest/StorageV2/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "japanwest/StorageV2/false/GZRS": {
+      "Cold": "0.013175",
+      "Cool": "0.05301",
+      "Hot": "0.05625"
+    },
+    "japanwest/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "japanwest/StorageV2/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "japanwest/StorageV2/false/RA-GZRS": {
+      "Cold": "0.01643",
+      "Cool": "0.066263",
+      "Hot": "0.070313"
+    },
+    "japanwest/StorageV2/false/ZRS": {
+      "Cold": "0.0062",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "japanwest/StorageV2/true/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "japanwest/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "japanwest/StorageV2/true/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "jioindiacentral/BlobStorage/false/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "jioindiacentral/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "jioindiacentral/BlobStorage/false/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "jioindiacentral/StorageV2/false/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "jioindiacentral/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "jioindiacentral/StorageV2/false/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "jioindiacentral/StorageV2/true/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "jioindiacentral/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "jioindiacentral/StorageV2/true/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "jioindiawest/BlobStorage/false/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "jioindiawest/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "jioindiawest/BlobStorage/false/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "jioindiawest/StorageV2/false/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "jioindiawest/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "jioindiawest/StorageV2/false/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "jioindiawest/StorageV2/true/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.026",
+      "Hot": "0.04"
+    },
+    "jioindiawest/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "jioindiawest/StorageV2/true/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.0325",
+      "Hot": "0.05"
+    },
+    "koreacentral/BlobStorage/false/GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.009",
+      "Cool": "0.0254",
+      "Hot": "0.04"
+    },
+    "koreacentral/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "koreacentral/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.0113",
+      "Cool": "0.0318",
+      "Hot": "0.05"
+    },
+    "koreacentral/StorageV2/false/GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.009",
+      "Cool": "0.0254",
+      "Hot": "0.04"
+    },
+    "koreacentral/StorageV2/false/GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.031625",
+      "Hot": "0.058126"
+    },
+    "koreacentral/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "koreacentral/StorageV2/false/RA-GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.0113",
+      "Cool": "0.0318",
+      "Hot": "0.05"
+    },
+    "koreacentral/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0119",
+      "Cool": "0.057713",
+      "Hot": "0.072657"
+    },
+    "koreacentral/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "koreacentral/StorageV2/true/GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.009",
+      "Cool": "0.0254",
+      "Hot": "0.04"
+    },
+    "koreacentral/StorageV2/true/GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.031625",
+      "Hot": "0.0577"
+    },
+    "koreacentral/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "koreacentral/StorageV2/true/RA-GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.0113",
+      "Cool": "0.0318",
+      "Hot": "0.05"
+    },
+    "koreacentral/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "koreasouth/BlobStorage/false/GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.009",
+      "Cool": "0.0288",
+      "Hot": "0.04"
+    },
+    "koreasouth/BlobStorage/false/LRS": {
+      "Archive": "0.0027",
+      "Cold": "0.0045",
+      "Cool": "0.0144",
+      "Hot": "0.02"
+    },
+    "koreasouth/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.0113",
+      "Cool": "0.036",
+      "Hot": "0.05"
+    },
+    "koreasouth/StorageV2/false/GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.009",
+      "Cool": "0.0288",
+      "Hot": "0.04"
+    },
+    "koreasouth/StorageV2/false/LRS": {
+      "Archive": "0.0027",
+      "Cold": "0.0045",
+      "Cool": "0.0144",
+      "Hot": "0.02"
+    },
+    "koreasouth/StorageV2/false/RA-GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.0113",
+      "Cool": "0.036",
+      "Hot": "0.05"
+    },
+    "koreasouth/StorageV2/true/GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.009",
+      "Cool": "0.029",
+      "Hot": "0.04"
+    },
+    "koreasouth/StorageV2/true/LRS": {
+      "Archive": "0.0027",
+      "Cold": "0.0045",
+      "Cool": "0.014",
+      "Hot": "0.02"
+    },
+    "koreasouth/StorageV2/true/RA-GRS": {
+      "Archive": "0.0047",
+      "Cold": "0.0113",
+      "Cool": "0.036",
+      "Hot": "0.05"
+    },
+    "malaysiawest/BlobStorage/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.00405",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "malaysiawest/StorageV2/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.00405",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "malaysiawest/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0125",
+      "Hot": "0.0225"
+    },
+    "malaysiawest/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.00405",
+      "Cool": "0.011",
+      "Hot": "0.0184"
+    },
+    "malaysiawest/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.0236"
+    },
+    "mexicocentral/BlobStorage/false/LRS": {
+      "Cold": "0.00396",
+      "Cool": "0.01672",
+      "Hot": "0.02288"
+    },
+    "mexicocentral/StorageV2/false/LRS": {
+      "Cold": "0.00396",
+      "Cool": "0.01672",
+      "Hot": "0.02288"
+    },
+    "mexicocentral/StorageV2/false/ZRS": {
+      "Cold": "0.00495",
+      "Cool": "0.0209",
+      "Hot": "0.0286"
+    },
+    "mexicocentral/StorageV2/true/LRS": {
+      "Cold": "0.00396",
+      "Cool": "0.01672",
+      "Hot": "0.02288"
+    },
+    "mexicocentral/StorageV2/true/ZRS": {
+      "Cold": "0.00495",
+      "Cool": "0.0209",
+      "Hot": "0.0286"
+    },
+    "newzealandnorth/BlobStorage/false/LRS": {
+      "Cold": "0.004725",
+      "Cool": "0.01155",
+      "Hot": "0.02"
+    },
+    "newzealandnorth/StorageV2/false/LRS": {
+      "Cold": "0.004725",
+      "Cool": "0.01155",
+      "Hot": "0.02"
+    },
+    "newzealandnorth/StorageV2/false/ZRS": {
+      "Cold": "0.00525",
+      "Cool": "0.01449",
+      "Hot": "0.02625"
+    },
+    "newzealandnorth/StorageV2/true/LRS": {
+      "Cold": "0.004725",
+      "Cool": "0.01155",
+      "Hot": "0.021"
+    },
+    "newzealandnorth/StorageV2/true/ZRS": {
+      "Cold": "0.00525",
+      "Cool": "0.01449",
+      "Hot": "0.02625"
+    },
+    "northcentralus/BlobStorage/false/GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.00792",
+      "Cool": "0.0304",
+      "Hot": "0.0416"
+    },
+    "northcentralus/BlobStorage/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.0152",
+      "Hot": "0.0208"
+    },
+    "northcentralus/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.0099",
+      "Cool": "0.038",
+      "Hot": "0.052"
+    },
+    "northcentralus/StorageV2/false/GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.00792",
+      "Cool": "0.0304",
+      "Hot": "0.0416"
+    },
+    "northcentralus/StorageV2/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.0152",
+      "Hot": "0.0208"
+    },
+    "northcentralus/StorageV2/false/RA-GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.0099",
+      "Cool": "0.038",
+      "Hot": "0.052"
+    },
+    "northcentralus/StorageV2/true/GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.00792",
+      "Cool": "0.03",
+      "Hot": "0.042"
+    },
+    "northcentralus/StorageV2/true/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.015",
+      "Hot": "0.021"
+    },
+    "northcentralus/StorageV2/true/RA-GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.0099",
+      "Cool": "0.038",
+      "Hot": "0.052"
+    },
+    "northeurope/BlobStorage/false/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "northeurope/BlobStorage/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.022"
+    },
+    "northeurope/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "northeurope/StorageV2/false/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "northeurope/StorageV2/false/GZRS": {
+      "Cold": "0.0085",
+      "Cool": "0.0225",
+      "Hot": "0.0426"
+    },
+    "northeurope/StorageV2/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.022"
+    },
+    "northeurope/StorageV2/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "northeurope/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0106",
+      "Cool": "0.028125",
+      "Hot": "0.05325"
+    },
+    "northeurope/StorageV2/false/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.0125",
+      "Hot": "0.023"
+    },
+    "northeurope/StorageV2/true/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.037"
+    },
+    "northeurope/StorageV2/true/GZRS": {
+      "Cold": "0.0085",
+      "Cool": "0.028",
+      "Hot": "0.042"
+    },
+    "northeurope/StorageV2/true/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.022"
+    },
+    "northeurope/StorageV2/true/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "northeurope/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0106",
+      "Cool": "0.022",
+      "Hot": "0.054"
+    },
+    "northeurope/StorageV2/true/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.013",
+      "Hot": "0.023"
+    },
+    "norwayeast/BlobStorage/false/GRS": {
+      "Archive": "0.003256",
+      "Cold": "0.0118",
+      "Cool": "0.0253",
+      "Hot": "0.0496"
+    },
+    "norwayeast/BlobStorage/false/LRS": {
+      "Archive": "0.001416",
+      "Cold": "0.00515",
+      "Cool": "0.011",
+      "Hot": "0.0216"
+    },
+    "norwayeast/BlobStorage/false/RA-GRS": {
+      "Archive": "0.003256",
+      "Cold": "0.0148",
+      "Cool": "0.0316",
+      "Hot": "0.062"
+    },
+    "norwayeast/StorageV2/false/GRS": {
+      "Archive": "0.003256",
+      "Cold": "0.0118",
+      "Cool": "0.0253",
+      "Hot": "0.0496"
+    },
+    "norwayeast/StorageV2/false/GZRS": {
+      "Cold": "0.0124",
+      "Cool": "0.048906",
+      "Hot": "0.06157"
+    },
+    "norwayeast/StorageV2/false/LRS": {
+      "Archive": "0.001416",
+      "Cold": "0.00515",
+      "Cool": "0.011",
+      "Hot": "0.0216"
+    },
+    "norwayeast/StorageV2/false/RA-GRS": {
+      "Archive": "0.003256",
+      "Cold": "0.0148",
+      "Cool": "0.0316",
+      "Hot": "0.062"
+    },
+    "norwayeast/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0155",
+      "Cool": "0.0264",
+      "Hot": "0.076963"
+    },
+    "norwayeast/StorageV2/false/ZRS": {
+      "Cold": "0.00571",
+      "Cool": "0.0144",
+      "Hot": "0.0264"
+    },
+    "norwayeast/StorageV2/true/GRS": {
+      "Archive": "0.003256",
+      "Cold": "0.0118",
+      "Cool": "0.025",
+      "Hot": "0.05"
+    },
+    "norwayeast/StorageV2/true/LRS": {
+      "Archive": "0.001416",
+      "Cold": "0.00515",
+      "Cool": "0.011",
+      "Hot": "0.022"
+    },
+    "norwayeast/StorageV2/true/RA-GRS": {
+      "Archive": "0.003256",
+      "Cold": "0.0148",
+      "Cool": "0.032",
+      "Hot": "0.062"
+    },
+    "norwayeast/StorageV2/true/ZRS": {
+      "Cold": "0.00571",
+      "Cool": "0.014",
+      "Hot": "0.026"
+    },
+    "norwaywest/BlobStorage/false/GRS": {
+      "Archive": "0.004233",
+      "Cold": "0.0118",
+      "Cool": "0.0253",
+      "Hot": "0.0496"
+    },
+    "norwaywest/BlobStorage/false/LRS": {
+      "Archive": "0.00184",
+      "Cold": "0.00669",
+      "Cool": "0.0143",
+      "Hot": "0.028"
+    },
+    "norwaywest/BlobStorage/false/RA-GRS": {
+      "Archive": "0.004233",
+      "Cold": "0.0148",
+      "Cool": "0.0316",
+      "Hot": "0.062"
+    },
+    "norwaywest/StorageV2/false/GRS": {
+      "Archive": "0.004233",
+      "Cold": "0.0118",
+      "Cool": "0.0253",
+      "Hot": "0.0496"
+    },
+    "norwaywest/StorageV2/false/LRS": {
+      "Archive": "0.00184",
+      "Cold": "0.00669",
+      "Cool": "0.0143",
+      "Hot": "0.028"
+    },
+    "norwaywest/StorageV2/false/RA-GRS": {
+      "Archive": "0.004233",
+      "Cold": "0.0148",
+      "Cool": "0.0316",
+      "Hot": "0.062"
+    },
+    "norwaywest/StorageV2/true/GRS": {
+      "Archive": "0.004233",
+      "Cold": "0.0118",
+      "Cool": "0.025",
+      "Hot": "0.05"
+    },
+    "norwaywest/StorageV2/true/LRS": {
+      "Archive": "0.00184",
+      "Cold": "0.00669",
+      "Cool": "0.014",
+      "Hot": "0.028"
+    },
+    "norwaywest/StorageV2/true/RA-GRS": {
+      "Archive": "0.004233",
+      "Cold": "0.0148",
+      "Cool": "0.032",
+      "Hot": "0.062"
+    },
+    "polandcentral/BlobStorage/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "polandcentral/StorageV2/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "polandcentral/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0131",
+      "Hot": "0.0225"
+    },
+    "polandcentral/StorageV2/true/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "polandcentral/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.024"
+    },
+    "qatarcentral/BlobStorage/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01104",
+      "Hot": "0.02"
+    },
+    "qatarcentral/StorageV2/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01104",
+      "Hot": "0.02"
+    },
+    "qatarcentral/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "qatarcentral/StorageV2/true/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.01104",
+      "Hot": "0.02"
+    },
+    "qatarcentral/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "saudiarabiaeast/BlobStorage/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.012",
+      "Hot": "0.020275"
+    },
+    "saudiarabiaeast/StorageV2/false/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.012",
+      "Hot": "0.020275"
+    },
+    "saudiarabiaeast/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.015",
+      "Hot": "0.025344"
+    },
+    "saudiarabiaeast/StorageV2/true/LRS": {
+      "Cold": "0.0045",
+      "Cool": "0.012",
+      "Hot": "0.020275"
+    },
+    "saudiarabiaeast/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025344"
+    },
+    "southafricanorth/BlobStorage/false/GRS": {
+      "Archive": "0.002989",
+      "Cold": "0.0104",
+      "Cool": "0.0268",
+      "Hot": "0.0493"
+    },
+    "southafricanorth/BlobStorage/false/LRS": {
+      "Archive": "0.001326",
+      "Cold": "0.0045",
+      "Cool": "0.0119",
+      "Hot": "0.0219"
+    },
+    "southafricanorth/BlobStorage/false/RA-GRS": {
+      "Archive": "0.002989",
+      "Cold": "0.0129",
+      "Cool": "0.0335",
+      "Hot": "0.0616"
+    },
+    "southafricanorth/StorageV2/false/GRS": {
+      "Archive": "0.002989",
+      "Cold": "0.0104",
+      "Cool": "0.0268",
+      "Hot": "0.0493"
+    },
+    "southafricanorth/StorageV2/false/GZRS": {
+      "Cold": "0.0109",
+      "Cool": "0.037995",
+      "Hot": "0.062862"
+    },
+    "southafricanorth/StorageV2/false/LRS": {
+      "Archive": "0.001326",
+      "Cold": "0.0045",
+      "Cool": "0.0119",
+      "Hot": "0.0219"
+    },
+    "southafricanorth/StorageV2/false/RA-GRS": {
+      "Archive": "0.002989",
+      "Cold": "0.0129",
+      "Cool": "0.0335",
+      "Hot": "0.0616"
+    },
+    "southafricanorth/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0136",
+      "Cool": "0.047494",
+      "Hot": "0.078577"
+    },
+    "southafricanorth/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0149",
+      "Hot": "0.0274"
+    },
+    "southafricanorth/StorageV2/true/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0104",
+      "Cool": "0.0268",
+      "Hot": "0.0493"
+    },
+    "southafricanorth/StorageV2/true/GZRS": {
+      "Cold": "0.0109",
+      "Cool": "0.028",
+      "Hot": "0.0429"
+    },
+    "southafricanorth/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.0119",
+      "Hot": "0.0219"
+    },
+    "southafricanorth/StorageV2/true/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0129",
+      "Cool": "0.0335",
+      "Hot": "0.0616"
+    },
+    "southafricanorth/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0136",
+      "Cool": "0.047494",
+      "Hot": "0.087337"
+    },
+    "southafricanorth/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0149",
+      "Hot": "0.0274"
+    },
+    "southafricawest/BlobStorage/false/GRS": {
+      "Archive": "0.002989",
+      "Cold": "0.0104",
+      "Cool": "0.0268",
+      "Hot": "0.0493"
+    },
+    "southafricawest/BlobStorage/false/LRS": {
+      "Archive": "0.001663",
+      "Cold": "0.00585",
+      "Cool": "0.0149",
+      "Hot": "0.0274"
+    },
+    "southafricawest/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00506",
+      "Cold": "0.0129",
+      "Cool": "0.0335",
+      "Hot": "0.0617"
+    },
+    "southafricawest/StorageV2/false/GRS": {
+      "Archive": "0.002989",
+      "Cold": "0.0104",
+      "Cool": "0.0268",
+      "Hot": "0.0493"
+    },
+    "southafricawest/StorageV2/false/LRS": {
+      "Archive": "0.001663",
+      "Cold": "0.00585",
+      "Cool": "0.0149",
+      "Hot": "0.0274"
+    },
+    "southafricawest/StorageV2/false/RA-GRS": {
+      "Archive": "0.00506",
+      "Cold": "0.0129",
+      "Cool": "0.0335",
+      "Hot": "0.0617"
+    },
+    "southafricawest/StorageV2/true/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0104",
+      "Cool": "0.0268",
+      "Hot": "0.0493"
+    },
+    "southafricawest/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.00585",
+      "Cool": "0.0149",
+      "Hot": "0.0274"
+    },
+    "southafricawest/StorageV2/true/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0129",
+      "Cool": "0.0335",
+      "Hot": "0.0617"
+    },
+    "southcentralus/BlobStorage/false/GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.00792",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "southcentralus/BlobStorage/false/LRS": {
+      "Archive": "0.0024",
+      "Cold": "0.00432",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "southcentralus/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.0099",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "southcentralus/StorageV2/false/GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.00792",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "southcentralus/StorageV2/false/GZRS": {
+      "Cold": "0.0084",
+      "Cool": "0.0225",
+      "Hot": "0.0414"
+    },
+    "southcentralus/StorageV2/false/LRS": {
+      "Archive": "0.0024",
+      "Cold": "0.00432",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "southcentralus/StorageV2/false/RA-GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.0099",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "southcentralus/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0105",
+      "Cool": "0.028125",
+      "Hot": "0.05175"
+    },
+    "southcentralus/StorageV2/false/ZRS": {
+      "Cold": "0.0048",
+      "Cool": "0.0125",
+      "Hot": "0.023"
+    },
+    "southcentralus/StorageV2/true/GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.00792",
+      "Cool": "0.02",
+      "Hot": "0.037"
+    },
+    "southcentralus/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.00432",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "southcentralus/StorageV2/true/RA-GRS": {
+      "Archive": "0.00339",
+      "Cold": "0.0099",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "southcentralus/StorageV2/true/ZRS": {
+      "Cold": "0.0048",
+      "Cool": "0.0125",
+      "Hot": "0.023"
+    },
+    "southeastasia/BlobStorage/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "southeastasia/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "southeastasia/BlobStorage/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "southeastasia/StorageV2/false/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "southeastasia/StorageV2/false/GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.0248",
+      "Hot": "0.049"
+    },
+    "southeastasia/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "southeastasia/StorageV2/false/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "southeastasia/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0119",
+      "Cool": "0.0309",
+      "Hot": "0.06125"
+    },
+    "southeastasia/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "southeastasia/StorageV2/true/GRS": {
+      "Archive": "0.004",
+      "Cold": "0.009",
+      "Cool": "0.022",
+      "Hot": "0.04"
+    },
+    "southeastasia/StorageV2/true/GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.0248",
+      "Hot": "0.05"
+    },
+    "southeastasia/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.02"
+    },
+    "southeastasia/StorageV2/true/RA-GRS": {
+      "Archive": "0.004",
+      "Cold": "0.0113",
+      "Cool": "0.0275",
+      "Hot": "0.05"
+    },
+    "southeastasia/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0119",
+      "Cool": "0.0309",
+      "Hot": "0.062"
+    },
+    "southeastasia/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0138",
+      "Hot": "0.025"
+    },
+    "southeastasia3/BlobStorage/false/GRS": {
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.036"
+    },
+    "southeastasia3/BlobStorage/false/LRS": {
+      "Cold": "0.00405",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "southeastasia3/BlobStorage/false/RA-GRS": {
+      "Cold": "0.01017",
+      "Cool": "0.025",
+      "Hot": "0.045"
+    },
+    "southeastasia3/StorageV2/false/GRS": {
+      "Cold": "0.010125",
+      "Cool": "0.02",
+      "Hot": "0.036"
+    },
+    "southeastasia3/StorageV2/false/GZRS": {
+      "Cold": "0.010625",
+      "Cool": "0.0225",
+      "Hot": "0.0405"
+    },
+    "southeastasia3/StorageV2/false/LRS": {
+      "Cold": "0.00405",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "southeastasia3/StorageV2/false/RA-GRS": {
+      "Cold": "0.012625",
+      "Cool": "0.025",
+      "Hot": "0.045"
+    },
+    "southeastasia3/StorageV2/false/RA-GZRS": {
+      "Cold": "0.01325",
+      "Cool": "0.028125",
+      "Hot": "0.050625"
+    },
+    "southeastasia3/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0125",
+      "Hot": "0.0225"
+    },
+    "southeastasia3/StorageV2/true/GRS": {
+      "Cold": "0.010125",
+      "Cool": "0.02",
+      "Hot": "0.03776"
+    },
+    "southeastasia3/StorageV2/true/GZRS": {
+      "Cold": "0.010125",
+      "Cool": "0.028736",
+      "Hot": "0.04177"
+    },
+    "southeastasia3/StorageV2/true/LRS": {
+      "Cold": "0.00405",
+      "Cool": "0.011",
+      "Hot": "0.0184"
+    },
+    "southeastasia3/StorageV2/true/RA-GRS": {
+      "Cold": "0.012625",
+      "Cool": "0.025",
+      "Hot": "0.05"
+    },
+    "southeastasia3/StorageV2/true/RA-GZRS": {
+      "Cold": "0.01325",
+      "Cool": "0.028736",
+      "Hot": "0.05273"
+    },
+    "southeastasia3/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.0236"
+    },
+    "southindia/BlobStorage/false/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.03",
+      "Hot": "0.0475"
+    },
+    "southindia/BlobStorage/false/LRS": {
+      "Archive": "0.003",
+      "Cold": "0.00544",
+      "Cool": "0.015",
+      "Hot": "0.0238"
+    },
+    "southindia/BlobStorage/false/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.0375",
+      "Hot": "0.0595"
+    },
+    "southindia/StorageV2/false/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.03",
+      "Hot": "0.0475"
+    },
+    "southindia/StorageV2/false/LRS": {
+      "Archive": "0.003",
+      "Cold": "0.00544",
+      "Cool": "0.015",
+      "Hot": "0.0238"
+    },
+    "southindia/StorageV2/false/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.0375",
+      "Hot": "0.0595"
+    },
+    "southindia/StorageV2/true/GRS": {
+      "Archive": "0.005",
+      "Cold": "0.00994",
+      "Cool": "0.03",
+      "Hot": "0.048"
+    },
+    "southindia/StorageV2/true/LRS": {
+      "Archive": "0.003",
+      "Cold": "0.00544",
+      "Cool": "0.015",
+      "Hot": "0.024"
+    },
+    "southindia/StorageV2/true/RA-GRS": {
+      "Archive": "0.005",
+      "Cold": "0.0124",
+      "Cool": "0.038",
+      "Hot": "0.06"
+    },
+    "spaincentral/BlobStorage/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "spaincentral/StorageV2/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "spaincentral/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0125",
+      "Hot": "0.023"
+    },
+    "spaincentral/StorageV2/true/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "spaincentral/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0125",
+      "Hot": "0.023"
+    },
+    "swedencentral/BlobStorage/false/GRS": {
+      "Archive": "0.002277",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0392"
+    },
+    "swedencentral/BlobStorage/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "swedencentral/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "swedencentral/StorageV2/false/GRS": {
+      "Archive": "0.002277",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0392"
+    },
+    "swedencentral/StorageV2/false/GZRS": {
+      "Cold": "0.0086",
+      "Cool": "0.0231",
+      "Hot": "0.046"
+    },
+    "swedencentral/StorageV2/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "swedencentral/StorageV2/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "swedencentral/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0108",
+      "Cool": "0.0225",
+      "Hot": "0.0575"
+    },
+    "swedencentral/StorageV2/false/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.0125",
+      "Hot": "0.023"
+    },
+    "swedencentral/StorageV2/true/GRS": {
+      "Archive": "0.002277",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.039"
+    },
+    "swedencentral/StorageV2/true/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "swedencentral/StorageV2/true/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "swedencentral/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0108",
+      "Cool": "0.039844",
+      "Hot": "0.073313"
+    },
+    "swedencentral/StorageV2/true/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.013",
+      "Hot": "0.0236"
+    },
+    "swedensouth/BlobStorage/false/GRS": {
+      "Archive": "0.002277",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0392"
+    },
+    "swedensouth/BlobStorage/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "swedensouth/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "swedensouth/StorageV2/false/GRS": {
+      "Archive": "0.002277",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0392"
+    },
+    "swedensouth/StorageV2/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "swedensouth/StorageV2/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "swedensouth/StorageV2/true/GRS": {
+      "Archive": "0.002277",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.039"
+    },
+    "swedensouth/StorageV2/true/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "swedensouth/StorageV2/true/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "switzerlandnorth/BlobStorage/false/GRS": {
+      "Archive": "0.003069",
+      "Cold": "0.0118",
+      "Cool": "0.022",
+      "Hot": "0.04312"
+    },
+    "switzerlandnorth/BlobStorage/false/LRS": {
+      "Archive": "0.00198",
+      "Cold": "0.00515",
+      "Cool": "0.011",
+      "Hot": "0.02156"
+    },
+    "switzerlandnorth/BlobStorage/false/RA-GRS": {
+      "Archive": "0.003069",
+      "Cold": "0.0148",
+      "Cool": "0.0275",
+      "Hot": "0.0539"
+    },
+    "switzerlandnorth/StorageV2/false/GRS": {
+      "Archive": "0.003069",
+      "Cold": "0.0118",
+      "Cool": "0.022",
+      "Hot": "0.04312"
+    },
+    "switzerlandnorth/StorageV2/false/GZRS": {
+      "Cold": "0.0124",
+      "Cool": "0.037868",
+      "Hot": "0.06157"
+    },
+    "switzerlandnorth/StorageV2/false/LRS": {
+      "Archive": "0.00198",
+      "Cold": "0.00515",
+      "Cool": "0.011",
+      "Hot": "0.02156"
+    },
+    "switzerlandnorth/StorageV2/false/RA-GRS": {
+      "Archive": "0.003069",
+      "Cold": "0.0148",
+      "Cool": "0.0275",
+      "Hot": "0.0539"
+    },
+    "switzerlandnorth/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0155",
+      "Cool": "0.0283",
+      "Hot": "0.076963"
+    },
+    "switzerlandnorth/StorageV2/false/ZRS": {
+      "Cold": "0.00571",
+      "Cool": "0.01441",
+      "Hot": "0.0264"
+    },
+    "switzerlandnorth/StorageV2/true/GRS": {
+      "Archive": "0.00307",
+      "Cold": "0.0118",
+      "Cool": "0.022",
+      "Hot": "0.0429"
+    },
+    "switzerlandnorth/StorageV2/true/GZRS": {
+      "Cold": "0.0124",
+      "Cool": "0.037868",
+      "Hot": "0.0538"
+    },
+    "switzerlandnorth/StorageV2/true/LRS": {
+      "Archive": "0.00198",
+      "Cold": "0.00515",
+      "Cool": "0.011",
+      "Hot": "0.022"
+    },
+    "switzerlandnorth/StorageV2/true/RA-GRS": {
+      "Archive": "0.00307",
+      "Cold": "0.0148",
+      "Cool": "0.0275",
+      "Hot": "0.0539"
+    },
+    "switzerlandnorth/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0155",
+      "Cool": "0.04862",
+      "Hot": "0.085903"
+    },
+    "switzerlandwest/BlobStorage/false/GRS": {
+      "Archive": "0.00702",
+      "Cold": "0.0118",
+      "Cool": "0.0286",
+      "Hot": "0.056148"
+    },
+    "switzerlandwest/BlobStorage/false/LRS": {
+      "Archive": "0.00351",
+      "Cold": "0.00669",
+      "Cool": "0.0143",
+      "Hot": "0.028074"
+    },
+    "switzerlandwest/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00878",
+      "Cold": "0.0148",
+      "Cool": "0.03575",
+      "Hot": "0.070033"
+    },
+    "switzerlandwest/StorageV2/false/GRS": {
+      "Archive": "0.00702",
+      "Cold": "0.0118",
+      "Cool": "0.0286",
+      "Hot": "0.056148"
+    },
+    "switzerlandwest/StorageV2/false/LRS": {
+      "Archive": "0.00351",
+      "Cold": "0.00669",
+      "Cool": "0.0143",
+      "Hot": "0.028074"
+    },
+    "switzerlandwest/StorageV2/false/RA-GRS": {
+      "Archive": "0.00878",
+      "Cold": "0.0148",
+      "Cool": "0.03575",
+      "Hot": "0.070033"
+    },
+    "switzerlandwest/StorageV2/true/GRS": {
+      "Archive": "0.00671",
+      "Cold": "0.0118",
+      "Cool": "0.0286",
+      "Hot": "0.055861"
+    },
+    "switzerlandwest/StorageV2/true/LRS": {
+      "Archive": "0.00359",
+      "Cold": "0.00669",
+      "Cool": "0.0143",
+      "Hot": "0.028647"
+    },
+    "switzerlandwest/StorageV2/true/RA-GRS": {
+      "Archive": "0.00671",
+      "Cold": "0.0148",
+      "Cool": "0.03575",
+      "Hot": "0.070033"
+    },
+    "uaecentral/BlobStorage/false/GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0104",
+      "Cool": "0.026",
+      "Hot": "0.05096"
+    },
+    "uaecentral/BlobStorage/false/LRS": {
+      "Archive": "0.00234",
+      "Cold": "0.00585",
+      "Cool": "0.013",
+      "Hot": "0.02548"
+    },
+    "uaecentral/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0129",
+      "Cool": "0.0325",
+      "Hot": "0.0637"
+    },
+    "uaecentral/StorageV2/false/GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0104",
+      "Cool": "0.026",
+      "Hot": "0.05096"
+    },
+    "uaecentral/StorageV2/false/LRS": {
+      "Archive": "0.00234",
+      "Cold": "0.00585",
+      "Cool": "0.013",
+      "Hot": "0.02548"
+    },
+    "uaecentral/StorageV2/false/RA-GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0129",
+      "Cool": "0.0325",
+      "Hot": "0.0637"
+    },
+    "uaecentral/StorageV2/true/GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0104",
+      "Cool": "0.026",
+      "Hot": "0.0516"
+    },
+    "uaecentral/StorageV2/true/LRS": {
+      "Archive": "0.00234",
+      "Cold": "0.00585",
+      "Cool": "0.013",
+      "Hot": "0.0258"
+    },
+    "uaecentral/StorageV2/true/RA-GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0129",
+      "Cool": "0.0325",
+      "Hot": "0.0645"
+    },
+    "uaenorth/BlobStorage/false/GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0104",
+      "Cool": "0.024",
+      "Hot": "0.04055"
+    },
+    "uaenorth/BlobStorage/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.012",
+      "Hot": "0.020275"
+    },
+    "uaenorth/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0129",
+      "Cool": "0.03",
+      "Hot": "0.050688"
+    },
+    "uaenorth/StorageV2/false/GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0104",
+      "Cool": "0.024",
+      "Hot": "0.04055"
+    },
+    "uaenorth/StorageV2/false/GZRS": {
+      "Cold": "0.0109",
+      "Cool": "0.03519",
+      "Hot": "0.06157"
+    },
+    "uaenorth/StorageV2/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.012",
+      "Hot": "0.020275"
+    },
+    "uaenorth/StorageV2/false/RA-GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0129",
+      "Cool": "0.03",
+      "Hot": "0.050688"
+    },
+    "uaenorth/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0136",
+      "Cool": "0.027",
+      "Hot": "0.076963"
+    },
+    "uaenorth/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.015",
+      "Hot": "0.025344"
+    },
+    "uaenorth/StorageV2/true/GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0104",
+      "Cool": "0.024",
+      "Hot": "0.0406"
+    },
+    "uaenorth/StorageV2/true/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.012",
+      "Hot": "0.0203"
+    },
+    "uaenorth/StorageV2/true/RA-GRS": {
+      "Archive": "0.00414",
+      "Cold": "0.0129",
+      "Cool": "0.03",
+      "Hot": "0.0507"
+    },
+    "uaenorth/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0136",
+      "Cool": "0.043988",
+      "Hot": "0.079687"
+    },
+    "uaenorth/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.0236"
+    },
+    "uksouth/BlobStorage/false/GRS": {
+      "Archive": "0.0043",
+      "Cold": "0.00922",
+      "Cool": "0.021",
+      "Hot": "0.0384"
+    },
+    "uksouth/BlobStorage/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.0105",
+      "Hot": "0.0192"
+    },
+    "uksouth/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0043",
+      "Cold": "0.0115",
+      "Cool": "0.02625",
+      "Hot": "0.048"
+    },
+    "uksouth/StorageV2/false/GRS": {
+      "Archive": "0.0043",
+      "Cold": "0.00922",
+      "Cool": "0.021",
+      "Hot": "0.0384"
+    },
+    "uksouth/StorageV2/false/GZRS": {
+      "Cold": "0.00972",
+      "Cool": "0.0236",
+      "Hot": "0.0432"
+    },
+    "uksouth/StorageV2/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.0105",
+      "Hot": "0.0192"
+    },
+    "uksouth/StorageV2/false/RA-GRS": {
+      "Archive": "0.0043",
+      "Cold": "0.0115",
+      "Cool": "0.02625",
+      "Hot": "0.048"
+    },
+    "uksouth/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0121",
+      "Cool": "0.053438",
+      "Hot": "0.067275"
+    },
+    "uksouth/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013125",
+      "Hot": "0.024"
+    },
+    "uksouth/StorageV2/true/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.00922",
+      "Cool": "0.021",
+      "Hot": "0.038"
+    },
+    "uksouth/StorageV2/true/GZRS": {
+      "Cold": "0.00972",
+      "Cool": "0.0236",
+      "Hot": "0.0432"
+    },
+    "uksouth/StorageV2/true/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.011",
+      "Hot": "0.019"
+    },
+    "uksouth/StorageV2/true/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0115",
+      "Cool": "0.026",
+      "Hot": "0.048"
+    },
+    "uksouth/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0121",
+      "Cool": "0.0233",
+      "Hot": "0.0564"
+    },
+    "uksouth/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.024"
+    },
+    "ukwest/BlobStorage/false/GRS": {
+      "Archive": "0.0043",
+      "Cold": "0.00922",
+      "Cool": "0.021",
+      "Hot": "0.0384"
+    },
+    "ukwest/BlobStorage/false/LRS": {
+      "Archive": "0.0025",
+      "Cold": "0.00472",
+      "Cool": "0.0105",
+      "Hot": "0.0192"
+    },
+    "ukwest/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0043",
+      "Cold": "0.0115",
+      "Cool": "0.02625",
+      "Hot": "0.048"
+    },
+    "ukwest/StorageV2/false/GRS": {
+      "Archive": "0.0043",
+      "Cold": "0.00922",
+      "Cool": "0.021",
+      "Hot": "0.0384"
+    },
+    "ukwest/StorageV2/false/LRS": {
+      "Archive": "0.0025",
+      "Cold": "0.00472",
+      "Cool": "0.0105",
+      "Hot": "0.0192"
+    },
+    "ukwest/StorageV2/false/RA-GRS": {
+      "Archive": "0.0043",
+      "Cold": "0.0115",
+      "Cool": "0.02625",
+      "Hot": "0.048"
+    },
+    "ukwest/StorageV2/true/GRS": {
+      "Archive": "0.0043",
+      "Cold": "0.00922",
+      "Cool": "0.021",
+      "Hot": "0.038"
+    },
+    "ukwest/StorageV2/true/LRS": {
+      "Archive": "0.0025",
+      "Cold": "0.00472",
+      "Cool": "0.011",
+      "Hot": "0.019"
+    },
+    "ukwest/StorageV2/true/RA-GRS": {
+      "Archive": "0.0043",
+      "Cold": "0.0115",
+      "Cool": "0.026",
+      "Hot": "0.048"
+    },
+    "usgovarizona/BlobStorage/false/GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0103",
+      "Cool": "0.032",
+      "Hot": "0.0592"
+    },
+    "usgovarizona/BlobStorage/false/LRS": {
+      "Archive": "0.0024",
+      "Cold": "0.00576",
+      "Cool": "0.016",
+      "Hot": "0.0296"
+    },
+    "usgovarizona/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0128",
+      "Cool": "0.04",
+      "Hot": "0.075225"
+    },
+    "usgovarizona/StorageV2/false/GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0103",
+      "Cool": "0.032",
+      "Hot": "0.0592"
+    },
+    "usgovarizona/StorageV2/false/LRS": {
+      "Archive": "0.0024",
+      "Cold": "0.00576",
+      "Cool": "0.016",
+      "Hot": "0.0296"
+    },
+    "usgovarizona/StorageV2/false/RA-GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0128",
+      "Cool": "0.04",
+      "Hot": "0.075225"
+    },
+    "usgovarizona/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.02",
+      "Hot": "0.037"
+    },
+    "usgovarizona/StorageV2/true/GRS": {
+      "Archive": "0.006",
+      "Cold": "0.0103",
+      "Cool": "0.032",
+      "Hot": "0.0592"
+    },
+    "usgovarizona/StorageV2/true/LRS": {
+      "Archive": "0.003",
+      "Cold": "0.00576",
+      "Cool": "0.016",
+      "Hot": "0.0296"
+    },
+    "usgovarizona/StorageV2/true/RA-GRS": {
+      "Archive": "0.006",
+      "Cold": "0.0128",
+      "Cool": "0.04",
+      "Hot": "0.0752"
+    },
+    "usgovtexas/BlobStorage/false/GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0103",
+      "Cool": "0.032",
+      "Hot": "0.0592"
+    },
+    "usgovtexas/BlobStorage/false/LRS": {
+      "Archive": "0.003",
+      "Cold": "0.00576",
+      "Cool": "0.016",
+      "Hot": "0.0296"
+    },
+    "usgovtexas/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0128",
+      "Cool": "0.04",
+      "Hot": "0.075225"
+    },
+    "usgovtexas/StorageV2/false/GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0103",
+      "Cool": "0.032",
+      "Hot": "0.0592"
+    },
+    "usgovtexas/StorageV2/false/LRS": {
+      "Archive": "0.003",
+      "Cold": "0.00576",
+      "Cool": "0.016",
+      "Hot": "0.0296"
+    },
+    "usgovtexas/StorageV2/false/RA-GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0128",
+      "Cool": "0.04",
+      "Hot": "0.075225"
+    },
+    "usgovtexas/StorageV2/true/GRS": {
+      "Archive": "0.006",
+      "Cold": "0.0103",
+      "Cool": "0.032",
+      "Hot": "0.0592"
+    },
+    "usgovtexas/StorageV2/true/LRS": {
+      "Archive": "0.003",
+      "Cold": "0.00576",
+      "Cool": "0.016",
+      "Hot": "0.0296"
+    },
+    "usgovtexas/StorageV2/true/RA-GRS": {
+      "Archive": "0.006",
+      "Cold": "0.0128",
+      "Cool": "0.04",
+      "Hot": "0.0752"
+    },
+    "usgovvirginia/BlobStorage/false/GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0103",
+      "Cool": "0.032",
+      "Hot": "0.0592"
+    },
+    "usgovvirginia/BlobStorage/false/LRS": {
+      "Archive": "0.0024",
+      "Cold": "0.00576",
+      "Cool": "0.016",
+      "Hot": "0.0296"
+    },
+    "usgovvirginia/BlobStorage/false/RA-GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0128",
+      "Cool": "0.04",
+      "Hot": "0.075225"
+    },
+    "usgovvirginia/StorageV2/false/GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0103",
+      "Cool": "0.032",
+      "Hot": "0.0592"
+    },
+    "usgovvirginia/StorageV2/false/GZRS": {
+      "Cold": "0.0109",
+      "Cool": "0.035",
+      "Hot": "0.053673"
+    },
+    "usgovvirginia/StorageV2/false/LRS": {
+      "Archive": "0.0024",
+      "Cold": "0.00576",
+      "Cool": "0.016",
+      "Hot": "0.0296"
+    },
+    "usgovvirginia/StorageV2/false/RA-GRS": {
+      "Archive": "0.0054",
+      "Cold": "0.0128",
+      "Cool": "0.04",
+      "Hot": "0.075225"
+    },
+    "usgovvirginia/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0136",
+      "Cool": "0.027059",
+      "Hot": "0.065"
+    },
+    "usgovvirginia/StorageV2/false/ZRS": {
+      "Cold": "0.0064",
+      "Cool": "0.02",
+      "Hot": "0.037"
+    },
+    "usgovvirginia/StorageV2/true/GRS": {
+      "Archive": "0.006",
+      "Cold": "0.0103",
+      "Cool": "0.032",
+      "Hot": "0.0592"
+    },
+    "usgovvirginia/StorageV2/true/GZRS": {
+      "Cold": "0.0109",
+      "Cool": "0.0525",
+      "Hot": "0.0526"
+    },
+    "usgovvirginia/StorageV2/true/LRS": {
+      "Archive": "0.003",
+      "Cold": "0.00576",
+      "Cool": "0.016",
+      "Hot": "0.0296"
+    },
+    "usgovvirginia/StorageV2/true/RA-GRS": {
+      "Archive": "0.006",
+      "Cold": "0.0128",
+      "Cool": "0.04",
+      "Hot": "0.0752"
+    },
+    "usgovvirginia/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0136",
+      "Cool": "0.0425",
+      "Hot": "0.065"
+    },
+    "usgovvirginia/StorageV2/true/ZRS": {
+      "Cold": "0.0064",
+      "Cool": "0.02",
+      "Hot": "0.037"
+    },
+    "westcentralus/BlobStorage/false/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.00792",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "westcentralus/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.00432",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "westcentralus/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0099",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "westcentralus/StorageV2/false/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.00792",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "westcentralus/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.00432",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "westcentralus/StorageV2/false/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0099",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "westcentralus/StorageV2/true/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.00792",
+      "Cool": "0.02",
+      "Hot": "0.037"
+    },
+    "westcentralus/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.00432",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "westcentralus/StorageV2/true/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0099",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "westeurope/BlobStorage/false/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0392"
+    },
+    "westeurope/BlobStorage/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "westeurope/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "westeurope/StorageV2/false/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.0392"
+    },
+    "westeurope/StorageV2/false/GZRS": {
+      "Cold": "0.0086",
+      "Cool": "0.0231",
+      "Hot": "0.046"
+    },
+    "westeurope/StorageV2/false/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.0196"
+    },
+    "westeurope/StorageV2/false/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "westeurope/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0108",
+      "Cool": "0.028875",
+      "Hot": "0.0575"
+    },
+    "westeurope/StorageV2/false/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.0131",
+      "Hot": "0.024"
+    },
+    "westeurope/StorageV2/true/GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0081",
+      "Cool": "0.02",
+      "Hot": "0.039"
+    },
+    "westeurope/StorageV2/true/GZRS": {
+      "Cold": "0.0086",
+      "Cool": "0.028",
+      "Hot": "0.044"
+    },
+    "westeurope/StorageV2/true/LRS": {
+      "Archive": "0.0018",
+      "Cold": "0.0045",
+      "Cool": "0.01",
+      "Hot": "0.02"
+    },
+    "westeurope/StorageV2/true/RA-GRS": {
+      "Archive": "0.00279",
+      "Cold": "0.0101",
+      "Cool": "0.025",
+      "Hot": "0.049"
+    },
+    "westeurope/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0108",
+      "Cool": "0.024",
+      "Hot": "0.058"
+    },
+    "westeurope/StorageV2/true/ZRS": {
+      "Cold": "0.005",
+      "Cool": "0.013",
+      "Hot": "0.024"
+    },
+    "westindia/BlobStorage/false/GRS": {
+      "Cold": "0.0104",
+      "Cool": "0.0304",
+      "Hot": "0.04"
+    },
+    "westindia/BlobStorage/false/LRS": {
+      "Cold": "0.00497",
+      "Cool": "0.0152",
+      "Hot": "0.02"
+    },
+    "westindia/BlobStorage/false/RA-GRS": {
+      "Cold": "0.013",
+      "Cool": "0.038",
+      "Hot": "0.05"
+    },
+    "westindia/StorageV2/false/GRS": {
+      "Cold": "0.0104",
+      "Cool": "0.0304",
+      "Hot": "0.04"
+    },
+    "westindia/StorageV2/false/LRS": {
+      "Cold": "0.00497",
+      "Cool": "0.0152",
+      "Hot": "0.02"
+    },
+    "westindia/StorageV2/false/RA-GRS": {
+      "Cold": "0.013",
+      "Cool": "0.038",
+      "Hot": "0.05"
+    },
+    "westindia/StorageV2/true/GRS": {
+      "Cold": "0.0104",
+      "Cool": "0.03",
+      "Hot": "0.04"
+    },
+    "westindia/StorageV2/true/LRS": {
+      "Cold": "0.00497",
+      "Cool": "0.015",
+      "Hot": "0.02"
+    },
+    "westindia/StorageV2/true/RA-GRS": {
+      "Cold": "0.013",
+      "Cool": "0.038",
+      "Hot": "0.05"
+    },
+    "westus/BlobStorage/false/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0081",
+      "Cool": "0.023",
+      "Hot": "0.0458"
+    },
+    "westus/BlobStorage/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.0115",
+      "Hot": "0.0208"
+    },
+    "westus/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0101",
+      "Cool": "0.0288",
+      "Hot": "0.0478"
+    },
+    "westus/StorageV2/false/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0081",
+      "Cool": "0.023",
+      "Hot": "0.0458"
+    },
+    "westus/StorageV2/false/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.0115",
+      "Hot": "0.0208"
+    },
+    "westus/StorageV2/false/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0101",
+      "Cool": "0.0288",
+      "Hot": "0.0478"
+    },
+    "westus/StorageV2/true/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0081",
+      "Cool": "0.023",
+      "Hot": "0.046"
+    },
+    "westus/StorageV2/true/LRS": {
+      "Archive": "0.002",
+      "Cold": "0.0045",
+      "Cool": "0.0115",
+      "Hot": "0.021"
+    },
+    "westus/StorageV2/true/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0101",
+      "Cool": "0.0288",
+      "Hot": "0.048"
+    },
+    "westus2/BlobStorage/false/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.00792",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "westus2/BlobStorage/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "westus2/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0099",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "westus2/StorageV2/false/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.00792",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "westus2/StorageV2/false/GZRS": {
+      "Cold": "0.00832",
+      "Cool": "0.0225",
+      "Hot": "0.0414"
+    },
+    "westus2/StorageV2/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "westus2/StorageV2/false/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0099",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "westus2/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0104",
+      "Cool": "0.028125",
+      "Hot": "0.05175"
+    },
+    "westus2/StorageV2/false/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.0125",
+      "Hot": "0.023"
+    },
+    "westus2/StorageV2/true/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.00792",
+      "Cool": "0.02",
+      "Hot": "0.037"
+    },
+    "westus2/StorageV2/true/GZRS": {
+      "Cold": "0.00832",
+      "Cool": "0.022",
+      "Hot": "0.042"
+    },
+    "westus2/StorageV2/true/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "westus2/StorageV2/true/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0099",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "westus2/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0104",
+      "Cool": "0.022",
+      "Hot": "0.052"
+    },
+    "westus2/StorageV2/true/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.013",
+      "Hot": "0.023"
+    },
+    "westus3/BlobStorage/false/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0072",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "westus3/BlobStorage/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "westus3/BlobStorage/false/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.009",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "westus3/StorageV2/false/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0072",
+      "Cool": "0.02",
+      "Hot": "0.0368"
+    },
+    "westus3/StorageV2/false/GZRS": {
+      "Cold": "0.0076",
+      "Cool": "0.0342",
+      "Hot": "0.043056"
+    },
+    "westus3/StorageV2/false/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.0184"
+    },
+    "westus3/StorageV2/false/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.009",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "westus3/StorageV2/false/RA-GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.0225",
+      "Hot": "0.05382"
+    },
+    "westus3/StorageV2/false/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.0125",
+      "Hot": "0.023"
+    },
+    "westus3/StorageV2/true/GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.0072",
+      "Cool": "0.02",
+      "Hot": "0.037"
+    },
+    "westus3/StorageV2/true/GZRS": {
+      "Cold": "0.0076",
+      "Cool": "0.022",
+      "Hot": "0.0429"
+    },
+    "westus3/StorageV2/true/LRS": {
+      "Archive": "0.00099",
+      "Cold": "0.0036",
+      "Cool": "0.01",
+      "Hot": "0.018"
+    },
+    "westus3/StorageV2/true/RA-GRS": {
+      "Archive": "0.00299",
+      "Cold": "0.009",
+      "Cool": "0.025",
+      "Hot": "0.046"
+    },
+    "westus3/StorageV2/true/RA-GZRS": {
+      "Cold": "0.0095",
+      "Cool": "0.022",
+      "Hot": "0.0532"
+    },
+    "westus3/StorageV2/true/ZRS": {
+      "Cold": "0.004",
+      "Cool": "0.013",
+      "Hot": "0.0236"
+    }
+  }
+}

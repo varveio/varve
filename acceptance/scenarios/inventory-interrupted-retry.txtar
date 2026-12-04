@@ -1,0 +1,94 @@
+# A listing that was interrupted, and how to resume or replace it.
+# `inventory resume` carries on the interrupted inventory under the same ID.
+# `inventory create` typed again lists the storage anew instead, and when
+# that listing completes the interrupted one is deleted with its files.
+#
+# provider.py stands in for S3: while a file `hold` is beside it, it keeps
+# every request waiting; without it, it lists the seven objects of
+# example-shared, 280 bytes together. It makes `asked` when the first
+# request arrives.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+
+[windows] skip 'Windows cannot interrupt a process, and every check here follows an interrupt'
+
+env AWS_EC2_METADATA_DISABLED=true
+
+cp flag hold
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-shared --slug shared --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+
+# Interrupted, it ends with exit 130 and can be resumed.
+varve inventory create shared --anonymous &
+waitfor file asked
+! interrupt
+status 130
+
+varve inventory list shared -o json
+cp stdout first-list.json
+exec jq -e '[.total, (.items | map([.status, .resumable, .attempt, .in_use, .result]))] == [1, [["interrupted", true, 1, false, null]]]' first-list.json
+exec jq -r '.items[0].id' first-list.json
+capture FIRST stdout '\A(inv_[0-9a-v]{19}[0g])\n\z'
+varve inventory list shared
+stdout '^'${FIRST@R}' +shared +interrupted +managed '
+
+rm hold
+varve inventory resume $FIRST
+cmpvars stdout want/resumed.txt FIRST
+varve inventory show $FIRST -o json
+stdin stdout
+exec jq -e --arg first $FIRST '[.id == $first, .status, .attempt, .in_use, .resumable, .result.file_count, .result.size_bytes, .result.coverage] == [true, "completed", 2, true, false, 7, 280, "full"]'
+
+# A second listing is interrupted as the first was. It is the newest, so
+# it is first in the list.
+cp flag hold
+rm asked
+varve inventory create shared --anonymous &
+waitfor file asked
+! interrupt
+status 130
+varve inventory list shared -o json
+cp stdout list.json
+exec jq -e --arg first $FIRST '[.total, (.items | map([.status, .resumable, .attempt, .in_use])), .items[1].id == $first] == [2, [["interrupted", true, 1, false], ["completed", false, 2, true]], true]' list.json
+exec jq -r '.items[0].id' list.json
+capture SECOND stdout '\A(inv_[0-9a-v]{19}[0g])\n\z'
+exec jq -r '.items[0].location' list.json
+capture FOLDER stdout
+exists $FOLDER
+
+# Typed again, create does not carry it on: it is a new inventory at its
+# first attempt, which completes and is put in use.
+rm hold
+varve inventory create shared --anonymous -o json
+cp stdout created.json
+exec jq -r .inventory.id created.json
+capture THIRD stdout '\A(inv_[0-9a-v]{19}[0g])\n\z'
+exec jq -e --arg second $SECOND --arg first $FIRST '[.created, .inventory.id != $second, .inventory.id != $first, .inventory.status, .inventory.attempt, .inventory.in_use, .inventory.result.file_count, .inventory.result.size_bytes] == [true, true, true, "completed", 1, true, 7, 280]' created.json
+
+# The new listing is kept, in use, and so is the one it replaced; the
+# interrupted one is deleted, with its folder.
+varve inventory list shared -o json
+stdin stdout
+exec jq -e --arg first $FIRST --arg third $THIRD '[.total, (.items | map([.status, .in_use])), .items[0].id == $third, .items[1].id == $first] == [2, [["completed", true], ["completed", false]], true, true]'
+
+! varve inventory resume $SECOND -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e --arg second $SECOND '(.error | has("message") and has("details") and has("request_id")) and ([.error.code, .error.details.inventory == $second] == ["INVENTORY_NOT_FOUND", true])'
+! varve inventory resume $SECOND
+status 1
+empty stdout
+cmpvars stderr want/not-found.txt SECOND
+
+absent $FOLDER
+
+-- flag --
+-- want/resumed.txt --
+Resumed @FIRST@
+@FIRST@ completed (7 files, 280 B), in use
+-- want/not-found.txt --
+error: no inventory has the ID @SECOND@
+  to see what is recorded: varve inventory list

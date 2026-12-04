@@ -1,0 +1,5 @@
+  - code: INVALID_KEY
+    sentence: '`"KEY" is not a valid key` for `grammar`; `"KEY" is one of Varve''s own keys` for `reserved`'
+    steps:
+      - 'for `grammar`: `a key has: lowercase letters, digits, . _ and -, and starts with a letter or digit`'
+      - 'for `reserved`: `keys that begin varve. are set by Varve`'

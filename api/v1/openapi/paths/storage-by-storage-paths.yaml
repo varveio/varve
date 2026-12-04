@@ -1,0 +1,79 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+get:
+  operationId: listPaths
+  tags: [paths]
+  summary: List registered paths in one storage
+  description: >-
+    Varve reads registrations from the record. Use `under_path` to select
+    paths at or below a path. With `nearest_descendants`, Varve skips the
+    starting path and returns the first registered path on each branch.
+
+    Varve sorts the entire selection before paging, by path bytes by
+    default.
+  parameters:
+    - $ref: '../components/parameters.yaml#/UnderPathParam'
+    - $ref: '../components/parameters.yaml#/NearestDescendantsParam'
+    - $ref: '../components/parameters.yaml#/PathSortParam'
+    - $ref: '../components/parameters.yaml#/PathDirectionParam'
+    - $ref: '../components/parameters.yaml#/LimitParam'
+    - $ref: '../components/parameters.yaml#/CursorParam'
+  responses:
+    '200':
+      description: One page of registered paths.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/PathPage.yaml'
+          examples:
+            under_atlas:
+              $ref: '../components/examples/storage-by-storage-paths.yaml#/PathPageUnderAtlas'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+post:
+  operationId: registerPath
+  tags: [paths]
+  summary: Register a path and set its metadata
+  description: >-
+    Varve records the path and any description, tags or attributes you
+    supply. On a locally readable Filesystem, it checks path metadata for
+    symbolic links and spelling. The path can be absent.
+
+    A new registration normally gets a first observation from the inventory
+    in use or, when available, a live read of up to five seconds. A live
+    Bucket read can incur request charges for the Bucket owner.
+
+    A repeat returns 200 with `created: false` and applies the supplied
+    metadata as a patch.
+
+    The full rules are in spec/api/registerPath.md, beside this file.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/CreatePathRequest.yaml'
+        examples:
+          with_metadata:
+            $ref: '../components/examples/storage-by-storage-paths.yaml#/CreatePathRequestRun42'
+  responses:
+    '200':
+      description: The path was already registered.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/PathWriteResult.yaml'
+          examples:
+            repeat:
+              $ref: '../components/examples/storage-by-storage-paths.yaml#/PathWriteResultRepeat'
+    '201':
+      description: The path was registered by this call.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/PathWriteResult.yaml'
+          examples:
+            registered:
+              $ref: '../components/examples/storage-by-storage-paths.yaml#/PathWriteResultRegistered'
+    default:
+      $ref: '../components/responses.yaml#/Error'

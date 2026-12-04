@@ -1,0 +1,78 @@
+  - name: ls
+    group: paths
+    summary: List the contents of a folder or key prefix
+    usage: varve ls [TARGET]
+    operation: listEntries
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve lists one level from the inventory in use. Omit TARGET to
+      list your current folder. The folder can be unregistered.
+
+      Storage with no inventory in use is listed live. Use
+      --live to read storage directly where live listing is enabled.
+      Varve saves nothing and leaves subfolder totals unknown. The
+      Bucket owner can incur LIST request charges.
+
+      A dash in a folder's size or file count means the listing has no
+      total for it. Use varve paths TARGET to list registrations
+      instead.
+    arguments:
+      - name: TARGET
+        optional: true
+        help: A folder or key prefix; the current folder when left out
+        sends: 'Selects the folder or key prefix to list. [Rules](spec/cli/commands/ls.md#the-target-argument).'
+    flags:
+      - name: live
+        sends: 'source: live'
+        help: List one level directly from storage without saving the result
+      - name: refresh
+        sends: 'refreshPath before the inventory read, with require_full: true'
+        help: Refresh TARGET in the managed inventory in use, then read it
+      - name: sort
+        value: FIELD
+        one_of: [name, kind, size, on-disk, file-size, files, modified, registered, issue, tags]
+        sends: 'Orders the entries by the chosen field. [Rules](spec/cli/commands/ls.md#the-sort-flag).'
+        help: 'Sort by name, kind, size, on-disk, file-size, files, modified, registered, issue or tags'
+      - name: reverse
+        sends: 'direction: desc'
+        help: Reverse the sort order
+      - name: fields
+        value: NAMES
+        help: Print these columns and no others, in this order
+      - name: add-field
+        value: NAMES
+        repeatable: true
+        help: Print these columns as well, after the others
+      - name: max-duration
+        value: DURATION
+        sends: max_duration_seconds
+        needs: live
+        help: Set a time limit for the live listing
+      - name: anonymous
+        sends: 'anonymous: true'
+        needs: live
+        help: List a public Bucket live without sending credentials
+      - {use_flag: limit}
+      - {use_flag: all}
+    excludes:
+      - [limit, all]
+    columns:
+      contents:
+        - [NAME, display_name, 'the entry''s own name']
+        - [KIND, kind, '']
+        - [FILES, file_count, 'Number of files represented by this entry. [Rules](spec/cli/commands/ls.md#the-files-column).']
+        - [SIZE, size_bytes, 'Space on disk for Filesystem entries, or file length for Bucket entries and their contents. [Rules](spec/cli/commands/ls.md#the-size-column).']
+        - [MODIFIED, last_modified_at, 'Age of the most recent change to this entry or its contents. [Rules](spec/cli/commands/ls.md#the-modified-column).']
+        - [REGISTERED, registered_at, 'How long ago the entry was registered. [Rules](spec/cli/commands/ls.md#the-registered-column).']
+        - [ON DISK, allocated_bytes, 'Wide output also shows file length for Filesystems. TSV gives space on disk. [Rules](spec/cli/commands/ls.md#the-on-disk-column).']
+        - [ISSUE, issue, wide]
+        - [PATH, path, 'In TSV, show the path of the entry. [Rules](spec/cli/commands/ls.md#the-path-column).']
+        - [UNSIZED, unsized_files, 'In TSV, count files with no recorded length. [Rules](spec/cli/commands/ls.md#the-unsized-column).']
+        - [UNMEASURED, unmeasured_entries, 'In TSV, count entries with no recorded space on disk. [Rules](spec/cli/commands/ls.md#the-unmeasured-column).']
+    examples:
+      - varve ls
+      - varve ls work:atlas
+      - varve ls ./runs --sort size --reverse
+      - 'varve ls work: --fields path,size_bytes -o tsv'
+      - varve ls ./runs --live
+      - varve ls open-data:main/ --live --anonymous

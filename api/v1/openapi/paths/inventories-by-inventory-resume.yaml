@@ -1,0 +1,28 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/InventoryParam'
+post:
+  operationId: resumeInventory
+  tags: [inventories]
+  summary: Start another attempt for an interrupted inventory
+  description: |
+    Varve reuses the inventory ID and workspace and returns `pending` before
+    the new attempt finishes. The attempt continues from a checkpoint or
+    starts over. It reads a Bucket with the original inventory's access mode
+    and can bill the Bucket owner for LIST requests.
+
+    The inventory must be resumable, and the storage can have only one
+    active listing.
+
+    The full rules are in spec/api/resumeInventory.md, beside this file.
+  responses:
+    '200':
+      description: The inventory, pending again, and that this call started the attempt.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/InventoryChangeResult.yaml'
+          examples:
+            resumed:
+              $ref: '../components/examples/inventories.yaml#/InventoryChangeResultResumed'
+    default:
+      $ref: '../components/responses.yaml#/Error'

@@ -1,0 +1,38 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental.
+  The objects at or under the usage's path that have one storage
+  class.
+required: [storage_class, subtree, estimated_storage_cost]
+properties:
+  storage_class:
+    type: string
+    nullable: true
+    description: >-
+      The class as the listing names it, in the provider's own
+      spelling (`STANDARD`, `GLACIER_IR`, `NEARLINE`, `Hot`); null
+      for the objects whose class the listing does not record.
+  subtree:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: Those objects.
+  estimated_storage_cost:
+    allOf:
+      - $ref: 'EstimatedStorageCost.yaml'
+    description: What keeping them stored costs a month.
+example:
+  storage_class: STANDARD
+  subtree:
+    file_count: 322
+    size_bytes: 8250000000
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+  estimated_storage_cost:
+    monthly_usd: '0.176718'
+    billable_bytes: 8250000000
+    unpriced_objects: 0
+    unpriced_bytes: 0
+    price_basis: provider
+    objects_at_minimum: 0

@@ -1,0 +1,5 @@
+type: string
+description: The order of a sort.
+enum: [asc, desc]
+default: asc
+example: asc

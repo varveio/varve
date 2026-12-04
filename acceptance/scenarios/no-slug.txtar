@@ -1,0 +1,104 @@
+# no-slug: a Filesystem needs no slug. Added without --slug, it
+# is named by its machine and its absolute path, devbox:/path: in what is
+# printed, as a TARGET, and as a STORAGE when the path is its root. JSON
+# has the slug, null. A slug given later takes slug:path, and the
+# machine's path still names the same rows, through a server too.
+
+cp $SCENARIO_HELPERS/place-storage.jq place.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[darwin] skip 'the Mac boot volume spelling is checked by the Go tests of the address'
+
+exec sh where.sh native-mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+cp stdout place.json
+exec sh where.sh marker no-slug-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:no-slug-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+exec sh where.sh here
+capture HERE stdout
+[windows] env SEP='\'
+[!windows] env SEP='/'
+exec jq -r .mount place.json
+capture MOUNT stdout
+exec jq -r .lab place.json
+capture LAB stdout
+mkdir lab/atlas lab/runs
+
+varve machine edit --slug devbox
+varve storage add lab
+stdout '\AAdded Filesystem devbox:'${MOUNT@R}'\n'
+
+varve storage list -o json
+cp stdout local.json
+exec jq -e --arg mount $MOUNT '[.items[] | select(.kind == "filesystem") | [has("slug"), .slug, .settings.path]] == [[true, null, $mount]]' local.json
+exec jq -r '.items[] | select(.kind == "filesystem") | .id' local.json
+capture ID stdout '\A(fs_[0-9a-v]{19}[0g])\n\z'
+
+# The table shows the address of the root, which a person types; TSV
+# prints the slug itself, null as \N.
+varve storage list
+stdout '^ADDRESS +KIND +URI +DESCRIPTION\n'
+stdout '^devbox:'${MOUNT@R}
+! stdout 'fs_'
+varve storage list -o tsv
+stdout '^slug\tkind\t'
+stdout '^\\N\tfilesystem\t'
+
+# A path on the machine is a TARGET.
+varve register devbox:${HERE}${SEP}lab${SEP}atlas --no-refresh
+stdout 'devbox:'${MOUNT@R}
+! stdout 'fs_'
+varve register devbox:${HERE}${SEP}lab${SEP}runs --no-refresh -o json
+stdin stdout
+exec jq -e --arg id $ID --arg lab $LAB '[.registration.storage_id, .registration.path] == [$id, $lab + "/runs"]'
+varve paths devbox:${HERE}${SEP}lab
+stdout 'devbox:'${HERE@R}${SEP@R}'lab'${SEP@R}'atlas'
+stdout 'devbox:'${HERE@R}${SEP@R}'lab'${SEP@R}'runs'
+! stdout 'fs_'
+
+# The root is a STORAGE; a path inside it is not.
+varve storage show devbox:$MOUNT
+stdout '^Address: +devbox:'${MOUNT@R}'$'
+! stdout '^Slug:'
+stdout '^ID: +fs_'
+! varve storage show devbox:${HERE}${SEP}lab
+cmpvars stderr want/inside.txt HERE SEP MOUNT
+
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+mkdir lab/served
+varve register devbox:${HERE}${SEP}lab${SEP}served --no-refresh -o json
+stdin stdout
+exec jq -e --arg id $ID --arg lab $LAB '[.registration.storage_id, .registration.path] == [$id, $lab + "/served"]'
+varve paths devbox:${HERE}${SEP}lab
+stdout 'devbox:'${HERE@R}${SEP@R}'lab'${SEP@R}'served'
+! stdout 'fs_'
+
+env VARVE_ENDPOINT=
+env VARVE_TOKEN_FILE=
+
+# A slug given later.
+varve storage edit devbox:$MOUNT --slug work
+stdout '\AUpdated work\n\z'
+varve paths work:$LAB
+stdout 'work:.*/atlas'
+varve show devbox:${HERE}${SEP}lab${SEP}atlas -o json
+stdin stdout
+exec jq -e --arg id $ID '.storage_id == $id'
+
+-- want/inside.txt --
+error: devbox:@HERE@@SEP@lab is inside the Filesystem devbox:@MOUNT@, not its root
+  to name the Filesystem: devbox:@MOUNT@

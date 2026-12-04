@@ -1,0 +1,131 @@
+ErrorPathNotRegistered:
+  summary: Nothing is registered at the path
+  value:
+    error:
+      code: PATH_NOT_REGISTERED
+      message: atlas/runs/43 is not registered in work
+      details:
+        storage_id: fs_d6jc2s8fctc5g3p2m7g0
+        path: atlas/runs/43
+        nearest_registered_path: atlas
+      request_id: null
+ErrorPathHasMetadata:
+  summary: Unregister refused without `force`
+  value:
+    error:
+      code: PATH_HAS_METADATA
+      message: atlas/runs/42 has a description, 1 tag and 3 attributes; unregistering it would delete them
+      details:
+        storage_id: fs_d6jc2s8fctc5g3p2m7g0
+        path: atlas/runs/42
+        description: true
+        tag_keys: [retention]
+        attribute_keys: [complete, git.commit, seed]
+      request_id: null
+ErrorInvalidKey:
+  summary: A key outside the grammar
+  value:
+    error:
+      code: INVALID_KEY
+      message: the tag key "Owner" has an uppercase letter
+      details:
+        key: Owner
+        reason: grammar
+      request_id: null
+ErrorStorageNotEmpty:
+  summary: Removing a storage refused without `force`
+  value:
+    error:
+      code: STORAGE_NOT_EMPTY
+      message: work has 2 registered paths; removing it would delete them and what is written on them
+      details:
+        storage_id: fs_d6jc2s8fctc5g3p2m7g0
+        path_count: 2
+        inventory_count: 0
+      request_id: null
+ErrorMarkerRecordedElsewhere:
+  summary: The disk at this mount is a Filesystem recorded at another path
+  description: Adding never moves a Filesystem. The message prints where the marker is; `slug` and `found_path` give a client the one command that moves the Filesystem.
+  value:
+    error:
+      code: MARKER_CONFLICT
+      message: the marker /mnt/work2/.varveio-fs names the Filesystem work, which is recorded at /mnt/work
+      details:
+        reason: recorded_elsewhere
+        marker_path: /mnt/work2/.varveio-fs
+        marker_id: fs_d6jc2s8fctc5g3p2m7g0
+        found_path: /mnt/work2
+        storage_id: fs_d6jc2s8fctc5g3p2m7g0
+        slug: work
+        machine_id: mch_d6jc2rofctc5g3p2m7f0
+        recorded_path: /mnt/work
+      request_id: null
+ErrorSlugInUse:
+  summary: The slug asked for belongs to something else
+  value:
+    error:
+      code: SLUG_IN_USE
+      message: the slug "archive" is the Bucket archive
+      details:
+        slug: archive
+        resource: bucket
+        id: bk_d6jc2u0fctc5g3p2m7hg
+      request_id: null
+ErrorInventoryRequired:
+  summary: A live read of a Bucket whose `live_listing` is off
+  value:
+    error:
+      code: INVENTORY_REQUIRED
+      message: archive is not read live (live_listing is off); refresh from its inventory, or turn live_listing on
+      details:
+        storage_id: bk_d6jc2u0fctc5g3p2m7hg
+        reason: live_listing_off
+      request_id: null
+ErrorNoInventory:
+  summary: A listing without `source` of a Filesystem that has no inventory in use; its folder was not opened
+  value:
+    error:
+      code: INVENTORY_REQUIRED
+      message: work has no inventory in use; take one, or ask for a live listing of the folder (source=live)
+      details:
+        storage_id: fs_d6jc2s8fctc5g3p2m7g0
+        reason: no_inventory
+      request_id: null
+ErrorMemberTwice:
+  summary: A body that gives the tag `team` twice
+  value:
+    error:
+      code: INVALID_REQUEST
+      message: 'the body gives tags.team twice'
+      details:
+        field: tags.team
+      request_id: null
+ErrorBodyTooLong:
+  summary: A body of more than 1 MiB
+  value:
+    error:
+      code: INVALID_REQUEST
+      message: the body is longer than 1048576 bytes
+      details:
+        limit_bytes: 1048576
+      request_id: null
+ErrorInventoryActive:
+  summary: Removing a storage while it is being listed
+  value:
+    error:
+      code: INVENTORY_ACTIVE
+      message: archive is being listed (inv_d6jf8q0fctc5g3p2m7k0); cancel that inventory first
+      details:
+        storage_id: bk_d6jc2u0fctc5g3p2m7hg
+        inventory_id: inv_d6jf8q0fctc5g3p2m7k0
+      request_id: null
+ErrorRootFromInventory:
+  summary: A refresh of a Bucket's root that asks for the inventory
+  description: 'What the inventory in use holds is read with `listEntries`, `getUsage` and a refresh of a path under the root; the root itself is only ever listed anew.'
+  value:
+    error:
+      code: INVALID_REQUEST
+      message: 'the root of archive is always listed anew: a refresh of it takes no source but live'
+      details:
+        field: source
+      request_id: null

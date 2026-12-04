@@ -1,0 +1,35 @@
+# A Bucket may belong to a cloud account of its own provider, when it is
+# added and when it is edited; a bucket at an endpoint belongs to none. A
+# refused request adds nothing.
+
+cp $SCENARIO_HELPERS/error.jq error.jq
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve storage add s3://example-archive --slug archive-lab --s3-region us-east-1 --endpoint-url https://minio.lab.example:9000 --s3-path-style -o json
+varve cloud-account add lab-aws --provider aws
+varve cloud-account add lab-gcp --provider gcp
+
+! varve storage add s3://example-linked --s3-region eu-west-1 --cloud-account lab-gcp -o json
+stdin stderr
+exec jq -c -f error.jq --args field
+stdout '^\["INVALID_REQUEST","cloud_account_id"\]$'
+! varve storage edit archive --cloud-account lab-gcp -o json
+stdin stderr
+exec jq -c -f error.jq --args field
+stdout '^\["INVALID_REQUEST","cloud_account_id"\]$'
+! varve storage edit archive-lab --cloud-account lab-aws -o json
+stdin stderr
+exec jq -c -f error.jq --args field
+stdout '^\["INVALID_REQUEST","cloud_account_id"\]$'
+
+! varve storage show example-linked -o json
+stdin stderr
+exec jq -c -f error.jq --args storage
+stdout '^\["STORAGE_NOT_FOUND","example-linked"\]$'
+
+varve storage edit archive --cloud-account lab-aws
+varve cloud-account show lab-aws -o json
+cp stdout account.json
+varve storage show archive -o json
+stdin stdout
+exec jq -e --slurpfile account account.json '.cloud_account_id == $account[0].id and $account[0].bucket_count == 1'

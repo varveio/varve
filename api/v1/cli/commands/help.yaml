@@ -1,0 +1,18 @@
+  - name: help
+    group: other
+    summary: Show help for a command or a topic
+    usage: varve help [COMMAND...|TOPIC]
+    operation: '-'
+    description: |
+      Without an argument, Varve shows the main help page. Varve reads no
+      record and contacts no server.
+
+      Topics: {{topics}}.
+    arguments:
+      - name: COMMAND
+        optional: true
+        repeatable: true
+        help: A command, such as storage add; or a topic
+    examples:
+      - varve help storage add
+      - varve help targets

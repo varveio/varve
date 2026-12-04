@@ -1,0 +1,27 @@
+type: object
+description: >-
+  The space of a disk as the operating system reports it. A `Space`
+  does not say when: each member that holds one says which moment
+  its figures are of. `Mount.space` is the space now, at the
+  request; a `MeasuredSpace` is a `Space` that was kept, with the
+  time it was read.
+required: [total_bytes, free_bytes, available_bytes]
+properties:
+  total_bytes:
+    type: integer
+    format: int64
+    minimum: 1
+  free_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    description: Free on the filesystem, space reserved for the superuser included.
+  available_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    description: What an ordinary user could still write.
+example:
+  total_bytes: 1000204886016
+  free_bytes: 412316860416
+  available_bytes: 361301037056

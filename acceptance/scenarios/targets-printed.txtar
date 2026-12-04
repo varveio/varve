@@ -1,0 +1,129 @@
+# targets-printed: what is printed can be typed. find, paths and show print a
+# path as slug:path; the next step of an error is a command that runs as
+# it is printed, even for a folder with a space in its name; and a
+# storage and a machine, printed by slug, are taken where a STORAGE or a
+# MACHINE is asked for, as is the ID that JSON gives.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program targets-on-a-marked-disk. A condition names a program bare, so
+# PATH is that program's folder alone while the condition is read.
+exec sh where.sh marker targets-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:targets-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+# HERE is this folder as the system resolves it, LAB the registered path
+# of lab, both worked out without Varve.
+exec pwd -P
+capture HERE stdout
+exec sh lab-path.sh
+capture LAB stdout
+exec sh mkfiles.sh
+
+varve machine edit --slug devbox
+capture MCH stdout '^ID: +(mch_[0-9a-v]{19}[0g])$'
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+varve register lab/atlas --no-refresh
+varve register lab/atlas2 --no-refresh
+varve register archive:atlas/2026/ --no-refresh
+varve register archive:atlas/2026/report.pdf --no-refresh
+
+# The width of PATH moves with the place of the work directory.
+varve find lab
+stdout '^work:'${LAB@R}' +directory +6 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago$'
+stdout '^work:'${LAB@R}'/atlas +— +— +— +never$'
+
+varve paths lab
+stdout '^work:'${LAB@R}'/atlas +— +— +— +never$'
+
+varve find archive:
+cmp stdout want/find-archive.txt
+
+varve show work:$LAB/atlas
+capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/show-atlas.txt LAB REGISTERED
+
+# The sentence prints the path bare, and the step prints it so that a
+# shell reads it as one word. words.sh reads the step as a shell does and
+# writes its words, one a line; the third is the target, registered here.
+! varve show 'lab/my new'
+status 1
+empty stdout
+[!windows] cmpvars stderr want/my-new.txt LAB
+[windows] cmpvars stderr want/my-new-windows.txt LAB
+cp stderr got.txt
+exec sh words.sh 'to register it' got.txt
+cp stdout words.txt
+exec sed -n 3p words.txt
+capture STEP stdout
+varve register $STEP --no-refresh
+varve show 'lab/my new' -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/my-new.json FS LAB
+
+varve storage show work: -o json
+stdin stdout
+exec jq -e --arg fs $FS '.id == $fs'
+varve storage show $FS -o json
+stdin stdout
+exec jq -e '.slug == "work"'
+varve machine show devbox: -o json
+stdin stdout
+exec jq -e --arg mch $MCH '.id == $mch'
+varve machine show $MCH -o json
+stdin stdout
+exec jq -e '.slug == "devbox"'
+
+-- lab/atlas/README.md --
+Atlas.
+-- lab/atlas2/README.md --
+Not atlas.
+-- lab/archive/keep.txt --
+A folder that has the Bucket's slug for its name.
+-- mkfiles.sh --
+# Makes the files whose names a file of this archive cannot have on every
+# system: a colon in a name.
+set -eu
+mkdir -p lab/sub 'lab/my new'
+printf 'a file\n' >'lab/work:x'
+printf 'a file\n' >'lab/nosuch:x'
+printf 'a file\n' >'lab/sub/a:b'
+-- words.sh --
+# words.sh LABEL FILE: finds in FILE the step "  LABEL: COMMAND", reads
+# COMMAND as a shell reads a command line, and writes its words, one a
+# line. The command itself is not run.
+set -eu
+label=$1
+step=$(grep -F -e "  $label: " "$2")
+command=${step#"  $label: "}
+set -f
+eval "set -- $command"
+printf '%s\n' "$@"
+-- want/find-archive.txt --
+PATH                           KIND  FILES  SIZE  REFRESHED
+archive:                       —         —     —  never
+archive:atlas/2026/            —         —     —  never
+archive:atlas/2026/report.pdf  —         —     —  never
+-- want/show-atlas.txt --
+Path:           work:@LAB@/atlas
+Registered:     @REGISTERED@
+Path measured:  never
+-- want/my-new.txt --
+error: work:@LAB@/my new is not registered
+  nearest registered path: work:@LAB@
+  to register it: varve register 'work:@LAB@/my new'
+-- want/my-new-windows.txt --
+error: work:@LAB@/my new is not registered
+  nearest registered path: work:@LAB@
+  to register it: varve register "work:@LAB@/my new"
+-- want/my-new.json --
+["@FS@","@LAB@/my new"]

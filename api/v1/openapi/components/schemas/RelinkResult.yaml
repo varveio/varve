@@ -1,0 +1,11 @@
+type: object
+description: What a relink did.
+required: [paths]
+properties:
+  paths:
+    type: array
+    description: >-
+      One item for each path moved, in path order, the path named
+      first.
+    items:
+      $ref: 'RelinkedPath.yaml'

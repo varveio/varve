@@ -1,0 +1,227 @@
+type: object
+x-experimental: true
+description: |
+  Experimental. The status of a record: `Record.status`, answered
+  to a request with `view=status` and to no other (`getRecord`,
+  *The status view* in spec/api/getRecord.md).
+
+  The full rules are in spec/api/schemas/RecordStatus.md, beside this file.
+required: [here, counts, activity, measurements]
+properties:
+  here:
+    type: object
+    description: Where the client's `location` is in the record.
+    required: [state, target, nearest]
+    properties:
+      state:
+        type: string
+        enum: [exact, registered_ancestor, no_registration, outside_recorded_filesystem, unavailable, ambiguous, conflicting]
+      target:
+        oneOf:
+          - $ref: 'StoragePath.yaml'
+          - $ref: 'NullValue.yaml'
+        nullable: true
+        x-go-type: StoragePath
+        description: >-
+          The place itself, with an empty path for a storage's
+          root. Null when the location is not placed.
+      storage_slug:
+        oneOf:
+          - $ref: 'Slug.yaml'
+          - $ref: 'NullValue.yaml'
+        nullable: true
+        x-go-type: Slug
+        description: The slug of the storage shared by the target and nearest registration, when set.
+      address:
+        type: string
+        description: The target's display address for a Filesystem without a slug, when it has a machine spelling.
+      nearest:
+        type: object
+        nullable: true
+        description: >-
+          The registered path at the place or the nearest above
+          it; null when there is none.
+        required: [target, effective_tags]
+        properties:
+          target:
+            $ref: 'StoragePath.yaml'
+          address:
+            type: string
+            description: The registration's display address for a Filesystem without a slug, when it has a machine spelling.
+          effective_tags:
+            allOf:
+              - $ref: 'EffectiveTags.yaml'
+            description: >-
+              Every tag that applies to that registered path, its
+              `Path.effective_tags`, whole, each with where it is
+              set.
+  counts:
+    type: object
+    description: What the record holds, each a count of the whole record.
+    required: [filesystem_count, bucket_count, registered_path_count]
+    properties:
+      filesystem_count:
+        type: integer
+        format: int64
+        minimum: 0
+        description: >-
+          The Filesystems the record holds, on every machine of
+          it: the `kind` `filesystem` of `listStorage`.
+      bucket_count:
+        type: integer
+        format: int64
+        minimum: 0
+        description: The Buckets the record holds.
+      registered_path_count:
+        type: integer
+        format: int64
+        minimum: 0
+        description: >-
+          The registered paths the record holds, in every storage,
+          as `queryPaths` counts them with no filter: the roots
+          are among them, and Varve's own paths are not
+          (`include_varve`).
+  activity:
+    type: object
+    description: >-
+      The inventories of the record that are on their way or
+      stopped, by `Inventory.status`, across all storages.
+    required: [pending_inventory_count, running_inventory_count, cancelling_inventory_count, interrupted_inventory_count]
+    properties:
+      pending_inventory_count:
+        type: integer
+        format: int64
+        minimum: 0
+        description: The inventories that are `pending`.
+      running_inventory_count:
+        type: integer
+        format: int64
+        minimum: 0
+        description: The inventories that are `running`.
+      cancelling_inventory_count:
+        type: integer
+        format: int64
+        minimum: 0
+        description: The inventories that are `cancelling`.
+      interrupted_inventory_count:
+        type: integer
+        format: int64
+        minimum: 0
+        description: >-
+          The inventories that are `interrupted` and not
+          superseded. An interrupted inventory is superseded when
+          a whole-storage inventory of the same storage was recorded
+          after it and is `completed`. A superseded one
+          is still an inventory and is still listed by
+          `listInventories`; it is left out here alone, which is
+          the count the command line's `Needs attention` line
+          prints.
+  measurements:
+    type: object
+    description: >-
+      What was measured when. They are facts and no faults: a path
+      may be left unrefreshed on purpose, and an observation newer
+      than an inventory says only that one read was later than the
+      other.
+    required: [never_refreshed_path_count, newer_observation_storage_count, example_storage_id]
+    properties:
+      never_refreshed_path_count:
+        type: integer
+        format: int64
+        minimum: 0
+        description: >-
+          Of the paths `counts.registered_path_count` counts,
+          those with no observation: the `observation_status`
+          `never` of `queryPaths`.
+      newer_observation_storage_count:
+        type: integer
+        format: int64
+        minimum: 0
+        description: >-
+          The storages that have an inventory in use and at least
+          one path, of those `counts.registered_path_count` counts,
+          whose observation is newer than it: its `observed_at` is after
+          the end of that inventory's listing
+          (`InventoryResult.listing_finished_at`), the inventory in
+          use of the same storage and no other, and it does not name
+          that inventory (`Observation.inventory_id`).
+      example_storage_id:
+        oneOf:
+          - $ref: 'StorageID.yaml'
+          - $ref: 'NullValue.yaml'
+        nullable: true
+        x-go-type: StorageID
+        description: >-
+          One of the storages `newer_observation_storage_count`
+          counts, to look at first: the one with the smallest ID,
+          comparing bytes. Null when that count is 0.
+  conventions_error:
+    allOf:
+      - $ref: 'ErrorBody.yaml'
+    x-experimental: true
+    description: |
+      Why the examples that were asked for (`include=conventions`,
+      or an `under` or a `tag`, which imply them) are not in the
+      answer: the error of the read that makes them, with its
+      `code` and `message`, as `Inventory.use_error` holds a
+      refusal.
+
+      The full rules are in spec/api/schemas/RecordStatus.md#conventions_error, beside this file.
+  conventions:
+    type: object
+    description: >-
+      Present only when requested, and left out, with `conventions_error` in its
+      place, when the read that makes it failed. Prefer described registered directories or prefixes,
+      nearest first, then by storage and path. Include at most one labelled shared
+      example with evidence. Label a broader sample explicitly when there is no local
+      match. Do not suggest placement for ambiguous or conflicting mappings or
+      privilege particular tag keys. Fetch one extra candidate to determine more.
+    required: [scope, under, tags, items, more]
+    properties:
+      scope: {type: string, enum: [none, nearest, broader, under]}
+      under:
+        oneOf:
+          - $ref: 'RecordScope.yaml'
+          - $ref: 'NullValue.yaml'
+        nullable: true
+        x-go-type: RecordScope
+        description: >-
+          The scope applied, as the request's `under` gave it, by
+          exact identity; null when it gave none.
+      tags:
+        allOf:
+          - $ref: 'TagFilter.yaml'
+        description: >-
+          The conditions applied, as the request's `tag` gave
+          them, by key; an empty object when it gave none.
+      more: {type: boolean, description: Additional candidates were omitted.}
+      items:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          required: [target, description, tag_values, reason, description_truncated, tags_truncated]
+          properties:
+            target:
+              $ref: 'StoragePath.yaml'
+            description: {type: string, description: Direct description capped at 256 UTF-8 bytes.}
+            tag_values:
+              allOf:
+                - $ref: 'Tags.yaml'
+              maxProperties: 4
+              description: >-
+                The values of at most four of the tags that apply
+                at the target, by key. It is a projection of its
+                effective tags that keeps each value and not where
+                it is set, which is why it is not named
+                `effective_tags`; `tags_truncated` says that keys
+                were left out.
+            reason: {type: string, enum: [nearest, shared, broader, under]}
+            description_truncated: {type: boolean}
+            tags_truncated: {type: boolean}
+example:
+  here: {state: outside_recorded_filesystem, target: null, nearest: null}
+  counts: {filesystem_count: 0, bucket_count: 0, registered_path_count: 0}
+  activity: {pending_inventory_count: 0, running_inventory_count: 0, cancelling_inventory_count: 0, interrupted_inventory_count: 0}
+  measurements: {never_refreshed_path_count: 0, newer_observation_storage_count: 0, example_storage_id: null}
+  conventions: {scope: none, under: null, tags: {}, items: [], more: false}

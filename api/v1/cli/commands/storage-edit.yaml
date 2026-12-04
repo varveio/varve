@@ -1,0 +1,126 @@
+  - name: storage edit
+    summary: Edit a Filesystem or Bucket in the record
+    usage: varve storage edit STORAGE
+    operation: updateStorage
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `storage list` for the storage as the operation answered it'
+    description: |
+      Set the slug, description, tags or settings. Varve stores the
+      description and tags on the root path. Paths in the storage inherit
+      the root's tags unless a nearer value overrides them.
+
+      Use --path to tell Varve where you mounted the same disk. Varve checks
+      the new mount and writes only to the record.
+    arguments:
+      - name: STORAGE
+        help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
+    flags:
+      - use_flag: slug
+        help: Set a new slug
+      - {use_flag: description}
+      - {use_flag: remove_description}
+      - {use_flag: tag}
+      - {use_flag: remove_tag}
+      - name: live-listing
+        sends: 'live_listing: true'
+        help: Allow direct reads. The Bucket owner pays for live listing requests
+      - name: no-live-listing
+        sends: 'live_listing: false'
+        help: Require inventory reads for browsing and non-root refreshes
+      - name: inventory-retention
+        value: RETENTION
+        sends: inventory_retention
+        help: Set retention for inventories Varve makes (latest, two or all). Varve applies it when it puts a newly completed listing in use
+      - name: no-inventory
+        sends: 'Stop using the current inventory. [Rules](spec/cli/commands/storage-edit.md#stopping-inventory-use).'
+        help: Stop using the current inventory
+      - name: path
+        value: PATH
+        sends: 'settings.path, absolute'
+        help: Record the new mount point of the same Filesystem
+      - name: anonymous
+        sends: 'anonymous: true'
+        help: Read a public Bucket without credentials
+      - name: no-anonymous
+        sends: 'anonymous: false'
+        help: Use credentials for Bucket reads again
+      - name: cloud-account
+        value: CLOUD_ACCOUNT
+        sends: 'cloud_account_id, the ID of the cloud account named'
+        help: Link the Bucket to a cloud account. A Bucket at a custom S3 endpoint cannot use this flag
+      - name: remove-cloud-account
+        sends: 'Unlink the storage from its cloud account. [Rules](spec/cli/commands/storage-edit.md#unlinking-a-cloud-account).'
+        help: Unlink the Bucket from its cloud account
+# providers:begin edit-flags
+      - name: s3-region
+        value: REGION
+        sends: settings.region
+        help: Set the S3 region
+      - name: s3-profile
+        value: NAME
+        sends: settings.profile
+        help: Use this AWS profile for Bucket reads
+      - name: remove-s3-profile
+        sends: 'Forget the Bucket’s S3 profile. [Rules](spec/cli/commands/storage-edit.md#removing-the-s3-profile).'
+        help: Clear the Bucket's AWS profile and use the cloud account's profile if it has one
+      - name: gcs-location
+        value: LOCATION
+        sends: settings.location
+        help: Set the GCS location
+      - name: gcs-location-type
+        value: TYPE
+        sends: settings.location_type
+        help: 'region, dual-region or multi-region'
+      - name: gcs-data-location
+        value: REGION
+        repeatable: true
+        sends: settings.data_locations
+        help: Set one of the two regions in a dual-region location
+      - name: remove-gcs-location
+        sends: 'Clear the recorded GCS location, location type and data regions. [Rules](spec/cli/commands/storage-edit.md#removing-the-gcs-location).'
+        help: Clear the recorded GCS location, location type and data regions
+      - name: azure-region
+        value: REGION
+        sends: settings.region
+        help: Set the Azure container's region (for example, eastus)
+      - name: azure-account-kind
+        value: KIND
+        sends: settings.account_kind
+        help: Set the Azure account kind (StorageV2 or BlobStorage)
+      - name: azure-redundancy
+        value: REDUNDANCY
+        sends: settings.redundancy
+        help: Set the Azure account redundancy (for example, LRS)
+      - name: remove-azure-pricing
+        sends: 'Clear the container’s region, account kind and redundancy. [Rules](spec/cli/commands/storage-edit.md#removing-azure-pricing).'
+        help: Clear the container's recorded region, account kind and redundancy
+      - name: all-containers
+        sends: 'all_containers: true'
+        help: Apply this container's region, account kind and redundancy to every recorded container in its storage account
+# providers:end edit-flags
+    excludes:
+      - [description, remove-description]
+      - [live-listing, no-live-listing]
+      - [anonymous, no-anonymous]
+      - [anonymous, s3-profile]
+      - [anonymous, cloud-account]
+      - [s3-profile, remove-s3-profile]
+      - [cloud-account, remove-cloud-account]
+      - [gcs-location, remove-gcs-location]
+      - [gcs-location-type, remove-gcs-location]
+      - [gcs-data-location, remove-gcs-location]
+      - [azure-region, remove-azure-pricing]
+      - [azure-account-kind, remove-azure-pricing]
+      - [azure-redundancy, remove-azure-pricing]
+    needs_one_of: any flag of its own
+    prints:
+      - 'The receipt names the updated storage. [Rules](spec/cli/commands/storage-edit.md#the-updated-line).'
+      - 'with --all-containers, under that line: `Region, account kind and redundancy written to every container of ACCOUNT`, ACCOUNT being the answer''s `settings.storage_account`'
+    examples:
+      - varve storage edit work --slug scratch --tag site=lab-3
+      - varve storage edit work --path /mnt/work2
+      - varve storage edit archive --no-live-listing
+      - varve storage edit archive --inventory-retention latest
+      - varve storage edit open-data --anonymous --remove-cloud-account
+      - varve storage edit media --azure-region eastus --azure-account-kind StorageV2 --azure-redundancy ZRS --all-containers

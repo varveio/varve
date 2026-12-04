@@ -1,0 +1,36 @@
+# Where a Bucket is priced is stated with storage edit in its provider's own
+# flags: an Azure container's region, account kind and redundancy all three
+# together, and a GCS bucket's location with its type. A flag of another
+# provider is refused, and a refused edit changes nothing.
+
+cp $SCENARIO_HELPERS/error.jq error.jq
+
+varve storage add az://mediastore/images --slug media
+varve storage show media -o json
+stdin stdout
+exec jq -S .
+cp stdout media.json
+
+! varve storage edit media --s3-profile lab-readonly -o json
+stdin stderr
+exec jq -c -f error.jq
+stdout '^\["INVALID_REQUEST"\]$'
+! varve storage edit media --azure-region eastus -o json
+stdin stderr
+exec jq -c -f error.jq
+stdout '^\["INVALID_REQUEST"\]$'
+varve storage show media -o json
+stdin stdout
+exec jq -S .
+cmp stdout media.json
+
+varve storage edit media --azure-region eastus --azure-account-kind StorageV2 --azure-redundancy LRS
+varve storage show media -o json
+stdin stdout
+exec jq -e '.settings == {"account_kind": "StorageV2", "container": "images", "redundancy": "LRS", "region": "eastus", "storage_account": "mediastore"}'
+
+varve storage add gs://example-results
+varve storage edit example-results --gcs-location us --gcs-location-type multi-region
+varve storage show example-results -o json
+stdin stdout
+exec jq -e '.settings == {"bucket": "example-results", "data_locations": null, "location": "us", "location_type": "multi-region"}'

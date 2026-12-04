@@ -1,0 +1,53 @@
+type: object
+description: >-
+  The server that answers: what it can do (`features`) and, as
+  `varve version` prints it, which build it is. The build members
+  are experimental.
+required: [features]
+properties:
+  features:
+    type: array
+    uniqueItems: true
+    items:
+      type: string
+      pattern: '^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$'
+    description: |
+      What this server can do, as a list of names, for a client that
+      works with more than one server: the record on its own
+      machine, and one `varve serve` or another.
+
+      The full rules are in spec/api/schemas/Server.md#features, beside this file.
+    example: [live.filesystem, live.s3, live.gcs, live.azure_blob, inventory.create, query.groups, file-patterns]
+  name:
+    type: string
+    x-experimental: true
+    example: varve
+  version:
+    type: string
+    x-experimental: true
+  commit:
+    type: string
+    nullable: true
+    x-experimental: true
+    description: >-
+      The commit the server was built from, as the build stamped
+      it or as the Go toolchain recorded it. Null when the build
+      holds neither, as one made outside a checkout: an unknown
+      commit is null and never a word that stands for one.
+  built_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+    x-experimental: true
+    description: >-
+      When the server was built, as the build stamped it: the
+      clock of the machine that built it, written as every
+      `Timestamp` is. Where the build has no such stamp it is the
+      time of the commit, or failing that the time the executable
+      was written; null when none of the three is known.
+  api_version:
+    type: string
+    x-experimental: true
+    description: The version of this contract the server answers, `info.version`.

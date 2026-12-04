@@ -1,0 +1,396 @@
+{
+  "service": "aws-s3",
+  "unit": "USD per GiB-month",
+  "fetched": "2026-11-24",
+  "sources": [
+    {
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/region_index.json",
+      "published": "2026-11-21T17:29:19Z"
+    },
+    {
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3GlacierDeepArchive/current/region_index.json",
+      "published": "2026-11-20T17:41:33Z"
+    }
+  ],
+  "locations": {
+    "af-south-1": {
+      "DEEP_ARCHIVE": "0.0018",
+      "EXPRESS_ONEZONE": "0.131",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.0274",
+      "ONEZONE_IA": "0.0119",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.0274",
+      "STANDARD_IA": "0.0149"
+    },
+    "ap-east-1": {
+      "DEEP_ARCHIVE": "0.002",
+      "EXPRESS_ONEZONE": "0.12",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.011",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "ap-east-2": {
+      "DEEP_ARCHIVE": "0.002",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.0225",
+      "ONEZONE_IA": "0.0099",
+      "REDUCED_REDUNDANCY": "0.02376",
+      "STANDARD": "0.0225",
+      "STANDARD_IA": "0.01242"
+    },
+    "ap-northeast-1": {
+      "DEEP_ARCHIVE": "0.002",
+      "EXPRESS_ONEZONE": "0.124",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.011",
+      "REDUCED_REDUNDANCY": "0.0264",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "ap-northeast-2": {
+      "DEEP_ARCHIVE": "0.002",
+      "EXPRESS_ONEZONE": "0.12",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.011",
+      "REDUCED_REDUNDANCY": "0.0251",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "ap-northeast-3": {
+      "DEEP_ARCHIVE": "0.002",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.011",
+      "REDUCED_REDUNDANCY": "0.0264",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "ap-south-1": {
+      "DEEP_ARCHIVE": "0.002",
+      "EXPRESS_ONEZONE": "0.124",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.011",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "ap-south-2": {
+      "DEEP_ARCHIVE": "0.002",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.011",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "ap-southeast-1": {
+      "DEEP_ARCHIVE": "0.002",
+      "EXPRESS_ONEZONE": "0.12",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.011",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "ap-southeast-2": {
+      "DEEP_ARCHIVE": "0.002",
+      "EXPRESS_ONEZONE": "0.12",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.011",
+      "REDUCED_REDUNDANCY": "0.0264",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "ap-southeast-3": {
+      "DEEP_ARCHIVE": "0.002",
+      "EXPRESS_ONEZONE": "0.12",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.011",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "ap-southeast-4": {
+      "DEEP_ARCHIVE": "0.002",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.011",
+      "REDUCED_REDUNDANCY": "0.0264",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "ap-southeast-5": {
+      "DEEP_ARCHIVE": "0.0018",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.0045",
+      "INTELLIGENT_TIERING": "0.0225",
+      "ONEZONE_IA": "0.0099",
+      "REDUCED_REDUNDANCY": "0.0216",
+      "STANDARD": "0.0225",
+      "STANDARD_IA": "0.01242"
+    },
+    "ap-southeast-6": {
+      "DEEP_ARCHIVE": "0.0021",
+      "GLACIER": "0.004725",
+      "GLACIER_IR": "0.00525",
+      "INTELLIGENT_TIERING": "0.02625",
+      "ONEZONE_IA": "0.01155",
+      "REDUCED_REDUNDANCY": "0.02772",
+      "STANDARD": "0.02625",
+      "STANDARD_IA": "0.01449"
+    },
+    "ap-southeast-7": {
+      "DEEP_ARCHIVE": "0.0018",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.0045",
+      "INTELLIGENT_TIERING": "0.0225",
+      "ONEZONE_IA": "0.0099",
+      "REDUCED_REDUNDANCY": "0.0216",
+      "STANDARD": "0.0225",
+      "STANDARD_IA": "0.01242"
+    },
+    "ca-central-1": {
+      "DEEP_ARCHIVE": "0.0018",
+      "EXPRESS_ONEZONE": "0.12",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.01104",
+      "REDUCED_REDUNDANCY": "0.0264",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "ca-west-1": {
+      "DEEP_ARCHIVE": "0.0018",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.01104",
+      "REDUCED_REDUNDANCY": "0.0264",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "eu-central-1": {
+      "DEEP_ARCHIVE": "0.0018",
+      "EXPRESS_ONEZONE": "0.118",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.0245",
+      "ONEZONE_IA": "0.0108",
+      "REDUCED_REDUNDANCY": "0.026",
+      "STANDARD": "0.0245",
+      "STANDARD_IA": "0.0135"
+    },
+    "eu-central-2": {
+      "DEEP_ARCHIVE": "0.00198",
+      "GLACIER": "0.004455",
+      "GLACIER_IR": "0.0055",
+      "INTELLIGENT_TIERING": "0.02695",
+      "ONEZONE_IA": "0.01188",
+      "REDUCED_REDUNDANCY": "0.0286",
+      "STANDARD": "0.02695",
+      "STANDARD_IA": "0.01485"
+    },
+    "eu-north-1": {
+      "DEEP_ARCHIVE": "0.00099",
+      "EXPRESS_ONEZONE": "0.11",
+      "GLACIER": "0.0036",
+      "GLACIER_IR": "0.004",
+      "INTELLIGENT_TIERING": "0.023",
+      "ONEZONE_IA": "0.01",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.023",
+      "STANDARD_IA": "0.0125"
+    },
+    "eu-south-1": {
+      "DEEP_ARCHIVE": "0.0018",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.024",
+      "ONEZONE_IA": "0.0105",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.024",
+      "STANDARD_IA": "0.0131"
+    },
+    "eu-south-2": {
+      "DEEP_ARCHIVE": "0.0018",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.023",
+      "ONEZONE_IA": "0.01",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.023",
+      "STANDARD_IA": "0.0125"
+    },
+    "eu-west-1": {
+      "DEEP_ARCHIVE": "0.00099",
+      "EXPRESS_ONEZONE": "0.11",
+      "GLACIER": "0.0036",
+      "GLACIER_IR": "0.004",
+      "INTELLIGENT_TIERING": "0.023",
+      "ONEZONE_IA": "0.01",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.023",
+      "STANDARD_IA": "0.0125"
+    },
+    "eu-west-2": {
+      "DEEP_ARCHIVE": "0.0018",
+      "EXPRESS_ONEZONE": "0.115",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.024",
+      "ONEZONE_IA": "0.01048",
+      "REDUCED_REDUNDANCY": "0.0252",
+      "STANDARD": "0.024",
+      "STANDARD_IA": "0.0131"
+    },
+    "eu-west-3": {
+      "DEEP_ARCHIVE": "0.0018",
+      "EXPRESS_ONEZONE": "0.115",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.024",
+      "ONEZONE_IA": "0.01048",
+      "REDUCED_REDUNDANCY": "0.0252",
+      "STANDARD": "0.024",
+      "STANDARD_IA": "0.0131"
+    },
+    "il-central-1": {
+      "DEEP_ARCHIVE": "0.0018",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.01104",
+      "REDUCED_REDUNDANCY": "0.0264",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "me-central-1": {
+      "DEEP_ARCHIVE": "0.0018",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.01104",
+      "REDUCED_REDUNDANCY": "0.0264",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "me-south-1": {
+      "DEEP_ARCHIVE": "0.0018",
+      "GLACIER": "0.00405",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.025",
+      "ONEZONE_IA": "0.01104",
+      "REDUCED_REDUNDANCY": "0.0264",
+      "STANDARD": "0.025",
+      "STANDARD_IA": "0.0138"
+    },
+    "mx-central-1": {
+      "DEEP_ARCHIVE": "0.002",
+      "GLACIER": "0.00378",
+      "GLACIER_IR": "0.0042",
+      "INTELLIGENT_TIERING": "0.02415",
+      "ONEZONE_IA": "0.0105",
+      "REDUCED_REDUNDANCY": "0.0252",
+      "STANDARD": "0.02415",
+      "STANDARD_IA": "0.013125"
+    },
+    "sa-east-1": {
+      "DEEP_ARCHIVE": "0.0032",
+      "EXPRESS_ONEZONE": "0.194",
+      "GLACIER": "0.00765",
+      "GLACIER_IR": "0.0083",
+      "INTELLIGENT_TIERING": "0.0405",
+      "ONEZONE_IA": "0.0177",
+      "REDUCED_REDUNDANCY": "0.0326",
+      "STANDARD": "0.0405",
+      "STANDARD_IA": "0.0221"
+    },
+    "us-east-1": {
+      "DEEP_ARCHIVE": "0.00099",
+      "EXPRESS_ONEZONE": "0.11",
+      "GLACIER": "0.0036",
+      "GLACIER_IR": "0.004",
+      "INTELLIGENT_TIERING": "0.023",
+      "ONEZONE_IA": "0.01",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.023",
+      "STANDARD_IA": "0.0125"
+    },
+    "us-east-2": {
+      "DEEP_ARCHIVE": "0.00099",
+      "EXPRESS_ONEZONE": "0.11",
+      "GLACIER": "0.0036",
+      "GLACIER_IR": "0.004",
+      "INTELLIGENT_TIERING": "0.023",
+      "ONEZONE_IA": "0.01",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.023",
+      "STANDARD_IA": "0.0125"
+    },
+    "us-gov-east-1": {
+      "DEEP_ARCHIVE": "0.0024",
+      "GLACIER": "0.0054",
+      "GLACIER_IR": "0.0064",
+      "INTELLIGENT_TIERING": "0.039",
+      "ONEZONE_IA": "0.016",
+      "REDUCED_REDUNDANCY": "0.0312",
+      "STANDARD": "0.039",
+      "STANDARD_IA": "0.02"
+    },
+    "us-gov-west-1": {
+      "DEEP_ARCHIVE": "0.0024",
+      "GLACIER": "0.0054",
+      "GLACIER_IR": "0.0064",
+      "INTELLIGENT_TIERING": "0.039",
+      "ONEZONE_IA": "0.016",
+      "REDUCED_REDUNDANCY": "0.0312",
+      "STANDARD": "0.039",
+      "STANDARD_IA": "0.02"
+    },
+    "us-west-1": {
+      "DEEP_ARCHIVE": "0.002",
+      "EXPRESS_ONEZONE": "0.126",
+      "GLACIER": "0.0045",
+      "GLACIER_IR": "0.005",
+      "INTELLIGENT_TIERING": "0.026",
+      "ONEZONE_IA": "0.0115",
+      "REDUCED_REDUNDANCY": "0.0264",
+      "STANDARD": "0.026",
+      "STANDARD_IA": "0.0144"
+    },
+    "us-west-2": {
+      "DEEP_ARCHIVE": "0.00099",
+      "EXPRESS_ONEZONE": "0.11",
+      "GLACIER": "0.0036",
+      "GLACIER_IR": "0.004",
+      "INTELLIGENT_TIERING": "0.023",
+      "ONEZONE_IA": "0.01",
+      "REDUCED_REDUNDANCY": "0.024",
+      "STANDARD": "0.023",
+      "STANDARD_IA": "0.0125"
+    }
+  }
+}

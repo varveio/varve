@@ -1,0 +1,73 @@
+# The owner publishes at the cut by downloading the workflow artifact and
+# attaching its files to a draft GitHub release by hand.
+name: Release dry run
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit SHA in this repository to build
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Build release archives
+        env:
+          RELEASE_COMMIT: ${{ inputs.commit }}
+        run: |
+          if [[ ! $RELEASE_COMMIT =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "Supply a full commit SHA" >&2
+            exit 1
+          fi
+          ./scripts/release/build.sh "$RELEASE_COMMIT"
+      - name: Verify release checksums
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Verify the Windows amd64 ZIP
+        working-directory: dist
+        run: |
+          archive=varve_windows_amd64.zip
+          unzip -t "$archive"
+          entries=$(unzip -Z1 "$archive")
+          for file in varve.exe LICENSE NOTICE THIRD_PARTY_NOTICES; do
+            if ! grep -Fxq -- "$file" <<< "$entries"; then
+              echo "$archive is missing $file" >&2
+              exit 1
+            fi
+          done
+      - name: Attest release archives and checksums
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            dist/varve_*.tar.gz
+            dist/varve_*.zip
+            dist/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: varve-release-${{ inputs.commit }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0

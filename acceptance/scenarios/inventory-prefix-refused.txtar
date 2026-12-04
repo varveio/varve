@@ -1,0 +1,33 @@
+# The server rejects scope_prefix in a create request before resolving the
+# storage. It records no inventory and creates no listing directory.
+
+cp $SCENARIO_HELPERS/machines-http-call.sh call.sh
+
+mkdir lab
+varve storage add lab --slug work
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1 --endpoint-url http://127.0.0.1:1 --anonymous
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+
+exec sh call.sh POST /storage/work/inventories - body.txt
+stdout '^400$'
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details == {"field":"scope_prefix"}' body.json
+
+exec sh call.sh POST /storage/archive/inventories - body.txt
+stdout '^400$'
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details == {"field":"scope_prefix"}' body.json
+
+exec sh call.sh POST /storage/missing/inventories - body.txt
+stdout '^400$'
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details == {"field":"scope_prefix"}' body.json
+
+exec sh call.sh GET /inventories
+stdout '^200$'
+exec jq -e '. == {"items":[],"total":0,"next_cursor":null}' body.json
+absent $VARVE_HOME/inventories
+
+-- body.txt --
+{"scope_prefix":"data"}

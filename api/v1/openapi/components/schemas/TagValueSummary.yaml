@@ -1,0 +1,18 @@
+type: object
+description: One value a tag key is set to.
+required: [value, path_count]
+properties:
+  value:
+    $ref: 'TagValue.yaml'
+  path_count:
+    type: integer
+    format: int64
+    minimum: 1
+    description: >-
+      The registered paths counted under this value: under the
+      basis `set` those the key is set to this value on, and under
+      `effective` those whose effective value of the key is this
+      one, inherited or not (`listTagValues`).
+example:
+  value: scratch
+  path_count: 1

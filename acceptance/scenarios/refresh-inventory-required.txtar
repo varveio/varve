@@ -1,0 +1,69 @@
+# With live listing off, a refresh reads the inventory in use and never
+# the disk instead: with no inventory it is refused. A limit belongs to a
+# live read, so with the inventory as the source it is refused as a
+# mistake in the request. Neither refusal publishes anything, and nothing
+# here starts a listing.
+
+cp $SCENARIO_HELPERS/error.jq error.jq
+cp $SCENARIO_HELPERS/members.jq members.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and the scenario cannot add it to this one. where.sh makes bin/NAME when
+# it is so; PATH is that one folder while the condition is read.
+exec sh where.sh marker refresh-inventory-required-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:refresh-inventory-required-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+# lab/data holds a.txt, and its registered sub/ has gone: absent.
+varve register lab/data --no-refresh
+varve register lab/data/sub --no-refresh
+rm lab/data/sub
+varve refresh lab/data
+varve show lab/data -o json
+stdin stdout
+exec jq -S .
+cp stdout data-before.json
+
+varve storage edit work --no-live-listing
+! varve refresh lab/data -o json
+status 1
+stdin stderr
+exec jq -c -f error.jq --args reason
+stdout '^\["INVENTORY_REQUIRED","no_inventory"\]$'
+
+! varve refresh lab/data --max-entries 5 -o json
+status 1
+stdin stderr
+exec jq -c -f error.jq --args field
+stdout '^\["INVALID_REQUEST","max_entry_count"\]$'
+
+varve show lab/data -o json
+stdin stdout
+exec jq -S .
+cmp stdout data-before.json
+
+# With the setting on again the same request reads the disk, lab/data and
+# the path under it.
+varve storage edit work --live-listing
+varve refresh lab/data -o json
+stdin stdout
+exec jq -c -f members.jq --args source inventory_id updated_count
+stdout '^\["live",null,2\]$'
+
+# No refusal and no live read started a listing.
+varve inventory list -o json
+stdin stdout
+exec jq -c -f members.jq --args total items next_cursor
+stdout '^\[0,\[\],null\]$'
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta

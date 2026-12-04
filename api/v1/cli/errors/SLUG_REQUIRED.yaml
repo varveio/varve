@@ -1,0 +1,4 @@
+  - code: SLUG_REQUIRED
+    sentence: 'Explain why the resource needs a different slug. [Rules](spec/cli/errors-storage.md#the-required-slug-sentence).'
+    steps:
+      - 'Suggest a slug and show how to supply it. [Rules](spec/cli/errors-storage.md#the-suggested-slug-step).'

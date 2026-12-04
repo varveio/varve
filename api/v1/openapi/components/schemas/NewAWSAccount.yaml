@@ -1,0 +1,8 @@
+type: object
+description: What only an AWS cloud account takes when it is added. Refused for any other provider.
+additionalProperties: false
+properties:
+  profile:
+    $ref: 'settings-schemas.yaml#/AWSProfile'
+example:
+  profile: lab-readonly

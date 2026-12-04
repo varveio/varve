@@ -1,0 +1,9 @@
+  - code: INVALID_PATH
+    sentence: 'Use the server’s message, except for `ls` with `not_in_inventory` and the target refusals the CLI words itself. [Rules](spec/cli/errors-paths.md#the-invalid-path-sentence).'
+    message: 'Names the path and says why. For a symbolic link it holds the words `symbolic link`.'
+    steps:
+      - 'After a leading `/` following a Filesystem slug, show how to name the path on the machine that owns the Filesystem. [Rules](spec/cli/errors-paths.md#the-machine-path-step).'
+      - 'for a relative path after a machine slug or the machine alone where a path is required: `a path on MACHINE looks like: MACHINE:/…`'
+      - 'For a `..` after a link or an uninspectable component, ask for a path that names the intended folder directly. [Rules](spec/cli/errors-paths.md#the-parent-component-step).'
+      - 'For `ls` with `not_in_inventory`, where live listing applies, show how to list the path live. [Rules](spec/cli/errors-paths.md#the-live-read-after-a-missing-inventory-entry).'
+    made_by_the_command_line: 'For `HEAD:REST`, with `details.path` the `REST`. For a `..` after a symbolic link or after a component that cannot be inspected, with `details.path` the word as it was typed and `details.reason` `dotdot_across_link`, the same for both.'

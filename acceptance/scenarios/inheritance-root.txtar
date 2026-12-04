@@ -1,0 +1,31 @@
+# inheritance-root: a tag on the root of a storage reaches every path in
+# it, and removed there it is gone below. The root's path is the empty
+# string, so inherited is what says the value comes from above.
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+varve register lab/atlas/runs/42
+
+varve tag work: site=lab-2
+varve show lab/atlas/runs/42 -o json
+stdin stdout
+exec jq -S '.effective_tags.site'
+cmp stdout want/site-from-root.json
+
+varve show lab/atlas/runs/42
+stdout '^Tags: +site=lab-2 +\(from work:\)$'
+
+varve untag work: site
+varve show lab/atlas/runs/42 -o json
+stdin stdout
+exec jq -e '.effective_tags | has("site") | not'
+
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- want/site-from-root.json --
+{
+  "inherited": true,
+  "inherited_from": "",
+  "value": "lab-2"
+}

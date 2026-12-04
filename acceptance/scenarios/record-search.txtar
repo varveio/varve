@@ -1,0 +1,99 @@
+# record-search: search finds a registered path by every term, in its
+# path, its description, a tag value set on it (in either case of ASCII
+# letters, and not one it only inherits) and an attribute's key.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+# LAB is the registered path of lab, worked out without Varve.
+[!windows] exec sh lab-path.sh
+[windows] exec jq -n -r --arg work $WORK -f lab-path-windows.jq
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+# The record, as record-edit leaves it:
+#
+#   lab/atlas          project=atlas owner=ml//dana-okafor retention=keep
+#   lab/atlas/drafts   nothing of its own, never measured
+#   lab/atlas/runs/42  retention=scratch
+varve register lab/atlas --description 'Atlas // retrieval experiments' --tag owner=ml//dana-okafor --tag project=atlas --tag retention=keep --attr rng.seed=7 --attr-json complete=true
+varve register lab/atlas/drafts --no-refresh
+varve tag lab/atlas/runs/42 retention=scratch
+
+# A search reads the whole path, the folders above lab included, wherever
+# the suite runs. So every search here has a term with // in it, which the
+# description or the owner of lab/atlas holds and no path can; terms.jq
+# stops the scenario if a registered path holds one of these terms anyway.
+exec jq -n --arg lab $LAB -f terms.jq --args '// retrieval experiments' ML//DANA-OKAFOR ml//dana no-such-word//anywhere
+
+varve search '// retrieval experiments'
+stdout '^work:'${LAB@R}'/atlas +directory +2 +(—|[0-9.]+ (B|KiB|MiB)) +[0-9]+[smhd] ago$'
+! stdout 'work:'${LAB@R}'/atlas/'
+
+varve search ML//DANA-OKAFOR -o json
+stdin stdout
+exec jq -S 'if has("next_cursor") and has("groups") then {total, matches: [.items[] | {path, match}]} else error("next_cursor or groups is missing") end'
+cmpvars stdout want/search-dana.json LAB
+
+# atlas is in the path too.
+varve search atlas rng.seed ml//dana -o json
+stdin stdout
+exec jq -S 'if has("next_cursor") and has("groups") then {total, matches: [.items[] | {path, match}]} else error("next_cursor or groups is missing") end'
+cmpvars stdout want/search-atlas-seed.json LAB
+
+varve search atlas no-such-word//anywhere -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == [] and has("next_cursor") and has("groups")'
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab-path-windows.jq --
+# The same on Windows, where a Filesystem is a drive: the work directory
+# without its drive letter, with / between folders, and then /lab.
+$work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
+-- terms.jq --
+# Stops when a path this scenario registers below lab/atlas holds one of
+# the search terms given, in either case of ASCII letters: a search for
+# that term would find the path, whatever is written on it.
+($lab + "/atlas/drafts", $lab + "/atlas/runs/42" | ascii_downcase) as $registered
+| $ARGS.positional[]
+| select(. as $term | $registered | contains($term | ascii_downcase))
+| error("the path \($registered) holds the search term \(.)")
+-- want/search-dana.json --
+{
+  "matches": [
+    {
+      "match": {
+        "fields": [
+          "tags"
+        ],
+        "keys": []
+      },
+      "path": "@LAB@/atlas"
+    }
+  ],
+  "total": 1
+}
+-- want/search-atlas-seed.json --
+{
+  "matches": [
+    {
+      "match": {
+        "fields": [
+          "path",
+          "description",
+          "tags",
+          "attributes"
+        ],
+        "keys": [
+          "rng.seed"
+        ]
+      },
+      "path": "@LAB@/atlas"
+    }
+  ],
+  "total": 1
+}

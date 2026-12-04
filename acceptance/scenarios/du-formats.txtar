@@ -1,0 +1,185 @@
+# du -o wide, tsv and json.
+
+cp $SCENARIO_HELPERS/s3-example-kept.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-kept --slug plain --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+capture BK stdout '^ID: +(bk_[0-9a-v]{20})$'
+varve inventory create plain --anonymous -o json
+stdin stdout
+exec jq -r .inventory.result.listing_finished_at
+capture AT stdout '^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)\r?$'
+rm asked
+
+# wide adds ALLOCATED (a Bucket has none), COVERAGE and what has no price.
+# The rows are matched rather than compared.
+varve du plain: -o wide
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\nPATH +FILES +SIZE +COST/MO +ALLOCATED +COVERAGE +UNPRICED\n'
+stdout '^plain: +1,507 +334\.1 TiB +≥\$2,358\* +— +full +1 file, 3\.0 GiB$'
+stdout '^empty/ +1 +0 B +\$0\* +— +full\b'
+
+# tsv has the raw numbers, the Bucket's ID and the time the inventory's
+# listing ended, and no source line.
+varve du plain:atlas/ -o tsv
+cmpvars stdout want/atlas.tsv BK AT
+
+# json is the whole overview: each level asked for, and the classes.
+# overview.jq keeps what the bucket decides and checks the IDs' form.
+varve du plain: -d 2 -o json
+empty stderr
+stdin stdout
+exec jq -S -f overview.jq
+cmp stdout want/overview.json
+
+varve du plain: -d 0 -o json
+stdin stdout
+exec jq -e '.subtree.file_count == 1507 and .children == []'
+
+absent asked
+
+-- want/atlas.tsv --
+storage_id	path	file_count	size_bytes	monthly_usd	observed_at	allocated_bytes	coverage	unpriced_objects	unpriced_bytes	price_basis	unsized_files	unmeasured_entries
+@BK@	atlas/	2	55845312266240	1196.230000	@AT@	\N	full	0	0	assumed	0	0
+@BK@	atlas/2026/	1	55834574848000	1196.000000	@AT@	\N	full	0	0	assumed	0	0
+@BK@	atlas/drafts/	1	10737418240	0.230000	@AT@	\N	full	0	0	assumed	0	0
+-- overview.jq --
+# What a `du -o json` of the Bucket answered, as the scenario built the
+# bucket: the path, its kind and entry, the coverage, the measures and,
+# level by level, each child with its own children, then the storage
+# classes. The storage's and the inventory's IDs and the time are checked
+# for their form. A member that is missing stops the scenario here.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+def measure: need(["file_count", "size_bytes", "allocated_bytes"]);
+def row:
+  need(["path", "kind", "subtree", "children"])
+  | {path, kind, files: (.subtree | measure | .file_count), size: .subtree.size_bytes,
+     children: [.children[] | row]};
+
+need(["storage_id", "path", "kind", "entry", "inventory_id", "observed_at", "coverage",
+      "unread_entries", "subtree", "direct", "children", "classes"])
+| {ids: [(.storage_id | test("^bk_[0-9a-v]{20}$")), (.inventory_id | test("^inv_[0-9a-v]{20}$")),
+         (.observed_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z$"))],
+   path, kind, entry, coverage, unread_entries,
+   subtree: (.subtree | measure), direct: (.direct | measure),
+   children: [.children[] | row],
+   classes: [.classes[] | need(["storage_class", "subtree"])
+             | {storage_class, files: (.subtree | measure | .file_count), size: .subtree.size_bytes}]}
+-- want/overview.json --
+{
+  "children": [
+    {
+      "children": [],
+      "files": 1,
+      "kind": "prefix",
+      "path": "cold/",
+      "size": 311385128960000
+    },
+    {
+      "children": [
+        {
+          "children": [],
+          "files": 1,
+          "kind": "prefix",
+          "path": "atlas/2026/",
+          "size": 55834574848000
+        },
+        {
+          "children": [],
+          "files": 1,
+          "kind": "prefix",
+          "path": "atlas/drafts/",
+          "size": 10737418240
+        }
+      ],
+      "files": 2,
+      "kind": "prefix",
+      "path": "atlas/",
+      "size": 55845312266240
+    },
+    {
+      "children": [
+        {
+          "children": [],
+          "files": 1,
+          "kind": "prefix",
+          "path": "mix/odd/",
+          "size": 3221225472
+        }
+      ],
+      "files": 2,
+      "kind": "prefix",
+      "path": "mix/",
+      "size": 110595407872
+    },
+    {
+      "children": [],
+      "files": 1500,
+      "kind": "prefix",
+      "path": "logs/",
+      "size": 1536000
+    },
+    {
+      "children": [],
+      "files": 1,
+      "kind": "prefix",
+      "path": "empty/",
+      "size": 0
+    }
+  ],
+  "classes": [
+    {
+      "files": 1,
+      "size": 311385128960000,
+      "storage_class": "GLACIER_IR"
+    },
+    {
+      "files": 1505,
+      "size": 55952687984740,
+      "storage_class": "STANDARD"
+    },
+    {
+      "files": 1,
+      "size": 3221225472,
+      "storage_class": "OUTPOSTS"
+    }
+  ],
+  "coverage": "full",
+  "direct": {
+    "allocated_bytes": null,
+    "estimated_storage_cost": {
+      "billable_bytes": 100,
+      "monthly_usd": "0.000000",
+      "objects_at_minimum": 0,
+      "price_basis": "assumed",
+      "unpriced_bytes": 0,
+      "unpriced_objects": 0
+    },
+    "file_count": 1,
+    "size_bytes": 100,
+    "unmeasured_entries": 0,
+    "unsized_files": 0
+  },
+  "entry": null,
+  "ids": [
+    true,
+    true,
+    true
+  ],
+  "kind": "prefix",
+  "path": "",
+  "subtree": {
+    "allocated_bytes": null,
+    "file_count": 1507,
+    "size_bytes": 367341038170212,
+    "unmeasured_entries": 0,
+    "unsized_files": 0
+  },
+  "unread_entries": 0
+}

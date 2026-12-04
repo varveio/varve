@@ -1,0 +1,7 @@
+anyOf:
+  - $ref: 'FilesystemPatch.yaml'
+# providers:begin patch-any-of
+  - $ref: 'patch-schemas.yaml#/S3Patch'
+  - $ref: 'patch-schemas.yaml#/GCSPatch'
+  - $ref: 'patch-schemas.yaml#/AzureBlobPatch'
+# providers:end patch-any-of

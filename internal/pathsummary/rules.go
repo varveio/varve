@@ -1,0 +1,270 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package pathsummary
+
+import (
+	"cmp"
+	"encoding/json"
+	"slices"
+	"strings"
+)
+
+type rule = SegmentRule
+
+// SegmentRule uses the versioned scanner shape. NUL followed by a type byte marks a capture.
+type SegmentRule struct {
+	Shape    string `json:"shape"`
+	Category string `json:"category,omitempty"`
+	Width    int    `json:"hex_width,omitempty"`
+	HexMask  int    `json:"excluded_hex_widths,omitempty"`
+}
+
+// Predicate matches each segment independently. Nonempty Fixed entries constrain scanner captures in path order.
+type Predicate struct {
+	Segments []SegmentRule `json:"segments"`
+	// Alternatives are complete segment paths with the same capture positions
+	// and fixed constraints. Matching any one of them admits the record.
+	Alternatives [][]SegmentRule `json:"alternative_segments,omitempty"`
+	Fixed        []string        `json:"fixed"`
+
+	// Folder, when set, is the whole predicate of a repeated-folder row,
+	// which has no Segments. No row of file names in the same answer
+	// accepts a file that it accepts.
+	Folder *FolderRule `json:"folder,omitempty"`
+}
+
+func (m *model) predicate() *Predicate {
+	if m.folder != nil {
+		return &Predicate{Folder: m.folder, Fixed: make([]string, len(m.guards))}
+	}
+	p := &Predicate{Segments: m.path, Alternatives: m.alternatives, Fixed: make([]string, len(m.guards))}
+	for i, g := range m.guards {
+		if g.Complete && !g.Multiple && g.Name == nil {
+			p.Fixed[i] = g.Min
+		}
+	}
+	return p
+}
+
+type model struct {
+	pinned       uint16
+	alternatives [][]rule
+	path         []rule
+	guards       []Evidence
+	group        tally
+	row          Row
+
+	// items are the sample entries discovery counted in the model, by
+	// their index in the sample.
+	items []int32
+
+	// folder is the predicate of a repeated-folder row, nil for a row of
+	// file names; members are its folders in the sample while the search
+	// for repeated folders runs.
+	folder  *FolderRule
+	members []*sibling
+}
+
+// A claim is one path of a rule's predicate, ranked for the files that more
+// than one learned rule matches.
+type claim struct {
+	index        int
+	path         []SegmentRule
+	fixed        []string
+	free, pinned int
+	encoded      string
+	predicate    string
+}
+
+// claimOrder lists every path of each predicate in the order the paths claim
+// a file: each file belongs to the first path that matches it. A path with
+// fewer free captures comes first, then one with more pinned captures, then
+// the lesser JSON encoding of the path, then the lesser pinned values in
+// capture order, then the lesser JSON encoding of the whole predicate. So a
+// rule that pins a folder, such as results-{1}/1/out.bin, keeps its files
+// beside a broader rule such as results-{1}/{2}/out.bin, whichever ranks
+// higher. The order is total over distinct predicates, so it does not depend
+// on the order they are given in.
+func claimOrder(predicates []*Predicate) []claim {
+	var claims []claim
+	for i, p := range predicates {
+		free := 0
+		for _, f := range p.Fixed {
+			if f == "" {
+				free++
+			}
+		}
+		whole, _ := json.Marshal(p)
+		for _, path := range append([][]SegmentRule{p.Segments}, p.Alternatives...) {
+			encoded, _ := json.Marshal(path)
+			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, encoded: string(encoded), predicate: string(whole)})
+		}
+	}
+	slices.SortStableFunc(claims, func(a, b claim) int {
+		return cmp.Or(
+			cmp.Compare(a.free, b.free),
+			cmp.Compare(b.pinned, a.pinned),
+			strings.Compare(a.encoded, b.encoded),
+			slices.Compare(a.fixed, b.fixed),
+			strings.Compare(a.predicate, b.predicate),
+		)
+	})
+	return claims
+}
+
+// Matches tests a key against the published capture constraints.
+func (p *Predicate) Matches(key string, size int64) bool {
+	if _, ok := eligible(key, size); !ok {
+		return false
+	}
+	_, ok := p.match(splitPath(key), strings.Split(key, "/"))
+	return ok
+}
+
+func (p *Predicate) acceptsLeaf(ruleShape, shape string, values []string, offset int) bool {
+	if ruleShape != shape || offset+len(values) != len(p.Fixed) {
+		return false
+	}
+	for i, v := range values {
+		if fixed := p.Fixed[offset+i]; fixed != "" && fixed != v {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Predicate) match(parts []part, raw []string) ([]part, bool) {
+	if p == nil {
+		return nil, false
+	}
+	if p.Folder != nil {
+		member, tail, ok := p.Folder.match(strings.Join(raw, "/"))
+		if !ok {
+			return nil, false
+		}
+		return p.Folder.parts(member, tail), true
+	}
+	if result, ok := p.matchPath(p.Segments, parts, raw); ok {
+		return result, true
+	}
+	for _, path := range p.Alternatives {
+		if result, ok := p.matchPath(path, parts, raw); ok {
+			return result, true
+		}
+	}
+	return nil, false
+}
+
+func (p *Predicate) matchPath(path []rule, parts []part, raw []string) ([]part, bool) {
+	if len(parts) == 0 || len(parts) != len(path) {
+		return nil, false
+	}
+	last := len(parts) - 1
+	dirs, ok := matchSegments(path[:last], p.Fixed, parts[:last], raw[:last], false)
+	if !ok {
+		return nil, false
+	}
+	offset := 0
+	for _, d := range dirs {
+		offset += len(d.values)
+	}
+	leaf := parts[last]
+	if !p.acceptsLeaf(path[last].Shape, routeShape(leaf.shape), leaf.values, offset) {
+		return nil, false
+	}
+	return parts, true
+}
+
+// categoryName excludes names already assigned to shards or reserved as literal folders.
+func categoryName(s string, hexMask int) bool {
+	return !(shortHex(s) && (hexMask&(1<<len(s)) != 0 || digits(s))) &&
+		!isDesc(s) && !slices.Contains(vocabulary.reserved, s)
+}
+
+func matchSegments(segments []rule, fixedValues []string, parts []part, raw []string, leaf bool) ([]part, bool) {
+	if len(parts) != len(segments) {
+		return nil, false
+	}
+	var matched []part
+	idx := 0
+	for i, r := range segments {
+		p := parts[i]
+		s := raw[i]
+		switch {
+		case r.Width != 0:
+			if len(s) != r.Width || !shortHex(s) {
+				return nil, false
+			}
+			p = part{r.Shape, []string{s}}
+		case r.Category != "":
+			if len(p.values) != 0 || classify(s) != r.Category || !categoryName(s, r.HexMask) {
+				return nil, false
+			}
+			p = part{r.Shape, []string{s}}
+		default:
+			if !matchesRoute(p.shape, r.Shape) {
+				if leaf && i+1 == len(parts) || r.HexMask&(1<<len(s)) != 0 || !shortHex(s) || !digits(s) {
+					return nil, false
+				}
+				p = scanSegment(s, true)
+				if !matchesRoute(p.shape, r.Shape) {
+					return nil, false
+				}
+			}
+		}
+		for _, v := range p.values {
+			if idx >= len(fixedValues) {
+				return nil, false
+			}
+			fixed := fixedValues[idx]
+			idx++
+			if fixed != "" && fixed != v {
+				return nil, false
+			}
+		}
+		if matched == nil && (r.Width != 0 || r.Category != "" || p.shape != parts[i].shape) {
+			matched = slices.Clone(parts)
+		}
+		if matched != nil {
+			matched[i] = p
+		}
+	}
+	if matched == nil {
+		return parts, true
+	}
+	return matched, true
+}
+
+// Recount genomic sidecars and other siblings against the same stem.
+// Protect the single-digit constants used to split sampled directory branches.
+func widenSiblingFields(models []*model) {
+	stems := make(map[*model]string, len(models))
+	for _, m := range models {
+		if len(m.alternatives) > 0 || m.folder != nil {
+			continue
+		}
+		leaf := m.path[len(m.path)-1].Shape
+		base := leaf
+		for _, sidecar := range vocabulary.sidecars {
+			base = strings.TrimSuffix(base, sidecar)
+		}
+		if ext := suffix(base); ext != "" {
+			stems[m] = strings.TrimSuffix(base, ext)
+		}
+	}
+	for m, stem := range stems {
+		last := len(m.path) - 1
+		for sibling, other := range stems {
+			if stem != other || len(sibling.path) != len(m.path) || sibling.path[last].Shape == m.path[last].Shape ||
+				!slices.Equal(m.path[:last], sibling.path[:last]) || len(m.guards) != len(sibling.guards) {
+				continue
+			}
+			for i, g := range sibling.guards {
+				if g.Multiple && m.pinned&(1<<i) == 0 {
+					m.row.Rule.Fixed[i] = ""
+				}
+			}
+		}
+	}
+}

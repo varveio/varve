@@ -1,0 +1,357 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/wire"
+)
+
+// inventoryWire is an inventory as the contract shows it. The record does
+// not tie its columns to the status, so the status decides here what is
+// shown: result only when completed, use_error only when completed and
+// not in use, error only when failed, finished_at exactly when ended,
+// attempt_started_at never while pending, progress only while running or
+// cancelling. A row that lacks what its status requires, or that breaks a
+// rule of the contract the schema does not hold (checkInventoryRow), is
+// not shown at all: it is an INTERNAL failure, never a partial or invalid
+// inventory. home is the record's home, which holds the folder of a
+// managed inventory.
+func inventoryWire(record storage.InventoryRecord, home string) (apiv1.Inventory, error) {
+	if err := checkInventoryRow(record); err != nil {
+		return apiv1.Inventory{}, err
+	}
+
+	status := record.Status
+	managed := record.Ownership == storage.InventoryManaged
+	location, err := inventoryLocation(record, home)
+	if err != nil {
+		return apiv1.Inventory{}, err
+	}
+
+	inventory := apiv1.Inventory{
+		ID:                extid.NewInventoryID(record.ID).String(),
+		StorageID:         record.StorageID.String(),
+		Ownership:         apiv1.InventoryOwnership(record.Ownership),
+		Status:            apiv1.InventoryStatus(status),
+		InUse:             record.InUse,
+		ScopePrefix:       record.ScopePrefix,
+		Location:          location,
+		Anonymous:         record.Anonymous,
+		StoredBytes:       record.StoredBytes,
+		CreatedAt:         wire.Time{Time: record.CreatedAt},
+		CancelRequestedAt: optionalWireTime(record.CancelRequestedAt),
+		Resumable:         managed && status == storage.InventoryInterrupted && isFolder(location),
+	}
+	if record.StorageMatch != "" {
+		match := apiv1.StorageMatch(record.StorageMatch)
+		inventory.StorageMatch = &match
+	}
+	if managed {
+		inventory.Attempt = optionalInt(record.Attempt)
+		if status != storage.InventoryPending {
+			inventory.AttemptStartedAt = optionalWireTime(record.AttemptStartedAt)
+		}
+	}
+
+	if status == storage.InventoryPending {
+		stage := apiv1.InventoryStageRequested
+		if record.Stage == storage.InventoryStageStarting {
+			stage = apiv1.InventoryStageStarting
+		}
+		inventory.Stage = &stage
+	} else if status.Listing() && record.Stage == storage.InventoryStageImporting {
+		stage := apiv1.InventoryStageImporting
+		inventory.Stage = &stage
+	}
+	if status.Active() {
+		inventory.Supervised = record.Supervised
+	}
+	if managed && status == storage.InventoryInterrupted {
+		reason := apiv1.InventoryInterruptionReason(record.InterruptionReason)
+		inventory.InterruptionReason = &reason
+		if reason := apiv1.InventoryResumeReason(record.ResumeReason); reason.Valid() {
+			inventory.ResumeReason = &reason
+			inventory.Resumable = record.ResumeReason != storage.InventoryResumeMissing
+		}
+	}
+
+	if err := showSettlement(&inventory, record); err != nil {
+		return apiv1.Inventory{}, err
+	}
+	if status.Listing() && record.Progress != nil {
+		inventory.Progress = progressWire(*record.Progress)
+	}
+	return inventory, nil
+}
+
+// checkInventoryRow refuses a row whose ownership, status, use and scope
+// the contract cannot show together: an external inventory is completed
+// and never anonymous, only a completed inventory is in use, only a
+// Bucket listed by Varve is anonymous, a managed inventory has an attempt
+// from 1, only an external inventory can have a Bucket scope or be in
+// use with a scope, and
+// only an external inventory of a Bucket has a storage match, one the
+// contract names.
+func checkInventoryRow(record storage.InventoryRecord) error {
+	managed := record.Ownership == storage.InventoryManaged
+	switch {
+	case !record.Status.Valid():
+		return invalidInventoryRow(record, "an unknown status")
+	case !managed && record.Ownership != storage.InventoryExternal:
+		return invalidInventoryRow(record, "an unknown ownership")
+	case !managed && record.Status != storage.InventoryCompleted:
+		return invalidInventoryRow(record, "an external inventory that is not completed")
+	case record.InUse && record.Status != storage.InventoryCompleted:
+		return invalidInventoryRow(record, "an inventory in use that is not completed")
+	case record.ScopePrefix != nil && (*record.ScopePrefix == "" || managed && (record.InUse || record.StorageID.Type == extid.Bucket)):
+		return invalidInventoryRow(record, "a scope prefix the contract does not allow")
+	case record.Anonymous && (!managed || record.StorageID.Type != extid.Bucket):
+		return invalidInventoryRow(record, "an anonymous listing of what is never listed so")
+	case managed && (record.Attempt == nil || *record.Attempt < 1):
+		return invalidInventoryRow(record, "no attempt for a managed inventory")
+	case record.StorageMatch != "" && (managed || record.StorageID.Type != extid.Bucket || !apiv1.StorageMatch(record.StorageMatch).Valid()):
+		return invalidInventoryRow(record, "a storage match the contract does not show")
+	}
+	return nil
+}
+
+// showSettlement shows what an inventory's end left: when it ended, and the
+// result, the listing's error or the use error its status admits.
+func showSettlement(inventory *apiv1.Inventory, record storage.InventoryRecord) error {
+	if record.Status.Active() {
+		return nil
+	}
+	if record.FinishedAt == nil {
+		return invalidInventoryRow(record, "no finish time for an inventory that has ended")
+	}
+	inventory.FinishedAt = optionalWireTime(record.FinishedAt)
+
+	var err error
+	switch record.Status {
+	case storage.InventoryCompleted:
+		if inventory.Result, err = resultWire(record); err != nil {
+			return err
+		}
+		if record.UseError != nil && !record.InUse {
+			inventory.UseError, err = useErrorSlot.body(record, *record.UseError)
+		}
+	case storage.InventoryFailed:
+		if record.ListingError == nil {
+			return invalidInventoryRow(record, "no error for an inventory that failed")
+		}
+		inventory.Error, err = listingErrorSlot.body(record, *record.ListingError)
+	}
+	return err
+}
+
+func resultWire(record storage.InventoryRecord) (*apiv1.InventoryResult, error) {
+	result := record.Result
+	if result == nil || result.FileCount == nil || result.ListingStartedAt == nil {
+		return nil, invalidInventoryRow(record, "no whole result for an inventory that completed")
+	}
+	coverage := apiv1.Coverage(result.Coverage)
+	digest := storage.ManifestDigest(result.ManifestSHA256)
+	switch _, valid := storage.ManifestSHA256(digest); {
+	case !coverage.Valid():
+		return nil, invalidInventoryRow(record, "an unknown coverage")
+	case !valid:
+		return nil, invalidInventoryRow(record, "a manifest digest that is not a SHA-256")
+	case *result.FileCount < 0 || result.SizeBytes != nil && *result.SizeBytes < 0 || result.AllocatedBytes != nil && *result.AllocatedBytes < 0:
+		return nil, invalidInventoryRow(record, "a negative figure")
+	}
+
+	shown := &apiv1.InventoryResult{
+		Coverage:          coverage,
+		UnreadEntriesOnly: result.UnreadEntriesOnly,
+		FileCount:         *result.FileCount,
+		SizeBytes:         result.SizeBytes,
+		AllocatedBytes:    result.AllocatedBytes,
+		UnsizedFiles:      result.UnsizedFiles,
+		UnmeasuredEntries: result.UnmeasuredEntries,
+		ListingStartedAt:  wire.Time{Time: *result.ListingStartedAt},
+		ListingFinishedAt: wire.Time{Time: result.ListingFinishedAt},
+		ManifestDigest:    digest,
+	}
+	if state := apiv1.InventoryResultArtifactState(result.ArtifactState); state.Valid() {
+		shown.ArtifactState = &state
+	}
+	return shown, nil
+}
+
+func progressWire(progress storage.InventoryProgress) *apiv1.InventoryProgress {
+	shown := &apiv1.InventoryProgress{
+		EntryCount:     progress.EntryCount,
+		AllocatedBytes: progress.AllocatedBytes,
+		UpdatedAt:      wire.Time{Time: progress.UpdatedAt},
+	}
+	if progress.RetainedEntryCount != nil && *progress.RetainedEntryCount >= 0 {
+		shown.RetainedEntryCount = progress.RetainedEntryCount
+	}
+	if progress.Phase.Valid() {
+		phase := apiv1.InventoryProgressPhase(progress.Phase)
+		shown.Phase = &phase
+	}
+	if progress.SizeBytes != nil {
+		shown.SizeBytes = *progress.SizeBytes
+	}
+	return shown
+}
+
+// inventoryErrorSlot is what one error member of an inventory holds: the
+// code it admits and the default message for each admitted reason.
+// The server supplies the messages so provider output never reaches them.
+type inventoryErrorSlot struct {
+	code     apiv1.ErrorCode
+	messages map[string]string
+
+	// ids is true when the details also name the storage and the
+	// inventory, which are the row's own.
+	ids bool
+}
+
+// listingErrorSlot is an inventory's error: why the listing failed.
+var listingErrorSlot = inventoryErrorSlot{
+	code: apiv1.ErrorCodeLISTINGFAILED,
+	messages: map[string]string{
+		"access_denied":  "access to storage was denied or credentials were unavailable",
+		"not_found":      "the storage to list could not be found",
+		"network":        "the listing could not reach storage over the network",
+		"configuration":  "the listing failed because of its configuration",
+		"timeout":        "the listing timed out",
+		"disk":           "the disk ran out of space while writing the listing",
+		"memory":         "the listing ran out of memory",
+		"incomplete":     "the listing ended before it covered the storage",
+		"not_listable":   "the lister cannot list this storage",
+		"host_not_found": "the host of the storage was not found",
+		"unknown":        "the listing failed for an unknown reason",
+	},
+}
+
+const inventoryUseFailureMessage = "the inventory could not be put in use"
+
+// useErrorSlot is an inventory's use_error: why it was not put in use.
+var useErrorSlot = inventoryErrorSlot{
+	code: apiv1.ErrorCodeINVENTORYNOTUSABLE,
+	messages: map[string]string{
+		"other_storage":                    inventoryUseFailureMessage,
+		"not_completed":                    inventoryUseFailureMessage,
+		"unreadable":                       inventoryUseFailureMessage,
+		"volume_changed":                   inventoryUseFailureMessage,
+		storage.UseRefusedNotOneFilesystem: inventoryUseFailureMessage,
+		storage.UseRefusedSettledByList:    inventoryUseFailureMessage,
+	},
+	ids: true,
+}
+
+// body checks the recorded code, reason and details against this slot and
+// the row's IDs. It selects a message for the reason and listing mode.
+// An invalid error prevents the row from being shown.
+func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded storage.InventoryError) (*apiv1.ErrorBody, error) {
+	if apiv1.ErrorCode(recorded.Code) != slot.code {
+		return nil, invalidInventoryRow(record, "an error of a code that member never holds")
+	}
+	reason, _ := recorded.Details["reason"].(string)
+	message, admitted := slot.messages[reason]
+	if !admitted {
+		return nil, invalidInventoryRow(record, "an error of an unknown reason")
+	}
+
+	if reason == "access_denied" && record.StorageID.Type == extid.Bucket {
+		if record.Anonymous {
+			message = "anonymous listing was denied, so check that this bucket allows public listing."
+		} else {
+			message = "access was denied or credentials were unavailable, so give the Varve server (or the command when no server is used) credentials that can list this bucket or list it anonymously if the bucket allows public listing."
+		}
+	}
+
+	details := map[string]any{"reason": reason}
+	if host, ok := recorded.Details["host"].(string); ok && reason == "host_not_found" {
+		details["host"] = host
+	}
+	if slot.ids {
+		details["storage_id"] = record.StorageID.String()
+		details["inventory_id"] = extid.NewInventoryID(record.ID).String()
+	}
+	for key, value := range recorded.Details {
+		if shown, admitted := details[key]; !admitted || value != shown {
+			return nil, invalidInventoryRow(record, "an error with details the contract does not give it")
+		}
+	}
+
+	return &apiv1.ErrorBody{Code: slot.code, Message: message, Details: details}, nil
+}
+
+// inventoryLocation is where an inventory's files are: for a managed one,
+// its folder in the record's home, which its IDs name whatever the row
+// holds; for an external one, the location it records.
+func inventoryLocation(record storage.InventoryRecord, home string) (string, error) {
+	switch {
+	case record.Ownership == storage.InventoryManaged && home != "":
+		return filepath.Join(home, "inventories", record.StorageID.String(), extid.NewInventoryID(record.ID).String()), nil
+	case record.Ownership == storage.InventoryExternal && record.Location != nil:
+		return *record.Location, nil
+	}
+	return "", invalidInventoryRow(record, "no location")
+}
+
+// isFolder reports whether path is a folder, not following a symbolic
+// link at its end.
+func isFolder(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir()
+}
+
+func invalidInventoryRow(record storage.InventoryRecord, problem string) error {
+	return apierr.Wrap(apierr.CodeInternal, fmt.Sprintf("the record holds %s for inventory %s", problem, extid.NewInventoryID(record.ID)), nil, errors.New(problem))
+}
+
+func optionalWireTime(value *time.Time) *apiv1.Timestamp {
+	if value == nil {
+		return nil
+	}
+	return &wire.Time{Time: *value}
+}
+
+func optionalInt(value *int64) *int {
+	if value == nil {
+		return nil
+	}
+	converted := int(*value)
+	return &converted
+}
+
+// inventoryKey is the cursor key of an inventory in listInventories'
+// order: its creation time in the record's form, a space, and its ID.
+func inventoryKey(inventory apiv1.Inventory) string {
+	return inventory.CreatedAt.UTC().Format("2006-01-02T15:04:05.000000000Z") + " " + inventory.ID
+}
+
+// parseInventoryKey reads a key inventoryKey wrote; false for any other.
+func parseInventoryKey(key string) (storage.InventoryKey, bool) {
+	created, id, found := strings.Cut(key, " ")
+	if !found {
+		return storage.InventoryKey{}, false
+	}
+	at, err := time.Parse(time.RFC3339Nano, created)
+	if err != nil {
+		return storage.InventoryKey{}, false
+	}
+	parsed, err := extid.ParseInventoryID(id)
+	if err != nil || parsed.String() != id {
+		return storage.InventoryKey{}, false
+	}
+
+	return storage.InventoryKey{CreatedAt: at, ID: parsed.Payload}, true
+}

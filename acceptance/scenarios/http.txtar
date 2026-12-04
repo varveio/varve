@@ -1,0 +1,139 @@
+# http: varve serve --listen serves the routes of api/v1/openapi.yaml under
+# /api/v1 on a loopback port. curl asks them, and the scenario checks who
+# may ask and the status and error of each kind of answer. call.sh asks
+# with the token, writes the body to body.json and prints the status.
+
+cp $SCENARIO_HELPERS/error.jq error.jq
+cp $SCENARIO_HELPERS/machines-http-call.sh call.sh
+
+[!exec:curl] skip 'curl speaks to the server'
+
+varve machine edit --slug devbox
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve register archive:atlas/2026/ --no-refresh --tag project=atlas
+
+freeport PORT
+varve serve --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+
+# No token: 401. A request with an Origin, as a web page's has: 403, even
+# with the token. So does a Host that is not this server's.
+exec sh call.sh GET /record --no-token
+stdout '^401$'
+exec jq -c -f error.jq body.json
+stdout '^\["UNAUTHORIZED"\]$'
+exec sh call.sh GET /record 'Origin: http://example.com'
+stdout '^403$'
+exec jq -c -f error.jq body.json
+stdout '^\["FORBIDDEN"\]$'
+exec sh call.sh GET /record 'Host: varve.example'
+stdout '^403$'
+exec jq -c -f error.jq body.json
+stdout '^\["FORBIDDEN"\]$'
+
+exec sh call.sh GET /record
+stdout '^200$'
+exec jq -e '[(keys | sort), .own_machine.slug, (.server | has("features"))] == [["default_machine_slug", "home_path", "own_machine", "server"], "devbox", true]' body.json
+exec sh call.sh GET /no-such-route
+stdout '^404$'
+exec jq -c -f error.jq body.json
+stdout '^\["NOT_FOUND"\]$'
+exec sh call.sh PUT /storage/archive
+stdout '^405$'
+exec jq -c -f error.jq body.json
+stdout '^\["INVALID_REQUEST"\]$'
+exec sh call.sh GET /storage/nowhere
+stdout '^404$'
+exec jq -c -f error.jq body.json --args storage
+stdout '^\["STORAGE_NOT_FOUND","nowhere"\]$'
+
+# A body the contract does not allow: 400.
+exec sh call.sh POST /storage - bad-storage.json
+stdout '^400$'
+exec jq -c -f error.jq body.json
+stdout '^\["INVALID_REQUEST"\]$'
+
+# Registering is 201, and 200 on a repeat. A patch is JSON Merge Patch.
+exec sh call.sh POST /storage/archive/paths - new-path.json
+stdout '^201$'
+exec jq -e '[.created, .registration.path] == [true, "atlas/2027/"]' body.json
+exec sh call.sh POST /storage/archive/paths - new-path.json
+stdout '^200$'
+exec jq -e '[.created, .changed] == [false, false]' body.json
+exec sh call.sh PATCH '/storage/archive/path?path=atlas/2027/' - tag.json application/merge-patch+json
+stdout '^200$'
+exec jq -e '[.changed, .registration.tags] == [true, {"stage": "raw"}]' body.json
+
+# A patch one byte over the body budget of 1048576 bytes, and valid but for
+# its size, is refused with 413, the budget and no `field`, and nothing is
+# written.
+exec python3 big-patch.py
+exec sh call.sh PATCH '/storage/archive/path?path=atlas/2026/' - big-patch.json application/merge-patch+json
+stdout '(?-m)\A413\n\z'
+exec jq -c -f error.jq body.json --args limit_bytes
+stdout '(?-m)\A\["INVALID_REQUEST",1048576\]\n\z'
+exec jq -e '.error.details | has("field") | not' body.json
+exec sh call.sh GET '/storage/archive/path?path=atlas/2026/'
+stdout '(?-m)\A200\n\z'
+exec jq -e '.tags == {"project": "atlas"}' body.json
+
+# A cursor is valid only with the query that issued it.
+exec jq -n '{filter: {terms: ["atlas"]}, limit: 1}'
+cp stdout first-page.json
+exec sh call.sh POST /paths/query - first-page.json
+stdout '(?-m)\A200\n\z'
+exec jq -e '[.total, [.items[].path], (.next_cursor | type)] == [2, ["atlas/2026/"], "string"]' body.json
+exec jq -r .next_cursor body.json
+capture CURSOR stdout
+exec jq -n --arg cursor $CURSOR '{filter: {terms: ["atlas"]}, limit: 1, cursor: $cursor}'
+cp stdout next-page.json
+exec sh call.sh POST /paths/query - next-page.json
+stdout '(?-m)\A200\n\z'
+exec jq -e '[.total, [.items[].path], .next_cursor] == [2, ["atlas/2027/"], null]' body.json
+exec jq -n --arg cursor $CURSOR '{filter: {terms: ["atlas", "20"]}, limit: 1, cursor: $cursor}'
+cp stdout other-filter.json
+exec sh call.sh POST /paths/query - other-filter.json
+stdout '(?-m)\A400\n\z'
+exec jq -c -f error.jq body.json
+stdout '(?-m)\A\["INVALID_CURSOR"\]\n\z'
+
+# A parameter the operation does not take is refused by its name, and
+# nothing is done.
+exec sh call.sh DELETE '/storage/archive/path?path=atlas/2027/&force=true&dry_run=true'
+stdout '^400$'
+exec jq -c -f error.jq body.json --args field
+stdout '^\["INVALID_REQUEST","dry_run"\]$'
+
+# A refusal is 409; forced, the removal answers 200 with the path as it was.
+exec sh call.sh DELETE '/storage/archive/path?path=atlas/2027/'
+stdout '^409$'
+exec jq -c -f error.jq body.json --args tag_keys
+stdout '^\["PATH_HAS_METADATA",\["stage"\]\]$'
+exec sh call.sh DELETE '/storage/archive/path?path=atlas/2027/&force=true'
+stdout '^200$'
+exec jq -e '[.path, .tags] == ["atlas/2027/", {"stage": "raw"}]' body.json
+exec sh call.sh GET '/storage/archive/path?path=atlas/2027/'
+stdout '^404$'
+exec jq -c -f error.jq body.json --args path
+stdout '^\["PATH_NOT_REGISTERED","atlas/2027/"\]$'
+
+-- bad-storage.json --
+{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-two", "region": "eu-west-1"}, "no_such_member": true}
+-- new-path.json --
+{"path": "atlas/2027/", "refresh": false}
+-- tag.json --
+{"tags": {"stage": "raw"}}
+-- big-patch.py --
+# Writes big-patch.json: a patch that sets the tag project of a path and
+# is one byte longer than the body budget, 1048576 bytes. A tag value has
+# no limit of its own, so only its size is wrong with it.
+head = b'{"tags": {"project": "'
+tail = b'"}}'
+size = 1048576 + 1
+with open("big-patch.json", "wb") as out:
+    out.write(head + b"x" * (size - len(head) - len(tail)) + tail)
+with open("big-patch.json", "rb") as written:
+    length = len(written.read())
+if length != 1048577:
+    raise SystemExit(f"big-patch.json is {length} bytes, not 1048577")

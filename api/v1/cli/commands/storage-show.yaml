@@ -1,0 +1,49 @@
+  - name: storage show
+    summary: Show saved details for a Filesystem or Bucket
+    usage: varve storage show STORAGE
+    operation: getStorage
+    formats: [table, tsv, json]
+    description: |
+      Varve reads the record for the address, settings and inventory in use.
+      The result shows what Varve saved about the storage, even when the
+      storage is unreachable.
+    columns:
+      row: 'the row of `storage list` for the storage'
+    arguments:
+      - name: STORAGE
+        help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
+    lines:
+      - 'Address: Address of the root. [Rules](spec/cli/commands/storage-show.md#the-address-line).'
+      - 'Slug: When set, show the storage’s short name. [Rules](spec/cli/commands/storage-show.md#the-slug-line).'
+      - 'ID: `id`'
+      - 'Kind: `kind`'
+      - 'Protocol: For a Bucket, show `protocol`.'
+      - 'URI: `uri`'
+      - 'Machine: For a Filesystem, name the machine that owns it. [Rules](spec/cli/commands/storage-show.md#the-machine-line).'
+      - 'Path: For a Filesystem, show `settings.path`.'
+      - 'Volume ID: For a Filesystem with a known volume ID, show its kind and value. [Rules](spec/cli/commands/storage-show.md#the-volume-id-line).'
+      - 'Marker: For a Filesystem, print `required` or `not required`.'
+      - 'Description: When set, show `description`.'
+      - 'Tags: When tags are set, print one line for each, `key=value`, in key order.'
+      - 'Live listing: `on` or `off`'
+      - 'Inventory retention: `inventory_retention`, as --inventory-retention takes it: `latest`, `two` or `all`'
+      - 'Inventory: Inventory currently in use. [Rules](spec/cli/commands/storage-show.md#the-inventory-line).'
+      - 'Inventory location: With a listing in use, show its recorded location when present. [Rules](spec/cli/commands/storage-show.md#the-inventory-location-line).'
+      - 'Inventory digest: With a listing in use, show `inventory_use.manifest_digest` when present.'
+      - 'Inventory published: With a publication time for the listing in use, show `inventory_use.published_at`.'
+      - 'In use since: With a listing in use, show `inventory_use.put_in_use_at` when present.'
+      - 'Volume space: When the inventory in use measured the Filesystem’s disk space, show its available and total space. [Rules](spec/cli/commands/storage-show.md#the-volume-space-line).'
+      - 'Cloud account: For a Bucket, show the linked account or `none`. [Rules](spec/cli/commands/storage-show.md#the-cloud-account-line).'
+      - 'Access: With anonymous access enabled, print `anonymous`.'
+      - 'Region: For S3 or Azure with a region, show `settings.region`.'
+      - 'Endpoint: For S3 with a recorded endpoint, show `settings.endpoint_url`.'
+      - 'Cost estimate: For an assumed tariff or Cloudflare R2 or Backblaze B2 rates, name the price list used for the Bucket. [Rules](spec/cli/commands/storage-show.md#the-cost-estimate-line).'
+      - 'Path style: With `settings.path_style` enabled, print `yes`.'
+      - 'Profile: For S3 with a recorded profile, show `settings.profile`.'
+      - 'Location: For GCS with a recorded location, show it with its location type and data regions when present. [Rules](spec/cli/commands/storage-show.md#the-location-line).'
+      - 'Account kind: For Azure with an account kind, show `settings.account_kind`.'
+      - 'Redundancy: For Azure with recorded redundancy, show `settings.redundancy`.'
+      - 'Added: `created_at`'
+      - 'Updated: `updated_at`'
+    examples:
+      - varve storage show work

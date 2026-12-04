@@ -1,0 +1,60 @@
+# summary --fields prints under each row what was counted in each of its
+# fields: its brace, its kind, how many values, the two ends and whether
+# every number between them was seen, and the files of each value where
+# every value has as many. A field spelled as another has no line. It
+# changes no other line. With --all the lines name each field.
+#
+# provider.py lists example-layouts: see the scenarios summary and
+# summary-prefix.
+
+cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-layouts --slug kept --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+varve inventory create kept --anonymous
+exists asked
+rm asked
+
+# A report's first line has the time at which the listing ended.
+varve inventory list kept -o json
+stdin stdout
+exec jq -r '.items[0].result.listing_finished_at | .[0:10] + " " + .[11:16] + " UTC"'
+capture STAMP stdout '^([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)\r?$'
+
+varve summary kept:cohort/ --fields
+empty stderr
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/cohort.txt STAMP AGE
+
+varve summary kept:cohort/ --all --fields
+empty stderr
+stdout '^ +Field 1 · COUNTER · 8 distinct · range 0003\.\.0052 \(incomplete\) · top values 0003 \(3 files\), 0010 \(3 files\), 0017 \(3 files\), 0024 \(3 files\), 0031 \(3 files\)$'
+
+varve summary kept:runs/ --fields
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/runs.txt STAMP AGE
+
+absent asked
+
+-- want/cohort.txt --
+Inventory as of @STAMP@ · @AGE@
+kept:cohort/  24 files · 165.1 KiB
+  1 layout holds 24 files (100%) · 165.1 KiB (100%) · from 24 sampled names
+      FILES        SIZE  LAYOUT
+         24   165.1 KiB  sample-{A=0003..0052 · 8 values}/sample-{=A}.chrom{11,20,22}.vcf.gz
+                {0003..0052 · 8 values}  number  8 values, 0003..0052, not every one · 3 files each
+                {11,20,22}               number  3 values, 11..22, not every one · 8 files each
+  Outside the layout: 0 files · 0 B
+  e.g. sample-0003/sample-0003.chrom11.vcf.gz
+-- want/runs.txt --
+Inventory as of @STAMP@ · @AGE@
+kept:runs/  61 files · 114.8 MiB
+  1 layout holds 60 files (98%) · 114.8 MiB (>99%) · from 61 sampled names
+      FILES        SIZE  LAYOUT
+         60   114.8 MiB  run-{001..012}/checkpoints/step-{00001..00005}.safetensors
+                {001..012}      number  12 values, every one of 001..012 · 5 files each
+                {00001..00005}  number  5 values, every one of 00001..00005 · 12 files each
+  Outside the layout: 1 file · 320 B
+  e.g. run-001/checkpoints/step-00001.safetensors

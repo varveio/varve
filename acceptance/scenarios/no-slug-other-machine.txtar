@@ -1,0 +1,76 @@
+# no-slug-other-machine: a Filesystem with no slug on another machine of
+# the record. Through a server, a path on that machine places
+# in that machine's Filesystem, relative to its mount, and the address a
+# listing prints places there again.
+
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[darwin] skip 'the Mac boot volume spelling is checked by the Go tests of the address'
+
+exec sh where.sh marker no-slug-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:no-slug-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+mkdir lab
+varve machine edit --slug devbox
+varve storage add lab
+varve storage list -o json
+stdin stdout
+exec jq -r '.items[] | select(.kind == "filesystem") | .id'
+capture ID stdout '\A(fs_[0-9a-v]{19}[0g])\n\z'
+
+# No command adds a machine, and only a machine's own varve adds its disk,
+# so other.py writes a second machine, other, and its Filesystem with no
+# slug at /srv/other into the record. Its disk is never read.
+exec python3 other.py $VARVE_HOME/db/varve.db
+varve storage list -o json
+cp stdout list.json
+exec jq -e '[.items[] | select(.settings.path == "/srv/other") | [has("slug"), .slug]] == [[true, null]]' list.json
+exec jq -r '.items[] | select(.settings.path == "/srv/other") | .id' list.json
+capture OTHER stdout '\A(fs_[0-9a-v]{19}[0g])\n\z'
+! exec test $OTHER = $ID
+
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+varve register other:/srv/other/deep/child --no-refresh -o json
+stdin stdout
+exec jq -e --arg id $OTHER '[.registration.storage_id, .registration.path] == [$id, "deep/child"]'
+varve paths other:/srv/other/deep
+stdout '^other:/srv/other/deep/child +'
+! stdout 'fs_'
+capture PRINTED stdout '^(other:\S+) '
+varve show $PRINTED -o json
+stdin stdout
+exec jq -e --arg id $OTHER '[.storage_id, .path] == [$id, "deep/child"]'
+
+-- other.py --
+# Writes a second machine, other, and its Filesystem with no slug recorded
+# at /srv/other, with its root, into the record: python3 other.py DATABASE.
+import sqlite3
+import sys
+
+now = "2026-11-29T00:00:00Z"
+db = sqlite3.connect(sys.argv[1])
+with db:
+    machine = db.execute(
+        "INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (?, 'other', ?, ?)",
+        (bytes(range(1, 13)), now, now),
+    ).lastrowid
+    storage = db.execute(
+        "INSERT INTO storage_resources (storage_id, resource_kind, declared_locator, current_locator, machine_pk, created_at, updated_at)"
+        " VALUES (?, 'filesystem', 'file:///srv/other', 'file:///srv/other', ?, ?, ?)",
+        (bytes(range(13, 25)), machine, now, now),
+    ).lastrowid
+    db.execute(
+        "INSERT INTO paths (storage_pk, path, registered_at, updated_at) VALUES (?, '', ?, ?)",
+        (storage, now, now),
+    )
+db.close()

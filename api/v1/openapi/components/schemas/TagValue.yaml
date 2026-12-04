@@ -1,0 +1,7 @@
+type: string
+description: >-
+  A tag's value: free text, not empty, without U+0000. Leading and
+  trailing white space is removed when it is stored.
+minLength: 1
+pattern: '^[^\x00]+$'
+example: atlas

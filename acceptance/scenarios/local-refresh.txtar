@@ -1,0 +1,95 @@
+# local-refresh: refresh measures a registered folder on this machine:
+# six files and their lengths, the hard-linked file once, and two links
+# met and not followed, which leaves the coverage full. Space on disk is
+# what du -s reports for the folder.
+
+cp $SCENARIO_HELPERS/du-total.sh du-total.sh
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+# The tree, from this archive and build.sh:
+#
+#   lab/data/plain.txt          6 bytes
+#   lab/data/hard.txt           a second name for plain.txt
+#   lab/data/with space.txt     10 bytes
+#   lab/data/naïve café.txt     6 bytes
+#   lab/data/sparse.bin         1 MiB long, holding nothing
+#   lab/data/link               a symbolic link to plain.txt
+#   lab/data/dangling           a symbolic link to nothing
+#   lab/data/sub/deep.txt       5 bytes
+#   lab/data/sub/zeros.bin      5000 bytes
+#
+# Six files, plain.txt once: 6 + 10 + 6 + 1048576 + 5 + 5000 = 1053603
+# bytes long.
+
+[windows] skip 'the tree needs sh, ln and du'
+
+exec sh build.sh
+exec sh lab-path.sh
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+varve register lab/data --no-refresh
+varve show lab/data
+stdout '^Path measured: +never$'
+
+varve refresh lab/data
+stdout '\ARefreshed work:'${LAB@R}'/data \(6 files, (—|[0-9.]+ (B|KiB|MiB)) on disk\)\n'
+
+varve show lab/data
+stdout '^Kind: +directory\nCoverage: +full\nFiles: +6\nOn disk: +(—|[0-9.]+ (B|KiB|MiB))\nSize: +1\.0 MiB\n'
+stdout '^Exclusions: +symlink=2$'
+
+exec sh du-total.sh lab/data
+capture ALLOCATED stdout '^([0-9]+)$'
+varve show lab/data -o json
+cp stdout got.json
+capture OBSERVED got.json '"observed_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+capture MODIFIED got.json '"last_modified_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+exec jq -S .observation got.json
+cmpvars stdout want/data-observation.json OBSERVED MODIFIED ALLOCATED
+
+-- build.sh --
+# Builds the parts of the tree that a file in this archive cannot hold.
+set -eu
+head -c 5000 /dev/zero >lab/data/sub/zeros.bin
+dd if=/dev/zero of=lab/data/sparse.bin bs=1 count=0 seek=1048576 2>/dev/null
+ln lab/data/plain.txt lab/data/hard.txt
+ln -s plain.txt lab/data/link
+ln -s nowhere lab/data/dangling
+# Space on disk is compared with du. A disk may put off giving a new file
+# its blocks until it writes the file out; this has it done now.
+sync
+-- lab/data/plain.txt --
+hello
+-- lab/data/with space.txt --
+two words
+-- lab/data/naïve café.txt --
+été
+-- lab/data/sub/deep.txt --
+deep
+-- want/data-observation.json --
+{
+  "coverage": "full",
+  "entry": null,
+  "exclusions": {
+    "io_error": 0,
+    "nested_mount": 0,
+    "over_budget": 0,
+    "permission_denied": 0,
+    "symlink": 2
+  },
+  "inventory_id": null,
+  "kind": "directory",
+  "observed_at": "@OBSERVED@",
+  "source": "live",
+  "subtree": {
+    "allocated_bytes": @ALLOCATED@,
+    "file_count": 6,
+    "last_modified_at": "@MODIFIED@",
+    "size_bytes": 1053603,
+    "unmeasured_entries": 0,
+    "unsized_files": 0
+  }
+}

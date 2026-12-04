@@ -1,0 +1,49 @@
+# Storage.live_listing rules: spec/api/schemas/Storage.md#live_listing
+type: object
+description: >-
+  Whether a write that registered a path also took its first
+  observation, or took the new reading that a request asked for
+  by name for a path registered already (`refresh: true` of
+  `registerPath`). It says nothing of the look at the path itself that
+  `registerPath` describes. The write stands whatever this says.
+required: [outcome, source, error]
+properties:
+  outcome:
+    type: string
+    description: >-
+      `succeeded`: the path has an observation from this call, which
+      `registration.observation` holds. `skipped`: no observation was
+      taken because the request said `refresh: false`, the path was
+      already registered and the request did not explicitly say
+      `refresh: true`, the path is the storage's root, the inventory
+      in use has something at the already registered path and its
+      stored `observed_at` is later than that listing's end, or the
+      inventory supplied no observation and a live read was not
+      allowed. `failed`: a read was
+      tried and gave no observation, so `registration.observation`
+      is null: the storage could not be reached, the provider
+      refused, the lister does not read the storage
+      (`STORAGE_NOT_LISTABLE`), or the read kept the path as
+      `not_reached`, as when
+      its five seconds ended before it had found anything at the
+      path. `Storage.live_listing` has the row for each case (*The
+      first observation of a path being registered*).
+    enum: [succeeded, skipped, failed]
+  source:
+    oneOf:
+      - $ref: 'Source.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Source
+    description: What the observation was read from; null when nothing was read for one.
+  error:
+    oneOf:
+      - $ref: 'ErrorBody.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: ErrorBody
+    description: Why the read failed; null unless `outcome` is `failed`.
+example:
+  outcome: succeeded
+  source: live
+  error: null

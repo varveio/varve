@@ -1,0 +1,11 @@
+values:
+  KEY=VALUE: A key, `=`, and a value; split at the first `=`. The value may be empty only where the operation allows it.
+  KEY=JSON: A key, `=`, and a JSON string, number or boolean. An object, an array or null is a mistake of the command line.
+  N: A whole number, written in digits.
+  SIZE: A number and a unit. `K`, `M`, `G`, `T` and `KiB`… are powers of 1024; `KB`, `MB`, `GB`, `TB` powers of 1000; no unit or `B` is bytes. `1.5G` is allowed.
+  DURATION: One or more parts written together, each a whole number and `s`, `m`, `h` or `d`, at least one second in all (`90s`, `5m`, `1h30m`, `1m30s`, `2d`). The parts are added up; no order of units is asked, and a unit may be given twice.
+  TIME: A DURATION, meaning that long ago, or an RFC 3339 instant.
+  FORMAT: One of the formats the command takes.
+  NAMES: Names of the columns of `ls`, of `paths` or of `storage list`, separated by commas with no space (`path,size_bytes`), as *Choosing columns* reads them.
+  PREFIX: A folder's path inside a Filesystem, as it follows the storage's slug in a TARGET (`atlas/runs` of `work:atlas/runs`). It is sent as it was typed, and the operation checks it.
+  INVENTORY: After a flag, an inventory's ID (`inv_…`). It is sent as it was typed, and the operation refuses a word that is no ID.

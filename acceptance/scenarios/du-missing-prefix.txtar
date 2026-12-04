@@ -1,0 +1,26 @@
+# A prefix that no key starts with is not there: the inventory is complete,
+# so du says so and fails, rather than printing an empty row.
+
+cp $SCENARIO_HELPERS/s3-example-kept.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-kept --slug plain --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+varve inventory create plain --anonymous
+rm asked
+
+! varve du plain:nothing/
+status 1
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n\z'
+stderr '\Aerror: no such path in this inventory: plain:nothing/\n  to see what is there: varve ls plain:\n\z'
+
+# JSON says the same: nothing there, the listing complete, and a cost of $0.
+! varve du plain:nothing/ -o json
+status 1
+empty stderr
+cp stdout got.json
+exec jq -e 'has("kind") and .kind == null and has("entry") and .entry == null and .coverage == "full" and .subtree.file_count == 0' got.json
+exec jq -e '.estimated_storage_cost | .monthly_usd == "0.000000" and .billable_bytes == 0 and .unpriced_objects == 0 and .price_basis == "assumed"' got.json
+
+absent asked

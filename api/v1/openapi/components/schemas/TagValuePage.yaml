@@ -1,0 +1,24 @@
+type: object
+description: One page of the values in use for one tag key.
+required: [key, items, total, next_cursor]
+properties:
+  key:
+    $ref: 'Key.yaml'
+  items:
+    type: array
+    items:
+      $ref: 'TagValueSummary.yaml'
+  total:
+    type: integer
+    format: int64
+    minimum: 0
+  next_cursor:
+    type: string
+    nullable: true
+example:
+  key: project
+  items:
+    - value: atlas
+      path_count: 2
+  total: 1
+  next_cursor: null

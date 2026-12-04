@@ -1,0 +1,117 @@
+# Adding an existing Bucket returns its original record and keeps its slug
+# when --slug is omitted.
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+cmp stderr want/first-add-note.txt
+varve storage show archive -o json
+stdin stdout
+exec jq -S .
+capture BK stdout '"id": "(bk_[0-9a-v]{19}[0g])"'
+capture AT stdout '"created_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+capture DAY stdout '"rates_as_of": "([0-9]{4}-[0-9]{2}-[0-9]{2})"'
+cmpvars stdout want/archive.json BK AT DAY
+
+varve storage add s3://example-archive --s3-region eu-west-1
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/repeat.txt BK ADDED
+empty stderr
+varve storage add s3://example-archive --s3-region eu-west-1 -o json
+stdin stdout
+exec jq -S .
+cmpvars stdout want/repeat.json BK AT DAY
+
+varve storage show archive -o json
+stdin stdout
+exec jq -S .
+cmpvars stdout want/archive.json BK AT DAY
+
+-- want/first-add-note.txt --
+note: no paths registered yet
+  to list this folder live: varve ls archive: --live
+  to register a path: varve register <archive:PATH>
+-- want/archive.json --
+{
+  "anonymous": false,
+  "cloud_account_id": null,
+  "created_at": "@AT@",
+  "description": null,
+  "id": "@BK@",
+  "inventory_id": null,
+  "inventory_retention": "two",
+  "inventory_use": null,
+  "kind": "bucket",
+  "live_listing": true,
+  "pricing": {
+    "currency": "USD",
+    "dimensions": {},
+    "price_basis": "provider",
+    "rates_as_of": "@DAY@",
+    "region": "eu-west-1",
+    "service": "aws-s3"
+  },
+  "protocol": "s3",
+  "settings": {
+    "bucket": "example-archive",
+    "endpoint_url": null,
+    "path_style": false,
+    "profile": null,
+    "region": "eu-west-1"
+  },
+  "slug": "archive",
+  "tags": {},
+  "updated_at": "@AT@",
+  "uri": "s3://example-archive"
+}
+-- want/repeat.txt --
+Bucket archive is already added
+Address:              archive:
+Slug:                 archive
+ID:                   @BK@
+Kind:                 bucket
+Protocol:             s3
+URI:                  s3://example-archive
+Live listing:         on
+Inventory retention:  two
+Inventory:            none
+Cloud account:        none
+Region:               eu-west-1
+Added:                @ADDED@
+Updated:              @ADDED@
+-- want/repeat.json --
+{
+  "created": false,
+  "marker": null,
+  "registration_result": null,
+  "storage": {
+    "anonymous": false,
+    "cloud_account_id": null,
+    "created_at": "@AT@",
+    "description": null,
+    "id": "@BK@",
+    "inventory_id": null,
+    "inventory_retention": "two",
+    "inventory_use": null,
+    "kind": "bucket",
+    "live_listing": true,
+    "pricing": {
+      "currency": "USD",
+      "dimensions": {},
+      "price_basis": "provider",
+      "rates_as_of": "@DAY@",
+      "region": "eu-west-1",
+      "service": "aws-s3"
+    },
+    "protocol": "s3",
+    "settings": {
+      "bucket": "example-archive",
+      "endpoint_url": null,
+      "path_style": false,
+      "profile": null,
+      "region": "eu-west-1"
+    },
+    "slug": "archive",
+    "tags": {},
+    "updated_at": "@AT@",
+    "uri": "s3://example-archive"
+  }
+}

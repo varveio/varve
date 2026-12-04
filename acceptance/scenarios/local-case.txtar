@@ -1,0 +1,84 @@
+# local-case: where the disk takes reports and REPORTS for the folder
+# Reports, a path is stored in the spelling the disk has, whichever
+# spelling registers it, so one folder is one registered path. On a disk
+# that minds case, reports and REPORTS name nothing, and each spelling is
+# kept as it was given: two new paths. spelling.sh asks the disk, not
+# Varve, which kind it is, and writes what to expect.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+[windows] skip 'the tree needs sh'
+
+exec sh lab-path.sh
+capture LAB stdout
+exec sh spelling.sh
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+# The first registration, by a spelling the disk does not have.
+varve register lab/case/reports --no-refresh -o json
+stdin stdout
+exec jq -r 'if has("changed") and has("refresh") and (.registration | has("path")) then "\(.registration.path)\t\(.created)" else error("a member of the answer is missing") end'
+cmpvars stdout spelling-first.txt LAB
+
+varve paths lab/case -o json
+stdin stdout
+exec jq -S 'if has("next_cursor") then {total, next_cursor, paths: [.items[].path]} else error("next_cursor is missing") end'
+cmpvars stdout spelling-first.json LAB
+
+# A third spelling: a repeat where the disk ignores case.
+varve register lab/case/REPORTS --no-refresh -o json
+stdin stdout
+exec jq -r 'if has("changed") and has("refresh") and (.registration | has("path")) then "\(.registration.path)\t\(.created)" else error("a member of the answer is missing") end'
+cmpvars stdout spelling-repeat.txt LAB
+
+varve paths lab/case -o json
+stdin stdout
+exec jq -S 'if has("next_cursor") then {total, next_cursor, paths: [.items[].path]} else error("next_cursor is missing") end'
+cmpvars stdout spelling-repeat.json LAB
+
+-- lab/case/Reports/q1.txt --
+first quarter
+-- spelling.sh --
+# Writes what registering lab/case/reports and then lab/case/REPORTS is
+# expected to answer, as the stored path and whether the call registered
+# it, and what is then registered under lab/case. lab/case/Reports exists;
+# where the disk ignores case, reports is that folder.
+set -eu
+if [ -d lab/case/reports ]; then
+	printf '@LAB@/case/Reports\ttrue\n' >spelling-first.txt
+	printf '@LAB@/case/Reports\tfalse\n' >spelling-repeat.txt
+	cp want/ls-case-folded.json spelling-first.json
+	cp want/ls-case-folded.json spelling-repeat.json
+else
+	printf '@LAB@/case/reports\ttrue\n' >spelling-first.txt
+	printf '@LAB@/case/REPORTS\ttrue\n' >spelling-repeat.txt
+	cp want/ls-case-first.json spelling-first.json
+	cp want/ls-case-both.json spelling-repeat.json
+fi
+-- want/ls-case-folded.json --
+{
+  "next_cursor": null,
+  "paths": [
+    "@LAB@/case/Reports"
+  ],
+  "total": 1
+}
+-- want/ls-case-first.json --
+{
+  "next_cursor": null,
+  "paths": [
+    "@LAB@/case/reports"
+  ],
+  "total": 1
+}
+-- want/ls-case-both.json --
+{
+  "next_cursor": null,
+  "paths": [
+    "@LAB@/case/REPORTS",
+    "@LAB@/case/reports"
+  ],
+  "total": 2
+}

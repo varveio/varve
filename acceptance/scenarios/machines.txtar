@@ -1,0 +1,146 @@
+# machines: the machine the record runs on is a resource with a slug, a
+# description and tags of its own. The first edit creates it, and a
+# Filesystem added here is the machine's. Nothing inherits its tags: not
+# the Filesystem, its root or a path in it.
+
+cp $SCENARIO_HELPERS/place-storage.jq place.jq
+cp $SCENARIO_HELPERS/text.jq text.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+exec sh where.sh mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+exec sh where.sh marker machines-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:machines-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+stdout '\AUpdated devbox\n'
+varve machine show
+capture MCH stdout '^ID: +(mch_[0-9a-v]{19}[0g])$'
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture UPDATED stdout '^Updated: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/new.txt MCH ADDED UPDATED
+varve machine show -o json
+cp stdout machine.json
+exec jq -S --arg view machine -f views.jq machine.json
+cmp stdout want/new.json
+
+varve storage add lab --slug work
+varve storage show work -o json
+stdin stdout
+exec jq -e --slurpfile machine machine.json '.settings.machine_id == $machine[0].id'
+varve machine show
+stdout '^Filesystems: +1$'
+
+# Removing one tag keeps the other. The ID and the time the machine was
+# added stay as they were.
+varve machine edit --description 'The lab dev box' --tag owner=dana --tag site=lab-2
+stdout '\AUpdated devbox\n'
+varve machine edit --remove-tag site
+stdout '\AUpdated devbox\n'
+varve machine show
+capture UPDATED stdout '^Updated: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/edited.txt MCH ADDED UPDATED
+varve machine show devbox -o json
+cp stdout edited.json
+exec jq -S --arg view machine -f views.jq edited.json
+cmp stdout want/edited.json
+exec jq -e --slurpfile first machine.json '[.id, .created_at] == [$first[0].id, $first[0].created_at]' edited.json
+
+# owner=dana is not on the Filesystem, its root or lab, and is not a tag
+# in use: those are the keys set on registered paths.
+varve storage show work -o json
+stdin stdout
+exec jq -e '.tags == {}'
+varve show work: -o json
+stdin stdout
+exec jq -e '[.tags, .effective_tags] == [{}, {}]'
+varve show lab -o json
+stdin stdout
+exec jq -e '[.tags, .effective_tags] == [{}, {}]'
+varve show lab
+stdin stdout
+exec jq -Rr --slurpfile place place.json --arg slug work -f text.jq
+stdout '^Path: +work:LAB$'
+! stdout 'owner='
+varve tag --list -o json
+stdin stdout
+exec jq -e '[.total, .items] == [0, []]'
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- want/new.txt --
+Slug:         devbox
+ID:           @MCH@
+Filesystems:  0
+Added:        @ADDED@
+Updated:      @UPDATED@
+-- want/edited.txt --
+Slug:         devbox
+ID:           @MCH@
+Description:  The lab dev box
+Tags:         owner=dana
+Filesystems:  1
+Added:        @ADDED@
+Updated:      @UPDATED@
+-- views.jq --
+# Writes a time as TIME and an ID as the code of its kind, and stops when
+# a member the contract requires is missing; everything else is passed
+# through whole for comparison with want/.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+def never($word): if . == $word then error("varve returned \($word) itself") else . end;
+
+def a_time:
+  never("TIME")
+  | if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z$")
+    then "TIME"
+    else . end;
+
+def an_id($code; $word):
+  never($word)
+  | if type == "string" and test("^" + $code + "_[0-9a-v]{19}[0g]$")
+    then $word
+    else . end;
+
+def a_machine:
+  need(["id", "slug", "description", "tags", "filesystem_count", "created_at", "updated_at"])
+  | .id |= an_id("mch"; "MCH")
+  | .created_at |= a_time
+  | .updated_at |= a_time;
+
+if $view == "machine" then a_machine else error("views.jq: no view called \($view)") end
+-- want/new.json --
+{
+  "created_at": "TIME",
+  "description": null,
+  "filesystem_count": 0,
+  "id": "MCH",
+  "slug": "devbox",
+  "tags": {},
+  "updated_at": "TIME"
+}
+-- want/edited.json --
+{
+  "created_at": "TIME",
+  "description": "The lab dev box",
+  "filesystem_count": 1,
+  "id": "MCH",
+  "slug": "devbox",
+  "tags": {
+    "owner": "dana"
+  },
+  "updated_at": "TIME"
+}

@@ -1,0 +1,154 @@
+# A file is renamed inside a folder of the inventory in use, and the
+# folder is registered and refreshed. With no new listing, ls, du and
+# find then print at the folder, its parents and the root what they print
+# after a fresh full inventory.
+#
+# The tree (build.sh): lab is registered by `storage add`, lab/reg with
+# owner=dana, lab/reg/mid/f with owner=lee; lab/reg/mid is not registered.
+#
+#   lab/top.txt                1 B
+#   lab/reg/x.txt              2 B
+#   lab/reg/mid/f.txt          3 B   sorts between f and f/
+#   lab/reg/mid/f-1/c.txt      5 B   so does f-1
+#   lab/reg/mid/f/a.txt        4 B
+#   lab/reg/mid/f/b.txt        8 B
+#   lab/reg/mid/f/sub/d.bin   16 B
+#   lab/reg/mid/f/e-0000 … e-1049    1,050 empty files: ls of f has
+#                                    more than one page
+#
+# f holds 1,053 files of 28 B, mid 1,055 of 36 B, lab/reg 1,056 of 38 B
+# and lab 1,057 of 39 B.
+#
+# change.sh renames a.txt renamed.txt inside f: the totals stay, the names
+# change.
+
+cp $SCENARIO_HELPERS/refresh-folders-tree.sh build.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/refresh-oracle.sh oracle.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# Not on a disk some record has marked, nor on a mount too large to list.
+exec sh where.sh marker folder-refresh-rename-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:folder-refresh-rename-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh folder-refresh-rename-on-a-big-mount
+env PATH=$WORK/bin
+[exec:folder-refresh-rename-on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+env TZ=UTC
+mkdir before p o
+exec sh build.sh
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/reg --tag owner=dana
+varve register lab/reg/mid/f --tag owner=lee
+
+# The root as the inventory has it before the change, kept in before/.
+varve inventory create work
+stdout 'completed.*in use'
+varve du work: -d 0 -o json
+cp stdout before/root-du.json
+varve ls work: --all -o json
+cp stdout before/root-ls.json
+varve find work: -o json
+cp stdout before/root-find.json
+varve find work: --group-by owner -o json
+cp stdout before/root-group.json
+
+exec sh change.sh
+varve register lab/reg/mid/f
+stdout 'is already registered$'
+varve refresh lab/reg/mid/f
+stdout '^Refreshed work:(\S+/)?lab/reg/mid/f \(1,053 files, (—|[0-9.]+ (B|KiB|MiB)) on disk\)$'
+
+# Every view straight after the refresh, kept in p/: the folder, lab/reg
+# (registered), lab/reg/mid (not registered) and the root.
+varve ls lab/reg/mid/f --all -o json
+cp stdout p/folder-ls.json
+varve du lab/reg/mid/f -d 9 -o json
+cp stdout p/folder-du.json
+varve find lab/reg/mid/f -o json
+cp stdout p/folder-find.json
+varve find lab/reg/mid/f --group-by owner -o json
+cp stdout p/folder-group.json
+varve ls lab/reg --all -o json
+cp stdout p/reg-ls.json
+varve du lab/reg -d 9 -o json
+cp stdout p/reg-du.json
+varve find lab/reg -o json
+cp stdout p/reg-find.json
+varve find lab/reg --group-by owner -o json
+cp stdout p/reg-group.json
+varve ls lab/reg/mid --all -o json
+cp stdout p/unreg-ls.json
+varve du lab/reg/mid -d 9 -o json
+cp stdout p/unreg-du.json
+varve find lab/reg/mid -o json
+cp stdout p/unreg-find.json
+varve find lab/reg/mid --group-by owner -o json
+cp stdout p/unreg-group.json
+varve ls work: --all -o json
+cp stdout p/root-ls.json
+varve du work: -d 0 -o json
+cp stdout p/root-du.json
+varve find work: -o json
+cp stdout p/root-find.json
+varve find work: --group-by owner -o json
+cp stdout p/root-group.json
+
+exec jq -e '[.subtree.file_count, .subtree.size_bytes] == [1053, 28]' p/folder-du.json
+exec jq -e '[.subtree.file_count, .subtree.size_bytes] == [1055, 36]' p/unreg-du.json
+exec jq -e '[.subtree.file_count, .subtree.size_bytes] == [1056, 38]' p/reg-du.json
+exec jq -e '[.total, any(.items[]; .display_name == "a.txt"), (.items | map(select(.display_name == "renamed.txt")) | .[0].entry.size_bytes)] == [1053, false, 4]' p/folder-ls.json
+
+# The root is the whole mount, which other programs change, so it is
+# compared with before/: it has moved by exactly what change.sh did.
+exec sh oracle.sh root 0 0
+
+# The oracle: a fresh full inventory, and the same views kept in o/.
+varve inventory create work
+stdout 'completed.*in use'
+varve ls lab/reg/mid/f --all -o json
+cp stdout o/folder-ls.json
+varve du lab/reg/mid/f -d 9 -o json
+cp stdout o/folder-du.json
+varve find lab/reg/mid/f -o json
+cp stdout o/folder-find.json
+varve find lab/reg/mid/f --group-by owner -o json
+cp stdout o/folder-group.json
+varve ls lab/reg --all -o json
+cp stdout o/reg-ls.json
+varve du lab/reg -d 9 -o json
+cp stdout o/reg-du.json
+varve find lab/reg -o json
+cp stdout o/reg-find.json
+varve find lab/reg --group-by owner -o json
+cp stdout o/reg-group.json
+varve ls lab/reg/mid --all -o json
+cp stdout o/unreg-ls.json
+varve du lab/reg/mid -d 9 -o json
+cp stdout o/unreg-du.json
+varve find lab/reg/mid -o json
+cp stdout o/unreg-find.json
+varve find lab/reg/mid --group-by owner -o json
+cp stdout o/unreg-group.json
+varve ls work: --all -o json
+cp stdout o/root-ls.json
+varve du work: -d 0 -o json
+cp stdout o/root-du.json
+varve find work: -o json
+cp stdout o/root-find.json
+varve find work: --group-by owner -o json
+cp stdout o/root-group.json
+
+# p/ and o/ are the same but for IDs, times and the whole mount's coverage.
+exec sh oracle.sh same
+
+-- change.sh --
+set -eu
+mv lab/reg/mid/f/a.txt lab/reg/mid/f/renamed.txt

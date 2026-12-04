@@ -1,0 +1,41 @@
+type: object
+description: >-
+  A JSON Merge Patch (RFC 7386) of a machine. An absent member is
+  unchanged, null removes, a value sets; in `tags` the same holds
+  for each key. A machine always has a slug, so null is refused for
+  it. Applied in one transaction or not at all.
+additionalProperties: false
+properties:
+  slug:
+    type: string
+    description: A new slug, in the form of `Slug`. One in use is `SLUG_IN_USE`.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  description:
+    type: string
+    nullable: true
+    minLength: 1
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  tags:
+    type: object
+    nullable: true
+    additionalProperties:
+      type: string
+      nullable: true
+      minLength: 1
+    x-go-type: wire.Field[map[string]*string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+example:
+  description: The lab's shared dev box
+  tags:
+    owner: dana

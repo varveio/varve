@@ -1,0 +1,453 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package pathsummary
+
+import (
+	"slices"
+	"strings"
+	"time"
+)
+
+// Internal shapes use NUL followed by a type byte. Add rejects literal NUL.
+const mark = "\x00"
+
+type part struct {
+	shape  string
+	values []string
+}
+
+func digit(c byte) bool { return c >= '0' && c <= '9' }
+
+func letter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+func hex(c byte) bool { return digit(c) || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+
+func digits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if !digit(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func uppercase(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < 'A' || s[i] > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// Hive writers use a UUID inside each output part name.
+func uuid(s string) bool {
+	if len(s) < 36 {
+		return false
+	}
+	for i := 0; i < 36; i++ {
+		switch i {
+		case 8, 13, 18, 23:
+			if s[i] != '-' {
+				return false
+			}
+		default:
+			if !hex(s[i]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// These names identify a dataset even in directories with many other
+// same-extension files. They may still repeat below a variable directory.
+func descriptor(stem string) bool {
+	if len(stem) < len("README") || len(stem) > len("dataset_description") {
+		return false
+	}
+	for _, name := range vocabulary.descriptors {
+		if strings.EqualFold(stem, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// Crawl dates occur both as YYYY-MM-DD and as compact numeric components.
+func plausible(s string) bool {
+	if len(s) == 10 {
+		if s[4] != '-' || s[7] != '-' {
+			return false
+		}
+		s = s[:4] + s[5:7] + s[8:]
+	}
+	return len(s) == 8 && digits(s) && s[:4] >= "1900" && s[:4] <= "2099" && s[4:6] >= "01" && s[4:6] <= "12" && s[6:] >= "01" && s[6:] <= "31"
+}
+
+// CloudFront appends a random hexadecimal identifier before compression.
+func hexID(token string) bool {
+	if len(token) < 8 {
+		return false
+	}
+	for i := range len(token) {
+		if !hex(token[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// Keep known Parquet codecs and compressed log extensions together.
+func suffix(s string) string {
+	for _, x := range vocabulary.parquet {
+		if strings.HasSuffix(s, x) {
+			return x
+		}
+	}
+	last := func(s string) string {
+		i := strings.LastIndexByte(s, '.')
+		if i <= 0 || len(s)-i > 9 || i == len(s)-1 || digits(s[i+1:]) {
+			return ""
+		}
+		for j := i + 1; j < len(s); j++ {
+			if !letter(s[j]) && !digit(s[j]) {
+				return ""
+			}
+		}
+		token := s[i+1:]
+		if i >= 3 && s[i-3] == ':' && strings.HasSuffix(token, "Z") && digits(token[:len(token)-1]) {
+			return ""
+		}
+		if hexID(token) || len(token) >= 6 && strings.IndexFunc(token, func(r rune) bool { return r >= '0' && r <= '9' }) >= 0 {
+			return ""
+		}
+		return s[i:]
+	}
+	x := last(s)
+	if slices.Contains(vocabulary.compression, x) {
+		return last(s[:len(s)-len(x)]) + x
+	}
+	return x
+}
+
+// numericTuple recognizes the remaining coordinates of a dotted decimal leaf.
+func numericTuple(tail string) bool {
+	if !strings.HasPrefix(tail, ".") {
+		return false
+	}
+	for value := range strings.SplitSeq(tail[1:], ".") {
+		if !digits(value) {
+			return false
+		}
+	}
+	return true
+}
+
+// Crawl shards, dotted Maven versions and spaced track numbers can vary in width.
+func shortDecimal(s string, start, end int, dir bool) bool {
+	if start > 0 && (s[start-1] == '.' && start >= 2 && digit(s[start-2]) || s[start-1] == ' ') || end < len(s) && s[end] == '.' && (dir || end+1 < len(s) && digit(s[end+1])) {
+		return true
+	}
+	if dir {
+		return false
+	}
+	if start == 0 {
+		return numericTuple(s[end:])
+	}
+	return start >= 2 && (s[start-1] == '_' || s[start-1] == '-') && digit(s[start-2])
+}
+
+func trailingDirectoryCounter(s string, start, end int, dir bool) bool {
+	return dir && start > 1 && end == len(s) && (s[start-1] == '_' || s[start-1] == '-')
+}
+
+func delimiter(c byte) bool { return c == ' ' || c == '_' || c == '-' || c == '.' }
+
+type tokenBuffer struct {
+	shape     []byte
+	values    []string
+	lastShape string
+}
+
+func scanSegment(s string, dir bool) part {
+	var scratch tokenBuffer
+	return scratch.scan(s, dir)
+}
+
+// Hive part filenames contain a whole UUID between other tokens.
+func uuidToken(s string, start, end int) bool {
+	stop := start + 36
+	return stop <= end && uuid(s[start:stop]) && (stop == end || delimiter(s[stop]))
+}
+
+// CloudFront IDs can consist solely of hex letters before the extension.
+func leafHexID(token string, beforeExtension bool) bool {
+	return hexID(token) && (beforeExtension || strings.ContainsAny(token, "0123456789"))
+}
+
+// Hive partition keys carry their own field names.
+func partition(s string) (part, bool) {
+	k, v, ok := strings.Cut(s, "=")
+	if !ok || k == "" || !letter(k[0]) && k[0] != '_' {
+		return part{}, false
+	}
+	for i := 1; i < len(k); i++ {
+		if !letter(k[i]) && !digit(k[i]) && k[i] != '_' && k[i] != '-' {
+			return part{}, false
+		}
+	}
+	if v == "" {
+		return part{shape: s}, true
+	}
+	return part{k + "=" + mark + "p", []string{v}}, true
+}
+
+// Calendar prefixes, crawl coordinates and content-addressed directories.
+func wholeDirectory(s string) (part, bool) {
+	if p, ok := partition(s); ok {
+		return p, true
+	}
+	kind := ""
+	switch {
+	case len(s) == 36 && uuid(s):
+		kind = "u"
+	case len(s) == 10 && plausible(s):
+		kind = "d"
+	case plausible(s):
+		kind = "D"
+	case len(s) == 4 && digits(s) && s >= "1900" && s <= "2099":
+		kind = "y"
+	case digits(s):
+		kind = "n"
+	case hexID(s) && strings.ContainsAny(s, "0123456789"):
+		kind = "h"
+	default:
+		return part{}, false
+	}
+	return part{mark + kind, []string{s}}, true
+}
+
+func (buf *tokenBuffer) scan(s string, dir bool) part {
+	if dir {
+		if p, ok := wholeDirectory(s); ok {
+			return p
+		}
+	}
+	p, hasCommit := buf.scanTokens(s, dir, false)
+	// A commit is read only in a folder name that already has a field, so
+	// whether a name may join a category of literal names stays as it was.
+	if hasCommit && len(p.values) != 0 {
+		p, _ = buf.scanTokens(s, dir, true)
+	}
+	return p
+}
+
+// commitToken recognizes a full Git object name, 40 or 64 hexadecimal
+// digits, such as the commit in results-68b9930a74962f3c42eee71f51e6dd2646269199.
+func commitToken(tok string) bool {
+	return (len(tok) == 40 || len(tok) == 64) && hexID(tok)
+}
+
+// scanTokens scans s after the whole-name forms. hasCommit reports whether
+// a folder name s holds a commit (commitToken). With commits the commit is
+// a capture; without, its digits are read as in any other word.
+func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasCommit bool) {
+	end := len(s)
+	if !dir {
+		end -= len(suffix(s))
+	}
+	out := buf.shape[:0]
+	clear(buf.values) // A shorter leaf must release references into older input blocks.
+	vs := buf.values[:0]
+	last := 0
+	emit := func(a, b int, t byte) {
+		out = append(out, s[last:a]...)
+		out = append(out, 0, t)
+		vs = append(vs, s[a:b])
+		last = b
+	}
+	for i := 0; i < end; {
+		if delimiter(s[i]) {
+			i++
+			continue
+		}
+		if !dir && uuidToken(s, i, end) {
+			emit(i, i+36, 'u')
+			i += 36
+			continue
+		}
+		if j, kind := calendarToken(s, i, end); j > i {
+			emit(i, j, kind)
+			i = j
+			continue
+		}
+		if j, kind := decimalToken(s, i, end, dir); j > i {
+			if kind != 0 {
+				emit(i, j, kind)
+			}
+			i = j
+			continue
+		}
+		j := i
+		valid := true
+		for j < end && !delimiter(s[j]) {
+			valid = valid && (letter(s[j]) || digit(s[j]))
+			j++
+		}
+		if !valid {
+			i = j
+			continue
+		}
+		tok := s[i:j]
+		prefix := accessionPrefix(tok)
+		commit := dir && commitToken(tok)
+		hasCommit = hasCommit || commit
+		switch {
+		case prefix > 0:
+			emit(i, i+prefix, 'c')
+			emit(i+prefix, j, 'n')
+		case !dir && i > 0 && s[i-1] == '-' && (j == end || s[j] == '-') && len(tok) <= 3 && strings.IndexFunc(tok, func(r rune) bool { return r > 127 || !letter(byte(r)) }) < 0:
+			emit(i, j, 'e')
+		case populationCode(s, i, j, end, dir, len(vs) > 0):
+			emit(i, j, 'c')
+		case !dir && leafHexID(tok, j == end && end < len(s)):
+			emit(i, j, 'h')
+		case commit && commits:
+			emit(i, j, 'g')
+		default:
+			embeddedCounters(s, i, j, dir, emit)
+		}
+		i = j
+	}
+	if len(vs) == 0 {
+		return part{shape: s}, hasCommit
+	}
+	out = append(out, s[last:]...)
+	buf.shape, buf.values = out, vs
+	if string(out) != buf.lastShape {
+		buf.lastShape = string(out)
+	}
+	return part{buf.lastShape, vs}, hasCommit
+}
+
+// Backup dates and ISO timestamps may span multiple separator-delimited tokens.
+func calendarToken(s string, i, end int) (int, byte) {
+	if i+15 <= end && s[i+8] == '-' && plausible(s[i:i+8]) && digits(s[i+9:i+15]) && (i+15 == end || delimiter(s[i+15])) {
+		if _, ok := parsedTimestamp(s[i : i+15]); ok {
+			return i + 15, 'l'
+		}
+	}
+	if i+14 <= end && s[i+8] == 'T' {
+		for _, width := range [...]int{14, 16} {
+			j := i + width
+			if j <= end && s[j-1] == 'Z' && (j == end || delimiter(s[j])) {
+				if _, ok := parsedTimestamp(s[i:j]); ok {
+					return j, 't'
+				}
+			}
+		}
+	}
+	if i+10 <= end && s[i+4] == '-' && plausible(s[i:i+10]) {
+		j := i + 10
+		if j+9 <= end && s[j] == 'T' && s[j+3] == ':' && s[j+6] == ':' && digits(s[j+1:j+3]) && digits(s[j+4:j+6]) && digits(s[j+7:j+9]) && s[j+1:j+3] <= "23" && s[j+4:j+6] <= "59" && s[j+7:j+9] <= "59" {
+			j += 9
+			if j < end && s[j] == '.' {
+				k := j + 1
+				for k < end && digit(s[k]) {
+					k++
+				}
+				if k > j+1 {
+					j = k
+				}
+			}
+			if j < end && s[j] == 'Z' {
+				j++
+			} else if j+6 <= end && (s[j] == '-' || s[j] == '+') && s[j+3] == ':' && digits(s[j+1:j+3]) && digits(s[j+4:j+6]) && s[j+1:j+3] <= "23" && s[j+4:j+6] <= "59" {
+				j += 6
+			}
+		}
+		if j == end || delimiter(s[j]) {
+			kind := byte('d')
+			if j-i >= 20 {
+				if _, err := time.Parse(time.RFC3339, s[i:j]); err == nil {
+					kind = 't'
+				}
+			}
+			return j, kind
+		}
+	}
+	return i, 0
+}
+
+// Decimal tokens cover crawl coordinates, Maven versions and compact log dates.
+func decimalToken(s string, i, end int, dir bool) (int, byte) {
+	if digit(s[i]) {
+		j := i + 1
+		for j < end && digit(s[j]) {
+			j++
+		}
+		if j == end || delimiter(s[j]) {
+			tok := s[i:j]
+			switch {
+			case !dir && plausible(tok):
+				return j, 'D'
+			case !dir && len(tok) == 4 && tok >= "1900" && tok <= "2099":
+				return j, 'y'
+			case len(tok) >= 2 || shortDecimal(s, i, j, dir):
+				return j, 'n'
+			case i > 0 && (!dir && delimiter(s[i-1]) || trailingDirectoryCounter(s, i, j, dir)):
+				return j, 'i'
+			}
+			return j, 0
+		}
+	}
+	return i, 0
+}
+
+// Genomics sample and read accessions use two or three capital letters.
+func accessionPrefix(tok string) int {
+	if len(tok) < 6 || len(tok) > 14 || !uppercase(tok[:2]) {
+		return 0
+	}
+	if digits(tok[2:]) {
+		return 2
+	}
+	if uppercase(tok[:3]) && digits(tok[3:]) {
+		return 3
+	}
+	return 0
+}
+
+// Genomics populations are a dotted uppercase code after an accession.
+func populationCode(s string, i, j, end int, dir, previous bool) bool {
+	tok := s[i:j]
+	return !dir && len(tok) == 3 && uppercase(tok) && i > 0 && s[i-1] == '.' && j < end && s[j] == '.' && previous
+}
+
+// Checkpoints and chromosome filenames attach counters to short stems.
+func embeddedCounters(s string, i, j int, dir bool, emit func(int, int, byte)) {
+	for h := i; h < j; {
+		if !digit(s[h]) {
+			h++
+			continue
+		}
+		k := h + 1
+		for k < j && digit(s[k]) {
+			k++
+		}
+		// Pool a trailing one-digit token after a numbered stem.
+		shortCounter := !dir && k == j && h > i && h-i <= 5 && strings.IndexFunc(s[i:h], func(r rune) bool { return r < 'a' || r > 'z' }) < 0
+		if k-h >= 2 || shortCounter {
+			emit(h, k, 'n')
+		}
+		h = k
+	}
+}

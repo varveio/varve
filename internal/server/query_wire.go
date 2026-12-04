@@ -1,0 +1,173 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
+)
+
+// queryItem is a matching path as a query returns it. tags are the tags of
+// the page's paths and the paths above them in this path's storage; terms
+// are the query's, none for a query without them.
+func queryItem(record storage.PathRecord, tags []storage.TagRecord, terms []string) (apiv1.PathQueryItem, error) {
+	id, ok := record.StorageID.Storage()
+	if !ok {
+		return apiv1.PathQueryItem{}, unanswerable("storage_id")
+	}
+	above := tagsAbove(id, record.Path, tags)
+	path, err := pathFromRecord(record, above)
+	if err != nil {
+		return apiv1.PathQueryItem{}, err
+	}
+
+	item := apiv1.PathQueryItem{
+		StorageID:     path.StorageID,
+		Path:          path.Path,
+		RegisteredAt:  path.RegisteredAt,
+		UpdatedAt:     path.UpdatedAt,
+		Description:   path.Description,
+		Tags:          path.Tags,
+		EffectiveTags: path.EffectiveTags,
+		Attributes:    path.Attributes,
+		Observation:   path.Observation,
+	}
+	if len(terms) > 0 {
+		match := pathMatch(record, path.Tags, terms)
+		if len(match.Fields) == 0 {
+			return apiv1.PathQueryItem{}, unanswerable("match.fields")
+		}
+		item.Match = &match
+	}
+
+	return item, nil
+}
+
+// tagsAbove keeps the tags set on path and on the paths above it.
+func tagsAbove(id extid.StorageID, path string, tags []storage.TagRecord) []storage.TagRecord {
+	above := map[string]bool{}
+	for _, ancestor := range storage.PathAndAbove(id, path) {
+		above[ancestor] = true
+	}
+
+	kept := []storage.TagRecord{}
+	for _, tag := range tags {
+		if above[tag.Path] {
+			kept = append(kept, tag)
+		}
+	}
+
+	return kept
+}
+
+// pathMatch says where the terms were found, by the rule the record's
+// filter applies: a literal substring, ASCII letters in either case, in
+// the path, the description, a tag value set on the path, or an attribute
+// key or string value.
+func pathMatch(record storage.PathRecord, own apiv1.Tags, terms []string) apiv1.PathMatch {
+	match := apiv1.PathMatch{Fields: []apiv1.PathMatchFields{}, Keys: []string{}}
+	if anyTermIn(record.Path, terms) {
+		match.Fields = append(match.Fields, apiv1.PathMatchFieldsPath)
+	}
+	if record.Description != nil && anyTermIn(*record.Description, terms) {
+		match.Fields = append(match.Fields, apiv1.PathMatchFieldsDescription)
+	}
+	for _, value := range own {
+		if anyTermIn(value, terms) {
+			match.Fields = append(match.Fields, apiv1.PathMatchFieldsTags)
+			break
+		}
+	}
+
+	for key, value := range record.Attributes {
+		text, isText := value.(string)
+		if anyTermIn(key, terms) || (isText && anyTermIn(text, terms)) {
+			match.Keys = append(match.Keys, key)
+		}
+	}
+	if len(match.Keys) > 0 {
+		sort.Strings(match.Keys)
+		match.Fields = append(match.Fields, apiv1.PathMatchFieldsAttributes)
+	}
+
+	return match
+}
+
+func anyTermIn(text string, terms []string) bool {
+	folded := foldASCII(text)
+	for _, term := range terms {
+		if strings.Contains(folded, foldASCII(term)) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// foldASCII lowers ASCII letters only, as SQLite's LIKE compares them.
+func foldASCII(text string) string {
+	folded := []byte(text)
+	for index, char := range folded {
+		if 'A' <= char && char <= 'Z' {
+			folded[index] = char + ('a' - 'A')
+		}
+	}
+
+	return string(folded)
+}
+
+// groupFromDomain reports the rule used by each contributing storage.
+func groupFromDomain(group storage.PathGroup, inventories map[extid.StorageID]storage.GroupInventory) apiv1.PathGroup {
+	answer := apiv1.PathGroup{
+		Basis:       apiv1.PathGroupBasisSubtree,
+		Storages:    make([]apiv1.PathGroupStorage, len(group.Storages)),
+		Overlaps:    group.Overlaps,
+		TotalValues: group.TotalValues,
+		Values:      make([]apiv1.PathGroupValue, len(group.Values)),
+	}
+	for index, id := range group.Storages {
+		basis := apiv1.PathGroupStorageBasisSubtree
+		inventory, inventoried := inventories[id]
+		if inventoried {
+			basis = apiv1.PathGroupStorageBasisPartition
+		}
+		answer.Storages[index] = apiv1.PathGroupStorage{StorageID: id.String(), Basis: basis, Pricing: pricingFromDomain(inventory.Pricing)}
+	}
+	if len(inventories) > 0 {
+		answer.Basis = apiv1.PathGroupBasisMixed
+		if len(inventories) == len(group.Storages) {
+			answer.Basis = apiv1.PathGroupBasisPartition
+		}
+	}
+	for index, value := range group.Values {
+		var estimate *apiv1.EstimatedStorageCost
+		if value.CostUnknownCount < value.PathCount {
+			estimate = usageCost(&value.Cost, value.ObjectsAtMinimum)
+		}
+		answer.Values[index] = apiv1.PathGroupValue{
+			Value:                  value.Value,
+			PathCount:              value.PathCount,
+			EstimatedStorageCost:   estimate,
+			CostUnknownCount:       value.CostUnknownCount,
+			FileCount:              value.FileCount,
+			SizeBytes:              value.SizeBytes,
+			AllocatedBytes:         value.AllocatedBytes,
+			UnsizedFiles:           value.UnsizedFiles,
+			UnmeasuredEntries:      value.UnmeasuredEntries,
+			SizeUnknownCount:       value.SizeUnknownCount,
+			AllocationUnknownCount: value.AllocationUnknownCount,
+			LastModifiedAt:         optionalTimestamp(value.LastModifiedAt),
+			UnobservedCount:        value.UnobservedCount,
+			TruncatedCount:         value.TruncatedCount,
+			OldestObservedAt:       optionalTimestamp(value.OldestObservedAt),
+			NewestObservedAt:       optionalTimestamp(value.NewestObservedAt),
+		}
+	}
+
+	return answer
+}

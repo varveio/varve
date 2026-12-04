@@ -1,0 +1,95 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental. One item of `PathUsage.largest`: the usage's path
+  itself, or a folder or key prefix, a file or an object under it.
+  Where the usage's `coverage` is `truncated`, its counts, its
+  known sizes and the amount of its cost are lower bounds, as every
+  figure of that usage is.
+required:
+  - path
+  - kind
+  - subtree
+  - entry_count
+  - last_modified_at
+  - estimated_storage_cost
+  - registered
+properties:
+  path:
+    type: string
+    description: Its whole path inside the storage, as `PathUsage.path` is one.
+  kind:
+    allOf:
+      - $ref: 'EntryKind.yaml'
+    description: >-
+      `directory` or `file` in a Filesystem; `prefix`, `object` or
+      `object_and_prefix` in a Bucket.
+  subtree:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: >-
+      Every file at or under the item's path. For a `file` or an
+      `object` that is the one itself, with a `file_count` of 1: an
+      item has no `entry`, and its one size is here whatever its
+      kind.
+  entry_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many entries are directly inside it: folders or key
+      prefixes, files or objects, and in a Filesystem symbolic
+      links and other entries, each once, whether or not it is an
+      item of the list. It is how a reader of the list knows how
+      many entries of a folder the list leaves out. 0 for a `file`
+      and for an `object`.
+  last_modified_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+    description: >-
+      The newest modification time among the files that `subtree`
+      counts; for a `file` or an `object`, its own. Null where the
+      listing has no such time to give.
+  observed_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    x-experimental: true
+    description: >-
+      The finish of the oldest read this item's figures draw on.
+      Present only on a folder, prefix or object entry.
+  estimated_storage_cost:
+    oneOf:
+      - $ref: 'EstimatedStorageCost.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: EstimatedStorageCost
+    description: >-
+      What keeping the objects that `subtree` counts stored costs a
+      month, by the prices of the usage's `pricing`; for an
+      `object`, what keeping that one costs. Null for a Filesystem
+      and never null for a Bucket.
+  registered:
+    type: boolean
+    description: Whether a registered path of the storage has exactly this path.
+example:
+  path: atlas/2026/run-07/weights.safetensors
+  kind: object
+  subtree:
+    file_count: 1
+    size_bytes: 8200000000
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+  entry_count: 0
+  last_modified_at: '2026-11-20T09:12:44.000000000Z'
+  estimated_storage_cost:
+    monthly_usd: '0.175647'
+    billable_bytes: 8200000000
+    unpriced_objects: 0
+    unpriced_bytes: 0
+    price_basis: provider
+    objects_at_minimum: 0
+  registered: false

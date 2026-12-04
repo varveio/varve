@@ -1,0 +1,59 @@
+type: object
+description: One page of the entries directly inside a folder or under a key prefix.
+required: [items, total, next_cursor, listing, warnings]
+properties:
+  items:
+    type: array
+    items:
+      $ref: 'Entry.yaml'
+  total:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      How many entries there are in all, when the listing has
+      established it, as it has once it was read to its end; otherwise
+      null. An imported listing of one prefix establishes none
+      for a level above its prefix.
+  next_cursor:
+    type: string
+    nullable: true
+    description: A cursor continues with the source that issued it.
+  listing:
+    $ref: 'EntryListing.yaml'
+  warnings:
+    type: array
+    description: >-
+      Why the page may be incomplete, and what it shows without a
+      length, as counts without names; empty when neither. Each
+      code's `EntryWarning` says what its `count` counts.
+    items:
+      $ref: 'EntryWarning.yaml'
+  pricing:
+    oneOf:
+      - $ref: 'StoragePricing.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: wire.Field[StoragePricing]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+    x-experimental: true
+    description: >-
+      The prices every `estimated_storage_cost` of the page was
+      worked out with, as `PathUsage.pricing` is. Left out for a
+      Filesystem, which has no price; null for a page of a Bucket
+      that has none: one read live, or of a Bucket with no price
+      line. Experimental.
+example:
+  items: []
+  total: 0
+  next_cursor: null
+  listing:
+    source: live
+    inventory_id: null
+    observed_at: '2026-11-25T16:51:10.000912004Z'
+    coverage: full
+  warnings: []

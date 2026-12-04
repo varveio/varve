@@ -1,0 +1,28 @@
+# --anonymous means a public Bucket, which has no credentials to state:
+# with --s3-profile or --cloud-account it is a mistake of the command line,
+# and so it is for a path, which is no Bucket. Each is exit 2 before any
+# request, and no record is made.
+
+! varve storage add s3://example-public --s3-region us-east-1 --anonymous --s3-profile lab
+status 2
+empty stdout
+stderr '\Aerror: --anonymous and --s3-profile cannot be used together\n  see: varve storage add --help\n\z'
+
+! varve storage add s3://example-public --s3-region us-east-1 --anonymous --cloud-account lab-aws
+status 2
+empty stdout
+stderr '\Aerror: --anonymous and --cloud-account cannot be used together\n  see: varve storage add --help\n\z'
+
+! varve storage add data --anonymous
+status 2
+empty stdout
+stderr '\Aerror: --anonymous cannot be used with a path\n  see: varve storage add --help\n\z'
+
+! varve storage edit open --anonymous --no-anonymous
+status 2
+empty stdout
+stderr '\Aerror: --anonymous and --no-anonymous cannot be used together\n  see: varve storage edit --help\n\z'
+
+absent .varve-home
+
+-- data/.keep --

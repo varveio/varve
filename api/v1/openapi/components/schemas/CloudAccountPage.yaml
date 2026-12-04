@@ -1,0 +1,19 @@
+type: object
+description: One page of cloud accounts.
+required: [items, total, next_cursor]
+properties:
+  items:
+    type: array
+    items:
+      $ref: 'CloudAccount.yaml'
+  total:
+    type: integer
+    format: int64
+    minimum: 0
+  next_cursor:
+    type: string
+    nullable: true
+example:
+  items: []
+  total: 0
+  next_cursor: null

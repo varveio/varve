@@ -1,0 +1,87 @@
+# output-file: many paths registered from a file in one call. The file is
+# one JSON object whose one member is items, and each path is taken under
+# TARGET; one line is printed for each item. --dry-run writes nothing. A
+# refused item does not stop the others but makes the exit code 1, and
+# with --atomic none is written.
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+capture BK stdout '^ID: +(bk_[0-9a-v]{20})$'
+
+varve register archive: -f two.json --dry-run
+cmp stdout want/two-created.txt
+varve find archive:new/ -o json
+stdin stdout
+exec jq -e '.total == 0'
+
+varve register archive:batch/ -f two.json
+cmp stdout want/two-under-batch.txt
+varve register archive:batch/ -f two.json -o json
+stdin stdout
+exec jq -e '(keys | sort) == ["atomic", "dry_run", "items", "storage_id"] and .storage_id == $ENV.BK and .dry_run == false and .atomic == false and [.items[] | [.path, .status, .error]] == [["batch/new/a/", "unchanged", null], ["batch/new/b/", "unchanged", null]]'
+
+! varve register archive: -f one-bad.json
+status 1
+cmp stdout want/one-bad.txt
+varve show archive:good/
+! varve show archive:bad/
+status 1
+! varve register archive: -f one-bad-again.json --atomic
+status 1
+cmp stdout want/one-bad-atomic.txt
+! varve show archive:good2/
+status 1
+
+# An item's result is the path as it is after the whole batch: the folder
+# registered first has the tag that the next item set on the folder above
+# it.
+varve register archive: -f child-first.json -o json
+stdin stdout
+exec jq -e '.atomic == false and [.items[] | [.path, .status, (.result.registration.effective_tags.stage | [.value, .inherited_from])]] == [["fam/a/", "created", ["raw", "fam/"]], ["fam/", "created", ["raw", null]]]'
+
+# The file can come on standard input.
+stdin stdin.json
+varve register archive: -f -
+cmp stdout want/piped.txt
+
+# Whether to write is said by a flag, never by the file: one that carries
+# dry_run is refused before anything is asked.
+! varve register archive: -f sneaky.json
+status 2
+empty stdout
+cmp stderr want/sneaky.txt
+varve find archive:sneaky/ -o json
+stdin stdout
+exec jq -e 'has("total") and .total == 0'
+! varve register archive: -f sneaky.json --dry-run
+status 2
+cmp stderr want/sneaky.txt
+
+-- two.json --
+{"items": [{"path": "new/a/"}, {"path": "new/b/", "tags": {"stage": "raw"}}]}
+-- one-bad.json --
+{"items": [{"path": "good/"}, {"path": "bad/", "tags": {"Stage": "raw"}}]}
+-- one-bad-again.json --
+{"items": [{"path": "good2/"}, {"path": "bad2/", "tags": {"Stage": "raw"}}]}
+-- child-first.json --
+{"items": [{"path": "fam/a/"}, {"path": "fam/", "tags": {"stage": "raw"}}]}
+-- stdin.json --
+{"items": [{"path": "piped/"}]}
+-- sneaky.json --
+{"dry_run": true, "items": [{"path": "sneaky/"}]}
+-- want/two-created.txt --
+created archive:new/a/
+created archive:new/b/
+-- want/two-under-batch.txt --
+created archive:batch/new/a/
+created archive:batch/new/b/
+-- want/one-bad.txt --
+created archive:good/
+invalid archive:bad/: "Stage" is not a valid key
+-- want/one-bad-atomic.txt --
+skipped archive:good2/
+invalid archive:bad2/: "Stage" is not a valid key
+-- want/piped.txt --
+created archive:piped/
+-- want/sneaky.txt --
+error: sneaky.json: "dry_run" is not a member of a file of paths; it holds items alone
+  see: varve register --help

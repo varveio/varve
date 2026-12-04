@@ -1,0 +1,234 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/varveio/swath/reader/listing"
+	swathlocal "github.com/varveio/swath/source/local"
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/pathsummary"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/usage"
+)
+
+// LiveUsage totals a single live walk, whose listing budget can stop the
+// walk while leaving the usage engine free to finish folding delivered rows.
+func (source *listingSource) LiveUsage(ctx context.Context, root *os.File, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, storage.LiveRead, error) {
+	rootFacts, err := swathlocal.ReadRootFacts(ctx, root)
+	if err != nil {
+		return usage.Result{}, storage.LiveRead{}, err
+	}
+	lister, err := swathsource.Open(ctx, swathsource.Request{Root: root})
+	if err != nil {
+		return usage.Result{}, storage.LiveRead{}, liveReadError(ctx, err)
+	}
+	defer lister.Close()
+
+	facts, err := liveTarget(ctx, lister, rootFacts.Device, path)
+	if err != nil {
+		return usage.Result{}, facts, err
+	}
+	if facts.Kind == nil || *facts.Kind != storage.EntryKindDirectory || facts.Issue != nil {
+		facts.Finished = time.Now().UTC()
+		return usage.Result{}, facts, nil
+	}
+
+	walk := &liveUsageWalk{Lister: lister, budget: budget, facts: &facts}
+	run := usage.Run{Objects: usage.WalkedLiveFilesystem(walk, rootFacts.Device), RootAllocatedBytes: rootFacts.AllocatedBytes}
+	input.Reference = time.Now().UTC()
+	result, err := usage.Compute(ctx, run, input)
+	if err != nil {
+		var limit usage.MultiNameLimitError
+		if errors.As(err, &limit) {
+			return usage.Result{}, facts, multiNameLimit(id, nil)
+		}
+		return usage.Result{}, facts, liveReadError(ctx, err)
+	}
+
+	facts.Finished = time.Now().UTC()
+	return result, facts, ctx.Err()
+}
+
+type liveUsageWalk struct {
+	swathsource.Lister
+	budget time.Duration
+	facts  *storage.LiveRead
+}
+
+// Walk ends on the listing budget while leaving earlier deliveries available.
+func (walk *liveUsageWalk) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	listCtx, cancel := listingContext(ctx, walk.budget)
+	defer cancel()
+
+	progress := storage.LiveProgress{Phase: "listing"}
+	summary, err := walk.Lister.Walk(listCtx, request, func(batch listing.WalkBatch) error {
+		for _, entry := range batch.Entries {
+			if entry.Kind == listing.KindFile {
+				if entry.Size != nil {
+					progress.Bytes += *entry.Size
+				}
+				walk.facts.Omitted = walk.facts.Omitted || !usage.Identified(entry)
+			}
+		}
+		progress.Entries += int64(len(batch.Entries))
+		storage.ReportLiveProgress(ctx, progress)
+		for _, unread := range batch.Unread {
+			if !errors.Is(unread.Reason, listing.ErrOtherDevice) {
+				walk.facts.Unread++
+			}
+		}
+		return emit(batch)
+	})
+	if ctx.Err() == nil && errors.Is(listCtx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) {
+		walk.facts.Stopped = true
+		return summary, nil
+	}
+
+	return summary, err
+}
+
+func listingContext(ctx context.Context, budget time.Duration) (context.Context, context.CancelFunc) {
+	if budget > 0 {
+		return context.WithTimeout(ctx, budget)
+	}
+	return context.WithCancel(ctx)
+}
+
+func liveTarget(ctx context.Context, lister swathsource.Lister, device *uint64, path string) (storage.LiveRead, error) {
+	if path == "" {
+		return storage.LiveRead{Kind: new(storage.EntryKindDirectory)}, nil
+	}
+	found, err := lister.Lookup(ctx, []byte(path))
+	if err != nil {
+		return storage.LiveRead{}, liveReadError(ctx, err)
+	}
+
+	switch found.State {
+	case listing.LookupAbsent:
+		return storage.LiveRead{}, nil
+	case listing.LookupPresent:
+		entry := found.Entry
+		kind := storage.EntryKindOther
+		switch entry.Kind {
+		case listing.KindDir:
+			kind = storage.EntryKindDirectory
+		case listing.KindFile:
+			kind = storage.EntryKindFile
+		case listing.KindSymlink:
+			kind = storage.EntryKindSymlink
+		}
+		facts := storage.LiveRead{Kind: &kind}
+		if entry.Kind == listing.KindDir && device != nil && entry.Device != nil && *device != *entry.Device {
+			facts.Issue = new(storage.EntryIssueNestedMount)
+		}
+		if entry.Kind == listing.KindFile {
+			facts.Entry = &storage.EntryExact{SizeBytes: entry.Size, AllocatedBytes: entry.AllocatedBytes, ModifiedAt: entry.LastModified}
+		}
+		return facts, nil
+	default:
+		return storage.LiveRead{}, liveReadError(ctx, found.Reason)
+	}
+}
+
+func liveReadError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	switch {
+	case errors.Is(err, listing.ErrOtherDevice):
+		return apierr.New(apierr.CodeNoMeaningfulResult, "selected path crosses a nested mount", nil)
+	case errors.Is(err, listing.ErrNotDirectory), errors.Is(err, listing.ErrNotFound), errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOTDIR), errors.Is(err, syscall.ELOOP):
+		return apierr.New(apierr.CodeInvalidPath, "selected path is not a folder", nil)
+	case errors.Is(err, listing.ErrAuth), errors.Is(err, os.ErrPermission):
+		return apierr.New(apierr.CodeInvalidPath, "selected path is inaccessible", nil)
+	default:
+		return apierr.Wrap(apierr.CodeUnavailable, "could not read the live Filesystem", nil, err)
+	}
+}
+
+// LiveLayouts lists one held directory into a disposable Swath inventory,
+// then reads the same filesystem layout engine used for saved inventories.
+func (source *listingSource) LiveLayouts(ctx context.Context, root *os.File, disk storage.FilesystemRecord, id extid.StorageID, path string, budget time.Duration) (pathsummary.Summary, storage.LiveRead, error) {
+	var facts storage.LiveRead
+	rootFacts, err := swathlocal.ReadRootFacts(ctx, root)
+	if err != nil {
+		return pathsummary.Summary{}, facts, err
+	}
+	target, err := openLiveFolder(ctx, root, rootFacts.Device, path)
+	if err != nil {
+		return pathsummary.Summary{}, facts, liveReadError(ctx, err)
+	}
+	if target != root {
+		defer target.Close()
+	}
+
+	binding, err := filesystemInventorySource(disk.CurrentLocator)
+	if err != nil {
+		return pathsummary.Summary{}, facts, liveReadError(ctx, err)
+	}
+	folder := filepath.Join(binding.root, filepath.FromSlash(path))
+	summary, facts, err := source.temporaryLayouts(ctx, id, target, folder, budget)
+	return summary, facts, err
+}
+
+func openLiveFolder(ctx context.Context, root *os.File, device *uint64, path string) (*os.File, error) {
+	dir := root
+	if path == "" {
+		return dir, nil
+	}
+
+	var probe swathlocal.VolumeProbe
+	var volume *storage.VolumeID
+	if runtime.GOOS == "darwin" {
+		var err error
+		volume, err = probe.ReadVolumeID(ctx, root)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	for name := range strings.SplitSeq(path, "/") {
+		next, err := localfs.OpenMemberDirectory(ctx, dir, name)
+		if dir != root {
+			dir.Close()
+		}
+		if err != nil {
+			return nil, err
+		}
+
+		facts, err := swathlocal.ReadRootFacts(ctx, next)
+		if err != nil || facts.Device == nil || device == nil || *facts.Device != *device {
+			next.Close()
+			if err != nil {
+				return nil, err
+			}
+			return nil, listing.ErrOtherDevice
+		}
+		if volume != nil {
+			childVolume, err := probe.ReadVolumeID(ctx, next)
+			if err != nil || storage.DifferentVolumeID(volume, childVolume) {
+				next.Close()
+				if err != nil {
+					return nil, err
+				}
+				return nil, listing.ErrOtherDevice
+			}
+		}
+		dir = next
+	}
+
+	return dir, nil
+}

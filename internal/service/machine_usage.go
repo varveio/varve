@@ -1,0 +1,183 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"context"
+	"strings"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
+)
+
+// MachineUsage combines selected inventory leases. The machine path is
+// used only to scope their recorded keys.
+func (source *listingSource) MachineUsage(ctx context.Context, mounts []storage.UsageMount, request usage.Request, panelPath func(string) string) (storage.MachineUsageRead, error) {
+	listings := make([]usageListing, len(mounts))
+	defer func() {
+		for _, listing := range listings {
+			if listing.close != nil {
+				listing.close()
+			}
+		}
+	}()
+
+	reasons := make([]storage.MountOmission, len(mounts))
+	for i, mount := range mounts {
+		if mount.Handle == nil {
+			reasons[i] = storage.MountNoInventory
+			continue
+		}
+		listing, err := source.openMountListing(ctx, mount)
+		if err != nil {
+			return storage.MachineUsageRead{}, usageFailure(ctx, err)
+		}
+		listings[i] = listing
+		if listing.namesOnly {
+			reasons[i] = storage.MountNamesOnly
+		}
+	}
+	selected, uncounted := storage.CountMounts(mounts, reasons)
+	if len(selected) == 0 {
+		return storage.MachineUsageRead{}, storage.ErrNoUsableInventory
+	}
+
+	counted := make([]storage.UsageMount, len(selected))
+	for i, index := range selected {
+		counted[i] = mounts[index]
+	}
+	path := strings.TrimSuffix(request.Scope, "/")
+	var placed []usage.Mount
+	var read []usageListing
+	var reached []int
+	for _, index := range selected {
+		mount := mounts[index]
+		if storage.Shadowed(counted, mount.Path, path) {
+			continue
+		}
+		if mount.Handle.InventoryID == nil || mount.Handle.ListingFinishedAt == nil || mount.Handle.ListingFinishedAt.IsZero() {
+			return storage.MachineUsageRead{}, apierr.New(apierr.CodeUnavailable, "machine usage report inventory lacks its recorded identity or listing finish", nil)
+		}
+
+		listing := listings[index]
+		placed = append(placed, usage.Mount{
+			Path: mount.KeyPrefix(), Objects: listing.run.Objects,
+			RootAllocatedBytes: listing.run.RootAllocatedBytes,
+		})
+		read = append(read, listing)
+		reached = append(reached, index)
+	}
+
+	request.Registrations = storage.MountedRegistrations(counted)
+	result, contributors, reference, err := source.computeMounted(ctx, placed, read, mounts, reached, request, panelPath)
+	if err != nil {
+		return storage.MachineUsageRead{}, usageFailure(ctx, err)
+	}
+
+	var unread int64
+	seen := make(map[extid.Payload]bool)
+	for _, i := range contributors {
+		id := *mounts[i].Handle.InventoryID
+		if !seen[id] {
+			unread += listings[i].run.UnreadEntries
+			seen[id] = true
+		}
+	}
+
+	return storage.MachineUsageRead{
+		Result:        result,
+		Registrations: request.Registrations,
+		Reached:       reached,
+		Contributors:  contributors,
+		Reference:     reference,
+		UnreadEntries: unread,
+		Uncounted:     uncounted,
+	}, nil
+}
+
+func (source *listingSource) openMountListing(ctx context.Context, mount storage.UsageMount) (usageListing, error) {
+	inventory, err := filesystemInventorySource(mount.Filesystem.CurrentLocator)
+	if err != nil {
+		return usageListing{}, err
+	}
+
+	return source.openUsageListing(ctx, inventory, mount.ID(), *mount.Handle, true)
+}
+
+// computeMounted counts the scope first relative to the oldest placed
+// listing, then from the oldest actual contributor if the time changes.
+func (source *listingSource) computeMounted(ctx context.Context, placed []usage.Mount, read []usageListing, mounts []storage.UsageMount, reached []int, request usage.Request, panelPath func(string) string) (usage.Result, []int, int, error) {
+	objects := &mountedUsageScan{MountedObjects: usage.Mounted(placed), panelPath: panelPath}
+	run := usage.Run{Objects: objects}
+	for _, mount := range placed {
+		if mount.Path == "" {
+			run.RootAllocatedBytes = mount.RootAllocatedBytes
+			break
+		}
+	}
+
+	first := oldestListing(mounts, reached)
+	request.Reference = *mounts[first].Handle.ListingFinishedAt
+	result, err := source.computeUsage(ctx, run, request, read)
+	if err != nil {
+		return usage.Result{}, nil, 0, err
+	}
+
+	var contributors []int
+	for i, yielded := range objects.requested {
+		if yielded {
+			contributors = append(contributors, reached[i])
+		}
+	}
+	if len(contributors) == 0 {
+		contributors = reached
+	}
+	reference := oldestListing(mounts, contributors)
+	finish := *mounts[reference].Handle.ListingFinishedAt
+	if !finish.Equal(request.Reference) {
+		request.Reference = finish
+		result, err = source.computeUsage(ctx, run, request, read)
+	}
+
+	return result, contributors, reference, err
+}
+
+// mountedUsageScan retains the first successful scan's contributors.
+// A collapsed rescan can omit rows at the original scope.
+type mountedUsageScan struct {
+	*usage.MountedObjects
+	requested []bool
+	panelPath func(string) string
+}
+
+// PanelPath maps a mounted key to the bytes used to rank panel rows.
+func (scan *mountedUsageScan) PanelPath(key string) string {
+	return scan.panelPath(key)
+}
+
+func (scan *mountedUsageScan) ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(usage.Batch) error) error {
+	err := scan.MountedObjects.ScanBatches(ctx, prefix, workers, fn)
+	if err == nil && scan.requested == nil {
+		scan.requested = scan.Yielded()
+	}
+
+	return err
+}
+
+func oldestListing(mounts []storage.UsageMount, considered []int) int {
+	oldest := considered[0]
+	for _, i := range considered[1:] {
+		left, right := mounts[i], mounts[oldest]
+		finish, earliest := left.Handle.ListingFinishedAt, right.Handle.ListingFinishedAt
+		// One selected inventory per Filesystem, so different candidates
+		// cannot tie on storage ID.
+		if finish.Before(*earliest) || finish.Equal(*earliest) && left.ID().String() < right.ID().String() {
+			oldest = i
+		}
+	}
+
+	return oldest
+}

@@ -1,0 +1,51 @@
+  targets: |
+    A TARGET names one path. There are four ways to write it.
+
+      runs/42, ./runs/42, /mnt/work/atlas
+      D:\Projects\Atlas (Windows)
+          A path on this machine. A word with no colon is always a path; on
+          Windows, so is an absolute drive path such as D:\Projects\Atlas.
+      work:atlas/runs/42
+          A path inside the Filesystem or Bucket called work. work: is its
+          root. An ID does as well: fs_d6jc2s8fctc5g3p2m7g0:atlas
+      devbox:/mnt/work/atlas
+      devbox:D:\Projects\Atlas (Windows)
+          An absolute path on the machine called devbox.
+      s3://example-archive/atlas/2026/
+          A key in a recorded Bucket; also gs:// and az://ACCOUNT/CONTAINER/
+
+    After a Filesystem's slug the path is inside it and has no leading
+    slash. After a Bucket's slug it is the key, whatever the key begins
+    with, with one case apart: a key that begins // after a slug that
+    reads as a scheme, which is a slug that begins with a letter and has
+    no _. archive://x is a URI, so that key is written after the Bucket's
+    ID; lab_disk://x is the key //x of the Bucket lab_disk. After a
+    machine's slug it is absolute.
+
+    In a Bucket a path is the key to the letter: atlas/2026 and atlas/2026/
+    are two paths. In a Filesystem a slash at the end changes nothing.
+
+    A file here whose name has a colon is written with a slash before it:
+    ./a:b
+
+    A command that writes through a path on this machine (register,
+    edit, tag, untag, unregister, refresh, relink, and a PATH or a
+    LOCATION typed as a path) refuses the path when a .. in it comes
+    after a symbolic link, or after a name that could not be checked
+    for one, and names that link or that name: type the path of the
+    folder you mean without ..
+
+    Varve prints a path as slug:path, and that form can be typed back.
+    A path that holds a character a terminal acts on, or a space at the
+    start or end of a name between its slashes, is printed with \u{HEX}
+    in its place and cannot: use the labelled form to type where show
+    or -o wide prints one, or -o json for the exact path.
+
+    A folder that the record knows under another address, such as a
+    checkout seen inside a container, is mapped with VARVE_PATH_MAP:
+
+      VARVE_PATH_MAP=/workspaces/proj=mac:/Users/me/proj
+
+    Then ./runs in /workspaces/proj is mac:/Users/me/proj/runs. Several
+    entries are separated by commas. The map is experimental: its form
+    may change. See: varve help environment

@@ -1,0 +1,26 @@
+  - name: inventory use
+    summary: Put a saved listing in use for its storage
+    usage: varve inventory use INVENTORY
+    operation: updateStorage
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `storage list` for the storage the operation answered, whose `inventory_id` is the inventory now in use'
+    description: |
+      To switch inventories, Varve reads the chosen listing and updates
+      eligible registered paths. The switch changes what other readers see
+      in ls and grouped find.
+      Reads of a remote listing can incur charges for the account that hosts it.
+
+      An imported listing of one folder or key prefix can leave totals above
+      it incomplete. You can only browse the listed folder or prefix, its
+      parents and its contents. To clear the selection, run varve storage
+      edit STORAGE --no-inventory.
+    arguments:
+      - name: INVENTORY
+        help: An inventory's ID
+        sends: '`inventory_id` in the patch of its storage, which `getInventory` names'
+    prints:
+      - '`Using ID for SLUG`'
+      - 'With inventory-use details, show the location, digest, publication and selection times, and volume space when present. [Rules](spec/cli/commands/inventory-use.md#the-inventory-in-use).'
+    examples:
+      - varve inventory use inv_d6jd41gfctc5g3p2m7j0

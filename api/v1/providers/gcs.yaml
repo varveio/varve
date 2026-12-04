@@ -1,0 +1,174 @@
+member: gcs
+order: 2
+stored: gcs
+scheme: gs
+account: gcp
+noun: a GCS Bucket
+identity: [bucket]
+browser-create: [bucket]
+read-schema: GCSSettings
+create-schema: NewGCSBucket
+patch-schema: GCSPatch
+settings-schemas: |2
+      GCSSettings:
+        type: object
+        description: >-
+          A Google Cloud Storage bucket. Its location is what the person
+          who added it stated, and it is null when not stated: nothing is
+          looked up, unless the request that added it asked for that
+          (`CreateStorageRequest.lookup_location`), and then it is what Google
+          Cloud answered when it was added. `location`, `location_type`
+          and `data_locations` are stated and changed together.
+        required: [bucket, location, location_type, data_locations]
+        properties:
+          bucket:
+            type: string
+            minLength: 1
+            maxLength: 255
+            description: The bucket's name. Fixed when the Bucket is added.
+          location:
+            type: string
+            minLength: 1
+            maxLength: 128
+            nullable: true
+            description: The bucket's location in lowercase, such as `us-central1`, `us` or `nam4`; null when not stated.
+          location_type:
+            oneOf:
+              - $ref: 'settings-schemas.yaml#/GCSLocationType'
+              - $ref: 'NullValue.yaml'
+            nullable: true
+            x-go-type: GCSLocationType
+            description: Null exactly when `location` is null.
+          data_locations:
+            type: array
+            nullable: true
+            minItems: 2
+            maxItems: 2
+            description: The two regions of a dual-region whose regions the owner chose, in lowercase; null otherwise.
+            items:
+              type: string
+              minLength: 1
+              maxLength: 128
+        example:
+          bucket: example-results
+          location: us
+          location_type: multi-region
+          data_locations: null
+      GCSLocationType:
+        type: string
+        description: The kind of a GCS location, in Google's own spelling.
+        enum: [region, dual-region, multi-region]
+        example: multi-region
+create-schemas: |2
+      NewGCSBucket:
+        type: object
+        description: >-
+          A GCS bucket to add. The members mean what they mean in
+          `GCSSettings`; `location_type` is given exactly when `location`
+          is.
+        additionalProperties: false
+        required: [bucket]
+        properties:
+          bucket:
+            type: string
+            minLength: 1
+            maxLength: 255
+          location:
+            type: string
+            minLength: 1
+            maxLength: 128
+          location_type:
+            $ref: 'settings-schemas.yaml#/GCSLocationType'
+          data_locations:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items:
+              type: string
+              minLength: 1
+              maxLength: 128
+        example:
+          bucket: example-results
+          location: us
+          location_type: multi-region
+patch-schemas: |2
+      GCSPatch:
+        type: object
+        description: >-
+          The part of a storage's patch that only a GCS Bucket takes: its
+          stated location. The patch is refused unless, after it,
+          `location_type` is set exactly when `location` is, and
+          `data_locations` only for a `dual-region`.
+        additionalProperties: false
+        properties:
+          location:
+            type: string
+            nullable: true
+            minLength: 1
+            maxLength: 128
+            x-go-type: wire.Field[string]
+            x-go-type-import:
+              path: github.com/varveio/varve/internal/wire
+            x-go-type-skip-optional-pointer: true
+            x-omitzero: true
+          location_type:
+            type: string
+            nullable: true
+            description: A `GCSLocationType`.
+            x-go-type: wire.Field[string]
+            x-go-type-import:
+              path: github.com/varveio/varve/internal/wire
+            x-go-type-skip-optional-pointer: true
+            x-omitzero: true
+          data_locations:
+            type: array
+            nullable: true
+            minItems: 2
+            maxItems: 2
+            items:
+              type: string
+              minLength: 1
+              maxLength: 128
+            x-go-type: wire.Field[[]string]
+            x-go-type-import:
+              path: github.com/varveio/varve/internal/wire
+            x-go-type-skip-optional-pointer: true
+            x-omitzero: true
+        example:
+          location: nam4
+          location_type: dual-region
+          data_locations: null
+cli-add-flags: |2
+        - name: gcs-location
+          value: LOCATION
+          for: 'gs://'
+          sends: settings.location
+          help: Set the Bucket's location (for example, us-central1)
+        - name: gcs-location-type
+          value: TYPE
+          for: 'gs://'
+          sends: settings.location_type
+          help: 'region, dual-region or multi-region'
+        - name: gcs-data-location
+          value: REGION
+          repeatable: true
+          for: 'gs://'
+          sends: settings.data_locations
+          help: Set one of the two regions in a dual-region location
+cli-edit-flags: |2
+        - name: gcs-location
+          value: LOCATION
+          sends: settings.location
+          help: Set the GCS location
+        - name: gcs-location-type
+          value: TYPE
+          sends: settings.location_type
+          help: 'region, dual-region or multi-region'
+        - name: gcs-data-location
+          value: REGION
+          repeatable: true
+          sends: settings.data_locations
+          help: Set one of the two regions in a dual-region location
+        - name: remove-gcs-location
+          sends: 'Clear the recorded GCS location, location type and data regions. [Rules](spec/cli/commands/storage-edit.md#removing-the-gcs-location).'
+          help: Clear the recorded GCS location, location type and data regions

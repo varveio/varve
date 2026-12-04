@@ -1,0 +1,217 @@
+# The folders of inventories are registered paths of the Filesystem that
+# holds Varve's record, whichever storage they are about. Removing that
+# Filesystem removes those registrations and its own inventories; the
+# Buckets' inventories stay, rows and files, the one in use still read.
+# Added again, the Filesystem gets the registrations that are due.
+# provider.py refuses example-archive and lists example-kept: two objects
+# under atlas/2026/, of 11 bytes.
+
+cp $SCENARIO_HELPERS/folders.sh folders.sh
+cp $SCENARIO_HELPERS/inventory-core-provider.py provider.py
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/place-inventory.jq place.jq
+cp $SCENARIO_HELPERS/views.jq views.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+exec sh where.sh mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped. The helpers make the program named, and PATH is the scenario's
+# own bin alone while the condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve inventory create work
+varve storage show work -o json
+cp stdout work.json
+varve inventory create work
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-archive --slug dead --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+! varve inventory create dead --anonymous
+status 1
+varve inventory list dead -o json
+cp stdout dead.json
+varve storage add s3://example-kept --slug kept --no-live-listing --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+varve inventory create kept --anonymous
+varve storage show kept -o json
+cp stdout kept.json
+varve inventory list kept -o json
+cp stdout kept-list.json
+varve register kept:atlas/2026/ --no-refresh
+varve refresh kept:atlas/2026/ -o json
+cp stdout got.json
+exec jq -n -e --slurpfile read got.json --slurpfile storage kept.json -f kept-read.jq
+
+# The one path of work that counts is lab; its two inventories go with it,
+# and so does its own folder. The Buckets' inventories stay as they were.
+varve storage remove work --force -o json
+stdin stdout
+exec jq -e '.path_count == 1 and .inventory_count == 2 and .external_inventory_locations == []'
+exec sh own-folders.sh work.json
+stdout '\Agone\n\z'
+varve inventory list dead -o json
+cmp stdout dead.json
+varve inventory list kept -o json
+cmp stdout kept-list.json
+varve inventory list -o json
+stdin stdout
+exec jq -e '.total == 2'
+exec sh folders.sh dead.json
+stdout '\Apresent\n\z'
+exec sh folders.sh kept-list.json
+stdout '\Apresent\n\z'
+
+# kept's inventory is still in use, and still read: the path measured from
+# it before gets the same figures again.
+varve storage show kept -o json
+stdin stdout
+exec jq -e --slurpfile before kept.json '($before[0].inventory_id | type) == "string" and has("inventory_id") and .inventory_id == $before[0].inventory_id'
+varve refresh kept:atlas/2026/ -o json
+cp stdout got.json
+exec jq -n -e --slurpfile read got.json --slurpfile storage kept.json -f kept-read.jq
+
+# No Filesystem of the record holds its home now: no folder is registered.
+varve find --include-varve --tag varve.contents=inventories -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+
+# Added again, the Filesystem registers each Bucket's inventory folder, each
+# Bucket's own folder above it, and inventories, with what Varve writes on
+# each. work's removed inventories are due nothing.
+varve storage add lab --slug work
+varve find --include-varve --tag varve.inventory_status=failed -o json
+cp stdout got.json
+exec jq -S --slurpfile place place.json --arg view found -f views.jq got.json
+cmp stdout want/failed.json
+exec jq -n -e --slurpfile found got.json --slurpfile list dead.json '$found[0].items[0].attributes["varve.inventory_id"] == $list[0].items[0].id'
+varve find --include-varve --tag varve.contents=inventories -o json
+cp stdout got.json
+exec jq -S --slurpfile place place.json --arg view found -f views.jq got.json
+stdin stdout
+exec jq -e '.total == 5 and (.items | map(.path) | sort) == ["HOME/inventories", "HOME/inventories/BK", "HOME/inventories/BK", "HOME/inventories/BK/INV", "HOME/inventories/BK/INV"]'
+
+# kept's is the one completed inventory left, and its folder says it is in
+# use. It is: as before the removal, and still read.
+varve find --include-varve --tag varve.inventory_status=completed -o json
+stdin stdout
+exec jq -e --slurpfile storage kept.json '.total == 1 and (.items | map([.attributes["varve.inventory_id"] == $storage[0].inventory_id, .tags["varve.in_use"]])) == [[true, "true"]]'
+varve storage show kept -o json
+stdin stdout
+exec jq -e --slurpfile before kept.json 'has("inventory_id") and .inventory_id == $before[0].inventory_id'
+varve inventory list kept -o json
+cmp stdout kept-list.json
+varve refresh kept:atlas/2026/ -o json
+cp stdout got.json
+exec jq -n -e --slurpfile read got.json --slurpfile storage kept.json -f kept-read.jq
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta
+-- kept-read.jq --
+# Whether a refresh of kept:atlas/2026/ ($read) read the inventory that
+# the storage had in use when it was shown ($storage), gave one path an
+# observation, and gave this one its two objects of 11 bytes. A member
+# that is missing stops the scenario here.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+($storage[0] | need(["inventory_id"]) | .inventory_id) as $in_use
+| $read[0]
+| need(["registration", "source", "inventory_id", "updated_count"])
+| (.registration | need(["observation"]) | .observation | need(["kind", "coverage", "subtree"])) as $seen
+| ($seen.subtree | need(["file_count", "size_bytes"])) as $subtree
+| [.source, ($in_use | type) == "string" and .inventory_id == $in_use, .updated_count,
+   $seen.kind, $seen.coverage, $subtree.file_count, $subtree.size_bytes]
+  == ["inventory", true, 1, "prefix", "full", 2, 11]
+-- own-folders.sh --
+# Reads a storage as varve printed it, and says whether the storage's own
+# folder in Varve's record, inventories and the storage's ID under the
+# home, is there.
+set -eu
+id=$(jq -r '.id' "$1")
+case $id in
+fs_* | bk_*) ;;
+*)
+	echo "own-folders.sh: no storage ID in $1: $id" >&2
+	exit 1
+	;;
+esac
+if [ -e ".varve-home/inventories/$id" ]; then
+	echo present
+else
+	echo gone
+fi
+-- want/failed.json --
+{
+  "items": [
+    {
+      "attributes": {
+        "varve.inventory_id": "INV"
+      },
+      "effective_tags": {
+        "varve.contents": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories",
+          "value": "inventories"
+        },
+        "varve.in_use": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "false"
+        },
+        "varve.inventory_status": {
+          "inherited": false,
+          "inherited_from": null,
+          "value": "failed"
+        },
+        "varve.protocol": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/BK",
+          "value": "s3"
+        },
+        "varve.storage_id": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/BK",
+          "value": "BK"
+        },
+        "varve.storage_kind": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/BK",
+          "value": "bucket"
+        },
+        "varve.storage_slug": {
+          "inherited": true,
+          "inherited_from": "HOME/inventories/BK",
+          "value": "dead"
+        }
+      },
+      "path": "HOME/inventories/BK/INV",
+      "tags": {
+        "varve.in_use": "false",
+        "varve.inventory_status": "failed"
+      }
+    }
+  ],
+  "total": 1
+}

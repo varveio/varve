@@ -1,0 +1,11 @@
+type: string
+description: >-
+  A tag or attribute key: lowercase letters, digits, `.`, `_` and `-`,
+  starting with a letter or digit. Keys that begin `varve.` are
+  written by Varve itself; a request that sets or removes one is
+  refused with `INVALID_KEY`. Reading, filtering and grouping by one
+  is allowed.
+minLength: 1
+maxLength: 128
+pattern: '^[a-z0-9][a-z0-9._-]*$'
+example: git.commit

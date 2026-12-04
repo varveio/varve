@@ -1,0 +1,175 @@
+# storage add records a Bucket from its URI alone: the provider, the bucket
+# and, for Azure, the storage account. It contacts no provider, so a new
+# Bucket is not read live, has no inventory and belongs to no cloud account,
+# and a location nobody stated is null. Without --slug a Bucket takes its
+# bucket name. Adding Buckets creates no machine.
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/archive-added.txt BK ADDED
+varve storage show archive
+cmpvars stdout want/archive-shown.txt BK ADDED
+varve storage show archive -o json
+stdin stdout
+exec jq -S .
+capture AT stdout '"created_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+capture DAY stdout '"rates_as_of": "([0-9]{4}-[0-9]{2}-[0-9]{2})"'
+cmpvars stdout want/archive.json BK AT DAY
+
+varve storage add gs://example-results
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/results-added.txt BK ADDED
+varve storage show example-results -o json
+stdin stdout
+exec jq -S .
+capture AT stdout '"created_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+cmpvars stdout want/results.json BK AT
+
+varve storage add az://mediastore/images --slug media
+varve storage show media -o json
+stdin stdout
+exec jq -S .
+capture BK stdout '"id": "(bk_[0-9a-v]{19}[0g])"'
+capture AT stdout '"created_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+cmpvars stdout want/media.json BK AT
+
+varve machine list -o json
+stdin stdout
+exec jq -S .
+cmp stdout want/no-machines.json
+
+-- want/archive-added.txt --
+Added Bucket archive
+Address:              archive:
+Slug:                 archive
+ID:                   @BK@
+Kind:                 bucket
+Protocol:             s3
+URI:                  s3://example-archive
+Live listing:         on
+Inventory retention:  two
+Inventory:            none
+Cloud account:        none
+Region:               eu-west-1
+Added:                @ADDED@
+Updated:              @ADDED@
+-- want/archive-shown.txt --
+Address:              archive:
+Slug:                 archive
+ID:                   @BK@
+Kind:                 bucket
+Protocol:             s3
+URI:                  s3://example-archive
+Live listing:         on
+Inventory retention:  two
+Inventory:            none
+Cloud account:        none
+Region:               eu-west-1
+Added:                @ADDED@
+Updated:              @ADDED@
+-- want/archive.json --
+{
+  "anonymous": false,
+  "cloud_account_id": null,
+  "created_at": "@AT@",
+  "description": null,
+  "id": "@BK@",
+  "inventory_id": null,
+  "inventory_retention": "two",
+  "inventory_use": null,
+  "kind": "bucket",
+  "live_listing": true,
+  "pricing": {
+    "currency": "USD",
+    "dimensions": {},
+    "price_basis": "provider",
+    "rates_as_of": "@DAY@",
+    "region": "eu-west-1",
+    "service": "aws-s3"
+  },
+  "protocol": "s3",
+  "settings": {
+    "bucket": "example-archive",
+    "endpoint_url": null,
+    "path_style": false,
+    "profile": null,
+    "region": "eu-west-1"
+  },
+  "slug": "archive",
+  "tags": {},
+  "updated_at": "@AT@",
+  "uri": "s3://example-archive"
+}
+-- want/results-added.txt --
+Added Bucket example-results
+Address:              example-results:
+Slug:                 example-results
+ID:                   @BK@
+Kind:                 bucket
+Protocol:             gcs
+URI:                  gs://example-results
+Live listing:         on
+Inventory retention:  two
+Inventory:            none
+Cloud account:        none
+Added:                @ADDED@
+Updated:              @ADDED@
+-- want/results.json --
+{
+  "anonymous": false,
+  "cloud_account_id": null,
+  "created_at": "@AT@",
+  "description": null,
+  "id": "@BK@",
+  "inventory_id": null,
+  "inventory_retention": "two",
+  "inventory_use": null,
+  "kind": "bucket",
+  "live_listing": true,
+  "pricing": null,
+  "protocol": "gcs",
+  "settings": {
+    "bucket": "example-results",
+    "data_locations": null,
+    "location": null,
+    "location_type": null
+  },
+  "slug": "example-results",
+  "tags": {},
+  "updated_at": "@AT@",
+  "uri": "gs://example-results"
+}
+-- want/media.json --
+{
+  "anonymous": false,
+  "cloud_account_id": null,
+  "created_at": "@AT@",
+  "description": null,
+  "id": "@BK@",
+  "inventory_id": null,
+  "inventory_retention": "two",
+  "inventory_use": null,
+  "kind": "bucket",
+  "live_listing": true,
+  "pricing": null,
+  "protocol": "azure_blob",
+  "settings": {
+    "account_kind": null,
+    "container": "images",
+    "redundancy": null,
+    "region": null,
+    "storage_account": "mediastore"
+  },
+  "slug": "media",
+  "tags": {},
+  "updated_at": "@AT@",
+  "uri": "az://mediastore/images"
+}
+-- want/no-machines.json --
+{
+  "items": [],
+  "next_cursor": null,
+  "total": 0
+}

@@ -1,0 +1,87 @@
+# An S3 listing that identifies its Bucket by name alone imports idempotently.
+# A Bucket of another name refuses it and records nothing.
+
+cp $SCENARIO_HELPERS/s3-inventory-listing.zip.b64 listing.zip.b64
+
+stdin listing.zip.b64
+exec python3 -m base64 -d
+cp stdout listing.zip
+exec python3 -m zipfile -e listing.zip .
+
+varve storage add s3://fixture-bucket --slug sample --s3-region us-east-1
+varve storage add s3://another-bucket --slug other --s3-region us-east-1
+
+varve inventory import sample listing
+capture ID stdout '^(inv_[0-9a-v]{19}[0g]) '
+capture CREATED stdout '^Created: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture ENDED stdout '^Ended: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+[!windows] env LOCATION=${WORK}/listing
+[windows] env LOCATION=${WORK}\listing
+cmp stderr want/name-only.txt
+
+varve inventory show $ID
+cmpvars stdout want/show.txt ID LOCATION CREATED ENDED
+cmp stderr want/name-only.txt
+
+# JSON has the fact as a member, and no note.
+varve inventory show $ID -o json
+empty stderr
+cp stdout shown.json
+varve storage show sample -o json
+cp stdout sample.json
+exec jq -e --slurpfile bucket sample.json '.storage_id == $bucket[0].id and .id == $bucket[0].inventory_id' shown.json
+exec jq -e '.ownership == "external" and .status == "completed" and .in_use == true and .storage_match == "name_only"' shown.json
+exec jq -e '.result | .coverage == "full" and .file_count == 12 and .size_bytes == 335650' shown.json
+
+# A repeat is the same inventory, and is matched the same way.
+varve inventory import sample listing -o json
+empty stderr
+stdin stdout
+exec jq -e --slurpfile shown shown.json '.created == false and .inventory.id == $shown[0].id and .inventory.storage_match == "name_only"'
+varve inventory import sample listing
+cmp stderr want/name-only.txt
+
+# Another bucket name is other storage: refused, with no word of a match.
+! varve inventory import other listing
+status 1
+empty stdout
+cmpvars stderr want/other-storage.txt LOCATION
+! varve inventory import other listing -o json
+status 1
+empty stdout
+cp stderr err.json
+varve storage show other -o json
+cp stdout other.json
+exec jq -e '.error | has("message") and has("details") and has("request_id")' err.json
+exec jq -e --slurpfile bucket other.json '.error | .code == "INVALID_INVENTORY" and .details.reason == "other_storage" and .details.storage_id == $bucket[0].id' err.json
+exec jq -e '.inventory_id == null' other.json
+
+varve inventory list other -o json
+stdin stdout
+exec jq -S .
+cmp stdout want/no-inventories.json
+
+-- want/show.txt --
+ID:         @ID@
+Storage:    sample
+Ownership:  external
+Status:     completed
+In use:     yes
+Location:   @LOCATION@
+Created:    @CREATED@
+Ended:      @ENDED@
+Coverage:   full
+Files:      12
+Size:       327.8 KiB
+Listed:     2026-11-25 12:23 UTC to 2026-11-25 12:23 UTC
+Artifact:   available
+-- want/name-only.txt --
+note: this listing does not record which S3 partition or endpoint it was made against; it was matched to sample by name
+-- want/other-storage.txt --
+error: the listing at @LOCATION@ is not of this storage
+-- want/no-inventories.json --
+{
+  "items": [],
+  "next_cursor": null,
+  "total": 0
+}

@@ -1,0 +1,35 @@
+# errors-keys: a tag's key is lowercase letters, digits, . _ and -, and
+# keys that begin varve. are Varve's own. Either mistake says what a key
+# may be.
+
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk whose top has a .varveio-fs belongs to some other record, and
+# the scenario skips on it. PATH is bin alone while the condition is read.
+exec sh where.sh marker errors-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:errors-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+! varve tag lab/atlas Owner=dana
+status 1
+empty stdout
+cmp stderr want/key-grammar.txt
+! varve tag lab/atlas varve.contents=mine
+status 1
+empty stdout
+cmp stderr want/key-reserved.txt
+
+-- lab/atlas/runs/42/result.txt --
+ok
+-- want/key-grammar.txt --
+error: "Owner" is not a valid key
+  a key has: lowercase letters, digits, . _ and -, and starts with a letter or digit
+-- want/key-reserved.txt --
+error: "varve.contents" is one of Varve's own keys
+  keys that begin varve. are set by Varve

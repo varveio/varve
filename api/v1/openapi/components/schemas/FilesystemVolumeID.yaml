@@ -1,0 +1,9 @@
+type: object
+required: [kind, value]
+properties:
+  kind:
+    type: string
+    description: The kind of identity observed, such as `apfs_volume_uuid`.
+  value:
+    type: string
+    description: The lowercase, hyphenated UUID observed on the volume.

@@ -1,0 +1,9 @@
+  - name: inventory
+    group: things
+    summary: Create, import and manage inventories
+    usage: varve inventory COMMAND
+    commands: [create, import, list, show, use, cancel, resume, remove]
+    description: |
+      An inventory saves file names or object keys and their available sizes.
+      Use it to browse a Filesystem or Bucket and see sizes from the time
+      of the listing.

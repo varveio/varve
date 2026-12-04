@@ -1,0 +1,15 @@
+package: apiv1
+output: api.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  client: true
+output-options:
+  name-normalizer: ToCamelCaseWithInitialisms
+  overlay:
+    path: nullable-omission.overlay.yaml
+    strict: true
+compatibility:
+  disable-required-readonly-as-pointer: true
+  always-prefix-enum-values: true

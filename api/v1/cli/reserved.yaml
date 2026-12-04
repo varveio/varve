@@ -1,0 +1,27 @@
+reserved:
+  commands: [mv, cp, rm, sync, move, copy, delete, cat, get, put, download, upload, data, cloud]
+  data_words:
+    - words: [mv, move]
+      sentence: 'varve does not move data at this time: it keeps a record of where data is'
+      step: 'move it with a tool such as aws s3 mv, gsutil mv, rclone or rsync, then point the record at the new place: varve relink SRC DST'
+    - words: [cp, copy, sync]
+      sentence: 'varve does not copy data at this time: it keeps a record of where data is'
+      step: 'copy it with a tool such as aws s3 cp, gsutil cp, rclone or rsync, then register the copy: varve register TARGET'
+    - words: [put, upload]
+      sentence: 'varve does not upload data at this time: it keeps a record of where data is'
+      step: 'upload it with a tool such as aws s3 cp, gsutil cp, rclone or rsync, then register where it is: varve register TARGET'
+    - words: [get, download]
+      sentence: 'varve does not download data at this time: it keeps a record of where data is'
+      step: 'download it with a tool of your own, such as: aws s3 cp, gsutil cp, rclone or rsync'
+    - words: [cat]
+      sentence: 'varve does not read file contents: it keeps a record of where data is'
+      step: 'read the file with a tool of your own; to see what the record has of a registered path: varve show TARGET'
+    - words: [rm, delete]
+      sentence: 'varve has no command that deletes data: it keeps a record of where data is'
+      step: 'to take a path out of the record, which deletes nothing in storage: varve unregister TARGET'
+    - words: [add]
+      sentence: 'varve has no command add: a disk or a bucket is added by storage add, and a path in it by register'
+      step: 'to add a disk or a bucket: varve storage add PATH|URI; to register a path in it: varve register TARGET'
+  short_flags:
+    n: dry-run
+    r: recursive

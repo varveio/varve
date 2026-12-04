@@ -1,0 +1,3 @@
+  - code: INVALID_INVENTORY
+    sentence: the message
+    message: 'Names the location and says what was found there, by the `reason`.'

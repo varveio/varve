@@ -1,0 +1,577 @@
+# interface-help-paths: the help page of each command that reads or writes
+# registered paths, compared whole with the page api/v1/cli.yaml gives it,
+# as help prints it and as --help does. Reading help creates no record.
+
+varve help status
+cmp stdout help/status.txt
+varve status --help
+cmp stdout help/status.txt
+varve help version
+cmp stdout help/version.txt
+varve version --help
+cmp stdout help/version.txt
+varve help ls
+cmp stdout help/ls.txt
+varve ls --help
+cmp stdout help/ls.txt
+varve help show
+cmp stdout help/show.txt
+varve show --help
+cmp stdout help/show.txt
+varve help find
+cmp stdout help/find.txt
+varve find --help
+cmp stdout help/find.txt
+varve help search
+cmp stdout help/search.txt
+varve search --help
+cmp stdout help/search.txt
+varve help du
+cmp stdout help/du.txt
+varve du --help
+cmp stdout help/du.txt
+varve help register
+cmp stdout help/register.txt
+varve register --help
+cmp stdout help/register.txt
+varve help edit
+cmp stdout help/edit.txt
+varve edit --help
+cmp stdout help/edit.txt
+varve help tag
+cmp stdout help/tag.txt
+varve tag --help
+cmp stdout help/tag.txt
+varve help untag
+cmp stdout help/untag.txt
+varve untag --help
+cmp stdout help/untag.txt
+varve help unregister
+cmp stdout help/unregister.txt
+varve unregister --help
+cmp stdout help/unregister.txt
+varve help refresh
+cmp stdout help/refresh.txt
+varve refresh --help
+cmp stdout help/refresh.txt
+
+# -h is --help, and no page depends on the environment.
+varve find -h
+cmp stdout help/find.txt
+env VARVE_OUTPUT=json NO_COLOR=1 VARVE_PATH_MAP=nonsense
+varve help show
+cmp stdout help/show.txt
+
+absent $VARVE_HOME
+-- help/status.txt --
+Show the current record and where your folder fits.
+
+Varve reads the record to show where you are, what's still running
+and which measurements need attention. If the record has no machine
+yet, Varve shows you what to run first when it can.
+
+Usage:
+  varve status
+
+Examples:
+  varve status
+  varve status --include conventions -o json
+
+Flags:
+      --include conventions   Show examples of where to put and how to tag data (experimental)
+      --tag KEY=VALUE         Show examples with this tag, whether set directly or inherited (repeatable) (experimental)
+      --under TARGET          Limit examples to TARGET and paths below it (experimental)
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+  -o, --output FORMAT         How to print the result: table or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets
+-- help/version.txt --
+Print the Varve version and build details.
+
+Varve prints its version, build commit and build time without opening
+a record. Use varve --version to print only the first line.
+
+Usage:
+  varve version
+
+Examples:
+  varve version
+  varve --version
+
+Global flags:
+  -h, --help           Show this help
+      --no-color       Never use color
+      --no-header      Leave out the header row
+  -o, --output FORMAT  How to print the result: table, tsv or json
+  -v, --verbose        Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/ls.txt --
+List the contents of a folder or key prefix.
+
+Varve lists one level from the inventory in use. Omit TARGET to
+list your current folder. The folder can be unregistered.
+
+Storage with no inventory in use is listed live. Use
+--live to read storage directly where live listing is enabled.
+Varve saves nothing and leaves subfolder totals unknown. The
+Bucket owner can incur LIST request charges.
+
+A dash in a folder's size or file count means the listing has no
+total for it. Use varve paths TARGET to list registrations
+instead.
+
+Usage:
+  varve ls [TARGET]
+
+Examples:
+  varve ls
+  varve ls work:atlas
+  varve ls ./runs --sort size --reverse
+  varve ls work: --fields path,size_bytes -o tsv
+  varve ls ./runs --live
+  varve ls open-data:main/ --live --anonymous
+
+Flags:
+      --add-field NAMES        Print these columns as well, after the others (repeatable)
+      --all                    Print every row
+      --anonymous              List a public Bucket live without sending credentials
+      --fields NAMES           Print these columns and no others, in this order
+  -L, --limit N                Print at most N rows, up to 1000 (default 100)
+      --live                   List one level directly from storage without saving the result
+      --max-duration DURATION  Set a time limit for the live listing
+      --refresh                Refresh TARGET in the managed inventory in use, then read it
+      --reverse                Reverse the sort order
+      --sort FIELD             Sort by name, kind, size, on-disk, file-size, files, modified, registered, issue or tags
+
+Global flags:
+      --allow-http-host HOST   Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL           Use the server at URL instead of the record on this machine
+  -h, --help                   Show this help
+      --no-color               Never use color
+      --no-header              Leave out the header row
+      --no-truncate            Never cut a long path to fit the terminal
+  -o, --output FORMAT          How to print the result: table, wide, tsv or json
+      --token-file FILE        Read the server's token from FILE
+  -v, --verbose                Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets
+-- help/show.txt --
+Show a registered path's details.
+
+Varve reads the record for the description, tags, attributes and last
+measurement. In the default output, Varve can also estimate Bucket
+storage cost from the inventory in use. The command leaves the
+record as it is.
+
+Usage:
+  varve show TARGET
+
+Examples:
+  varve show ./runs/42
+  varve show work:atlas/runs/42 -o json
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets
+-- help/find.txt --
+Find registered paths by location, tags, size and age.
+
+Varve searches registered paths. Omit TARGET to search the whole
+record. Use --include-varve to include Varve's own folders in that
+search.
+
+Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
+With --group-by, Varve totals the matches by tag value from
+inventories in use where available. Reading a remote inventory can
+incur charges for the account that hosts it.
+
+Without an inventory, Varve adds saved path measurements.
+Overlapping paths can count a file more than once, and missing
+measurements can leave totals incomplete.
+
+Usage:
+  varve find [TARGET]
+
+Examples:
+  varve find
+  varve find ./runs --tag project=atlas
+  varve find --min-size 10G --refreshed-before 30d
+  varve find work: --group-by retention
+
+Flags:
+      --all                     Print every row
+      --group-by KEY            Show totals by tag value (repeatable) (experimental)
+      --group-limit N           Print at most N values of each key (default 100) (experimental)
+      --group-sort FIELD        Sort tag values by size, file-size, files or paths (experimental)
+      --include-varve           Also the folders Varve registers for itself
+  -L, --limit N                 Print at most N rows, up to 1000 (default 100)
+      --max-file-size SIZE      Only paths whose files add up to at most SIZE
+      --max-size SIZE           Only paths of at most SIZE: on disk for a Filesystem
+      --min-file-size SIZE      Only paths whose files add up to at least SIZE
+      --min-size SIZE           Only paths of at least SIZE: on disk for a Filesystem
+      --missing-tag KEY         Only paths no value of KEY applies to (repeatable)
+      --modified-before TIME    Only paths with no file modified at or after TIME
+      --modified-since TIME     Only paths with a file modified at or after TIME
+      --own-tag KEY=VALUE       Only paths the tag is set on (repeatable)
+      --refresh-status STATUS   Only paths whose last refresh is: never, absent, truncated or full (repeatable)
+      --refreshed-before TIME   Only paths last refreshed before TIME
+      --refreshed-since TIME    Only paths refreshed at or after TIME
+      --registered-before TIME  Only paths registered before TIME
+      --registered-since TIME   Only paths registered at or after TIME
+      --reverse                 Reverse the sort order
+      --sort FIELD              Order by: path, registered, refreshed, size, on-disk, file-size, files or modified
+  -t, --tag KEY=VALUE           Only paths the tag applies to, inherited or set (repeatable)
+
+Global flags:
+      --allow-http-host HOST    Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL            Use the server at URL instead of the record on this machine
+  -h, --help                    Show this help
+      --no-color                Never use color
+      --no-header               Leave out the header row
+      --no-truncate             Never cut a long path to fit the terminal
+  -o, --output FORMAT           How to print the result: table, wide, tsv or json
+      --token-file FILE         Read the server's token from FILE
+  -v, --verbose                 Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets
+-- help/search.txt --
+Search registered paths and their metadata for text.
+
+Varve looks for every term in the path, its description, directly
+assigned tag values, or attribute names and text values. It reads
+the record and accepts the same filters as find. Use --in to
+search at or below a path.
+
+By default Varve sorts by storage slug (storages without one
+first), then by storage ID and path.
+
+Usage:
+  varve search TERM...
+
+Examples:
+  varve search benchmark march
+  varve search dana --in work:atlas
+
+Flags:
+      --all                     Print every row
+      --in TARGET               Only paths at or under TARGET
+      --include-varve           Also the folders Varve registers for itself
+  -L, --limit N                 Print at most N rows, up to 1000 (default 100)
+      --max-file-size SIZE      Only paths whose files add up to at most SIZE
+      --max-size SIZE           Only paths of at most SIZE: on disk for a Filesystem
+      --min-file-size SIZE      Only paths whose files add up to at least SIZE
+      --min-size SIZE           Only paths of at least SIZE: on disk for a Filesystem
+      --missing-tag KEY         Only paths no value of KEY applies to (repeatable)
+      --modified-before TIME    Only paths with no file modified at or after TIME
+      --modified-since TIME     Only paths with a file modified at or after TIME
+      --own-tag KEY=VALUE       Only paths the tag is set on (repeatable)
+      --refresh-status STATUS   Only paths whose last refresh is: never, absent, truncated or full (repeatable)
+      --refreshed-before TIME   Only paths last refreshed before TIME
+      --refreshed-since TIME    Only paths refreshed at or after TIME
+      --registered-before TIME  Only paths registered before TIME
+      --registered-since TIME   Only paths registered at or after TIME
+      --reverse                 Reverse the sort order
+      --sort FIELD              Order by: path, registered, refreshed, size, on-disk, file-size, files or modified
+  -t, --tag KEY=VALUE           Only paths the tag applies to, inherited or set (repeatable)
+
+Global flags:
+      --allow-http-host HOST    Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL            Use the server at URL instead of the record on this machine
+  -h, --help                    Show this help
+      --no-color                Never use color
+      --no-header               Leave out the header row
+      --no-truncate             Never cut a long path to fit the terminal
+  -o, --output FORMAT           How to print the result: table, wide, tsv or json
+      --token-file FILE         Read the server's token from FILE
+  -v, --verbose                 Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets
+-- help/du.txt --
+Show folder or prefix sizes and estimated Bucket costs.
+
+The du command is experimental. Varve totals a folder or key
+prefix from the inventory in use, even for an unregistered path.
+With no inventory in use, Varve reads storage live and saves nothing.
+
+Totals can omit unmeasured or unlisted entries. Reading a remote
+inventory can incur charges for the account that hosts it.
+
+COST/MO estimates monthly Bucket storage at list prices, excluding
+requests, retrieval, egress and discounts. An asterisk marks
+assumed pricing, such as Amazon S3 us-east-1 rates for an
+unrecognized S3-compatible endpoint.
+
+On a terminal, Varve can show a tree of the largest items. Use
+--depth for folder totals or --by class for Bucket storage
+classes.
+
+Usage:
+  varve du TARGET
+
+Examples:
+  varve du archive:
+  varve du archive:atlas/ -d 2
+  varve du archive: --by class
+  varve du ./runs --sort files -o wide
+
+Flags:
+      --by WHAT                Use class to show totals by Bucket storage class. Choose --by or --depth (experimental)
+  -d, --depth N                Show N levels below TARGET (default 1). Use 0 for TARGET alone (experimental)
+      --live                   Answer from storage now and save nothing
+      --max-duration DURATION  Stop a live listing after this long
+      --refresh                Refresh TARGET in the managed inventory in use, then read it
+      --sort FIELD             Sort the rows under each folder by size, file-size, cost, files or name (experimental)
+
+Global flags:
+      --allow-http-host HOST   Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL           Use the server at URL instead of the record on this machine
+  -h, --help                   Show this help
+      --no-color               Never use color
+      --no-header              Leave out the header row
+      --no-truncate            Never cut a long path to fit the terminal
+  -o, --output FORMAT          How to print the result: table, wide, tsv or json
+      --token-file FILE        Read the server's token from FILE
+  -v, --verbose                Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets
+-- help/register.txt --
+Register a path and save its metadata.
+
+Varve registers the path even if it doesn't exist. A repeat
+updates only the fields and keys you supply. Varve checks local
+disk paths even with --no-refresh.
+
+A new path gets its first measurement from the inventory in use if
+listed there. Otherwise Varve can read storage for up to five
+seconds. Use --no-refresh to skip the measurement.
+
+With -f, pass a JSON object whose only member is items. Each item
+names a path under TARGET and can include metadata. Only items
+with "refresh": true can trigger a live read.
+
+Live requests can incur charges for the Bucket owner.
+
+Usage:
+  varve register TARGET
+
+Examples:
+  varve register ./runs/42 --tag retention=scratch
+  varve register archive:atlas/2026/ -d 'Results kept for the paper'
+  varve register work:atlas -f runs.json --dry-run
+
+Flags:
+      --atomic                With -f, save every registration or leave the record as it is (experimental)
+      --attr KEY=VALUE        Set an attribute to a string (repeatable)
+      --attr-json KEY=JSON    Set an attribute to a JSON string, number or boolean (repeatable)
+  -d, --description TEXT      Set the description
+      --dry-run               With -f, preview what would change without writing to the record (experimental)
+  -f, --file FILE             Register paths from a JSON file. Use - to read standard input (experimental)
+      --no-refresh            Do not read storage for a first size when this registers a path
+  -t, --tag KEY=VALUE         Set a tag (repeatable)
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets
+-- help/edit.txt --
+Edit a path's description, tags and attributes.
+
+Varve saves all your edits together or leaves the record as it is.
+If you set metadata on an unregistered path, Varve registers it and
+tries to measure it unless you pass --no-refresh. A live first
+measurement can take up to five seconds.
+
+Live requests can incur charges for the Bucket owner.
+
+Usage:
+  varve edit TARGET
+
+Examples:
+  varve edit ./runs/42 -d 'Baseline, reranker off' --tag stage=raw
+  varve edit work:atlas --remove-tag stage --attr-json seed=7
+
+Flags:
+      --attr KEY=VALUE        Set an attribute to a string (repeatable)
+      --attr-json KEY=JSON    Set an attribute to a JSON string, number or boolean (repeatable)
+  -d, --description TEXT      Set the description
+      --no-refresh            Do not read storage for a first size when this registers a path
+      --remove-attr KEY       Remove an attribute (repeatable)
+      --remove-description    Remove the description
+      --remove-tag KEY        Remove a tag (repeatable)
+  -t, --tag KEY=VALUE         Set a tag (repeatable)
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets
+-- help/tag.txt --
+Set tags on a path or list tags in the record.
+
+Varve saves tag values on the path, registering it if needed even
+if the path doesn't exist. Registered paths below it in the same
+storage inherit the tag unless a nearer value applies.
+
+Run varve tag --list to count paths where each key is set. Add KEY
+to count paths by value, including paths that inherit it. Use wide
+output only when listing.
+
+When tagging a new path, use --no-refresh to skip its first
+measurement. Live requests can incur charges for the Bucket owner.
+
+Usage:
+  varve tag TARGET KEY=VALUE...
+  varve tag --list [KEY]
+
+Examples:
+  varve tag ./runs/42 retention=scratch owner=dana
+  varve tag --list
+  varve tag --list retention
+
+Flags:
+      --all                   Print every row
+      --include-varve         Include tags from Varve's own folders when listing
+  -L, --limit N               Print at most N rows, up to 1000 (default 100)
+      --list                  List tag keys or list the values for KEY
+      --no-refresh            Do not read storage for a first size when this registers a path
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+      --no-truncate           Never cut a long path to fit the terminal
+  -o, --output FORMAT         How to print the result: table, wide, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets
+-- help/untag.txt --
+Remove tags set directly on a path.
+
+Varve removes tag values from this path so it can inherit values
+from above it again. If the path is unregistered, Varve leaves the
+record as it is.
+
+Usage:
+  varve untag TARGET KEY...
+
+Examples:
+  varve untag ./runs/42 retention
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets
+-- help/unregister.txt --
+Remove a path's registration.
+
+Varve removes one registration and leaves the data in place.
+Registered paths below it stay in the record, but they can lose tags
+they inherited from it. Varve keeps the root of the storage registered.
+
+Varve refuses a path that has a description, tags or attributes
+unless you pass --force, which discards them with it.
+
+Usage:
+  varve unregister TARGET
+
+Examples:
+  varve unregister ./runs/42
+  varve unregister work:atlas --force
+
+Flags:
+      --force                 Discard the path's description, tags and attributes with its registration
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+  -o, --output FORMAT         How to print the result: table or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets
+-- help/refresh.txt --
+Update measurements for a path and registered paths below it.
+
+Varve reads storage or a saved inventory and updates path
+measurements. A partial read can replace a complete measurement
+with a lower bound. Below the root, use --require-full to prevent
+that.
+
+At the root, Varve starts or joins a whole-storage listing and
+waits unless you pass --no-wait. Putting the new inventory in use
+can change shared figures and delete older managed listings.
+
+For an unregistered folder or key prefix, Varve needs an unlimited
+live read and a managed inventory it can update. It saves changes
+only after a complete read and leaves the path unregistered.
+
+Live Bucket reads can incur request charges for the owner.
+
+Usage:
+  varve refresh TARGET
+
+Examples:
+  varve refresh ./runs/42
+  varve refresh work:atlas --max-duration 60s
+  varve refresh archive:atlas/2026/
+  varve refresh work:atlas/runs/42 --inventory inv_d6jg3b8fctc5g3p2m7m0
+  varve refresh work:
+
+Flags:
+      --anonymous              Read a public Bucket live without sending credentials
+      --inventory INVENTORY    Read a named Filesystem inventory, even if it isn't in use. Use on a registered path below the root (experimental)
+      --max-duration DURATION  Set a time limit for a live read of a registered path below the root, such as 1s
+      --max-entries N          Cap a live read of a registered path below the root at N entries
+      --no-wait                Do not wait for the listing; needs a server
+      --require-full           Leave the record as it is if the read is incomplete. Use below the root
+
+Global flags:
+      --allow-http-host HOST   Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL           Use the server at URL instead of the record on this machine
+  -h, --help                   Show this help
+      --no-color               Never use color
+      --no-header              Leave out the header row
+  -o, --output FORMAT          How to print the result: table, tsv or json
+      --token-file FILE        Read the server's token from FILE
+  -v, --verbose                Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+See also: varve help targets

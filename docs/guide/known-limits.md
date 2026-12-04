@@ -1,0 +1,224 @@
+# Known limits
+
+If a command has already stopped, look up its message in [Troubleshooting](troubleshooting.md).
+
+## Other accounts can have write access to a record home
+
+Varve can open an existing record home that another account can write.
+Keep the home private, including on Windows. Before changing permissions,
+check the folders and their parents as described in the [security policy](../../SECURITY.md#known-limits).
+
+## Replacing an open record
+
+A program that replaces a database while Varve opens it can change which
+file Varve uses. Stop commands and servers using the home before replacing it.
+[Restore the record](restore.md).
+
+## A SQLite file beside a refused database
+
+Varve can report `it is not a record this binary can open` if another
+program's database occupies `db/varve.db`. When Varve checks its write-ahead
+log, SQLite can create `varve.db-shm` beside the database before Varve
+refuses it. Keep other databases outside the record home. [Security policy](../../SECURITY.md#known-limits).
+
+## A live read waits on a mount
+
+A mount that stops answering can hold up a live disk read. Set
+`--max-duration` on `ls --live` or a live refresh of a registered folder.
+It stops a wait for the mount to open. A mount that stalls partway through
+the read can still hold it. On live `du` and `summary`, `--max-duration` limits the listing once the walk starts.
+For browsing, you can also use a saved listing.
+
+## A mount changes while a listing starts
+
+When taking a whole-disk inventory, Varve checks the disk before the lister opens it. If the mount changes
+between those two operations, the lister can read the replacement.
+List disks whose mount points and parent folders you trust.
+
+## A client runs out of memory reading a response
+
+The client reads a successful response in full. Point `--endpoint` at a
+trusted server. [Security policy](../../SECURITY.md#known-limits).
+
+## A server listens only on its own machine
+
+A non-loopback listen address gives `varve listens on this machine only`.
+To connect from elsewhere, forward its loopback port through SSH.
+[Connect to a server](connect-to-a-server.md).
+
+## A stored measurement can be incomplete
+
+Check `Coverage` before using a stored measurement. If you need a full
+read, use `--require-full` and check the exit status.
+[Troubleshoot an incomplete refresh](troubleshooting.md#the-scheduled-refresh-could-not-read-the-path-in-full).
+
+## Online-only files can show zero space on disk
+
+A synced file can retain its length after the sync tool removes its local
+copy. Run `varve ls --live -o wide` to compare `ON DISK` with `SIZE`.
+Reading the folder's names can use the network.
+
+## Space on disk can be unknown
+
+Read a dash in a size column as unknown. On a deduplicated volume,
+check reclaimable space separately before deleting files.
+[Size and space on disk](../concepts/sizes.md).
+
+## Too many files have several names
+
+`the listing is readable, but this read reached its limit on files with several names`
+
+Varve limits how many hard-linked files it remembers. A refresh can end
+early, and a size or file pattern report can stop without totals. For a disk usage
+report, try a smaller folder.
+
+## The listing table omits tags
+
+Use `varve find --tag KEY=VALUE` to find registered paths with a tag.
+Use `varve show TARGET` to check one path. [Find registered paths](find-paths.md).
+
+## A disk file pattern report needs sizes
+
+A listing of names alone cannot supply the sizes for `varve summary`.
+On a local disk with live listing on, use `summary --live`. For offline reads, use a listing with file measurements.
+[Summary reference](../reference/cli/summary.md).
+
+## Bind mounts can repeat entries
+
+Varve recognizes mount changes by device. A bind mount on the same
+device can lead the walk back into a folder it already counted.
+Compare totals on trees without mount cycles.
+
+## A new hard link can inflate a parent folder's total
+
+Refreshing one folder after a file gains a link in another folder can
+leave the listing counting both names. List the whole disk again to
+update both entries. [List a whole storage](list-a-storage.md).
+
+## A folder refresh can read the whole inventory
+
+To update totals above a folder, Varve may need to reread an incomplete
+listing. On a registered path, give the live refresh a time limit to
+update only the path measurements. [Refresh](../concepts/refresh.md).
+
+## An inventory grows as folders change
+
+When a refresh updates a managed inventory, it writes new listing parts
+and a manifest. Earlier parts stay on disk until Varve removes that
+inventory. A new whole-storage listing starts with its own files.
+[Inventory retention](../concepts/inventories.md#how-many-listings-varve-keeps).
+
+## A report cannot privately select another listing
+
+When reading an inventory, `ls`, `du` and `summary` use the storage's shared selection. Switching for a
+comparison changes what other readers see. Agree on a time and restore
+the original selection afterwards. [Compare two inventories](compare-inventories.md).
+
+## An unmeasured path shows a cost of zero
+
+`show` can print `$0` beside `Path measured: never`. Check the inventory's
+scope before treating that amount as the cost of the path.
+[The source of a figure](../concepts/source-of-a-figure.md).
+
+## Varve imports only Swath listings
+
+If you have a native AWS S3 Inventory report, make a new listing with
+Swath. To save a listing of one folder, list it with Swath and import it.
+Keep the listing outside Varve's own inventory folder.
+[Import a listing](import-a-listing.md).
+
+## Two services have the same S3 bucket name
+
+If a listing gives neither an AWS partition nor an endpoint, Varve
+matches by bucket name and prints `it was matched to BUCKET by name`.
+Check its source against the address from `varve storage show SLUG`.
+[Import matching rules](../../api/v1/spec/api/importInventory-checks.md#a-listing-of-an-s3-bucket).
+
+## Windows arm64 lacks a native CI run
+
+CI runs native Go checks on Linux, macOS and Windows amd64. For a
+Windows build that has native checks, use the amd64 archive on an amd64 PC.
+Case handling on macOS remains unverified.
+[Install Varve](install.md).
+
+## Browser setup on a Mac can preselect an SD card
+
+Check the disks selected in the browser's setup. If you want to leave
+out a card in a built-in reader, untick its volume before adding disks.
+
+## Windows drive listings can miss files
+
+Start with an unlocked local NTFS volume. Network shares and substituted
+drive letters can give incomplete figures. Check the listing's coverage.
+
+## Small files can differ from Windows' space figures
+
+A file small enough to fit in the NTFS file table can show a few bytes
+on disk where Windows shows none. [Size and space on disk](../concepts/sizes.md).
+
+## Windows tables have missing characters
+
+Older console fonts can leave gaps in Unicode tables. Use Windows Terminal.
+
+## A printed command needs PowerShell
+
+Paste a command printed by Varve into PowerShell. For a path you cannot type as printed,
+[retrieve its shell spelling](troubleshooting.md#note-1-path-cannot-be-typed-as-printed).
+
+## The backup and restore scripts use a POSIX shell
+
+On Windows, stop Varve and copy the whole record home to a new private
+folder. Back up imported listings separately. To check a restore, point
+`VARVE_HOME` at a separate copy, put imports back at their recorded
+locations and read a known path and listing before replacing the live home.
+[Back up the record](backup.md).
+
+## A removable disk refuses a marker
+
+With `warning: the marker was not written`, the disk can still be in the
+record. Use a mount writable only by your account before trying again.
+[Mark a disk](mark-a-disk.md).
+
+## Azure live listing needs a flat namespace
+
+Varve must be able to confirm the account uses a flat namespace. Azure
+listing has had less use than S3. If the figures look wrong, compare
+them with a Swath listing. [Troubleshoot Azure listing](troubleshooting.md#varve-cannot-list-).
+
+## An R2 listing is missing keys
+
+If you listed through a custom alias, add the bucket again with a different
+slug and your R2 account's S3 endpoint. List the bucket using the new slug.
+[Add a bucket at an S3-compatible store](add-an-s3-compatible-bucket.md).
+
+## R2 prefix measurements can be newer than the inventory
+
+On R2 a live prefix refresh updates path measurements only. For new
+figures in inventory reports, list the Bucket again.
+[Refresh](../concepts/refresh.md).
+
+## An older release refuses a storage setting
+
+If Varve says it does not know the Bucket's provider or a setting, run
+`varve version` to check which release you are using. To list the Bucket
+or edit its settings, use the release that added it. [Install Varve](install.md).
+
+## Provider prices can differ from estimates
+
+Check the signs beside a cost before using it to predict savings.
+[Cost estimates](../concepts/cost-estimates.md#the-signs-beside-an-amount).
+
+## Experimental commands
+
+**Experimental behavior can change in a patch.** Check the
+[stability reference](../reference/stability.md) before depending on any
+of these in a script.
+
+- `du` and `summary`
+- `register --file`, `--dry-run` and `--atomic`
+- `find --group-by`, `--group-sort` and `--group-limit`
+- `refresh --inventory` and `VARVE_PATH_MAP`
+- `status --include`, `--under` and `--tag`
+- `paths --sort` and `--reverse`
+- `ls --sort` with `registered`, `issue` or `tags`
+- `tag --list KEY`

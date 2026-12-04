@@ -1,0 +1,35 @@
+  - name: show
+    group: paths
+    summary: Show a registered path's details
+    usage: varve show TARGET
+    operation: getPath
+    formats: [table, tsv, json]
+    description: |
+      Varve reads the record for the description, tags, attributes and last
+      measurement. In the default output, Varve can also estimate Bucket
+      storage cost from the inventory in use. The command leaves the
+      record as it is.
+    columns:
+      row: 'TSV shows the registered path in the same columns as the nearest-path list. [Rules](spec/cli/commands/show.md#the-tsv-row).'
+    arguments:
+      - name: TARGET
+        help: A registered path
+    lines:
+      - 'Path: the path as a TARGET'
+      - 'Type as: When the displayed path needs a different form to type, show that form. [Rules](spec/cli/commands/show.md#the-type-as-line).'
+      - 'Description: When set, show `description`.'
+      - 'Registered: `registered_at`'
+      - 'Tags: With effective tags, show each tag and where each inherited tag was set. [Rules](spec/cli/commands/show.md#the-tags-line).'
+      - 'Attributes: With attributes, print one line for each, `key=value`, in key order.'
+      - 'Path measured: the time of the last path measurement and whether it came from a live read or an inventory. [Rules](spec/cli/commands/show.md#the-path-measured-line).'
+      - 'Kind: With a measurement, show `observation.kind`.'
+      - 'Coverage: For a measured path other than an absent one, show how completely Varve measured it. [Rules](spec/cli/commands/show.md#the-coverage-line).'
+      - 'Files: With a subtree measurement, show the number of files counted under the path. [Rules](spec/cli/commands/show.md#the-files-line).'
+      - 'On disk: With a Filesystem entry or subtree measurement, show the space the file or folder takes on disk. [Rules](spec/cli/commands/show.md#the-on-disk-line).'
+      - 'Size: With an entry or subtree measurement, show the length of the file or object, or the combined file lengths. [Rules](spec/cli/commands/show.md#the-size-line).'
+      - 'Modified: With a recorded modification time, show the most recent change at or under the path. [Rules](spec/cli/commands/show.md#the-modified-line).'
+      - 'Exclusions: With nonzero counts for the listed exclusion reasons, show the counts by reason. [Rules](spec/cli/commands/show.md#the-exclusions-line).'
+      - 'Cost: For a priced Bucket path or a newer non-absent measurement missing from its inventory, show the estimate or unknown-cost explanation. [Rules](spec/cli/commands/show.md#the-cost-line).'
+    examples:
+      - varve show ./runs/42
+      - varve show work:atlas/runs/42 -o json

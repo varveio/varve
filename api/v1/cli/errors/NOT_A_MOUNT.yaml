@@ -1,0 +1,4 @@
+  - code: NOT_A_MOUNT
+    sentence: '`PATH is not the top of a mount; its disk is mounted at MOUNT_PATH`'
+    steps:
+      - 'for `storage add --mount-only`: `to add that disk and register the folder: leave out --mount-only`'

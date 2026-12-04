@@ -1,0 +1,47 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental.
+  Folders worth a look. The folders looked at are those one level
+  below the immediate children of the usage's `panel_path`, and with
+  them each immediate child that has no folder of its own, so that
+  a flat level has something to list. Each list has a test of its
+  own and its own order, and is at most eight folders. Folders
+  equal in a list's measure are in the order of their paths,
+  comparing bytes (`UsageAddress`).
+required: [no_description, no_recent_writes, many_small_files, capped]
+properties:
+  no_description:
+    type: array
+    maxItems: 8
+    description: >-
+      The folders that hold files with no description at or above
+      them. Each row's `subtree` counts those files alone, and not
+      the folder's other files; the most bytes of them
+      (`subtree.size_bytes`) first.
+    items:
+      $ref: 'UsageFolder.yaml'
+  no_recent_writes:
+    type: array
+    maxItems: 8
+    description: >-
+      The folders in which nothing was written for some time
+      before the listing's end, by `last_modified_at`; the most
+      bytes (`subtree.size_bytes`) first. A folder with a file
+      that has no modification time is not listed.
+    items:
+      $ref: 'UsageFolder.yaml'
+  many_small_files:
+    type: array
+    maxItems: 8
+    description: >-
+      The folders that hold many files of a small average size;
+      the most files (`subtree.file_count`) first.
+    items:
+      $ref: 'UsageFolder.yaml'
+  capped:
+    type: boolean
+    description: >-
+      True when counting folders stopped at a limit: the lists
+      then lead among the folders that were counted, and a folder
+      that was not may belong in one.

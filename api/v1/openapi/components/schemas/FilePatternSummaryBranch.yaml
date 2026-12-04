@@ -1,0 +1,67 @@
+# FilePatternSummary rules: spec/api/schemas/FilePatternSummary.md
+type: object
+x-experimental: true
+description: >-
+  Experimental. One folder directly under the path of a summary
+  that the summary's rows say little of
+  (`FilePatternSummary.uncovered_branches`).
+required: [name, subtree, covered, unexplained_bytes]
+properties:
+  name:
+    type: string
+    description: >-
+      Its name, without a `/`, as `FilePatternSummaryFolder.name` is:
+      the summary's `path`, the name and a `/` are its path
+      inside the storage, which is the path to summarise to see
+      its layout.
+  subtree:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: >-
+      Every file under the folder, as `FilePatternSummaryFolder.subtree`
+      is. Its size, `size_bytes` on a Bucket and `allocated_bytes`
+      on a Filesystem (`FilePatternSummary`, *Which size*), is never null
+      here: a folder is given only where the sizes are known.
+  covered:
+    allOf:
+      - $ref: 'Measure.yaml'
+    description: >-
+      The folder's files that are in the summary's `rows`, added
+      up, or in the one row that is counted where the summary's
+      `abstained` is true (`FilePatternSummary.uncovered_branches`), as
+      `subtree` counts them: `size_bytes` is their length on
+      every storage, and `allocated_bytes` their space on disk on
+      a Filesystem and null on a Bucket. The share of the folder
+      that the rows hold is its `size_bytes` of
+      `subtree.size_bytes` on a Bucket, and its `allocated_bytes`
+      of `subtree.allocated_bytes` on a Filesystem (`FilePatternSummary`,
+      *Which size*); it is given as the figures and not as a
+      share, as the coverage of the path is
+      (`FilePatternSummary.covered`), so that nothing is rounded on the
+      wire.
+  unexplained_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      The bytes of the folder that no row holds, which
+      is `subtree.size_bytes` less `covered.size_bytes`, on a
+      Filesystem `subtree.allocated_bytes` less
+      `covered.allocated_bytes`, and is a
+      twentieth or more of the bytes under the summary's path
+      (`FilePatternSummary.uncovered_branches`).
+example:
+  name: raw
+  subtree:
+    file_count: 1200
+    size_bytes: 96000000000
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+  covered:
+    file_count: 30
+    size_bytes: 1800000000
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+  unexplained_bytes: 94200000000

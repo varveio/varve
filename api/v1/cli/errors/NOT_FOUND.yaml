@@ -1,0 +1,4 @@
+  - code: NOT_FOUND
+    sentence: '`the server at ENDPOINT has no such operation; it may be another version of varve`'
+    steps:
+      - 'When the endpoint’s path ends in `/api/v1`, show how to enter the server’s base address. [Rules](spec/cli/errors.md#the-server-base-address-step).'

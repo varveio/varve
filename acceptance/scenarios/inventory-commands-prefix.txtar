@@ -1,0 +1,18 @@
+# The CLI rejects --prefix before opening a record.
+
+! varve inventory create work --prefix data
+status 2
+empty stdout
+cmp stderr want.txt
+absent $VARVE_HOME
+
+! varve inventory create work --prefix data -o json
+status 2
+empty stdout
+stdin stderr
+exec jq -e '.error == {"code":"INVALID_REQUEST","message":"unknown flag --prefix","details":{},"request_id":null}'
+absent $VARVE_HOME
+
+-- want.txt --
+error: unknown flag --prefix
+  see: varve inventory create --help

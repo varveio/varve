@@ -1,0 +1,81 @@
+# machines-cloud-account-remove: a cloud account that a Bucket belongs to
+# is not removed, and there is no --force; the refusal changes nothing.
+# Unlinked, the Bucket stays and the account goes. The account's tags are
+# its own: not on the Bucket, its root or a path in it.
+
+varve cloud-account add 'Lab AWS' --slug lab-aws --provider aws --account-id 123456789012
+capture CA stdout '^ID: +(ca_[0-9a-v]{19}[0g])$'
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+varve cloud-account edit lab-aws --description 'The lab account' --tag billing=grant-7 --s3-profile lab-readonly
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1 --cloud-account lab-aws
+varve storage show archive -o json
+stdin stdout
+exec jq -S .
+cp stdout archive.json
+exec jq -e --arg ca $CA '[.cloud_account_id, .tags] == [$ca, {}]' archive.json
+varve show archive: -o json
+stdin stdout
+exec jq -e '[.path, .tags, .effective_tags] == ["", {}, {}]'
+varve register archive:atlas/2026/ --no-refresh
+varve show archive:atlas/2026/ -o json
+stdin stdout
+exec jq -S .
+cp stdout prefix.json
+exec jq -e '[.path, .tags, .effective_tags] == ["atlas/2026/", {}, {}]' prefix.json
+varve cloud-account show lab-aws -o json
+stdin stdout
+exec jq -S .
+cp stdout linked.json
+exec jq -e --arg ca $CA '[.id, .bucket_count] == [$ca, 1]' linked.json
+
+! varve cloud-account remove lab-aws
+status 1
+empty stdout
+cmp stderr want/in-use.txt
+! varve cloud-account remove lab-aws -o json
+empty stdout
+stdin stderr
+exec jq -e --arg ca $CA '(.error | has("message") and has("details") and has("request_id")) and (.error | [.code, .details.bucket_count, .details.cloud_account_id] == ["CLOUD_ACCOUNT_IN_USE", 1, $ca])'
+
+varve cloud-account show lab-aws -o json
+stdin stdout
+exec jq -S .
+cmp stdout linked.json
+varve storage show archive -o json
+stdin stdout
+exec jq -S .
+cmp stdout archive.json
+varve show archive:atlas/2026/ -o json
+stdin stdout
+exec jq -S .
+cmp stdout prefix.json
+
+# The answer is the account as it was when it went, with no Bucket.
+varve storage edit archive --remove-cloud-account
+varve cloud-account remove lab-aws
+capture UPDATED stdout '^Updated: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/removed.txt CA ADDED UPDATED
+! varve cloud-account show lab-aws -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and (.error | [.code, .details.cloud_account] == ["CLOUD_ACCOUNT_NOT_FOUND", "lab-aws"])'
+varve storage show archive -o json
+stdin stdout
+exec jq -e '[.slug, has("cloud_account_id"), .cloud_account_id] == ["archive", true, null]'
+
+-- want/removed.txt --
+Removed cloud account lab-aws
+Slug:         lab-aws
+ID:           @CA@
+Name:         Lab AWS
+Provider:     aws
+Account ID:   123456789012
+Description:  The lab account
+Tags:         billing=grant-7
+Profile:      lab-readonly
+Buckets:      0
+Added:        @ADDED@
+Updated:      @UPDATED@
+-- want/in-use.txt --
+error: 1 Bucket belongs to lab-aws
+  to unlink one: varve storage edit BUCKET --remove-cloud-account

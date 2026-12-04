@@ -1,0 +1,7 @@
+type: string
+description: >-
+  The two kinds of storage. A `filesystem` is one mounted filesystem
+  of a machine; a `bucket` is an S3 or GCS bucket or an Azure Blob
+  container.
+enum: [filesystem, bucket]
+example: filesystem

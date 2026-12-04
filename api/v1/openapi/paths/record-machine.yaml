@@ -1,0 +1,30 @@
+patch:
+  operationId: updateRecordMachine
+  tags: [machines]
+  summary: Update or initialize the record's own machine
+  description: >-
+    Varve applies the same patch as `updateMachine` to the server's own
+    machine. If the record has no machine, a successful patch creates it
+    with the supplied slug or the default from `getRecord`. You can set its
+    slug before adding a Filesystem.
+  requestBody:
+    required: true
+    content:
+      application/merge-patch+json:
+        schema:
+          $ref: '../components/schemas/MachinePatch.yaml'
+        examples:
+          name_it:
+            $ref: '../components/examples/machines.yaml#/MachinePatchSlug'
+  responses:
+    '200':
+      description: The record's own machine after the patch.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/Machine.yaml'
+          examples:
+            devbox:
+              $ref: '../components/examples/machines.yaml#/MachineDevbox'
+    default:
+      $ref: '../components/responses.yaml#/Error'

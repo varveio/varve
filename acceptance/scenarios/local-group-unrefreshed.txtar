@@ -1,0 +1,138 @@
+# local-group-unrefreshed: a registered path that was never refreshed
+# adds nothing to its value's totals and does not hide what was measured
+# below it. It is counted as a path, and the table says so in a note.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+# The tree, from this archive and build.sh:
+#
+#   lab/data/plain.txt          6 bytes
+#   lab/data/hard.txt           a second name for plain.txt
+#   lab/data/with space.txt     10 bytes
+#   lab/data/naïve café.txt     6 bytes
+#   lab/data/sparse.bin         1 MiB long, holding nothing
+#   lab/data/link               a symbolic link to plain.txt
+#   lab/data/dangling           a symbolic link to nothing
+#   lab/data/sub/deep.txt       5 bytes
+#   lab/data/sub/zeros.bin      5000 bytes
+#
+# Six files, plain.txt once: 6 + 10 + 6 + 1048576 + 5 + 5000 = 1053603
+# bytes long.
+
+[windows] skip 'the tree needs sh, ln and du'
+
+exec sh build.sh
+exec sh lab-path.sh
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+
+varve register lab/data --tag set=a
+varve register lab/data/plain.txt
+varve register lab/data/sub --tag set=b
+
+# lab/data is measured, then registered anew without a reading: it keeps
+# set=a, which plain.txt inherits, and nothing of what was measured. It
+# adds to no value, so while sub is in b the answer does not say that the
+# two may overlap.
+varve unregister lab/data --force
+varve register lab/data --no-refresh --tag set=a
+varve find lab/data --group-by set -o json
+stdin stdout
+exec jq -e '.groups.set.overlaps == false'
+
+# A table that --group-limit cut to one value says how many there are and
+# how to see them all, and tsv keeps that note.
+varve find lab/data --group-by set --group-limit 1
+cmp stdout want/limit-1.txt
+cmp stderr want/limit-note.txt
+varve find lab/data --group-by set --group-limit 1 -o tsv
+cmp stderr want/limit-note.txt
+
+# Value a is plain.txt, 6 bytes, and lab/data, which adds no file and no
+# byte. The table says so in a note; tsv has the count in its column and
+# no note.
+varve find lab/data --group-by set
+cmp stdout want/both.txt
+cmp stderr want/unrefreshed-note.txt
+varve find lab/data --group-by set -o wide
+cmp stderr want/unrefreshed-note.txt
+varve find lab/data --group-by set -o tsv
+empty stderr
+
+# With set=a on sub too, value a is plain.txt and sub, 6 + 5005 bytes in
+# three files, and lab/data is counted as never refreshed.
+varve tag lab/data/sub set=a
+varve find lab/data --group-by set -o json
+cp stdout got.json
+exec jq -S '.groups.set | {basis, storages, overlaps, total_values, values: [.values[] | {value, path_count, file_count, size_bytes, unobserved_count, truncated_count}]}' got.json
+cmpvars stdout want/unrefreshed-above.json FS
+exec jq -e -f members.jq got.json
+
+-- build.sh --
+# Builds the parts of the tree that a file in this archive cannot hold.
+set -eu
+head -c 5000 /dev/zero >lab/data/sub/zeros.bin
+dd if=/dev/zero of=lab/data/sparse.bin bs=1 count=0 seek=1048576 2>/dev/null
+ln lab/data/plain.txt lab/data/hard.txt
+ln -s plain.txt lab/data/link
+ln -s nowhere lab/data/dangling
+# Space on disk is compared with du. A disk may put off giving a new file
+# its blocks until it writes the file out; this has it done now.
+sync
+-- lab/data/plain.txt --
+hello
+-- lab/data/with space.txt --
+two words
+-- lab/data/naïve café.txt --
+été
+-- lab/data/sub/deep.txt --
+deep
+-- members.jq --
+# Whether the answer has every member the contract requires of a grouped
+# page, of the group and of each value, null or not.
+def all_of($names): . as $it | all($names[]; . as $name | $it | has($name));
+
+all_of(["items", "total", "next_cursor", "groups"])
+and (.groups.set | all_of(["basis", "storages", "overlaps", "total_values", "values"]))
+and all(.groups.set.values[];
+  all_of(["value", "path_count", "file_count", "size_bytes", "allocated_bytes", "last_modified_at",
+          "unobserved_count", "truncated_count", "oldest_observed_at", "newest_observed_at"]))
+-- want/limit-1.txt --
+set: overlapping registered-path totals; exclusive totals come only from an inventory
+KEY  VALUE  PATHS  FILES     SIZE
+set  b          1      2  4.9 KiB
+-- want/limit-note.txt --
+note: 1 of 2 values of set shown; --group-limit 2 for every value
+-- want/both.txt --
+set: overlapping registered-path totals; exclusive totals come only from an inventory
+KEY  VALUE  PATHS  FILES     SIZE
+set  b          1      2  4.9 KiB
+set  a          2      1      6 B
+-- want/unrefreshed-note.txt --
+note: set: 1 path was never refreshed and is not in FILES or SIZE
+-- want/unrefreshed-above.json --
+{
+  "basis": "subtree",
+  "overlaps": false,
+  "storages": [
+    {
+      "basis": "subtree",
+      "pricing": null,
+      "storage_id": "@FS@"
+    }
+  ],
+  "total_values": 1,
+  "values": [
+    {
+      "file_count": 3,
+      "path_count": 3,
+      "size_bytes": 5011,
+      "truncated_count": 0,
+      "unobserved_count": 1,
+      "value": "a"
+    }
+  ]
+}

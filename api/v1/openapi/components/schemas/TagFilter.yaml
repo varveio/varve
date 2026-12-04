@@ -1,0 +1,12 @@
+type: object
+description: >-
+  Tag values to match, by key. A path matches when, for every key
+  given, it has one of the values listed.
+additionalProperties:
+  type: array
+  minItems: 1
+  items:
+    $ref: 'TagValue.yaml'
+example:
+  project: [atlas]
+  retention: [keep, archive]

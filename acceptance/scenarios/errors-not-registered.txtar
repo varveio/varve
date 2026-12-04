@@ -1,0 +1,68 @@
+# errors-not-registered: show, refresh and unregister need a registered
+# path. The error names the nearest registered path above it and the
+# command that registers it, for a folder and for a key prefix of a
+# Bucket. A folder with nothing registered under it is no error for
+# paths --nearest.
+
+cp $SCENARIO_HELPERS/interface-output-plain.sh plain.sh
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk whose top has a .varveio-fs belongs to some other record, and a
+# step puts in quotes a path that a shell would not read as one word,
+# which the steps below do not expect: either skips the scenario. PATH is
+# bin alone while the conditions are read.
+exec sh where.sh marker errors-on-a-marked-disk
+exec sh plain.sh errors-in-a-folder-to-quote
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:errors-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:errors-in-a-folder-to-quote] skip 'the path of the work directory holds a character that a shell does not read as part of a word'
+env PATH=$HOSTPATH
+
+# LAB is the path of lab in its Filesystem.
+exec sh lab-path.sh
+capture LAB stdout '^(.*lab)$'
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+
+! varve show lab/atlas
+status 1
+empty stdout
+cmpvars stderr want/not-registered.txt LAB
+! varve refresh lab/atlas
+status 1
+empty stdout
+cmpvars stderr want/not-registered.txt LAB
+! varve unregister lab/atlas
+status 1
+empty stdout
+cmpvars stderr want/not-registered.txt LAB
+
+! varve show archive:atlas/2026/
+status 1
+empty stdout
+cmp stderr want/bucket-not-registered.txt
+
+# paths --nearest exits 0, prints no row, and says where to look.
+varve paths lab --nearest
+empty stdout
+cmpvars stderr want/nothing-registered.txt LAB
+
+-- lab/atlas/runs/42/result.txt --
+ok
+-- want/not-registered.txt --
+error: work:@LAB@/atlas is not registered
+  nearest registered path: work:@LAB@
+  to register it: varve register work:@LAB@/atlas
+-- want/bucket-not-registered.txt --
+error: archive:atlas/2026/ is not registered
+  nearest registered path: archive:
+  to register it: varve register archive:atlas/2026/
+-- want/nothing-registered.txt --
+note: no registered paths under work:@LAB@
+  to list this folder live: varve ls work:@LAB@ --live
+  to register it: varve register work:@LAB@

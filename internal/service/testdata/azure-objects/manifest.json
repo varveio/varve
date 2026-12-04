@@ -1,0 +1,47 @@
+{
+  "format": "seekparquet",
+  "format_version": 0,
+  "draft_revision": 1,
+  "schema_id": "swath/azure-objects/v1",
+  "parts": [
+    {
+      "path": "data/part-00000.parquet",
+      "rows": 7,
+      "bytes": 5839,
+      "min_key_base64": "YS9i",
+      "max_key_base64": "eg==",
+      "sha256": "8a14ce5c54fb37be9cb0df6366998db5d6077fc342ecb774814b97fee1e9d017"
+    }
+  ],
+  "extensions": {
+    "swath": {
+      "collected": {
+        "columns": []
+      },
+      "committed_object_bytes": 3634,
+      "coverage": {
+        "complete": true,
+        "exclusions": [],
+        "filters": [],
+        "listing_finished_at": "2026-11-25T12:00:01Z",
+        "listing_started_at": "2026-11-25T12:00:00Z",
+        "stop_reason": "end_of_scope",
+        "unreadable": 0
+      },
+      "published_at": "2026-11-25T12:00:02Z",
+      "scope": {
+        "kind": "whole"
+      },
+      "source": {
+        "container": "fixture-container",
+        "kind": "azure",
+        "uri": "az://fixtureacct/fixture-container"
+      },
+      "version": 1
+    }
+  },
+  "key": {
+    "column": "key",
+    "unique": true
+  }
+}

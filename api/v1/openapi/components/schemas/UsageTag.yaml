@@ -1,0 +1,28 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental.
+  The files by one tag key's effective value: `values`, the leading
+  five by bytes, `other` and `none`, the files with no value, sum to
+  the files the filters keep. `values` has the most bytes
+  (`subtree.size_bytes`) first, and values equal in it in the order
+  of the values, comparing bytes.
+required: [key, distinct, values, other, none]
+properties:
+  key:
+    $ref: 'Key.yaml'
+  distinct:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many values the key has among the files the filters
+      keep, counted exactly; `none` is not one of them.
+  values:
+    type: array
+    items:
+      $ref: 'UsageTagValue.yaml'
+  other:
+    $ref: 'UsageTagAmount.yaml'
+  none:
+    $ref: 'UsageTagAmount.yaml'

@@ -1,0 +1,14 @@
+22 1 259:2 / / rw,relatime - ext4 /dev/nvme0n1p2 rw
+23 22 259:1 / /boot/efi rw,relatime - vfat /dev/nvme0n1p1 rw,fmask=0077,dmask=0077
+24 22 0:21 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw
+25 22 0:5 / /dev rw,nosuid,relatime - devtmpfs udev rw,size=8000000k
+26 22 0:25 / /run rw,nosuid,nodev,noexec,relatime - tmpfs tmpfs rw,size=1600000k,mode=755
+27 22 259:3 / /home rw,relatime - ext4 /dev/nvme0n1p3 rw
+28 22 0:30 / /tmp rw,nosuid,nodev - tmpfs tmpfs rw,size=8000000k
+29 26 8:1 / /run/media/me/USB rw,nosuid,nodev,relatime - vfat /dev/sda1 rw,uid=1000,gid=1000
+30 22 0:45 / /media/me/remote rw,nosuid,nodev,relatime - fuse.sshfs me@server:/srv rw,user_id=1000,group_id=1000
+31 22 7:0 / /mnt/iso ro,relatime - iso9660 /dev/sr0 ro
+32 22 0:50 / /mnt/nas rw,relatime - nfs4 nas:/export rw,vers=4.2
+33 22 8:17 / /mnt/backup ro,relatime - ext4 /dev/sdb1 rw
+34 22 8:33 / /mnt/archive rw,relatime - ext4 /dev/sdc1 ro
+35 22 8:49 /docker/volumes/build-cache/_data /media/cache rw,relatime - ext4 /dev/sdd1 rw

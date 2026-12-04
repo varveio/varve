@@ -1,0 +1,85 @@
+type: object
+description: |
+  A Filesystem or a Bucket to add. `kind` and a non-null `settings`
+  object are required. For `kind: filesystem`, omit `protocol`
+  entirely and give `NewFilesystem` settings. For `kind: bucket`,
+  give a known `protocol` and the matching create settings from
+  `NewStorageSettings`. Unknown selectors, null selectors, settings
+  that do not match the selected schema, and any unknown member
+  are refused with `INVALID_REQUEST`. Common members keep their
+  own kind-specific rules.
+additionalProperties: false
+required: [kind, settings]
+properties:
+  kind:
+    $ref: 'StorageKind.yaml'
+  protocol:
+    $ref: 'StorageProtocol.yaml'
+  settings:
+    $ref: 'NewStorageSettings.yaml'
+  slug:
+    oneOf:
+      - $ref: 'Slug.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Slug
+    description: >-
+      The handle to give it. Without one, `addStorage` says what it
+      takes. Null is taken only in a request that adds a Filesystem,
+      where it is the same as leaving `slug` out; a request that adds
+      a Bucket and sends null is refused with `INVALID_REQUEST`.
+  description:
+    type: string
+    minLength: 1
+    description: Free text about the storage.
+  tags:
+    allOf:
+      - $ref: 'Tags.yaml'
+    description: Tags to set on the storage, which every path in it inherits.
+  live_listing:
+    type: boolean
+    description: Whether Varve may read it directly. New storage has it on by default.
+  inventory_retention:
+    allOf:
+      - $ref: 'InventoryRetention.yaml'
+    description: >-
+      Which of its managed inventories Varve keeps
+      (`Storage.inventory_retention`). Absent, a new storage has
+      `two`.
+  cloud_account_id:
+    allOf:
+      - $ref: 'CloudAccountID.yaml'
+    description: >-
+      The cloud account a Bucket belongs to, by its ID.
+      `Storage.cloud_account_id` says which may be stated and how a
+      wrong one is refused.
+  anonymous:
+    type: boolean
+    description: >-
+      Whether the Bucket is public and read without credentials;
+      `Storage.anonymous` says what it does and when it is
+      refused. Absent, a new Bucket has it false.
+  lookup_location:
+    type: boolean
+    x-experimental: true
+    description: |
+      Experimental.
+      Ask the provider for a Bucket's location when adding it.
+
+      The full rules are in spec/api/schemas/CreateStorageRequest.md#lookup_location, beside this file.
+  refresh:
+    type: boolean
+    default: true
+    description: >-
+      Whether the folder this call registers in a Filesystem gets a
+      first observation, as `CreatePathRequest.refresh` says. False
+      takes none, and the folder is registered unmeasured; the look
+      at the folder that `registerPath` describes is not skipped.
+      Adding a Bucket
+      registers nothing, so the member is refused there with
+      `INVALID_REQUEST`, whichever value it has.
+example:
+  slug: work
+  kind: filesystem
+  settings:
+    path: /mnt/work/atlas

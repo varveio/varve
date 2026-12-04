@@ -1,0 +1,372 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package storage
+
+import (
+	"fmt"
+	"math/big"
+	"testing"
+	"time"
+
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/objprice"
+	"github.com/varveio/varve/internal/observation"
+)
+
+func folder(files, size int64, allocated *int64) *ObservationRecord {
+	return &ObservationRecord{
+		Kind:       observation.KindDirectory,
+		Coverage:   observation.CoverageFull,
+		Stats:      &StatsRecord{Count: files, SizeBytes: &size, AllocatedBytes: allocated},
+		ObservedAt: time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC),
+	}
+}
+
+func sized(value int64) *int64 { return &value }
+
+func text(value string) *string { return &value }
+
+// figureText prints a figure of a group value, or <nil>.
+func figureText(figure *int64) string {
+	if figure == nil {
+		return "<nil>"
+	}
+
+	return fmt.Sprint(*figure)
+}
+
+// TestGroupBySubtree is the subtree rule of PathGroup in api/v1/openapi.yaml
+// on its own example, a parent of 100 bytes and a child of 40, and its edges.
+func TestGroupBySubtree(t *testing.T) {
+	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket}}
+	member := func(id extid.StorageID, path string, value *string, observation *ObservationRecord) GroupMember {
+		return GroupMember{StorageID: id, Path: path, Observation: observation, Values: []*string{value}}
+	}
+
+	for _, test := range []struct {
+		name     string
+		members  []GroupMember
+		overlaps bool
+		want     string
+	}{
+		{
+			name: "both tagged the same: the outermost alone adds",
+			members: []GroupMember{
+				member(filesystem, "atlas", text("keep"), folder(10, 100, sized(4096))),
+				member(filesystem, "atlas/runs/42", text("keep"), folder(4, 40, sized(1024))),
+			},
+			want: "keep:2 paths 10 files 100 bytes 4096 allocated",
+		},
+		{
+			name: "parent keep and child scratch: each adds its subtree",
+			members: []GroupMember{
+				member(filesystem, "atlas", text("keep"), folder(10, 100, sized(4096))),
+				member(filesystem, "atlas/runs/42", text("scratch"), folder(4, 40, sized(1024))),
+			},
+			overlaps: true,
+			want:     "keep:1 paths 10 files 100 bytes 4096 allocated scratch:1 paths 4 files 40 bytes 1024 allocated",
+		},
+		{
+			name: "a component that only begins the same is not above",
+			members: []GroupMember{
+				member(filesystem, "atlas", text("keep"), folder(10, 100, nil)),
+				member(filesystem, "atlas-old", text("keep"), folder(4, 40, sized(1024))),
+			},
+			want: "keep:2 paths 14 files 140 bytes 1024 allocated",
+		},
+		{
+			name: "in a Bucket run is above nothing, runs/ is above runs/42",
+			members: []GroupMember{
+				member(bucket, "run", text("keep"), folder(1, 5, nil)),
+				member(bucket, "runs/", text("keep"), folder(2, 7, nil)),
+				member(bucket, "runs/42", text("keep"), folder(1, 3, nil)),
+			},
+			want: "keep:3 paths 3 files 12 bytes <nil> allocated",
+		},
+		{
+			name: "never refreshed adds nothing, and the null value sorts last",
+			members: []GroupMember{
+				member(filesystem, "atlas", nil, nil),
+				member(filesystem, "notes", text("keep"), nil),
+			},
+			want: "keep:1 paths <nil> files <nil> bytes <nil> allocated <nil>:1 paths <nil> files <nil> bytes <nil> allocated",
+		},
+		{
+			name: "a measured empty path keeps its zero",
+			members: []GroupMember{
+				member(filesystem, "empty", text("keep"), folder(0, 0, sized(0))),
+				member(filesystem, "notes", text("keep"), nil),
+			},
+			want: "keep:2 paths 0 files 0 bytes 0 allocated",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			group, err := GroupPaths(test.members, 0, GroupSortSizeBytes, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			for _, value := range group.Values {
+				name := "<nil>"
+				if value.Value != nil {
+					name = *value.Value
+				}
+				got += fmt.Sprintf(" %s:%d paths %s files %s bytes %s allocated", name, value.PathCount, figureText(value.FileCount), figureText(value.SizeBytes), figureText(value.AllocatedBytes))
+			}
+			if got[1:] != test.want || group.Overlaps != test.overlaps || group.TotalValues != int64(len(group.Values)) {
+				t.Fatalf("got %s, overlaps %v\nwant %s, overlaps %v", got[1:], group.Overlaps, test.want, test.overlaps)
+			}
+		})
+	}
+}
+
+// TestGroupBySubtreeCountsTruncatedChild counts a truncated path under a
+// refreshed parent with the same value, though its figure does not add.
+func TestGroupBySubtreeCountsTruncatedChild(t *testing.T) {
+	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	child := folder(4, 40, nil)
+	child.Coverage = observation.CoverageTruncated
+	members := []GroupMember{
+		{StorageID: filesystem, Path: "atlas", Observation: folder(10, 100, nil), Values: []*string{text("keep")}},
+		{StorageID: filesystem, Path: "atlas/runs/42", Observation: child, Values: []*string{text("keep")}},
+	}
+
+	group, err := GroupPaths(members, 0, GroupSortSizeBytes, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	value := group.Values[0]
+	if value.SizeBytes == nil || *value.SizeBytes != 100 || value.TruncatedCount != 1 {
+		t.Fatalf("got %+v, want 100 bytes and 1 truncated", value)
+	}
+}
+
+func TestGroupBySubtreeWithAbsentParent(t *testing.T) {
+	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	members := []GroupMember{
+		{StorageID: filesystem, Path: "atlas", Observation: &ObservationRecord{Kind: observation.KindAbsent}, Values: []*string{text("keep")}},
+		{StorageID: filesystem, Path: "atlas/runs", Observation: folder(4, 40, nil), Values: []*string{text("keep")}},
+	}
+
+	group, err := GroupPaths(members, 0, GroupSortSizeBytes, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := group.Values[0]; got.FileCount == nil || *got.FileCount != 4 || got.SizeBytes == nil || *got.SizeBytes != 40 || got.UnobservedCount != 0 {
+		t.Fatalf("got %+v, want 4 files, 40 bytes and 0 unobserved", got)
+	}
+}
+
+func TestGroupBySubtreeWithUnknownLength(t *testing.T) {
+	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	parent := folder(10, 100, nil)
+	parent.Stats.SizeBytes = nil
+	members := []GroupMember{
+		{StorageID: filesystem, Path: "atlas", Observation: parent, Values: []*string{text("keep")}},
+		{StorageID: filesystem, Path: "atlas/runs", Observation: folder(4, 40, nil), Values: []*string{text("keep")}},
+		{StorageID: filesystem, Path: "atlas/notes", Observation: folder(1, 20, nil), Values: []*string{text("notes")}},
+	}
+
+	group, err := GroupPaths(members, 0, GroupSortSizeBytes, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(group.Values) != 2 || group.Values[0].SizeBytes == nil || *group.Values[0].SizeBytes != 20 {
+		t.Fatalf("want the known size of 20 bytes first, got %+v", group.Values)
+	}
+	if got := group.Values[1]; got.FileCount == nil || *got.FileCount != 10 || got.SizeBytes != nil || got.UnobservedCount != 0 || !group.Overlaps {
+		t.Fatalf("got %s files, %d unobserved and overlaps %t, want 10 files, null size, 0 unobserved and overlaps true (size: %v)", figureText(got.FileCount), got.UnobservedCount, group.Overlaps, got.SizeBytes)
+	}
+}
+
+// TestGroupSortPutsUnmeasuredLast puts a value no path measured after a
+// measured empty one under either figure, before the limit cuts the list.
+func TestGroupSortPutsUnmeasuredLast(t *testing.T) {
+	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	members := []GroupMember{
+		{StorageID: filesystem, Path: "atlas", Observation: folder(5, 50, nil), Values: []*string{text("a")}},
+		{StorageID: filesystem, Path: "notes", Values: []*string{text("b")}},
+		{StorageID: filesystem, Path: "empty", Observation: folder(0, 0, nil), Values: []*string{text("c")}},
+	}
+
+	for _, order := range []GroupSort{GroupSortSizeBytes, GroupSortFileCount} {
+		group, err := GroupPaths(members, 0, order, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, value := range group.Values {
+			got += " " + *value.Value
+		}
+		if got != " a c" || group.TotalValues != 3 {
+			t.Errorf("under %s got%s of %d values, want a c of 3", order, got, group.TotalValues)
+		}
+	}
+}
+
+// TestGroupSortByFigureShown ranks a value by the figures its paths are
+// shown by, added up: a sparse file of a Filesystem by its space on disk
+// and an object of a Bucket by its length, so that a value of both kinds
+// has a sum where allocated_bytes is null. Under size_bytes the same
+// values rank by the size of the files, and under allocated_bytes by
+// space on disk alone, the Bucket's value, which has none, last.
+func TestGroupSortByFigureShown(t *testing.T) {
+	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket}}
+	object := func(size int64) *ObservationRecord {
+		return &ObservationRecord{Kind: observation.KindObject, Coverage: observation.CoverageFull, Exact: &ExactRecord{SizeBytes: &size}}
+	}
+	members := []GroupMember{
+		{StorageID: filesystem, Path: "sparse", Observation: folder(1, 1<<20, sized(0)), Values: []*string{text("mixed")}},
+		{StorageID: bucket, Path: "logs", Observation: object(100 << 10), Values: []*string{text("mixed")}},
+		{StorageID: filesystem, Path: "dense", Observation: folder(1, 64<<10, sized(64<<10)), Values: []*string{text("disk")}},
+		{StorageID: bucket, Path: "cold", Observation: object(500 << 10), Values: []*string{text("bucket")}},
+	}
+
+	for order, want := range map[GroupSort]string{
+		GroupSortShownBytes:     " bucket mixed disk",
+		GroupSortSizeBytes:      " mixed bucket disk",
+		GroupSortAllocatedBytes: " disk mixed bucket",
+	} {
+		group, err := GroupPaths(members, 0, order, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, value := range group.Values {
+			got += " " + *value.Value
+		}
+		if got != want {
+			t.Errorf("under %s got%s, want%s", order, got, want)
+		}
+	}
+}
+
+// TestGroupByPartitionMeasuredAfterInventory is a path on the partition
+// rule whose stored observation is newer than the inventory in use: it adds
+// neither the inventory's older figure nor 0, and marks its value a lower
+// bound. A path registered after the listing and never refreshed, of which
+// the listing has nothing, adds nothing and counts as never refreshed. A
+// path read from the inventory itself, or one the listing has, still adds,
+// a real 0 and $0 when the listing has it but it owns no file.
+func TestGroupByPartitionMeasuredAfterInventory(t *testing.T) {
+	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket}}
+	listed := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	own := func(files, size int64) *GroupOwn {
+		return &GroupOwn{SummaryMeasure: SummaryMeasure{Files: files, SizeBytes: size}, Observed: &listed, Listed: files > 0}
+	}
+	listedEmpty := own(0, 0)
+	listedEmpty.Listed = true
+	listedParent := own(0, 0)
+	listedParent.Listed = true
+	listedParent.cost = &objprice.Estimate{MonthlyUSD: new(big.Rat)}
+	newer := folder(2, 3<<20, nil)
+	newer.ObservedAt = listed.Add(time.Minute)
+	fromInventory := folder(1, 1<<20, nil)
+	fromInventory.ObservedAt = listed
+	// A folder refreshed after the listing whose figure was settled into
+	// the inventory read: the inventory has it. The same figure settled
+	// into another inventory is newer than this one.
+	inventory, another := extid.Payload{1}, extid.Payload{2}
+	settled := folder(2, 3<<20, nil)
+	settled.ObservedAt, settled.Source, settled.InventoryID = listed.Add(time.Minute), ObservationSourceInventory, &inventory
+	elsewhere := *settled
+	elsewhere.InventoryID = &another
+	members := []GroupMember{
+		{StorageID: filesystem, Path: "proj/run-6", Observation: settled, Own: own(2, 3<<20), InventoryID: &inventory, Values: []*string{text("max")}},
+		{StorageID: filesystem, Path: "proj/run-7", Observation: &elsewhere, Own: own(2, 3<<20), InventoryID: &inventory, Values: []*string{text("sam")}},
+		{StorageID: filesystem, Path: "proj/run-1", Observation: newer, Own: own(1, 1<<20), Values: []*string{text("dana")}},
+		{StorageID: filesystem, Path: "proj/run-2", Observation: newer, Own: own(0, 0), Values: []*string{text("lee")}},
+		{StorageID: filesystem, Path: "proj/run-3", Observation: fromInventory, Own: own(1, 1<<20), Values: []*string{text("lee")}},
+		{StorageID: filesystem, Path: "other", Observation: fromInventory, Own: own(0, 0), Values: []*string{nil}},
+		// Registered after the listing, never refreshed, nothing listed.
+		{StorageID: filesystem, Path: "proj/run-4", RegisteredAt: listed.Add(time.Minute), Own: own(0, 0), Values: []*string{text("kim")}},
+		// Registered after the listing, never refreshed, files listed.
+		{StorageID: filesystem, Path: "proj/run-5", RegisteredAt: listed.Add(time.Minute), Own: own(1, 1<<20), Values: []*string{text("ash")}},
+		// Registered after the listing, never refreshed, an empty directory it lists.
+		{StorageID: filesystem, Path: "proj/empty", RegisteredAt: listed.Add(time.Minute), Own: listedEmpty, Values: []*string{text("ivy")}},
+		// Registered after the listing, never refreshed, a path whose
+		// listed objects all belong to registered paths below it.
+		{StorageID: bucket, Path: "logs/", RegisteredAt: listed.Add(time.Minute), Own: listedParent, Values: []*string{text("jo")}},
+	}
+
+	group, err := GroupPaths(members, 0, GroupSortPathCount, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]PathGroupValue{}
+	for _, value := range group.Values {
+		key := "—"
+		if value.Value != nil {
+			key = *value.Value
+		}
+		got[key] = value
+	}
+	if kept := got["max"]; figureText(kept.FileCount) != "2" || figureText(kept.SizeBytes) != "3145728" || kept.TruncatedCount != 0 {
+		t.Errorf("max: got %s files, %s bytes, %d truncated; want the inventory's 2, 3145728 and 0", figureText(kept.FileCount), figureText(kept.SizeBytes), kept.TruncatedCount)
+	}
+	if sam := got["sam"]; sam.FileCount != nil || sam.TruncatedCount != 1 {
+		t.Errorf("sam: got %s files, %d truncated; want null and 1", figureText(sam.FileCount), sam.TruncatedCount)
+	}
+	if dana := got["dana"]; dana.FileCount != nil || dana.SizeBytes != nil || dana.TruncatedCount != 1 || dana.CostUnknownCount != 1 {
+		t.Errorf("dana: got %s files, %s bytes, %d truncated, %d uncosted; want null, null, 1, 1", figureText(dana.FileCount), figureText(dana.SizeBytes), dana.TruncatedCount, dana.CostUnknownCount)
+	}
+	if lee := got["lee"]; figureText(lee.FileCount) != "1" || figureText(lee.SizeBytes) != "1048576" || lee.TruncatedCount != 1 || lee.PathCount != 2 {
+		t.Errorf("lee: got %s files, %s bytes, %d truncated of %d paths; want 1, 1048576, 1 of 2", figureText(lee.FileCount), figureText(lee.SizeBytes), lee.TruncatedCount, lee.PathCount)
+	}
+	if kim := got["kim"]; kim.FileCount != nil || kim.SizeBytes != nil || kim.UnobservedCount != 1 || kim.TruncatedCount != 0 {
+		t.Errorf("kim: got %s files, %s bytes, %d unobserved, %d truncated; want null, null, 1, 0", figureText(kim.FileCount), figureText(kim.SizeBytes), kim.UnobservedCount, kim.TruncatedCount)
+	}
+	if ash := got["ash"]; figureText(ash.FileCount) != "1" || ash.UnobservedCount != 0 {
+		t.Errorf("ash: got %s files, %d unobserved; want the listing's 1 and 0", figureText(ash.FileCount), ash.UnobservedCount)
+	}
+	if ivy := got["ivy"]; figureText(ivy.FileCount) != "0" || figureText(ivy.SizeBytes) != "0" || ivy.UnobservedCount != 0 || ivy.TruncatedCount != 0 {
+		t.Errorf("ivy: got %s files, %s bytes, %d unobserved, %d truncated; want a real 0, 0, 0 and 0", figureText(ivy.FileCount), figureText(ivy.SizeBytes), ivy.UnobservedCount, ivy.TruncatedCount)
+	}
+	if jo := got["jo"]; figureText(jo.FileCount) != "0" || jo.UnobservedCount != 0 || jo.CostUnknownCount != 0 || jo.Cost.MonthlyUSD == nil || jo.Cost.MonthlyUSD.Sign() != 0 {
+		t.Errorf("jo: got %s files, %d unobserved, %d uncosted, cost %v; want a real 0, 0, 0 and $0", figureText(jo.FileCount), jo.UnobservedCount, jo.CostUnknownCount, jo.Cost.MonthlyUSD)
+	}
+	if none := got["—"]; figureText(none.FileCount) != "0" || figureText(none.SizeBytes) != "0" || none.TruncatedCount != 0 {
+		t.Errorf("no value: got %s files, %s bytes, %d truncated; want a real 0, 0 and 0", figureText(none.FileCount), figureText(none.SizeBytes), none.TruncatedCount)
+	}
+}
+
+// TestGroupSumsTheKnownValues adds what is known of each path's sizes
+// and counts what it leaves out (PathGroup, Sizes): a measured 6 B path
+// and one whose only file has no recorded length give 6 B and one unsized
+// file, a never-refreshed path is one path of each unknown size, and a
+// Bucket path that adds its lengths is one of unknown space on disk.
+func TestGroupSumsTheKnownValues(t *testing.T) {
+	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
+	unsized := folder(1, 0, sized(4096))
+	unsized.Stats.SizeBytes = nil
+	unsized.Stats.LeftOut = LeftOut{UnsizedFiles: 1}
+	rootless := folder(1, 6, sized(4096))
+	rootless.Stats.LeftOut = LeftOut{UnmeasuredEntries: 1}
+	object := folder(2, 10, nil)
+	object.Kind = observation.KindPrefix
+
+	group, err := GroupPaths([]GroupMember{
+		{StorageID: filesystem, Path: "atlas", Observation: rootless, Values: []*string{text("keep")}},
+		{StorageID: filesystem, Path: "boreal", Observation: unsized, Values: []*string{text("keep")}},
+		{StorageID: filesystem, Path: "never", Values: []*string{text("keep")}},
+		{StorageID: bucket, Path: "runs/", Observation: object, Values: []*string{text("keep")}},
+	}, 0, GroupSortSizeBytes, 10)
+	if err != nil || len(group.Values) != 1 {
+		t.Fatalf("group = (%+v, %v)", group, err)
+	}
+
+	value := group.Values[0]
+	got := fmt.Sprintf("%s files %s bytes %s allocated, %d unsized %d unmeasured, %d size unknown %d allocation unknown",
+		figureText(value.FileCount), figureText(value.SizeBytes), figureText(value.AllocatedBytes),
+		value.UnsizedFiles, value.UnmeasuredEntries, value.SizeUnknownCount, value.AllocationUnknownCount)
+	if want := "4 files 16 bytes 8192 allocated, 1 unsized 1 unmeasured, 1 size unknown 2 allocation unknown"; got != want {
+		t.Fatalf("keep = %s\nwant %s", got, want)
+	}
+}

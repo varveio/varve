@@ -1,0 +1,9 @@
+bids  136 files · 2.3 GiB · inventory of fixture
+  4 layouts hold 128 files (94%) · 2.3 GiB (>99%) · from 136 sampled names
+      FILES        SIZE  LAYOUT
+         48     2.2 GiB  sub-{A=01..16}/func/sub-{=A}_task-balloonanalogrisktask_run-{01,02,03}_bold.nii.gz
+         48   409.1 KiB  sub-{A=01..16}/func/sub-{=A}_task-balloonanalogrisktask_run-{01,02,03}_events.tsv
+         16    81.1 MiB  sub-{A=01..16}/anat/sub-{=A}_T1w.nii.gz
+         16    10.4 MiB  sub-{A=01..16}/anat/sub-{=A}_inplaneT2.nii.gz
+  Outside all 4 layouts: 8 files · 2.8 KiB
+  e.g. sub-01/func/sub-01_task-balloonanalogrisktask_run-01_bold.nii.gz

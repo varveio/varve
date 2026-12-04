@@ -1,0 +1,563 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/testtemp"
+)
+
+// refreshAnswer is what the stand-in server answers refreshPath.
+type refreshAnswer struct {
+	status int
+	body   string
+}
+
+const (
+	standInStorage   = `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem"}`
+	standInObserved  = `{"kind": "directory", "coverage": "full", "source": "live", "subtree": {"file_count": 18, "size_bytes": 40960}}`
+	standInPending   = `{"created": true, "inventory": {"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "pending", "in_use": false, "progress": null}}`
+	standInCompleted = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "completed", "in_use": true, "use_error": null, "result": {"coverage": "full", "file_count": 48210, "size_bytes": 1318554959872}}`
+	standInFailed    = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "failed", "in_use": false, "error": {"code": "LISTING_FAILED", "message": "the disk went away", "details": {}}}`
+)
+
+// kept is a 200 whose path named kept what it had for reason, and count
+// paths kept in all.
+func kept(reason string, count int) refreshAnswer {
+	return refreshAnswer{200, `{"source": "inventory", "registration": {"path": "atlas", "observation": ` + standInObserved + `}, "unchanged": [{"path": "atlas", "reason": "` + reason + `"}], "unchanged_count": ` + strconv.Itoa(count) + `, "updated_count": 0}`}
+}
+
+func refused(status int, code, details string) refreshAnswer {
+	return refreshAnswer{status, `{"error": {"code": "` + code + `", "message": "the server's own words", "details": ` + details + `, "request_id": null}}`}
+}
+
+const folderRefreshBody = `{"source":"live","path":null,"inventory_id":"inv_d6jd41gfctc5g3p2m7j0","subtree":{"file_count":18,"size_bytes":40960,"allocated_bytes":40960},"unchanged":[],"unchanged_count":0,"updated_count":1}`
+
+const atlasReceiptPath = "Path:           work:atlas\nRegistered:     0001-01-01 00:00 UTC\n"
+
+const atlasFullLive = atlasReceiptPath +
+	"Path measured:  0001-01-01 00:00 UTC, live\n" +
+	"Kind:           directory\n" +
+	"Coverage:       full\n" +
+	"Files:          18\n" +
+	"Size:           40.0 KiB\n"
+
+const atlasPartialLive = atlasReceiptPath +
+	"Path measured:  0001-01-01 00:00 UTC, live\n" +
+	"Kind:           directory\n" +
+	"Coverage:       truncated\n" +
+	"Files:          at least 18\n" +
+	"Size:           at least 40.0 KiB\n"
+
+// TestRefresh runs refresh against a stand-in server that gives the
+// contract's answers of refreshPath and getInventory, and checks what is
+// printed on each stream, the exit code, and the body sent.
+func TestRefresh(t *testing.T) {
+	cases := []struct {
+		name      string
+		args      []string
+		answer    refreshAnswer
+		inventory string
+		sent      string
+		stdout    string
+		stderr    string
+		exit      int
+	}{
+		{
+			name:   "refreshed, and paths under it kept",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source": "live", "registration": {"path": "atlas", "observation": ` + standInObserved + `}, "unchanged": [{"path": "atlas/a", "reason": "superseded"}, {"path": "atlas/b", "reason": "registered_later"}], "unchanged_count": 2, "updated_count": 1}`},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB)\n" + atlasFullLive,
+			stderr: "note: 2 registered paths under it kept what they had\n",
+		},
+		{
+			name:   "unregistered folder receipt",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, folderRefreshBody},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB on disk)\n1 registered path under it updated\n",
+		},
+		{
+			name:   "unregistered folder TSV uses the request target",
+			args:   []string{"work:atlas", "-o", "tsv"},
+			answer: refreshAnswer{200, folderRefreshBody},
+			sent:   `{}`,
+			stdout: "storage_id\tpath\tinventory_id\tupdated_count\tunchanged_count\n" +
+				"fs_d6jc2s8fctc5g3p2m7g0\tatlas\tinv_d6jd41gfctc5g3p2m7j0\t1\t0\n",
+		},
+		{
+			name:   "unread entries only",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source":"live","registration": {"path":"atlas","observation":{"kind":"directory","coverage":"truncated","unread_entries_only":3,"source":"live","subtree":{"file_count":18,"size_bytes":40960}}},"updated_count":1}`},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB)\n" + strings.Replace(atlasFullLive, "Coverage:       full", "Coverage:       truncated", 1),
+			stderr: "note: 3 entries could not be read\n",
+		},
+		{
+			name:   "a partial reading replaced a complete one",
+			args:   []string{"work:atlas", "--max-entries", "500"},
+			answer: refreshAnswer{200, `{"source": "live", "registration": {"path": "atlas", "observation": {"kind": "directory", "coverage": "truncated", "source": "live", "subtree": {"file_count": 18, "size_bytes": 40960}}}, "unchanged": [{"path": "atlas/a", "reason": "superseded"}], "unchanged_count": 1, "updated_count": 1, "replaced_full_observed_at": "2026-11-20T08:14:59.500000000Z"}`},
+			sent:   `{"max_entry_count": 500}`,
+			stdout: "Refreshed work:atlas (at least 18 files, 40.0 KiB)\n" + atlasPartialLive,
+			stderr: "note: the earlier complete reading of 2026-11-20 08:14 UTC was replaced by a partial one\n" +
+				"note: 1 registered path under it kept what they had\n",
+		},
+		{
+			name:   "a partial reading replaced none complete",
+			args:   []string{"work:atlas", "--max-entries", "500"},
+			answer: refreshAnswer{200, `{"source": "live", "registration": {"path": "atlas", "observation": {"kind": "directory", "coverage": "truncated", "source": "live", "subtree": {"file_count": 18, "size_bytes": 40960}}}, "unchanged": [], "unchanged_count": 0, "updated_count": 1, "replaced_full_observed_at": null}`},
+			sent:   `{"max_entry_count": 500}`,
+			stdout: "Refreshed work:atlas (at least 18 files, 40.0 KiB)\n" + atlasPartialLive,
+		},
+		{
+			name:   "kept: superseded",
+			args:   []string{"work:atlas"},
+			answer: kept("superseded", 1),
+			sent:   `{}`,
+			stdout: "Kept work:atlas as it was: a later read has refreshed it\n" + atlasFullLive,
+		},
+		{
+			name:   "kept: registered later, with --require-full",
+			args:   []string{"work:atlas", "--require-full"},
+			answer: kept("registered_later", 3),
+			sent:   `{"require_full": true}`,
+			stdout: "Kept work:atlas as it was: nothing was found there, and it was registered after the read began\n" + atlasFullLive,
+			stderr: "note: 2 registered paths under it kept what they had\n",
+		},
+		{
+			name:   "kept: not reached, on a 200",
+			args:   []string{"work:atlas", "--max-duration", "1m", "--max-entries", "500"},
+			answer: kept("not_reached", 1),
+			sent:   `{"max_duration_seconds": 60, "max_entry_count": 500}`,
+			stdout: "Kept work:atlas as it was: nothing was found there, and the read left something out\n" + atlasFullLive,
+		},
+		{
+			name:   "kept: a reason this build does not know",
+			args:   []string{"work:atlas"},
+			answer: kept("moved_away", 1),
+			sent:   `{}`,
+			stdout: "Kept work:atlas as it was: moved_away\n" + atlasFullLive,
+		},
+		{
+			name:   "--require-full refused",
+			args:   []string{"work:atlas", "--require-full"},
+			answer: refused(422, "INCOMPLETE_COVERAGE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "path": "atlas"}`),
+			sent:   `{"require_full": true}`,
+			stderr: "error: work:atlas could not be read in full; nothing was written\n  to keep what can be read, as a lower bound: leave out --require-full\n",
+			exit:   1,
+		},
+		{
+			name:   "--require-full refused for an unregistered folder",
+			args:   []string{"work:atlas", "--require-full"},
+			answer: refused(422, "INCOMPLETE_COVERAGE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "path": "atlas", "reason": "not_registered"}`),
+			sent:   `{"require_full": true}`,
+			stderr: "error: work:atlas could not be read in full; nothing was written\n  if the folder itself was read in full: leave out --require-full\n",
+			exit:   1,
+		},
+		{
+			name:   "the inventory in use cannot be read",
+			args:   []string{"work:atlas"},
+			answer: refused(409, "INVENTORY_NOT_USABLE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "unreadable"}`),
+			sent:   `{}`,
+			stderr: "error: the inventory in use for work cannot be read (inv_d6jf8q0fctc5g3p2m7k0): its listing is gone, was replaced or cannot be opened\n" +
+				"  to list it anew: varve inventory create work\n" +
+				"  to use none: varve storage edit work --no-inventory\n" +
+				"  to read it again: put its listing back where it was\n",
+			exit: 1,
+		},
+		{
+			name:   "outside the inventory in use",
+			args:   []string{"work:atlas"},
+			answer: refused(409, "INVENTORY_NOT_USABLE", `{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":"inv_d6jf8q0fctc5g3p2m7k0","reason":"outside_prefix","scope_prefix":"lab","path":"atlas"}`),
+			sent:   `{}`,
+			stderr: "error: work:atlas is not covered by the inventory in use (scope: work:lab)\n" +
+				"  to see what it covers: varve ls work:lab\n" +
+				"  to see the listings of work: varve inventory list work\n",
+			exit: 1,
+		},
+		{
+			name:   "from a listing named",
+			args:   []string{"work:atlas", "--inventory", "inv_d6jf8q0fctc5g3p2m7k0"},
+			answer: refreshAnswer{200, `{"source": "inventory", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "registration": {"path": "atlas", "observation": {"kind": "directory", "coverage": "full", "source": "inventory", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "observed_at": "2026-11-26T23:10:42.000000000Z", "subtree": {"file_count": 18, "size_bytes": 40960}}}, "unchanged": [], "unchanged_count": 0, "updated_count": 1}`},
+			sent:   `{"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0"}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB, from inventory inv_d6jf8q0fctc5g3p2m7k0 of 2026-11-26 23:10 UTC)\n" + atlasReceiptPath +
+				"Path measured:  2026-11-26 23:10 UTC, inventory inv_d6jf8q0fctc5g3p2m7k0\n" +
+				"Kind:           directory\n" +
+				"Coverage:       full\n" +
+				"Files:          18\n" +
+				"Size:           40.0 KiB\n",
+		},
+		{
+			name:   "absent from an inventory",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source": "inventory", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "registration": {"path": "atlas", "observation": {"kind": "absent", "coverage": "full", "source": "inventory", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "observed_at": "2026-11-26T23:10:42.000000000Z"}}, "unchanged": [], "unchanged_count": 0, "updated_count": 1}`},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (absent, from inventory inv_d6jd41gfctc5g3p2m7j0 of 2026-11-26 23:10 UTC)\n" + atlasReceiptPath +
+				"Path measured:  2026-11-26 23:10 UTC, inventory inv_d6jd41gfctc5g3p2m7j0\n" +
+				"Kind:           absent\n",
+		},
+		{
+			name:   "a lower bound from an inventory",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source": "inventory", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "registration": {"path": "atlas", "observation": {"kind": "directory", "coverage": "truncated", "source": "inventory", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "observed_at": "2026-11-26T23:10:42.000000000Z", "subtree": {"file_count": 18, "size_bytes": 5017}}}, "unchanged": [], "unchanged_count": 0, "updated_count": 1}`},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (at least 18 files, 4.9 KiB, from inventory inv_d6jd41gfctc5g3p2m7j0 of 2026-11-26 23:10 UTC)\n" + atlasReceiptPath +
+				"Path measured:  2026-11-26 23:10 UTC, inventory inv_d6jd41gfctc5g3p2m7j0\n" +
+				"Kind:           directory\n" +
+				"Coverage:       truncated\n" +
+				"Files:          at least 18\n" +
+				"Size:           at least 4.9 KiB\n",
+		},
+		{
+			name:   "a size not known, live",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source": "live", "registration": {"path": "atlas", "observation": {"kind": "directory", "coverage": "full", "source": "live", "subtree": {"file_count": 86, "size_bytes": null}}}, "unchanged": [], "unchanged_count": 0, "updated_count": 1}`},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (86 files, —)\n" + atlasReceiptPath +
+				"Path measured:  0001-01-01 00:00 UTC, live\n" +
+				"Kind:           directory\n" +
+				"Coverage:       full\n" +
+				"Files:          86\n" +
+				"Size:           —\n",
+		},
+		{
+			name:   "a size not known beside a lower bound, from an inventory",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source": "inventory", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "registration": {"path": "atlas", "observation": {"kind": "directory", "coverage": "truncated", "source": "inventory", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "observed_at": "2026-11-26T23:10:42.000000000Z", "subtree": {"file_count": 18, "size_bytes": null}}}, "unchanged": [], "unchanged_count": 0, "updated_count": 1}`},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (at least 18 files, —, from inventory inv_d6jd41gfctc5g3p2m7j0 of 2026-11-26 23:10 UTC)\n" + atlasReceiptPath +
+				"Path measured:  2026-11-26 23:10 UTC, inventory inv_d6jd41gfctc5g3p2m7j0\n" +
+				"Kind:           directory\n" +
+				"Coverage:       truncated\n" +
+				"Files:          at least 18\n" +
+				"Size:           —\n",
+		},
+		{
+			name:   "an object of no known length, from an inventory",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source": "inventory", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "registration": {"path": "atlas", "observation": {"kind": "object", "coverage": "truncated", "source": "inventory", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "observed_at": "2026-11-26T23:10:42.000000000Z", "entry": {"size_bytes": null}}}, "unchanged": [], "unchanged_count": 0, "updated_count": 1}`},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (—, from inventory inv_d6jd41gfctc5g3p2m7j0 of 2026-11-26 23:10 UTC)\n" + atlasReceiptPath +
+				"Path measured:  2026-11-26 23:10 UTC, inventory inv_d6jd41gfctc5g3p2m7j0\n" +
+				"Kind:           object\n" +
+				"Coverage:       truncated\n" +
+				"Size:           —\n",
+		},
+		{
+			name:   "a count in thousands, from an inventory",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source": "inventory", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "registration": {"path": "atlas", "observation": {"kind": "directory", "coverage": "full", "source": "inventory", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "observed_at": "2026-11-26T23:10:42.000000000Z", "subtree": {"file_count": 1204, "size_bytes": 52183852646}}}, "unchanged": [], "unchanged_count": 0, "updated_count": 1}`},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (1,204 files, 48.6 GiB, from inventory inv_d6jd41gfctc5g3p2m7j0 of 2026-11-26 23:10 UTC)\n" + atlasReceiptPath +
+				"Path measured:  2026-11-26 23:10 UTC, inventory inv_d6jd41gfctc5g3p2m7j0\n" +
+				"Kind:           directory\n" +
+				"Coverage:       full\n" +
+				"Files:          1,204\n" +
+				"Size:           48.6 GiB\n",
+		},
+		{
+			name:   "one file",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source": "live", "registration": {"path": "atlas", "observation": {"kind": "directory", "coverage": "full", "source": "live", "subtree": {"file_count": 1, "size_bytes": 3}}}, "unchanged": [], "unchanged_count": 0, "updated_count": 1}`},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (1 file, 3 B)\n" + atlasReceiptPath +
+				"Path measured:  0001-01-01 00:00 UTC, live\n" +
+				"Kind:           directory\n" +
+				"Coverage:       full\n" +
+				"Files:          1\n" +
+				"Size:           3 B\n",
+		},
+		{
+			name:   "kept, beside an observation whose size is not known",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source": "live", "registration": {"path": "atlas", "observation": {"kind": "directory", "coverage": "full", "source": "live", "subtree": {"file_count": 86, "size_bytes": null}}}, "unchanged": [{"path": "atlas", "reason": "superseded"}], "unchanged_count": 1, "updated_count": 0}`},
+			sent:   `{}`,
+			stdout: "Kept work:atlas as it was: a later read has refreshed it\n" + atlasReceiptPath +
+				"Path measured:  0001-01-01 00:00 UTC, live\n" +
+				"Kind:           directory\n" +
+				"Coverage:       full\n" +
+				"Files:          86\n" +
+				"Size:           —\n",
+		},
+		{
+			name:   "a listing named that does not list the path",
+			args:   []string{"work:atlas", "--inventory", "inv_d6jf8q0fctc5g3p2m7k0"},
+			answer: refused(409, "INVENTORY_NOT_USABLE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "outside_prefix", "scope_prefix": "lab/data", "path": "atlas"}`),
+			sent:   `{"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0"}`,
+			stderr: "error: inv_d6jf8q0fctc5g3p2m7k0 cannot be read here: it lists work:lab/data, and work:atlas is not in that folder\n" +
+				"  to see the listings of work: varve inventory list work\n",
+			exit: 1,
+		},
+		{
+			name:   "a listing named that cannot be read",
+			args:   []string{"work:atlas", "--inventory", "inv_d6jf8q0fctc5g3p2m7k0"},
+			answer: refused(409, "INVENTORY_NOT_USABLE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "unreadable"}`),
+			sent:   `{"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0"}`,
+			stderr: "error: inv_d6jf8q0fctc5g3p2m7k0 cannot be read here: its listing cannot be used as it is\n" +
+				"  to see the listings of work: varve inventory list work\n",
+			exit: 1,
+		},
+		{
+			name:      "a root, waited for and put in use",
+			args:      []string{"work:"},
+			answer:    refreshAnswer{202, standInPending},
+			inventory: standInCompleted,
+			sent:      `{}`,
+			stdout:    "inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB), in use\nRefreshed work:\n",
+		},
+		{
+			name:      "a root whose listing failed",
+			args:      []string{"work:"},
+			answer:    refreshAnswer{202, standInPending},
+			inventory: standInFailed,
+			sent:      `{}`,
+			stdout:    "inv_d6jf8q0fctc5g3p2m7k0 failed\n",
+			stderr:    "error: the listing of work failed: the disk went away\n",
+			exit:      1,
+		},
+		{
+			name:   "a root with --no-wait",
+			args:   []string{"work:", "--no-wait"},
+			answer: refreshAnswer{202, standInPending},
+			sent:   `{}`,
+			stdout: "inv_d6jf8q0fctc5g3p2m7k0 pending\n",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var seen standInLog
+			server := standInServer(t, c.answer, c.inventory, &seen)
+
+			run := runAgainst(t, server, append([]string{"refresh"}, c.args...)...)
+			stdout, stderr, exit := run.stdout, run.stderr, run.exit
+			if exit != c.exit {
+				t.Errorf("exit = %d, want %d", exit, c.exit)
+			}
+			if stdout != c.stdout {
+				t.Errorf("stdout = %q, want %q", stdout, c.stdout)
+			}
+			if stderr != c.stderr {
+				t.Errorf("stderr = %q, want %q", stderr, c.stderr)
+			}
+			if !sameJSON(t, seen.body, c.sent) {
+				t.Errorf("sent %s, want %s", seen.body, c.sent)
+			}
+
+			requests := []string{
+				"GET /api/v1/storage/work",
+				"POST /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/path/refresh?path=" + strings.TrimPrefix(c.args[0], "work:"),
+			}
+			if c.inventory != "" {
+				requests = append(requests, "GET /api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0")
+			}
+			if !slices.Equal(seen.requests, requests) {
+				t.Errorf("requests %q, want %q", seen.requests, requests)
+			}
+		})
+	}
+}
+
+// TestRefreshJSON checks that -o json prints the 200 body, and for a root
+// waited for the answer with the inventory as getInventory last gave it.
+func TestRefreshJSON(t *testing.T) {
+	answer := refreshAnswer{200, `{"source": "live", "registration": {"path": "atlas"}, "unchanged": [], "unchanged_count": 0, "updated_count": 1, "replaced_full_observed_at": "2026-11-20T08:14:59.500000000Z"}`}
+	var seen standInLog
+	server := standInServer(t, answer, "", &seen)
+	stdout, stderr, exit := runCommand(t, []string{"refresh", "--endpoint", server.URL, "work:atlas", "-o", "json"})
+	if exit != 0 || stderr != "" || !sameJSON(t, stdout, answer.body) {
+		t.Errorf("200: exit %d, stdout %q, stderr %q", exit, stdout, stderr)
+	}
+
+	server = standInServer(t, refreshAnswer{202, standInPending}, standInFailed, &seen)
+	stdout, stderr, exit = runCommand(t, []string{"refresh", "--endpoint", server.URL, "work:", "-o", "json"})
+	var waited struct {
+		Inventory struct {
+			Status string `json:"status"`
+		} `json:"inventory"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &waited); err != nil || waited.Inventory.Status != "failed" || exit != 1 || stderr != "" {
+		t.Errorf("202: exit %d, stdout %q, stderr %q", exit, stdout, stderr)
+	}
+}
+
+// standInLog is what a stand-in server was asked: the body refreshPath
+// was sent, and each request's method and URI in order.
+type standInLog struct {
+	body     string
+	requests []string
+}
+
+// standInServer answers getStorage for work, refreshPath with answer, and
+// getInventory with inventory, and keeps what it was asked in seen.
+func standInServer(t *testing.T, answer refreshAnswer, inventory string, seen *standInLog) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.requests = append(seen.requests, r.Method+" "+r.URL.RequestURI())
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/storage/work":
+			_, _ = io.WriteString(w, standInStorage)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/path/refresh":
+			body, _ := io.ReadAll(r.Body)
+			seen.body = string(body)
+			w.WriteHeader(answer.status)
+			_, _ = io.WriteString(w, answer.body)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0" && inventory != "":
+			_, _ = io.WriteString(w, inventory)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error": {"code": "NOT_FOUND", "message": "no route", "details": {}, "request_id": null}}`)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	return server
+}
+
+// runCommand runs the command line with args and returns what it printed
+// on each stream and its exit code.
+func runCommand(t *testing.T, args []string) (string, string, int) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	root := New(nil, nil, &stdout, &stderr, BuildInfo{}, Runners{})
+	exit := Run(context.Background(), root, args)
+
+	return stdout.String(), stderr.String(), exit
+}
+
+func sameJSON(t *testing.T, got, want string) bool {
+	t.Helper()
+	var a, b any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(got)), &a); err != nil {
+		return false
+	}
+	if err := json.Unmarshal([]byte(want), &b); err != nil {
+		t.Fatalf("want is not JSON: %v", err)
+	}
+	gotJSON, _ := json.Marshal(a)
+	wantJSON, _ := json.Marshal(b)
+
+	return bytes.Equal(gotJSON, wantJSON)
+}
+
+// TestListingProgress checks the frames a wait draws over themselves on
+// a terminal, as swath list draws its progress, and that the last is
+// erased before what follows.
+func TestListingProgress(t *testing.T) {
+	began := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	running := apiv1.Inventory{
+		Status:           apiv1.InventoryStatusRunning,
+		AttemptStartedAt: &apiv1.Timestamp{Time: began},
+		Progress:         &apiv1.InventoryProgress{EntryCount: 31200, SizeBytes: 844102266880, UpdatedAt: apiv1.Timestamp{Time: began.Add(10 * time.Second)}},
+	}
+
+	var out bytes.Buffer
+	progress := listingProgress{writer: &out, slug: "work", began: began}
+	progress.show(apiv1.Inventory{Status: apiv1.InventoryStatusPending}, began.Add(time.Second))
+	progress.show(running, began.Add(2*time.Second))
+	progress.clear()
+
+	want := "\r\x1b[2K  starting work · 0 entries · 1.0s elapsed · 0 entries/s (avg 0)" +
+		"\r\x1b[2K  listing work · 31,200 entries · 786 GiB · 2.0s elapsed · 31,200 entries/s (avg 3,120)" +
+		"\r\x1b[2K"
+	if out.String() != want {
+		t.Errorf("progress wrote %q, want %q", out.String(), want)
+	}
+
+	var none listingProgress
+	none.show(apiv1.Inventory{Status: apiv1.InventoryStatusPending}, began)
+	none.clear()
+}
+
+// TestFrameLine checks that a frame leaves out the whole fields that
+// would pass the terminal's width, cuts a first field wider than it,
+// colours as swath list does, and gives the time as swath does.
+func TestFrameLine(t *testing.T) {
+	fields := []string{"listing work", "31,200 entries", "786 GiB", "2.0s elapsed"}
+	for width, want := range map[int]string{
+		0:  "  listing work · 31,200 entries · 786 GiB · 2.0s elapsed",
+		40: "  listing work · 31,200 entries",
+		10: "  li… work",
+	} {
+		if got := frameLine(fields, width, false); got != want {
+			t.Errorf("width %d: got %q, want %q", width, got, want)
+		}
+	}
+
+	const coloured = "  \x1b[2mlisting work\x1b[0m\x1b[2m · \x1b[0m\x1b[36m31,200 entries\x1b[0m"
+	if got := frameLine(fields[:2], 0, true); got != coloured {
+		t.Errorf("in colour: got %q, want %q", got, coloured)
+	}
+
+	for d, want := range map[time.Duration]string{1500 * time.Millisecond: "1.5s", 245 * time.Second: "4m05s", 7380 * time.Second: "2h03m"} {
+		if got := elapsed(d); got != want {
+			t.Errorf("elapsed(%s) = %q, want %q", d, got, want)
+		}
+	}
+}
+
+// TestRefreshJSONKeepsTheWire checks that -o json of a waited root prints
+// the 202 body as it was answered with only its inventory replaced, and
+// that by the last getInventory body as it was answered.
+func TestRefreshJSONKeepsTheWire(t *testing.T) {
+	start := `{"created": true, "joined_at": "2026-11-20T10:00:00.5Z", "inventory": {"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "pending", "in_use": false, "progress": null}}`
+	final := `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "completed", "in_use": true, "use_error": null, "started_at": "2026-11-20T10:00:00.123456789Z", "future": [1], "result": {"coverage": "full", "file_count": 1, "size_bytes": 2}}`
+	server := standInServer(t, refreshAnswer{202, start}, final, new(standInLog))
+
+	stdout, stderr, exit := runCommand(t, []string{"refresh", "--endpoint", server.URL, "work:", "-o", "json"})
+	want := `{"created": true, "joined_at": "2026-11-20T10:00:00.5Z", "inventory": ` + final + `}`
+	if exit != 0 || stderr != "" || !sameJSON(t, stdout, want) {
+		t.Errorf("exit %d, stderr %q, stdout %s; want %s", exit, stderr, stdout, want)
+	}
+}
+
+func TestRefreshURIMountReceipts(t *testing.T) {
+	disk := testtemp.NewDisk(t)
+	locator := disk.Address.String()
+
+	mount := disk.Path
+	shown := "devbox:" + disk.Path
+	child := "devbox:" + filepath.Join(disk.Path, "atlas")
+	receiptPath := "Path:           " + child + "\n" +
+		"Registered:     0001-01-01 00:00 UTC\n" +
+		"Path measured:  0001-01-01 00:00 UTC, live\n" +
+		"Kind:           directory\n" +
+		"Coverage:       full\n" +
+		"Files:          18\n" +
+		"Size:           40.0 KiB\n"
+	for _, tc := range []struct {
+		name, suffix string
+		answer       standInAnswer
+		want         string
+	}{
+		{"refreshed", "/atlas", ok(`{"registration": {"path":"atlas","observation":` + standInObserved + `}}`), "Refreshed " + child + " (18 files, 40.0 KiB)\n" + receiptPath},
+		{"kept", "/atlas", ok(kept("superseded", 1).body), "Kept " + child + " as it was: a later read has refreshed it\n" + receiptPath},
+		{"completed root", "", standInAnswer{202, standInPending}, "inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB), in use\nRefreshed " + shown + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			routes := unnamedRoutes(mount)
+			routes["POST /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/path/refresh"] = []standInAnswer{tc.answer}
+			routes["GET /api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0"] = []standInAnswer{ok(standInCompleted)}
+			server, _ := serveRoutes(t, routes)
+
+			got := runAgainst(t, server, "refresh", locator+tc.suffix)
+			got.check(t, commandRun{stdout: tc.want})
+		})
+	}
+}

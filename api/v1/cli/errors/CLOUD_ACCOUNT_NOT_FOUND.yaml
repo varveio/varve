@@ -1,0 +1,4 @@
+  - code: CLOUD_ACCOUNT_NOT_FOUND
+    sentence: '`no cloud account is called "CLOUD_ACCOUNT"`'
+    steps:
+      - '`to see what is recorded: varve cloud-account list`'

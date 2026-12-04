@@ -1,0 +1,7 @@
+reserve  66,002 files · 2.0 MiB · inventory of fixture
+  2 layouts hold 66,002 files (100%) · 2.0 MiB (100%) · from 65,536 sampled names
+      FILES        SIZE  LAYOUT
+     66,000    64.5 KiB  part-{000000..065999}.csv
+          2     1.9 MiB  heavy-{00023753,00106842}.bin
+  Outside all 2 layouts: 0 files · 0 B
+  e.g. part-000000.csv

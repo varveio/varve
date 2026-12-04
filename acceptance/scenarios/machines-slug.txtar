@@ -1,0 +1,85 @@
+# machines-slug: a machine's new slug changes the slug and updated_at, and
+# nothing else: not its ID, description or tags, not its Filesystem, and
+# not Varve's own rows. The old slug then names nothing.
+
+cp $SCENARIO_HELPERS/own.jq own.jq
+cp $SCENARIO_HELPERS/place-storage.jq place.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+exec sh where.sh mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+exec sh where.sh marker machines-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:machines-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve storage show work -o json
+stdin stdout
+exec jq -S .
+cp stdout work.json
+varve machine edit --description 'The lab dev box' --tag owner=dana --tag site=lab-2
+varve machine edit --remove-tag site
+varve machine show devbox -o json
+cp stdout devbox.json
+
+# Varve keeps its record in a folder beside lab, and registers that folder
+# and the one that holds its database.
+varve find .varve-home -o json
+stdin stdout
+exec jq -S .
+cp stdout own.json
+exec jq -c --slurpfile place place.json -f own.jq own.json
+stdout '\A\{"home_rows":1,"database_rows":1,"rows_elsewhere":0\}\n\z'
+
+varve machine edit --slug box
+stdout '\AUpdated box\n'
+varve machine show box -o json
+cp stdout box.json
+exec jq -e --slurpfile before devbox.json '(del(.slug, .updated_at) == ($before[0] | del(.slug, .updated_at))) and .slug == "box"' box.json
+
+varve storage show work -o json
+stdin stdout
+exec jq -S .
+cmp stdout work.json
+varve storage show work
+stdout '^Machine: +box \(this machine\)$'
+
+! varve machine show devbox
+status 1
+empty stdout
+stderr '\Aerror: no machine is called "devbox"\n\z'
+! varve machine show devbox -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and (.error | [.code, .details.machine] == ["MACHINE_NOT_FOUND", "devbox"])'
+
+varve machine list
+cmp stdout want/list.txt
+varve machine list -o json
+stdin stdout
+exec jq -e 'has("next_cursor") and [.total, .next_cursor, [.items[].slug]] == [1, null, ["box"]]'
+
+# The rename rewrites the tag varve.machine_slug wherever Varve's own
+# folders carry it. None does here yet (that comes with an inventory), so
+# this shows only that the old slug is nowhere.
+varve find .varve-home -o json
+stdin stdout
+exec jq -S .
+cmp stdout own.json
+varve find --include-varve --tag varve.machine_slug=devbox -o json
+stdin stdout
+exec jq -e 'has("total") and [.total, .items] == [0, []]'
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- want/list.txt --
+SLUG                FILESYSTEMS  DESCRIPTION
+box (this machine)            1  The lab dev box

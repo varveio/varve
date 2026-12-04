@@ -1,0 +1,88 @@
+# output: what a list and one thing look like for a person. A list is a
+# table with a header in capitals and a row for each path; a column of
+# numbers is right-aligned, a value never read is a dash, and -o wide has
+# the same columns and more. paths --nearest heads its first column PATH.
+# One thing is labelled lines, and a line with nothing to say is left out.
+# Everything is a key prefix of a Bucket that is never read.
+
+varve machine edit --slug devbox
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture UPDATED stdout '^Updated: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/added.txt BK ADDED UPDATED
+varve register archive:atlas/2026/ --no-refresh --tag project=atlas -d 'Results kept for the paper'
+stdout '^Registered archive:atlas/2026/$'
+
+varve find archive:atlas/
+cmp stdout want/find.txt
+empty stderr
+varve find archive:atlas/ --no-header
+cmp stdout want/find-no-header.txt
+# AGE is the age with the spaces that fill its column of ten and the two
+# after it: one fewer when the age has two digits.
+varve find archive:atlas/ -o wide
+capture AGE stdout ' ([0-9][smhd] ago {6}|[0-9]{2}[smhd] ago {5})'
+cmpvars stdout want/find-wide.txt AGE
+
+varve paths archive:atlas/ --nearest
+cmp stdout want/ls.txt
+varve paths archive:atlas/ --nearest -o wide
+capture AGE stdout ' ([0-9][smhd] ago {6}|[0-9]{2}[smhd] ago {5})'
+cmpvars stdout want/ls-wide.txt AGE
+
+varve show archive:atlas/2026/
+capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/show.txt REGISTERED
+
+# The other lists have their headers too, and their counts right-aligned
+# under them. An empty description leaves the end of a row as it may.
+varve storage list
+stdout '\AADDRESS +KIND +URI +DESCRIPTION\n'
+stdout '^archive: +bucket +s3://example-archive( |$)'
+varve tag --list
+cmp stdout want/tag-keys.txt
+varve tag --list project
+cmp stdout want/tag-values.txt
+
+-- want/added.txt --
+Added Bucket archive
+Address:              archive:
+Slug:                 archive
+ID:                   @BK@
+Kind:                 bucket
+Protocol:             s3
+URI:                  s3://example-archive
+Live listing:         on
+Inventory retention:  two
+Inventory:            none
+Cloud account:        none
+Region:               eu-west-1
+Added:                @ADDED@
+Updated:              @UPDATED@
+-- want/find.txt --
+PATH                 KIND  FILES  SIZE  REFRESHED
+archive:atlas/2026/  —         —     —  never
+-- want/find-no-header.txt --
+archive:atlas/2026/  —  —  —  never
+-- want/find-wide.txt --
+PATH                 KIND  FILES  SIZE  REFRESHED  ON DISK  MODIFIED  COVERAGE  REGISTERED  TAGS           DESCRIPTION
+archive:atlas/2026/  —         —     —  never            —  —         —         @AGE@project=atlas  Results kept for the paper
+-- want/ls.txt --
+PATH                 KIND  FILES  SIZE  REFRESHED
+archive:atlas/2026/  —         —     —  never
+-- want/ls-wide.txt --
+PATH                 KIND  FILES  SIZE  REFRESHED  ON DISK  MODIFIED  COVERAGE  REGISTERED  TAGS           DESCRIPTION
+archive:atlas/2026/  —         —     —  never            —  —         —         @AGE@project=atlas  Results kept for the paper
+-- want/show.txt --
+Path:           archive:atlas/2026/
+Description:    Results kept for the paper
+Registered:     @REGISTERED@
+Tags:           project=atlas
+Path measured:  never
+-- want/tag-keys.txt --
+KEY      PATHS  VALUES
+project      1       1
+-- want/tag-values.txt --
+VALUE  PATHS
+atlas      1

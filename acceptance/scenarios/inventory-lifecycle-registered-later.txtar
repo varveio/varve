@@ -1,0 +1,143 @@
+# A listing cannot say that a path registered after it began is gone: a
+# refresh from it leaves such a path as it is, and says by which rule. A
+# live read, which began later, may. With live listing off a refresh reads
+# the inventory in use, at the time the listing ended, and it never puts
+# that older reading in place of a newer one.
+
+cp $SCENARIO_HELPERS/members.jq members.jq
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/place-inventory.jq place.jq
+cp $SCENARIO_HELPERS/views.jq views.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+exec sh where.sh mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped. The helpers make the program named, and PATH is the scenario's
+# own bin alone while the condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/data
+varve inventory create work
+varve inventory list work -o json
+cp stdout list1.json
+
+# lab/new is made and registered now, and lab/never is registered with
+# nothing there. A listing that left nothing out keeps them because they
+# were registered later (registered_later); one that left anything out
+# speaks for no path it found nothing at (not_reached), and that rule comes
+# first. Which listing this is, is the machine's: kept.txt holds the word.
+exec jq -r '.items[0].result.coverage | if . == "full" then "registered_later" elif . == "truncated" then "not_reached" else error("the coverage is \(tojson)") end' list1.json
+cp stdout kept.txt
+mkdir lab/new
+cp more.txt lab/new/n.txt
+varve register lab/new --no-refresh
+varve register lab/never --no-refresh
+varve storage edit work --no-live-listing
+varve refresh lab/new -o json
+cp stdout got.json
+exec jq -S --slurpfile place place.json --arg view refresh -f views.jq got.json
+cp stdout view.json
+exec jq -S --rawfile kept kept.txt '.unchanged |= map(.reason |= if . == "KEPT" then error("varve returned KEPT itself") elif . == ($kept | sub("[\r\n]+$"; "")) then "KEPT" else . end)' view.json
+cmp stdout want/refresh-new.json
+exec jq -n -e --slurpfile refresh got.json --slurpfile list list1.json '$refresh[0].inventory_id == $list[0].items[0].id and $refresh[0].observed_at == $list[0].items[0].result.listing_finished_at'
+varve refresh lab/never -o json
+cp stdout got.json
+exec jq -c -f members.jq got.json --args source updated_count unchanged_count registration.observation
+stdout '\A\["inventory",0,1,null\]\n\z'
+exec jq -r '.unchanged | map(select(.path | endswith("/never")) | .reason) | if length == 1 then .[0] else error("lab/never is not named once among the paths kept") end' got.json
+cmp stdout kept.txt
+varve show lab/never
+stdout '^Path measured: +never$'
+
+# A live read finds the folder, and may say that nothing is at the other.
+# A whole live read is written into the inventory in use as a new version
+# of it, and the refresh names that inventory; one stopped by an entry
+# limit writes nothing back and names none.
+varve storage edit work --live-listing
+varve refresh lab/new -o json
+cp stdout got.json
+varve inventory list work -o json
+cp stdout after-write-back.json
+exec jq -c --slurpfile before list1.json --slurpfile after after-write-back.json '($before[0].items[] | select(.in_use)) as $old | ($after[0].items[] | select(.in_use)) as $new | [.source, .registration.observation.source, .inventory_id == $new.id, .registration.observation.inventory_id == $new.id, $new.id == $old.id, $new.result.manifest_digest != $old.result.manifest_digest, .updated_count, .registration.observation.kind, .registration.observation.subtree.file_count, .registration.observation.subtree.size_bytes]' got.json
+stdout '\A\["live","live",true,true,true,true,1,"directory",1,7\]\n\z'
+varve refresh lab/new --max-entries 10 -o json
+cp stdout got.json
+exec jq -c -f members.jq got.json --args source registration.observation.source inventory_id registration.observation.inventory_id updated_count
+stdout '\A\["live","live",null,null,1\]\n\z'
+varve inventory list work -o json
+cp stdout after-limited-refresh.json
+exec jq -c --slurpfile before after-write-back.json '($before[0].items[] | select(.in_use)) as $old | (.items[] | select(.in_use)) as $new | [$new.id == $old.id, $new.result.manifest_digest == $old.result.manifest_digest]' after-limited-refresh.json
+stdout '\A\[true,true\]\n\z'
+varve refresh lab/never -o json
+stdin stdout
+exec jq -e '.source == "live" and .updated_count == 1 and .registration.observation.kind == "absent" and .registration.observation.coverage == "full"'
+
+# With live listing off, a refresh that names no source reads the
+# inventory in use, at the time the listing ended.
+varve storage edit work --no-live-listing
+varve refresh lab/data -o json
+cp stdout got.json
+exec jq -n -e --slurpfile refresh got.json --slurpfile list list1.json '$refresh[0] | .source == "inventory" and .updated_count == 1 and .unchanged_count == 0 and .inventory_id == $list[0].items[0].id and .observed_at == $list[0].items[0].result.listing_finished_at and .registration.observation.observed_at == .observed_at'
+
+# With it on, the same request reads the disk; after that newer reading, a
+# refresh from the older listing leaves the path alone.
+varve storage edit work --live-listing
+varve refresh lab/data -o json
+stdin stdout
+exec jq -e '.source == "live" and .updated_count == 1'
+varve storage edit work --no-live-listing
+varve refresh lab/data -o json
+stdin stdout
+exec jq -e '.source == "inventory" and .updated_count == 0 and .unchanged_count == 1 and .unchanged[0].reason == "superseded" and .registration.observation.source == "live"'
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta
+-- more.txt --
+gamma!
+-- want/refresh-new.json --
+{
+  "inventory_id": "INV",
+  "observed_at": "TIME",
+  "registration": {
+    "attributes": {},
+    "description": null,
+    "effective_tags": {},
+    "observation": null,
+    "path": "LAB/new",
+    "registered_at": "TIME",
+    "storage_id": "FS",
+    "tags": {},
+    "updated_at": "TIME"
+  },
+  "source": "inventory",
+  "target": {
+    "path": "LAB/new",
+    "storage_id": "FS"
+  },
+  "unchanged": [
+    {
+      "path": "LAB/new",
+      "reason": "KEPT"
+    }
+  ],
+  "unchanged_count": 1,
+  "updated_count": 0
+}

@@ -1,0 +1,30 @@
+type: object
+x-experimental: true
+description: Experimental, with `applyPathBatch`. Many paths of one storage to register or edit in one call.
+additionalProperties: false
+required: [items]
+properties:
+  items:
+    type: array
+    minItems: 1
+    maxItems: 1000
+    description: Each path at most once.
+    items:
+      $ref: 'PathBatchItem.yaml'
+  dry_run:
+    type: boolean
+    default: false
+    description: Check every item and report what would happen; write nothing.
+  atomic:
+    type: boolean
+    default: false
+    description: Write every item in one transaction, or none when any item is invalid.
+example:
+  items:
+    - path: atlas/runs/43
+      tags:
+        retention: scratch
+    - path: atlas/runs/42
+      tags:
+        stage: null
+  atomic: true

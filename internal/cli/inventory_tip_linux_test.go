@@ -1,0 +1,206 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/varveio/varve/internal/apiclient"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/cli"
+)
+
+// TestErrorColourFollowsStderr checks that redirecting either stream does
+// not change how the other stream is styled.
+func TestErrorColourFollowsStderr(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm")
+	t.Setenv("VARVE_OUTPUT", "")
+
+	t.Run("stderr is a terminal", func(t *testing.T) {
+		terminal, written := openTerminal(t, 120)
+		var stdout bytes.Buffer
+
+		root := cli.New(nil, nil, &stdout, terminal, cli.BuildInfo{}, cli.Runners{})
+		exit := cli.Run(t.Context(), root, []string{"noncommand"})
+		if got := written(); exit != 2 || !strings.HasPrefix(got, "\x1b[31merror\x1b[0m: ") {
+			t.Errorf("exit %d, terminal stderr %q, want exit 2 and a red error prefix", exit, got)
+		}
+	})
+
+	t.Run("stdout is a terminal", func(t *testing.T) {
+		terminal, written := openTerminal(t, 120)
+		var stderr bytes.Buffer
+
+		root := cli.New(nil, nil, terminal, &stderr, cli.BuildInfo{}, cli.Runners{})
+		exit := cli.Run(t.Context(), root, []string{"noncommand"})
+		_ = written()
+		if got := stderr.String(); exit != 2 || !strings.HasPrefix(got, "error: ") || strings.Contains(got, "\x1b") {
+			t.Errorf("exit %d, redirected stderr %q, want exit 2 and an unstyled error", exit, got)
+		}
+	})
+}
+
+// TestInventoryTips checks the exact stderr on the terminal and checks the
+// inventory command offered in the note.
+func TestInventoryTips(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_OUTPUT", "")
+	t.Setenv("VARVE_PATH_MAP", "")
+	t.Setenv("NO_COLOR", "1")
+
+	const note = "note: an inventory makes exploring archive faster\n  to take an inventory: varve inventory create archive\n"
+
+	run := func(t *testing.T, connect cli.Connect, destination string, args ...string) (int, string) {
+		t.Helper()
+		terminal, written := openTerminal(t, 120)
+		var out io.Writer = terminal
+		switch destination {
+		case "pipe":
+			reader, writer, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Close()
+			defer writer.Close()
+			out = writer
+		case "other terminal":
+			other, readOther := openTerminal(t, 120)
+			defer readOther()
+			out = other
+		}
+		root := cli.New(connect, connect, out, terminal, cli.BuildInfo{}, cli.Runners{})
+		var stderr bytes.Buffer
+		// Separate stderr from stdout after New detects their terminal.
+		root.SetErr(&stderr)
+		status := cli.Run(t.Context(), root, args)
+		_ = written()
+
+		return status, stderr.String()
+	}
+
+	for _, args := range [][]string{
+		{"du", "archive:private/"},
+		{"summary", "archive:private/"},
+		{"ls", "archive:private/"},
+		{"ls", "archive:private/", "--live"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			connect := inventoryTipStandIn(t, false, true, "[]")
+			if exit, stderr := run(t, connect, "same terminal", args...); exit != 0 || stderr != note {
+				t.Fatalf("exit %d, stderr %q, want exit 0 and stderr %q", exit, stderr, note)
+			}
+
+			for _, destination := range []string{"pipe", "other terminal"} {
+				if status, got := run(t, connect, destination, args...); status != 0 || got != "" {
+					t.Errorf("stdout to %s: exit %d, stderr %q, want exit 0 and empty stderr", destination, status, got)
+				}
+			}
+
+			for _, format := range []string{"json", "tsv"} {
+				if status, got := run(t, connect, "same terminal", append(args, "-o", format)...); status != 0 || got != "" {
+					t.Errorf("%s: exit %d, stderr %q, want exit 0 and empty stderr", format, status, got)
+				}
+			}
+
+			forced := args[len(args)-1] == "--live"
+			connect = inventoryTipStandIn(t, true, forced, "[]")
+			if status, got := run(t, connect, "same terminal", args...); status != 0 || got != "" {
+				t.Errorf("inventory in use: exit %d, stderr %q, want exit 0 and empty stderr", status, got)
+			}
+		})
+	}
+}
+
+// inventoryTipStandIn serves the storage and the listing responses without
+// opening a record or contacting a Bucket; a live listing has items, a
+// JSON array.
+func inventoryTipStandIn(t *testing.T, inUse, live bool, items string) cli.Connect {
+	t.Helper()
+
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+	const inv = "inv_d6jf8q0fctc5g3p2m7k0"
+	const storagePath = "/api/v1/storage/"
+	storage := fmt.Sprintf(`{"id":%q,"slug":"archive","kind":"bucket","live_listing":%t,"anonymous":true}`, id, live)
+	if inUse {
+		storage = strings.TrimSuffix(storage, "}") + `,"inventory_id":"` + inv + `"}`
+	}
+	client, err := apiclient.Local(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case storagePath + "archive", storagePath + id:
+			io.WriteString(w, storage)
+		case "/api/v1/paths/query":
+			io.WriteString(w, `{"items":[]}`)
+		case storagePath + id + "/usage", storagePath + id + "/file-patterns", storagePath + id + "/entries":
+			if wantLive := live || !inUse; (r.URL.Query().Get("source") == "live") != wantLive {
+				t.Errorf("%s: source = %q, want live = %t", r.URL.Path, r.URL.Query().Get("source"), wantLive)
+			}
+			if !inUse && !live {
+				w.WriteHeader(http.StatusConflict)
+				fmt.Fprintf(w, `{"error":{"code":"INVENTORY_REQUIRED","message":"live listing off","details":{"reason":"live_listing_off","storage_id":%q}}}`, id)
+				return
+			}
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/usage"):
+				io.WriteString(w, `{"kind":"prefix","observed_at":"2999-01-01T00:00:00.000000000Z","path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)
+			case strings.HasSuffix(r.URL.Path, "/file-patterns"):
+				io.WriteString(w, `{"path":"private/","observed_at":"2999-01-01T00:00:00.000000000Z","coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0}}`)
+			case live:
+				io.WriteString(w, `{"items":`+items+`,"listing":{"source":"live","coverage":"full"},"warnings":[]}`)
+			default:
+				io.WriteString(w, `{"items":[],"listing":{"source":"inventory","observed_at":"2999-01-01T00:00:00.000000000Z","coverage":"full","inventory_id":"`+inv+`"},"warnings":[]}`)
+			}
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+		return client, func() error { return nil }, nil
+	}
+}
+
+// TestNoteSetApartOnTheSameTerminal writes standard output and standard
+// error on one terminal: one empty line sets the first note apart from
+// the rows standard output printed above it, and none comes after a
+// source line with no row under it or before a diagnostic.
+func TestNoteSetApartOnTheSameTerminal(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_OUTPUT", "")
+	t.Setenv("VARVE_PATH_MAP", "")
+	t.Setenv("NO_COLOR", "1")
+
+	const note = "note: an inventory makes exploring archive faster\n  to take an inventory: varve inventory create archive\n"
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		live  bool
+		items string
+		want  string
+	}{
+		{"no row", []string{"ls", "archive:private/", "--live"}, true, "[]", "one level\n" + note},
+		{"a row", []string{"ls", "archive:private/", "--live"}, true, `[{"display_name":"a","path":"private/a","kind":"object"}]`, "\n\nnote: 1 row\n" + note},
+		{"an error", []string{"du", "archive:private/"}, false, "[]", "error: archive is not read live\n  to allow live reads: varve storage edit archive --live-listing\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			terminal, written := openTerminal(t, 120)
+			connect := inventoryTipStandIn(t, false, tc.live, tc.items)
+			cli.Run(t.Context(), cli.New(connect, connect, terminal, terminal, cli.BuildInfo{}, cli.Runners{}), tc.args)
+			if got := written(); !strings.HasSuffix(got, tc.want) || strings.Contains(got, "\n\n\n") {
+				t.Fatalf("the terminal has %q, want it to end %q", got, tc.want)
+			}
+		})
+	}
+}

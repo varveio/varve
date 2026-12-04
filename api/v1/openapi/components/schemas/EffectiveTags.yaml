@@ -1,0 +1,13 @@
+type: object
+description: >-
+  Every tag that applies at one address, by key, each with where
+  its value is set. It is the one shape of effective tags: a
+  member that gives values alone, without where they are set, is
+  not called `effective_tags`.
+additionalProperties:
+  $ref: 'EffectiveTag.yaml'
+example:
+  site:
+    value: lab-2
+    inherited: true
+    inherited_from: ''

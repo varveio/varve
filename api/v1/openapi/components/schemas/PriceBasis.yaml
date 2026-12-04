@@ -1,0 +1,11 @@
+type: string
+x-experimental: true
+description: >-
+  Experimental.
+  Which kind of price list an amount was worked out at. `provider`
+  is the list of the Bucket's own provider, at the location
+  recorded for the Bucket. An `assumed` price uses a fallback
+  price list or a tariff based on a setting Varve does not know
+  (`StoragePricing`).
+enum: [provider, assumed]
+example: provider

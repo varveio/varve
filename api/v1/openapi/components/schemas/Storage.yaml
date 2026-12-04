@@ -1,0 +1,193 @@
+type: object
+description: |
+  A Filesystem or a Bucket: a place whose paths can be registered.
+
+  The full rules are in spec/api/schemas/Storage.md, beside this file.
+required:
+  - id
+  - slug
+  - kind
+  - uri
+  - description
+  - tags
+  - live_listing
+  - inventory_retention
+  - inventory_id
+  - created_at
+  - updated_at
+  - settings
+  - protocol
+  - cloud_account_id
+  - anonymous
+properties:
+  id:
+    $ref: 'StorageID.yaml'
+  slug:
+    oneOf:
+      - $ref: 'Slug.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Slug
+    description: >-
+      The storage's slug. A Bucket always has one; null for a
+      Filesystem that has none (`Slug`).
+  kind:
+    $ref: 'StorageKind.yaml'
+  uri:
+    type: string
+    readOnly: true
+    description: >-
+      Where the storage is, for showing: `file:///mnt/work`,
+      `s3://example-archive`, `gs://example-results`,
+      `az://mediastore/images`. It is made from the settings below
+      and identifies nothing: two S3 Buckets at different endpoints
+      can show the same URI. It is the empty string for a Bucket
+      whose protocol this server does not know.
+  description:
+    type: string
+    nullable: true
+    description: Free text about the storage; null when there is none.
+  tags:
+    allOf:
+      - $ref: 'Tags.yaml'
+    description: The tags set on the storage, which are the tags of its root path.
+  live_listing:
+    type: boolean
+    description: |
+      Whether Varve may read this storage directly, for a listing or
+      a refresh.
+
+      The full rules are in spec/api/schemas/Storage.md#live_listing, beside this file.
+  inventory_retention:
+    allOf:
+      - $ref: 'InventoryRetention.yaml'
+    description: |
+      Which of the storage's managed inventories Varve keeps.
+      When a managed listing completes and is put in use, Varve
+      deletes older managed listings according to this setting.
+      No other operation applies retention, including settlement
+      by `getInventory` or `listInventories` (*What a read settles*
+      in spec/api/createInventory.md). The table says which listings
+      Varve keeps
+      (`createInventory`, *One transaction settles it* in
+      spec/api/createInventory.md, step 3).
+
+      | `inventory_retention` | What the storage keeps of the listings of the whole of it that Varve made |
+      |---|---|
+      | `latest` | Only the inventory in use |
+      | `two` | The inventory in use and the one it replaced |
+      | `all` | Every managed inventory |
+
+      The full rules are in spec/api/schemas/Storage.md#inventory_retention, beside this file.
+  inventory_id:
+    oneOf:
+      - $ref: 'InventoryID.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryID
+    readOnly: true
+    description: |
+      The inventory in use: the one listing that every read from
+      the source `inventory` takes, which is `listEntries`,
+      `getUsage`, a refresh from the inventory that names no
+      listing of its own (`refreshPath`, *A listing named* in
+      spec/api/refreshPath-named-listing.md), the
+      first observation of a path and the `partition` totals of
+      `queryPaths`.
+
+      The full rules are in spec/api/schemas/Storage.md#inventory_id, beside this file.
+  created_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: When the storage was added.
+  updated_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: When its slug, settings, description or tags last changed. A refresh does not move it.
+  settings:
+    $ref: 'StorageSettings.yaml'
+  protocol:
+    anyOf:
+      - $ref: 'StorageProtocol.yaml'
+      - type: string
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: StorageProtocol
+    readOnly: true
+    description: >-
+      A Bucket's protocol; null for a Filesystem. It is an open
+      string: any string is taken, and `StorageProtocol` lists the
+      values this server knows. A Bucket whose protocol this
+      server does not know, as a later release may have recorded,
+      is shown with that protocol exactly as it is stored.
+  cloud_account_id:
+    oneOf:
+      - $ref: 'CloudAccountID.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: CloudAccountID
+    description: |
+      The cloud account a Bucket belongs to; null when none is
+      stated, and for a Filesystem.
+
+      The full rules are in spec/api/schemas/Storage.md#cloud_account_id, beside this file.
+  anonymous:
+    type: boolean
+    description: |
+      True for a public Bucket, which Varve reads without
+      credentials; false for a Bucket added without it, and
+      always for a Filesystem.
+
+      The full rules are in spec/api/schemas/Storage.md#anonymous, beside this file.
+  inventory_use:
+    oneOf:
+      - $ref: 'InventoryUse.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryUse
+    x-experimental: true
+    description: >-
+      The receipt of the inventory in use, beside `inventory_id`;
+      null when none is in use. Every answer that has a `Storage`
+      has it, and in the `storage` of `removeStorage`'s answer it
+      is the receipt as it was just before the storage was removed
+      (`StorageRemoval`). Experimental.
+  pricing:
+    oneOf:
+      - $ref: 'StoragePricing.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: StoragePricing
+    x-experimental: true
+    x-omitempty: false
+    description: >-
+      The Bucket's price line: the table its costs are worked out
+      with, as `PathUsage.pricing` is in a usage report of it. Which
+      table prices a Bucket is decided by the server alone
+      (`StoragePricing`), and a client that names the table reads
+      it here and not from the Bucket's settings. Every answer
+      that has a `Storage` has it. Null for a Filesystem, and for
+      a Bucket that has no price line. Experimental.
+example:
+  id: fs_d6jc2s8fctc5g3p2m7g0
+  slug: work
+  kind: filesystem
+  uri: file:///mnt/work
+  description: Scratch disk of the lab's dev box
+  tags:
+    site: lab-2
+  live_listing: true
+  inventory_retention: two
+  inventory_id: null
+  inventory_use: null
+  created_at: '2026-11-18T10:02:11.482019334Z'
+  updated_at: '2026-11-18T10:05:40.006120933Z'
+  settings:
+    machine_id: mch_d6jc2rofctc5g3p2m7f0
+    path: /mnt/work
+    marker_required: false
+    boot_volume_group: null
+  protocol: null
+  cloud_account_id: null
+  anonymous: false
+  pricing: null

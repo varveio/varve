@@ -1,0 +1,9 @@
+type: string
+description: >-
+  Why a Filesystem's disk is not at its recorded place.
+  `not_a_mount`: nothing is mounted there. `marker_missing`: the top
+  of the mount holds no marker. `marker_mismatch`: it holds the
+  marker of another Filesystem. `marker_unreadable`: the marker is
+  there and cannot be read.
+enum: [not_a_mount, marker_missing, marker_mismatch, marker_unreadable]
+example: marker_missing

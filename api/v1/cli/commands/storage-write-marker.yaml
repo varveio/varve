@@ -1,0 +1,21 @@
+  - name: storage write-marker
+    summary: Write a marker so Varve can recognize a disk
+    usage: varve storage write-marker STORAGE
+    operation: writeStorageMarker
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `storage list` for `storage`, the Filesystem as the operation answered it'
+    description: |
+      Varve writes the Filesystem's ID to .varveio-fs at the top of its
+      mount. Varve then requires the marker to recognize the disk when you
+      mount it again. If a file is already there, Varve leaves it in place.
+    arguments:
+      - name: STORAGE
+        help: A Filesystem's slug or ID
+    flags:
+      - use_flag: force
+        help: Write the missing marker for a Filesystem that already requires one
+    prints:
+      - 'For `written`, print `Wrote marker PATH`; for `present`, print `Marker already at PATH`.'
+    examples:
+      - varve storage write-marker work

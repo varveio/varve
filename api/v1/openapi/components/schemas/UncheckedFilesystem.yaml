@@ -1,0 +1,15 @@
+type: object
+description: A Filesystem on a network or FUSE mount, which the check never opens.
+required: [storage_id, path, kind]
+properties:
+  storage_id:
+    $ref: 'StorageID.yaml'
+  path:
+    type: string
+    description: Its recorded place, which is `settings.path`.
+  kind:
+    $ref: 'MountKind.yaml'
+example:
+  storage_id: fs_d6jc2s8fctc5g3p2m7g0
+  path: /mnt/share
+  kind: network

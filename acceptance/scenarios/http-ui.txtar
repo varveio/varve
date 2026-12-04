@@ -1,0 +1,20 @@
+# http-ui: ui --no-open serves the browser pages on the loopback address it
+# is given until it is interrupted, and prints that address on standard
+# error, not standard output. A background command's output is read once
+# it has ended, so the address is checked after the interrupt. The page
+# names Varve in its browser tab.
+
+[!exec:curl] skip 'curl speaks to the server'
+
+varve version
+
+freeport UI
+varve ui --no-open --listen 127.0.0.1:$UI &
+waitfor tcp 127.0.0.1:$UI
+exec curl -s --noproxy 127.0.0.1 -o page.html -w '%{http_code} %{content_type}\n' http://127.0.0.1:$UI/
+stdout '(?-m)\A200 text/html(;[^\n]*)?\n\z'
+grep '(?i)<title(\s[^>]*)?>[^<]*\bVarve\b' page.html
+interrupt
+[!windows] status 0
+empty stdout
+stderr '(?-m)\Ahttp://127\.0\.0\.1:'$UI'/(#\S*)?\n\z'

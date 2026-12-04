@@ -1,0 +1,42 @@
+type: object
+description: >-
+  How many entries a walk left out of a subtree's figures, by reason.
+  Any count above zero except `symlink` and verified
+  `nested_mount` makes the coverage `truncated`.
+required: [permission_denied, nested_mount, symlink, over_budget, io_error]
+properties:
+  permission_denied:
+    type: integer
+    format: int64
+    minimum: 0
+    description: Entries that could not be read for lack of permission.
+  nested_mount:
+    type: integer
+    format: int64
+    minimum: 0
+    description: Folders that are the top of another mounted filesystem.
+  symlink:
+    type: integer
+    format: int64
+    minimum: 0
+    description: Symbolic links met and not followed.
+  over_budget:
+    type: integer
+    format: int64
+    minimum: 0
+    description: Folders not entered because the read reached its limit of entries or time.
+  io_error:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      Entries that failed to read for another reason. In an
+      observation read from an inventory, also the entries its
+      listing could not read, wherever in what it lists they
+      are and for whatever reason (`InventoryResult.coverage`).
+example:
+  permission_denied: 1
+  nested_mount: 0
+  symlink: 2
+  over_budget: 0
+  io_error: 0

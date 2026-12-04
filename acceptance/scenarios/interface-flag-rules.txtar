@@ -1,0 +1,107 @@
+# interface-flag-rules: flags that cannot go together, a flag that needs
+# another, and a command given nothing to do are mistakes of the command
+# line: exit 2, nothing on standard output, and on standard error one
+# sentence and the help to read. Nothing creates a record.
+
+! varve find --limit 5 --all
+status 2
+empty stdout
+cmp stderr want/exclusive.txt
+! varve edit lab/a --description x --remove-description
+status 2
+empty stdout
+cmp stderr want/exclusive-edit.txt
+! varve edit lab/a --tag stage=raw --remove-tag stage
+status 2
+empty stdout
+cmp stderr want/set-and-removed.txt
+
+! varve paths lab/a --nearest --sort issue
+status 2
+empty stdout
+cmp stderr want/needs-flag.txt
+! varve ls lab/a --anonymous
+status 2
+empty stdout
+cmp stderr want/needs-live.txt
+! varve register lab/a --dry-run
+status 2
+empty stdout
+cmp stderr want/needs-file.txt
+! varve inventory create work --no-wait
+status 2
+empty stdout
+cmp stderr want/no-wait-without-a-server.txt
+
+! varve edit lab/a
+status 2
+empty stdout
+cmp stderr want/nothing-to-change.txt
+! varve tag lab/a
+status 2
+empty stdout
+cmp stderr want/tag-without-pair.txt
+
+# tag with no operand lists the keys, as --list does, so a flag of the
+# form that writes is refused in either spelling.
+! varve tag --no-refresh
+status 2
+empty stdout
+cmp stderr want/list-and-no-refresh.txt
+! varve tag --list --no-refresh
+status 2
+empty stdout
+cmp stderr want/list-and-no-refresh.txt
+
+# A flag of the form that lists is refused with a TARGET, where no --list
+# was typed.
+! varve tag lab/a stage=raw --include-varve
+status 2
+empty stdout
+cmp stderr want/include-varve-with-target.txt
+
+# A file of paths holds items alone: --dry-run and --atomic are flags.
+! varve register lab/a -f with-dry-run.json
+status 2
+empty stdout
+cmp stderr want/file-member.txt
+
+absent $VARVE_HOME
+-- want/exclusive.txt --
+error: --limit and --all cannot be used together
+  see: varve find --help
+-- want/exclusive-edit.txt --
+error: --description and --remove-description cannot be used together
+  see: varve edit --help
+-- want/set-and-removed.txt --
+error: --tag and --remove-tag cannot be used together
+  see: varve edit --help
+-- want/needs-flag.txt --
+error: --sort needs path, registered, refreshed, size, on-disk, file-size, files, modified, kind or tags, got "issue"
+  see: varve paths --help
+-- want/needs-live.txt --
+error: --anonymous needs --live
+  see: varve ls --help
+-- want/needs-file.txt --
+error: --dry-run needs --file
+  see: varve register --help
+-- want/no-wait-without-a-server.txt --
+error: --no-wait needs a server (--endpoint)
+  see: varve inventory create --help
+-- want/nothing-to-change.txt --
+error: varve edit needs something to change
+  see: varve edit --help
+-- want/tag-without-pair.txt --
+error: varve tag needs KEY=VALUE
+  see: varve tag --help
+-- want/list-and-no-refresh.txt --
+error: --list and --no-refresh cannot be used together
+  see: varve tag --help
+-- want/include-varve-with-target.txt --
+error: --include-varve needs --list
+  see: varve tag --help
+-- want/file-member.txt --
+error: with-dry-run.json: "dry_run" is not a member of a file of paths; it holds items alone
+  see: varve register --help
+-- with-dry-run.json --
+{"dry_run": true, "items": [{"path": "new/a"}]}

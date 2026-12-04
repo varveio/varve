@@ -1,0 +1,5 @@
+  - code: FILE_PATTERNS_TIME_LIMIT
+    sentence: 'Show the time limit and how many entries Varve read. [Rules](spec/cli/errors-inventories.md#the-summary-time-limit-sentence).'
+    steps:
+      - '`to see its folders by size: varve du TARGET`, TARGET as it was typed'
+      - 'Show how to summarize one folder under the original target. [Rules](spec/cli/errors-inventories.md#the-smaller-summary-step).'

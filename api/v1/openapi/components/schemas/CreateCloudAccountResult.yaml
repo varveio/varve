@@ -1,0 +1,24 @@
+type: object
+description: What adding a cloud account did, with the stored state.
+required: [cloud_account, created]
+properties:
+  cloud_account:
+    $ref: 'CloudAccount.yaml'
+  created:
+    type: boolean
+    description: True when this call added the cloud account; false when it was already recorded.
+example:
+  cloud_account:
+    id: ca_d6jc2tgfctc5g3p2m7h0
+    slug: lab-aws
+    name: Lab AWS
+    provider: aws
+    provider_account_id: '123456789012'
+    description: null
+    tags: {}
+    aws:
+      profile: null
+    bucket_count: 0
+    created_at: '2026-11-19T11:40:02.730118406Z'
+    updated_at: '2026-11-19T11:40:02.730118406Z'
+  created: true

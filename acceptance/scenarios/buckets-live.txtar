@@ -1,0 +1,22 @@
+# A new Bucket answers a summary live and leaves the record without an inventory.
+
+cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-layouts --slug lab --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+absent asked
+varve summary lab:runs/
+stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC\n'
+exists asked
+
+varve summary lab:runs/ -o json
+empty stderr
+stdin stdout
+exec jq -e '.inventory_id == null and .subtree.file_count > 0'
+
+varve inventory list lab -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'

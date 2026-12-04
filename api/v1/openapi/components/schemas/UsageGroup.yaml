@@ -1,0 +1,9 @@
+type: object
+x-experimental: true
+description: Experimental. The files of one label of a breakdown.
+required: [label, subtree]
+properties:
+  label:
+    type: string
+  subtree:
+    $ref: 'Measure.yaml'

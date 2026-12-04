@@ -1,0 +1,58 @@
+# interface-operands: a command given too few or too many operands, or an
+# operand that is not of the kind it takes, is a mistake of the command
+# line: exit 2, nothing on standard output, and on standard error one
+# sentence and the help to read. Nothing creates a record.
+
+! varve show
+status 2
+empty stdout
+cmp stderr want/missing-operand.txt
+
+! varve show lab/a lab/b
+status 2
+empty stdout
+cmp stderr want/too-many.txt
+! varve ls lab/a lab/b
+status 2
+empty stdout
+cmp stderr want/too-many-optional.txt
+! varve status here
+status 2
+empty stdout
+cmp stderr want/too-many-none.txt
+
+! varve inventory show work
+status 2
+empty stdout
+cmp stderr want/not-an-inventory.txt
+! varve storage show work:atlas
+status 2
+empty stdout
+cmp stderr want/not-a-storage.txt
+! varve show ''
+status 2
+empty stdout
+cmp stderr want/not-a-target.txt
+
+absent $VARVE_HOME
+-- want/missing-operand.txt --
+error: varve show needs TARGET
+  see: varve show --help
+-- want/too-many.txt --
+error: varve show takes 1 operand, got 2
+  see: varve show --help
+-- want/too-many-optional.txt --
+error: varve ls takes at most 1 operand, got 2
+  see: varve ls --help
+-- want/too-many-none.txt --
+error: varve status takes 0 operands, got 1
+  see: varve status --help
+-- want/not-an-inventory.txt --
+error: "work" is not an INVENTORY (inv_…)
+  see: varve inventory show --help
+-- want/not-a-storage.txt --
+error: "work:atlas" is not a STORAGE
+  see: varve storage show --help
+-- want/not-a-target.txt --
+error: "" is not a TARGET
+  see: varve show --help

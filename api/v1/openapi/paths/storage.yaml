@@ -1,0 +1,73 @@
+get:
+  operationId: listStorage
+  tags: [storage]
+  summary: List recorded Filesystems and Buckets
+  description: >-
+    Varve reads both kinds of storage from the record. Filesystems without
+    slugs come first in ID order, followed by all storage with slugs in slug
+    order.
+  parameters:
+    - $ref: '../components/parameters.yaml#/StorageKindParam'
+    - $ref: '../components/parameters.yaml#/LimitParam'
+    - $ref: '../components/parameters.yaml#/CursorParam'
+  responses:
+    '200':
+      description: One page of storage.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/StoragePage.yaml'
+          examples:
+            both_kinds:
+              $ref: '../components/examples/storage.yaml#/StoragePageStory'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+post:
+  operationId: addStorage
+  tags: [storage]
+  summary: Add a Filesystem or Bucket to the record
+  description: |
+    Choose `settings` for the storage kind and, for a Bucket, its
+    protocol. For a Filesystem, Varve checks the mount and marker. It can
+    register a new folder below the mount point and take a first
+    observation unless you set `refresh` to false.
+
+    Varve writes a marker only on request. Adding a Bucket contacts the
+    provider only for a requested location lookup. A repeat checks the
+    supplied settings against the record.
+
+    The full rules are in spec/api/addStorage.md, beside this file.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/CreateStorageRequest.yaml'
+        examples:
+          a_folder:
+            $ref: '../components/examples/storage.yaml#/CreateStorageRequestFolder'
+          an_s3_bucket:
+            $ref: '../components/examples/storage.yaml#/CreateStorageRequestBucket'
+  responses:
+    '200':
+      description: The storage was already recorded.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateStorageResult.yaml'
+          examples:
+            repeat:
+              $ref: '../components/examples/storage.yaml#/CreateStorageResultRepeat'
+    '201':
+      description: The storage was added by this call.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateStorageResult.yaml'
+          examples:
+            a_folder:
+              $ref: '../components/examples/storage.yaml#/CreateStorageResultFolder'
+            an_s3_bucket:
+              $ref: '../components/examples/storage.yaml#/CreateStorageResultBucket'
+    default:
+      $ref: '../components/responses.yaml#/Error'

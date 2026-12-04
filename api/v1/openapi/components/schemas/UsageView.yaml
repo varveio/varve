@@ -1,0 +1,8 @@
+type: string
+x-experimental: true
+description: >-
+  Experimental.
+  What a usage report is asked for besides the members it always has.
+  `largest` asks for `PathUsage.largest`.
+enum: [largest]
+example: largest

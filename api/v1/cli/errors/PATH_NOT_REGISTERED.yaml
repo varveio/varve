@@ -1,0 +1,6 @@
+  - code: PATH_NOT_REGISTERED
+    sentence: '`PATH is not registered`'
+    steps:
+      - 'With a nearest registration, print `nearest registered path: ` and `details.nearest_registered_path` as a TARGET.'
+      - '`to register it: varve register PATH`'
+      - 'For `show` alone, when the nearest registration has effective tags, show the inherited tags after the steps. [Rules](spec/cli/errors-paths.md#inherited-tags-after-an-unregistered-path).'

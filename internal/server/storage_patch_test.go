@@ -1,0 +1,618 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/fileuri"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/wire"
+)
+
+// patchRecord is the storage record of newStorageRecord, Filesystem work
+// and Buckets archive, results and images, served by one handler.
+type patchRecord struct {
+	storageRecord
+	handler http.Handler
+}
+
+func newPatchRecord(t *testing.T) patchRecord {
+	t.Helper()
+	record := newStorageRecord(t)
+
+	return patchRecord{storageRecord: record, handler: NewHandler(record.backend)}
+}
+
+// serve sends one request and answers the status and the decoded body.
+func (record patchRecord) serve(t *testing.T, method, target, body string) (int, map[string]any) {
+	t.Helper()
+	request := httptest.NewRequest(method, target, http.NoBody)
+	if body != "" {
+		request = httptest.NewRequest(method, target, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/merge-patch+json")
+	}
+	response := httptest.NewRecorder()
+	record.handler.ServeHTTP(response, request)
+
+	var decoded map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &decoded); err != nil {
+		t.Fatalf("%s %s: %s: %v", method, target, response.Body, err)
+	}
+	return response.Code, decoded
+}
+
+// patch applies body to the storage and fails unless it is answered 200.
+func (record patchRecord) patch(t *testing.T, storageParam, body string) map[string]any {
+	t.Helper()
+	status, answer := record.serve(t, http.MethodPatch, "/api/v1/storage/"+storageParam, body)
+	if status != http.StatusOK {
+		t.Fatalf("patch %s %s: %d %v", storageParam, body, status, answer)
+	}
+	return answer
+}
+
+// get reads the storage and fails unless it is answered 200.
+func (record patchRecord) get(t *testing.T, storageParam string) map[string]any {
+	t.Helper()
+	status, answer := record.serve(t, http.MethodGet, "/api/v1/storage/"+storageParam, "")
+	if status != http.StatusOK {
+		t.Fatalf("get %s: %d %v", storageParam, status, answer)
+	}
+	return answer
+}
+
+// wantRefused fails unless body is refused with status, code and details,
+// and every storage of the record reads as it did before.
+func (record patchRecord) wantRefused(t *testing.T, storageParam, body string, status int, code, details string) {
+	t.Helper()
+	before := record.all(t)
+	got, answer := record.serve(t, http.MethodPatch, "/api/v1/storage/"+storageParam, body)
+	failure, _ := answer["error"].(map[string]any)
+	if got != status || failure["code"] != code {
+		t.Fatalf("patch %s %s: got %d %v, want %d %s", storageParam, body, got, answer, status, code)
+	}
+	wantJSON(t, failure["details"], details)
+	wantJSON(t, record.all(t), jsonText(t, before))
+}
+
+// all is every storage of the record as listStorage answers it.
+func (record patchRecord) all(t *testing.T) map[string]any {
+	t.Helper()
+	status, answer := record.serve(t, http.MethodGet, "/api/v1/storage", "")
+	if status != http.StatusOK {
+		t.Fatalf("list: %d %v", status, answer)
+	}
+	return answer
+}
+
+// without is storage with the named members left out.
+func without(storage map[string]any, members ...string) map[string]any {
+	kept := map[string]any{}
+	for name, value := range storage {
+		kept[name] = value
+	}
+	for _, name := range members {
+		delete(kept, name)
+	}
+	return kept
+}
+
+func TestUpdateBucketSettings(t *testing.T) {
+	record := newPatchRecord(t)
+	before := record.get(t, "archive")
+
+	edited := record.patch(t, "archive", `{"description": " Results kept after a project ends ", "tags": {"tier": " cold "}, "kind": "bucket", "protocol": "s3", "settings": {"profile": "lab-readonly"}}`)
+	wantJSON(t, []any{edited["description"], edited["tags"], edited["settings"]}, `["Results kept after a project ends", {"tier": "cold"}, {"bucket": "example-archive", "region": "eu-west-1", "endpoint_url": null, "path_style": false, "profile": "lab-readonly"}]`)
+	wantJSON(t, without(edited, "description", "tags", "settings", "updated_at"), jsonText(t, without(before, "description", "tags", "settings", "updated_at")))
+	if edited["updated_at"] == before["updated_at"] {
+		t.Fatalf("updated_at stayed %v", before["updated_at"])
+	}
+	wantJSON(t, record.get(t, "archive"), jsonText(t, edited))
+
+	// A region is corrected within its AWS partition; one in another
+	// partition is another bucket.
+	record.patch(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"region": "eu-central-1"}}`)
+	record.wantRefused(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"region": "cn-north-1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.region"}`)
+	record.wantRefused(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"region": "eu_west_1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.region"}`)
+	record.wantRefused(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"profile": "lab readonly"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.profile"}`)
+	removed := record.patch(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"profile": null}}`)
+	wantJSON(t, removed["settings"], `{"bucket": "example-archive", "region": "eu-central-1", "endpoint_url": null, "path_style": false, "profile": null}`)
+
+	// A bucket at an endpoint is in no partition: its region is a setting.
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "archive-lab", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1", "endpoint_url": "https://minio.lab.example:9000"}}`))
+	create.Header.Set("Content-Type", "application/json")
+	created := httptest.NewRecorder()
+	record.handler.ServeHTTP(created, create)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", created.Code, created.Body)
+	}
+	lab := record.patch(t, "archive-lab", `{"kind": "bucket", "protocol": "s3", "settings": {"region": "cn-north-1"}}`)
+	wantJSON(t, lab["settings"], `{"bucket": "example-archive", "region": "cn-north-1", "endpoint_url": "https://minio.lab.example:9000", "path_style": false, "profile": null}`)
+
+	// A GCS bucket's location is stated with its type.
+	results := record.patch(t, "results", `{"kind": "bucket", "protocol": "gcs", "settings": {"location": "nam4", "location_type": "dual-region"}}`)
+	wantJSON(t, results["settings"], `{"bucket": "results", "location": "nam4", "location_type": "dual-region", "data_locations": null}`)
+	if results["live_listing"] != true {
+		t.Errorf("results live_listing = %v, want true", results["live_listing"])
+	}
+	record.wantRefused(t, "results", `{"kind": "bucket", "protocol": "gcs", "settings": {"location": null}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.location_type"}`)
+	record.wantRefused(t, "results", `{"kind": "bucket", "protocol": "gcs", "settings": {"location_type": "zone"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.location_type"}`)
+	cleared := record.patch(t, "results", `{"kind": "bucket", "protocol": "gcs", "settings": {"location": null, "location_type": null}}`)
+	wantJSON(t, cleared["settings"], `{"bucket": "results", "location": null, "location_type": null, "data_locations": null}`)
+	record.wantRefused(t, "results", `{"kind": "bucket", "protocol": "gcs", "settings": {"data_locations": ["us-east1", "us-west1"]}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.data_locations"}`)
+
+	// An Azure container is read live as any Bucket is, and its pricing is
+	// three facts stated together.
+	if live := record.patch(t, "images", `{"live_listing": true}`); live["live_listing"] != true {
+		t.Errorf("images live_listing = %v, want true", live["live_listing"])
+	}
+	record.wantRefused(t, "images", `{"kind": "bucket", "protocol": "azure_blob", "settings": {"region": null}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.region"}`)
+	record.wantRefused(t, "images", `{"kind": "bucket", "protocol": "azure_blob", "settings": {"redundancy": "XRS"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.redundancy"}`)
+	images := record.patch(t, "images", `{"kind": "bucket", "protocol": "azure_blob", "settings": {"region": "WestEurope", "redundancy": "ZRS"}}`)
+	wantJSON(t, images["settings"], `{"storage_account": "mediastore", "container": "images", "region": "westeurope", "account_kind": "StorageV2", "redundancy": "ZRS"}`)
+
+	// A service container is edited through the slug it was given.
+	status, answer := (bucketRecord{handler: record.handler}).create(t, `{"slug": "website", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "$web"}}`)
+	if status != http.StatusCreated {
+		t.Fatalf("create $web: %d %v", status, answer)
+	}
+	if website := record.patch(t, "website", `{"live_listing": true}`); website["live_listing"] != true {
+		t.Errorf("website live_listing = %v, want true", website["live_listing"])
+	}
+
+	// A Bucket can be read live, and can stop being.
+	listed := record.patch(t, "archive", `{"live_listing": true}`)
+	if listed["live_listing"] != true {
+		t.Fatalf("live_listing = %v", listed["live_listing"])
+	}
+}
+
+// TestUpdateStorageRefusesAnotherKindsMembers checks the target selectors
+// even when settings is empty, and refuses cloud_account_id on a filesystem.
+func TestUpdateStorageRefusesAnotherKindsMembers(t *testing.T) {
+	record := newPatchRecord(t)
+	for _, test := range []struct {
+		storage string
+		body    string
+		field   string
+	}{
+		{"archive", `{"kind": "filesystem", "settings": {"path": "/mnt/archive"}}`, "kind"},
+		{"archive", `{"kind": "filesystem", "settings": {}}`, "kind"},
+		{"archive", `{"kind": "bucket", "protocol": "gcs", "settings": {}}`, "protocol"},
+		{"images", `{"kind": "bucket", "protocol": "s3", "settings": {"profile": "lab-readonly"}}`, "protocol"},
+		{"results", `{"kind": "bucket", "protocol": "azure_blob", "settings": {"region": "eastus"}}`, "protocol"},
+		{"work", `{"cloud_account_id": null}`, "cloud_account_id"},
+		{"work", `{"kind": "bucket", "protocol": "s3", "settings": {}}`, "kind"},
+		{"work", `{"slug": "disk", "kind": "bucket", "protocol": "gcs", "settings": {"location": "us"}}`, "kind"},
+	} {
+		record.wantRefused(t, test.storage, test.body, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "`+test.field+`"}`)
+	}
+}
+
+func TestUpdateStorageCloudAccount(t *testing.T) {
+	record := newPatchRecord(t)
+	ctx := t.Context()
+	gcpSlug := "lab-gcp"
+	added, _, err := record.backend.Service.AddCloudAccount(ctx, storage.NewCloudAccount{Name: "Lab GCP", Slug: &gcpSlug, Provider: storage.CloudProviderGCP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcp := extid.ID{Type: extid.CloudAccount, Payload: added.ID}.String()
+
+	missing := extid.ID{Type: extid.CloudAccount, Payload: extid.Payload{9}}.String()
+	record.wantRefused(t, "archive", `{"cloud_account_id": "`+gcp+`"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`)
+	record.wantRefused(t, "archive", `{"cloud_account_id": "lab-gcp"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`)
+	record.wantRefused(t, "archive", `{"cloud_account_id": "bk_`+strings.TrimPrefix(record.account, "ca_")+`"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`)
+	record.wantRefused(t, "archive", `{"cloud_account_id": "`+missing+`"}`, http.StatusNotFound, "CLOUD_ACCOUNT_NOT_FOUND", `{"cloud_account": "`+missing+`"}`)
+
+	unlinked := record.patch(t, "archive", `{"cloud_account_id": null}`)
+	if unlinked["cloud_account_id"] != nil {
+		t.Fatalf("cloud_account_id = %v, want null", unlinked["cloud_account_id"])
+	}
+	record.patch(t, "results", `{"cloud_account_id": null}`)
+	linked := record.patch(t, "results", `{"cloud_account_id": "`+gcp+`"}`)
+	if linked["cloud_account_id"] != gcp {
+		t.Fatalf("cloud_account_id = %v, want %s", linked["cloud_account_id"], gcp)
+	}
+	relinked := record.patch(t, "archive", `{"cloud_account_id": "`+record.account+`"}`)
+	if relinked["cloud_account_id"] != record.account {
+		t.Fatalf("cloud_account_id = %v, want %s", relinked["cloud_account_id"], record.account)
+	}
+}
+
+// TestUpdateStorageWritesNothingRefused applies a patch whole or not at
+// all: a refused member anywhere leaves every other member unwritten, a
+// move of a Filesystem included, which is not built.
+func TestUpdateStorageWritesNothingRefused(t *testing.T) {
+	record := newPatchRecord(t)
+	for _, test := range []struct {
+		storage string
+		body    string
+		status  int
+		code    string
+		details string
+	}{
+		{"archive", `{"slug": "cold", "tags": {"tier": "cold"}, "kind": "bucket", "protocol": "s3", "settings": {"region": "cn-north-1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.region"}`},
+		{"work", `{"slug": "disk", "description": "Scratch", "kind": "filesystem", "settings": {"path": "/mnt/work2"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`},
+		{"work", `{"description": "a\u0000b"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "description"}`},
+		{"work", `{"description": " "}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "description"}`},
+		{"work", `{"tags": {"site": " "}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "tags.site"}`},
+		{"work", `{"tags": {"site": "lab-3", "Team": "x"}}`, http.StatusBadRequest, "INVALID_KEY", `{"key": "Team", "reason": "grammar"}`},
+		{"work", `{"tags": {"varve.storage_slug": null}}`, http.StatusBadRequest, "INVALID_KEY", `{"key": "varve.storage_slug", "reason": "reserved"}`},
+		{"work", `{"slug": "Disk"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`},
+		{"work", `{"slug": "s3"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`},
+		{"work", `{"slug": "fs_d6jc2s8fctc5g3p2m7g0"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`},
+		{"work", `{"live_listing": null}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "live_listing"}`},
+		{"work", `null`, http.StatusBadRequest, "INVALID_REQUEST", `{}`},
+		{"nowhere", `{"description": "x"}`, http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "nowhere"}`},
+		{"bk_00000000000000000000", `{}`, http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "bk_00000000000000000000"}`},
+	} {
+		record.wantRefused(t, test.storage, test.body, test.status, test.code, test.details)
+	}
+}
+
+// TestUpdateFilesystemRoot edits a Filesystem's description, tags and live
+// listing, which are those of its root; a patch that changes nothing
+// writes nothing.
+func TestUpdateFilesystemRoot(t *testing.T) {
+	record := newPatchRecord(t)
+	before := record.get(t, "work")
+
+	tagged := record.patch(t, "work", `{"description": "Scratch disk", "tags": {"site": "lab-2", "owner": "dana"}, "live_listing": false}`)
+	wantJSON(t, []any{tagged["description"], tagged["tags"], tagged["live_listing"]}, `["Scratch disk", {"site": "lab-2", "owner": "dana"}, false]`)
+	wantJSON(t, without(tagged, "description", "tags", "live_listing", "updated_at"), jsonText(t, without(before, "description", "tags", "live_listing", "updated_at")))
+
+	client := testLocalClient(t, record.handler)
+	root, err := client.GetPathWithResponse(t.Context(), "work", &apiv1.GetPathParams{Path: ""})
+	if err != nil || root.JSON200 == nil {
+		t.Fatalf("get root: %v", err)
+	}
+	wantJSON(t, []any{root.JSON200.Description, root.JSON200.Tags}, `["Scratch disk", {"site": "lab-2", "owner": "dana"}]`)
+
+	// The tags not named stay; null removes one, and the description.
+	renamed := record.patch(t, "work", `{"description": null, "tags": {"site": "lab-3", "owner": null}}`)
+	wantJSON(t, []any{renamed["description"], renamed["tags"]}, `[null, {"site": "lab-3"}]`)
+
+	// Nothing to change: the same answer, and updated_at stays.
+	for _, body := range []string{`{}`, `{"slug": "work", "tags": {"site": "lab-3", "owner": null}, "live_listing": false, "description": null}`, `{"kind": "filesystem", "settings": {}}`} {
+		same := record.patch(t, "work", body)
+		wantJSON(t, same, jsonText(t, renamed))
+	}
+
+	cleared := record.patch(t, "work", `{"tags": null}`)
+	wantJSON(t, cleared["tags"], `{}`)
+}
+
+func TestRenameStorage(t *testing.T) {
+	record := newPatchRecord(t)
+	ctx := t.Context()
+	client := testLocalClient(t, record.handler)
+	archive := record.get(t, "archive")
+	results := record.get(t, "results")
+	archiveID, err := extid.ParseStorageID(archive["id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A path in the Bucket, with what a person wrote on it.
+	tag := "atlas"
+	if _, err := client.RegisterPathWithResponse(ctx, "archive", apiv1.CreatePathRequest{Path: "atlas/2026/", Description: wire.Of("Atlas results"), Tags: wire.Of(map[string]*string{"project": &tag})}); err != nil {
+		t.Fatal(err)
+	}
+	originalPath, err := client.GetPathWithResponse(ctx, "archive", &apiv1.GetPathParams{Path: "atlas/2026/"})
+	if err != nil || originalPath.JSON200 == nil {
+		t.Fatalf("get path: %v", err)
+	}
+
+	// Varve's own folder of archive, inside the Filesystem work, and two
+	// rows that only look like it: another storage's folder, and a tag a
+	// person could write.
+	now := time.Now()
+	store := record.backend.Store
+	own := "inventories/" + archiveID.String()
+	other := "inventories/" + results["id"].(string)
+	for path, tags := range map[string]map[string]string{
+		own:     {"varve.storage_id": archiveID.String(), "varve.storage_slug": "archive"},
+		other:   {"varve.storage_id": results["id"].(string), "varve.storage_slug": "archive"},
+		"notes": {"bucket": "archive"},
+	} {
+		if _, err := store.RegisterPath(ctx, record.id, path, tags, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Another storage's slug, and a machine's, are in use.
+	record.wantRefused(t, "archive", `{"slug": "results"}`, http.StatusConflict, "SLUG_IN_USE", `{"slug": "results", "resource": "bucket", "id": "`+results["id"].(string)+`"}`)
+	machines, err := client.ListMachinesWithResponse(ctx, nil)
+	if err != nil || machines.JSON200 == nil || len(machines.JSON200.Items) != 1 {
+		t.Fatalf("list machines: %v", err)
+	}
+	machine := machines.JSON200.Items[0]
+	record.wantRefused(t, "archive", `{"slug": "`+machine.Slug+`"}`, http.StatusConflict, "SLUG_IN_USE", `{"slug": "`+machine.Slug+`", "resource": "machine", "id": "`+machine.ID+`"}`)
+
+	// Its own slug again changes nothing.
+	wantJSON(t, record.patch(t, "archive", `{"slug": "archive"}`), jsonText(t, archive))
+
+	cold := record.patch(t, archiveID.String(), `{"slug": "cold"}`)
+	if cold["slug"] != "cold" {
+		t.Fatalf("slug = %v", cold["slug"])
+	}
+	wantJSON(t, without(cold, "slug", "updated_at"), jsonText(t, without(archive, "slug", "updated_at")))
+	wantJSON(t, record.get(t, "cold"), jsonText(t, cold))
+
+	// The path in the Bucket is as it was, to the last digit.
+	moved, err := client.GetPathWithResponse(ctx, "cold", &apiv1.GetPathParams{Path: "atlas/2026/"})
+	if err != nil || moved.JSON200 == nil {
+		t.Fatalf("get path: %v", err)
+	}
+	wantJSON(t, moved.JSON200, string(originalPath.Body))
+
+	// The one thing that follows the slug is varve.storage_slug on the
+	// storage's own folder.
+	wantTags := func(path string, want map[string]string) {
+		t.Helper()
+		shown, err := client.GetPathWithResponse(ctx, "work", &apiv1.GetPathParams{Path: path})
+		if err != nil || shown.JSON200 == nil {
+			t.Fatalf("get %s: %v", path, err)
+		}
+		wantJSON(t, shown.JSON200.Tags, jsonText(t, want))
+	}
+	wantTags(own, map[string]string{"varve.storage_id": archiveID.String(), "varve.storage_slug": "cold"})
+	wantTags(other, map[string]string{"varve.storage_id": results["id"].(string), "varve.storage_slug": "archive"})
+	wantTags("notes", map[string]string{"bucket": "archive"})
+
+	// The old slug names nothing, and is free for another: results takes
+	// it and gives it back, and its own folder follows it each time.
+	record.wantRefused(t, "archive", `{}`, http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "archive"}`)
+	record.patch(t, "results", `{"slug": "archive"}`)
+	record.patch(t, "archive", `{"slug": "gcs-results"}`)
+	wantTags(other, map[string]string{"varve.storage_id": results["id"].(string), "varve.storage_slug": "gcs-results"})
+	wantTags(own, map[string]string{"varve.storage_id": archiveID.String(), "varve.storage_slug": "cold"})
+}
+
+// TestUpdateAzureContainerOfASharedStorageAccount checks independent pricing and cloud-account links.
+func TestUpdateAzureContainerOfASharedStorageAccount(t *testing.T) {
+	record := newPatchRecord(t)
+	client := testLocalClient(t, record.handler)
+	account := addCloudAccount(t, client, `{"name": "Media", "slug": "media", "provider": "azure"}`)
+	status, answer := (bucketRecord{handler: record.handler}).create(t,
+		`{"cloud_account_id": "`+account.ID+`", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "videos", "region": "westus", "account_kind": "StorageV2", "redundancy": "LRS"}}`)
+	if status != http.StatusCreated {
+		t.Fatalf("create: %d %v", status, answer)
+	}
+	sibling := jsonText(t, record.get(t, "videos"))
+
+	// images is linked to another subscription than videos', so an update
+	// that wrote every container of the storage account would show.
+	lab := addCloudAccount(t, client, `{"name": "Media lab", "slug": "media-lab", "provider": "azure"}`)
+	edited := record.patch(t, "images", `{"slug": "photos", "tags": {"team": "media"}, "cloud_account_id": "`+lab.ID+`", "kind": "bucket", "protocol": "azure_blob", "settings": {"redundancy": "ZRS"}}`)
+	settings := edited["settings"].(map[string]any)
+	wantJSON(t, []any{edited["slug"], edited["tags"], edited["cloud_account_id"], settings["redundancy"]},
+		`["photos", {"team": "media"}, "`+lab.ID+`", "ZRS"]`)
+	wantJSON(t, record.get(t, "videos"), sibling)
+
+	cleared := record.patch(t, "photos", `{"cloud_account_id": null, "kind": "bucket", "protocol": "azure_blob", "settings": {"region": null, "account_kind": null, "redundancy": null}}`)
+	settings = cleared["settings"].(map[string]any)
+	wantJSON(t, []any{cleared["cloud_account_id"], settings["region"], settings["account_kind"], settings["redundancy"]},
+		`[null, null, null, null]`)
+	wantJSON(t, record.get(t, "videos"), sibling)
+}
+
+// TestStorageBodiesRefuseARepeatedMember refuses a member, or a tag's key,
+// given twice, at its exact path, whichever occurrence holds what the
+// contract refuses, and writes nothing.
+func TestStorageBodiesRefuseARepeatedMember(t *testing.T) {
+	record := newPatchRecord(t)
+	record.wantRefused(t, "archive", `{"slug": null, "slug": "cold"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`)
+	record.wantRefused(t, "archive", `{"tags": {"team": "ops", "team": "lab"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "tags.team"}`)
+	record.wantRefused(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"profile": "a", "profile": null}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.profile"}`)
+
+	before := record.all(t)
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "logs", "tags": {"team": null, "team": "ops"}, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-logs", "region": "eu-west-1"}}`))
+	create.Header.Set("Content-Type", "application/json")
+	created := httptest.NewRecorder()
+	record.handler.ServeHTTP(created, create)
+	var answer map[string]any
+	if err := json.Unmarshal(created.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	failure, _ := answer["error"].(map[string]any)
+	if created.Code != http.StatusBadRequest || failure["code"] != "INVALID_REQUEST" {
+		t.Fatalf("create: %d %s, want 400 INVALID_REQUEST", created.Code, created.Body)
+	}
+	wantJSON(t, failure["details"], `{"field": "tags.team"}`)
+	wantJSON(t, record.all(t), jsonText(t, before))
+}
+
+// TestARepeatedMemberIsReportedBeforeTheQuery names the member a body gives
+// twice before a fault of the query, a missing path or a parameter the
+// operation does not take, since the form of the body is checked first.
+func TestARepeatedMemberIsReportedBeforeTheQuery(t *testing.T) {
+	record := newPatchRecord(t)
+	for _, target := range []string{
+		"/api/v1/storage/archive/path/refresh",
+		"/api/v1/storage/archive/path/refresh?path=data&bogus=1",
+	} {
+		request := httptest.NewRequest(http.MethodPost, target, strings.NewReader(`{"source": "live", "source": "inventory"}`))
+		request.Header.Set("Content-Type", "application/json")
+		answered := httptest.NewRecorder()
+		record.handler.ServeHTTP(answered, request)
+
+		var answer map[string]any
+		if err := json.Unmarshal(answered.Body.Bytes(), &answer); err != nil {
+			t.Fatal(err)
+		}
+		failure, _ := answer["error"].(map[string]any)
+		if answered.Code != http.StatusBadRequest || failure["code"] != "INVALID_REQUEST" {
+			t.Fatalf("%s: %d %s, want 400 INVALID_REQUEST", target, answered.Code, answered.Body)
+		}
+		wantJSON(t, failure["details"], `{"field": "source"}`)
+	}
+}
+
+// TestStorageBodiesRefuseWhatFollowsTheValue refuses a body with more than
+// white space after its JSON value, and writes nothing.
+func TestStorageBodiesRefuseWhatFollowsTheValue(t *testing.T) {
+	record := newPatchRecord(t)
+	record.wantRefused(t, "archive", `{"slug": "cold"} {}`, http.StatusBadRequest, "INVALID_REQUEST", `{}`)
+	record.wantRefused(t, "archive", `{"slug": "cold"}x`, http.StatusBadRequest, "INVALID_REQUEST", `{}`)
+	record.patch(t, "archive", "{\"slug\": \"cold\"} \n\t")
+
+	before := record.all(t)
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "logs", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-logs", "region": "eu-west-1"}} {}`))
+	create.Header.Set("Content-Type", "application/json")
+	created := httptest.NewRecorder()
+	record.handler.ServeHTTP(created, create)
+	if created.Code != http.StatusBadRequest || !strings.Contains(created.Body.String(), `"INVALID_REQUEST"`) {
+		t.Fatalf("create: %d %s, want 400 INVALID_REQUEST", created.Code, created.Body)
+	}
+	wantJSON(t, record.all(t), jsonText(t, before))
+}
+
+// TestUpdateGCSRefusesAnEmptyListOfRegions refuses data_locations: [] on a
+// configurable dual-region, whose two regions stay.
+func TestUpdateGCSRefusesAnEmptyListOfRegions(t *testing.T) {
+	record := newPatchRecord(t)
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "pair", "kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-pair", "location": "us", "location_type": "dual-region", "data_locations": ["us-east4", "us-central1"]}}`))
+	create.Header.Set("Content-Type", "application/json")
+	created := httptest.NewRecorder()
+	record.handler.ServeHTTP(created, create)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", created.Code, created.Body)
+	}
+
+	record.wantRefused(t, "pair", `{"kind": "bucket", "protocol": "gcs", "settings": {"data_locations": []}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.data_locations"}`)
+	cleared := record.patch(t, "pair", `{"kind": "bucket", "protocol": "gcs", "settings": {"data_locations": null}}`)
+	wantJSON(t, cleared["settings"], `{"bucket": "example-pair", "location": "us", "location_type": "dual-region", "data_locations": null}`)
+}
+
+// TestUpdateFilesystemWithoutASlug applies a patch that leaves a
+// Filesystem without a slug, and one that gives it its first; a slug cannot
+// be taken away again.
+func TestUpdateFilesystemWithoutASlug(t *testing.T) {
+	record := newPatchRecord(t)
+	ctx := t.Context()
+	root := t.TempDir()
+	locator := fileuri.FromPath(root)
+	now := time.Now().UTC()
+	added, _, err := record.backend.Store.CreateFilesystem(ctx, storage.FilesystemRecord{
+		ID: extid.Payload{1}, CurrentLocator: locator, DeclaredLocator: locator, CreatedAt: now, UpdatedAt: now,
+	}, storage.OwnMachine{})
+	if err != nil || added.Slug != nil {
+		t.Fatalf("add without a slug = (%+v, %v)", added, err)
+	}
+	id := (extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: added.ID}}).String()
+	client := testLocalClient(t, record.handler)
+	rootPath := func() string {
+		t.Helper()
+		shown, err := client.GetPathWithResponse(ctx, id, &apiv1.GetPathParams{Path: ""})
+		if err != nil || shown.JSON200 == nil {
+			t.Fatalf("get root: %v %s", err, shown.Body)
+		}
+		return jsonText(t, []any{shown.JSON200.Description, shown.JSON200.Tags})
+	}
+	described := record.patch(t, id, `{"description": "Scratch"}`)
+	wantJSON(t, []any{described["slug"], described["description"]}, `[null, "Scratch"]`)
+	if root := rootPath(); root != `["Scratch",{}]` {
+		t.Fatalf("root after the patch = %s, want the description", root)
+	}
+
+	named := record.patch(t, id, `{"slug": "scratch"}`)
+	wantJSON(t, []any{named["id"], named["slug"], named["description"]}, `["`+id+`", "scratch", "Scratch"]`)
+	record.wantRefused(t, id, `{"slug": null}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`)
+}
+
+// TestUpdateStorageClearKeepsVarvesTags removes every tag a person wrote on
+// the root and none that Varve did, as the path patch does.
+func TestUpdateStorageClearKeepsVarvesTags(t *testing.T) {
+	record := newPatchRecord(t)
+	if _, err := record.backend.Store.RegisterPath(t.Context(), record.id, "", map[string]string{"varve.inventory": "kept", "site": "lab-2"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	wantJSON(t, record.get(t, "work")["tags"], `{"varve.inventory": "kept", "site": "lab-2"}`)
+
+	cleared := record.patch(t, "work", `{"tags": null}`)
+	wantJSON(t, cleared["tags"], `{"varve.inventory": "kept"}`)
+	record.wantRefused(t, "work", `{"tags": {"varve.inventory": null}}`, http.StatusBadRequest, "INVALID_KEY", `{"key": "varve.inventory", "reason": "reserved"}`)
+}
+
+// TestUpdateStorageRefusesAnEmptyPath refuses settings.path "" as the
+// schema does, on any storage, and a path that is no folder as the move
+// does.
+func TestUpdateStorageRefusesAnEmptyPath(t *testing.T) {
+	record := newPatchRecord(t)
+	for _, storageParam := range []string{"work", "archive"} {
+		record.wantRefused(t, storageParam, `{"kind": "filesystem", "settings": {"path": ""}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`)
+	}
+	record.wantRefused(t, "work", `{"kind": "filesystem", "settings": {"path": "/mnt/work2"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`)
+}
+
+// TestListStorageWithoutSlugsPagesEachOnce lists two Filesystems that have
+// no slug before the named storage, in the order of their IDs, and pages
+// through them one at a time so that each is answered exactly once.
+func TestListStorageWithoutSlugsPagesEachOnce(t *testing.T) {
+	record := newPatchRecord(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	for _, payload := range []byte{2, 1} {
+		locator := fileuri.FromPath(t.TempDir())
+		if _, _, err := record.backend.Store.CreateFilesystem(ctx, storage.FilesystemRecord{
+			ID: extid.Payload{payload}, CurrentLocator: locator, DeclaredLocator: locator, CreatedAt: now, UpdatedAt: now,
+		}, storage.OwnMachine{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var listed []string
+	target := "/api/v1/storage?limit=1"
+	for target != "" {
+		status, page := record.serve(t, http.MethodGet, target, "")
+		if status != http.StatusOK {
+			t.Fatalf("GET %s = %d %v", target, status, page)
+		}
+		for _, item := range page["items"].([]any) {
+			storage := item.(map[string]any)
+			name := storage["id"]
+			if storage["slug"] != nil {
+				name = storage["slug"]
+			}
+			listed = append(listed, name.(string))
+		}
+		target = ""
+		if cursor, ok := page["next_cursor"].(string); ok {
+			target = "/api/v1/storage?limit=1&cursor=" + cursor
+		}
+	}
+
+	wantJSON(t, listed, `["fs_04000000000000000000", "fs_08000000000000000000", "archive", "images", "results", "work"]`)
+}
+
+func TestRemoveStorageReturnsSelectedInventory(t *testing.T) {
+	record := newPatchRecord(t)
+	inventory := (&testRecord{backend: record.backend}).useInventory(t, record.id)
+
+	updated := record.patch(t, "work", `{"live_listing":false}`)
+	receipt := updated["inventory_use"]
+	if receipt == nil {
+		t.Fatal("patch omitted the selected inventory receipt")
+	}
+
+	removedStatus, removed := record.serve(t, http.MethodDelete, "/api/v1/storage/work?force=true", "")
+	if removedStatus != http.StatusOK {
+		t.Fatalf("delete = %d %v", removedStatus, removed)
+	}
+	snapshot := removed["storage"].(map[string]any)
+	if snapshot["inventory_id"] != extid.NewInventoryID(inventory).String() {
+		t.Fatalf("delete storage snapshot lacks the selected inventory ID: %v", snapshot)
+	}
+	wantJSON(t, snapshot["inventory_use"], jsonText(t, receipt))
+}

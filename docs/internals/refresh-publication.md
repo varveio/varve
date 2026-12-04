@@ -1,0 +1,92 @@
+# Publishing a path observation
+
+A refresh may finish reading before another writer commits. Compare the read with the
+registrations **inside the write transaction**.
+
+Use the time the walk ended, even if publication happened much later. Start with
+[PathRead.Settle](../../internal/storage/refresh_path.go), the
+[SQLite writer](../../internal/sqlite/refresh_path.go) and
+[TestRefreshPathWritesEveryObservationOrNone](../../internal/service/refresh_path_test.go).
+
+## What the reader passes to the writer
+
+The reader supplies `PathRead`. It carries the read window, the paths captured at the
+start, what it found and where it could not establish absence. An inventory read
+identifies the inventory and its manifest.
+
+A live read carries separate provenance if it produced a new inventory version. See
+[refresh sources](refresh-sources.md).
+
+`Settle` takes the registered rows in byte order. It builds publications and counts in
+memory before writing any observation. The SQL update replaces each observation as a
+unit and increments its generation up to the signed 64-bit ceiling.
+
+Returning an error rolls back all writes. See the
+[publication query](../../internal/sqlite/queries/refresh.sql).
+
+## What evidence permits a write
+
+The first applicable row in `settleOne` decides the outcome. A missed path and a
+measured empty directory need different evidence. The
+[publication rules](../../api/v1/spec/api/refreshPath-publication.md#publication-rules)
+give five rules. The table adds the code's row for an uncaptured path.
+
+| Evidence, in code order | Effect on the registered row |
+|---|---|
+| Stored observation ends strictly after the read | Keep it, even if the read found the path. |
+| Read found the path | Replace the observation and stamp it with the read's end and provenance. Equal end times allow replacement. |
+| Miss with a gap in the read or a blocked path | Keep the old observation, if any. The read cannot prove absence. |
+| Complete miss at a path outside the captured set | Ask the caller to read the late registration. |
+| Captured miss, registered at or after the start | Keep the row's observation. The path may have appeared after the reader passed. |
+| Remaining captured miss | Write a full `absent` observation. |
+
+With `require_full`, count truncated replacements and paths kept as `not_reached`
+before allowing any write. A path kept as `superseded` or `registered_later` does not fail that check; an uncaptured path kept as `not_reached` on the last attempt does.
+
+When the named path's `full` observation is replaced by a `truncated` one, the answer reports when the full one ended in `replaced_full_observed_at`.
+The reply counts every unchanged path and names at most twenty.
+[TestSettleAppliesTheFirstRuleThatHolds and TestSettleNamesTheFullReadingATruncatedOneReplaces](../../internal/storage/refresh_path_test.go)
+
+## When registrations change during a read
+
+Suppose a refresh captures the paths under a folder at 10:00. Someone registers a child
+at 10:01, before the writer settles the read. A timestamp alone cannot distinguish a
+captured miss from a path the observer was never asked to measure.
+
+Keep the captured set until settlement.
+
+An ordinary refresh retries within its live deadline, up to three reads in all.
+
+On its last attempt it can keep an uncaptured descendant as `not_reached`. A named
+refresh retries against the named listing.
+
+Activation instead reads newly registered paths from the same inventory outside the
+transaction and retries. After three such reads it gathers late paths inside the
+transaction to finish. See the
+[refresh loop](../../internal/storage/refresh_path_read.go),
+[named reader](../../internal/storage/refresh_named.go) and
+[activation loop](../../internal/sqlite/inventory_use.go).
+
+Two interleaving tests exercise those different outcomes.
+[TestRefreshPathReadsAPathRegisteredWhileItReads](../../internal/service/refresh_path_test.go)
+·
+[TestUseInventoryReadsAPathRegisteredAfterItsReadWasPrepared](../../internal/sqlite/inventory_use_tx_test.go)
+
+## Fences specific to the source
+
+| Publisher | Checks and writes that belong together |
+|---|---|
+| Named inventory | Recheck completion, storage, scope and manifest before publishing. A change of selection alone cannot invalidate a named read. [Named publication](../../internal/sqlite/refresh_named.go) |
+| Activation | Publish the selection, handle, in-use marks and observations in scope together. Keep a newer observation even when changing the selection. Clearing the selection preserves observations. If that inventory is still selected at the transaction check, the writer makes no selection change. [Activation](../../internal/sqlite/inventory_use.go) · [TestUseInventoryKeepsANewerObservation](../../internal/sqlite/inventory_use_tx_test.go) |
+| Managed folder version | Compare the expected inventory and version. Publish the new version, the observations under the target and the registered ancestors, including the root, together. Keep newer ancestor observations. Discard an unpublished version before retrying. [Version writer](../../internal/sqlite/inventory_version.go) · [Version tests](../../internal/service/inventory_version_test.go) |
+
+An eligible unregistered folder needs a complete range and a successful version
+publication. A partial walk cannot become an observation-only success.
+
+The anchor gains no registration and contributes to neither settlement count. See the
+[unregistered-folder checks](../../api/v1/spec/api/refreshPath-unregistered-folder.md).
+
+The response's counts and `observed_at` describe settlement. The server reads the
+`registration` for the response after commit. A later read of the same row can
+therefore see another writer's observation.
+[Refresh response](../../internal/server/refresh.go)

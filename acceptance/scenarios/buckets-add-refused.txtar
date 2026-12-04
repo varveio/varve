@@ -1,0 +1,34 @@
+# storage add refuses an S3 bucket without its region, a bucket name that
+# is no slug without --slug, and a slug that another storage has. The
+# refusals add nothing and change no Bucket.
+
+cp $SCENARIO_HELPERS/error.jq error.jq
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve storage add az://mediastore/images --slug media
+varve storage list -o json
+stdin stdout
+exec jq -S .
+cp stdout before.json
+exec jq -e '.total == 2 and [.items[].slug] == ["archive", "media"]' before.json
+
+! varve storage add s3://example-other
+status 2
+empty stdout
+stderr '\Aerror: s3://example-other needs --s3-region\n  see: varve storage add --help\n\z'
+
+! varve storage add s3://Example_Bucket --s3-region us-east-1 -o json
+empty stdout
+stdin stderr
+exec jq -c -f error.jq --args resource candidate reason
+stdout '^\["SLUG_REQUIRED","bucket","Example_Bucket","invalid"\]$'
+
+! varve storage add s3://example-two --slug media --s3-region eu-west-1 -o json
+stdin stderr
+exec jq -c -f error.jq --args slug resource
+stdout '^\["SLUG_IN_USE","media","bucket"\]$'
+
+varve storage list -o json
+stdin stdout
+exec jq -S .
+cmp stdout before.json

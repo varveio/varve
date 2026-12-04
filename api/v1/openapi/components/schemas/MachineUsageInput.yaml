@@ -1,0 +1,18 @@
+x-experimental: true
+type: object
+description: >-
+  Experimental.
+  One listing a machine's usage read: the `FilesystemInventory`,
+  with where its Filesystem is on the machine and when its listing
+  ended.
+allOf:
+  - $ref: 'FilesystemInventory.yaml'
+required: [path, observed_at]
+properties:
+  path:
+    type: string
+    description: The absolute place of this Filesystem on the machine.
+  observed_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: When this Filesystem's inventory listing ended.

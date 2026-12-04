@@ -1,0 +1,20 @@
+  - name: machine check
+    summary: Check disk mounts and their markers
+    usage: varve machine check [MACHINE]
+    operation: checkMachineFilesystemMarkers
+    formats: [table, json]
+    description: |
+      Varve checks the Filesystems on the server's own machine that
+      require markers. Each recorded path must be a mount point with the
+      matching marker. Varve reports failures, marks network or FUSE
+      mounts as unchecked, and writes nothing.
+    arguments:
+      - name: MACHINE
+        optional: true
+        help: A machine's slug or ID; this record's own when left out
+    prints:
+      - 'For each unreachable or unchecked Filesystem, identify it and explain the result. [Rules](spec/cli/commands/machine-check.md#the-filesystem-check-lines).'
+      - 'When no Filesystem is unreachable or unchecked, print `Every Filesystem that requires its marker is in place.`'
+    exit_1_when: '`unreachable` is not empty'
+    examples:
+      - varve machine check

@@ -1,0 +1,155 @@
+# A refresh that --max-entries stops does not fail: it publishes what it
+# read as truncated, a lower bound, and no output gives that figure as the
+# folder's. With --require-full such a read publishes nothing.
+#
+# lab/big holds three folders of three files each, lab/flat three files
+# and no folder; every file holds 2 bytes.
+
+cp $SCENARIO_HELPERS/du-total.sh du-total.sh
+cp $SCENARIO_HELPERS/error.jq error.jq
+cp $SCENARIO_HELPERS/members.jq members.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and the scenario cannot add it to this one. where.sh makes bin/NAME when
+# it is so; PATH is that one folder while the condition is read.
+exec sh where.sh marker refresh-max-entries-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:refresh-max-entries-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+# Two entries are at most two files. The folders over the budget are those
+# the read met and did not enter, in its own order: of lab/big's three,
+# from 0 to 3. truncated.jq checks each figure against those bounds.
+varve register lab/big --no-refresh
+varve refresh lab/big --max-entries 2 -o json
+cp stdout got.json
+exec sh du-total.sh lab/big
+cp stdout du-big.txt
+exec jq -c --rawfile du du-big.txt --argjson folders 3 -f truncated.jq got.json
+stdout '^\["live",1,0,"truncated","directory","the figures are a lower bound"\]$'
+
+# The coverage says that the read was stopped, not the count over the
+# budget: lab/flat has no folder to leave unentered.
+varve register lab/flat --no-refresh
+varve refresh lab/flat --max-entries 2 -o json
+cp stdout got.json
+exec sh du-total.sh lab/flat
+cp stdout du-flat.txt
+exec jq -c --rawfile du du-flat.txt --argjson folders 0 -f truncated.jq got.json
+stdout '^\["live",1,0,"truncated","directory","the figures are a lower bound"\]$'
+
+# A limit that the folder does not reach stops nothing: lab/big has twelve
+# entries.
+varve refresh lab/big --max-entries 12 -o json
+stdin stdout
+exec jq -c -f members.jq --args registration.observation.coverage registration.observation.subtree.file_count registration.observation.subtree.size_bytes registration.observation.exclusions.over_budget
+stdout '^\["full",9,18,0\]$'
+
+varve refresh lab/big --max-entries 2
+varve show lab/big
+stdout '^Coverage: +truncated$'
+stdout '^Files: +at least [0-9]+$'
+! stdout '^Files: +[0-9]'
+stdout '^Size: +at least [0-9.]+ (B|KiB)$'
+! stdout '^Size: +[0-9]'
+stdout '^On disk: +at least [0-9.]+ (B|KiB|MiB)$'
+! stdout '^On disk: +[0-9]'
+
+# With --require-full the observation stays as it was, to the last digit.
+varve show lab/big -o json
+stdin stdout
+exec jq -S .
+cp stdout big-before.json
+! varve refresh lab/big --max-entries 2 --require-full -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -c -f error.jq --args truncated_count not_reached_count
+stdout '^\["INCOMPLETE_COVERAGE",1,0\]$'
+varve show lab/big -o json
+stdin stdout
+exec jq -S .
+cmp stdout big-before.json
+
+varve refresh lab/big --require-full
+varve show lab/big
+stdout '^Coverage: +full$'
+stdout '^Files: +9$'
+stdout '^Size: +18 B$'
+! stdout 'at least'
+
+# No refresh above started a listing.
+varve inventory list -o json
+stdin stdout
+exec jq -c -f members.jq --args total items next_cursor
+stdout '^\[0,\[\],null\]$'
+
+-- lab/big/d1/f1 --
+x
+-- lab/big/d1/f2 --
+x
+-- lab/big/d1/f3 --
+x
+-- lab/big/d2/f1 --
+x
+-- lab/big/d2/f2 --
+x
+-- lab/big/d2/f3 --
+x
+-- lab/big/d3/f1 --
+x
+-- lab/big/d3/f2 --
+x
+-- lab/big/d3/f3 --
+x
+-- lab/flat/f1 --
+x
+-- lab/flat/f2 --
+x
+-- lab/flat/f3 --
+x
+-- truncated.jq --
+# Reads the answer of a refresh of lab/big or of lab/flat that was stopped
+# after two entries. Every file under them holds two bytes, so what at
+# most two entries give is known: a count from 0 to 2, twice that in
+# bytes, and space on disk between nothing and what du gives the whole
+# folder ($du). The folders over the budget are folders the read met and
+# did not enter, so they are no more than the folders there are under the
+# path ($folders), and none where there is none. A figure that is missing,
+# or is not a whole number, stops the scenario here: jq orders null below
+# every number, so `null < 9` would hold.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+def whole($what):
+  if type == "number" and . == floor and . >= 0 then .
+  else error("\($what) is \(tojson), not a whole number of 0 or more") end;
+
+need(["registration", "source", "updated_count", "unchanged_count"])
+| (.registration | need(["observation"]) | .observation
+   | need(["coverage", "kind", "subtree", "exclusions"])) as $seen
+| ($seen.subtree | need(["file_count", "size_bytes", "allocated_bytes"])) as $subtree
+| ($seen.exclusions | need(["permission_denied", "nested_mount", "symlink", "over_budget", "io_error"])) as $left
+| ($subtree.file_count | whole("file_count")) as $files
+| ($subtree.size_bytes | whole("size_bytes")) as $bytes
+| ($subtree.allocated_bytes | whole("allocated_bytes")) as $disk
+| ($left | map_values(whole("an exclusion"))) as $out
+| [
+    .source, .updated_count, .unchanged_count, $seen.coverage, $seen.kind,
+    (if $files <= 2
+        and $bytes == 2 * $files
+        and $disk <= ($du | sub("[\r\n]+$"; "") | tonumber)
+        and $out.over_budget <= $folders
+        and ($out | del(.over_budget) | all(.[]; . == 0))
+     then "the figures are a lower bound"
+     else "the figures are not those of two entries: \($subtree | tojson) \($left | tojson)" end)
+  ]

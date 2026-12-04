@@ -1,0 +1,14 @@
+cmip6  3,454 files · 42.1 GiB · inventory of fixture
+  9 layouts hold 3,454 files (100%) · 42.1 GiB (100%) · from 3,454 sampled names
+      FILES        SIZE  LAYOUT
+      1,252    39.7 GiB  amip/r1i1p1f1/{AERmon,Amon,CFmon,Emon}/{A=name · 26 values}/gr1/v{20180301,20180807}/{=A}/{0..59}.0.0.0
+        668   215.8 KiB  amip/r1i1p1f1/{AERmon,Amon,CFmon,Emon}/{name · 68 values}/gr1/v{20180301,20180807}/{name · 83 values}/.zarray
+        668   131.1 KiB  amip/r1i1p1f1/{AERmon,Amon,CFmon,Emon}/{name · 68 values}/gr1/v{20180301,20180807}/{name · 83 values}/.zattrs
+        342   170.9 KiB  amip/r1i1p1f1/{AERmon,Amon,CFmon,Emon}/{name · 68 values}/gr1/v{20180301,20180807}/{name · 9 values}/0
+        258   254.6 KiB  amip/r1i1p1f1/{AERmon,Amon,CFmon,Emon}/{name · 68 values}/gr1/v{20180301,20180807}/{name · 6 values}/0.0
+         68   782.2 KiB  amip/r1i1p1f1/{AERmon,Amon,CFmon,Emon}/{name · 68 values}/gr1/v{20180301,20180807}/.zmetadata
+         68   200.6 KiB  amip/r1i1p1f1/{AERmon,Amon,CFmon,Emon}/{name · 68 values}/gr1/v{20180301,20180807}/.zattrs
+         68     1.6 KiB  amip/r1i1p1f1/{AERmon,Amon,CFmon,Emon}/{name · 68 values}/gr1/v{20180301,20180807}/.zgroup
+         62     2.4 GiB  amip/r1i1p1f1/{AERmon,Amon,Emon}/{A=name · 42 values}/gr1/v20180807/{=A}/{0,1}.0.0
+  Outside all 9 layouts: 0 files · 0 B
+  e.g. amip/r1i1p1f1/AERmon/pfull/gr1/v20180807/pfull/0.0.0.0

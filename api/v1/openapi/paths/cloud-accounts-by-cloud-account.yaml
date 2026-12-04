@@ -1,0 +1,79 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/CloudAccountParam'
+get:
+  operationId: getCloudAccount
+  tags: [cloud-accounts]
+  summary: Get a recorded cloud account
+  description: >-
+    Varve reads the cloud account by ID or slug from the record. It contacts
+    no provider.
+  responses:
+    '200':
+      description: The cloud account.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CloudAccount.yaml'
+          examples:
+            lab_aws:
+              $ref: '../components/examples/cloud-accounts.yaml#/CloudAccountLabAws'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+patch:
+  operationId: updateCloudAccount
+  tags: [cloud-accounts]
+  summary: Update a recorded cloud account
+  description: >-
+    Varve applies the JSON Merge Patch in one transaction. The account
+    keeps its provider. A new slug changes its handle, and its description
+    and tags apply only to the account.
+
+    Varve refuses a provider account ID already used by another account of
+    that provider. Only AWS accounts accept `aws` settings. Varve refuses
+    a patch if it cannot recognize the account's stored provider or
+    settings.
+
+    The full rules are in spec/api/updateCloudAccount.md, beside this
+    file.
+  requestBody:
+    required: true
+    content:
+      application/merge-patch+json:
+        schema:
+          $ref: '../components/schemas/CloudAccountPatch.yaml'
+        examples:
+          tag_and_profile:
+            $ref: '../components/examples/cloud-accounts.yaml#/CloudAccountPatchTag'
+  responses:
+    '200':
+      description: The cloud account after the patch.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CloudAccount.yaml'
+          examples:
+            lab_aws:
+              $ref: '../components/examples/cloud-accounts.yaml#/CloudAccountLabAws'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+delete:
+  operationId: removeCloudAccount
+  tags: [cloud-accounts]
+  summary: Remove a cloud account from the record
+  description: >-
+    Unlink or remove any Buckets that belong to the account first. Varve
+    refuses removal with `CLOUD_ACCOUNT_IN_USE` while a Bucket still belongs
+    to it. It returns the previous account record and leaves the provider
+    account in place.
+  responses:
+    '200':
+      description: The cloud account as it was just before it was removed.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CloudAccount.yaml'
+          examples:
+            removed:
+              $ref: '../components/examples/cloud-accounts.yaml#/CloudAccountLabAwsRemoved'
+    default:
+      $ref: '../components/responses.yaml#/Error'

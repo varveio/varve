@@ -1,0 +1,74 @@
+# first-run-completion: the Bash completion script completes a command
+# and reads no record. complete.sh sources the script in a Bash that read
+# no startup file and completes `varve stor` as Bash does at a Tab. The
+# script asks the program for candidates with `varve __complete`; a
+# scenario cannot hand Bash the binary, so complete.sh answers in its place
+# with what the binary printed to that question, and only to exactly that
+# question (calls.txt holds what was asked).
+
+varve completion bash
+cp stdout completion.bash
+varve __complete stor
+cp stdout answer.txt
+[exec:bash] exec bash --norc --noprofile complete.sh completion.bash answer.txt calls.txt
+[exec:bash] cmp stdout want/candidates.txt
+[exec:bash] cmp calls.txt want/calls.txt
+absent $VARVE_HOME
+
+-- complete.sh --
+# bash --norc --noprofile complete.sh SCRIPT ANSWER CALLS: sources the
+# completion script SCRIPT, completes the line `varve stor` with the
+# function the script registered for varve, and prints the candidates, one
+# to a line. The script runs `varve __complete ...`; the function varve
+# below takes its place. Given exactly the two arguments `__complete` and
+# `stor`, it writes them to CALLS and prints ANSWER, what the binary
+# printed for `varve __complete stor`; given any other arguments, it writes
+# their count and each argument in brackets to CALLS and prints nothing.
+#
+# _get_comp_words_by_ref is the function of the bash-completion package
+# that the script reads the line with; a Bash that read no startup file
+# has not loaded that package, so this is the part of it the script uses.
+# The builtin compopt works only while Bash completes at a Tab; it is
+# turned off, and the script takes its branch for a Bash without it.
+# COMP_* are the variables Bash sets at a Tab, COMP_TYPE 9 being a Tab.
+script=$1
+answer=$2
+calls=$3
+
+varve() {
+	if [ "$#" -eq 2 ] && [ "$1" = __complete ] && [ "$2" = stor ]; then
+		printf '%s\n' "$*" >>"$calls"
+		cat "$answer"
+		return
+	fi
+
+	printf 'unexpected call with %d arguments:' "$#" >>"$calls"
+	printf ' [%s]' "$@" >>"$calls"
+	printf '\n' >>"$calls"
+}
+
+_get_comp_words_by_ref() {
+	cur=${COMP_WORDS[COMP_CWORD]}
+	prev=${COMP_WORDS[COMP_CWORD - 1]}
+	words=("${COMP_WORDS[@]}")
+	cword=$COMP_CWORD
+}
+
+enable -n compopt
+. "$script"
+registered=$(complete -p varve) || exit 1
+function=${registered##*-F }
+function=${function%% *}
+
+COMP_WORDS=(varve stor)
+COMP_CWORD=1
+COMP_LINE='varve stor'
+COMP_POINT=${#COMP_LINE}
+COMP_TYPE=9
+COMP_KEY=9
+"$function" varve stor varve
+printf '%s\n' "${COMPREPLY[@]}"
+-- want/candidates.txt --
+storage
+-- want/calls.txt --
+__complete stor

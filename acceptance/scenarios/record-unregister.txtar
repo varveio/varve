@@ -1,0 +1,134 @@
+# record-unregister: unregister removes a registered path from the record.
+# A path with a description, tags or attributes needs --force. It never
+# cascades, touches nothing in the storage, and never takes the root.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/targets-local-view.jq view.jq
+
+# LAB is the registered path of lab, worked out without Varve.
+[!windows] exec sh lab-path.sh
+[windows] exec jq -n -r --arg work $WORK -f lab-path-windows.jq
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+
+# The record, as record-edit builds it:
+#
+#   lab/atlas          project=atlas owner=ml//dana-okafor retention=keep
+#   lab/atlas/drafts   a description, never measured
+#   lab/atlas/runs/42  retention=scratch
+varve register lab/atlas --description 'Atlas // retrieval experiments' --tag owner=ml//dana-okafor --tag project=atlas --tag retention=keep --attr rng.seed=7 --attr-json complete=true
+varve register lab/atlas/drafts --no-refresh --description 'to be written'
+varve tag lab/atlas/runs/42 retention=scratch
+
+# drafts has its description removed while it is still below atlas.
+varve edit lab/atlas/drafts --remove-description
+
+! varve unregister lab/atlas
+status 1
+empty stdout
+cmpvars stderr want/has-metadata.txt LAB
+
+! varve unregister lab/atlas -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_HAS_METADATA"'
+varve show lab/atlas
+
+# With --force it goes, and prints what was removed.
+varve unregister lab/atlas --force
+cmpvars stdout want/unregistered.txt LAB
+
+! varve show lab/atlas
+status 1
+cmpvars stderr want/atlas-not-registered.txt LAB
+
+# The path below is still registered, and no longer inherits what was
+# above it.
+varve show lab/atlas/runs/42 -o json
+cp stdout run42.json
+exec jq -S -f view.jq run42.json
+cmpvars stdout want/run42-alone.json LAB FS
+
+exists lab/atlas/README.md
+exists lab/atlas/runs/42/result.txt
+
+# With its description removed, drafts has nothing written on it, and
+# needs no --force.
+varve unregister lab/atlas/drafts
+stdout '\AUnregistered work:'${LAB@R}'/atlas/drafts\n\z'
+
+# As JSON, unregister answers with the path as it was, whole.
+varve unregister lab/atlas/runs/42 --force -o json
+stdin stdout
+exec jq -e --slurpfile before run42.json '. == $before[0]'
+
+! varve unregister lab/atlas/runs/42
+status 1
+stderr '\Aerror: work:'${LAB@R}'/atlas/runs/42 is not registered\n'
+
+varve find lab -o json
+stdin stdout
+exec jq -S 'if has("next_cursor") and has("groups") then {total, next_cursor, groups, paths: [.items[].path]} else error("next_cursor or groups is missing") end'
+cmpvars stdout want/find-only-lab.json LAB
+
+! varve unregister work: --force -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_IS_ROOT"'
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab-path-windows.jq --
+# The same on Windows, where a Filesystem is a drive: the work directory
+# without its drive letter, with / between folders, and then /lab.
+$work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
+-- want/has-metadata.txt --
+error: work:@LAB@/atlas has a description, 3 tags and 2 attributes
+  to unregister it and delete them: varve unregister work:@LAB@/atlas --force
+-- want/unregistered.txt --
+Unregistered work:@LAB@/atlas
+  Description: Atlas // retrieval experiments
+  Tags: owner=ml//dana-okafor project=atlas retention=keep
+  Attributes: complete=true rng.seed=7
+-- want/atlas-not-registered.txt --
+error: work:@LAB@/atlas is not registered
+  nearest registered path: work:@LAB@
+  to register it: varve register work:@LAB@/atlas
+-- want/run42-alone.json --
+{
+  "attributes": {},
+  "description": null,
+  "effective_tags": {
+    "retention": {
+      "inherited": false,
+      "inherited_from": null,
+      "value": "scratch"
+    }
+  },
+  "observation": {
+    "coverage": "full",
+    "kind": "directory",
+    "source": "live"
+  },
+  "path": "@LAB@/atlas/runs/42",
+  "registered_at": "TIME",
+  "storage_id": "@FS@",
+  "tags": {
+    "retention": "scratch"
+  },
+  "updated_at": "TIME"
+}
+-- want/find-only-lab.json --
+{
+  "groups": {},
+  "next_cursor": null,
+  "paths": [
+    "@LAB@"
+  ],
+  "total": 1
+}

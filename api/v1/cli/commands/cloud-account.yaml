@@ -1,0 +1,7 @@
+  - name: cloud-account
+    group: things
+    summary: Manage cloud accounts in the record
+    usage: varve cloud-account COMMAND
+    commands: [add, list, show, edit, remove]
+    description: |
+      Use the record to track which cloud accounts your Buckets belong to.

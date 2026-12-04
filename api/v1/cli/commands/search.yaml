@@ -1,0 +1,31 @@
+  - name: search
+    group: paths
+    summary: Search registered paths and their metadata for text
+    usage: varve search TERM...
+    operation: queryPaths
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve looks for every term in the path, its description, directly
+      assigned tag values, or attribute names and text values. It reads
+      the record and accepts the same filters as find. Use --in to
+      search at or below a path.
+
+      By default Varve sorts by storage slug (storages without one
+      first), then by storage ID and path.
+    arguments:
+      - name: TERM
+        repeatable: true
+        help: Text to look for, taken to the letter
+        sends: filter.terms
+    flags_from: find
+    flags_without: [group-by, group-sort, group-limit]
+    flags:
+      - name: in
+        value: TARGET
+        sends: what the TARGET of find sends
+        help: Only paths at or under TARGET
+    columns:
+      paths: 'The same path columns as find, plus the matching fields in wide output. [Rules](spec/cli/commands/search.md#the-match-column).'
+    examples:
+      - varve search benchmark march
+      - varve search dana --in work:atlas

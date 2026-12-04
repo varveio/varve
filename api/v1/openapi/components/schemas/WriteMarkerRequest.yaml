@@ -1,0 +1,12 @@
+type: object
+description: Options for writing a Filesystem's marker.
+additionalProperties: false
+properties:
+  force:
+    type: boolean
+    default: false
+    description: >-
+      Write the marker of a Filesystem that requires one and whose
+      place holds none. It never replaces a marker that is there.
+example:
+  force: false

@@ -1,0 +1,152 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"errors"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/wire"
+)
+
+// UpdateStorage applies a storage's merge patch in one transaction, in
+// which the storage is found by its ID or slug, and answers the storage as
+// it is stored afterwards. Putting an inventory in use reads its listing
+// before that transaction begins (inventorySelection). A patch that found
+// its inventory in use, and whose transaction finds another in use, is
+// prepared again, reading that inventory's listing.
+func (ops *operations) UpdateStorage(ctx context.Context, request apiv1.UpdateStorageRequestObject) (apiv1.UpdateStorageResponseObject, error) {
+	if !ops.servesStorage() {
+		return nil, errNotImplemented
+	}
+	if request.Body == nil {
+		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
+	}
+
+	_, _, update, err := storageRequestSettings(nil, request.Body)
+	if err != nil {
+		return nil, err
+	}
+	update.AllContainers = request.Params.AllContainers != nil && *request.Params.AllContainers
+	resource, err := ops.updateStorage(ctx, request.Storage, update, request.Body.InventoryID, false)
+	if errors.Is(err, storage.ErrSelectionChanged) {
+		resource, err = ops.updateStorage(ctx, request.Storage, update, request.Body.InventoryID, true)
+	}
+	if err != nil {
+		return nil, err
+	}
+	result, err := storageFromResource(resource)
+	if err != nil {
+		return nil, err
+	}
+
+	return apiv1.UpdateStorage200JSONResponse(result), nil
+}
+
+// updateStorage prepares the patch's inventory_id, member, and applies
+// update with it. Read reads the inventory's listing even when it is in
+// use. storage.ErrSelectionChanged is returned as it is, for the caller
+// to prepare again.
+func (ops *operations) updateStorage(ctx context.Context, param string, update storage.StorageUpdate, member wire.Field[string], read bool) (storage.Resource, error) {
+	if member.Set {
+		selection, err := ops.inventorySelection(ctx, param, member, read)
+		if err != nil {
+			return storage.Resource{}, err
+		}
+		update.Inventory = selection
+	}
+
+	resource, err := ops.backend.Service.UpdateStorage(ctx, storage.ParseStorageRef(param), update)
+	switch {
+	case errors.Is(err, storage.ErrSelectionChanged):
+		return storage.Resource{}, err
+	case errors.Is(err, storage.ErrInventoryNotFound):
+		return storage.Resource{}, inventoryNotFound(member.Value)
+	case err != nil:
+		return storage.Resource{}, domainError(err, param)
+	}
+	return resource, nil
+}
+
+// inventorySelection is the patch's inventory_id as the update applies it:
+// null takes the one in use out of use, and an ID puts that inventory in
+// use. The inventory is found, after settling its listing when no process
+// carries it any more, and checked, in the contract's order, and the
+// figures of every registered path read from its listing, before the
+// update's transaction begins; that transaction checks it all again. The
+// inventory in use already is not read, unless read is set: it is Kept,
+// for the transaction to check that it still is.
+func (ops *operations) inventorySelection(ctx context.Context, param string, member wire.Field[string], read bool) (*storage.InventorySelection, error) {
+	if member.Null {
+		return &storage.InventorySelection{}, nil
+	}
+	if ops.backend.Refresher == nil {
+		return nil, errNotImplemented
+	}
+	storageID, err := ops.resolveStorage(ctx, param)
+	if err != nil {
+		return nil, err
+	}
+	inventoryID, err := extid.ParseInventoryID(member.Value)
+	if err != nil {
+		return nil, inventoryNotFound(member.Value)
+	}
+
+	var usable storage.UsableInventory
+	_, err = ops.readSettled(ctx, storage.SettledByWrite, func() ([]storage.InventoryRecord, error) {
+		var err error
+		usable, err = ops.backend.Store.UsableInventory(ctx, inventoryID.Payload)
+		return []storage.InventoryRecord{usable.Record}, err
+	})
+	if errors.Is(err, storage.ErrInventoryNotFound) {
+		return nil, inventoryNotFound(member.Value)
+	}
+	if err != nil {
+		return nil, domainError(err, param)
+	}
+	if err := storage.CheckUsable(storageID, usable.Record); err != nil {
+		return nil, err
+	}
+	if usable.Record.InUse && !read {
+		return &storage.InventorySelection{Kept: &inventoryID.Payload}, nil
+	}
+
+	location, err := inventoryLocation(usable.Record, ops.backend.ListingHome)
+	if err != nil {
+		return nil, err
+	}
+	use, err := ops.backend.Refresher.PrepareInventoryUse(ctx, usable, location)
+	if err != nil {
+		return nil, domainError(err, param)
+	}
+	return &storage.InventorySelection{Use: &use}, nil
+}
+
+// fieldValue is a member that cannot be removed, nil when absent. The
+// decoder has refused null for it.
+func fieldValue[T any](field wire.Field[T]) *T {
+	if !field.Set || field.Null {
+		return nil
+	}
+
+	value := field.Value
+	return &value
+}
+
+// setting is a member that null removes.
+func setting[T any](field wire.Field[T]) storage.Setting[T] {
+	if !field.Set {
+		return storage.Setting[T]{}
+	}
+	if field.Null {
+		return storage.Setting[T]{Set: true}
+	}
+
+	value := field.Value
+	return storage.Setting[T]{Set: true, Value: &value}
+}

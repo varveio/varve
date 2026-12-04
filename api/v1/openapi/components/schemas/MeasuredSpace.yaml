@@ -1,0 +1,25 @@
+x-experimental: true
+description: >-
+  Experimental. The space of a disk as it was measured once and
+  kept: a `Space`, whose three figures mean here what they mean
+  there, with the time they were read. It is given only where a
+  complete, plausible measurement was recorded; where there is
+  none the member that would hold it is absent, and no figure
+  stands for one. `free_bytes` can exceed `total_bytes` where the
+  total is within a user's quota.
+allOf:
+  - $ref: 'Space.yaml'
+  - type: object
+    required: [measured_at]
+    properties:
+      measured_at:
+        allOf:
+          - $ref: 'Timestamp.yaml'
+        description: >-
+          When the operating system was asked for the figures.
+          They are the space then, and not the space now.
+example:
+  total_bytes: 1000204886016
+  free_bytes: 400000000000
+  available_bytes: 380000000000
+  measured_at: '2026-11-24T03:10:00.000000000Z'

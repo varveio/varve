@@ -1,0 +1,10 @@
+  - code: STORAGE_NOT_FOUND
+    sentence: 'Name the storage, machine path or URI the record could not resolve. [Rules](spec/cli/errors-paths.md#the-missing-storage-sentence).'
+    steps:
+      - 'for a name: `to see what is recorded: varve storage list`'
+      - 'For a path on the record’s own machine, explain how to add its disk or see the machine’s disks. [Rules](spec/cli/errors-paths.md#steps-for-a-disk-outside-the-record).'
+      - 'For a local path refused through a server, show how to name or map it. [Rules](spec/cli/errors-paths.md#the-unmapped-local-path-steps).'
+      - 'For a Bucket URI, suggest adding the Bucket by its URI without the key. [Rules](spec/cli/errors-paths.md#steps-for-a-missing-bucket-uri).'
+      - 'For a missing bare path naming storage, except in `relink` or with redacted words, show the command with that storage’s root. [Rules](spec/cli/errors-paths.md#the-bare-storage-name-step).'
+      - 'For a target head whose whole operand names an existing local entry, show how to name that entry explicitly. [Rules](spec/cli/errors-paths.md#the-local-filename-step).'
+    made_by_the_command_line: 'For a target, with `details.storage` the `HEAD`, the PATH as the sentence prints it, or the URI.'

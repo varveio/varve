@@ -1,0 +1,25 @@
+# With -o tsv a list that has no row is its header row alone: the rule
+# that a list with no row prints nothing, not even the header, is one of
+# table and wide. The header names every column of wide in the entry's
+# order, by its JSON member. --no-header leaves nothing.
+
+varve storage list -o tsv
+cmp stdout want/storage.tsv
+varve machine list -o tsv
+cmp stdout want/machine.tsv
+varve cloud-account list -o tsv
+cmp stdout want/cloud-account.tsv
+varve inventory list -o tsv
+cmp stdout want/inventory.tsv
+
+varve inventory list -o tsv --no-header
+empty stdout
+
+-- want/storage.tsv --
+slug	kind	uri	description	id	filesystem.machine_id	protocol	live_listing	inventory_id	tags	region	endpoint_url	s3.profile	cloud_account_id	filesystem.marker_required	created_at	updated_at	storage_account	path_style	redundancy	account_kind	inventory_retention	inventory_use.manifest_digest	inventory_use.published_at	inventory_use.put_in_use_at
+-- want/machine.tsv --
+slug	filesystem_count	description	id	tags
+-- want/cloud-account.tsv --
+slug	name	provider	provider_account_id	bucket_count	id	aws.profile	description	tags
+-- want/inventory.tsv --
+id	storage_id	scope_prefix	status	ownership	in_use	result.file_count	result.size_bytes	finished_at	result.coverage	created_at	location	result.unsized_files	result.unmeasured_entries

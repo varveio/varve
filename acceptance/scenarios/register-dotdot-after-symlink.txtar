@@ -1,0 +1,59 @@
+# A path with a .. after a symbolic link is
+# refused, since the folder it names depends on whether the link is
+# followed. The error names the first link and the path without following
+# it.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+# HERE is this folder as the system resolves it, LAB the path of lab in
+# its Filesystem. lab/link is a symbolic link to lab/atlas/runs.
+[!windows] exec pwd -P
+[!windows] capture HERE stdout '^(/.*)$'
+[windows] exec cygpath -aw .
+[windows] capture HERE stdout '^([A-Za-z]:\\.*)$'
+exec sh lab-path.sh
+capture LAB stdout '^(.*lab)$'
+[windows] exec sh -c 'MSYS=winsymlinks:nativestrict ln -s atlas/runs lab/link'
+[!windows] exec ln -s atlas/runs lab/link
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve storage show work -o json
+stdin stdout
+exec jq -r .id
+capture FS stdout '^(fs_.*)$'
+varve register lab/atlas/runs/42 --no-refresh
+
+! varve register lab/link/../atlas --no-refresh
+status 1
+empty stdout
+[!windows] cmpvars stderr want/to-atlas.txt HERE
+[windows] cmpvars stderr want/to-atlas-windows.txt HERE
+! varve register lab/link/42/../43 --no-refresh
+status 1
+empty stdout
+[!windows] cmpvars stderr want/to-43.txt HERE
+[windows] cmpvars stderr want/to-43-windows.txt HERE
+
+# Neither refusal changed the record: under lab it has lab, which storage
+# add registered, and lab/atlas/runs/42, both in work.
+varve find lab -o json
+stdin stdout
+exec jq -e '.total == 2 and ([.items[].path] | sort) == [$ENV.LAB, $ENV.LAB + "/atlas/runs/42"] and all(.items[]; .storage_id == $ENV.FS)'
+
+-- lab/atlas/runs/42/out.bin --
+0123456789
+-- lab/atlas/tmp/keep --
+kept
+-- want/to-atlas.txt --
+error: lab/link/../atlas has a .. after the symbolic link @HERE@/lab/link; without following the link it is @HERE@/lab/atlas
+  to name the folder you mean: type its path without ..
+-- want/to-43.txt --
+error: lab/link/42/../43 has a .. after the symbolic link @HERE@/lab/link; without following the link it is @HERE@/lab/link/43
+  to name the folder you mean: type its path without ..
+-- want/to-atlas-windows.txt --
+error: lab/link/../atlas has a .. after the symbolic link @HERE@\lab\link; without following the link it is @HERE@\lab\atlas
+  to name the folder you mean: type its path without ..
+-- want/to-43-windows.txt --
+error: lab/link/42/../43 has a .. after the symbolic link @HERE@\lab\link; without following the link it is @HERE@\lab\link\43
+  to name the folder you mean: type its path without ..

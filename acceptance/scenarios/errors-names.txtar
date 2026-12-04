@@ -1,0 +1,39 @@
+# errors-names: a slug or an ID that names nothing recorded, as a storage,
+# before a colon, as a cloud account, a machine or an inventory. Each says
+# so and, where there is a list, how to see it.
+
+
+varve machine edit --slug devbox
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+
+! varve storage show wrok
+status 1
+cmp stderr want/storage-misspelt.txt
+! varve show wrok:atlas
+status 1
+empty stdout
+cmp stderr want/head-misspelt.txt
+! varve cloud-account show lab-aws
+status 1
+cmp stderr want/no-such-cloud-account.txt
+! varve machine show laptop
+status 1
+cmp stderr want/no-such-machine.txt
+! varve inventory show inv_d6jd41gfctc5g3p2m7j0
+status 1
+cmp stderr want/no-such-inventory.txt
+
+-- want/storage-misspelt.txt --
+error: no Filesystem or Bucket is called "wrok"
+  to see what is recorded: varve storage list
+-- want/head-misspelt.txt --
+error: no machine, Filesystem or Bucket is called "wrok"
+  to see what is recorded: varve storage list
+-- want/no-such-cloud-account.txt --
+error: no cloud account is called "lab-aws"
+  to see what is recorded: varve cloud-account list
+-- want/no-such-machine.txt --
+error: no machine is called "laptop"
+-- want/no-such-inventory.txt --
+error: no inventory has the ID inv_d6jd41gfctc5g3p2m7j0
+  to see what is recorded: varve inventory list

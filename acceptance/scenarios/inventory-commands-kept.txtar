@@ -1,0 +1,143 @@
+# A refresh from a listing keeps a path it found nothing at, when it may
+# not call it gone, and says by which rule: "registered after the read
+# began" for a path registered after a whole listing began, and "the read
+# left something out" for any such path once the listing left anything out,
+# a rule that comes first. No count or size is printed.
+
+cp $SCENARIO_HELPERS/closed.sh closed.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/place-storage.jq place.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'the unreadable-directory fixture requires POSIX chmod 000 permissions'
+
+exec sh where.sh mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+# Skipped: a mount that already belongs to a record or is too big to list;
+# one this user cannot read whole, which no listing would read whole
+# (whole.sh asks find and df); and a user whom a mode of 000 does not stop,
+# as root, for whom no listing leaves a folder out. Each helper makes the
+# program named, and PATH is the scenario's own bin alone while the
+# condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+exec sh whole.sh on-a-mount-not-read-whole
+exec sh closed.sh where-no-mode-closes-a-folder
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+[exec:on-a-mount-not-read-whole] skip 'this user cannot read the whole mount that holds the work directory; run the suite with TMPDIR on a mount of its own, such as a tmpfs'
+[exec:where-no-mode-closes-a-folder] skip 'this user opens a folder of mode 000, as root does; run the suite as a user a mode stops'
+env PATH=$HOSTPATH
+
+exec jq -r .lab place.json
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/data
+varve inventory create work
+capture FIRST stdout '\A(inv_[0-9a-v]{19}[0g]) '
+varve inventory create work
+capture SECOND stdout '\A(inv_[0-9a-v]{19}[0g]) '
+
+# lab/later is registered after both listings began, with nothing there.
+# This user reads the whole mount (whole.sh) and the suite runs this
+# scenario alone on it, so each listing should leave nothing out. The path
+# is read from both, each receipt is one of the two rules, and at least one
+# must be the rule of a path registered later: a command line that always
+# says the read left something out fails here.
+varve inventory use $FIRST
+varve register lab/later --no-refresh
+varve storage edit work --no-live-listing
+varve refresh lab/later
+capture REASON stdout '\A[^\n]*, and (it was registered after the read began|the read left something out)$'
+capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/later.txt LAB REASON REGISTERED
+empty stderr
+cp stdout kept-first.txt
+varve inventory use $SECOND
+varve refresh lab/later
+capture REASON stdout '\A[^\n]*, and (it was registered after the read began|the read left something out)$'
+cmpvars stdout want/later.txt LAB REASON REGISTERED
+empty stderr
+cp stdout kept-second.txt
+exec cat kept-first.txt kept-second.txt
+stdout '^Kept work:.*lab/later as it was: nothing was found there, and it was registered after the read began$'
+
+# This listing leaves lab/locked out, as ls shows, on every machine the
+# scenario runs on. lab/after, registered after it began with nothing
+# there, is kept because the read left something out.
+mkdir lab/locked
+chmod 000 lab/locked
+! exec ls lab/locked
+varve inventory create work
+stdout ', in use\n$'
+chmod 755 lab/locked
+varve register lab/after --no-refresh
+varve refresh lab/after
+capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/after.txt LAB REGISTERED
+empty stderr
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+gamma
+-- want/later.txt --
+Kept work:@LAB@/later as it was: nothing was found there, and @REASON@
+Path:           work:@LAB@/later
+Registered:     @REGISTERED@
+Path measured:  never
+-- want/after.txt --
+Kept work:@LAB@/after as it was: nothing was found there, and the read left something out
+Path:           work:@LAB@/after
+Registered:     @REGISTERED@
+Path measured:  never
+-- whole.sh --
+# Makes the program bin/$1 when this user cannot read the whole of the
+# mount that holds this folder: a folder on it cannot be opened, or
+# another mount is below it. A listing of such a mount leaves something
+# out whatever the scenario does. find and df say so, not Varve.
+#
+# Another scenario of the suite may close a folder of its own on the same
+# mount for a moment. So a folder that cannot be opened counts only when
+# three looks, a second apart, each meet one.
+set -eu
+mount=$(sh where.sh mount)
+
+looks=0
+while [ "$looks" -lt 3 ]; do
+	if ! LC_ALL=C find "$mount" -xdev 2>&1 >/dev/null | grep 'Permission denied' >/dev/null; then
+		break
+	fi
+	looks=$((looks + 1))
+	if [ "$looks" -lt 3 ]; then
+		sleep 1
+	fi
+done
+
+# A row of df -P is read as where.sh reads one; -a adds the mounts that
+# hold no blocks, such as /proc.
+below=$(df -aP 2>/dev/null | awk -v mount="$mount" '
+	NR > 1 && match($0, / +(-|[0-9]+) +(-|[0-9]+) +(-|-?[0-9]+) +(-|[0-9]+%) +/) {
+		point = substr($0, RSTART + RLENGTH)
+		top = mount
+		sub(/\/$/, "", top)
+		if (point != mount && index(point, top "/") == 1)
+			count++
+	}
+	END { print count + 0 }')
+
+if [ "$looks" -eq 3 ] || [ "$below" -gt 0 ]; then
+	mkdir -p bin
+	printf '#!/bin/sh\n' >"bin/$1"
+	chmod +x "bin/$1"
+fi

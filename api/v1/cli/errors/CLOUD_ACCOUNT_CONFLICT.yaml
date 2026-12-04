@@ -1,0 +1,2 @@
+  - code: CLOUD_ACCOUNT_CONFLICT
+    sentence: 'Identify the conflicting cloud account setting or the account ID it already has. [Rules](spec/cli/errors-storage.md#the-cloud-account-conflict-sentence).'

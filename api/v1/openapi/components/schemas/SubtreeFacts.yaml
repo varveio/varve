@@ -1,0 +1,65 @@
+# Measure rules: spec/api/schemas/Measure.md
+type: object
+description: Everything at or under one address, summed by the rule of a `Measure` (*A sum of what is known*).
+required: [file_count, size_bytes, allocated_bytes, unsized_files, unmeasured_entries, last_modified_at]
+properties:
+  file_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      Files and objects at or under the address. Folders are not
+      counted. A file with several hard links counts once. A listing
+      of names alone is the exception: it does not record which names
+      are one file, so it counts every name, and a file with several
+      hard links once for each name; a live read and every other
+      listing count it once.
+  size_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      The sum of the lengths that the listing the facts come from
+      records for the files counted (`Measure`, *A sum of what is
+      known*); never a guess, and never a 0 that stands for one. A
+      sum that is known to be 0 is 0: no file counted, or every
+      file counted known to be empty. `file_count` means the same
+      whether this is null or not.
+  allocated_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      The allocated blocks that the listing the facts come from
+      records for the entries on this Filesystem, folders and
+      symbolic links included, counting a hard-linked file once
+      (`Measure`, *A sum of what is known*). Null for a Bucket,
+      which has none to measure. It is known or not apart from
+      `size_bytes`: a listing may record space on disk and no
+      lengths, and a listing of names alone records neither.
+  unsized_files:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The files counted, as `file_count` counts them, whose length the listing does not record.
+  unmeasured_entries:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The entries whose space on disk the listing does not record; 0 for a Bucket.
+  last_modified_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+    description: The newest modification time among the files counted; null when none carries one.
+example:
+  file_count: 1204
+  size_bytes: 52143817216
+  allocated_bytes: 52144021504
+  unsized_files: 0
+  unmeasured_entries: 0
+  last_modified_at: '2026-11-20T09:12:44.000000000Z'

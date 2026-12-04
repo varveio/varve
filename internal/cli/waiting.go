@@ -1,0 +1,424 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/varveio/swath/reader/du/tree"
+
+	"github.com/varveio/varve/internal/apiv1"
+)
+
+// The first and the longest pause between two getInventory calls while a
+// command waits for a listing (api/v1/spec/cli/waiting-for-a-listing.md).
+// The longest is under the waiting line's second, so that each frame
+// shows a newer answer and a listing that has ended is seen within half a
+// second.
+const (
+	firstPoll = 100 * time.Millisecond
+	lastPoll  = 500 * time.Millisecond
+)
+
+// waitInventory asks getInventory again until the inventory has ended and
+// returns it as that last answer gave it. When standard error is a
+// terminal it shows the listing's progress there meanwhile, whatever
+// standard output is and never with -o json, and clears it before it
+// returns and before each --verbose line of a request. An interrupt ends
+// the wait with the context's error.
+func (s *session) waitInventory(ctx context.Context, inventory apiv1.Inventory, slug string) (apiv1.Inventory, error) {
+	ended, _, err := s.waitListing(ctx, inventory, slug)
+	return ended, err
+}
+
+// waitListing is waitInventory, and also returns the body of the last
+// getInventory answer as it was answered: nil when the listing had ended
+// already and nothing was asked. It asks at its own pace, one request at
+// a time, and shows the progress at the line's, from the last answer,
+// while a request is on its way too.
+func (s *session) waitListing(ctx context.Context, inventory apiv1.Inventory, slug string) (apiv1.Inventory, []byte, error) {
+	progress := s.listingProgress(slug, time.Now())
+	defer progress.clear()
+
+	var body []byte
+	var asking *inventoryPoll
+	pause := firstPoll
+	poll := time.NewTimer(pause)
+	defer poll.Stop()
+	frame := time.NewTimer(firstFrame)
+	defer frame.Stop()
+	for listingActive(inventory.Status) {
+		select {
+		case <-ctx.Done():
+			// The request, which ctx ends, writes nothing after the wait.
+			if asking != nil {
+				<-asking.answered
+			}
+			return inventory, body, ctx.Err()
+		case <-frame.C:
+			// A frame follows the --verbose line of a request, whole.
+			if asking != nil {
+				<-asking.sent
+			}
+			progress.show(inventory, time.Now())
+			frame.Reset(redrawEvery)
+		case <-poll.C:
+			// The --verbose line of the request begins a line of its own.
+			if s.app.verbose() {
+				progress.clear()
+			}
+			asking = s.askInventory(ctx, inventory.ID)
+		case answer := <-asking.answer():
+			asking = nil
+			if answer.err != nil {
+				return inventory, body, answer.err
+			}
+			if answer.response.JSON200 == nil {
+				return inventory, body, unexpected(answer.response.Status())
+			}
+			inventory = *answer.response.JSON200
+			body = answer.response.Body
+
+			pause = min(2*pause, lastPoll)
+			poll.Reset(pause)
+		}
+	}
+
+	return inventory, body, nil
+}
+
+// inventoryPoll is one getInventory request on its way. sent is closed
+// once its --verbose line has been written, before the request goes out,
+// or once it has failed before that; answered carries its one answer.
+type inventoryPoll struct {
+	sent     chan struct{}
+	answered chan inventoryAnswer
+}
+
+// inventoryAnswer is what a getInventory request came back with.
+type inventoryAnswer struct {
+	response *apiv1.GetInventoryResponse
+	err      error
+}
+
+// askInventory starts a getInventory request for the inventory id.
+func (s *session) askInventory(ctx context.Context, id string) *inventoryPoll {
+	poll := &inventoryPoll{sent: make(chan struct{}), answered: make(chan inventoryAnswer, 1)}
+	go func() {
+		// The request editor runs on this goroutine, before the request
+		// goes out.
+		closed := false
+		sent := func() {
+			if !closed {
+				closed = true
+				close(poll.sent)
+			}
+		}
+		response, err := s.client.GetInventoryWithResponse(ctx, id, func(context.Context, *http.Request) error {
+			sent()
+			return nil
+		})
+		sent()
+		poll.answered <- inventoryAnswer{response, err}
+	}()
+
+	return poll
+}
+
+// answer is the channel of the request's answer, nil when there is no
+// request, so that a select never takes it.
+func (p *inventoryPoll) answer() <-chan inventoryAnswer {
+	if p == nil {
+		return nil
+	}
+
+	return p.answered
+}
+
+// listingActive reports whether a listing is still on its way. The wait
+// stops at any other status, so a status this build does not know ends
+// it rather than holding the command for ever.
+func listingActive(status apiv1.InventoryStatus) bool {
+	switch status {
+	case apiv1.InventoryStatusPending, apiv1.InventoryStatusRunning, apiv1.InventoryStatusCancelling:
+		return true
+	default:
+		return false
+	}
+}
+
+// putInUse reports whether a listing that has ended was put in use: it
+// completed and its use_error is null.
+func putInUse(inventory apiv1.Inventory) bool {
+	return inventory.Status == apiv1.InventoryStatusCompleted && inventory.UseError == nil
+}
+
+// listingEnd is the exit of a command that waited for a listing: nil when
+// the listing was put in use, errReported (exit 1) for any other end.
+func listingEnd(inventory apiv1.Inventory) error {
+	if putInUse(inventory) {
+		return nil
+	}
+
+	return errReported
+}
+
+// reportListingEnd writes why a listing that was waited for was not put
+// in use, when its answer says, and ends the command with exit 1. slug is
+// the storage it lists.
+func (s *session) reportListingEnd(inventory apiv1.Inventory, slug string) error {
+	stderr := s.command.ErrOrStderr()
+	switch {
+	case inventory.Status == apiv1.InventoryStatusFailed && inventory.Error != nil:
+		s.app.writeDiagnostic(stderr, "error", false, "", failureText{sentence: "the listing of " + slug + " failed: " + inventory.Error.Message}, nil, nil)
+	case inventory.Status == apiv1.InventoryStatusCompleted && inventory.UseError != nil:
+		s.app.writeDiagnostic(stderr, "error", false, "", failureText{sentence: inventory.ID + " was not put in use: " + inventory.UseError.Message}, nil, nil)
+	}
+
+	return listingEnd(inventory)
+}
+
+// writeStarted writes the answer of a command given --no-wait: the
+// inventory's line, or the answer itself in JSON.
+func (s *session) writeStarted(writer io.Writer, body []byte, started apiv1.CreateInventoryResult) error {
+	if s.app.format == formatJSON {
+		return writeJSON(writer, body)
+	}
+
+	_, err := fmt.Fprintln(writer, inventoryLine(started.Inventory))
+	return err
+}
+
+// inventoryLine formats the inventory's ID and status, followed by
+// " (N files, SIZE)" when completed and ", in use" when in use.
+// When the file count is a lower bound, it has an "at least" prefix.
+// A Filesystem's SIZE is its space on disk, "4.0 KiB on disk". A null
+// size is "—".
+func inventoryLine(inventory apiv1.Inventory) string {
+	line := inventory.ID + " " + string(inventory.Status)
+	if result := inventory.Result; inventory.Status == apiv1.InventoryStatusCompleted && result != nil {
+		figure := sizeOrUnknown(result.SizeBytes)
+		if onDisk(inventory.StorageID) {
+			figure = onDiskText(result.AllocatedBytes)
+		}
+		line += " (" + lowerBound(fileCount(result.FileCount), inventoryResultIsLowerBound(result)) + ", " + figure + ")"
+	}
+	if inventory.InUse {
+		line += ", in use"
+	}
+
+	return printable(line)
+}
+
+// The waiting line keeps swath list's pace: its first frame a second
+// after the wait begins, so that a listing that ends sooner shows none,
+// then a frame every second drawn over the last.
+const (
+	firstFrame  = time.Second
+	redrawEvery = time.Second
+)
+
+// The parts of a frame, as swath list draws them: an indent, and its
+// fields apart, each dimmed but the second, the entries, which is
+// accented. ESC [2K erases the whole line under a redrawn frame.
+const (
+	frameIndent    = "  "
+	frameSeparator = " · "
+	eraseLine      = "\x1b[2K"
+	dimColour      = "\x1b[2m"
+	accentColour   = "\x1b[36m"
+	resetColour    = "\x1b[0m"
+)
+
+// listingProgress is the waiting line: how far a listing has got, on a
+// terminal's standard error. Its writer is nil when standard error is not
+// a terminal, and with -o json, and then it shows nothing.
+type listingProgress struct {
+	writer io.Writer
+	slug   string
+	colour bool
+	// began is when the wait began, from which the time shown.
+	began time.Time
+	shown bool
+
+	// The entries and the time of the last frame, from which the rate.
+	lastEntries int64
+	lastAt      time.Time
+}
+
+// listingProgress is the waiting line of a wait for the listing of the
+// storage slug that begins at began.
+func (s *session) listingProgress(slug string, began time.Time) listingProgress {
+	writer, colour := s.app.progressWriter()
+	return listingProgress{writer: writer, slug: slug, colour: colour, began: began}
+}
+
+// show draws a frame of inventory, the last answer, at now.
+func (p *listingProgress) show(inventory apiv1.Inventory, now time.Time) {
+	if p.writer == nil {
+		return
+	}
+	drawFrame(p.writer, p.fields(inventory, now), p.colour)
+	p.shown = true
+}
+
+// clear removes the frame, so what follows it on standard error begins a
+// clean line.
+func (p *listingProgress) clear() {
+	if p.shown {
+		eraseFrame(p.writer)
+		p.shown = false
+	}
+}
+
+// progressWriter is where a command a runs shows a line of progress, the
+// waiting line or the line of a list that takes time, and whether in
+// colour: nil when standard error is not a terminal, and with -o json.
+func (a *app) progressWriter() (io.Writer, bool) {
+	if a.format == formatJSON || a.screen.progress == nil {
+		return nil, false
+	}
+
+	return a.screen.progress, !a.flags.noColor && a.env.get("NO_COLOR") == "" && a.env.get("TERM") != "dumb"
+}
+
+// drawFrame draws fields as one frame over the last on writer, a
+// terminal, cut at its width.
+func drawFrame(writer io.Writer, fields []string, colour bool) {
+	width, _ := terminalWidth(writer)
+	_, _ = io.WriteString(writer, "\r"+eraseLine+frameLine(fields, width, colour))
+}
+
+// eraseFrame removes the frame drawn last on writer.
+func eraseFrame(writer io.Writer) {
+	_, _ = io.WriteString(writer, "\r"+eraseLine)
+}
+
+// fields are a frame's fields at now, most important first, as swath
+// list's: the phase and the storage, the entries listed, their figure
+// (frameFigure), the time waited, and the rate since the last frame with
+// the listing's average. Like swath's, no percentage and no time left: a
+// listing has no denominator.
+func (p *listingProgress) fields(inventory apiv1.Inventory, now time.Time) []string {
+	var entries int64
+	figure := frameFigure(inventory.StorageID, inventory.Progress)
+	average := 0.0
+	if progress := inventory.Progress; progress != nil {
+		entries = progress.EntryCount
+		if started := inventory.AttemptStartedAt; started != nil {
+			if listed := progress.UpdatedAt.Sub(started.Time); listed > 0 {
+				average = float64(entries) / listed.Seconds()
+			}
+		}
+	}
+	rate := average
+	if !p.lastAt.IsZero() && now.After(p.lastAt) {
+		rate = float64(entries-p.lastEntries) / now.Sub(p.lastAt).Seconds()
+	}
+	p.lastEntries, p.lastAt = entries, now
+
+	noun := "entries"
+	if entries == 1 {
+		noun = "entry"
+	}
+	fields := []string{listingPhase(inventory.Status) + " " + printable(p.slug), tree.Grouped(entries) + " " + noun}
+	if figure != "" {
+		fields = append(fields, figure)
+	}
+
+	return append(fields,
+		elapsed(now.Sub(p.began))+" elapsed",
+		fmt.Sprintf("%s entries/s (avg %s)", tree.Grouped(int64(max(rate, 0)+0.5)), tree.Grouped(int64(average+0.5))),
+	)
+}
+
+// frameFigure is a frame's figure of the listing of the storage with ID
+// storageID at progress, nil before its first: a Bucket's size once it is
+// more than nothing, and a Filesystem's space on disk, "0 B on disk" when
+// that is known to be nothing and "— on disk" while it is unknown.
+func frameFigure(storageID string, progress *apiv1.InventoryProgress) string {
+	if !onDisk(storageID) {
+		if progress != nil && progress.SizeBytes > 0 {
+			return tree.Size(progress.SizeBytes)
+		}
+		return ""
+	}
+
+	if progress == nil || progress.AllocatedBytes == nil {
+		return unknownCell + " on disk"
+	}
+	return tree.Size(*progress.AllocatedBytes) + " on disk"
+}
+
+// listingPhase is the first word of a frame: starting before the listing
+// runs, as swath's before its first request.
+func listingPhase(status apiv1.InventoryStatus) string {
+	switch status {
+	case apiv1.InventoryStatusPending:
+		return "starting"
+	case apiv1.InventoryStatusRunning:
+		return "listing"
+	default:
+		return printable(string(status))
+	}
+}
+
+// elapsed is a time as swath list shows it: 12.3s, 4m05s, 2h03m.
+func elapsed(d time.Duration) string {
+	seconds := int64(d / time.Second)
+	switch {
+	case seconds < 60:
+		return fmt.Sprintf("%.1fs", float64(d.Milliseconds())/1000)
+	case seconds < 3600:
+		return fmt.Sprintf("%dm%02ds", seconds/60, seconds%60)
+	default:
+		return fmt.Sprintf("%dh%02dm", seconds/3600, seconds%3600/60)
+	}
+}
+
+// frameLine is fields as one frame, as swath list joins them: the whole
+// trailing fields that would pass width (0: no bound) are left out, since
+// a line that wraps strands its end under the next frame, and a first
+// field wider than width is cut.
+func frameLine(fields []string, width int, colour bool) string {
+	var line strings.Builder
+	line.WriteString(frameIndent)
+	cells := tree.Cells(frameIndent)
+	for i, field := range fields {
+		separator := frameSeparator
+		if i == 0 {
+			separator = ""
+		}
+		n := tree.Cells(separator + field)
+		if width > 0 && cells+n > width {
+			break
+		}
+		cells += n
+
+		style := dimColour
+		if i == 1 {
+			style = accentColour
+		}
+		line.WriteString(coloured(colour, dimColour, separator) + coloured(colour, style, field))
+	}
+
+	if cells == tree.Cells(frameIndent) && len(fields) > 0 {
+		return coloured(colour, dimColour, tree.Clip(frameIndent+fields[0], width))
+	}
+	return line.String()
+}
+
+// coloured is text in style, when colour is on and there is text.
+func coloured(colour bool, style, text string) string {
+	if !colour || text == "" {
+		return text
+	}
+
+	return style + text + resetColour
+}

@@ -1,0 +1,8 @@
+type: string
+description: >-
+  What a mount is. `local` is a filesystem on a block device, and
+  the machine's root whatever its type; `host_share` a folder shared
+  from a host (virtiofs, 9p); `network` a network share; `memory` a
+  filesystem kept in memory; `fuse` a FUSE mount.
+enum: [local, host_share, network, memory, fuse]
+example: local

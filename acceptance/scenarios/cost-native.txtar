@@ -1,0 +1,320 @@
+# A Bucket of Amazon S3 itself is priced at Amazon's own list for its
+# region, us-east-1 here, with no assumed mark: GLACIER_IR has a price
+# there and OUTPOSTS has none. The Bucket's inventory is imported, so that
+# nothing is asked of Amazon.
+#
+# provider.py answers as an S3 endpoint for example-kept, with the classes
+# Amazon names (native-classes): cold/2019.tar, 290,000 GiB, is GLACIER_IR
+# at $0.004 a GiB-month, $1,160; mix/odd/b.dat, 3 GiB, is OUTPOSTS; the
+# other objects are STANDARD at $0.023 (see the scenario cost). Its
+# listing, taken through the endpoint into one record, is made a listing
+# of s3://example-kept and imported into another.
+
+cp $SCENARIO_HELPERS/cost-summary-kept-gcs.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-cost.jq cost.jq
+cp $SCENARIO_HELPERS/cost-summary-groups.jq groups.jq
+
+freeport PROVIDER
+exec python3 provider.py $PROVIDER native-classes &
+waitfor tcp 127.0.0.1:$PROVIDER
+env STORAGE_EMULATOR_HOST=127.0.0.1:$PROVIDER
+
+env VARVE_HOME=$WORK/endpoint-home
+varve storage add s3://example-kept --slug endpoint --s3-region us-east-1 --endpoint-url http://127.0.0.1:$PROVIDER --s3-path-style
+varve inventory create endpoint --anonymous -o json
+capture LISTING stdout '"location": *"([^"]+)"'
+cp stdout created.json
+exec jq -r .inventory.result.listing_finished_at created.json
+capture AT stdout '^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)\r?$'
+exists asked
+rm asked
+exec sh native-listing.sh $LISTING native-listing
+varve du endpoint: -o json
+stdin stdout
+exec jq -e '.classes[0].storage_class == "GLACIER_IR" and .classes[-1].storage_class == "OUTPOSTS"'
+
+env VARVE_HOME=$WORK/native-home
+varve storage add s3://example-kept --slug priced --s3-region us-east-1
+capture BK stdout '^ID: +(bk_[0-9a-v]{20})$'
+varve inventory import priced native-listing
+
+varve du priced:
+capture STAMP stdout '\AInventory as of ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC) · [0-9]+[smhd] ago$'
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/priced.txt STAMP AGE
+varve du priced: --by class
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/classes.txt STAMP AGE
+varve du priced: --by class --sort cost
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
+cmpvars stdout want/classes-by-cost.txt STAMP AGE
+
+varve du priced: -o tsv
+cmpvars stdout want/priced.tsv BK AT
+varve du priced: -d 2 -o json
+stdin stdout
+exec jq -S -f cost.jq
+cmp stdout want/priced.json
+
+# find --group-by names Amazon's price line, of the place, and no mark.
+varve register priced:atlas/ --no-refresh --tag project=atlas
+varve register priced:mix/ --no-refresh --tag project=mix
+varve find priced: --group-by project -o json
+stdin stdout
+exec jq -c --arg key project -f groups.jq
+cmp stdout want/priced-project.json
+
+# With a GCS Bucket that has no price line, an S3 Bucket with no
+# inventory in use and two folders of a disk, as in cost-find and
+# cost-find-owner. lab/runs holds 2 files of 9 B and lab/solo one of 3 B.
+varve storage add gs://example-unplaced --slug unplaced
+varve inventory create unplaced --anonymous
+exists asked
+rm asked
+varve register unplaced:atlas/ --no-refresh
+varve storage add s3://example-other --slug other --s3-region us-east-1
+varve register other:atlas/ --no-refresh --tag project=atlas
+varve find --group-by project -o json
+stdin stdout
+exec jq -c --arg key project -f groups.jq
+cmp stdout want/project.json
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/runs --tag owner=dana
+varve register lab/solo --tag owner=sam
+varve tag priced:atlas/ owner=dana --no-refresh
+varve register priced:cold/ --no-refresh --tag owner=lee
+varve register unplaced:logs/ --no-refresh --tag owner=lee
+varve find --group-by owner -o json
+stdin stdout
+exec jq -c --arg key owner -f groups.jq
+cmp stdout want/owner.json
+
+absent asked
+
+-- lab/runs/a.txt --
+four
+-- lab/runs/b.txt --
+abc
+-- lab/solo/c.txt --
+ab
+-- want/priced.txt --
+Inventory as of @STAMP@ · @AGE@
+PATH     FILES       SIZE  COST/MO
+priced:  1,507  334.1 TiB  ≥$2,358
+cold/        1  283.2 TiB   $1,160
+atlas/       2   50.8 TiB   $1,196
+mix/         2  103.0 GiB      ≥$2
+logs/    1,500    1.5 MiB      <$1
+empty/       1        0 B       $0
+-- want/classes.txt --
+Inventory as of @STAMP@ · @AGE@
+CLASS       FILES       SIZE  COST/MO
+GLACIER_IR      1  283.2 TiB   $1,160
+STANDARD    1,505   50.9 TiB   $1,199
+OUTPOSTS        1    3.0 GiB        —
+-- want/classes-by-cost.txt --
+Inventory as of @STAMP@ · @AGE@
+CLASS       FILES       SIZE  COST/MO
+STANDARD    1,505   50.9 TiB   $1,199
+GLACIER_IR      1  283.2 TiB   $1,160
+OUTPOSTS        1    3.0 GiB        —
+-- want/priced.tsv --
+storage_id	path	file_count	size_bytes	monthly_usd	observed_at	allocated_bytes	coverage	unpriced_objects	unpriced_bytes	price_basis	unsized_files	unmeasured_entries
+@BK@		1507	367341038170212	2358.530033	@AT@	\N	full	1	3221225472	provider	0	0
+@BK@	cold/	1	311385128960000	1160.000000	@AT@	\N	full	0	0	provider	0	0
+@BK@	atlas/	2	55845312266240	1196.230000	@AT@	\N	full	0	0	provider	0	0
+@BK@	mix/	2	110595407872	2.300000	@AT@	\N	full	1	3221225472	provider	0	0
+@BK@	logs/	1500	1536000	0.000033	@AT@	\N	full	0	0	provider	0	0
+@BK@	empty/	1	0	0.000000	@AT@	\N	full	0	0	provider	0	0
+-- want/priced-project.json --
+["partition",[["partition",["aws-s3","us-east-1","USD"]]],[["atlas",1,2,55845312266240,["1196.230000",0,0],0],["mix",1,2,110595407872,["2.300000",1,3221225472],0]]]
+-- want/project.json --
+["mixed",[["partition",null],["partition",["aws-s3","us-east-1","USD"]],["subtree",null]],[["atlas",2,2,55845312266240,["1196.230000",0,0],1],["mix",1,2,110595407872,["2.300000",1,3221225472],0]]]
+-- want/owner.json --
+["mixed",[["partition",null],["partition",["aws-s3","us-east-1","USD"]],["subtree",null],["subtree",null]],[["dana",2,4,55845312266249,["1196.230000",2,9],1],["lee",2,1501,311385130496000,["1160.000000",1500,1536000],0],["sam",1,1,3,null,1]]]
+-- native-listing.sh --
+# Keep the listed objects and remove endpoint identity from the fixture copy.
+set -eu
+cp -R "$1" "$2"
+jq '.extensions.swath.source = {kind: "s3", uri: "s3://example-kept", container: "example-kept"}' "$1/manifest.json" >"$2/manifest.json"
+-- want/priced.json --
+{
+  "children": [
+    {
+      "children": [],
+      "cost": {
+        "billable_bytes": 311385128960000,
+        "monthly_usd": "1160.000000",
+        "objects_at_minimum": 0,
+        "price_basis": "provider",
+        "unpriced_bytes": 0,
+        "unpriced_objects": 0
+      },
+      "files": 1,
+      "path": "cold/",
+      "size": 311385128960000
+    },
+    {
+      "children": [
+        {
+          "children": [],
+          "cost": {
+            "billable_bytes": 55834574848000,
+            "monthly_usd": "1196.000000",
+            "objects_at_minimum": 0,
+            "price_basis": "provider",
+            "unpriced_bytes": 0,
+            "unpriced_objects": 0
+          },
+          "files": 1,
+          "path": "atlas/2026/",
+          "size": 55834574848000
+        },
+        {
+          "children": [],
+          "cost": {
+            "billable_bytes": 10737418240,
+            "monthly_usd": "0.230000",
+            "objects_at_minimum": 0,
+            "price_basis": "provider",
+            "unpriced_bytes": 0,
+            "unpriced_objects": 0
+          },
+          "files": 1,
+          "path": "atlas/drafts/",
+          "size": 10737418240
+        }
+      ],
+      "cost": {
+        "billable_bytes": 55845312266240,
+        "monthly_usd": "1196.230000",
+        "objects_at_minimum": 0,
+        "price_basis": "provider",
+        "unpriced_bytes": 0,
+        "unpriced_objects": 0
+      },
+      "files": 2,
+      "path": "atlas/",
+      "size": 55845312266240
+    },
+    {
+      "children": [
+        {
+          "children": [],
+          "cost": {
+            "billable_bytes": 0,
+            "monthly_usd": null,
+            "objects_at_minimum": 0,
+            "price_basis": null,
+            "unpriced_bytes": 3221225472,
+            "unpriced_objects": 1
+          },
+          "files": 1,
+          "path": "mix/odd/",
+          "size": 3221225472
+        }
+      ],
+      "cost": {
+        "billable_bytes": 107374182400,
+        "monthly_usd": "2.300000",
+        "objects_at_minimum": 0,
+        "price_basis": "provider",
+        "unpriced_bytes": 3221225472,
+        "unpriced_objects": 1
+      },
+      "files": 2,
+      "path": "mix/",
+      "size": 110595407872
+    },
+    {
+      "children": [],
+      "cost": {
+        "billable_bytes": 1536000,
+        "monthly_usd": "0.000033",
+        "objects_at_minimum": 0,
+        "price_basis": "provider",
+        "unpriced_bytes": 0,
+        "unpriced_objects": 0
+      },
+      "files": 1500,
+      "path": "logs/",
+      "size": 1536000
+    },
+    {
+      "children": [],
+      "cost": {
+        "billable_bytes": 0,
+        "monthly_usd": "0.000000",
+        "objects_at_minimum": 0,
+        "price_basis": "provider",
+        "unpriced_bytes": 0,
+        "unpriced_objects": 0
+      },
+      "files": 1,
+      "path": "empty/",
+      "size": 0
+    }
+  ],
+  "classes": [
+    {
+      "cost": {
+        "billable_bytes": 311385128960000,
+        "monthly_usd": "1160.000000",
+        "objects_at_minimum": 0,
+        "price_basis": "provider",
+        "unpriced_bytes": 0,
+        "unpriced_objects": 0
+      },
+      "files": 1,
+      "size": 311385128960000,
+      "storage_class": "GLACIER_IR"
+    },
+    {
+      "cost": {
+        "billable_bytes": 55952687984740,
+        "monthly_usd": "1198.530033",
+        "objects_at_minimum": 0,
+        "price_basis": "provider",
+        "unpriced_bytes": 0,
+        "unpriced_objects": 0
+      },
+      "files": 1505,
+      "size": 55952687984740,
+      "storage_class": "STANDARD"
+    },
+    {
+      "cost": {
+        "billable_bytes": 0,
+        "monthly_usd": null,
+        "objects_at_minimum": 0,
+        "price_basis": null,
+        "unpriced_bytes": 3221225472,
+        "unpriced_objects": 1
+      },
+      "files": 1,
+      "size": 3221225472,
+      "storage_class": "OUTPOSTS"
+    }
+  ],
+  "cost": {
+    "billable_bytes": 367337816944740,
+    "monthly_usd": "2358.530033",
+    "objects_at_minimum": 0,
+    "price_basis": "provider",
+    "unpriced_bytes": 3221225472,
+    "unpriced_objects": 1
+  },
+  "files": 1507,
+  "path": "",
+  "pricing": [
+    "aws-s3",
+    "us-east-1",
+    {},
+    "USD",
+    true,
+    "provider"
+  ],
+  "size": 367341038170212
+}

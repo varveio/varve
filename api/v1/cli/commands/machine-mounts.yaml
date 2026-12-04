@@ -1,0 +1,35 @@
+  - name: machine mounts
+    summary: Show mounted disks and which to add
+    usage: varve machine mounts [MACHINE]
+    operation: listMachineMounts
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve reads the server machine's current mount table and the
+      record. It shows which mounts you have already added and which to
+      add next. You can run this command before naming the machine. It
+      walks no disks and changes nothing.
+    arguments:
+      - name: MACHINE
+        optional: true
+        help: A machine's slug or ID; this record's own when left out
+    flags:
+      - name: all
+        sends: 'all: true'
+        help: Also show hidden mounts, such as boot partitions and loop devices
+    columns:
+      mounts:
+        - [PATH, path, '']
+        - [KIND, kind, '']
+        - [TYPE, filesystem_type, '']
+        - [SIZE, space.total_bytes, 'Total capacity of the mounted disk. [Rules](spec/cli/commands/machine-mounts.md#the-size-column).']
+        - [FREE, space.available_bytes, '']
+        - [ADD, recommendation, '`add`, `skip` or `hide`']
+        - [STORAGE, storage_id, 'With a Filesystem recorded at this mount, show its name. Otherwise leave the table cell empty. [Rules](spec/cli/commands/machine-mounts.md#the-storage-column).']
+        - [DEVICE, device, wide]
+        - [LABEL, label, wide]
+        - [MARKER, marker_recommended, 'wide; `yes`, `no` or `—`']
+        - [COVERED-BY, covered_by, wide]
+        - [NOTES, notes, 'Wide output describes the mount and what a Filesystem walk leaves out. [Rules](spec/cli/commands/machine-mounts.md#the-notes-column).']
+    examples:
+      - varve machine mounts
+      - varve machine mounts --all -o json

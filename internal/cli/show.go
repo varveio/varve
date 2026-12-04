@@ -1,0 +1,356 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+)
+
+// readLimit bounds one command that reads the record.
+const readLimit = 30 * time.Second
+
+func (a *app) newShow() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "show TARGET",
+		Short: "Show one registered path",
+		Args:  operands([]string{"TARGET"}, 0, false),
+	}
+	operationCommand(command)
+	setSingleRecordTSV(command)
+
+	command.RunE = func(command *cobra.Command, args []string) error {
+		typed, err := a.readTarget(args[0])
+		if err != nil {
+			return err
+		}
+
+		return a.run(command, readRecord, readLimit, func(ctx context.Context, s *session) error {
+			at, err := s.resolve(ctx, typed)
+			if err != nil {
+				return err
+			}
+
+			response, err := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path})
+			if err != nil {
+				return s.explainUnregisteredShow(ctx, at, err)
+			}
+			if response.JSON200 == nil {
+				return unexpected(response.Status())
+			}
+			if a.format == formatJSON {
+				return writeJSON(command.OutOrStdout(), response.Body)
+			}
+
+			if a.format == formatTSV {
+				return s.writePathTSV(ctx, command.OutOrStdout(), response.JSON200)
+			}
+
+			cost := s.readPathCost(ctx, at, response.JSON200.Observation)
+			return s.writePath(command.OutOrStdout(), at, *response.JSON200, cost)
+		})
+	}
+
+	return command
+}
+
+// explainUnregisteredShow adds the tags that would apply to the requested
+// path, using the nearest registration named by the refusal.
+func (s *session) explainUnregisteredShow(ctx context.Context, at resolved, err error) error {
+	var failure *apierr.Error
+	if s.app.format == formatJSON || !errors.As(err, &failure) || failure.Code() != apierr.CodePathNotRegistered {
+		return err
+	}
+	nearest, ok := failure.Details()["nearest_registered_path"].(string)
+	if !ok {
+		return err
+	}
+
+	response, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: nearest})
+	if readErr != nil || response.JSON200 == nil || len(response.JSON200.EffectiveTags) == 0 {
+		return err
+	}
+
+	details := failureDetails(failure.Details())
+	text := s.describeWithDetails(ctx, failure, details)
+	for i, line := range s.app.effectiveTagLines(at, response.JSON200.EffectiveTags, &nearest) {
+		if i == 0 {
+			text.steps = append(text.steps, step{"Tags", line})
+		} else {
+			text.steps = append(text.steps, step{text: "      " + line})
+		}
+	}
+
+	return explained(failure, text)
+}
+
+// writePath writes a registered path as labelled lines (cli.yaml, show's
+// `lines`). Values are escaped here.
+func (s *session) writePath(writer io.Writer, at resolved, path apiv1.Path, cost string) error {
+	if err := writeFields(writer, s.pathFields(at, path, cost)); err != nil {
+		return err
+	}
+	if observation := path.Observation; observation != nil && observation.Subtree != nil {
+		_, allocated, _ := observedSizes(observation)
+		s.noteMeasureLeftOut(printableTarget(at.at(path.Path)), observation.Subtree.UnsizedFiles, observation.Subtree.UnmeasuredEntries, allocated)
+	}
+	s.noteUnreadObservation(path)
+	if path.Observation != nil && path.Observation.Exclusions != nil {
+		s.app.noteOtherDisks(s.command, path.Observation.Exclusions.NestedMount)
+	}
+	return nil
+}
+
+func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field {
+	address := at.at(path.Path)
+	lines := []field{{"Path", printableTarget(address)}}
+	if form := formToType(address); formsToType && form != "" {
+		lines = append(lines, field{"Type as", form})
+	}
+	if path.Description != nil {
+		lines = append(lines, field{"Description", printable(*path.Description)})
+	}
+	lines = append(lines, field{"Registered", lineTime(path.RegisteredAt)})
+	if len(path.EffectiveTags) > 0 {
+		lines = append(lines, field{"Tags", strings.Join(s.app.effectiveTagLines(at, path.EffectiveTags, nil), "\n")})
+	}
+	if len(path.Attributes) > 0 {
+		lines = append(lines, field{"Attributes", attributeLines(path.Attributes)})
+	}
+	lines = append(lines, observationFields(path.Observation, onDisk(string(path.StorageID)))...)
+	if cost != "" {
+		lines = append(lines, field{"Cost", cost})
+	}
+
+	return lines
+}
+
+// readPathCost is the value of show's Cost line for the path at, whose
+// stored observation is observation, or "" when the line is left out.
+func (s *session) readPathCost(ctx context.Context, at resolved, observation *apiv1.Observation) string {
+	if at.storage.Kind != apiv1.StorageKindBucket || at.storage.InventoryID == nil {
+		return ""
+	}
+
+	response, err := s.client.GetUsageWithResponse(ctx, string(at.storage.ID), &apiv1.GetUsageParams{Path: &at.path, Depth: new(0)})
+	if err == nil && response.JSON200 == nil {
+		err = unexpected(response.Status())
+	}
+
+	var refusal *apierr.Error
+	if errors.As(err, &refusal) && refusal.Code() == apierr.CodeInventoryNotUsable && refusal.Details()["reason"] == "outside_prefix" {
+		// The inventory in use is a listing of one prefix that does not
+		// cover the path, so it has no cost for it.
+		return ""
+	}
+	if err != nil {
+		s.app.warn(s.command, "the cost of "+printableTarget(at.address())+" could not be read: "+err.Error())
+		return ""
+	}
+
+	usage := response.JSON200
+	if measuredAfterUnlisted(usage, observation) {
+		return "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was measured after it"
+	}
+	cost := usage.EstimatedStorageCost
+	if !hasAmount(cost) {
+		return ""
+	}
+
+	bounded := cost.UnpricedObjects > 0 || usage.Coverage == apiv1.CoverageTruncated
+	line := lowerBound(costLabel(cost, bounded), bounded) + " a month, storage only. Inventory as of " + lineTime(usage.ObservedAt)
+	if unpriced := unpricedCostLabel(cost); unpriced != "" {
+		line += "; " + unpriced + " have no price"
+	}
+	if note := priceListNote(usage.Pricing); note != "" {
+		line += ". Estimated " + note
+	}
+
+	return line + "\n" + costQualifiers(usage)
+}
+
+// costQualifiers are the lines under the first of show's Cost line: the
+// estimate with its price table's day, or what deleting saves where no
+// table is named, and where they apply Intelligent-Tiering's tier and
+// Azure's namespace.
+func costQualifiers(usage *apiv1.PathUsage) string {
+	var lines []string
+	if usage.Pricing != nil {
+		lines = append(lines, estimateNote(usage.Pricing.RatesAsOf.Time, false))
+	} else {
+		lines = append(lines, savingLine)
+	}
+	if tierAssumed(usage.Classes) {
+		lines = append(lines, tierLine)
+	}
+	if isAzure(usage.Pricing) {
+		lines = append(lines, azureLine)
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// measuredAfterUnlisted reports that the inventory usage report was read from
+// has nothing at the path, and the path's stored observation, made after
+// that inventory's listing ended, found something there: the inventory's
+// zero is then no figure for the path.
+func measuredAfterUnlisted(usage *apiv1.PathUsage, observation *apiv1.Observation) bool {
+	if usage.Kind != nil || observation == nil || observation.Kind == apiv1.ObservedKindAbsent {
+		return false
+	}
+
+	return observation.ObservedAt.Time.After(usage.ObservedAt.Time)
+}
+
+// observationFields are the lines of what the last refresh found; disk
+// says that it is of a Filesystem, whose space on disk leads.
+func observationFields(observation *apiv1.Observation, disk bool) []field {
+	if observation == nil {
+		return []field{{"Path measured", "never"}}
+	}
+
+	// A live figure a refresh wrote into an inventory names that inventory
+	// too; it is still a live measurement.
+	refreshed := lineTime(observation.ObservedAt) + ", live"
+	if observation.Source == apiv1.SourceInventory && observation.InventoryID != nil {
+		refreshed = lineTime(observation.ObservedAt) + ", inventory " + printable(string(*observation.InventoryID))
+	}
+	lines := []field{
+		{"Path measured", refreshed},
+		{"Kind", printable(string(observation.Kind))},
+	}
+	if observation.Kind != apiv1.ObservedKindAbsent {
+		lines = append(lines, field{"Coverage", printable(string(observation.Coverage))})
+	}
+
+	bounded := observationIsLowerBound(observation)
+	subtree := observation.Subtree
+	if subtree != nil {
+		lines = append(lines, field{"Files", lowerBound(FormatCount(subtree.FileCount), bounded)})
+	}
+
+	size, allocated, modified := observedSizes(observation)
+	if observation.Subtree != nil || observation.Entry != nil {
+		if disk {
+			lines = append(lines, field{"On disk", figureLine(allocated, bounded)})
+		}
+		lines = append(lines, field{"Size", figureLine(size, bounded)})
+	}
+	if modified != nil {
+		lines = append(lines, field{"Modified", lowerBound(lineTime(*modified), bounded)})
+	}
+
+	if exclusions := observation.Exclusions; exclusions != nil {
+		if text := exclusionCounts(exclusions); text != "" {
+			lines = append(lines, field{"Exclusions", text})
+		}
+	}
+
+	return lines
+}
+
+// figureLine is a size as the value of a line: "at least" before a lower
+// bound, and "—" when it is null where there is something to size, which is
+// unknown and no lower bound (api/v1/spec/cli/output-coverage.md#unknown-and-incomplete-sizes, *Text for
+// people*).
+func figureLine(size *int64, bounded bool) string {
+	if size == nil {
+		return unknownCell
+	}
+
+	return lowerBound(formatBytes(*size), bounded)
+}
+
+func observationIsLowerBound(observation *apiv1.Observation) bool {
+	return observation != nil && observation.Coverage == apiv1.CoverageTruncated && observation.UnreadEntriesOnly == nil
+}
+
+func (s *session) noteUnreadObservation(path apiv1.Path) {
+	observation := path.Observation
+	if observation == nil || observation.Coverage != apiv1.CoverageTruncated || observation.UnreadEntriesOnly == nil {
+		return
+	}
+
+	s.app.noteUnreadEntries(s.command, *observation.UnreadEntriesOnly, observation.Source == apiv1.SourceInventory && path.Path != "")
+}
+
+func exclusionCounts(exclusions *apiv1.Exclusions) string {
+	var counts []string
+	for _, reason := range []struct {
+		name  string
+		count int64
+	}{
+		{"permission_denied", exclusions.PermissionDenied},
+		{"symlink", exclusions.Symlink},
+		{"over_budget", exclusions.OverBudget},
+		{"io_error", exclusions.IoError},
+	} {
+		if reason.count != 0 {
+			counts = append(counts, fmt.Sprintf("%s=%d", reason.name, reason.count))
+		}
+	}
+	return strings.Join(counts, ", ")
+}
+
+// observedSizes are the size, allocated size and last modification of an
+// observation: the entry's for a file or object, the subtree's otherwise.
+func observedSizes(observation *apiv1.Observation) (*int64, *int64, *apiv1.Timestamp) {
+	if observation == nil {
+		return nil, nil, nil
+	}
+
+	isEntry := observation.Kind == apiv1.ObservedKindFile || observation.Kind == apiv1.ObservedKindObject
+	switch {
+	case observation.Subtree != nil && !isEntry:
+		subtree := observation.Subtree
+		return subtree.SizeBytes, subtree.AllocatedBytes, subtree.LastModifiedAt
+	case observation.Entry != nil:
+		entry := observation.Entry
+		return entry.SizeBytes, entry.AllocatedBytes, entry.LastModifiedAt
+	default:
+		return nil, nil, nil
+	}
+}
+
+// effectiveTagLines lists effective tags in key order. When showing an
+// unregistered child, direct tags name the registration they came from.
+func (a *app) effectiveTagLines(at resolved, tags apiv1.EffectiveTags, directFrom *string) []string {
+	items := make([]string, 0, len(tags))
+	for _, key := range slices.Sorted(maps.Keys(tags)) {
+		tag := tags[key]
+		item := printable(key + "=" + tag.Value)
+		origin := directFrom
+		if tag.Inherited {
+			origin = tag.InheritedFrom
+		}
+		if origin != nil {
+			from := at.at(*origin)
+			item += "  (from " + printableTarget(from) + ")"
+		}
+		items = append(items, item)
+	}
+
+	return items
+}
+
+// attributeLines lists attributes in key order, one a line.
+func attributeLines(attributes apiv1.Attributes) string {
+	items := make([]string, 0, len(attributes))
+	for _, key := range slices.Sorted(maps.Keys(attributes)) {
+		items = append(items, printable(key+"="+attributeText(attributes[key])))
+	}
+
+	return strings.Join(items, "\n")
+}

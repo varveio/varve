@@ -1,0 +1,188 @@
+# interface-help-cloud-account: the help page of each cloud-account
+# command, compared whole with the page api/v1/cli.yaml gives it, as help
+# prints it and as --help does. Reading help creates no record.
+
+varve help cloud-account
+cmp stdout help/cloud-account.txt
+varve cloud-account --help
+cmp stdout help/cloud-account.txt
+varve help cloud-account add
+cmp stdout help/cloud-account-add.txt
+varve cloud-account add --help
+cmp stdout help/cloud-account-add.txt
+varve help cloud-account list
+cmp stdout help/cloud-account-list.txt
+varve cloud-account list --help
+cmp stdout help/cloud-account-list.txt
+varve help cloud-account show
+cmp stdout help/cloud-account-show.txt
+varve cloud-account show --help
+cmp stdout help/cloud-account-show.txt
+varve help cloud-account edit
+cmp stdout help/cloud-account-edit.txt
+varve cloud-account edit --help
+cmp stdout help/cloud-account-edit.txt
+varve help cloud-account remove
+cmp stdout help/cloud-account-remove.txt
+varve cloud-account remove --help
+cmp stdout help/cloud-account-remove.txt
+
+absent $VARVE_HOME
+-- help/cloud-account.txt --
+Manage cloud accounts in the record.
+
+Use the record to track which cloud accounts your Buckets belong to.
+
+Usage:
+  varve cloud-account COMMAND
+
+Commands:
+  add     Add a cloud account to the record
+  list    List recorded cloud accounts
+  show    Show a recorded cloud account
+  edit    Edit a recorded cloud account
+  remove  Remove a cloud account from the record
+
+Global flags:
+  -h, --help      Show this help
+      --no-color  Never use color
+  -v, --verbose   Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+
+Run "varve cloud-account COMMAND --help" for a command.
+-- help/cloud-account-add.txt --
+Add a cloud account to the record.
+
+Varve records an AWS account, a Google Cloud project or an Azure
+subscription so you can link Buckets to it. Varve contacts no provider
+and stores no credentials. If the details match an existing cloud
+account, Varve returns it unchanged.
+
+Usage:
+  varve cloud-account add NAME
+
+Examples:
+  varve cloud-account add 'Lab AWS' --provider aws --slug lab-aws --account-id 123456789012
+
+Flags:
+      --account-id ID         Record the provider's ID for the cloud account
+  -d, --description TEXT      Set the description
+      --provider PROVIDER     Choose aws, gcp or azure (required)
+      --s3-profile NAME       The AWS profile that reads its buckets
+      --slug SLUG             The handle to give it
+  -t, --tag KEY=VALUE         Set a tag (repeatable)
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/cloud-account-list.txt --
+List recorded cloud accounts.
+
+Varve reads the record and shows how many Buckets link to each cloud
+account. By default, the list shows up to 100 cloud accounts. Use --all
+to see the full list.
+
+Usage:
+  varve cloud-account list
+
+Examples:
+  varve cloud-account list
+
+Flags:
+      --all                   Print every row
+  -L, --limit N               Print at most N rows, up to 1000 (default 100)
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+      --no-truncate           Never cut a long path to fit the terminal
+  -o, --output FORMAT         How to print the result: table, wide, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/cloud-account-show.txt --
+Show a recorded cloud account.
+
+Give the cloud account's slug or ID, or a unique name without a slash
+or colon. Varve reads its details from the record, including the number
+of linked Buckets.
+
+Usage:
+  varve cloud-account show CLOUD_ACCOUNT
+
+Examples:
+  varve cloud-account show lab-aws
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/cloud-account-edit.txt --
+Edit a recorded cloud account.
+
+Varve reads the cloud account and sets or clears the values you
+name with flags. Changing the slug keeps existing Bucket links.
+Changing or clearing the AWS profile affects reads of linked S3
+Buckets that have no profile of their own.
+
+Usage:
+  varve cloud-account edit CLOUD_ACCOUNT
+
+Examples:
+  varve cloud-account edit lab-aws --tag billing=grant-7 --s3-profile lab-readonly
+
+Flags:
+      --account-id ID         Set the provider's ID in the record
+  -d, --description TEXT      Set the description
+      --name NAME             Set the cloud account's display name
+      --remove-account-id     Clear the provider's ID from the record
+      --remove-description    Remove the description
+      --remove-s3-profile     Forget the AWS profile
+      --remove-tag KEY        Remove a tag (repeatable)
+      --s3-profile NAME       The AWS profile that reads its buckets
+      --slug SLUG             A new slug
+  -t, --tag KEY=VALUE         Set a tag (repeatable)
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/cloud-account-remove.txt --
+Remove a cloud account from the record.
+
+Unlink any Buckets before you remove the cloud account. Varve deletes
+the entry from the record, prints its former details and makes no
+changes at the provider.
+
+Usage:
+  varve cloud-account remove CLOUD_ACCOUNT
+
+Examples:
+  varve cloud-account remove lab-aws
+
+Global flags:
+      --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL          Use the server at URL instead of the record on this machine
+  -h, --help                  Show this help
+      --no-color              Never use color
+      --no-header             Leave out the header row
+  -o, --output FORMAT         How to print the result: table, tsv or json
+      --token-file FILE       Read the server's token from FILE
+  -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace

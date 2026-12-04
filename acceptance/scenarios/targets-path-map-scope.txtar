@@ -1,0 +1,113 @@
+# targets-path-map-scope: VARVE_PATH_MAP is for a path typed as a path of
+# this machine and for nothing else. A file:// URI, slug:path and the PATH
+# of storage add, which names a folder on the server's machine, are read
+# as they are; output is not mapped back; and a map that cannot be read
+# is a mistake of the command line only for a command that reads such a
+# path.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program targets-on-a-marked-disk. A path map separates its entries with
+# commas and splits each at its first '=', so odd.sh makes the program
+# targets-in-a-folder-with-a-comma where this folder's path holds either.
+# A condition names a program bare, so PATH is those programs' folder
+# alone while the conditions are read.
+exec sh where.sh marker targets-on-a-marked-disk
+exec sh odd.sh targets-in-a-folder-with-a-comma
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:targets-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:targets-in-a-folder-with-a-comma] skip 'the path of the work directory holds a comma or an equals sign, which a path map cannot carry'
+env PATH=$HOSTPATH
+
+# HERE is this folder as the system resolves it, LAB the registered path
+# of lab, both worked out without Varve.
+exec sh where.sh here
+capture HERE stdout
+[windows] env SEP='\'
+[!windows] env SEP='/'
+exec sh where.sh uri
+capture HEREURI stdout
+[windows] env ALIAS=${HERE}${SEP}workspaces
+[!windows] env ALIAS=/workspaces
+[windows] env BAD=${HERE}${SEP}nowhere
+[!windows] env BAD=/nowhere
+exec sh lab-path.sh
+capture LAB stdout
+
+varve machine edit --slug devbox
+capture MCH stdout '^ID: +(mch_[0-9a-v]{19}[0g])$'
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve storage add s3://example-archive --slug archive-lab --s3-region us-east-1 --endpoint-url https://minio.lab.example:9000
+varve register lab/atlas --no-refresh
+
+env VARVE_PATH_MAP=${HERE}${SEP}lab=devbox:$BAD
+varve show $HEREURI/lab/atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+varve show work:$LAB/atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+varve storage add lab/atlas -o json
+stdin stdout
+exec jq -e --arg fs $FS --arg path $LAB/atlas '.created == false and .storage.id == $fs and .registration_result.registration.path == $path'
+
+# The map wrote nothing: the record has the paths it had, printed as they
+# are. The address of lab/atlas is written work:LAB/atlas before nothing
+# else is looked for, since LAB may itself hold the word.
+env VARVE_PATH_MAP=${ALIAS}${SEP}proj=devbox:${HERE}${SEP}lab
+varve find ${ALIAS}${SEP}proj${SEP}atlas
+stdout '^work:'${LAB@R}'/atlas +— +— +— +never$'
+stdin stdout
+exec jq -Rr --arg address work:$LAB/atlas 'split($address) | join("work:LAB/atlas")'
+! stdout workspaces
+
+exec jq -n --arg target ${ALIAS}${SEP}proj '$target'
+capture BADMAP stdout
+env VARVE_PATH_MAP=${ALIAS}${SEP}proj
+! varve show lab/atlas
+status 2
+empty stdout
+cmpvars stderr want/bad-map.txt BADMAP
+varve show work:$LAB/atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+varve storage list -o json
+stdin stdout
+exec jq -e '.total == 3 and [.items[] | [.slug, .kind]] == [["archive", "bucket"], ["archive-lab", "bucket"], ["work", "filesystem"]]'
+env VARVE_PATH_MAP=
+varve show lab/atlas -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/atlas.txt FS LAB
+
+-- lab/atlas/README.md --
+Atlas.
+-- lab/atlas2/README.md --
+Not atlas.
+-- lab/archive/keep.txt --
+A folder that has the Bucket's slug for its name.
+-- odd.sh --
+# Makes the program bin/$1 when the path of this folder holds a comma or
+# an equals sign.
+set -eu
+case $(pwd -P) in
+*,* | *=*)
+	mkdir -p bin
+	printf '#!/bin/sh\n' >"bin/$1"
+	chmod +x "bin/$1"
+	;;
+esac
+-- want/bad-map.txt --
+error: VARVE_PATH_MAP: @BADMAP@ has no =
+  see: varve show --help
+-- want/atlas.txt --
+["@FS@","@LAB@/atlas"]

@@ -1,0 +1,573 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/varveio/swath/objfile"
+	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/reader/listing"
+	swathlocal "github.com/varveio/swath/source/local"
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/usage"
+)
+
+// inventoryObserver observes registered Bucket paths from one Swath run,
+// attached or imported, through its Summarize answer. Every result is
+// observed at the run's publication time. checkKeys walks the whole run
+// first, so an import refuses a key the reader refuses, such as one holding
+// a NUL. readError maps a failed read: an attached run's refusal asks for
+// another attachment, an imported one's names the directory's dataset as
+// invalid. Close releases an attached run's lease.
+type inventoryObserver struct {
+	unreadEntriesOnly *int64
+	inventory         swathsource.Inventory
+	checkKeys         bool
+	publishedAt       time.Time
+	version           string
+	readError         func(context.Context, error) error
+	release           func()
+}
+
+// ListingPublishedAt reads when the listing handle names was published, as
+// its manifest says, refusing a manifest other than the one handle names
+// (storage.ListingPublication).
+func (resolver *refreshObserverResolver) ListingPublishedAt(ctx context.Context, handle storage.InventoryHandleRecord) (time.Time, error) {
+	metadata, err := pinnedListingMetadata(ctx, handle)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if metadata.PublishedAt == nil {
+		return time.Time{}, refuseInventory("the manifest records no publication time")
+	}
+	return *metadata.PublishedAt, nil
+}
+
+// ListingSpace returns the pinned Filesystem listing's recorded volume space,
+// or nil for a Bucket listing or one without a complete measurement.
+func (resolver *refreshObserverResolver) ListingSpace(ctx context.Context, handle storage.InventoryHandleRecord) (*usage.FilesystemSpace, error) {
+	metadata, err := pinnedListingMetadata(ctx, handle)
+	if err != nil {
+		return nil, err
+	}
+	if metadata.Source == nil || metadata.Source.Kind == nil || *metadata.Source.Kind != "local" {
+		return nil, nil
+	}
+	return filesystemSpace(metadata), nil
+}
+
+func pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRecord) (reader.Metadata, error) {
+	listing, err := openRecordedDataset(ctx, handle, nil)
+	if err != nil {
+		return reader.Metadata{}, err
+	}
+	defer func() { _ = listing.Close() }()
+
+	return listing.dataset.Metadata(), nil
+}
+
+// ListingOnDevice reports whether the top level of the listing handle names
+// fits a root on device (listingOnDevice), refusing a manifest other than
+// the one handle names (storage.ListingVolume).
+func (resolver *refreshObserverResolver) ListingOnDevice(ctx context.Context, binding storage.RefreshBinding, handle storage.InventoryHandleRecord, device *uint64, rootID *storage.VolumeID) (bool, error) {
+	if storage.DifferentVolumeID(rootID, handle.VolumeID) {
+		return false, nil
+	}
+
+	if handle.ScopePrefix != "" {
+		if !binding.OnThisMachine() {
+			return false, nil
+		}
+		source, err := bindingInventorySource(binding)
+		if err != nil {
+			return false, err
+		}
+		canonical, placed, placedID := placeImportFolder(ctx, source.root, handle.ScopePrefix)
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if placed == nil || canonical != handle.ScopePrefix || device != nil && *placed != *device ||
+			storage.DifferentVolumeID(rootID, placedID) || storage.DifferentVolumeID(handle.VolumeID, placedID) {
+			return false, nil
+		}
+		device = placed
+	}
+	if device == nil {
+		return resolver.ListingVolumeMatches(ctx, binding, handle.VolumeID)
+	}
+
+	opened, err := openRecordedDataset(ctx, handle, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = opened.Close() }()
+
+	inventory, err := swathsource.OpenInventory(opened.dataset)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = inventory.Close() }()
+
+	return listingOnDevice(ctx, inventory, *device, scopeKey(opened.dataset.Metadata()))
+}
+
+// ListingVolumeMatches compares the recorded listing identity with an opened
+// local root. Without either observation the existing checks decide.
+func (resolver *refreshObserverResolver) ListingVolumeMatches(ctx context.Context, binding storage.RefreshBinding, recorded *storage.VolumeID) (bool, error) {
+	if recorded == nil || !binding.OnThisMachine() {
+		return true, nil
+	}
+	source, err := bindingInventorySource(binding)
+	if err != nil {
+		return false, err
+	}
+	root, err := localfs.OpenSearchDirectory(ctx, source.root)
+	if err != nil {
+		return true, ctx.Err()
+	}
+	defer root.Close()
+
+	live, err := resolver.readVolumeID(ctx, root)
+	return !storage.DifferentVolumeID(recorded, live), err
+}
+
+func (resolver *refreshObserverResolver) readVolumeID(ctx context.Context, root *os.File) (*storage.VolumeID, error) {
+	if resolver.volumeProbe != nil {
+		return resolver.volumeProbe.ReadVolumeID(ctx, root)
+	}
+
+	var probe swathlocal.VolumeProbe
+	return probe.ReadVolumeID(ctx, root)
+}
+
+// listingOnDevice reports whether the listing's top level fits a root on
+// device: every entry directly in the root that is not a directory, and
+// every directory there the listing entered, is on device, and when any
+// entry there records a device, one is on device. A directory on another
+// device that the listing did not enter may be a mount point. A listing
+// that records no device at its top level fits any device.
+func listingOnDevice(ctx context.Context, inventory swathsource.Lister, device uint64, prefix []byte) (bool, error) {
+	recorded, matched := false, false
+	request := listing.PageRequest{Prefix: prefix, Limit: 1000}
+	for {
+		page, err := inventory.Page(ctx, request)
+		if err != nil {
+			return false, err
+		}
+
+		for _, entry := range page.Entries {
+			if entry.Device == nil {
+				continue
+			}
+			recorded = true
+			if *entry.Device == device {
+				matched = true
+				continue
+			}
+			if entry.Kind != listing.KindDir {
+				return false, nil
+			}
+
+			held, err := inventory.Page(ctx, listing.PageRequest{Prefix: entry.Key, Limit: 1})
+			if err != nil {
+				return false, err
+			}
+			if len(held.Entries) > 0 {
+				return false, nil
+			}
+		}
+
+		if page.Next == "" {
+			return matched || !recorded, nil
+		}
+		request.Token = page.Next
+	}
+}
+
+// ResolveInventory leases the attached run captured before allocation from
+// the inventory browser, which opens and validates it once and shares it with
+// browsing. When the browser finds the version handle names gone and the
+// record at a later one, nothing is read: the refresh is
+// storage.ErrInventoryVersionChanged, and reads the record again. A
+// Bucket's run is observed through its summary; a Filesystem's, when it
+// feeds refresh (filesystemRefreshRefusal), by the live observer's rules.
+func (resolver *refreshObserverResolver) ResolveInventory(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
+	if ctx == nil || resolver == nil || resolver.version == "" || id.Type != extid.Bucket && id.Type != extid.Filesystem {
+		return nil, errors.New("refresh observer: invalid inventory resolver")
+	}
+	if resolver.inventories == nil {
+		return nil, apierr.New(apierr.CodeCapabilityUnavailable, "inventory refresh is unavailable", nil)
+	}
+	if err := binding.Validate(); err != nil {
+		return nil, err
+	}
+	source, err := bindingInventorySource(binding)
+	if err != nil {
+		return nil, err
+	}
+
+	lease, err := resolver.inventories.acquire(ctx, source, id, handle)
+	if err != nil {
+		return nil, inventoryRefreshError(ctx, err)
+	}
+	if lease.handle.ManifestSHA256 != handle.ManifestSHA256 {
+		lease.release()
+		return nil, storage.ErrInventoryVersionChanged
+	}
+	metadata := lease.listing.Metadata()
+	if id.Type == extid.Filesystem {
+		if err := filesystemRefreshRefusal(metadata); err != nil {
+			lease.release()
+			return nil, err
+		}
+	}
+	inventory, err := swathsource.OpenInventory(lease.listing.dataset)
+	if err != nil {
+		lease.release()
+		return nil, inventoryRefreshError(ctx, err)
+	}
+
+	if id.Type == extid.Filesystem {
+		var lister swathsource.Lister = inventory
+		var manifestPrefix string
+		if handle.ScopePrefix != "" {
+			lister, err = newScopedLister(ctx, inventory, scopeKey(metadata))
+			if err != nil {
+				_ = inventory.Close()
+				lease.release()
+				return nil, inventoryRefreshError(ctx, err)
+			}
+			manifestPrefix = source.filesystemScope(metadata).manifestPrefix()
+		}
+		listed := localfs.Inventory{
+			Lister:            lister,
+			Excluded:          metadata.Coverage.Exclusions,
+			Unreadable:        unreadEntries(metadata),
+			UnreadEntriesOnly: handle.UnreadEntriesOnly,
+			ListedAt:          handle.PublishedAt,
+			OpenRootDevice:    rootDeviceOpener(binding, source.root),
+		}
+		if handle.ScopePrefix == "" {
+			listed.RootAllocatedBytes = manifestRootAllocatedBytes(metadata)
+		}
+
+		return &filesystemInventoryObserver{inventory: listed, version: resolver.version, release: lease.release, scopePrefix: handle.ScopePrefix, manifestPrefix: manifestPrefix}, nil
+	}
+	return &inventoryObserver{unreadEntriesOnly: handle.UnreadEntriesOnly, inventory: inventory, publishedAt: handle.PublishedAt, version: resolver.version, readError: inventoryRefreshError, release: lease.release}, nil
+}
+
+// rootDeviceOpener opens the Filesystem's root at root for
+// localfs.Inventory.OpenRootDevice, which a refresh from a listing calls
+// only when the listing shows no device for the root. It is nil for a
+// Filesystem on another machine: a path on this server is not its root, so
+// its device stays unknown.
+func rootDeviceOpener(binding storage.RefreshBinding, root string) func(context.Context) *uint64 {
+	if !binding.OnThisMachine() {
+		return nil
+	}
+	return func(ctx context.Context) *uint64 {
+		return openedRootDevice(ctx, root)
+	}
+}
+
+// recheckManifest reads the manifest of the version the handle records
+// again (openRecordedDataset) and refuses one that is not that version: an
+// inventory the browser holds open is reused only while the manifest it was
+// opened from is still the one there.
+func recheckManifest(ctx context.Context, handle storage.InventoryHandleRecord) error {
+	current, err := openRecordedDataset(ctx, handle, nil)
+	if err != nil {
+		return err
+	}
+	_ = current.Close()
+	return nil
+}
+
+// filesystemRefreshRefusal is the one rule for which Filesystem inventory
+// in use may feed a refresh: a listing that reached
+// the end of its scope, which use admitted (acceptRecordedScope), kept to its root's
+// filesystem, with each entry's stat read. Unreadable entries do not refuse
+// it: the refresh truncates every directory it measures
+// (localfs.Inventory.Unreadable). Any other is browsed and summarized only,
+// and is refused here as INVALID_REQUEST with the reason, before anything is
+// observed:
+//
+//   - a listing that crossed onto other devices holds what a live walk
+//     never enters, and nothing in it tells a mount point from the tree,
+//     while one kept to one filesystem entered a directory only on the
+//     root's device;
+//   - a listing of names alone has no space on disk, device or link count
+//     to measure with.
+func filesystemRefreshRefusal(metadata reader.Metadata) error {
+	if metadata.Coverage == nil {
+		return refusedRefreshSource("coverage absent", nil)
+	}
+	if !stopsAtMounts(metadata) {
+		var cause error
+		if collectedTier(metadata) != namesTier {
+			cause = storage.ErrNotOneFilesystem
+		}
+		return refusedRefreshSource("the listing was not kept to one filesystem, so mount points in it cannot be told from the tree", cause)
+	}
+	// The producer chooses the tier. A reader interprets the persisted
+	// tier without substituting the one this host would collect.
+	switch tier := collectedTier(metadata); tier {
+	case "stat", "statx", "links":
+		return nil
+	default:
+		return refusedRefreshSource(fmt.Sprintf("collected.metadata %q: the listing did not read each entry's space on disk, device and links", tier), nil)
+	}
+}
+
+// namesTier is the metadata tier of a local listing of names alone, which
+// nothing can measure: browsing counts its names and the usage report refuses it.
+const namesTier = "names"
+
+// collectedTier is the metadata tier the manifest says the listing read,
+// or "" when it says none.
+func collectedTier(metadata reader.Metadata) string {
+	if metadata.Collected == nil || metadata.Collected.Metadata == nil {
+		return ""
+	}
+	return *metadata.Collected.Metadata
+}
+
+// refusedRefreshSource is the error of a refresh that would read an
+// inventory in use that may only be browsed.
+func refusedRefreshSource(reason string, cause error) error {
+	return apierr.Wrap(apierr.CodeInvalidRequest, "attached Swath inventory cannot feed a refresh: "+reason+"; it is browsed only", map[string]any{"reasons": []string{reason}}, cause)
+}
+
+// filesystemInventoryObserver observes registered Filesystem paths from
+// the Filesystem's inventory in use, by the live observer's rules over the
+// listing (localfs.ObserveInventory). Every result is observed at the
+// run's publication time. Close releases the run's lease.
+type filesystemInventoryObserver struct {
+	inventory      localfs.Inventory
+	version        string
+	release        func()
+	scopePrefix    string
+	manifestPrefix string
+}
+
+// ObserveMany returns one result per captured path, in order, from one
+// walk of the listing under the addressed path. Limits are not accepted:
+// an inventory is read whole.
+func (observer *filesystemInventoryObserver) ObserveMany(ctx context.Context, target observation.Target, paths []string, limits observation.Limits) ([]observation.TargetResult, error) {
+	if ctx == nil || observer == nil || observer.inventory.Lister == nil {
+		return nil, errors.New("inventory observer: invalid observer")
+	}
+	if limits != (observation.Limits{}) {
+		return nil, errors.New("inventory observer: limits are not supported")
+	}
+
+	requested := paths
+	if observer.scopePrefix != observer.manifestPrefix {
+		target.Path = importManifestPath(observer.scopePrefix, observer.manifestPrefix, target.Path)
+		requested = make([]string, len(paths))
+		for i, path := range paths {
+			requested[i] = importManifestPath(observer.scopePrefix, observer.manifestPrefix, path)
+		}
+	}
+
+	// The walk reads every row under the addressed path once, so it bypasses
+	// the run's byte cache rather than evicting the pages browsing revisits.
+	results, err := localfs.ObserveInventory(objfile.WithCacheMode(ctx, objfile.CacheBypass), observer.inventory, target, requested, observer.version)
+	if err != nil {
+		return nil, inventoryRefreshError(ctx, err)
+	}
+	if observer.scopePrefix != observer.manifestPrefix {
+		// The folder of a listing of its own rows has no row, as the root
+		// has none: localfs.ObserveInventory left it out of its space on
+		// disk.
+		for i := range results {
+			results[i].Path = paths[i]
+		}
+	}
+	return results, nil
+}
+
+func relativeInventoryPath(folder, path string) string {
+	if path == folder {
+		return ""
+	}
+	return strings.TrimPrefix(path, folder+"/")
+}
+
+// Close closes the lister and releases the run's lease; it is idempotent.
+func (observer *filesystemInventoryObserver) Close() error {
+	if observer == nil || observer.inventory.Lister == nil {
+		return nil
+	}
+	err := observer.inventory.Lister.Close()
+	if observer.release != nil {
+		observer.release()
+	}
+	return err
+}
+
+// ObserveMany returns one result per captured path, in order, from one
+// Summarize call. Limits are not accepted: an inventory is read whole.
+func (observer *inventoryObserver) ObserveMany(ctx context.Context, target observation.Target, paths []string, limits observation.Limits) ([]observation.TargetResult, error) {
+	if ctx == nil || observer == nil || observer.inventory == nil || observer.readError == nil {
+		return nil, errors.New("inventory observer: invalid observer")
+	}
+	if limits != (observation.Limits{}) {
+		return nil, errors.New("inventory observer: limits are not supported")
+	}
+	if len(paths) == 0 || paths[0] != target.Path {
+		return nil, errors.New("inventory observer: captured targets must begin with the addressed prefix")
+	}
+
+	// The summary reads every selected row once, so it bypasses an attached
+	// run's byte cache rather than evicting the pages browsing revisits.
+	summaries, err := observer.summarize(objfile.WithCacheMode(ctx, objfile.CacheBypass), paths)
+	if err != nil {
+		return nil, observer.readError(ctx, err)
+	}
+	if len(summaries) != len(paths) {
+		return nil, errors.New("inventory observer: summaries do not match the requested paths")
+	}
+
+	results := make([]observation.TargetResult, len(paths))
+	for index, path := range paths {
+		result, meaningful, err := inventoryResult(path, summaries[index], observer.publishedAt, observer.version)
+		if result.Coverage == observation.CoverageTruncated {
+			result.UnreadEntriesOnly = observer.unreadEntriesOnly
+		}
+		if err != nil {
+			return nil, observer.readError(ctx, err)
+		}
+		results[index] = observation.TargetResult{Path: path, Meaningful: meaningful, Result: result}
+	}
+	return results, nil
+}
+
+// summarize asks the run for every path's summary, after the key check when
+// the observer makes one. A path ending in "/", and "", is the subtree of
+// that key prefix, the object at exactly the key included; any other path
+// is its exact key.
+func (observer *inventoryObserver) summarize(ctx context.Context, paths []string) ([]listing.TargetSummary, error) {
+	if observer.checkKeys {
+		ignore := func(listing.WalkBatch) error { return nil }
+		if _, err := observer.inventory.Walk(ctx, listing.WalkRequest{}, ignore); err != nil {
+			return nil, err
+		}
+	}
+
+	targets := make([]listing.Target, len(paths))
+	for index, path := range paths {
+		targets[index] = listing.Target{Key: []byte(path), Subtree: path == "" || strings.HasSuffix(path, "/")}
+	}
+	summaries, _, err := observer.inventory.Summarize(ctx, targets, listing.SummaryOptions{})
+	return summaries, err
+}
+
+// Close closes the lister and releases the run's lease; it is idempotent.
+func (observer *inventoryObserver) Close() error {
+	if observer == nil || observer.inventory == nil {
+		return nil
+	}
+	err := observer.inventory.Close()
+	if observer.release != nil {
+		observer.release()
+	}
+	return err
+}
+
+// inventoryResult maps one path's summary to the result the live Bucket
+// observer produces for the same objects: "" is always a prefix; a path
+// ending in "/" is absent when it holds no object, an object when only its
+// exact key exists, object_and_prefix when the exact key has descendants,
+// and otherwise a prefix; any other path is an object or absent. A path
+// whose own state the run leaves unknown is not meaningful, and a summary
+// that is not complete is truncated. A prefix sums the sizes that are known
+// and counts the objects that have none; the exact object without a size,
+// or sizes whose sum overflows, refuse the run.
+func inventoryResult(path string, summary listing.TargetSummary, observedAt time.Time, version string) (observation.Result, bool, error) {
+	if path != "" && summary.State == listing.LookupUnknown {
+		return observation.Result{}, false, nil
+	}
+	exact := summary.Self
+	if summary.BytesOverflow || exact != nil && exact.Size == nil {
+		return observation.Result{}, false, refuseInventory("an object has no size, or the sizes overflow")
+	}
+
+	kind := observation.KindAbsent
+	switch {
+	case path == "":
+		kind = observation.KindPrefix
+	case strings.HasSuffix(path, "/"):
+		switch {
+		case summary.Entries == 0:
+			kind = observation.KindAbsent
+		case exact != nil && summary.Entries == 1:
+			kind = observation.KindObject
+		case exact != nil:
+			kind = observation.KindObjectAndPrefix
+		default:
+			kind = observation.KindPrefix
+		}
+	case exact != nil:
+		kind = observation.KindObject
+	}
+
+	result := observation.Result{
+		Kind:            kind,
+		Coverage:        observation.CoverageFull,
+		Consistency:     observation.ConsistencyBestEffort,
+		StartedAt:       observedAt,
+		ObservedAt:      observedAt,
+		Producer:        "varve",
+		ProducerVersion: version,
+	}
+	if !summary.Complete {
+		result.Coverage = observation.CoverageTruncated
+	}
+	if kind == observation.KindObject || kind == observation.KindObjectAndPrefix {
+		result.Exact = &observation.Exact{Bytes: *exact.Size, ModifiedAt: exact.LastModified}
+	}
+	if kind == observation.KindPrefix || kind == observation.KindObjectAndPrefix {
+		result.Stats = &observation.Stats{Count: summary.Entries, ModifiedAt: summary.Newest, UnsizedFiles: summary.SizeMissing}
+		if summary.KnownBytes != nil {
+			result.Stats.Bytes = *summary.KnownBytes
+		}
+	}
+	return result, true, nil
+}
+
+// inventoryRefreshError maps an inventory refresh failure: cancellation passes
+// through, an attached inventory the reader refuses, on reopening or reading,
+// is INVALID_REQUEST with the cause and the recovery, one using a feature the
+// reader does not read is UNAVAILABLE naming the feature, and any other
+// source or pin failure is a sanitized UNAVAILABLE.
+func inventoryRefreshError(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if invalidInventory(err) {
+		return refusedInventoryHandle(err)
+	}
+	if unsupported, ok := unsupportedFeature(err); ok {
+		return unsupportedInventoryHandle(unsupported)
+	}
+	return apierr.New(apierr.CodeUnavailable, "attached Swath inventory is unavailable", nil)
+}
+
+var (
+	_ observation.MultiSource                  = (*inventoryObserver)(nil)
+	_ observation.MultiSource                  = (*filesystemInventoryObserver)(nil)
+	_ storage.InventoryRefreshObserverResolver = (*refreshObserverResolver)(nil)
+)

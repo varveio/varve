@@ -1,0 +1,110 @@
+# inheritance-find: find's filters and groups read the tags that apply.
+# --tag matches a path that inherits the value and not one that overrides
+# it, --own-tag only where the value is set, and --group-by counts each
+# path under the value that applies to it.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+# LAB is the registered path of lab, worked out without Varve.
+[!windows] exec sh lab-path.sh
+[windows] exec jq -n -r --arg work $WORK -f lab-path-windows.jq
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+varve tag lab project=atlas retention=keep
+varve register lab/atlas/runs
+varve register lab/atlas/runs/42 --tag retention=scratch
+varve register lab/atlas/runs-old
+
+varve find lab --tag retention=keep -o json
+stdin stdout
+exec jq -S -f page.jq
+cmpvars stdout want/find-keep.json LAB
+
+varve find lab --tag retention=scratch -o json
+stdin stdout
+exec jq -S -f page.jq
+cmpvars stdout want/find-scratch.json LAB
+
+varve find lab --own-tag retention=keep -o json
+stdin stdout
+exec jq -S -f page.jq
+cmpvars stdout want/find-own-keep.json LAB
+
+# The sizes, and the order they put the values in, are for the scenario
+# local; here the values are compared in the order of their names.
+varve find lab --group-by retention -o json
+stdin stdout
+exec jq -S -f groups.jq
+cmp stdout want/group-retention.json
+
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab/atlas/runs-old/result.txt --
+recall 0.64
+-- lab-path-windows.jq --
+# The same on Windows, where a Filesystem is a drive: the work directory
+# without its drive letter, with / between folders, and then /lab.
+$work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
+-- page.jq --
+# A page of find's answer: its paths, and the members beside them, each of
+# which the contract requires even when it is null.
+if has("total") and has("next_cursor") and has("groups")
+then {total, next_cursor, groups, paths: [.items[].path]}
+else error("a member of the page is missing") end
+-- groups.jq --
+# find's groups with the count of paths of each value. The page and each
+# group must have every member the contract requires.
+if has("items") and has("total") and has("next_cursor") and has("groups") then . else error("a member of the page is missing") end
+| .groups
+| map_values(
+    if has("basis") and has("storages") and has("overlaps") and has("total_values") and has("values")
+    then {total_values, values: [.values[] | {value, path_count}] | sort_by(.value)}
+    else error("a member of the group is missing") end)
+-- want/find-keep.json --
+{
+  "groups": {},
+  "next_cursor": null,
+  "paths": [
+    "@LAB@",
+    "@LAB@/atlas/runs",
+    "@LAB@/atlas/runs-old"
+  ],
+  "total": 3
+}
+-- want/find-scratch.json --
+{
+  "groups": {},
+  "next_cursor": null,
+  "paths": [
+    "@LAB@/atlas/runs/42"
+  ],
+  "total": 1
+}
+-- want/find-own-keep.json --
+{
+  "groups": {},
+  "next_cursor": null,
+  "paths": [
+    "@LAB@"
+  ],
+  "total": 1
+}
+-- want/group-retention.json --
+{
+  "retention": {
+    "total_values": 2,
+    "values": [
+      {
+        "path_count": 3,
+        "value": "keep"
+      },
+      {
+        "path_count": 1,
+        "value": "scratch"
+      }
+    ]
+  }
+}

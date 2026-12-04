@@ -1,0 +1,70 @@
+  - name: paths
+    group: paths
+    summary: List the registered paths at or under TARGET
+    usage: varve paths [TARGET]
+    operation: queryPaths
+    operation_when:
+      - 'without --nearest: `queryPaths`, as `find TARGET` with no filter'
+      - 'with --nearest: `listPaths` with `under_path` the target''s path and `nearest_descendants=true`: the first registered path on each branch below the folder'
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve lists registered paths at or below TARGET, or your current
+      folder if you omit it. The starting folder can be unregistered.
+      Varve reads only the record and shows the same rows, columns,
+      order and pages as find TARGET without filters.
+
+      Use --nearest to skip TARGET itself and list only the first
+      registered path on each branch below it.
+    arguments:
+      - name: TARGET
+        optional: true
+        help: A folder or key prefix; the current folder when left out
+        sends: 'Limits the list to registered paths within the selected scope. [Rules](spec/cli/commands/paths.md#the-target-argument).'
+    flags:
+      - name: nearest
+        sends: 'Lists the first registered path on each branch below the target. [Rules](spec/cli/commands/paths.md#the-nearest-flag).'
+        help: Only the first registered path on each branch below TARGET
+      - name: sort
+        value: FIELD
+        one_of: [path, registered, refreshed, size, on-disk, file-size, files, modified, kind, tags]
+        sends: 'Selects the sort field for registered paths. [Rules](spec/cli/commands/paths.md#the-sort-flag).'
+        experimental: true
+        help: 'Order by: path, registered, refreshed, size, on-disk, file-size, files, modified, kind or tags; kind and tags with --nearest'
+      - name: reverse
+        sends: 'direction: desc'
+        experimental: true
+        help: Reverse the sort order
+      - name: fields
+        value: NAMES
+        help: Print these columns and no others, in this order
+      - name: add-field
+        value: NAMES
+        repeatable: true
+        help: Print these columns as well, after the others
+      - {use_flag: limit}
+      - {use_flag: all}
+    excludes:
+      - [limit, all]
+    columns:
+      paths: 'without --nearest, those of find'
+      registered:
+        - [PATH, 'storage_id, path', 'Registered path, identified by its storage and path within that storage. [Rules](spec/cli/commands/paths.md#the-nearest-path-column).']
+        - [KIND, kind, 'Kind of entry found when the path was measured. [Rules](spec/cli/commands/paths.md#the-nearest-kind-column).']
+        - [FILES, file_count, 'observation.subtree.file_count; for a file or object 1, which is derived and in no member of the JSON item']
+        - [SIZE, size_bytes, 'Space on disk for a Filesystem path, or file length for a Bucket path. [Rules](spec/cli/commands/paths.md#the-nearest-size-column).']
+        - [REFRESHED, observed_at, 'How long ago the path was measured. [Rules](spec/cli/commands/paths.md#the-nearest-refreshed-column).']
+        - [ON DISK, allocated_bytes, 'Wide output also shows file length for Filesystems. TSV gives space on disk. [Rules](spec/cli/commands/paths.md#the-nearest-on-disk-column).']
+        - [MODIFIED, last_modified_at, 'In wide output, show the time of the most recent change at or under the path. [Rules](spec/cli/commands/paths.md#the-nearest-modified-column).']
+        - [COVERAGE, coverage, 'wide; observation.coverage']
+        - [REGISTERED, registered_at, wide]
+        - [TAGS, tags, 'wide; the tags set on the path, `key=value` in key order, separated by a space']
+        - [DESCRIPTION, description, wide]
+        - [ATTRIBUTES, attributes, 'In TSV, show the path’s own attributes as a JSON object. [Rules](spec/cli/commands/paths.md#the-nearest-attributes-column).']
+        - [UNSIZED, unsized_files, 'In TSV, count files with no recorded length in the path''s measurement. [Rules](spec/cli/commands/paths.md#the-nearest-unsized-column).']
+        - [UNMEASURED, unmeasured_entries, 'In TSV, count entries with no recorded space on disk in the path''s measurement. [Rules](spec/cli/commands/paths.md#the-nearest-unmeasured-column).']
+    examples:
+      - varve paths
+      - varve paths work:atlas
+      - varve paths work:atlas --nearest
+      - 'varve paths work: --sort refreshed'
+      - 'varve paths work: --nearest --sort registered --reverse'

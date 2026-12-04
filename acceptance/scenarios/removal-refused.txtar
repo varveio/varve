@@ -1,0 +1,75 @@
+# removal-refused: a Filesystem with a registered path in it is not removed
+# without --force, and the refusal changes nothing: not the storage, not
+# the path, and not Varve's own rows on the same disk, which do not count.
+
+cp $SCENARIO_HELPERS/own.jq own.jq
+cp $SCENARIO_HELPERS/place-storage.jq place.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+exec sh where.sh mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+exec sh where.sh marker removal-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:removal-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+
+# Adding lab registered it.
+varve storage add lab --slug work
+varve storage show work -o json
+stdin stdout
+exec jq -S .
+cp stdout storage.json
+exec jq -r .id storage.json
+capture FS stdout '\A(fs_[0-9a-v]{19}[0g])\n\z'
+varve show lab -o json
+stdin stdout
+exec jq -S .
+cp stdout lab.json
+
+# Varve's own folders are on this disk too, and are rows of the Filesystem.
+varve find .varve-home -o json
+stdin stdout
+exec jq -S .
+cp stdout own.json
+exec jq -c --slurpfile place place.json -f own.jq own.json
+stdout '\A\{"home_rows":1,"database_rows":1,"rows_elsewhere":0\}\n\z'
+
+! varve storage remove work
+status 1
+empty stdout
+cmp stderr want/refused.txt
+! varve storage remove work -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e --arg fs $FS '(.error | has("message") and has("details") and has("request_id")) and (.error | [.code, .details.path_count, .details.inventory_count, .details.storage_id] == ["STORAGE_NOT_EMPTY", 1, 0, $fs])'
+
+varve storage show work -o json
+stdin stdout
+exec jq -S .
+cmp stdout storage.json
+varve show lab -o json
+stdin stdout
+exec jq -S .
+cmp stdout lab.json
+varve find .varve-home -o json
+stdin stdout
+exec jq -S .
+cmp stdout own.json
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- want/refused.txt --
+error: work has 1 registered path
+  to remove it with them: varve storage remove work --force

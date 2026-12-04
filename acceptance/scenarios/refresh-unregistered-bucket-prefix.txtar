@@ -1,0 +1,30 @@
+# Refreshing a slash-ended unregistered Bucket prefix replaces only its keys,
+# including when the prefix becomes empty. A similarly named object stays.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve register lake:reg/mid/f/sub/ --no-refresh
+varve inventory create lake -o json
+capture INV stdout '"id": *"(inv_[0-9a-v]{19}[0g])"'
+
+exec python3 lake.py put reg/mid/f/sub/new.txt 10 STANDARD
+varve refresh lake:reg/mid/f/ -o json
+stdin stdout
+exec jq -e --arg inv $INV 'has("registration") and .registration == null and .inventory_id == $inv and .updated_count == 1 and .subtree.size_bytes == 38'
+varve show lake:reg/mid/f/sub/ -o json
+stdin stdout
+exec jq -e '.observation | .source == "live" and .subtree.size_bytes == 26'
+
+exec python3 lake.py delete-prefix reg/mid/f/
+varve refresh lake:reg/mid/f/ -o json
+stdin stdout
+exec jq -e --arg inv $INV 'has("registration") and .registration == null and .inventory_id == $inv and .updated_count == 1 and .subtree.file_count == 0 and .subtree.size_bytes == 0'
+varve ls lake:reg/mid/ --all -o json
+stdin stdout
+exec jq -e '[.items[].display_name] == ["f-1/", "f.txt", "f0.txt"]'

@@ -1,0 +1,211 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package loopback
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/varveio/varve/internal/localfs"
+)
+
+// ensureToken opens the home without following reparse points and uses that
+// handle for every token operation. It checks ownership and the protected
+// DACL on the token itself. It does not check home ownership or home ACLs,
+// which can affect who can remove or replace a directory entry.
+func ensureToken(home string) (token, string, error) {
+	directory, user, err := openTokenHome(home)
+	if err != nil {
+		return token{}, "", err
+	}
+	defer directory.Close()
+
+	path := filepath.Join(home, TokenFileName)
+	secret, err := readWindowsToken(directory, path, user)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := publishWindowsToken(directory, user); err != nil && !errors.Is(err, fs.ErrExist) {
+			return token{}, "", err
+		}
+		secret, err = readWindowsToken(directory, path, user)
+	}
+	if err != nil {
+		return token{}, "", err
+	}
+	return secret, path, nil
+}
+
+func openTokenHome(home string) (*os.File, *windows.SID, error) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil, nil, fmt.Errorf("identify current user: %w", err)
+	}
+	absolute, err := filepath.Abs(home)
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve varve home: %w", err)
+	}
+	directory, err := localfs.OpenSearchDirectory(context.Background(), absolute)
+	if err != nil {
+		return nil, nil, fmt.Errorf("inspect varve home: %w", err)
+	}
+	return directory, user.User.Sid, nil
+}
+
+func readWindowsToken(home *os.File, path string, user *windows.SID) (token, error) {
+	file, err := openRegularWindowsToken(home, path, TokenFileName)
+	if err != nil {
+		return token{}, err
+	}
+	defer file.Close()
+
+	if err := localfs.CheckWindowsOwnerOnly(file, user, "token file", true); err != nil {
+		return token{}, fmt.Errorf("inspect token file: %w", err)
+	}
+
+	return readTokenContent(file, path)
+}
+
+func openBearerTokenFile(path string) (*os.File, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve token file: %w", err)
+	}
+	name := filepath.Base(absolute)
+	if !filepath.IsLocal(name) || name == "." {
+		return nil, fmt.Errorf("invalid token file name")
+	}
+	directory, err := localfs.OpenSearchDirectory(context.Background(), filepath.Dir(absolute))
+	if err != nil {
+		return nil, fmt.Errorf("inspect token directory: %w", err)
+	}
+	defer directory.Close()
+
+	return openRegularWindowsToken(directory, path, name)
+}
+
+func openRegularWindowsToken(home *os.File, path, name string) (*os.File, error) {
+	file, err := openWindowsToken(home, name, windows.FILE_GENERIC_READ, windows.FILE_OPEN, nil)
+	if err != nil {
+		return nil, fmt.Errorf("open token file: %w", err)
+	}
+
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info); err != nil {
+		file.Close()
+		return nil, fmt.Errorf("inspect token file: %w", err)
+	}
+	if info.FileAttributes&(windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DIRECTORY) != 0 {
+		file.Close()
+		return nil, fmt.Errorf("token file %s is not a regular file", path)
+	}
+
+	return file, nil
+}
+
+// publishWindowsToken writes a private temporary file and publishes it by
+// handle without replacing an existing name.
+func publishWindowsToken(home *os.File, user *windows.SID) error {
+	line, err := generateTokenLine()
+	if err != nil {
+		return err
+	}
+	sid := user.String()
+	sd, err := windows.SecurityDescriptorFromString("O:" + sid + "D:P(A;;FA;;;" + sid + ")")
+	if err != nil {
+		return fmt.Errorf("prepare token permissions: %w", err)
+	}
+	suffix := make([]byte, 16)
+	if _, err := rand.Read(suffix); err != nil {
+		return fmt.Errorf("generate temporary token name: %w", err)
+	}
+	name := "." + TokenFileName + "-" + hex.EncodeToString(suffix)
+	file, err := openWindowsToken(home, name, windows.FILE_GENERIC_WRITE|windows.DELETE, windows.FILE_CREATE, sd)
+	if err != nil {
+		return fmt.Errorf("create temporary token file: %w", err)
+	}
+	published := false
+	defer func() {
+		if !published {
+			deleteFile := byte(1)
+			_ = windows.NtSetInformationFile(windows.Handle(file.Fd()), &windows.IO_STATUS_BLOCK{}, &deleteFile, 1, windows.FileDispositionInformation)
+		}
+		file.Close()
+	}()
+
+	// Verify the security descriptor took effect before writing any secret.
+	if err := localfs.CheckWindowsOwnerOnly(file, user, "token file", true); err != nil {
+		return fmt.Errorf("inspect temporary token file: %w", err)
+	}
+	if _, err := file.WriteString(line); err != nil {
+		return fmt.Errorf("write token file: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		return fmt.Errorf("sync token file: %w", err)
+	}
+	if err := publishTokenName(home, file); err != nil {
+		return fmt.Errorf("create token file: %w", err)
+	}
+	published = true
+	return nil
+}
+
+func publishTokenName(home, file *os.File) error {
+	// FILE_RENAME_INFORMATION with ReplaceIfExists left false. The fixed
+	// token name is ASCII, so it takes exactly len(TokenFileName) code units.
+	info := struct {
+		replace    uint32
+		root       windows.Handle
+		nameLength uint32
+		name       [len(TokenFileName)]uint16
+	}{root: windows.Handle(home.Fd()), nameLength: uint32(2 * len(TokenFileName))}
+	for index := range len(TokenFileName) {
+		info.name[index] = uint16(TokenFileName[index])
+	}
+	err := windows.NtSetInformationFile(windows.Handle(file.Fd()), &windows.IO_STATUS_BLOCK{},
+		(*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), windows.FileRenameInformation)
+	runtime.KeepAlive(home)
+	return tokenWindowsError(err)
+}
+
+// openWindowsToken takes a single path component relative to home.
+func openWindowsToken(home *os.File, name string, access, disposition uint32, sd *windows.SECURITY_DESCRIPTOR) (*os.File, error) {
+	component, err := windows.NewNTUnicodeString(name)
+	if err != nil {
+		return nil, err
+	}
+	attributes := windows.OBJECT_ATTRIBUTES{
+		RootDirectory:      windows.Handle(home.Fd()),
+		ObjectName:         component,
+		Attributes:         windows.OBJ_CASE_INSENSITIVE,
+		SecurityDescriptor: sd,
+	}
+	attributes.Length = uint32(unsafe.Sizeof(attributes))
+
+	var handle windows.Handle
+	err = windows.NtCreateFile(&handle, access|windows.SYNCHRONIZE, &attributes, &windows.IO_STATUS_BLOCK{},
+		nil, windows.FILE_ATTRIBUTE_NORMAL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		disposition, windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
+	runtime.KeepAlive(home)
+	if err != nil {
+		return nil, tokenWindowsError(err)
+	}
+	return os.NewFile(uintptr(handle), name), nil
+}
+
+func tokenWindowsError(err error) error {
+	var status windows.NTStatus
+	if errors.As(err, &status) {
+		return status.Errno()
+	}
+	return err
+}

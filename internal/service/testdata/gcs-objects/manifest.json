@@ -1,0 +1,47 @@
+{
+  "format": "seekparquet",
+  "format_version": 0,
+  "draft_revision": 1,
+  "schema_id": "swath/gcs-objects/v1",
+  "parts": [
+    {
+      "path": "data/part-00000.parquet",
+      "rows": 1109,
+      "bytes": 4954,
+      "min_key_base64": "YQ==",
+      "max_key_base64": "eg==",
+      "sha256": "b8615393d1b9f4ccfd381de6ec09783a519c71fe8cc07611c7c7c29c9d435018"
+    }
+  ],
+  "extensions": {
+    "swath": {
+      "version": 1,
+      "published_at": "2026-11-18T00:59:56.873502Z",
+      "source": {
+        "kind": "gcs",
+        "uri": "gs://fixture-gcs",
+        "container": "fixture-gcs"
+      },
+      "scope": {
+        "kind": "whole"
+      },
+      "coverage": {
+        "complete": true,
+        "stop_reason": "end_of_scope",
+        "unreadable": 0,
+        "exclusions": [],
+        "filters": [],
+        "listing_started_at": "2026-11-18T00:59:56.838354Z",
+        "listing_finished_at": "2026-11-18T00:59:56.869375Z"
+      },
+      "collected": {
+        "columns": []
+      },
+      "committed_object_bytes": 606685
+    }
+  },
+  "key": {
+    "column": "key",
+    "unique": true
+  }
+}

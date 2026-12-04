@@ -1,0 +1,39 @@
+# The import receipt identifies the completed listing and says it was matched by name.
+# The prepared listing has 12 keys and 335650 bytes, with no partition or endpoint.
+
+cp $SCENARIO_HELPERS/s3-inventory-listing.zip.b64 listing.zip.b64
+
+stdin listing.zip.b64
+exec python3 -m base64 -d
+cp stdout listing.zip
+exec python3 -m zipfile -e listing.zip .
+exists listing/manifest.json
+exists listing/data/part-00000.parquet
+
+varve storage add s3://fixture-bucket --slug sample --s3-region us-east-1
+
+varve inventory import sample listing
+capture ID stdout '^(inv_[0-9a-v]{19}[0g]) '
+capture CREATED stdout '^Created: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+capture ENDED stdout '^Ended: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+[!windows] env LOCATION=${WORK}/listing
+[windows] env LOCATION=${WORK}\listing
+cmpvars stdout want/import.txt ID LOCATION CREATED ENDED
+cmp stderr want/name-only.txt
+
+-- want/import.txt --
+@ID@ completed (12 files, 327.8 KiB), in use
+ID:         @ID@
+Storage:    sample
+Ownership:  external
+Status:     completed
+In use:     yes
+Location:   @LOCATION@
+Created:    @CREATED@
+Ended:      @ENDED@
+Coverage:   full
+Files:      12
+Size:       327.8 KiB
+Listed:     2026-11-25 12:23 UTC to 2026-11-25 12:23 UTC
+-- want/name-only.txt --
+note: this listing does not record which S3 partition or endpoint it was made against; it was matched to sample by name

@@ -1,0 +1,9 @@
+type: string
+description: |
+  What a listed entry is. A Filesystem lists `file`, `directory`,
+  `symlink` and `other`; a Bucket lists `object`, `prefix` and
+  `object_and_prefix`.
+
+  The full rules are in spec/api/schemas/EntryKind.md, beside this file.
+enum: [file, directory, symlink, other, object, prefix, object_and_prefix]
+example: file

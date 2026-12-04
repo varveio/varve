@@ -1,0 +1,387 @@
+{
+  "description": "Machine address placement (api/v1/spec/api/schemas/FilesystemSettings.md, Placing a machine's path). Each case is the Filesystems of one machine, in list order, as the API sends them. resolve: a machine path and the row it names, null for none. print: a row, its spellings in print order (left out where a spelling is not UTF-8), and the first spelling that is a UTF-8 machine path resolving back to that row, null for none. scopes: a machine path and, by Filesystem, the subtrees of rows it holds; the server alone expands a scope. Read by internal/storagepath/placement_test.go and ui/src/storage/placement.test.ts.",
+  "cases": [
+    {
+      "name": "a Mac with a boot Data volume and volumes at /Volumes/Media and /Residents/alice/ExampleVM",
+      "filesystems": [
+        {"id": "fs_data", "locator": "file:///System/Volumes/Data", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/Applications", "filesystem_path": "Applications"},
+          {"machine_path": "/Residents", "filesystem_path": "Residents"},
+          {"machine_path": "/Volumes", "filesystem_path": "Volumes"},
+          {"machine_path": "/usr/local", "filesystem_path": "usr/local"}
+        ]}},
+        {"id": "fs_media", "locator": "file:///Volumes/Media"},
+        {"id": "fs_examplevm", "locator": "file:///Residents/alice/ExampleVM"}
+      ],
+      "resolve": [
+        {"path": "/", "row": {"filesystem": "fs_data", "path": ""}},
+        {"path": "/System/Volumes/Data", "row": {"filesystem": "fs_data", "path": ""}},
+        {"path": "/Residents/alice", "row": {"filesystem": "fs_data", "path": "Residents/alice"}},
+        {"path": "/System/Volumes/Data/Residents/alice", "row": {"filesystem": "fs_data", "path": "Residents/alice"}},
+        {"path": "/Applications/Safari.app", "row": {"filesystem": "fs_data", "path": "Applications/Safari.app"}},
+        {"path": "/usr/local/bin", "row": {"filesystem": "fs_data", "path": "usr/local/bin"}},
+        {"path": "/System/Volumes/Data/usr", "row": {"filesystem": "fs_data", "path": "usr"}},
+        {"path": "/Volumes/Media", "row": {"filesystem": "fs_media", "path": ""}},
+        {"path": "/Volumes/Media/x", "row": {"filesystem": "fs_media", "path": "x"}},
+        {"path": "/System/Volumes/Data/Volumes/Media/x", "row": {"filesystem": "fs_media", "path": "x"}},
+        {"path": "/Residents/alice/ExampleVM/vm", "row": {"filesystem": "fs_examplevm", "path": "vm"}},
+        {"path": "/System/Volumes/Data/Residents/alice/ExampleVM/vm", "row": {"filesystem": "fs_examplevm", "path": "vm"}},
+        {"path": "/usr", "row": null},
+        {"path": "/usr/bin", "row": null},
+        {"path": "/bin", "row": null},
+        {"path": "/Residents2", "row": null},
+        {"path": "/residents/alice", "row": null},
+        {"path": "/System/Volumes", "row": null}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_data", "path": ""}, "spellings": ["/", "/System/Volumes/Data"], "printed": "/"},
+        {"row": {"filesystem": "fs_data", "path": "Residents/alice"}, "spellings": ["/Residents/alice", "/System/Volumes/Data/Residents/alice"], "printed": "/Residents/alice"},
+        {"row": {"filesystem": "fs_data", "path": "usr"}, "spellings": ["/System/Volumes/Data/usr"], "printed": "/System/Volumes/Data/usr"},
+        {"row": {"filesystem": "fs_data", "path": "usr/share"}, "spellings": ["/System/Volumes/Data/usr/share"], "printed": "/System/Volumes/Data/usr/share"},
+        {"row": {"filesystem": "fs_data", "path": "Volumes/Media"}, "spellings": ["/Volumes/Media", "/System/Volumes/Data/Volumes/Media"], "printed": null},
+        {"row": {"filesystem": "fs_data", "path": "Residents/alice/ExampleVM/vm"}, "spellings": ["/Residents/alice/ExampleVM/vm", "/System/Volumes/Data/Residents/alice/ExampleVM/vm"], "printed": null},
+        {"row": {"filesystem": "fs_media", "path": ""}, "spellings": ["/Volumes/Media", "/System/Volumes/Data/Volumes/Media"], "printed": "/Volumes/Media"},
+        {"row": {"filesystem": "fs_media", "path": "x"}, "spellings": ["/Volumes/Media/x", "/System/Volumes/Data/Volumes/Media/x"], "printed": "/Volumes/Media/x"},
+        {"row": {"filesystem": "fs_examplevm", "path": "vm"}, "spellings": ["/Residents/alice/ExampleVM/vm", "/System/Volumes/Data/Residents/alice/ExampleVM/vm"], "printed": "/Residents/alice/ExampleVM/vm"}
+      ],
+      "scopes": [
+        {"path": "/", "rows": {"fs_data": [{"path": ""}], "fs_media": [{"path": ""}], "fs_examplevm": [{"path": ""}]}},
+        {"path": "/Residents", "rows": {"fs_data": [{"path": "Residents"}], "fs_examplevm": [{"path": ""}]}},
+        {"path": "/System/Volumes/Data/Residents", "rows": {"fs_data": [{"path": "Residents"}], "fs_examplevm": [{"path": ""}]}},
+        {"path": "/Volumes", "rows": {"fs_data": [{"path": "Volumes"}], "fs_media": [{"path": ""}]}},
+        {"path": "/usr/local", "rows": {"fs_data": [{"path": "usr/local"}]}},
+        {"path": "/usr", "rows": {}},
+        {"path": "/bin", "rows": {}}
+      ]
+    },
+    {
+      "name": "an older Filesystem in the Data volume above a firmlink's target takes both spellings",
+      "filesystems": [
+        {"id": "fs_data", "locator": "file:///System/Volumes/Data", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/Residents", "filesystem_path": "Residents"},
+          {"machine_path": "/usr/local", "filesystem_path": "usr/local"}
+        ]}},
+        {"id": "fs_usr", "locator": "file:///System/Volumes/Data/usr"}
+      ],
+      "resolve": [
+        {"path": "/usr/local/x", "row": {"filesystem": "fs_usr", "path": "local/x"}},
+        {"path": "/System/Volumes/Data/usr/local/x", "row": {"filesystem": "fs_usr", "path": "local/x"}},
+        {"path": "/System/Volumes/Data/usr", "row": {"filesystem": "fs_usr", "path": ""}},
+        {"path": "/usr", "row": null}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_usr", "path": ""}, "spellings": ["/System/Volumes/Data/usr"], "printed": "/System/Volumes/Data/usr"},
+        {"row": {"filesystem": "fs_usr", "path": "local/x"}, "spellings": ["/usr/local/x", "/System/Volumes/Data/usr/local/x"], "printed": "/usr/local/x"},
+        {"row": {"filesystem": "fs_data", "path": "usr/local/x"}, "spellings": ["/usr/local/x", "/System/Volumes/Data/usr/local/x"], "printed": null}
+      ],
+      "scopes": [
+        {"path": "/usr/local", "rows": {"fs_data": [{"path": "usr/local"}], "fs_usr": [{"path": "local"}]}}
+      ]
+    },
+    {
+      "name": "an older Filesystem in the Data volume at a firmlink's target takes both spellings",
+      "filesystems": [
+        {"id": "fs_data", "locator": "file:///System/Volumes/Data", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/usr/local", "filesystem_path": "usr/local"}
+        ]}},
+        {"id": "fs_local", "locator": "file:///System/Volumes/Data/usr/local"}
+      ],
+      "resolve": [
+        {"path": "/usr/local/x", "row": {"filesystem": "fs_local", "path": "x"}},
+        {"path": "/System/Volumes/Data/usr/local/x", "row": {"filesystem": "fs_local", "path": "x"}},
+        {"path": "/usr/local", "row": {"filesystem": "fs_local", "path": ""}}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_local", "path": ""}, "spellings": ["/usr/local", "/System/Volumes/Data/usr/local"], "printed": "/usr/local"}
+      ],
+      "scopes": [
+        {"path": "/usr", "rows": {}},
+        {"path": "/System/Volumes/Data/usr", "rows": {"fs_data": [{"path": "usr"}], "fs_local": [{"path": ""}]}}
+      ]
+    },
+    {
+      "name": "an older Filesystem at the sealed folder /usr: its row local/x crosses the /usr/local firmlink",
+      "filesystems": [
+        {"id": "fs_data", "locator": "file:///System/Volumes/Data", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/Residents", "filesystem_path": "Residents"},
+          {"machine_path": "/Volumes", "filesystem_path": "Volumes"},
+          {"machine_path": "/usr/local", "filesystem_path": "usr/local"}
+        ]}},
+        {"id": "fs_media", "locator": "file:///Volumes/Media"},
+        {"id": "fs_usr", "locator": "file:///usr"}
+      ],
+      "resolve": [
+        {"path": "/usr", "row": {"filesystem": "fs_usr", "path": ""}},
+        {"path": "/usr/bin", "row": {"filesystem": "fs_usr", "path": "bin"}},
+        {"path": "/usr/local/x", "row": {"filesystem": "fs_data", "path": "usr/local/x"}},
+        {"path": "/System/Volumes/Data/usr", "row": {"filesystem": "fs_data", "path": "usr"}}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_data", "path": ""}, "spellings": ["/", "/System/Volumes/Data"], "printed": "/"},
+        {"row": {"filesystem": "fs_data", "path": "Residents/alice"}, "spellings": ["/Residents/alice", "/System/Volumes/Data/Residents/alice"], "printed": "/Residents/alice"},
+        {"row": {"filesystem": "fs_data", "path": "usr"}, "spellings": ["/System/Volumes/Data/usr"], "printed": "/System/Volumes/Data/usr"},
+        {"row": {"filesystem": "fs_media", "path": "x"}, "spellings": ["/Volumes/Media/x", "/System/Volumes/Data/Volumes/Media/x"], "printed": "/Volumes/Media/x"},
+        {"row": {"filesystem": "fs_usr", "path": "bin"}, "spellings": ["/usr/bin"], "printed": "/usr/bin"},
+        {"row": {"filesystem": "fs_usr", "path": "local/x"}, "spellings": ["/usr/local/x", "/System/Volumes/Data/usr/local/x"], "printed": null}
+      ],
+      "scopes": [
+        {"path": "/Residents", "rows": {"fs_data": [{"path": "Residents"}]}},
+        {"path": "/System/Volumes/Data/Residents", "rows": {"fs_data": [{"path": "Residents"}]}},
+        {"path": "/usr", "rows": {"fs_usr": [{"path": "", "excluding": ["local"]}]}},
+        {"path": "/usr/local", "rows": {"fs_data": [{"path": "usr/local"}], "fs_usr": [{"path": "local"}]}},
+        {"path": "/System/Volumes/Data/usr", "rows": {"fs_data": [{"path": "usr"}], "fs_usr": [{"path": "local"}]}},
+        {"path": "/Volumes", "rows": {"fs_data": [{"path": "Volumes"}], "fs_media": [{"path": ""}]}}
+      ]
+    },
+    {
+      "name": "a firmlink to another name is spelled back through that firmlink",
+      "filesystems": [
+        {"id": "fs_data", "locator": "file:///System/Volumes/Data", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/People", "filesystem_path": "Residents"}
+        ]}}
+      ],
+      "resolve": [
+        {"path": "/People/alice", "row": {"filesystem": "fs_data", "path": "Residents/alice"}},
+        {"path": "/Residents/alice", "row": null}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_data", "path": "Residents/alice"}, "spellings": ["/People/alice", "/System/Volumes/Data/Residents/alice"], "printed": "/People/alice"}
+      ],
+      "scopes": [
+        {"path": "/People", "rows": {"fs_data": [{"path": "Residents"}]}},
+        {"path": "/Residents", "rows": {}}
+      ]
+    },
+    {
+      "name": "a firmlink of / is ignored",
+      "filesystems": [
+        {"id": "fs_data", "locator": "file:///System/Volumes/Data", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/", "filesystem_path": "x"},
+          {"machine_path": "/Residents", "filesystem_path": "Residents"}
+        ]}},
+        {"id": "fs_media", "locator": "file:///Volumes/Media"}
+      ],
+      "resolve": [
+        {"path": "/", "row": {"filesystem": "fs_data", "path": ""}},
+        {"path": "/Residents/alice", "row": {"filesystem": "fs_data", "path": "Residents/alice"}},
+        {"path": "/System/Volumes/Data/x/y", "row": {"filesystem": "fs_data", "path": "x/y"}},
+        {"path": "/Volumes/Media/y", "row": {"filesystem": "fs_media", "path": "y"}},
+        {"path": "/y", "row": null}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_data", "path": ""}, "spellings": ["/", "/System/Volumes/Data"], "printed": "/"},
+        {"row": {"filesystem": "fs_data", "path": "x/y"}, "spellings": ["/System/Volumes/Data/x/y"], "printed": "/System/Volumes/Data/x/y"},
+        {"row": {"filesystem": "fs_media", "path": "y"}, "spellings": ["/Volumes/Media/y"], "printed": "/Volumes/Media/y"}
+      ],
+      "scopes": [
+        {"path": "/y", "rows": {}},
+        {"path": "/Volumes", "rows": {"fs_media": [{"path": ""}]}}
+      ]
+    },
+    {
+      "name": "firmlinks outside the grammar of a machine path and a non-root Filesystem path are ignored",
+      "filesystems": [
+        {"id": "fs_data", "locator": "file:///System/Volumes/Data", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/Residents", "filesystem_path": "Residents"},
+          {"machine_path": "Library", "filesystem_path": "Library"},
+          {"machine_path": "/opt/", "filesystem_path": "opt"},
+          {"machine_path": "//srv", "filesystem_path": "srv"},
+          {"machine_path": "/var/./db", "filesystem_path": "var/db"},
+          {"machine_path": "/people", "filesystem_path": ""},
+          {"machine_path": "/etc", "filesystem_path": "/private/etc"},
+          {"machine_path": "/tmp", "filesystem_path": "private/../tmp"},
+          {"machine_path": "/cores", "filesystem_path": "cores/"}
+        ]}}
+      ],
+      "resolve": [
+        {"path": "/", "row": {"filesystem": "fs_data", "path": ""}},
+        {"path": "/Residents/alice", "row": {"filesystem": "fs_data", "path": "Residents/alice"}},
+        {"path": "/Library/x", "row": null},
+        {"path": "/opt/x", "row": null},
+        {"path": "/srv/x", "row": null},
+        {"path": "/var/db/x", "row": null},
+        {"path": "/people/x", "row": null},
+        {"path": "/etc/hosts", "row": null},
+        {"path": "/tmp/x", "row": null},
+        {"path": "/cores/x", "row": null}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_data", "path": ""}, "spellings": ["/", "/System/Volumes/Data"], "printed": "/"},
+        {"row": {"filesystem": "fs_data", "path": "Residents/alice"}, "spellings": ["/Residents/alice", "/System/Volumes/Data/Residents/alice"], "printed": "/Residents/alice"},
+        {"row": {"filesystem": "fs_data", "path": "private/etc"}, "spellings": ["/System/Volumes/Data/private/etc"], "printed": "/System/Volumes/Data/private/etc"},
+        {"row": {"filesystem": "fs_data", "path": "var/db/x"}, "spellings": ["/System/Volumes/Data/var/db/x"], "printed": "/System/Volumes/Data/var/db/x"}
+      ],
+      "scopes": [
+        {"path": "/etc", "rows": {}},
+        {"path": "/Library", "rows": {}}
+      ]
+    },
+    {
+      "name": "the first Filesystem with a boot volume group is the boot Data volume, whatever its group's root",
+      "filesystems": [
+        {"id": "fs_data", "locator": "file:///System/Volumes/Data", "boot_volume_group": {"root": "/Volumes/Mac", "firmlinks": [
+          {"machine_path": "/Residents", "filesystem_path": "Residents"}
+        ]}},
+        {"id": "fs_other", "locator": "file:///Volumes/Other", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/Library", "filesystem_path": "Library"}
+        ]}}
+      ],
+      "resolve": [
+        {"path": "/", "row": {"filesystem": "fs_data", "path": ""}},
+        {"path": "/Residents/alice", "row": {"filesystem": "fs_data", "path": "Residents/alice"}},
+        {"path": "/Library/x", "row": null},
+        {"path": "/Volumes/Other/Library/x", "row": {"filesystem": "fs_other", "path": "Library/x"}}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_data", "path": ""}, "spellings": ["/", "/System/Volumes/Data"], "printed": "/"},
+        {"row": {"filesystem": "fs_other", "path": ""}, "spellings": ["/Volumes/Other"], "printed": "/Volumes/Other"}
+      ],
+      "scopes": []
+    },
+    {
+      "name": "a Filesystem whose locator names a host is no boot Data volume and has no place",
+      "filesystems": [
+        {"id": "fs_remote", "locator": "file://remote/Other", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/Library", "filesystem_path": "Library"}
+        ]}},
+        {"id": "fs_data", "locator": "file:///System/Volumes/Data", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/Residents", "filesystem_path": "Residents"}
+        ]}}
+      ],
+      "resolve": [
+        {"path": "/", "row": {"filesystem": "fs_data", "path": ""}},
+        {"path": "/Residents/alice", "row": {"filesystem": "fs_data", "path": "Residents/alice"}},
+        {"path": "/Library/x", "row": null},
+        {"path": "/Other/x", "row": null}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_data", "path": ""}, "spellings": ["/", "/System/Volumes/Data"], "printed": "/"},
+        {"row": {"filesystem": "fs_remote", "path": "x"}, "spellings": [], "printed": null}
+      ],
+      "scopes": [
+        {"path": "/Other", "rows": {}}
+      ]
+    },
+    {
+      "name": "two Filesystems at one place name no row",
+      "filesystems": [
+        {"id": "fs_data", "locator": "file:///System/Volumes/Data", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/Residents", "filesystem_path": "Residents"}
+        ]}},
+        {"id": "fs_short", "locator": "file:///Residents/me/proj"},
+        {"id": "fs_long", "locator": "file:///System/Volumes/Data/Residents/me/proj"}
+      ],
+      "resolve": [
+        {"path": "/Residents/me/proj/x", "row": null},
+        {"path": "/System/Volumes/Data/Residents/me/proj", "row": null},
+        {"path": "/Residents/me", "row": {"filesystem": "fs_data", "path": "Residents/me"}}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_short", "path": "x"}, "spellings": ["/Residents/me/proj/x", "/System/Volumes/Data/Residents/me/proj/x"], "printed": null}
+      ],
+      "scopes": [
+        {"path": "/Residents/me", "rows": {"fs_data": [{"path": "Residents/me"}], "fs_short": [{"path": ""}], "fs_long": [{"path": ""}]}}
+      ]
+    },
+    {
+      "name": "locator names that are encoded, or not UTF-8, on a Mac",
+      "filesystems": [
+        {"id": "fs_data", "locator": "file:///System/Volumes/Data", "boot_volume_group": {"root": "/", "firmlinks": [
+          {"machine_path": "/Residents", "filesystem_path": "Residents"}
+        ]}},
+        {"id": "fs_odd", "locator": "file:///System/Volumes/Data/Residents/%FF"},
+        {"id": "fs_cafe", "locator": "file:///Residents/caf%C3%A9"},
+        {"id": "fs_percent", "locator": "file:///Residents/50%25"}
+      ],
+      "resolve": [
+        {"path": "/Residents/%FF/x", "row": {"filesystem": "fs_data", "path": "Residents/%FF/x"}},
+        {"path": "/Residents/\u00ff/x", "row": {"filesystem": "fs_data", "path": "Residents/\u00ff/x"}},
+        {"path": "/Residents/caf\u00e9/x", "row": {"filesystem": "fs_cafe", "path": "x"}},
+        {"path": "/System/Volumes/Data/Residents/caf\u00e9", "row": {"filesystem": "fs_cafe", "path": ""}},
+        {"path": "/Residents/caf%C3%A9/x", "row": {"filesystem": "fs_data", "path": "Residents/caf%C3%A9/x"}},
+        {"path": "/Residents/50%/x", "row": {"filesystem": "fs_percent", "path": "x"}},
+        {"path": "/Residents/50%25/x", "row": {"filesystem": "fs_data", "path": "Residents/50%25/x"}}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_odd", "path": "x"}, "printed": null},
+        {"row": {"filesystem": "fs_data", "path": "Residents/%FF"}, "spellings": ["/Residents/%FF", "/System/Volumes/Data/Residents/%FF"], "printed": "/Residents/%FF"},
+        {"row": {"filesystem": "fs_cafe", "path": "x"}, "spellings": ["/Residents/caf\u00e9/x", "/System/Volumes/Data/Residents/caf\u00e9/x"], "printed": "/Residents/caf\u00e9/x"},
+        {"row": {"filesystem": "fs_percent", "path": "x"}, "spellings": ["/Residents/50%/x", "/System/Volumes/Data/Residents/50%/x"], "printed": "/Residents/50%/x"}
+      ],
+      "scopes": [
+        {"path": "/Residents", "rows": {"fs_data": [{"path": "Residents"}], "fs_odd": [{"path": ""}], "fs_cafe": [{"path": ""}], "fs_percent": [{"path": ""}]}}
+      ]
+    },
+    {
+      "name": "a Linux machine with no boot volume group rewrites nothing",
+      "filesystems": [
+        {"id": "fs_root", "locator": "file:///"},
+        {"id": "fs_home", "locator": "file:///people/u"},
+        {"id": "fs_srv", "locator": "file:///srv"},
+        {"id": "fs_deep", "locator": "file:///people/u/deep"}
+      ],
+      "resolve": [
+        {"path": "/", "row": {"filesystem": "fs_root", "path": ""}},
+        {"path": "/people/u/x", "row": {"filesystem": "fs_home", "path": "x"}},
+        {"path": "/people/u", "row": {"filesystem": "fs_home", "path": ""}},
+        {"path": "/people/u/deep/y", "row": {"filesystem": "fs_deep", "path": "y"}},
+        {"path": "/people/x", "row": {"filesystem": "fs_root", "path": "people/x"}},
+        {"path": "/srv", "row": {"filesystem": "fs_srv", "path": ""}},
+        {"path": "/srv2", "row": {"filesystem": "fs_root", "path": "srv2"}},
+        {"path": "/usr/local/bin", "row": {"filesystem": "fs_root", "path": "usr/local/bin"}},
+        {"path": "/System/Volumes/Data/Residents", "row": {"filesystem": "fs_root", "path": "System/Volumes/Data/Residents"}}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_root", "path": ""}, "spellings": ["/"], "printed": "/"},
+        {"row": {"filesystem": "fs_root", "path": "people/x"}, "spellings": ["/people/x"], "printed": "/people/x"},
+        {"row": {"filesystem": "fs_root", "path": "people/u/x"}, "spellings": ["/people/u/x"], "printed": null},
+        {"row": {"filesystem": "fs_home", "path": "x"}, "spellings": ["/people/u/x"], "printed": "/people/u/x"}
+      ],
+      "scopes": [
+        {"path": "/", "rows": {"fs_root": [{"path": ""}], "fs_home": [{"path": ""}], "fs_srv": [{"path": ""}], "fs_deep": [{"path": ""}]}},
+        {"path": "/people", "rows": {"fs_root": [{"path": "people"}], "fs_home": [{"path": ""}], "fs_deep": [{"path": ""}]}},
+        {"path": "/people/u/x", "rows": {"fs_root": [{"path": "people/u/x"}], "fs_home": [{"path": "x"}]}}
+      ]
+    },
+    {
+      "name": "a Linux machine with no Filesystem at /",
+      "filesystems": [
+        {"id": "fs_srv", "locator": "file:///srv"}
+      ],
+      "resolve": [
+        {"path": "/srv/x", "row": {"filesystem": "fs_srv", "path": "x"}},
+        {"path": "/srv2", "row": null},
+        {"path": "/", "row": null}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_srv", "path": ""}, "spellings": ["/srv"], "printed": "/srv"}
+      ],
+      "scopes": [
+        {"path": "/", "rows": {"fs_srv": [{"path": ""}]}},
+        {"path": "/srv2", "rows": {}}
+      ]
+    },
+    {
+      "name": "a Linux machine with a locator that is not UTF-8 and one that is no file locator",
+      "filesystems": [
+        {"id": "fs_odd", "locator": "file:///data/%FF"},
+        {"id": "fs_bound", "locator": "s3://example-bucket"},
+        {"id": "fs_data", "locator": "file:///data"}
+      ],
+      "resolve": [
+        {"path": "/data/%FF/x", "row": {"filesystem": "fs_data", "path": "%FF/x"}},
+        {"path": "/data/x", "row": {"filesystem": "fs_data", "path": "x"}},
+        {"path": "/", "row": null}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_odd", "path": "x"}, "printed": null},
+        {"row": {"filesystem": "fs_bound", "path": "x"}, "spellings": [], "printed": null},
+        {"row": {"filesystem": "fs_data", "path": "x"}, "spellings": ["/data/x"], "printed": "/data/x"}
+      ],
+      "scopes": [
+        {"path": "/", "rows": {"fs_odd": [{"path": ""}], "fs_bound": [{"path": ""}], "fs_data": [{"path": ""}]}},
+        {"path": "/data", "rows": {"fs_odd": [{"path": ""}], "fs_data": [{"path": ""}]}}
+      ]
+    }
+  ]
+}

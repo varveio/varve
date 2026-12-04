@@ -1,0 +1,75 @@
+Varve
+Copyright 2026 Varve Systems Ltd
+
+This product includes software developed at Varve Systems Ltd.
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+Binary release archives include THIRD_PARTY_NOTICES with the licenses and
+attributions for the dependencies shipped in that build.
+
+Price data
+
+The storage cost estimates use tables of public list prices built into
+this software. The tables are derived from these sources, each fetched
+on the date shown:
+
+  Amazon S3: AWS Price List bulk files, fetched 2026-11-24
+    https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/region_index.json
+    https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3GlacierDeepArchive/current/region_index.json
+  Google Cloud Storage: Cloud Billing Catalog API, fetched 2026-11-24
+    https://cloudbilling.googleapis.com/v1/services/95FF-2EF5-5EA1/skus
+  Azure Blob Storage: Azure Retail Prices API, fetched 2026-11-24
+    https://prices.azure.com/api/retail/prices
+  Backblaze B2: Cloud Storage pricing (https://www.backblaze.com/cloud-storage/pricing), fetched 2026-11-30
+  Tigris: Storage pricing (https://www.tigrisdata.com/pricing/), fetched 2026-11-30
+  Cloudflare R2: R2 Pricing, fetched 2026-11-30
+    https://developers.cloudflare.com/r2/pricing/
+    Source: Cloudflare, R2 Pricing. Varve takes only the first-band
+    at-rest rates and converts them for byte-based estimates.
+
+The prices are list prices in US dollars on those dates, for information
+only. Estimates are not a quote or a bill. Each provider's pricing page
+and your agreement with the provider set what you pay.
+
+This software is not affiliated with, sponsored by or endorsed by Amazon
+Web Services, Google, Microsoft, Cloudflare, Backblaze or Tigris. Amazon
+Web Services, AWS and Amazon S3 are trademarks of Amazon.com, Inc. or
+its affiliates. Google Cloud and Google Cloud Storage are trademarks of
+Google LLC. Azure and Microsoft are trademarks of the Microsoft group of
+companies.
+
+Test data
+
+The path summary tests use listings of object names and sizes, without
+any object contents, taken on 2026-11-26 from these public datasets.
+Each listing keeps only names relative to the prefix shown and each
+object's size in bytes. They are in internal/pathsummary/testdata/inputs/.
+
+  1000 Genomes Project, s3://1000genomes/ (prefixes
+  1000G_2504_high_coverage/, data/ and release/; also the phase3/,
+  technical/ and pilot_data/ examples in the *.json.gz files)
+    The 1000 Genomes Project Consortium. A global reference for human
+    genetic variation. Nature 526, 68-74 (2015). doi:10.1038/nature15393
+    Byrska-Bishop et al. High-coverage whole-genome sequencing of the
+    expanded 1000 Genomes Project cohort including 602 trios. Cell 185,
+    3426-3440 (2022). doi:10.1016/j.cell.2022.08.004
+    The 30x data were generated at the New York Genome Center with funds
+    provided by NHGRI Grant 3UM1HG008901.
+    https://www.internationalgenome.org/
+
+  OpenNeuro ds000001, Balloon Analog Risk-taking Task (Schonberg, Trepel,
+  Fox, Poldrack), s3://openneuro.org/ds000001/
+    doi:10.18112/openneuro.ds000001.v1.0.0, released under CC0 1.0.
+    https://creativecommons.org/publicdomain/zero/1.0/
+
+  CMIP6 model data produced by NOAA-GFDL (GFDL-AM4, amip), from the
+  CMIP6 Zarr archive of ESGF and Pangeo,
+  s3://cmip6-pds/CMIP6/CMIP/NOAA-GFDL/GFDL-AM4/
+    Licensed under the Creative Commons Attribution 4.0 International
+    License, https://creativecommons.org/licenses/by/4.0/
+    Terms of use: https://pcmdi.llnl.gov/CMIP6/TermsOfUse
+    The listing is adapted from the data: it keeps object names and
+    sizes only.
+
+The datasets' providers do not endorse this software.

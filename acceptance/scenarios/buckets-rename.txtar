@@ -1,0 +1,144 @@
+# A path in a Bucket is a key prefix, kept as written, and registering it
+# reads nothing: the Bucket is not read live and has no inventory. A new slug
+# changes the Bucket's address and nothing else: the Bucket and the path in
+# it are as they were, and the old slug names nothing.
+
+cp $SCENARIO_HELPERS/error.jq error.jq
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve storage edit archive --description 'Results kept after a project ends' --tag tier=cold --s3-profile lab-readonly
+varve storage edit archive --s3-region eu-central-1
+varve storage edit archive --remove-s3-profile
+varve cloud-account add lab-aws --provider aws
+varve storage edit archive --cloud-account lab-aws
+varve storage show archive -o json
+stdin stdout
+exec jq -S .
+capture BK stdout '"id": "(bk_[0-9a-v]{19}[0g])"'
+capture AT stdout '"created_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+capture UPDATED stdout '"updated_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+capture DAY stdout '"rates_as_of": "([0-9]{4}-[0-9]{2}-[0-9]{2})"'
+capture CA stdout '"cloud_account_id": "(ca_[0-9a-v]{19}[0g])"'
+cmpvars stdout want/archive.json BK AT UPDATED DAY CA
+
+# Registering the path changes nothing of the Bucket.
+varve register archive:atlas/2026/ --description 'Atlas results'
+stdout '\ARegistered archive:atlas/2026/\n'
+varve show archive:atlas/2026/ -o json
+stdin stdout
+exec jq -S .
+capture REG stdout '"registered_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+cmpvars stdout want/path.json BK REG
+varve storage show archive -o json
+stdin stdout
+exec jq -S .
+cmpvars stdout want/archive.json BK AT UPDATED DAY CA
+
+varve storage edit archive --slug cold
+stdout '\AUpdated cold\n\z'
+varve show cold:atlas/2026/
+stdout '^Path: +cold:atlas/2026/$'
+! varve show archive:atlas/2026/ -o json
+stdin stderr
+exec jq -c -f error.jq --args storage
+stdout '^\["STORAGE_NOT_FOUND","archive"\]$'
+
+# Only the slug and updated_at may differ.
+varve storage show cold -o json
+stdin stdout
+exec jq -S .
+capture UPDATED stdout '"updated_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z)"'
+cmpvars stdout want/cold.json BK AT UPDATED DAY CA
+varve show cold:atlas/2026/ -o json
+stdin stdout
+exec jq -S .
+cmpvars stdout want/path.json BK REG
+
+-- want/path.json --
+{
+  "attributes": {},
+  "description": "Atlas results",
+  "effective_tags": {
+    "tier": {
+      "inherited": true,
+      "inherited_from": "",
+      "value": "cold"
+    }
+  },
+  "observation": null,
+  "path": "atlas/2026/",
+  "registered_at": "@REG@",
+  "storage_id": "@BK@",
+  "tags": {},
+  "updated_at": "@REG@"
+}
+-- want/archive.json --
+{
+  "anonymous": false,
+  "cloud_account_id": "@CA@",
+  "created_at": "@AT@",
+  "description": "Results kept after a project ends",
+  "id": "@BK@",
+  "inventory_id": null,
+  "inventory_retention": "two",
+  "inventory_use": null,
+  "kind": "bucket",
+  "live_listing": true,
+  "pricing": {
+    "currency": "USD",
+    "dimensions": {},
+    "price_basis": "provider",
+    "rates_as_of": "@DAY@",
+    "region": "eu-central-1",
+    "service": "aws-s3"
+  },
+  "protocol": "s3",
+  "settings": {
+    "bucket": "example-archive",
+    "endpoint_url": null,
+    "path_style": false,
+    "profile": null,
+    "region": "eu-central-1"
+  },
+  "slug": "archive",
+  "tags": {
+    "tier": "cold"
+  },
+  "updated_at": "@UPDATED@",
+  "uri": "s3://example-archive"
+}
+-- want/cold.json --
+{
+  "anonymous": false,
+  "cloud_account_id": "@CA@",
+  "created_at": "@AT@",
+  "description": "Results kept after a project ends",
+  "id": "@BK@",
+  "inventory_id": null,
+  "inventory_retention": "two",
+  "inventory_use": null,
+  "kind": "bucket",
+  "live_listing": true,
+  "pricing": {
+    "currency": "USD",
+    "dimensions": {},
+    "price_basis": "provider",
+    "rates_as_of": "@DAY@",
+    "region": "eu-central-1",
+    "service": "aws-s3"
+  },
+  "protocol": "s3",
+  "settings": {
+    "bucket": "example-archive",
+    "endpoint_url": null,
+    "path_style": false,
+    "profile": null,
+    "region": "eu-central-1"
+  },
+  "slug": "cold",
+  "tags": {
+    "tier": "cold"
+  },
+  "updated_at": "@UPDATED@",
+  "uri": "s3://example-archive"
+}

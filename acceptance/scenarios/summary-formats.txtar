@@ -1,0 +1,82 @@
+# summary -o tsv is one row for each row of the report, with the template
+# as the answer has it, its placeholders numbered, and the exact count and
+# bytes; where the report shows no layout, tsv is its header alone. JSON
+# is the answer whole: rows, what they cover and what is outside them,
+# descriptors, folders and largest files, nothing rounded, naming the
+# Bucket, its inventory in use and when that listing ended. --fields
+# changes nothing in it.
+#
+# provider.py lists example-layouts: see the scenario summary.
+
+cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-summary.jq summary.jq
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-layouts --slug kept --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+varve inventory create kept --anonymous
+exists asked
+rm asked
+
+# summary.jq checks each ID and the time against what the record says,
+# and that every member of the answer is there and no other.
+varve storage show kept -o json
+cp stdout kept.json
+varve inventory list kept -o json
+cp stdout list.json
+exec jq -e --slurpfile storage kept.json '.total == 1 and .items[0].in_use == true and .items[0].id == $storage[0].inventory_id' list.json
+
+varve summary kept: -o tsv
+cmp stdout want/root.tsv
+varve summary kept:misc/ -o tsv
+cmp stdout want/misc.tsv
+
+varve summary kept: -o json
+empty stderr
+cp stdout out.json
+exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq out.json
+cmp stdout want/root.json
+
+# The rows add up to what is covered, and that and what is outside add up
+# to the prefix: no object is in two rows, and none is left out.
+exec jq -e '(.rows | length) == 5 and ([.rows[].matched.file_count] | add) == .covered.file_count and ([.rows[].matched.size_bytes] | add) == .covered.size_bytes and .covered.file_count + .outside.file_count == .subtree.file_count and .covered.size_bytes + .outside.size_bytes == .subtree.size_bytes' out.json
+
+varve summary kept:runs/ -o json
+stdin stdout
+exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq
+cmp stdout want/runs.json
+
+varve summary kept:cohort/ -o json
+cp stdout out.json
+exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq out.json
+cmp stdout want/cohort.json
+varve summary kept:cohort/ -o json --fields
+cmp stdout out.json
+
+# With no layout to show, the answer says so and keeps the row that tsv
+# left out; each folder says whether a layout was confirmed in it.
+varve summary kept:misc/ -o json
+stdin stdout
+exec jq -c -S --slurpfile storage kept.json --slurpfile list list.json -f summary.jq
+cmp stdout want/misc.json
+
+absent asked
+
+-- want/root.tsv --
+template	file_count	size_bytes	example	unsized_files	allocated_bytes
+runs/run-{1}/checkpoints/step-{2}.safetensors	60	120390180	runs/run-001/checkpoints/step-00001.safetensors	0	\N
+logs/shard-{1}/part-{2}.log.gz	40	2018060	logs/shard-00/part-0000.log.gz	0	\N
+cohort/sample-{1}/sample-{2}.chrom{3}.vcf.gz	24	169084	cohort/sample-0003/sample-0003.chrom11.vcf.gz	0	\N
+models/{1}/weights.bin	20	82110	models/amber/weights.bin	0	\N
+misc/scans/page-{1}.tif	3	90006	misc/scans/page-01.tif	0	\N
+-- want/misc.tsv --
+template	file_count	size_bytes	example	unsized_files	allocated_bytes
+-- want/root.json --
+{"abstained":false,"caps":[],"coverage":"full","covered":[147,122749440,null],"descriptor_files":[["README.md","README.md",[1,1200,null]],["manifest.json","runs/run-007/manifest.json",[1,320,null]]],"descriptors":[2,1520,null],"ids":[true,true,true],"immediate_folders":[["runs",[61,120390500,null],null],["logs",[40,2018060,null],null],["cohort",[24,169084,null],null],["models",[20,82110,null],null],["misc",[8,98176,null],null],["notes",[1,64,null],null]],"largest_files":[["full_dump.tar",300000000,null],["runs/run-012/checkpoints/step-00005.safetensors",2012005,null],["runs/run-012/checkpoints/step-00004.safetensors",2012004,null],["runs/run-012/checkpoints/step-00003.safetensors",2012003,null]],"made":[true,5],"outside":[9,300009754,null],"outside_examples":[["README.md",1200,null],["runs/run-007/manifest.json",320,null],["full_dump.tar",300000000,null],["misc/top.txt",50,null],["misc/docs/guide.pdf",4000,null],["misc/img/cover.png",2500,null]],"outside_unnamed_count":0,"path":"","rows":[{"examples":["runs/run-001/checkpoints/step-00001.safetensors","runs/run-001/checkpoints/step-00002.safetensors","runs/run-001/checkpoints/step-00003.safetensors"],"fields":[{"distinct":[12,null],"field":[1,null,"counter"],"range":["001","012","complete"],"same_as_field":null,"top":[["001",5],["002",5],["003",5],["004",5],["005",5]],"values":null,"width":[3,false]},{"distinct":[5,null],"field":[2,null,"counter"],"range":["00001","00005","complete"],"same_as_field":null,"top":[["00001",12],["00002",12],["00003",12],["00004",12],["00005",12]],"values":null,"width":[5,false]}],"group":1,"matched":[60,120390180,null],"template":"runs/run-{1}/checkpoints/step-{2}.safetensors"},{"examples":["logs/shard-00/part-0000.log.gz","logs/shard-00/part-0001.log.gz","logs/shard-00/part-0002.log.gz"],"fields":[{"distinct":[10,null],"field":[1,null,"counter"],"range":["00","09","complete"],"same_as_field":null,"top":[["00",4],["01",4],["02",4],["03",4],["04",4]],"values":null,"width":[2,false]},{"distinct":[4,null],"field":[2,null,"counter"],"range":["0000","0003","complete"],"same_as_field":null,"top":[["0000",10],["0001",10],["0002",10],["0003",10]],"values":null,"width":[4,false]}],"group":2,"matched":[40,2018060,null],"template":"logs/shard-{1}/part-{2}.log.gz"},{"examples":["cohort/sample-0003/sample-0003.chrom11.vcf.gz","cohort/sample-0003/sample-0003.chrom20.vcf.gz","cohort/sample-0003/sample-0003.chrom22.vcf.gz"],"fields":[{"distinct":[8,null],"field":[1,null,"counter"],"range":["0003","0052","incomplete"],"same_as_field":null,"top":[["0003",3],["0010",3],["0017",3],["0024",3],["0031",3]],"values":null,"width":[4,false]},{"distinct":[8,null],"field":[2,null,"counter"],"range":["0003","0052","incomplete"],"same_as_field":1,"top":[["0003",3],["0010",3],["0017",3],["0024",3],["0031",3]],"values":null,"width":[4,false]},{"distinct":[3,null],"field":[3,null,"counter"],"range":["11","22","incomplete"],"same_as_field":null,"top":[["11",8],["20",8],["22",8]],"values":null,"width":[2,false]}],"group":3,"matched":[24,169084,null],"template":"cohort/sample-{1}/sample-{2}.chrom{3}.vcf.gz"},{"examples":["models/amber/weights.bin","models/basalt/weights.bin","models/cedar/weights.bin"],"fields":[{"distinct":[20,null],"field":[1,null,"categorical"],"range":["amber","tundra",null],"same_as_field":null,"top":[["amber",1],["basalt",1],["cedar",1],["delta",1],["ember",1]],"values":null,"width":[null,false]}],"group":4,"matched":[20,82110,null],"template":"models/{1}/weights.bin"},{"examples":["misc/scans/page-01.tif","misc/scans/page-02.tif","misc/scans/page-03.tif"],"fields":[{"distinct":[3,null],"field":[1,null,"counter"],"range":["01","03","complete"],"same_as_field":null,"top":[["01",1],["02",1],["03",1]],"values":null,"width":[2,false]}],"group":5,"matched":[3,90006,null],"template":"misc/scans/page-{1}.tif"}],"sampled_file_count":156,"subtree":[156,422759194,null],"uncovered_branches":[]}
+-- want/runs.json --
+{"abstained":false,"caps":[],"coverage":"full","covered":[60,120390180,null],"descriptor_files":[["manifest.json","run-007/manifest.json",[1,320,null]]],"descriptors":[1,320,null],"ids":[true,true,true],"immediate_folders":[["run-007",[6,10035335,null],null],["run-012",[5,10060015,null],null],["run-011",[5,10055015,null],null],["run-010",[5,10050015,null],null],["run-009",[5,10045015,null],null],["run-008",[5,10040015,null],null],["run-006",[5,10030015,null],null],["run-005",[5,10025015,null],null],["run-004",[5,10020015,null],null],["run-003",[5,10015015,null],null],["run-002",[5,10010015,null],null],["run-001",[5,10005015,null],null]],"largest_files":[["run-012/checkpoints/step-00005.safetensors",2012005,null],["run-012/checkpoints/step-00004.safetensors",2012004,null],["run-012/checkpoints/step-00003.safetensors",2012003,null],["run-012/checkpoints/step-00002.safetensors",2012002,null]],"made":[true,1],"outside":[1,320,null],"outside_examples":[["run-007/manifest.json",320,null]],"outside_unnamed_count":0,"path":"runs/","rows":[{"examples":["run-001/checkpoints/step-00001.safetensors","run-001/checkpoints/step-00002.safetensors","run-001/checkpoints/step-00003.safetensors"],"fields":[{"distinct":[12,null],"field":[1,null,"counter"],"range":["001","012","complete"],"same_as_field":null,"top":[["001",5],["002",5],["003",5],["004",5],["005",5]],"values":null,"width":[3,false]},{"distinct":[5,null],"field":[2,null,"counter"],"range":["00001","00005","complete"],"same_as_field":null,"top":[["00001",12],["00002",12],["00003",12],["00004",12],["00005",12]],"values":null,"width":[5,false]}],"group":1,"matched":[60,120390180,null],"template":"run-{1}/checkpoints/step-{2}.safetensors"}],"sampled_file_count":61,"subtree":[61,120390500,null],"uncovered_branches":[]}
+-- want/cohort.json --
+{"abstained":false,"caps":[],"coverage":"full","covered":[24,169084,null],"descriptor_files":[],"descriptors":[0,0,null],"ids":[true,true,true],"immediate_folders":[["sample-0052",[3,21209,null],null],["sample-0045",[3,21188,null],null],["sample-0038",[3,21167,null],null],["sample-0031",[3,21146,null],null],["sample-0024",[3,21125,null],null],["sample-0017",[3,21104,null],null],["sample-0010",[3,21083,null],null],["sample-0003",[3,21062,null],null]],"largest_files":[["sample-0052/sample-0052.chrom22.vcf.gz",7074,null],["sample-0052/sample-0052.chrom20.vcf.gz",7072,null],["sample-0045/sample-0045.chrom22.vcf.gz",7067,null],["sample-0045/sample-0045.chrom20.vcf.gz",7065,null]],"made":[true,1],"outside":[0,0,null],"outside_examples":[],"outside_unnamed_count":0,"path":"cohort/","rows":[{"examples":["sample-0003/sample-0003.chrom11.vcf.gz","sample-0003/sample-0003.chrom20.vcf.gz","sample-0003/sample-0003.chrom22.vcf.gz"],"fields":[{"distinct":[8,null],"field":[1,null,"counter"],"range":["0003","0052","incomplete"],"same_as_field":null,"top":[["0003",3],["0010",3],["0017",3],["0024",3],["0031",3]],"values":null,"width":[4,false]},{"distinct":[8,null],"field":[2,null,"counter"],"range":["0003","0052","incomplete"],"same_as_field":1,"top":[["0003",3],["0010",3],["0017",3],["0024",3],["0031",3]],"values":null,"width":[4,false]},{"distinct":[3,null],"field":[3,null,"counter"],"range":["11","22","incomplete"],"same_as_field":null,"top":[["11",8],["20",8],["22",8]],"values":null,"width":[2,false]}],"group":1,"matched":[24,169084,null],"template":"sample-{1}/sample-{2}.chrom{3}.vcf.gz"}],"sampled_file_count":24,"subtree":[24,169084,null],"uncovered_branches":[]}
+-- want/misc.json --
+{"abstained":true,"caps":[],"coverage":"full","covered":[3,90006,null],"descriptor_files":[],"descriptors":[0,0,null],"ids":[true,true,true],"immediate_folders":[["scans",[3,90006,null],true],["docs",[2,4900,null],false],["img",[2,3220,null],false]],"largest_files":[["scans/page-03.tif",30003,null],["scans/page-02.tif",30002,null],["scans/page-01.tif",30001,null],["docs/guide.pdf",4000,null]],"made":[true,1],"outside":[5,8170,null],"outside_examples":[["top.txt",50,null],["docs/guide.pdf",4000,null],["docs/plan.txt",900,null],["img/cover.png",2500,null],["img/logo.svg",720,null]],"outside_unnamed_count":0,"path":"misc/","rows":[{"examples":["scans/page-01.tif","scans/page-02.tif","scans/page-03.tif"],"fields":[{"distinct":[3,null],"field":[1,null,"counter"],"range":["01","03","complete"],"same_as_field":null,"top":[["01",1],["02",1],["03",1]],"values":null,"width":[2,false]}],"group":1,"matched":[3,90006,null],"template":"scans/page-{1}.tif"}],"sampled_file_count":8,"subtree":[8,98176,null],"uncovered_branches":[]}

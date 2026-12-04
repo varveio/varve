@@ -1,0 +1,7 @@
+type: string
+x-experimental: true
+description: >-
+  Experimental. What a record is asked for besides the members it
+  always has. `status` asks for `Record.status`.
+enum: [status]
+example: status

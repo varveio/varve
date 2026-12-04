@@ -1,0 +1,5 @@
+  - code: STORAGE_UNREACHABLE
+    sentence: 'Print `SLUG cannot be reached: ` followed by the reason. [Rules](spec/cli/errors-storage.md#the-unreachable-storage-sentence).'
+    steps:
+      - 'for a Filesystem: `to see its disks: varve machine check`'
+      - 'When the S3 host cannot be found, suggest changing the region or adding the Bucket with another endpoint. [Rules](spec/cli/errors-storage.md#steps-for-an-unknown-host).'

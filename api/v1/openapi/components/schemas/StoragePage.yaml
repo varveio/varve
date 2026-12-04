@@ -1,0 +1,20 @@
+type: object
+description: One page of Filesystems and Buckets.
+required: [items, total, next_cursor]
+properties:
+  items:
+    type: array
+    items:
+      $ref: 'Storage.yaml'
+  total:
+    type: integer
+    format: int64
+    minimum: 0
+    description: How many match, on every page together.
+  next_cursor:
+    type: string
+    nullable: true
+example:
+  items: []
+  total: 0
+  next_cursor: null

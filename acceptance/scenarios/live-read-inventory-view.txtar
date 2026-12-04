@@ -1,0 +1,54 @@
+# Explicit live reads see a file added after the inventory was taken.
+# A later plain du still reads the saved figures.
+
+cp $SCENARIO_HELPERS/cost-summary-disk-size.sh disk-size.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'the mount guards need sh, df and find'
+
+# A disk already marked for another record, or a mount too large to list.
+exec sh where.sh marker live-read-inventory-view-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:live-read-inventory-view-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+exec sh mount-size.sh live-read-inventory-view-big-mount
+env PATH=$WORK/bin
+[exec:live-read-inventory-view-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work --no-refresh
+
+exec sync
+exec sh disk-size.sh lab/data
+capture SAVED_SIZE stdout
+varve inventory create work
+cp new.txt lab/data/new.txt
+exec sync
+exec sh disk-size.sh lab/data
+capture LIVE_SIZE stdout
+
+varve du lab/data --depth 0
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
+stdout '^work:(\S+/)?lab/data +1 +'$SAVED_SIZE'$'
+varve summary lab/data
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
+stdout '^work:(\S+/)?lab/data +1 file · '$SAVED_SIZE' on disk$'
+
+varve du lab/data --depth 0 --live
+stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC\n'
+stdout '^work:(\S+/)?lab/data +2 +'$LIVE_SIZE'$'
+varve summary lab/data --live
+stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC\n'
+stdout '^work:(\S+/)?lab/data +2 files · '$LIVE_SIZE' on disk$'
+
+varve du lab/data --depth 0
+stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
+stdout '^work:(\S+/)?lab/data +1 +'$SAVED_SIZE'$'
+
+-- lab/data/old.txt --
+old
+-- new.txt --
+new file

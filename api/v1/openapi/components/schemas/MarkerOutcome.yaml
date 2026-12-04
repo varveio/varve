@@ -1,0 +1,27 @@
+type: object
+description: What a call did with a Filesystem's marker file.
+required: [path, outcome, error]
+properties:
+  path:
+    type: string
+    description: The absolute path of the marker on the server's machine.
+  outcome:
+    type: string
+    description: >-
+      `written`: the file was created. `present`: the Filesystem's
+      own marker was already there and nothing was written.
+      `failed`: `addStorage` with `write_marker` could not create
+      it; the Filesystem is added all the same and `error` says why,
+      with the code `MARKER_CONFLICT` and the reason `not_writable`.
+    enum: [written, present, failed]
+  error:
+    oneOf:
+      - $ref: 'ErrorBody.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: ErrorBody
+    description: Why the write failed; null unless `outcome` is `failed`.
+example:
+  path: /mnt/work/.varveio-fs
+  outcome: written
+  error: null

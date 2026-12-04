@@ -1,0 +1,92 @@
+# record-own-rows: Varve registers the folder of its own record, here
+# .varve-home beside lab, and tags what is inside. A question put to the
+# whole record leaves those rows out; --include-varve, or a question about
+# that folder, shows them.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+# LAB is the registered path of lab, worked out without Varve.
+[!windows] exec sh lab-path.sh
+[windows] exec jq -n -r --arg work $WORK -f lab-path-windows.jq
+capture LAB stdout
+exec jq -n -r --arg lab $LAB '$lab | sub("lab$"; ".varve-home")'
+capture VHOME stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+# The record, as record-edit leaves it:
+#
+#   lab/atlas          project=atlas owner=ml//dana-okafor retention=keep
+#   lab/atlas/drafts   nothing of its own, never measured
+#   lab/atlas/runs/42  retention=scratch
+varve register lab/atlas --description 'Atlas // retrieval experiments' --tag owner=ml//dana-okafor --tag project=atlas --tag retention=keep --attr rng.seed=7 --attr-json complete=true
+varve register lab/atlas/drafts --no-refresh
+varve tag lab/atlas/runs/42 retention=scratch
+
+# The root of work is the path "".
+varve find -o json
+stdin stdout
+exec jq -S 'if has("next_cursor") and has("groups") then {total, next_cursor, groups, paths: [.items[].path]} else error("next_cursor or groups is missing") end'
+cmpvars stdout want/find-everything.json LAB
+
+varve find --include-varve -o json
+stdin stdout
+exec jq -S --arg home $VHOME -f home.jq
+cmpvars stdout want/find-with-home.json LAB
+
+varve tag --list --include-varve -o json
+stdin stdout
+exec jq -e '[.items[].key] | index("varve.contents") != null'
+
+varve find .varve-home -o json
+stdin stdout
+exec jq -S --arg home $VHOME -f home.jq
+cmp stdout want/find-in-home.json
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab-path-windows.jq --
+# The same on Windows, where a Filesystem is a drive: the work directory
+# without its drive letter, with / between folders, and then /lab.
+$work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
+-- home.jq --
+# The paths a find returned: whether any is Varve's home or under it, and
+# every other, in order. The page must have total, next_cursor and groups.
+if has("total") and has("next_cursor") and has("groups") then . else error("total, next_cursor or groups is missing") end
+| [.items[].path] as $paths
+| {
+    home_rows: ($paths | any(. == $home or startswith($home + "/"))),
+    other_paths: [$paths[] | select(. != $home and (startswith($home + "/") | not))]
+  }
+-- want/find-everything.json --
+{
+  "groups": {},
+  "next_cursor": null,
+  "paths": [
+    "",
+    "@LAB@",
+    "@LAB@/atlas",
+    "@LAB@/atlas/drafts",
+    "@LAB@/atlas/runs/42"
+  ],
+  "total": 5
+}
+-- want/find-with-home.json --
+{
+  "home_rows": true,
+  "other_paths": [
+    "",
+    "@LAB@",
+    "@LAB@/atlas",
+    "@LAB@/atlas/drafts",
+    "@LAB@/atlas/runs/42"
+  ]
+}
+-- want/find-in-home.json --
+{
+  "home_rows": true,
+  "other_paths": []
+}

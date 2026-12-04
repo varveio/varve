@@ -1,0 +1,306 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
+	"github.com/varveio/varve/internal/wire"
+)
+
+// GetPath answers one registered path, read from the record alone.
+func (ops *operations) GetPath(ctx context.Context, request apiv1.GetPathRequestObject) (apiv1.GetPathResponseObject, error) {
+	if !ops.servesPaths() {
+		return nil, errNotImplemented
+	}
+	id, err := ops.resolveStorage(ctx, request.Storage)
+	if err != nil {
+		return nil, err
+	}
+	path := request.Params.Path
+	if !storagepath.Valid(id, path) {
+		return nil, invalidPath(path)
+	}
+
+	registered, err := ops.readPath(ctx, request.Storage, id, path)
+	if err != nil {
+		return nil, err
+	}
+	if registered == nil {
+		return nil, ops.notRegistered(ctx, request.Storage, id, path)
+	}
+
+	return apiv1.GetPath200JSONResponse(*registered), nil
+}
+
+// UpdatePath applies one JSON Merge Patch to a path in one transaction. A
+// patch that sets something on a path that is not registered registers it,
+// and the path then gets its first observation as createPath gives one; a
+// patch that only removes writes nothing there and answers a null
+// registration.
+func (ops *operations) UpdatePath(ctx context.Context, request apiv1.UpdatePathRequestObject) (apiv1.UpdatePathResponseObject, error) {
+	if !ops.servesPaths() {
+		return nil, errNotImplemented
+	}
+	if request.Body == nil {
+		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
+	}
+	id, err := ops.resolveStorage(ctx, request.Storage)
+	if err != nil {
+		return nil, err
+	}
+	path := request.Params.Path
+	if !storagepath.Valid(id, path) {
+		return nil, invalidPath(path)
+	}
+
+	body := *request.Body
+	write, err := ops.backend.Service.UpdatePath(ctx, id, path, pathPatch(body.Description, body.Tags, body.Attributes))
+	if err != nil {
+		return nil, domainError(err, request.Storage)
+	}
+	wantsRefresh := request.Params.Refresh == nil || *request.Params.Refresh
+	result, err := ops.writeResult(ctx, request.Storage, id, write, wantsRefresh)
+	if err != nil {
+		return nil, err
+	}
+
+	return apiv1.UpdatePath200JSONResponse(result), nil
+}
+
+// RegisterPath registers a path with what the request writes on it, then
+// observes a new path by default and a repeat only on explicit refresh.
+// The write is committed before the reading and stands if it fails.
+func (ops *operations) RegisterPath(ctx context.Context, request apiv1.RegisterPathRequestObject) (apiv1.RegisterPathResponseObject, error) {
+	if !ops.servesPaths() {
+		return nil, errNotImplemented
+	}
+	if request.Body == nil {
+		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
+	}
+	body := *request.Body
+	id, err := ops.resolveStorage(ctx, request.Storage)
+	if err != nil {
+		return nil, err
+	}
+	if !storagepath.Valid(id, body.Path) {
+		return nil, invalidPath(body.Path)
+	}
+
+	write, err := ops.backend.Service.CreatePath(ctx, id, body.Path, pathPatch(body.Description, body.Tags, body.Attributes))
+	if err != nil {
+		return nil, domainError(err, request.Storage)
+	}
+	explicitRefresh := body.Refresh != nil && *body.Refresh
+	wantsRefresh := explicitRefresh || (write.Created && body.Refresh == nil)
+	replace := !write.Created && explicitRefresh
+	result, err := ops.pathWriteResult(ctx, request.Storage, id, write, wantsRefresh, replace)
+	if err != nil {
+		return nil, err
+	}
+	if result.Registration == nil {
+		return nil, apierr.New(apierr.CodeInternal, "the path is not registered after its registration", nil)
+	}
+
+	if write.Created {
+		return apiv1.RegisterPath201JSONResponse(result), nil
+	}
+	return apiv1.RegisterPath200JSONResponse(result), nil
+}
+
+// servesPaths reports whether the handler has the domain and record the
+// path operations need.
+func (ops *operations) servesPaths() bool {
+	return ops.backend.Service != nil && ops.backend.Store != nil
+}
+
+// resolveStorage finds the Filesystem or Bucket a route names by its ID or
+// its slug. An ID is not looked up here: the read or write that follows
+// reports a storage that does not exist.
+func (ops *operations) resolveStorage(ctx context.Context, param string) (extid.StorageID, error) {
+	if id, err := extid.ParseStorageID(param); err == nil {
+		return id, nil
+	}
+
+	filesystem, err := ops.backend.Store.GetFilesystemBySlug(ctx, param)
+	if err == nil {
+		return extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: filesystem.ID}}, nil
+	}
+	if !errors.Is(err, storage.ErrFilesystemNotFound) {
+		return extid.StorageID{}, domainError(err, param)
+	}
+	bucket, err := ops.backend.Store.GetBucketBySlug(ctx, param)
+	if err != nil {
+		return extid.StorageID{}, domainError(err, param)
+	}
+
+	return extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: bucket.ID}}, nil
+}
+
+// readPath reads a registered path in one snapshot; nil is a path that is
+// not registered.
+func (ops *operations) readPath(ctx context.Context, storageParam string, id extid.StorageID, path string) (*apiv1.Path, error) {
+	state, err := ops.backend.Store.GetMetadataState(ctx, id.Owner(), path)
+	if err != nil {
+		return nil, domainError(err, storageParam)
+	}
+	if state.Registration == nil {
+		return nil, nil
+	}
+
+	registered, err := pathFromRecord(*state.Registration, state.Tags)
+	if err != nil {
+		return nil, err
+	}
+	return &registered, nil
+}
+
+// notRegistered is PATH_NOT_REGISTERED for path, naming the nearest
+// registered path above it. The root is always registered, so a path that
+// is not has one.
+func (ops *operations) notRegistered(ctx context.Context, storageParam string, id extid.StorageID, path string) error {
+	return ops.pathNotRegistered(ctx, storageParam, id, path, fmt.Sprintf("%s is not registered in %s", path, storageParam))
+}
+
+// pathNotRegistered is PATH_NOT_REGISTERED for path with message, naming
+// the nearest registered path above it.
+func (ops *operations) pathNotRegistered(ctx context.Context, storageParam string, id extid.StorageID, path, message string) error {
+	nearest, err := ops.backend.Store.NearestRegisteredAncestor(ctx, id.Owner(), path)
+	if err != nil {
+		return domainError(err, storageParam)
+	}
+
+	return apierr.New(apierr.CodePathNotRegistered, message, map[string]any{
+		"storage_id":              id.String(),
+		"path":                    path,
+		"nearest_registered_path": nearest,
+	})
+}
+
+// pathPatch is the domain's patch for the members a createPath or
+// updatePath body writes. The domain checks every key and value.
+func pathPatch(description wire.Field[string], tags wire.Field[map[string]*string], attributes wire.Field[map[string]any]) storage.PathPatch {
+	patch := storage.PathPatch{
+		RemoveDescription: description.Null,
+		Tags:              tags.Value,
+		RemoveTags:        tags.Null,
+		Attributes:        attributes.Value,
+		RemoveAttributes:  attributes.Null,
+	}
+	if description.Set && !description.Null {
+		patch.Description = &description.Value
+	}
+
+	return patch
+}
+
+// writeResult is what a write of a path did, with the state its write
+// left. A path the write registered first gets its first observation when
+// wanted, and the registration answered has the observation that call
+// published, whatever another call has written or removed since. A null
+// registration is a path the write did not register.
+func (ops *operations) writeResult(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite, wantsRefresh bool) (apiv1.PathWriteResult, error) {
+	return ops.pathWriteResult(ctx, storageParam, id, write, write.Created && wantsRefresh, false)
+}
+
+func (ops *operations) pathWriteResult(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite, wanted, replace bool) (apiv1.PathWriteResult, error) {
+	observation, observeErr := ops.observeRegistration(ctx, storageParam, id, write, wanted, true, replace)
+	if err := ctx.Err(); err != nil {
+		return apiv1.PathWriteResult{}, domainError(err, storageParam)
+	}
+
+	registered, err := ops.writtenPath(ctx, storageParam, id, write)
+	if err != nil {
+		return apiv1.PathWriteResult{}, err
+	}
+	refresh := apiv1.RegistrationRefresh{Outcome: apiv1.RegistrationRefreshOutcomeSkipped}
+	if registered != nil {
+		if observation != nil || (replace && observeErr != nil) {
+			registered.Observation = observation
+		}
+		observeErr = domainErrorWithContext(ctx, observeErr, storageParam)
+		refresh = registrationRefresh(observation, observeErr, storageParam)
+	}
+
+	return apiv1.PathWriteResult{
+		Registration: registered,
+		Created:      write.Created,
+		Changed:      write.Changed,
+		Refresh:      refresh,
+	}, nil
+}
+
+// writtenPath is the registration a write left, as its transaction read
+// it; a write that did not read it, such as add_mount's folder, is read as
+// stored now.
+func (ops *operations) writtenPath(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite) (*apiv1.Path, error) {
+	if write.State.Registration == nil {
+		return ops.readPath(ctx, storageParam, id, write.Path)
+	}
+
+	registered, err := pathFromRecord(*write.State.Registration, write.State.Tags)
+	if err != nil {
+		return nil, err
+	}
+	return &registered, nil
+}
+
+// observeRegistration reads a path after its registration write commits and
+// returns the observation it published, if any. Only inventory activation
+// supplies a root observation.
+func (ops *operations) observeRegistration(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite, wanted, live, replace bool) (*apiv1.Observation, error) {
+	if !wanted || ops.backend.Observer == nil || write.Path == "" {
+		return nil, nil
+	}
+
+	record, err := ops.backend.Observer.ObserveRegistration(ctx, id, write.Path, registeredAt(write.State), live, replace)
+	return ops.publishedObservation(ctx, storageParam, id, write.Path, record, err)
+}
+
+// registeredAt is when the registration a write left was made, zero when
+// the write did not read it.
+func registeredAt(state storage.MetadataState) time.Time {
+	if state.Registration == nil {
+		return time.Time{}
+	}
+	return state.Registration.RegisteredAt
+}
+
+// publishedObservation is the observation a first observation published,
+// on the wire, or its failure. A registration removed, or removed and made
+// again by another call, before it published is PATH_NOT_REGISTERED.
+func (ops *operations) publishedObservation(ctx context.Context, storageParam string, id extid.StorageID, path string, record *storage.ObservationRecord, err error) (*apiv1.Observation, error) {
+	if errors.Is(err, storage.ErrRegistrationGone) {
+		return nil, ops.registrationGone(ctx, storageParam, id, path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return observationFromRecord(record)
+}
+
+// registrationRefresh says what the first observation did: failed when a
+// read was tried and gave no observation, succeeded when this call
+// published one, and skipped otherwise, which includes a source that had
+// nothing and a read that was not allowed.
+func registrationRefresh(observation *apiv1.Observation, observeErr error, storageParam string) apiv1.RegistrationRefresh {
+	switch {
+	case observeErr != nil:
+		failure := errorBody(domainError(observeErr, storageParam))
+		return apiv1.RegistrationRefresh{Outcome: apiv1.RegistrationRefreshOutcomeFailed, Error: &failure}
+	case observation != nil:
+		source := observation.Source
+		return apiv1.RegistrationRefresh{Outcome: apiv1.RegistrationRefreshOutcomeSucceeded, Source: &source}
+	default:
+		return apiv1.RegistrationRefresh{Outcome: apiv1.RegistrationRefreshOutcomeSkipped}
+	}
+}

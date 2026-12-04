@@ -1,0 +1,25 @@
+  - name: unregister
+    group: paths
+    summary: Remove a path's registration
+    usage: varve unregister TARGET
+    operation: unregisterPath
+    formats: [table, json]
+    description: |
+      Varve removes one registration and leaves the data in place.
+      Registered paths below it stay in the record, but they can lose tags
+      they inherited from it. Varve keeps the root of the storage registered.
+
+      Varve refuses a path that has a description, tags or attributes
+      unless you pass --force, which discards them with it.
+    arguments:
+      - name: TARGET
+        help: The registered path
+    flags:
+      - use_flag: force
+        help: Discard the path's description, tags and attributes with its registration
+    prints:
+      - '`Unregistered slug:path`'
+      - 'When the registration held metadata, list the description, tags and attributes removed with it. [Rules](spec/cli/commands/unregister.md#the-removed-metadata).'
+    examples:
+      - varve unregister ./runs/42
+      - varve unregister work:atlas --force

@@ -1,0 +1,64 @@
+type: object
+description: >-
+  A path to register and, optionally, what to write on it.
+  `description`, `tags` and `attributes` are the members of a
+  `PathPatch` and mean the same, null for a whole member included: on
+  a repeat they set and remove what is given and leave the rest. The
+  path is registered whatever they hold.
+additionalProperties: false
+required: [path]
+properties:
+  path:
+    type: string
+    description: The path inside the storage. The root always exists and need not be registered.
+  description:
+    type: string
+    nullable: true
+    minLength: 1
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  tags:
+    type: object
+    nullable: true
+    additionalProperties:
+      type: string
+      nullable: true
+      minLength: 1
+    x-go-type: wire.Field[map[string]*string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  attributes:
+    type: object
+    nullable: true
+    additionalProperties:
+      $ref: 'AttributeWriteValue.yaml'
+    x-go-type: wire.Field[map[string]any]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  refresh:
+    type: boolean
+    default: true
+    description: >-
+      Whether a path this call registers gets a first observation.
+      False takes none, and the path is registered unmeasured; the
+      look at the path that `registerPath` describes is not skipped.
+      The default is for a path this call registers and for no
+      other: a path that was already registered gets a new
+      reading, taken as a first observation is, only when the
+      request itself says `refresh: true`, and none when the
+      member is false or left out, so that a repeat that says
+      nothing of it reads no storage.
+example:
+  path: atlas/runs/42
+  description: 'Run 42: baseline'
+  tags:
+    retention: scratch
+  attributes:
+    git.commit: a1b2c3d

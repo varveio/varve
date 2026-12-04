@@ -1,0 +1,60 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental, with `applyPathBatch`.
+  One path to register and what to write on it: the members of a
+  `CreatePathRequest` except `refresh`, with the same meaning.
+additionalProperties: false
+required: [path]
+properties:
+  path:
+    type: string
+  description:
+    type: string
+    nullable: true
+    minLength: 1
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  tags:
+    type: object
+    nullable: true
+    additionalProperties:
+      type: string
+      nullable: true
+      minLength: 1
+    x-go-type: wire.Field[map[string]*string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  attributes:
+    type: object
+    nullable: true
+    additionalProperties:
+      $ref: 'AttributeWriteValue.yaml'
+    x-go-type: wire.Field[map[string]any]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  refresh:
+    type: boolean
+    default: false
+    x-experimental: true
+    description: >-
+      Experimental.
+      Take a reading of the path as `registerPath` does with
+      `refresh`: with `true`, the first observation of a path the
+      item registers may be a live read, where the inventory in
+      use has nothing at the path. Without it that observation
+      comes from the inventory in use alone. A reading that
+      failed is in the `refresh.error` of the item's `result`, as
+      `registerPath` gives it, and the item is written all the
+      same; with `dry_run` no reading is taken.
+example:
+  path: atlas/runs/43
+  tags:
+    retention: scratch

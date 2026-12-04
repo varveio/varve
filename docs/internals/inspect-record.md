@@ -1,0 +1,78 @@
+# Inspect a registration in SQLite
+
+Use the saved S3 fixture to trace a registration from the CLI to its storage, metadata
+and observation rows. This exercise needs no provider credentials. Use a disposable
+record so the observed IDs and row counts belong to this run.
+
+For the constraints behind the rows, see [SQLite record invariants](record.md).
+
+## 1. Make a scratch record
+
+Run these commands from the repository root in a shell with Go and Python 3. Use a
+Python build with SQLite 3.37 or newer for the strict tables. Build the CLI from the
+same checkout as the migration you are reading.
+
+```sh
+scratch=$(mktemp -d)
+export VARVE_HOME="$scratch/record"
+unset VARVE_ENDPOINT
+go build -o "$scratch/varve" ./cmd/varve
+cp -R internal/service/testdata/s3-classes "$scratch/listing"
+```
+
+## 2. Create the rows through the CLI
+
+Add the fixture's Bucket and import the copied listing. The copy gives this record its
+own manifest location. Registration reads the selected inventory for the prefix.
+
+A repeat against an existing registration exercises a different observation path.
+
+```sh
+"$scratch/varve" storage add s3://fixture-bucket --s3-region us-east-1 --anonymous --slug sample
+"$scratch/varve" inventory import sample "$scratch/listing"
+"$scratch/varve" register sample:mixed/ --tag team=lab --attr-json copies=2
+```
+
+## 3. Follow the keys
+
+Open the database read-only. Joining the registration to its storage finds the slug.
+Joining the observation's inventory ID to the inventory row identifies the source of
+its figures.
+
+The tag and attribute need both the registration's storage and its path.
+
+```sh
+python3 - "$VARVE_HOME/db/varve.db" <<'PY'
+from pathlib import Path
+import sqlite3
+import sys
+
+db = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True)
+query = """
+    SELECT s.slug, p.path, p.subtree_file_count, i.ownership,
+           t.value, a.value_json
+    FROM paths AS p
+    JOIN storage_resources AS s USING (storage_pk)
+    JOIN inventories AS i ON i.id = p.observation_inventory_id
+    JOIN path_tags AS t USING (storage_pk, path)
+    JOIN path_attributes AS a USING (storage_pk, path)
+    WHERE p.path = 'mixed/' AND t.key = 'team' AND a.key = 'copies'
+"""
+print(db.execute(query).fetchone())
+PY
+```
+
+## Check it worked
+
+The row is `('sample', 'mixed/', 3, 'external', 'lab', '2')`. The final value is
+serialized JSON text. A JSON number and a JSON string containing the same digits have
+different stored representations.
+
+The storage also has a root registration with an empty path. It has no machine because
+it is a Bucket. Compare the inventory ID in the storage selection with the source ID in
+the observation.
+
+They agree immediately after this import, but deleting or changing a selection can
+leave the observation naming an older source. For rejected writes, the
+[schema tests](../../internal/sqlite/schema_baseline_test.go) insert invalid counters
+and nonscalar attributes into a fresh database.

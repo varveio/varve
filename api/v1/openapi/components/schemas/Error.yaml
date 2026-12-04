@@ -1,0 +1,13 @@
+type: object
+description: The body of every failure.
+required: [error]
+properties:
+  error:
+    $ref: 'ErrorBody.yaml'
+example:
+  error:
+    code: STORAGE_NOT_FOUND
+    message: no Filesystem or Bucket is called "wrok"
+    details:
+      storage: wrok
+    request_id: null

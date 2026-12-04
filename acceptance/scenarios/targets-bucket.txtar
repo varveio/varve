@@ -1,0 +1,71 @@
+# targets-bucket: a Bucket's path is its key, to the letter, after the
+# Bucket's slug or ID or in its URI. Without the slash at its end it is
+# another key, which is not registered; a slash at the start is part of
+# the key. A storage's root is its slug and a colon.
+
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program targets-on-a-marked-disk. A condition names a program bare, so
+# PATH is that program's folder alone while the condition is read.
+exec sh where.sh marker targets-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:targets-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+varve register archive:atlas/2026/ --no-refresh
+
+varve show archive:atlas/2026/ -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/prefix.txt BK
+
+varve show $BK:atlas/2026/ -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/prefix.txt BK
+
+varve show s3://example-archive/atlas/2026/ -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/prefix.txt BK
+
+! varve show archive:atlas/2026 -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED" and .error.details.path == "atlas/2026"'
+
+! varve show s3://example-archive/atlas/2026 -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED" and .error.details.path == "atlas/2026"'
+
+! varve show archive:/atlas/2026/ -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED" and .error.details.path == "/atlas/2026/"'
+
+varve show work: -o json
+stdin stdout
+exec jq -e --arg fs $FS '.storage_id == $fs and .path == ""'
+
+varve show archive: -o json
+stdin stdout
+exec jq -e --arg bk $BK '.storage_id == $bk and .path == ""'
+
+-- lab/atlas/README.md --
+Atlas.
+-- lab/atlas2/README.md --
+Not atlas.
+-- lab/archive/keep.txt --
+A folder that has the Bucket's slug for its name.
+-- want/prefix.txt --
+["@BK@","atlas/2026/"]

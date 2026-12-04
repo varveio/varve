@@ -1,0 +1,112 @@
+type: object
+description: |
+  A JSON Merge Patch (RFC 7386) of a storage. An absent member is
+  unchanged, null removes, a value sets; in `tags` the same holds
+  for each key. `slug`, `live_listing`, `inventory_retention`,
+  `anonymous` and `settings` cannot be removed, so null is refused
+  for them.
+
+  The full rules are in spec/api/schemas/StoragePatch.md, beside this file.
+additionalProperties: false
+properties:
+  slug:
+    type: string
+    description: A new slug, in the form of `Slug`.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  description:
+    type: string
+    nullable: true
+    minLength: 1
+    description: Null removes the description. An empty string is refused.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  tags:
+    type: object
+    nullable: true
+    description: >-
+      A value sets one tag and null removes one; other tags are left
+      alone. Null for the whole member removes every tag.
+    additionalProperties:
+      type: string
+      nullable: true
+      minLength: 1
+    x-go-type: wire.Field[map[string]*string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  live_listing:
+    type: boolean
+    x-go-type: wire.Field[bool]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  inventory_retention:
+    allOf:
+      - $ref: 'InventoryRetention.yaml'
+    description: >-
+      Sets `Storage.inventory_retention`, and deletes nothing
+      when it is set.
+    x-go-type: wire.Field[InventoryRetention]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  anonymous:
+    type: boolean
+    description: >-
+      Sets `Storage.anonymous`, whose rule is applied to the Bucket
+      as the whole patch leaves it: `true` together with
+      `cloud_account_id: null`, or with S3 `settings.profile: null`,
+      is taken for a Bucket that has them.
+    x-go-type: wire.Field[bool]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  inventory_id:
+    type: string
+    nullable: true
+    description: |
+      Puts an inventory of the storage in use, by its ID; null
+      takes the one in use out of use. A storage has at most one
+      in use, so this replaces the one before.
+
+      The full rules are in spec/api/schemas/StoragePatch.md#inventory_id, beside this file.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  cloud_account_id:
+    type: string
+    nullable: true
+    description: >-
+      A Bucket's cloud account, by its ID, checked as
+      `Storage.cloud_account_id` says. Null unlinks it, and changes
+      nothing on a Bucket that has none. The member is refused for a
+      Filesystem, null included.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  kind:
+    $ref: 'StorageKind.yaml'
+  protocol:
+    $ref: 'StorageProtocol.yaml'
+  settings:
+    $ref: 'StorageSettingsPatch.yaml'
+example:
+  slug: scratch
+  tags:
+    site: lab-3
+    owner: null

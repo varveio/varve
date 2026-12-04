@@ -1,0 +1,140 @@
+# Inventory errors
+
+The refusal distinguishes an inventory the caller named from the one in use. Recovery also depends on what the storage can read.
+
+## The unusable inventory sentence
+
+For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refresh --inventory`, begin with `INVENTORY_ID cannot be read here: `.
+
+| Reason | Putting the inventory in use | Reading the named inventory |
+|---|---|---|
+| Another storage | `it lists another storage` | `it lists another storage` |
+| Incomplete inventory | `it is not completed` | `it is not completed` |
+| Unreadable listing | `its listing cannot be used as it is` | `its listing cannot be used as it is` |
+| `not_one_filesystem` | `its listing was not kept to one filesystem` | |
+| `outside_prefix` | | `it lists SLUG:PREFIX, and PATH is not in that folder`. Print `details.scope_prefix` and `details.path` as TARGETs. |
+
+| Read and reason | Sentence |
+|---|---|
+| Inventory in use: `refresh` without `--inventory`, `ls`, `find`, `search` or `du`; `unreadable` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing is gone, was replaced or cannot be opened` |
+| Imported one-prefix inventory in use: `ls`, `du`, `summary` or `refresh` without `--inventory`; `outside_prefix` | `TARGET is not covered by the inventory in use (scope: SLUG:PREFIX)`. Print `details.path` and `details.scope_prefix` as TARGETs. Example: `error: work:lab-old is not covered by the inventory in use (scope: work:lab)`. Leave standard output empty and exit with code 1. Do not call the path missing. |
+| `du`, `summary` or grouped `find`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
+
+## Steps outside the inventory prefix
+
+For `outside_prefix` on a read of the inventory in use (`ls`, `du`, `summary` or `refresh` without `--inventory`), the [local Filesystem live-read step](#the-live-read-outside-the-inventory-prefix) takes precedence.
+Otherwise print these steps in order.
+
+1. `to see what it covers: varve ls SLUG:PREFIX`. Print `details.scope_prefix` as a TARGET.
+2. `to see the listings of SLUG: varve inventory list SLUG`.
+
+Omit the three steps for an unreadable inventory in use: this listing is readable.
+Neither of this pair applies to `refresh --inventory`, which reads a named inventory and keeps its own step.
+
+## Steps to restore an unreadable listing
+
+Print this non-command step last on every refusal for an unreadable inventory in use, whatever now occupies its `Location` from `varve inventory show INVENTORY_ID`.
+Keep the inventory in use. Each read checks the [inventory in use](../../openapi/components/schemas/Storage.yaml) (`Storage.inventory_id`) anew.
+
+| What the next read finds at the recorded location | Result |
+|---|---|
+| The recorded listing is readable and its manifest matches the recorded digest (`result.manifest_digest`) | Answer the same command from that listing. No one needs to put it in use again. |
+| The listing is missing, unreadable, replaced, or has a changed manifest | Keep the same sentence and all three read-recovery steps. |
+
+## Steps with no inventory in use
+
+For `no_inventory`, consider the three steps in order.
+
+1. Offer the [registered-paths step](#the-registered-paths-step) for `ls` alone, whatever the storage.
+2. Offer the [live-listing step](#the-live-listing-step) only where its command would run.
+3. Offer the [inventory creation step](#the-inventory-creation-step) only where its command would run.
+
+Test the last two steps independently. Print both, one or neither according to which commands would run.
+An [S3 directory bucket](../api/refreshPath-buckets.md#s3-directory-buckets) has a name ending in `--x-s3` (`refreshPath`).
+Neither of the last two applies, whatever its `live_listing`: listing any level live gives `STORAGE_NOT_LISTABLE`, and a listing started by `inventory create` ends `failed`.
+Such a Bucket requires an imported inventory (`inventory import`). For this Bucket, print only the first step with `ls` and no step with other commands.
+
+## The live listing step
+
+For `no_inventory`, only `ls` prints `to list this folder live: varve ls TARGET --live`. TARGET is the folder asked for, printed as a TARGET as in the registered-paths step.
+
+| Storage | Print the step? |
+|---|---|
+| Ordinary Bucket | Only with `live_listing` on. |
+| S3 directory bucket | Never. |
+| Filesystem | Only on the server’s own machine with `live_listing` on. |
+
+## The summary entry limit sentence
+
+Only `summary` receives this refusal. Use the [summary read limits](commands/summary-inventory.md#report-a-read-limit).
+
+| Source | Sentence |
+|---|---|
+| Inventory | `summary reads at most N entries: TARGET holds more`. Print N from `details.limit_rows` with commas between thousands. Print TARGET as a TARGET. |
+| Live read | `summary reached its N-entry limit after counting FILES files and SIZE on disk`. Take FILES from `details.file_count` and SIZE from `details.allocated_bytes`. |
+
+For example, `summary reads at most 1,000,000 entries: vaster: holds more`.
+
+## The summary time limit sentence
+
+Only `summary` receives this refusal. Follow the [summary read limits](commands/summary-inventory.md#report-a-read-limit).
+Print `summary exceeded N seconds: TARGET holds at least COUNT entries`.
+
+| Placeholder | Value |
+|---|---|
+| N | `details.limit_seconds` |
+| TARGET | The target as a TARGET. |
+| COUNT | `details.entries_read`, with commas between thousands. |
+
+For example, `summary exceeded 30 seconds: vaster: holds at least 21,000,000 entries`.
+
+## The smaller summary step
+
+After a summary time limit, begin with `to summarize one folder of it: varve summary `.
+Append TARGET as typed, followed by `FOLDER/`. For example, `varve summary vaster:FOLDER/`.
+Use the same form as [the command to summarize a folder the rows say little of](commands/summary-details.md#build-the-command-for-a-folder).
+
+## The single filesystem step
+
+For `inventory use`, this step applies when the reason is `not_one_filesystem`.
+For `inventory import`, it applies when `use_error` carries that reason.
+Print `to use it: list SLUG again kept to one filesystem (swath list --one-file-system)`.
+
+## The live read outside the inventory prefix
+
+For `ls`, `du` or `summary` with reason `outside_prefix`, offer the same command with `--live` for a local Filesystem that allows live listing.
+See the [order of recovery steps](#steps-outside-the-inventory-prefix).
+
+## The named inventory step
+
+For `refresh --inventory`, whatever the reason for the refusal, print `to see the listings of SLUG: varve inventory list SLUG`.
+SLUG is the storage of the target as typed.
+Omit the three steps for an unreadable inventory in use.
+
+## The missing inventory sentence
+
+| Reason | Command | Sentence |
+|---|---|---|
+| `no_inventory` | `du` or `summary` | `SLUG has no inventory in use (CMD reads a saved listing, not live storage)`. CMD is `du` or `summary`. |
+| Same reason | Other commands | `SLUG has no inventory in use` |
+| `live_listing_off` | Any command returning this reason | `SLUG is not read live` |
+
+## The registered paths step
+
+For `no_inventory`, apply the [first step for a missing inventory](#steps-with-no-inventory-in-use).
+Only `ls` prints `to list the registered paths at or under this folder: varve paths TARGET`.
+Print the requested folder as a TARGET, for example `work:` or `work:atlas/runs`.
+This step applies to every storage because `paths` reads only the record.
+
+## The inventory creation step
+
+For `no_inventory`, every command considers `to take an inventory: varve inventory create SLUG`.
+Offer the step for every Bucket except an [S3 directory bucket](#steps-with-no-inventory-in-use).
+For a Filesystem, offer the step only on the server’s own machine. Only that machine lists its disk (`ON_OTHER_MACHINE`).
+
+## The disabled live listing steps
+
+For `live_listing_off`, offer these steps in order.
+
+1. For a Filesystem with an inventory in use, print `to read it from its inventory: leave out --live`. This first step also applies to an explicit Bucket `ls --live`.
+2. Offer `to allow live reads: varve storage edit SLUG --live-listing`.

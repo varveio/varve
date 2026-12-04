@@ -1,0 +1,3039 @@
+# Generated bundle for tools. Do not edit or read by hand: the sources are the files under api/v1/cli/ (run make generate).
+# The command line of Varve: the contract of its commands, flags and
+# output, beside openapi.yaml. It is data, so that a table and a help page
+# can be made from it and a command tree can be checked against it.
+#
+# Where this file and openapi.yaml seem to disagree about what an operation
+# does, openapi.yaml is right: the command line owns no second semantics.
+cli: varve
+version: 1.0.0
+
+description: |
+  This contract defines what programs read and what the binary prints.
+  See the [command-line rules](spec/README.md#command-line).
+
+# ── Flags every command shares ─────────────────────────────────────────────
+#
+# `taken_by` says which commands take a global flag: `all`, or a list of the
+# sets named under `sets`.
+global_flags:
+  - name: help
+    short: h
+    help: Show this help
+    taken_by: all
+  - name: verbose
+    short: v
+    help: Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+    taken_by: all
+  - name: no-color
+    help: Never use color
+    taken_by: all
+  - name: endpoint
+    value: URL
+    env: VARVE_ENDPOINT
+    help: Use the server at URL instead of the record on this machine
+    taken_by: [operation, ui]
+  - name: token-file
+    value: FILE
+    env: VARVE_TOKEN_FILE
+    help: Read the server's token from FILE
+    taken_by: [operation, ui]
+  - name: allow-http-host
+    value: HOST
+    repeatable: true
+    env: VARVE_ALLOW_HTTP_HOSTS
+    help: Let a plain http:// endpoint name HOST, which is not loopback
+    taken_by: [operation, ui]
+  - name: output
+    short: o
+    value: FORMAT
+    env: VARVE_OUTPUT
+    help: 'How to print the result: FORMATS'
+    taken_by: [prints]
+  - name: no-header
+    help: Leave out the header row
+    taken_by: [tsv]
+  - name: no-truncate
+    help: Never cut a long path to fit the terminal
+    taken_by: [list]
+
+sets:
+  operation: every command that has an `operation`
+  prints: every command that has `formats`; FORMATS in the help is that list
+  list: every command whose `formats` include `wide`
+  tsv: every command whose `formats` include `tsv`
+  ui: the command `ui`
+
+# ── Words a flag's value is read as ────────────────────────────────────────
+values:
+  KEY=VALUE: A key, `=`, and a value; split at the first `=`. The value may be empty only where the operation allows it.
+  KEY=JSON: A key, `=`, and a JSON string, number or boolean. An object, an array or null is a mistake of the command line.
+  N: A whole number, written in digits.
+  SIZE: A number and a unit. `K`, `M`, `G`, `T` and `KiB`… are powers of 1024; `KB`, `MB`, `GB`, `TB` powers of 1000; no unit or `B` is bytes. `1.5G` is allowed.
+  DURATION: One or more parts written together, each a whole number and `s`, `m`, `h` or `d`, at least one second in all (`90s`, `5m`, `1h30m`, `1m30s`, `2d`). The parts are added up; no order of units is asked, and a unit may be given twice.
+  TIME: A DURATION, meaning that long ago, or an RFC 3339 instant.
+  FORMAT: One of the formats the command takes.
+  NAMES: Names of the columns of `ls`, of `paths` or of `storage list`, separated by commas with no space (`path,size_bytes`), as *Choosing columns* reads them.
+  PREFIX: A folder's path inside a Filesystem, as it follows the storage's slug in a TARGET (`atlas/runs` of `work:atlas/runs`). It is sent as it was typed, and the operation checks it.
+  INVENTORY: After a flag, an inventory's ID (`inv_…`). It is sent as it was typed, and the operation refuses a word that is no ID.
+
+# ── Commands ───────────────────────────────────────────────────────────────
+#
+# `operation` is the operationId called; `-` means none. `formats` are the
+# values of -o the command takes. A flag has `name`, maybe `short`, `value`
+# (the word shown in help; none for a switch), `repeatable`, `required`,
+# `sends` (the member or parameter of the operation it sets, and with what),
+# and `help`; on `storage add` alone, `for` (the form of operand the flag
+# belongs to). `experimental: true` marks a flag that may change or leave in
+# any release (*Stability*); help prints ` (experimental)` after it.
+#
+# A top-level command's `group` is the `id` of the group of `groups` it is
+# listed under, and `unlisted: true` keeps it off the root page. On a
+# command or a flag, `requires_capabilities` lists the names of
+# `Server.features` (*What a server can do*) that a server lists when it
+# has what the command or the flag reaches. It names features and never
+# a plan or an edition, and like the list itself it refuses nothing.
+
+flags:
+  description: &description
+    name: description
+    short: d
+    value: TEXT
+    sends: description
+    help: Set the description
+  remove_description: &remove_description
+    name: remove-description
+    sends: 'description: null'
+    help: Remove the description
+  tag: &tag
+    name: tag
+    short: t
+    value: KEY=VALUE
+    repeatable: true
+    sends: 'tags.KEY: VALUE'
+    help: Set a tag
+  remove_tag: &remove_tag
+    name: remove-tag
+    value: KEY
+    repeatable: true
+    sends: 'tags.KEY: null'
+    help: Remove a tag
+  attr: &attr
+    name: attr
+    value: KEY=VALUE
+    repeatable: true
+    sends: 'attributes.KEY: VALUE, a string'
+    help: Set an attribute to a string
+  attr_json: &attr_json
+    name: attr-json
+    value: KEY=JSON
+    repeatable: true
+    sends: 'attributes.KEY: the JSON value'
+    help: Set an attribute to a JSON string, number or boolean
+  remove_attr: &remove_attr
+    name: remove-attr
+    value: KEY
+    repeatable: true
+    sends: 'attributes.KEY: null'
+    help: Remove an attribute
+  no_refresh: &no_refresh
+    name: no-refresh
+    sends: 'refresh: false'
+    help: Do not read storage for a first size when this registers a path
+  limit: &limit
+    name: limit
+    short: L
+    value: N
+    sends: limit
+    help: Print at most N rows, up to 1000 (default 100)
+  all: &all
+    name: all
+    sends: every page, by cursor
+    help: Print every row
+  slug: &slug
+    name: slug
+    value: SLUG
+    sends: slug
+    help: The handle to give it
+  force: &force
+    name: force
+    sends: 'force: true'
+    help: Do it although something would be lost with it
+  no_wait: &no_wait
+    name: no-wait
+    help: Do not wait for the listing; needs a server
+
+commands:
+  # ── The record ───────────────────────────────────────────────────────────
+  - name: status
+    group: other
+    summary: Show the current record and where your folder fits
+    usage: varve status
+    operation: getRecord
+    formats: [table, json]
+    description: |
+      Varve reads the record to show where you are, what's still running
+      and which measurements need attention. If the record has no machine
+      yet, Varve shows you what to run first when it can.
+    flags:
+      - name: include
+        value: conventions
+        experimental: true
+        help: Show examples of where to put and how to tag data
+        sends: 'Includes placement examples in the status report. [Rules](spec/cli/commands/status.md#the-include-flag).'
+      - name: under
+        value: TARGET
+        experimental: true
+        help: Limit examples to TARGET and paths below it
+        sends: 'Shows placement examples at or below the selected path. [Rules](spec/cli/commands/status.md#the-under-flag).'
+      - name: tag
+        value: KEY=VALUE
+        repeatable: true
+        experimental: true
+        help: Show examples with this tag, whether set directly or inherited
+        sends: 'Selects placement examples with the requested tags. [Rules](spec/cli/commands/status.md#the-tag-flag).'
+    lines:
+      - 'Record: `home_path`; through a server, followed by ` at ` and the endpoint'
+      - 'Machine: Name of the record''s own machine. [Rules](spec/cli/commands/status.md#the-machine-line).'
+      - 'Here: Address of your current folder in the record. [Rules](spec/cli/commands/status.md#the-here-line).'
+      - 'ID: When the current folder is placed, show the storage’s external ID, as in `storage show`.'
+      - 'Nearest registered path: When your folder is at or below a registration, show the nearest registration’s address. [Rules](spec/cli/commands/status.md#the-nearest-registration-line).'
+      - 'When the nearest registration has effective tags, show them. [Rules](spec/cli/commands/status.md#effective-tags).'
+      - 'The number of Filesystems, Buckets and registered paths in the record. [Rules](spec/cli/commands/status.md#the-record-counts).'
+      - 'When inventories are running or need attention, show each nonzero count. [Rules](spec/cli/commands/status.md#the-inventory-activity-counts).'
+      - 'When paths await their first measurement or storages have newer observations than their inventories in use, show the applicable counts. [Rules](spec/cli/commands/status.md#measurements).'
+      - 'When the connection can be safely reproduced, give the read command (inventory list or find) for each activity or measurement line.'
+      - 'With examples requested, show applied scope and tags and up to five placement examples using the limits and ordering of RecordStatus.conventions. [Rules](spec/cli/commands/status.md#placement-examples).'
+    examples:
+      - varve status
+      - varve status --include conventions -o json
+
+  - name: version
+    group: other
+    summary: Print the Varve version and build details
+    usage: varve version
+    operation: '-'
+    formats: [table, tsv, json]
+    description: |
+      Varve prints its version, build commit and build time without opening
+      a record. Use varve --version to print only the first line.
+    lines:
+      - 'first line: `varve VERSION`'
+      - 'commit: the commit it was built from'
+      - 'built: when, as a wire timestamp'
+    columns:
+      version:
+        - [VERSION, version, 'tsv only']
+        - [COMMIT, commit, 'tsv only']
+        - [BUILT, built_at, 'tsv only; a wire timestamp']
+    examples:
+      - varve version
+      - varve --version
+
+  # ── Paths ────────────────────────────────────────────────────────────────
+  - name: ls
+    group: paths
+    summary: List the contents of a folder or key prefix
+    usage: varve ls [TARGET]
+    operation: listEntries
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve lists one level from the inventory in use. Omit TARGET to
+      list your current folder. The folder can be unregistered.
+
+      Storage with no inventory in use is listed live. Use
+      --live to read storage directly where live listing is enabled.
+      Varve saves nothing and leaves subfolder totals unknown. The
+      Bucket owner can incur LIST request charges.
+
+      A dash in a folder's size or file count means the listing has no
+      total for it. Use varve paths TARGET to list registrations
+      instead.
+    arguments:
+      - name: TARGET
+        optional: true
+        help: A folder or key prefix; the current folder when left out
+        sends: 'Selects the folder or key prefix to list. [Rules](spec/cli/commands/ls.md#the-target-argument).'
+    flags:
+      - name: live
+        sends: 'source: live'
+        help: List one level directly from storage without saving the result
+      - name: refresh
+        sends: 'refreshPath before the inventory read, with require_full: true'
+        help: Refresh TARGET in the managed inventory in use, then read it
+      - name: sort
+        value: FIELD
+        one_of: [name, kind, size, on-disk, file-size, files, modified, registered, issue, tags]
+        sends: 'Orders the entries by the chosen field. [Rules](spec/cli/commands/ls.md#the-sort-flag).'
+        help: 'Sort by name, kind, size, on-disk, file-size, files, modified, registered, issue or tags'
+      - name: reverse
+        sends: 'direction: desc'
+        help: Reverse the sort order
+      - name: fields
+        value: NAMES
+        help: Print these columns and no others, in this order
+      - name: add-field
+        value: NAMES
+        repeatable: true
+        help: Print these columns as well, after the others
+      - name: max-duration
+        value: DURATION
+        sends: max_duration_seconds
+        needs: live
+        help: Set a time limit for the live listing
+      - name: anonymous
+        sends: 'anonymous: true'
+        needs: live
+        help: List a public Bucket live without sending credentials
+      - *limit
+      - *all
+    excludes:
+      - [limit, all]
+    columns:
+      contents:
+        - [NAME, display_name, 'the entry''s own name']
+        - [KIND, kind, '']
+        - [FILES, file_count, 'Number of files represented by this entry. [Rules](spec/cli/commands/ls.md#the-files-column).']
+        - [SIZE, size_bytes, 'Space on disk for Filesystem entries, or file length for Bucket entries and their contents. [Rules](spec/cli/commands/ls.md#the-size-column).']
+        - [MODIFIED, last_modified_at, 'Age of the most recent change to this entry or its contents. [Rules](spec/cli/commands/ls.md#the-modified-column).']
+        - [REGISTERED, registered_at, 'How long ago the entry was registered. [Rules](spec/cli/commands/ls.md#the-registered-column).']
+        - [ON DISK, allocated_bytes, 'Wide output also shows file length for Filesystems. TSV gives space on disk. [Rules](spec/cli/commands/ls.md#the-on-disk-column).']
+        - [ISSUE, issue, wide]
+        - [PATH, path, 'In TSV, show the path of the entry. [Rules](spec/cli/commands/ls.md#the-path-column).']
+        - [UNSIZED, unsized_files, 'In TSV, count files with no recorded length. [Rules](spec/cli/commands/ls.md#the-unsized-column).']
+        - [UNMEASURED, unmeasured_entries, 'In TSV, count entries with no recorded space on disk. [Rules](spec/cli/commands/ls.md#the-unmeasured-column).']
+    examples:
+      - varve ls
+      - varve ls work:atlas
+      - varve ls ./runs --sort size --reverse
+      - 'varve ls work: --fields path,size_bytes -o tsv'
+      - varve ls ./runs --live
+      - varve ls open-data:main/ --live --anonymous
+
+  - name: paths
+    group: paths
+    summary: List the registered paths at or under TARGET
+    usage: varve paths [TARGET]
+    operation: queryPaths
+    operation_when:
+      - 'without --nearest: `queryPaths`, as `find TARGET` with no filter'
+      - 'with --nearest: `listPaths` with `under_path` the target''s path and `nearest_descendants=true`: the first registered path on each branch below the folder'
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve lists registered paths at or below TARGET, or your current
+      folder if you omit it. The starting folder can be unregistered.
+      Varve reads only the record and shows the same rows, columns,
+      order and pages as find TARGET without filters.
+
+      Use --nearest to skip TARGET itself and list only the first
+      registered path on each branch below it.
+    arguments:
+      - name: TARGET
+        optional: true
+        help: A folder or key prefix; the current folder when left out
+        sends: 'Limits the list to registered paths within the selected scope. [Rules](spec/cli/commands/paths.md#the-target-argument).'
+    flags:
+      - name: nearest
+        sends: 'Lists the first registered path on each branch below the target. [Rules](spec/cli/commands/paths.md#the-nearest-flag).'
+        help: Only the first registered path on each branch below TARGET
+      - name: sort
+        value: FIELD
+        one_of: [path, registered, refreshed, size, on-disk, file-size, files, modified, kind, tags]
+        sends: 'Selects the sort field for registered paths. [Rules](spec/cli/commands/paths.md#the-sort-flag).'
+        experimental: true
+        help: 'Order by: path, registered, refreshed, size, on-disk, file-size, files, modified, kind or tags; kind and tags with --nearest'
+      - name: reverse
+        sends: 'direction: desc'
+        experimental: true
+        help: Reverse the sort order
+      - name: fields
+        value: NAMES
+        help: Print these columns and no others, in this order
+      - name: add-field
+        value: NAMES
+        repeatable: true
+        help: Print these columns as well, after the others
+      - *limit
+      - *all
+    excludes:
+      - [limit, all]
+    columns:
+      paths: 'without --nearest, those of find'
+      registered:
+        - [PATH, 'storage_id, path', 'Registered path, identified by its storage and path within that storage. [Rules](spec/cli/commands/paths.md#the-nearest-path-column).']
+        - [KIND, kind, 'Kind of entry found when the path was measured. [Rules](spec/cli/commands/paths.md#the-nearest-kind-column).']
+        - [FILES, file_count, 'observation.subtree.file_count; for a file or object 1, which is derived and in no member of the JSON item']
+        - [SIZE, size_bytes, 'Space on disk for a Filesystem path, or file length for a Bucket path. [Rules](spec/cli/commands/paths.md#the-nearest-size-column).']
+        - [REFRESHED, observed_at, 'How long ago the path was measured. [Rules](spec/cli/commands/paths.md#the-nearest-refreshed-column).']
+        - [ON DISK, allocated_bytes, 'Wide output also shows file length for Filesystems. TSV gives space on disk. [Rules](spec/cli/commands/paths.md#the-nearest-on-disk-column).']
+        - [MODIFIED, last_modified_at, 'In wide output, show the time of the most recent change at or under the path. [Rules](spec/cli/commands/paths.md#the-nearest-modified-column).']
+        - [COVERAGE, coverage, 'wide; observation.coverage']
+        - [REGISTERED, registered_at, wide]
+        - [TAGS, tags, 'wide; the tags set on the path, `key=value` in key order, separated by a space']
+        - [DESCRIPTION, description, wide]
+        - [ATTRIBUTES, attributes, 'In TSV, show the path’s own attributes as a JSON object. [Rules](spec/cli/commands/paths.md#the-nearest-attributes-column).']
+        - [UNSIZED, unsized_files, 'In TSV, count files with no recorded length in the path''s measurement. [Rules](spec/cli/commands/paths.md#the-nearest-unsized-column).']
+        - [UNMEASURED, unmeasured_entries, 'In TSV, count entries with no recorded space on disk in the path''s measurement. [Rules](spec/cli/commands/paths.md#the-nearest-unmeasured-column).']
+    examples:
+      - varve paths
+      - varve paths work:atlas
+      - varve paths work:atlas --nearest
+      - 'varve paths work: --sort refreshed'
+      - 'varve paths work: --nearest --sort registered --reverse'
+
+  - name: show
+    group: paths
+    summary: Show a registered path's details
+    usage: varve show TARGET
+    operation: getPath
+    formats: [table, tsv, json]
+    description: |
+      Varve reads the record for the description, tags, attributes and last
+      measurement. In the default output, Varve can also estimate Bucket
+      storage cost from the inventory in use. The command leaves the
+      record as it is.
+    columns:
+      row: 'TSV shows the registered path in the same columns as the nearest-path list. [Rules](spec/cli/commands/show.md#the-tsv-row).'
+    arguments:
+      - name: TARGET
+        help: A registered path
+    lines:
+      - 'Path: the path as a TARGET'
+      - 'Type as: When the displayed path needs a different form to type, show that form. [Rules](spec/cli/commands/show.md#the-type-as-line).'
+      - 'Description: When set, show `description`.'
+      - 'Registered: `registered_at`'
+      - 'Tags: With effective tags, show each tag and where each inherited tag was set. [Rules](spec/cli/commands/show.md#the-tags-line).'
+      - 'Attributes: With attributes, print one line for each, `key=value`, in key order.'
+      - 'Path measured: the time of the last path measurement and whether it came from a live read or an inventory. [Rules](spec/cli/commands/show.md#the-path-measured-line).'
+      - 'Kind: With a measurement, show `observation.kind`.'
+      - 'Coverage: For a measured path other than an absent one, show how completely Varve measured it. [Rules](spec/cli/commands/show.md#the-coverage-line).'
+      - 'Files: With a subtree measurement, show the number of files counted under the path. [Rules](spec/cli/commands/show.md#the-files-line).'
+      - 'On disk: With a Filesystem entry or subtree measurement, show the space the file or folder takes on disk. [Rules](spec/cli/commands/show.md#the-on-disk-line).'
+      - 'Size: With an entry or subtree measurement, show the length of the file or object, or the combined file lengths. [Rules](spec/cli/commands/show.md#the-size-line).'
+      - 'Modified: With a recorded modification time, show the most recent change at or under the path. [Rules](spec/cli/commands/show.md#the-modified-line).'
+      - 'Exclusions: With nonzero counts for the listed exclusion reasons, show the counts by reason. [Rules](spec/cli/commands/show.md#the-exclusions-line).'
+      - 'Cost: For a priced Bucket path or a newer non-absent measurement missing from its inventory, show the estimate or unknown-cost explanation. [Rules](spec/cli/commands/show.md#the-cost-line).'
+    examples:
+      - varve show ./runs/42
+      - varve show work:atlas/runs/42 -o json
+
+  - name: find
+    group: paths
+    summary: Find registered paths by location, tags, size and age
+    usage: varve find [TARGET]
+    operation: queryPaths
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve searches registered paths. Omit TARGET to search the whole
+      record. Use --include-varve to include Varve's own folders in that
+      search.
+
+      Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
+      With --group-by, Varve totals the matches by tag value from
+      inventories in use where available. Reading a remote inventory can
+      incur charges for the account that hosts it.
+
+      Without an inventory, Varve adds saved path measurements.
+      Overlapping paths can count a file more than once, and missing
+      measurements can leave totals incomplete.
+    arguments:
+      - name: TARGET
+        optional: true
+        help: Only paths at or under it
+        sends: 'TARGET limits the search to a path in one storage or to a machine and its Filesystems. [Rules](spec/cli/commands/find.md#the-target-argument).'
+    flags:
+      - name: tag
+        short: t
+        value: KEY=VALUE
+        repeatable: true
+        sends: 'filter.effective_tags.KEY, the values given for one key in one list'
+        help: Only paths the tag applies to, inherited or set
+      - name: own-tag
+        value: KEY=VALUE
+        repeatable: true
+        sends: 'filter.tags.KEY, the values given for one key in one list'
+        help: Only paths the tag is set on
+      - name: missing-tag
+        value: KEY
+        repeatable: true
+        sends: filter.missing_tags
+        help: Only paths no value of KEY applies to
+      - name: refresh-status
+        value: STATUS
+        repeatable: true
+        sends: filter.observation_status
+        help: 'Only paths whose last refresh is: never, absent, truncated or full'
+      - name: min-size
+        value: SIZE
+        sends: filter.shown_bytes.gte
+        help: 'Only paths of at least SIZE: on disk for a Filesystem'
+      - name: max-size
+        value: SIZE
+        sends: 'filter.shown_bytes.lt, one byte more than SIZE'
+        help: 'Only paths of at most SIZE: on disk for a Filesystem'
+      - name: min-file-size
+        value: SIZE
+        sends: filter.size_bytes.gte
+        help: Only paths whose files add up to at least SIZE
+      - name: max-file-size
+        value: SIZE
+        sends: 'filter.size_bytes.lt, one byte more than SIZE'
+        help: Only paths whose files add up to at most SIZE
+      - name: registered-since
+        value: TIME
+        sends: filter.registered_at.gte
+        help: Only paths registered at or after TIME
+      - name: registered-before
+        value: TIME
+        sends: filter.registered_at.lt
+        help: Only paths registered before TIME
+      - name: refreshed-since
+        value: TIME
+        sends: filter.observed_at.gte
+        help: Only paths refreshed at or after TIME
+      - name: refreshed-before
+        value: TIME
+        sends: filter.observed_at.lt
+        help: Only paths last refreshed before TIME
+      - name: modified-since
+        value: TIME
+        sends: filter.last_modified_at.gte
+        help: Only paths with a file modified at or after TIME
+      - name: modified-before
+        value: TIME
+        sends: filter.last_modified_at.lt
+        help: Only paths with no file modified at or after TIME
+      - name: include-varve
+        sends: 'filter.include_varve: true'
+        help: Also the folders Varve registers for itself
+      - name: sort
+        value: FIELD
+        one_of: [path, registered, refreshed, size, on-disk, file-size, files, modified]
+        sends: 'Orders matching paths by the selected field. [Rules](spec/cli/commands/find-columns.md#the-sort-flag).'
+        help: 'Order by: path, registered, refreshed, size, on-disk, file-size, files or modified'
+      - name: reverse
+        sends: 'direction: desc'
+        help: Reverse the sort order
+      - name: group-by
+        value: KEY
+        repeatable: true
+        sends: 'Shows totals by tag value. [Rules](spec/cli/commands/find-columns.md#the-group-by-flag).'
+        experimental: true
+        requires_capabilities: [query.groups]
+        help: 'Show totals by tag value'
+      - name: group-sort
+        value: FIELD
+        one_of: [size, file-size, files, paths]
+        sends: 'Orders tag values by the chosen measure. [Rules](spec/cli/commands/find-columns.md#the-group-sort-flag).'
+        needs: group-by
+        experimental: true
+        requires_capabilities: [query.groups]
+        help: 'Sort tag values by size, file-size, files or paths'
+      - name: group-limit
+        value: N
+        sends: group_limit
+        needs: group-by
+        experimental: true
+        requires_capabilities: [query.groups]
+        help: Print at most N values of each key (default 100)
+      - *limit
+      - *all
+    excludes:
+      - [limit, all]
+      - [group-by, limit]
+      - [group-by, all]
+      - [group-by, sort]
+    columns:
+      paths:
+        - [PATH, 'storage_id, path', 'Registered path, identified by its storage and path within that storage. [Rules](spec/cli/commands/find-columns.md#the-path-path-column).']
+        - [KIND, kind, 'Kind of entry found when the path was measured. [Rules](spec/cli/commands/find-columns.md#the-path-kind-column).']
+        - [FILES, file_count, 'observation.subtree.file_count; 1 for a file or object']
+        - [SIZE, size_bytes, 'In the default table, Filesystem rows show space on disk and Bucket rows show file size. [Rules](spec/cli/commands/find.md#the-size-column).']
+        - [REFRESHED, observed_at, 'How long ago the path was measured. [Rules](spec/cli/commands/find-columns.md#the-path-refreshed-column).']
+        - [ON DISK, allocated_bytes, 'Wide output shows space on disk and file length. TSV gives space on disk. [Rules](spec/cli/commands/find-columns.md#the-path-on-disk-column).']
+        - [MODIFIED, last_modified_at, wide]
+        - [COVERAGE, coverage, wide]
+        - [REGISTERED, registered_at, wide]
+        - [TAGS, tags, 'wide; the tags set on the path, `key=value` in key order, separated by a space']
+        - [DESCRIPTION, description, wide]
+        - [UNSIZED, unsized_files, 'In TSV, count files with no recorded length. [Rules](spec/cli/commands/find-columns.md#the-path-unsized-column).']
+        - [UNMEASURED, unmeasured_entries, 'In TSV, count entries with no recorded space on disk. [Rules](spec/cli/commands/find-columns.md#the-path-unmeasured-column).']
+      groups:
+        - [KEY, key, 'Tag key used to group these paths. [Rules](spec/cli/commands/find-columns.md#the-grouped-key-column).']
+        - [VALUE, value, 'Tag value shared by these paths. [Rules](spec/cli/commands/find-columns.md#the-grouped-value-column).']
+        - [PATHS, path_count, '']
+        - [FILES, file_count, 'Number of files counted for this tag value. [Rules](spec/cli/commands/find-columns.md#the-grouped-files-column).']
+        - [SIZE, size_bytes, 'Combined file length counted for this tag value. [Rules](spec/cli/commands/find-columns.md#the-grouped-size-column).']
+        - [COST/MO, monthly_usd, 'When any group has an amount, show each group’s `estimated_storage_cost` in the table. TSV always includes the cost column. [Rules](spec/cli/commands/find.md#the-grouped-cost-column).']
+        - [ALLOCATED, allocated_bytes, 'In wide output, show the space used on disk by paths with this tag value. [Rules](spec/cli/commands/find-columns.md#the-grouped-allocated-column).']
+        - [MODIFIED, last_modified_at, wide]
+        - [UNREFRESHED, unobserved_count, wide]
+        - [TRUNCATED, truncated_count, wide]
+        - [OLDEST, oldest_observed_at, 'wide; the oldest `observed_at` among the value''s paths, as a time']
+        - [NEWEST, newest_observed_at, 'wide; the newest']
+        - [UNCOSTED, cost_unknown_count, 'In wide output, show the number of paths with this tag value whose storage cost is unknown. [Rules](spec/cli/commands/find-columns.md#the-grouped-uncosted-column).']
+        - [UNPRICED, 'unpriced_objects, unpriced_bytes', 'In wide output and TSV, show the number and size of unpriced files with this tag value. [Rules](spec/cli/commands/find-columns.md#the-grouped-unpriced-column).']
+        - [PRICE BASIS, price_basis, 'In TSV, show whether this tag value''s cost uses provider prices or assumed prices. [Rules](spec/cli/commands/find-columns.md#the-grouped-price-basis-column).']
+        - [UNSIZED, unsized_files, 'tsv only']
+        - [UNMEASURED, unmeasured_entries, 'tsv only']
+        - [SIZE UNKNOWN, size_unknown_count, 'tsv only']
+        - [ALLOCATED UNKNOWN, allocation_unknown_count, 'tsv only, the last column']
+    examples:
+      - varve find
+      - varve find ./runs --tag project=atlas
+      - varve find --min-size 10G --refreshed-before 30d
+      - 'varve find work: --group-by retention'
+
+  - name: search
+    group: paths
+    summary: Search registered paths and their metadata for text
+    usage: varve search TERM...
+    operation: queryPaths
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve looks for every term in the path, its description, directly
+      assigned tag values, or attribute names and text values. It reads
+      the record and accepts the same filters as find. Use --in to
+      search at or below a path.
+
+      By default Varve sorts by storage slug (storages without one
+      first), then by storage ID and path.
+    arguments:
+      - name: TERM
+        repeatable: true
+        help: Text to look for, taken to the letter
+        sends: filter.terms
+    flags_from: find
+    flags_without: [group-by, group-sort, group-limit]
+    flags:
+      - name: in
+        value: TARGET
+        sends: what the TARGET of find sends
+        help: Only paths at or under TARGET
+    columns:
+      paths: 'The same path columns as find, plus the matching fields in wide output. [Rules](spec/cli/commands/search.md#the-match-column).'
+    examples:
+      - varve search benchmark march
+      - varve search dana --in work:atlas
+
+  - name: du
+    group: paths
+    summary: Show folder or prefix sizes and estimated Bucket costs
+    usage: varve du TARGET
+    operation: getUsage
+    formats: [table, wide, tsv, json]
+    description: |
+      The du command is experimental. Varve totals a folder or key
+      prefix from the inventory in use, even for an unregistered path.
+      With no inventory in use, Varve reads storage live and saves nothing.
+
+      Totals can omit unmeasured or unlisted entries. Reading a remote
+      inventory can incur charges for the account that hosts it.
+
+      COST/MO estimates monthly Bucket storage at list prices, excluding
+      requests, retrieval, egress and discounts. An asterisk marks
+      assumed pricing, such as Amazon S3 us-east-1 rates for an
+      unrecognized S3-compatible endpoint.
+
+      On a terminal, Varve can show a tree of the largest items. Use
+      --depth for folder totals or --by class for Bucket storage
+      classes.
+    arguments:
+      - name: TARGET
+        help: A folder or key prefix, registered or not
+        sends: 'Selects the folder or prefix to total. [Rules](spec/cli/commands/du-columns.md#the-target-argument).'
+    flags:
+      - name: live
+        sends: 'source: live'
+        help: Answer from storage now and save nothing
+      - name: refresh
+        sends: 'refreshPath before the inventory read, with require_full: true'
+        help: Refresh TARGET in the managed inventory in use, then read it
+      - name: max-duration
+        value: DURATION
+        sends: max_duration_seconds
+        help: Stop a live listing after this long
+      - name: depth
+        short: d
+        value: N
+        sends: depth
+        experimental: true
+        help: Show N levels below TARGET (default 1). Use 0 for TARGET alone
+      - name: sort
+        value: FIELD
+        one_of: [size, file-size, cost, files, name]
+        sends: 'Orders the rows below each folder by the chosen measure or name. [Rules](spec/cli/commands/du-columns.md#the-sort-flag).'
+        experimental: true
+        help: 'Sort the rows under each folder by size, file-size, cost, files or name'
+      - name: by
+        value: WHAT
+        one_of: [class]
+        sends: 'Groups Bucket totals by storage class. [Rules](spec/cli/commands/du-columns.md#the-class-flag).'
+        experimental: true
+        help: 'Use class to show totals by Bucket storage class. Choose --by or --depth'
+    excludes:
+      - [by, depth]
+    columns:
+      folders:
+        - [PATH, 'storage_id, path', 'The first row shows TARGET as `slug:path`. The rows below it show paths relative to TARGET. [Rules](spec/cli/commands/du.md#the-path-column).']
+        - [FILES, file_count, 'Number of files in the folder or prefix and everything below it. [Rules](spec/cli/commands/du-columns.md#the-files-column).']
+        - [SIZE, size_bytes, 'Space on disk for a Filesystem folder, or total file length for a Bucket prefix. [Rules](spec/cli/commands/du-columns.md#the-size-column).']
+        - [COST/MO, monthly_usd, 'When any row has an amount, show estimated monthly cost in the table. TSV always includes the cost column. [Rules](spec/cli/commands/du-columns.md#the-costmo-column).']
+        - [OBSERVED, observed_at, 'When any row’s time differs from the answer’s, show each age in the table. TSV always gives the time. [Rules](spec/cli/commands/du-columns.md#the-observed-column).']
+        - [ALLOCATED, allocated_bytes, 'Wide output also shows total file length for Filesystems. TSV gives space on disk. [Rules](spec/cli/commands/du-columns.md#the-allocated-column).']
+        - [COVERAGE, coverage, 'In wide output, show how completely Varve measured the requested folder or prefix. [Rules](spec/cli/commands/du-columns.md#the-coverage-column).']
+        - [UNPRICED, 'unpriced_objects, unpriced_bytes', 'In wide output and TSV, show the number and total size of files without a price. [Rules](spec/cli/commands/du-columns.md#the-unpriced-column).']
+        - [PRICE BASIS, price_basis, 'In TSV, show whether the estimate uses the provider''s prices or an assumed price list. [Rules](spec/cli/commands/du-columns.md#the-price-basis-column).']
+        - [UNSIZED, unsized_files, 'In TSV, count files whose lengths are missing from the total. [Rules](spec/cli/commands/du-columns.md#the-unsized-column).']
+        - [UNMEASURED, unmeasured_entries, 'In TSV, count entries missing from the space-on-disk total. [Rules](spec/cli/commands/du-columns.md#the-unmeasured-column).']
+      classes:
+        - [CLASS, storage_class, 'Storage class as named by the provider. [Rules](spec/cli/commands/du-columns.md#the-class-column).']
+        - [FILES, file_count, 'Number of files in this storage class. [Rules](spec/cli/commands/du-columns.md#the-class-files-column).']
+        - [SIZE, size_bytes, 'Total length of files in this storage class. [Rules](spec/cli/commands/du-columns.md#the-class-size-column).']
+        - [COST/MO, monthly_usd, 'When any class has an amount, show estimated monthly cost in the table. TSV always includes the cost column. [Rules](spec/cli/commands/du-columns.md#the-class-costmo-column).']
+        - [UNPRICED, 'unpriced_objects, unpriced_bytes', 'In wide output and TSV, show the number and size of files in this class without a price. [Rules](spec/cli/commands/du-columns.md#the-class-unpriced-column).']
+        - [PRICE BASIS, price_basis, 'In TSV, show whether the class estimate uses provider prices or assumed prices. [Rules](spec/cli/commands/du-columns.md#the-class-price-basis-column).']
+        - [UNSIZED, unsized_files, 'In TSV, show the number of files in this class with no recorded length. [Rules](spec/cli/commands/du-columns.md#the-class-unsized-column).']
+    exit_1_when: 'the answer''s `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer''s `coverage` is `full`'
+    examples:
+      - 'varve du archive:'
+      - varve du archive:atlas/ -d 2
+      - 'varve du archive: --by class'
+      - varve du ./runs --sort files -o wide
+
+  - name: summary
+    group: paths
+    requires_capabilities: [file-patterns]
+    summary: Summarize repeating file name layouts under a folder or Bucket prefix
+    usage: varve summary TARGET
+    operation: getFilePatterns
+    formats: [table, tsv, json]
+    description: |
+      The summary command is experimental. Varve shows repeating layouts
+      such as runs/run-{001..030}/step-{0001..0100}.bin with file counts
+      and sizes. When the layouts cover too little, the report shows
+      immediate folders and the largest files.
+
+      Varve reads the inventory in use, even for an unregistered path,
+      and writes nothing to the record. With no inventory in use, Varve reads storage live.
+      Reading a remote listing can incur charges for its host.
+
+      Sampling names can miss or split layouts. An incomplete listing
+      gives lower bounds. On a Filesystem, the report shows space on
+      disk and counts each file once.
+    arguments:
+      - name: TARGET
+        help: A folder of a Filesystem or a key prefix of a Bucket, registered or not
+        sends: 'Selects the folder or key prefix to summarize. [Rules](spec/cli/commands/summary-formats.md#the-target-argument).'
+    flags:
+      - name: live
+        sends: 'source: live'
+        help: Answer from storage now and save nothing
+      - name: refresh
+        sends: 'refreshPath before the inventory read, with require_full: true'
+        help: Refresh TARGET in the managed inventory in use, then read it
+      - name: max-duration
+        value: DURATION
+        sends: max_duration_seconds
+        help: Stop a live listing after this long
+      - name: fields
+        help: Show field values, ranges and file counts under each displayed layout
+      - name: all
+        help: Show every layout in the result and keep lines at full width
+      - name: layouts
+        help: Show layouts even if they cover few files or bytes
+      - name: folders
+        help: Show the immediate folders instead of layouts
+    excludes:
+      - [layouts, folders]
+    columns:
+      rows:
+        - [TEMPLATE, template, 'tsv only; the row''s `template`, with its numbered placeholders as the answer has them and no range']
+        - [FILES, file_count, 'tsv only; `matched.file_count`']
+        - [SIZE, size_bytes, 'tsv only; `matched.size_bytes`']
+        - [EXAMPLE, example, 'tsv only; the first of the row''s `examples`']
+        - [UNSIZED, unsized_files, 'tsv only; `matched.unsized_files`']
+        - [ALLOCATED, allocated_bytes, 'Space on disk used by the matching files; `\N` for a Bucket. TSV only. [Rules](spec/cli/commands/summary-formats.md#the-allocated-column).']
+    examples:
+      - 'varve summary archive:'
+      - varve summary archive:atlas/2026/ -o json
+
+  - name: register
+    group: paths
+    summary: Register a path and save its metadata
+    usage: varve register TARGET
+    operation: registerPath
+    operation_when:
+      - 'without -f: `registerPath`'
+      - 'with -f: `applyPathBatch` on the target''s storage'
+    formats: [table, tsv, json]
+    columns:
+      row: 'The registered path as returned, or one row per returned registration in a batch. [Rules](spec/cli/commands/register.md#the-tsv-rows).'
+    description: |
+      Varve registers the path even if it doesn't exist. A repeat
+      updates only the fields and keys you supply. Varve checks local
+      disk paths even with --no-refresh.
+
+      A new path gets its first measurement from the inventory in use if
+      listed there. Otherwise Varve can read storage for up to five
+      seconds. Use --no-refresh to skip the measurement.
+
+      With -f, pass a JSON object whose only member is items. Each item
+      names a path under TARGET and can include metadata. Only items
+      with "refresh": true can trigger a live read.
+
+      Live requests can incur charges for the Bucket owner.
+    arguments:
+      - name: TARGET
+        help: The path to register; with -f, the folder the file's paths are under
+    flags:
+      - *description
+      - *tag
+      - *attr
+      - *attr_json
+      - *no_refresh
+      - name: file
+        short: f
+        value: FILE
+        sends: 'Send the file’s paths and metadata as the batch’s `items` under TARGET. [Rules](spec/cli/commands/register.md#the-batch-file).'
+        experimental: true
+        help: Register paths from a JSON file. Use - to read standard input
+      - name: dry-run
+        sends: 'dry_run: true'
+        needs: file
+        experimental: true
+        help: With -f, preview what would change without writing to the record
+      - name: atomic
+        sends: 'atomic: true'
+        needs: file
+        experimental: true
+        help: With -f, save every registration or leave the record as it is
+    excludes:
+      - [file, description]
+      - [file, tag]
+      - [file, attr]
+      - [file, attr-json]
+      - [file, no-refresh]
+    prints:
+      - 'Without -f, when `created`, print `Registered slug:path`. A successful first reading adds the count and size, size alone, or an absence. [Rules](spec/cli/commands/register.md#the-registered-line).'
+      - 'Without -f, for a first reading from inventory, name the listing and its end time inside the parentheses. [Rules](spec/cli/commands/register.md#the-reading-source).'
+      - 'Without -f, when already registered and `changed`, print `Updated slug:path`.'
+      - 'Without -f, when already registered and unchanged, print `slug:path is already registered`.'
+      - 'Without -f, when a newly registered local path was typed as a path on this machine and nothing is there, print a note. [Rules](spec/cli/commands/register.md#the-missing-path-note).'
+      - 'Without -f, the path details follow the receipt. [Rules](spec/cli/commands/register.md#the-registration-details).'
+      - 'Without -f, when the first reading fails, print a warning. The path is registered and the exit code stays 0. [Rules](spec/cli/commands/register.md#the-first-reading-warning).'
+      - 'For a batch, each line shows one path and its result. [Rules](spec/cli/commands/register.md#the-batch-receipt).'
+    exit_1_when: 'with -f, any item is `invalid`, `failed` or `skipped`'
+    examples:
+      - varve register ./runs/42 --tag retention=scratch
+      - varve register archive:atlas/2026/ -d 'Results kept for the paper'
+      - varve register work:atlas -f runs.json --dry-run
+
+  - name: edit
+    group: paths
+    summary: Edit a path's description, tags and attributes
+    usage: varve edit TARGET
+    operation: updatePath
+    formats: [table, tsv, json]
+    columns:
+      row: 'With a returned registration, show one row with the edited path’s details. [Rules](spec/cli/commands/edit.md#the-tsv-row).'
+    description: |
+      Varve saves all your edits together or leaves the record as it is.
+      If you set metadata on an unregistered path, Varve registers it and
+      tries to measure it unless you pass --no-refresh. A live first
+      measurement can take up to five seconds.
+
+      Live requests can incur charges for the Bucket owner.
+    arguments:
+      - name: TARGET
+        help: The path to edit
+    flags:
+      - *description
+      - *remove_description
+      - *tag
+      - *remove_tag
+      - *attr
+      - *attr_json
+      - *remove_attr
+      - *no_refresh
+    excludes:
+      - [description, remove-description]
+    needs_one_of: [description, remove-description, tag, remove-tag, attr, attr-json, remove-attr]
+    prints:
+      - 'When `created`, print `Registered slug:path` as register does.'
+      - 'When an existing registration changes, confirm the update. [Rules](spec/cli/commands/edit.md#the-updated-line).'
+      - 'When the path is registered and nothing changed, print `slug:path is unchanged`.'
+      - 'With a returned registration, print its details after the receipt. [Rules](spec/cli/commands/edit.md#the-path-details).'
+      - 'When the returned registration is null, print the note that nothing can be removed. [Rules](spec/cli/commands/edit.md#the-removal-note).'
+    examples:
+      - varve edit ./runs/42 -d 'Baseline, reranker off' --tag stage=raw
+      - varve edit work:atlas --remove-tag stage --attr-json seed=7
+
+  - name: tag
+    group: paths
+    summary: Set tags on a path or list tags in the record
+    usage: varve tag TARGET KEY=VALUE...
+    usage_also:
+      - varve tag --list [KEY]
+    operation: updatePath
+    operation_when:
+      - 'with TARGET: `updatePath` with `tags`, as `edit --tag` for each pair'
+      - 'with --list and no KEY, and with no operand at all: `listTagKeys`'
+      - 'with --list KEY: `listTagValues` with `basis: effective`'
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve saves tag values on the path, registering it if needed even
+      if the path doesn't exist. Registered paths below it in the same
+      storage inherit the tag unless a nearer value applies.
+
+      Run varve tag --list to count paths where each key is set. Add KEY
+      to count paths by value, including paths that inherit it. Use wide
+      output only when listing.
+
+      When tagging a new path, use --no-refresh to skip its first
+      measurement. Live requests can incur charges for the Bucket owner.
+    arguments:
+      - name: TARGET
+        help: The path to tag
+      - name: KEY=VALUE
+        repeatable: true
+        help: A tag to set
+    flags:
+      - name: list
+        help: List tag keys or list the values for KEY
+      - name: include-varve
+        sends: 'include_varve: true'
+        help: Include tags from Varve's own folders when listing
+      - *no_refresh
+      - *limit
+      - *all
+    excludes:
+      - [limit, all]
+      - [list, no-refresh]
+    columns:
+      keys:
+        - [KEY, key, '']
+        - [PATHS, path_count, 'When listing keys, count registered paths that set the key. Exclude paths that only inherit it.']
+        - [VALUES, value_count, '']
+      values:
+        - [VALUE, value, '']
+        - [PATHS, path_count, 'When listing values, count registered paths with this value, including paths that inherit it. [Rules](spec/cli/commands/tag.md#the-paths-column).']
+    prints:
+      - 'With TARGET in table or TSV output, show the edit receipt or the returned registration row, respectively. [Rules](spec/cli/commands/tag.md#the-tagged-path-receipt).'
+    examples:
+      - varve tag ./runs/42 retention=scratch owner=dana
+      - varve tag --list
+      - varve tag --list retention
+
+  - name: untag
+    group: paths
+    summary: Remove tags set directly on a path
+    usage: varve untag TARGET KEY...
+    operation: updatePath
+    formats: [table, tsv, json]
+    columns:
+      row: 'With a returned registration, show one row with the path’s details after removing tags. [Rules](spec/cli/commands/untag.md#the-tsv-row).'
+    description: |
+      Varve removes tag values from this path so it can inherit values
+      from above it again. If the path is unregistered, Varve leaves the
+      record as it is.
+    arguments:
+      - name: TARGET
+        help: The path
+      - name: KEY
+        repeatable: true
+        help: A tag to remove
+        sends: 'tags.KEY: null'
+    prints:
+      - what edit prints
+    examples:
+      - varve untag ./runs/42 retention
+
+  - name: unregister
+    group: paths
+    summary: Remove a path's registration
+    usage: varve unregister TARGET
+    operation: unregisterPath
+    formats: [table, json]
+    description: |
+      Varve removes one registration and leaves the data in place.
+      Registered paths below it stay in the record, but they can lose tags
+      they inherited from it. Varve keeps the root of the storage registered.
+
+      Varve refuses a path that has a description, tags or attributes
+      unless you pass --force, which discards them with it.
+    arguments:
+      - name: TARGET
+        help: The registered path
+    flags:
+      - <<: *force
+        help: Discard the path's description, tags and attributes with its registration
+    prints:
+      - '`Unregistered slug:path`'
+      - 'When the registration held metadata, list the description, tags and attributes removed with it. [Rules](spec/cli/commands/unregister.md#the-removed-metadata).'
+    examples:
+      - varve unregister ./runs/42
+      - varve unregister work:atlas --force
+
+  - name: relink
+    group: paths
+    summary: Move registrations to where the data now lives
+    usage: varve relink SRC DST
+    operation: relinkPath
+    formats: [table, json]
+    description: |
+      Run this after moving your data within one Filesystem or Bucket.
+      Varve moves the registration at SRC and every registration below
+      it to the same relative place under DST. It moves their
+      descriptions, tags and attributes together in one transaction.
+
+      Choose a destination with no registrations at or below it. Varve
+      leaves the data in place and clears the old measurements. Refresh
+      the new paths to measure them.
+    arguments:
+      - name: SRC
+        help: The registered path the data was at
+      - name: DST
+        help: Where the data is now, in the same storage
+        sends: to_path
+    prints:
+      - 'Each line shows where a registration moved from and where it is now. [Rules](spec/cli/commands/relink.md#the-relinked-line).'
+    examples:
+      - varve relink work:atlas/old work:atlas/2026
+      - varve relink archive:runs/ archive:runs-2026/
+
+  - name: refresh
+    group: paths
+    summary: Update measurements for a path and registered paths below it
+    usage: varve refresh TARGET
+    operation: refreshPath
+    formats: [table, tsv, json]
+    columns:
+      row: 'TSV shows the registered path, the counts for an unregistered folder, or the inventory for a root refresh. [Rules](spec/cli/commands/refresh.md#the-tsv-row).'
+    description: |
+      Varve reads storage or a saved inventory and updates path
+      measurements. A partial read can replace a complete measurement
+      with a lower bound. Below the root, use --require-full to prevent
+      that.
+
+      At the root, Varve starts or joins a whole-storage listing and
+      waits unless you pass --no-wait. Putting the new inventory in use
+      can change shared figures and delete older managed listings.
+
+      For an unregistered folder or key prefix, Varve needs an unlimited
+      live read and a managed inventory it can update. It saves changes
+      only after a complete read and leaves the path unregistered.
+
+      Live Bucket reads can incur request charges for the owner.
+    arguments:
+      - name: TARGET
+        help: 'A registered path, a folder or key prefix to read into the inventory, or a root such as work:'
+    flags:
+      - name: inventory
+        value: INVENTORY
+        sends: inventory_id
+        experimental: true
+        help: Read a named Filesystem inventory, even if it isn't in use. Use on a registered path below the root
+      - name: max-entries
+        value: N
+        sends: max_entry_count
+        help: Cap a live read of a registered path below the root at N entries
+      - name: max-duration
+        value: DURATION
+        sends: max_duration_seconds
+        help: Set a time limit for a live read of a registered path below the root, such as 1s
+      - name: require-full
+        sends: 'require_full: true'
+        help: Leave the record as it is if the read is incomplete. Use below the root
+      - name: anonymous
+        sends: 'anonymous: true'
+        help: Read a public Bucket live without sending credentials
+      - *no_wait
+    prints:
+      - 'When the named registration receives a new observation, print `Refreshed slug:path` and its measurement. [Rules](spec/cli/commands/refresh.md#the-refreshed-line).'
+      - 'If the path kept its previous measurement, the receipt explains why. [Rules](spec/cli/commands/refresh.md#the-kept-line).'
+      - 'When registered paths below the target keep their previous measurements, print a note with their count. [Rules](spec/cli/commands/refresh.md#the-unchanged-descendants-note).'
+      - 'When a partial reading replaces a complete one, print a note with the date of the replaced reading. [Rules](spec/cli/commands/refresh.md#the-replaced-reading-note).'
+      - 'For a root refresh, report the inventory and confirm when it was put in use. [Rules](spec/cli/commands/refresh.md#the-root-receipt).'
+      - 'For a registered path, the details follow the receipt. [Rules](spec/cli/commands/refresh.md#the-registration-details).'
+      - 'For an unregistered folder or key prefix, the receipt shows its measured figures and how many registered paths below it were updated. [Rules](spec/cli/commands/refresh.md#the-unregistered-folder-receipt).'
+    exit_1_when: 'answered 202 and waited for: the inventory did not end `completed`, or was not put in use'
+    examples:
+      - varve refresh ./runs/42
+      - varve refresh work:atlas --max-duration 60s
+      - varve refresh archive:atlas/2026/
+      - varve refresh work:atlas/runs/42 --inventory inv_d6jg3b8fctc5g3p2m7m0
+      - 'varve refresh work:'
+
+  # ── Storage ──────────────────────────────────────────────────────────────
+  - name: storage
+    group: things
+    summary: Manage Filesystems and Buckets in the record
+    usage: varve storage COMMAND
+    commands: [add, list, show, edit, remove, write-marker]
+    description: |
+      Use these commands to record a Filesystem or Bucket, inspect it,
+      change its settings or remove it from the record.
+
+  - name: storage add
+    summary: Add a Filesystem or Bucket to the record
+    usage: varve storage add PATH|URI
+    operation: addStorage
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `storage list` for `storage`, the Filesystem or Bucket as it was added or as it already was'
+    description: |
+      Give Varve an existing folder reached without symbolic links.
+      Varve records its whole Filesystem. Below the mount point, it also
+      registers the folder and normally takes a first measurement.
+
+      Use s3://BUCKET, gs://BUCKET or az://ACCOUNT/CONTAINER for a
+      Bucket. With --anonymous, omit --s3-profile and --cloud-account.
+      Only --lookup-location contacts the provider, and a GCS lookup
+      uses server credentials even with --anonymous.
+
+      Repeating an add keeps the recorded settings. On a recorded
+      Filesystem you can still register another folder or request a
+      marker.
+
+      For an S3-compatible endpoint, use HTTPS with a certificate Varve
+      trusts. Anyone on the network path can read or change requests
+      over plain HTTP.
+    arguments:
+      - name: PATH|URI
+        help: A folder on this machine, or the URI of a bucket or container
+        sends: 'A Bucket URI supplies its protocol and address. A path supplies the absolute Filesystem path. [Rules](spec/cli/commands/storage-add.md#the-storage-operand).'
+    flags:
+      - *slug
+      - *description
+      - *tag
+      - name: live-listing
+        sends: 'live_listing: true'
+        help: Allow direct reads (the default for new storage). The Bucket owner pays for live listing requests
+      - name: no-live-listing
+        sends: 'live_listing: false'
+        help: Require inventory reads for browsing and non-root refreshes
+      - name: inventory-retention
+        value: RETENTION
+        sends: inventory_retention
+        help: Set retention for inventories Varve makes (latest, two by default, or all)
+      - name: mount-only
+        for: PATH
+        sends: 'settings.mount_only: true'
+        help: Require the folder to be a mount point
+      - name: write-marker
+        for: PATH
+        sends: 'settings.write_marker: true'
+        help: Also write .varveio-fs at the top of the mount
+      - <<: *no_refresh
+        for: PATH
+        help: Register the folder without a first size reading
+      - name: anonymous
+        for: a URI
+        sends: 'anonymous: true'
+        help: Read a public Bucket without credentials
+      - name: lookup-location
+        for: a URI
+        sends: 'lookup_location: true'
+        help: Save the location from S3 or GCS in place of your settings. If Varve skips the S3 lookup, it keeps the region you gave
+      - name: cloud-account
+        value: CLOUD_ACCOUNT
+        for: a URI
+        sends: 'cloud_account_id, the ID of the cloud account named (read with `getCloudAccount`)'
+        help: Link the Bucket to a cloud account. A Bucket with --endpoint-url cannot use this flag
+# providers:begin add-flags
+      - name: s3-region
+        value: REGION
+        for: 's3://'
+        sends: settings.region
+        help: Set the region (required for s3://)
+      - name: endpoint-url
+        value: URL
+        for: 's3://'
+        sends: settings.endpoint_url
+        help: Set the S3-compatible endpoint URL (HTTPS or unencrypted HTTP)
+      - name: s3-path-style
+        for: 's3://'
+        sends: 'settings.path_style: true'
+        help: Put the bucket name in the URL path
+      - name: no-s3-path-style
+        for: 's3://'
+        sends: 'settings.path_style: false'
+        help: Put the bucket name in the hostname (the default except for HTTP to a non-loopback host)
+      - name: s3-profile
+        value: NAME
+        for: 's3://'
+        sends: settings.profile
+        help: Use this AWS profile for Bucket reads
+      - name: gcs-location
+        value: LOCATION
+        for: 'gs://'
+        sends: settings.location
+        help: Set the Bucket's location (for example, us-central1)
+      - name: gcs-location-type
+        value: TYPE
+        for: 'gs://'
+        sends: settings.location_type
+        help: 'region, dual-region or multi-region'
+      - name: gcs-data-location
+        value: REGION
+        repeatable: true
+        for: 'gs://'
+        sends: settings.data_locations
+        help: Set one of the two regions in a dual-region location
+      - name: azure-region
+        value: REGION
+        for: 'az://'
+        sends: settings.region
+        help: Set the storage account's region (for example, eastus)
+      - name: azure-account-kind
+        value: KIND
+        for: 'az://'
+        sends: settings.account_kind
+        help: 'StorageV2 or BlobStorage'
+      - name: azure-redundancy
+        value: REDUNDANCY
+        for: 'az://'
+        sends: settings.redundancy
+        help: 'LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS'
+# providers:end add-flags
+    excludes:
+      - [live-listing, no-live-listing]
+      - [s3-path-style, no-s3-path-style]
+      - [anonymous, s3-profile]
+      - [anonymous, cloud-account]
+    prints:
+      - 'When `created`, print `Added Filesystem STORAGE` or `Added Bucket STORAGE`. Otherwise report that the storage is already added. [Rules](spec/cli/commands/storage-add.md#the-added-line).'
+      - 'The storage details follow the receipt, including the connection settings for a Bucket. [Rules](spec/cli/commands/storage-add.md#the-storage-details).'
+      - 'When Varve also registers a path, print its registration receipt after the storage details. [Rules](spec/cli/commands/storage-add.md#the-registration-line).'
+      - 'When the answer includes a marker result, report whether Varve wrote a marker, found one there, or could not write it. [Rules](spec/cli/commands/storage-add.md#the-marker-line).'
+      - 'With `location_lookup_skipped: true`, then print `Location lookup skipped`.'
+    exit_1_when: '`marker.outcome` is `failed`'
+    examples:
+      - varve storage add /mnt/work/atlas --slug work
+      - varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
+      - varve storage add az://mediastore/images --slug media
+      - varve storage add gs://example-public --anonymous --slug open-data
+# providers:begin add-examples
+# providers:end add-examples
+
+  - name: storage list
+    summary: List Filesystems and Buckets in the record
+    usage: varve storage list
+    operation: listStorage
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve reads the record and prints up to 100 entries by default.
+      Use --all to see every entry.
+    flags:
+      - name: kind
+        value: KIND
+        sends: kind
+        help: Show only the given kind (filesystem or bucket)
+      - name: fields
+        value: NAMES
+        help: Print only these columns, in the order you give
+      - name: add-field
+        value: NAMES
+        repeatable: true
+        help: Append these columns
+      - *limit
+      - *all
+    excludes:
+      - [limit, all]
+    columns:
+      storage:
+        - [ADDRESS, slug, 'Address of the root. [Rules](spec/cli/commands/storage-list.md#the-address-column).']
+        - [KIND, kind, '']
+        - [URI, uri, '']
+        - [DESCRIPTION, description, '']
+        - [ID, id, wide]
+        - [MACHINE, filesystem.machine_id, 'Wide output names the machine that owns the Filesystem. [Rules](spec/cli/commands/storage-list.md#the-machine-column).']
+        - [PROTOCOL, protocol, wide]
+        - [LIVE, live_listing, 'wide; `yes` or `no`']
+        - [INVENTORY, inventory_id, wide]
+        - [TAGS, tags, 'wide; `key=value` in key order, separated by a space']
+        - [REGION, region, 'Wide output shows the location reported by the provider. [Rules](spec/cli/commands/storage-list.md#the-region-column).']
+        - [ENDPOINT, endpoint_url, 'wide; `settings.endpoint_url` with credentials, query and fragment redacted']
+        - [PROFILE, s3.profile, 'wide; `settings.profile`']
+        - [CLOUD-ACCOUNT, cloud_account_id, wide]
+        - [MARKER, filesystem.marker_required, 'wide; expected or not expected for a Filesystem in the table; from `settings.marker_required`']
+        - [CREATED, created_at, wide]
+        - [UPDATED, updated_at, wide]
+        - [STORAGE ACCOUNT, storage_account, 'wide; `settings.storage_account`']
+        - [PATH STYLE, path_style, 'Wide output shows whether an S3 Bucket uses path-style addressing. [Rules](spec/cli/commands/storage-list.md#the-path-style-column).']
+        - [REDUNDANCY, redundancy, 'wide; `settings.redundancy`']
+        - [ACCOUNT KIND, account_kind, 'wide; `settings.account_kind`']
+        - [INVENTORY RETENTION, inventory_retention, 'wide; `latest`, `two` or `all`']
+        - [INVENTORY DIGEST, inventory_use.manifest_digest, 'TSV only. Digest of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-digest-column).']
+        - [INVENTORY PUBLISHED, inventory_use.published_at, 'TSV only. Publication time of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-published-column).']
+        - [IN USE SINCE, inventory_use.put_in_use_at, 'TSV only. Time the inventory was put in use. [Rules](spec/cli/commands/storage-list.md#the-in-use-since-column).']
+    examples:
+      - varve storage list
+      - varve storage list --kind bucket -o json
+
+  - name: storage show
+    summary: Show saved details for a Filesystem or Bucket
+    usage: varve storage show STORAGE
+    operation: getStorage
+    formats: [table, tsv, json]
+    description: |
+      Varve reads the record for the address, settings and inventory in use.
+      The result shows what Varve saved about the storage, even when the
+      storage is unreachable.
+    columns:
+      row: 'the row of `storage list` for the storage'
+    arguments:
+      - name: STORAGE
+        help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
+    lines:
+      - 'Address: Address of the root. [Rules](spec/cli/commands/storage-show.md#the-address-line).'
+      - 'Slug: When set, show the storage’s short name. [Rules](spec/cli/commands/storage-show.md#the-slug-line).'
+      - 'ID: `id`'
+      - 'Kind: `kind`'
+      - 'Protocol: For a Bucket, show `protocol`.'
+      - 'URI: `uri`'
+      - 'Machine: For a Filesystem, name the machine that owns it. [Rules](spec/cli/commands/storage-show.md#the-machine-line).'
+      - 'Path: For a Filesystem, show `settings.path`.'
+      - 'Volume ID: For a Filesystem with a known volume ID, show its kind and value. [Rules](spec/cli/commands/storage-show.md#the-volume-id-line).'
+      - 'Marker: For a Filesystem, print `required` or `not required`.'
+      - 'Description: When set, show `description`.'
+      - 'Tags: When tags are set, print one line for each, `key=value`, in key order.'
+      - 'Live listing: `on` or `off`'
+      - 'Inventory retention: `inventory_retention`, as --inventory-retention takes it: `latest`, `two` or `all`'
+      - 'Inventory: Inventory currently in use. [Rules](spec/cli/commands/storage-show.md#the-inventory-line).'
+      - 'Inventory location: With a listing in use, show its recorded location when present. [Rules](spec/cli/commands/storage-show.md#the-inventory-location-line).'
+      - 'Inventory digest: With a listing in use, show `inventory_use.manifest_digest` when present.'
+      - 'Inventory published: With a publication time for the listing in use, show `inventory_use.published_at`.'
+      - 'In use since: With a listing in use, show `inventory_use.put_in_use_at` when present.'
+      - 'Volume space: When the inventory in use measured the Filesystem’s disk space, show its available and total space. [Rules](spec/cli/commands/storage-show.md#the-volume-space-line).'
+      - 'Cloud account: For a Bucket, show the linked account or `none`. [Rules](spec/cli/commands/storage-show.md#the-cloud-account-line).'
+      - 'Access: With anonymous access enabled, print `anonymous`.'
+      - 'Region: For S3 or Azure with a region, show `settings.region`.'
+      - 'Endpoint: For S3 with a recorded endpoint, show `settings.endpoint_url`.'
+      - 'Cost estimate: For an assumed tariff or Cloudflare R2 or Backblaze B2 rates, name the price list used for the Bucket. [Rules](spec/cli/commands/storage-show.md#the-cost-estimate-line).'
+      - 'Path style: With `settings.path_style` enabled, print `yes`.'
+      - 'Profile: For S3 with a recorded profile, show `settings.profile`.'
+      - 'Location: For GCS with a recorded location, show it with its location type and data regions when present. [Rules](spec/cli/commands/storage-show.md#the-location-line).'
+      - 'Account kind: For Azure with an account kind, show `settings.account_kind`.'
+      - 'Redundancy: For Azure with recorded redundancy, show `settings.redundancy`.'
+      - 'Added: `created_at`'
+      - 'Updated: `updated_at`'
+    examples:
+      - varve storage show work
+
+  - name: storage edit
+    summary: Edit a Filesystem or Bucket in the record
+    usage: varve storage edit STORAGE
+    operation: updateStorage
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `storage list` for the storage as the operation answered it'
+    description: |
+      Set the slug, description, tags or settings. Varve stores the
+      description and tags on the root path. Paths in the storage inherit
+      the root's tags unless a nearer value overrides them.
+
+      Use --path to tell Varve where you mounted the same disk. Varve checks
+      the new mount and writes only to the record.
+    arguments:
+      - name: STORAGE
+        help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
+    flags:
+      - <<: *slug
+        help: Set a new slug
+      - *description
+      - *remove_description
+      - *tag
+      - *remove_tag
+      - name: live-listing
+        sends: 'live_listing: true'
+        help: Allow direct reads. The Bucket owner pays for live listing requests
+      - name: no-live-listing
+        sends: 'live_listing: false'
+        help: Require inventory reads for browsing and non-root refreshes
+      - name: inventory-retention
+        value: RETENTION
+        sends: inventory_retention
+        help: Set retention for inventories Varve makes (latest, two or all). Varve applies it when it puts a newly completed listing in use
+      - name: no-inventory
+        sends: 'Stop using the current inventory. [Rules](spec/cli/commands/storage-edit.md#stopping-inventory-use).'
+        help: Stop using the current inventory
+      - name: path
+        value: PATH
+        sends: 'settings.path, absolute'
+        help: Record the new mount point of the same Filesystem
+      - name: anonymous
+        sends: 'anonymous: true'
+        help: Read a public Bucket without credentials
+      - name: no-anonymous
+        sends: 'anonymous: false'
+        help: Use credentials for Bucket reads again
+      - name: cloud-account
+        value: CLOUD_ACCOUNT
+        sends: 'cloud_account_id, the ID of the cloud account named'
+        help: Link the Bucket to a cloud account. A Bucket at a custom S3 endpoint cannot use this flag
+      - name: remove-cloud-account
+        sends: 'Unlink the storage from its cloud account. [Rules](spec/cli/commands/storage-edit.md#unlinking-a-cloud-account).'
+        help: Unlink the Bucket from its cloud account
+# providers:begin edit-flags
+      - name: s3-region
+        value: REGION
+        sends: settings.region
+        help: Set the S3 region
+      - name: s3-profile
+        value: NAME
+        sends: settings.profile
+        help: Use this AWS profile for Bucket reads
+      - name: remove-s3-profile
+        sends: 'Forget the Bucket’s S3 profile. [Rules](spec/cli/commands/storage-edit.md#removing-the-s3-profile).'
+        help: Clear the Bucket's AWS profile and use the cloud account's profile if it has one
+      - name: gcs-location
+        value: LOCATION
+        sends: settings.location
+        help: Set the GCS location
+      - name: gcs-location-type
+        value: TYPE
+        sends: settings.location_type
+        help: 'region, dual-region or multi-region'
+      - name: gcs-data-location
+        value: REGION
+        repeatable: true
+        sends: settings.data_locations
+        help: Set one of the two regions in a dual-region location
+      - name: remove-gcs-location
+        sends: 'Clear the recorded GCS location, location type and data regions. [Rules](spec/cli/commands/storage-edit.md#removing-the-gcs-location).'
+        help: Clear the recorded GCS location, location type and data regions
+      - name: azure-region
+        value: REGION
+        sends: settings.region
+        help: Set the Azure container's region (for example, eastus)
+      - name: azure-account-kind
+        value: KIND
+        sends: settings.account_kind
+        help: Set the Azure account kind (StorageV2 or BlobStorage)
+      - name: azure-redundancy
+        value: REDUNDANCY
+        sends: settings.redundancy
+        help: Set the Azure account redundancy (for example, LRS)
+      - name: remove-azure-pricing
+        sends: 'Clear the container’s region, account kind and redundancy. [Rules](spec/cli/commands/storage-edit.md#removing-azure-pricing).'
+        help: Clear the container's recorded region, account kind and redundancy
+      - name: all-containers
+        sends: 'all_containers: true'
+        help: Apply this container's region, account kind and redundancy to every recorded container in its storage account
+# providers:end edit-flags
+    excludes:
+      - [description, remove-description]
+      - [live-listing, no-live-listing]
+      - [anonymous, no-anonymous]
+      - [anonymous, s3-profile]
+      - [anonymous, cloud-account]
+      - [s3-profile, remove-s3-profile]
+      - [cloud-account, remove-cloud-account]
+      - [gcs-location, remove-gcs-location]
+      - [gcs-location-type, remove-gcs-location]
+      - [gcs-data-location, remove-gcs-location]
+      - [azure-region, remove-azure-pricing]
+      - [azure-account-kind, remove-azure-pricing]
+      - [azure-redundancy, remove-azure-pricing]
+    needs_one_of: any flag of its own
+    prints:
+      - 'The receipt names the updated storage. [Rules](spec/cli/commands/storage-edit.md#the-updated-line).'
+      - 'with --all-containers, under that line: `Region, account kind and redundancy written to every container of ACCOUNT`, ACCOUNT being the answer''s `settings.storage_account`'
+    examples:
+      - varve storage edit work --slug scratch --tag site=lab-3
+      - varve storage edit work --path /mnt/work2
+      - varve storage edit archive --no-live-listing
+      - varve storage edit archive --inventory-retention latest
+      - varve storage edit open-data --anonymous --remove-cloud-account
+      - varve storage edit media --azure-region eastus --azure-account-kind StorageV2 --azure-redundancy ZRS --all-containers
+
+  - name: storage remove
+    summary: Remove a Filesystem or Bucket from the record
+    usage: varve storage remove STORAGE
+    operation: removeStorage
+    formats: [table, json]
+    description: |
+      Varve refuses while a listing is active: cancel it and wait for it
+      to end first.
+      If Varve refuses removal because the storage has registered paths
+      or inventories, use --force to remove their records too.
+
+      Varve deletes its managed listing files from the record's home,
+      even if that home is on the Filesystem you remove. It leaves your
+      data, imported listing files and any disk marker in place.
+    arguments:
+      - name: STORAGE
+        help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
+    flags:
+      - <<: *force
+        help: Remove the storage even if it has registered paths or inventories
+    prints:
+      - '`Removed Filesystem STORAGE` or `Removed Bucket STORAGE`, STORAGE as `storage add` prints it'
+      - 'When records were removed or external listings or disk markers remain, show the corresponding counts and locations. [Rules](spec/cli/commands/storage-remove.md#the-removal-details).'
+    examples:
+      - varve storage remove scratch
+      - varve storage remove work --force
+
+  - name: storage write-marker
+    summary: Write a marker so Varve can recognize a disk
+    usage: varve storage write-marker STORAGE
+    operation: writeStorageMarker
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `storage list` for `storage`, the Filesystem as the operation answered it'
+    description: |
+      Varve writes the Filesystem's ID to .varveio-fs at the top of its
+      mount. Varve then requires the marker to recognize the disk when you
+      mount it again. If a file is already there, Varve leaves it in place.
+    arguments:
+      - name: STORAGE
+        help: A Filesystem's slug or ID
+    flags:
+      - <<: *force
+        help: Write the missing marker for a Filesystem that already requires one
+    prints:
+      - 'For `written`, print `Wrote marker PATH`; for `present`, print `Marker already at PATH`.'
+    examples:
+      - varve storage write-marker work
+
+  # ── Machines ─────────────────────────────────────────────────────────────
+  - name: machine
+    group: things
+    summary: View and manage machines in the record
+    usage: varve machine COMMAND
+    commands: [list, show, edit, mounts, check, refresh]
+    description: |
+      On a new machine, start with varve machine mounts to see which
+      disks Varve recommends adding.
+
+  - name: machine list
+    summary: List machines in the record
+    usage: varve machine list
+    operation: listMachines
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve reads the record to show machine slugs, disk counts and
+      descriptions.
+    flags:
+      - *limit
+      - *all
+    excludes:
+      - [limit, all]
+    columns:
+      machines:
+        - [SLUG, slug, 'Machine name, with the record’s own machine marked in the table. [Rules](spec/cli/commands/machine-list.md#the-slug-column).']
+        - [FILESYSTEMS, filesystem_count, '']
+        - [DESCRIPTION, description, '']
+        - [ID, id, wide]
+        - [TAGS, tags, 'wide; `key=value` in key order, separated by a space']
+    examples:
+      - varve machine list
+
+  - name: machine show
+    summary: Show a machine's details
+    usage: varve machine show [MACHINE]
+    operation: getMachine
+    operation_when:
+      - 'with MACHINE: `getMachine`'
+      - 'without: `getRecord`, whose `own_machine` is shown; when it is null the failure is `MACHINE_NOT_FOUND`, made by the command line'
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `machine list` for the machine'
+    description: |
+      Varve reads the machine's entry in the record, including its
+      description, tags and disk count. Leave out MACHINE to see the
+      record's own machine.
+    arguments:
+      - name: MACHINE
+        optional: true
+        help: A machine's slug or ID; this record's own when left out
+    lines:
+      - 'Slug: `slug`'
+      - 'ID: `id`'
+      - 'Description: When set, show `description`.'
+      - 'Tags: When tags are set, print one line for each, `key=value`, in key order.'
+      - 'Filesystems: `filesystem_count`'
+      - 'Added: `created_at`'
+      - 'Updated: `updated_at`'
+    examples:
+      - varve machine show
+
+  - name: machine edit
+    summary: Update a machine's slug, description and tags
+    usage: varve machine edit [MACHINE]
+    operation: updateMachine
+    operation_when:
+      - 'with MACHINE: `updateMachine`'
+      - 'without: `updateRecordMachine`, which creates the record''s own machine when there is none'
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `machine list` for the machine as the operation answered it'
+    description: |
+      To name this machine before adding its first disk, run
+      varve machine edit --slug SLUG. If you leave out MACHINE, Varve
+      edits the record's own machine or creates its entry if needed.
+      Tags you set here apply only to the machine.
+    arguments:
+      - name: MACHINE
+        optional: true
+        help: A machine's slug or ID; this record's own when left out
+    flags:
+      - <<: *slug
+        help: Set the machine's slug
+      - *description
+      - *remove_description
+      - *tag
+      - *remove_tag
+    excludes:
+      - [description, remove-description]
+    needs_one_of: any flag of its own
+    prints:
+      - '`Updated SLUG`, with the slug the machine has afterwards'
+      - 'The machine’s updated details follow the receipt. [Rules](spec/cli/commands/machine-edit.md#edited-machine-details).'
+    examples:
+      - varve machine edit --slug devbox
+      - varve machine edit devbox -d 'The lab dev box' --tag owner=dana
+
+  - name: machine mounts
+    summary: Show mounted disks and which to add
+    usage: varve machine mounts [MACHINE]
+    operation: listMachineMounts
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve reads the server machine's current mount table and the
+      record. It shows which mounts you have already added and which to
+      add next. You can run this command before naming the machine. It
+      walks no disks and changes nothing.
+    arguments:
+      - name: MACHINE
+        optional: true
+        help: A machine's slug or ID; this record's own when left out
+    flags:
+      - name: all
+        sends: 'all: true'
+        help: Also show hidden mounts, such as boot partitions and loop devices
+    columns:
+      mounts:
+        - [PATH, path, '']
+        - [KIND, kind, '']
+        - [TYPE, filesystem_type, '']
+        - [SIZE, space.total_bytes, 'Total capacity of the mounted disk. [Rules](spec/cli/commands/machine-mounts.md#the-size-column).']
+        - [FREE, space.available_bytes, '']
+        - [ADD, recommendation, '`add`, `skip` or `hide`']
+        - [STORAGE, storage_id, 'With a Filesystem recorded at this mount, show its name. Otherwise leave the table cell empty. [Rules](spec/cli/commands/machine-mounts.md#the-storage-column).']
+        - [DEVICE, device, wide]
+        - [LABEL, label, wide]
+        - [MARKER, marker_recommended, 'wide; `yes`, `no` or `—`']
+        - [COVERED-BY, covered_by, wide]
+        - [NOTES, notes, 'Wide output describes the mount and what a Filesystem walk leaves out. [Rules](spec/cli/commands/machine-mounts.md#the-notes-column).']
+    examples:
+      - varve machine mounts
+      - varve machine mounts --all -o json
+
+  - name: machine check
+    summary: Check disk mounts and their markers
+    usage: varve machine check [MACHINE]
+    operation: checkMachineFilesystemMarkers
+    formats: [table, json]
+    description: |
+      Varve checks the Filesystems on the server's own machine that
+      require markers. Each recorded path must be a mount point with the
+      matching marker. Varve reports failures, marks network or FUSE
+      mounts as unchecked, and writes nothing.
+    arguments:
+      - name: MACHINE
+        optional: true
+        help: A machine's slug or ID; this record's own when left out
+    prints:
+      - 'For each unreachable or unchecked Filesystem, identify it and explain the result. [Rules](spec/cli/commands/machine-check.md#the-filesystem-check-lines).'
+      - 'When no Filesystem is unreachable or unchecked, print `Every Filesystem that requires its marker is in place.`'
+    exit_1_when: '`unreachable` is not empty'
+    examples:
+      - varve machine check
+
+  - name: machine refresh
+    summary: Refresh the listings of this machine's disks
+    usage: varve machine refresh [MACHINE]
+    operation: refreshMachine
+    formats: [table, tsv, json]
+    columns:
+      inventories: 'One row per returned inventory in answer order, using the columns of `inventory list`. [Rules](spec/cli/commands/machine-refresh.md#the-inventory-rows).'
+    description: |
+      Varve starts or joins a whole-disk listing for each Filesystem
+      recorded for the server's own machine. A listing can take minutes
+      and saves file names and sizes. It can omit unreadable entries and
+      skips the contents of nested mounts on other devices.
+
+      Putting a new listing in use updates the figures other readers
+      see. Depending on retention, Varve can delete older managed
+      listings without asking.
+
+      The command waits by default. If one disk cannot be listed, Varve
+      still tries the others.
+    arguments:
+      - name: MACHINE
+        optional: true
+        help: A machine's slug or ID; this record's own when left out
+    flags:
+      - *no_wait
+    prints:
+      - 'One line per Filesystem reports its listing or the error. [Rules](spec/cli/commands/machine-refresh.md#the-filesystem-result-lines).'
+      - 'When the answer has no items, print the note `MACHINE has no Filesystems`.'
+    exit_1_when: 'an item has an `error`; or, when waited for, an inventory did not end `completed` or was not put in use'
+    examples:
+      - varve machine refresh
+
+  # ── Cloud accounts ───────────────────────────────────────────────────────
+  - name: cloud-account
+    group: things
+    summary: Manage cloud accounts in the record
+    usage: varve cloud-account COMMAND
+    commands: [add, list, show, edit, remove]
+    description: |
+      Use the record to track which cloud accounts your Buckets belong to.
+
+  - name: cloud-account add
+    summary: Add a cloud account to the record
+    usage: varve cloud-account add NAME
+    operation: addCloudAccount
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `cloud-account list` for `cloud_account`, the account as it was added or as it already was'
+    description: |
+      Varve records an AWS account, a Google Cloud project or an Azure
+      subscription so you can link Buckets to it. Varve contacts no provider
+      and stores no credentials. If the details match an existing cloud
+      account, Varve returns it unchanged.
+    arguments:
+      - name: NAME
+        help: What people call the account
+        sends: name
+    flags:
+      - name: provider
+        value: PROVIDER
+        required: true
+        sends: provider
+        help: Choose aws, gcp or azure
+      - *slug
+      - name: account-id
+        value: ID
+        sends: provider_account_id
+        help: Record the provider's ID for the cloud account
+      - *description
+      - *tag
+      - name: s3-profile
+        value: NAME
+        sends: aws.profile
+        help: The AWS profile that reads its buckets
+    prints:
+      - 'When `created`, print `Added cloud account SLUG`; otherwise print `Cloud account SLUG is already added`.'
+      - 'The account details follow the receipt. [Rules](spec/cli/commands/cloud-account-add.md#receipt-details).'
+    examples:
+      - varve cloud-account add 'Lab AWS' --provider aws --slug lab-aws --account-id 123456789012
+
+  - name: cloud-account list
+    summary: List recorded cloud accounts
+    usage: varve cloud-account list
+    operation: listCloudAccounts
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve reads the record and shows how many Buckets link to each cloud
+      account. By default, the list shows up to 100 cloud accounts. Use --all
+      to see the full list.
+    flags:
+      - *limit
+      - *all
+    excludes:
+      - [limit, all]
+    columns:
+      cloud_accounts:
+        - [SLUG, slug, '']
+        - [NAME, name, '']
+        - [PROVIDER, provider, '']
+        - [ACCOUNT-ID, provider_account_id, '']
+        - [BUCKETS, bucket_count, '']
+        - [ID, id, wide]
+        - [PROFILE, aws.profile, wide]
+        - [DESCRIPTION, description, wide]
+        - [TAGS, tags, 'wide; `key=value` in key order, separated by a space']
+    examples:
+      - varve cloud-account list
+
+  - name: cloud-account show
+    summary: Show a recorded cloud account
+    usage: varve cloud-account show CLOUD_ACCOUNT
+    operation: getCloudAccount
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `cloud-account list` for the account'
+    description: |
+      Give the cloud account's slug or ID, or a unique name without a slash
+      or colon. Varve reads its details from the record, including the number
+      of linked Buckets.
+    arguments:
+      - name: CLOUD_ACCOUNT
+        help: A cloud account's slug, ID or name
+    lines:
+      - 'Slug: `slug`'
+      - 'ID: `id`'
+      - 'Name: `name`'
+      - 'Provider: `provider`'
+      - 'Account ID: When set, show `provider_account_id`.'
+      - 'Description: When set, show `description`.'
+      - 'Tags: When tags are set, print one line for each, `key=value`, in key order.'
+      - 'Profile: With an AWS profile set, show `aws.profile`.'
+      - 'Buckets: `bucket_count`'
+      - 'Added: `created_at`'
+      - 'Updated: `updated_at`'
+    examples:
+      - varve cloud-account show lab-aws
+
+  - name: cloud-account edit
+    summary: Edit a recorded cloud account
+    usage: varve cloud-account edit CLOUD_ACCOUNT
+    operation: updateCloudAccount
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `cloud-account list` for the account as the operation answered it'
+    description: |
+      Varve reads the cloud account and sets or clears the values you
+      name with flags. Changing the slug keeps existing Bucket links.
+      Changing or clearing the AWS profile affects reads of linked S3
+      Buckets that have no profile of their own.
+    arguments:
+      - name: CLOUD_ACCOUNT
+        help: A cloud account's slug, ID or name
+    flags:
+      - <<: *slug
+        help: A new slug
+      - name: name
+        value: NAME
+        sends: name
+        help: Set the cloud account's display name
+      - name: account-id
+        value: ID
+        sends: provider_account_id
+        help: Set the provider's ID in the record
+      - name: remove-account-id
+        sends: 'Clear the provider’s account ID. [Rules](spec/cli/commands/cloud-account-edit.md#removing-the-account-id).'
+        help: Clear the provider's ID from the record
+      - *description
+      - *remove_description
+      - *tag
+      - *remove_tag
+      - name: s3-profile
+        value: NAME
+        sends: aws.profile
+        help: The AWS profile that reads its buckets
+      - name: remove-s3-profile
+        sends: 'Clear the account’s AWS profile. [Rules](spec/cli/commands/cloud-account-edit.md#removing-the-profile).'
+        help: Forget the AWS profile
+    excludes:
+      - [description, remove-description]
+      - [account-id, remove-account-id]
+      - [s3-profile, remove-s3-profile]
+    needs_one_of: any flag of its own
+    prints:
+      - '`Updated SLUG`, with the slug the cloud account has afterwards'
+    examples:
+      - varve cloud-account edit lab-aws --tag billing=grant-7 --s3-profile lab-readonly
+
+  - name: cloud-account remove
+    summary: Remove a cloud account from the record
+    usage: varve cloud-account remove CLOUD_ACCOUNT
+    operation: removeCloudAccount
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `cloud-account list` for the account the operation answered, as it was when it was removed'
+    description: |
+      Unlink any Buckets before you remove the cloud account. Varve deletes
+      the entry from the record, prints its former details and makes no
+      changes at the provider.
+    arguments:
+      - name: CLOUD_ACCOUNT
+        help: A cloud account's slug, ID or name
+    prints:
+      - '`Removed cloud account SLUG`'
+      - 'The removed account’s details follow the receipt. [Rules](spec/cli/commands/cloud-account-remove.md#removed-account-details).'
+    examples:
+      - varve cloud-account remove lab-aws
+
+  # ── Inventories ──────────────────────────────────────────────────────────
+  - name: inventory
+    group: things
+    summary: Create, import and manage inventories
+    usage: varve inventory COMMAND
+    commands: [create, import, list, show, use, cancel, resume, remove]
+    description: |
+      An inventory saves file names or object keys and their available sizes.
+      Use it to browse a Filesystem or Bucket and see sizes from the time
+      of the listing.
+
+  - name: inventory create
+    summary: Save a new listing of a whole Filesystem or Bucket
+    usage: varve inventory create STORAGE
+    operation: createInventory
+    formats: [table, tsv, json]
+    columns:
+      row: 'One row describes the inventory when the command ends. [Rules](spec/cli/commands/inventory-create.md#the-tsv-row).'
+    description: |
+      Varve saves names and sizes for the whole storage. A disk listing
+      can take minutes and miss unreadable entries. Bucket owners can
+      incur LIST request charges.
+
+      Varve starts or joins a whole-storage listing and waits by
+      default.
+
+      Varve tries to put the completed listing in use for everyone and
+      update registered paths. If the switch fails, Varve keeps the
+      previous selection and reports why.
+
+      Retention can delete older managed listings, keeping two
+      by default. Before starting, use inventory show to find the
+      Location of any listing you need to copy. Resume an interrupted
+      listing with inventory resume ID.
+    arguments:
+      - name: STORAGE
+        help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
+    flags:
+      - name: anonymous
+        sends: 'anonymous: true'
+        help: List a public Bucket without credentials. Varve always does this for a Bucket added with --anonymous
+      - *no_wait
+    prints:
+      - 'The receipt identifies the inventory, its status, the completed listing’s file count and size, and whether it is in use. [Rules](spec/cli/commands/inventory-create.md#the-inventory-line).'
+      - 'After a successful wait, a note on standard error explains what `two` or `latest` keeps and how to keep every listing. [Rules](spec/cli/commands/inventory-create.md#retention-note).'
+      - 'If the listing fails or Varve cannot put the completed listing in use, print the error after the receipt. [Rules](spec/cli/commands/inventory-create.md#listing-errors).'
+    exit_1_when: 'waited for: the inventory did not end `completed` or was not put in use (*Waiting for a listing*)'
+    examples:
+      - varve inventory create work
+      - varve inventory create open-data --anonymous
+
+  - name: inventory import
+    summary: Import a Swath listing into the record
+    usage: varve inventory import STORAGE LOCATION
+    operation: importInventory
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `inventory list` for the inventory the operation answered'
+    description: |
+      Give a Swath listing folder on the server's machine or an s3://,
+      gs:// or az:// prefix. Varve reads the listing in place, records the
+      inventory, and leaves the files untouched. Reads of a remote listing
+      can incur charges for the account that hosts it.
+
+      Varve tries to put the listing in use unless you pass --no-use.
+      An import of one folder or key prefix keeps an existing whole-storage
+      listing in use.
+    arguments:
+      - name: STORAGE
+        help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
+      - name: LOCATION
+        help: Where the listing is
+        sends: 'Supply the listing’s cloud address or its path on the server machine. [Rules](spec/cli/commands/inventory-import.md#the-listing-location).'
+    flags:
+      - name: no-use
+        sends: 'use: false'
+        help: Keep the current inventory selection
+      - name: expected-digest
+        value: DIGEST
+        sends: expected_manifest_digest
+        help: 'Require the manifest to match DIGEST (sha256:…)'
+    prints:
+      - 'The inventory line uses the format of `inventory create` and names the folder or key prefix when the import covers one prefix. [Rules](spec/cli/commands/inventory-import.md#the-inventory-line).'
+      - 'The imported inventory’s details follow the receipt and precede any error putting the listing in use. [Rules](spec/cli/commands/inventory-import.md#the-inventory-details).'
+      - 'When a prefix import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the prefix. [Rules](spec/cli/commands/inventory-import.md#the-whole-storage-listing-note).'
+      - 'For a Bucket matched by name alone, print the name-match note. [Rules](spec/cli/commands/inventory-import.md#the-bucket-name-match-note).'
+    exit_1_when: '`use_error` is not null'
+    examples:
+      - varve inventory import media /data/listings/media-2026-11-20
+      - varve inventory import archive s3://example-inventories/archive/2026-11-20/ --no-use
+
+  - name: inventory list
+    summary: List inventories in the record
+    usage: varve inventory list [STORAGE]
+    operation: listInventories
+    formats: [table, wide, tsv, json]
+    description: |
+      Give STORAGE to list inventories for one Filesystem or Bucket.
+      Omit it to list inventories across the record. Use --all to see
+      every match.
+
+      Varve records the outcome of stopped listings in scope before
+      filtering or paging. This can mark a listing completed without
+      putting it in use. It keeps the current selection and deletes no
+      listings.
+    arguments:
+      - name: STORAGE
+        optional: true
+        help: Only this Filesystem's or Bucket's
+        sends: storage
+    flags:
+      - name: status
+        value: STATUS
+        repeatable: true
+        sends: 'status, once for each'
+        help: Filter by pending, running, cancelling, completed, failed, cancelled or interrupted. Repeat to match any given status
+      - *limit
+      - *all
+    excludes:
+      - [limit, all]
+    columns:
+      inventories:
+        - [ID, id, '']
+        - [STORAGE, storage_id, 'in a table the storage''s slug']
+        - [PREFIX, scope_prefix, 'For a one-prefix listing, show its folder or key prefix. Otherwise leave the cell empty. [Rules](spec/cli/commands/inventory-list.md#the-prefix-column).']
+        - [STATUS, status, '']
+        - [OWNERSHIP, ownership, '']
+        - [IN-USE, in_use, '`yes`, or empty']
+        - [FILES, result.file_count, 'With a result, show the number of files in the listing. Otherwise show `—` in the table. [Rules](spec/cli/commands/inventory-list.md#the-files-column).']
+        - [SIZE, result.size_bytes, 'Space on disk for a Filesystem or size for a Bucket. Wide output shows both figures. [Rules](spec/cli/commands/inventory-list.md#the-size-columns).']
+        - [ENDED, finished_at, 'When the listing has ended, show how long ago. Leave the table cell empty while active. [Rules](spec/cli/commands/inventory-list.md#the-ended-column).']
+        - [COVERAGE, result.coverage, wide]
+        - [CREATED, created_at, wide]
+        - [LOCATION, location, wide]
+        - [UNSIZED, result.unsized_files, 'TSV only. Files whose lengths are unknown. [Rules](spec/cli/commands/inventory-list.md#the-unsized-column).']
+        - [UNMEASURED, result.unmeasured_entries, 'TSV only. Entries whose space on disk is unknown. [Rules](spec/cli/commands/inventory-list.md#the-unmeasured-column).']
+    examples:
+      - varve inventory list
+      - varve inventory list work --status completed
+
+  - name: inventory show
+    summary: Show an inventory by ID
+    usage: varve inventory show INVENTORY
+    operation: getInventory
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `inventory list` for the inventory'
+    description: |
+      Varve shows the inventory's status, recorded location and whether
+      it is in use. For a completed listing, check Coverage to see
+      whether it left anything out.
+
+      If the listing has stopped, Varve records its outcome. This can
+      put a completed inventory in use and update path measurements for
+      everyone. Older listings stay in the record.
+    arguments:
+      - name: INVENTORY
+        help: An inventory's ID
+    flags:
+      - name: wait
+        help: Wait for the listing to end
+    lines:
+      - 'ID: `id`'
+      - 'Storage: the slug of `storage_id`'
+      - 'Prefix: For a one-prefix listing, show the folder or key prefix as a TARGET. [Rules](spec/cli/commands/inventory-show.md#the-prefix-line).'
+      - 'Ownership: `ownership`'
+      - 'Status: `status`'
+      - 'In use: `yes` or `no`'
+      - 'Location: `location`'
+      - 'Access: For an anonymous listing, print `anonymous` as on the `Access:` line of `storage show`.'
+      - 'Attempt: When present, show `attempt`.'
+      - 'Created: `created_at`'
+      - 'Ended: When the listing has ended, show `finished_at`.'
+      - 'Stop requested: When a stop has been requested, show the request time. [Rules](spec/cli/commands/inventory-show.md#the-stop-requested-line).'
+      - 'Progress: With progress reported, show the entries listed so far and their size or space on disk. [Rules](spec/cli/commands/inventory-show.md#the-progress-line).'
+      - 'Coverage: With a result, show `result.coverage`.'
+      - 'Files: With a result, show the number of files in the listing. [Rules](spec/cli/commands/inventory-show.md#the-files-line).'
+      - 'On disk: For a Filesystem with a result, show the space the listed entries take on disk. [Rules](spec/cli/commands/inventory-show.md#the-on-disk-line).'
+      - 'Size: With a result, show the total length of the files. [Rules](spec/cli/commands/inventory-show.md#the-size-line).'
+      - 'Listed: With a result, show the start and end times of the listing. [Rules](spec/cli/commands/inventory-show.md#the-listed-line).'
+      - 'Artifact: When the result includes an artifact state, show it. [Rules](spec/cli/commands/inventory-show.md#the-artifact-line).'
+      - 'Error: With a listing error, show `error.message`.'
+      - 'Not in use because: With a selection error, show `use_error.message`.'
+      - 'Interrupted because: When an interruption reason is present, show it. [Rules](spec/cli/commands/inventory-show.md#the-interrupted-because-line).'
+      - 'Resume: When a resume reason is present, show it. [Rules](spec/cli/commands/inventory-show.md#the-resume-line).'
+      - 'Stored: When the stored size is present, show the space the listing uses. [Rules](spec/cli/commands/inventory-show.md#the-stored-line).'
+    exit_1_when: 'with --wait: the inventory did not end `completed`; or it ended `completed` and its `use_error` is not null, so it was not put in use although that was asked. It is shown all the same, with its line `Not in use because:` (*Waiting for a listing*). Without --wait the exit code is 0 whatever the inventory holds'
+    examples:
+      - varve inventory show inv_d6jd41gfctc5g3p2m7j0
+
+  - name: inventory use
+    summary: Put a saved listing in use for its storage
+    usage: varve inventory use INVENTORY
+    operation: updateStorage
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `storage list` for the storage the operation answered, whose `inventory_id` is the inventory now in use'
+    description: |
+      To switch inventories, Varve reads the chosen listing and updates
+      eligible registered paths. The switch changes what other readers see
+      in ls and grouped find.
+      Reads of a remote listing can incur charges for the account that hosts it.
+
+      An imported listing of one folder or key prefix can leave totals above
+      it incomplete. You can only browse the listed folder or prefix, its
+      parents and its contents. To clear the selection, run varve storage
+      edit STORAGE --no-inventory.
+    arguments:
+      - name: INVENTORY
+        help: An inventory's ID
+        sends: '`inventory_id` in the patch of its storage, which `getInventory` names'
+    prints:
+      - '`Using ID for SLUG`'
+      - 'With inventory-use details, show the location, digest, publication and selection times, and volume space when present. [Rules](spec/cli/commands/inventory-use.md#the-inventory-in-use).'
+    examples:
+      - varve inventory use inv_d6jd41gfctc5g3p2m7j0
+
+  - name: inventory cancel
+    summary: Ask an active listing to stop
+    usage: varve inventory cancel INVENTORY
+    operation: cancelInventory
+    formats: [table, tsv, json]
+    columns:
+      row: 'One row describes the inventory after the stop request. [Rules](spec/cli/commands/inventory-cancel.md#the-tsv-row).'
+    description: |
+      Varve records the stop request and returns immediately with the
+      inventory's status. A listing that has already written its full
+      result can still complete. The stop request leaves any listing
+      files in place.
+    arguments:
+      - name: INVENTORY
+        help: An inventory's ID
+    prints:
+      - 'The receipt says whether Varve requested a stop, the inventory was already stopping, or the listing had ended. [Rules](spec/cli/commands/inventory-cancel.md#the-stop-receipt).'
+      - 'then the inventory''s line, as `inventory create` prints it, with the status the operation answered'
+      - 'then, under that line, the lines of `inventory show` for the inventory as the operation answered it.'
+    examples:
+      - varve inventory cancel inv_d6jf8q0fctc5g3p2m7k0
+
+  - name: inventory resume
+    summary: Resume an interrupted listing
+    usage: varve inventory resume INVENTORY
+    operation: resumeInventory
+    formats: [table, tsv, json]
+    columns:
+      row: 'One row describes the inventory when the command ends. [Rules](spec/cli/commands/inventory-resume.md#the-tsv-row).'
+    description: |
+      Varve starts another attempt under the same ID and waits by default.
+      It uses the saved checkpoint if it can, or starts listing from the
+      beginning if the working folder is present but has no usable checkpoint.
+      The provider can charge the Bucket owner for more LIST requests.
+
+      If Varve puts the completed listing in use, it updates eligible
+      registered paths. It can also silently delete older managed listings
+      of the whole storage beyond retention.
+    arguments:
+      - name: INVENTORY
+        help: An inventory's ID
+    flags:
+      - *no_wait
+    prints:
+      - 'The receipt identifies the inventory that resumed. [Rules](spec/cli/commands/inventory-resume.md#the-resume-receipt).'
+      - 'then what `inventory create` prints'
+    exit_1_when: 'as for `inventory create`: waited for, and the inventory did not end `completed` or was not put in use'
+    examples:
+      - varve inventory resume inv_d6jf8q0fctc5g3p2m7k0
+
+  - name: inventory remove
+    summary: Remove an inventory from the record
+    usage: varve inventory remove INVENTORY
+    operation: deleteInventory
+    formats: [table, json]
+    description: |
+      Varve deletes the inventory's record and any listing files it wrote.
+      It also removes the managed listing folder's registration and any
+      metadata on it. Imported listing files stay where they are.
+
+      To remove an active listing, cancel it and wait for it to end. To
+      remove the inventory in use, switch to another one or clear the
+      selection first.
+    arguments:
+      - name: INVENTORY
+        help: An inventory's ID
+    prints:
+      - '`Removed inventory ID of SLUG`; and for an external one, indented by two spaces, `left where it is: LOCATION`'
+    examples:
+      - varve inventory remove inv_d6jd41gfctc5g3p2m7j0
+
+  # ── The rest ─────────────────────────────────────────────────────────────
+  - name: serve
+    group: other
+    summary: Serve the local record to other programs
+    usage: varve serve
+    operation: '-'
+    description: |
+      Varve opens the local record or creates it if needed. Only your
+      account can open the Unix socket to read and change the record.
+      Press Ctrl-C to stop serving it.
+
+      With --listen, Varve also opens a loopback TCP port and creates or
+      reuses serve-token in the record's home. Every TCP request needs
+      that token, which lets its holder read and change the record.
+
+      Varve prints the socket path on standard error. For the TCP
+      listener, it prints only the address and token file path there.
+    description_windows: |
+      Varve opens the local record or creates it if needed. Only your
+      account can open the named pipe to read and change the record.
+      Press Ctrl-C to stop serving it.
+
+      With --listen, Varve also opens a loopback TCP port and creates or
+      reuses serve-token in the record's home. Every TCP request needs
+      that token, which lets its holder read and change the record.
+
+      Varve prints the pipe URL on standard error. For the TCP listener,
+      it prints only the address and token file path there.
+    flags:
+      - name: socket
+        value: PATH
+        help: Use this Unix socket path or Windows named pipe URL
+      - name: listen
+        value: HOST:PORT
+        help: Also listen on this loopback address. Use port 0 for a free port
+      - name: allowed-host
+        value: HOST
+        repeatable: true
+        help: Accept this additional name in the TCP request's Host header
+    examples:
+      - varve serve
+      - varve serve --listen 127.0.0.1:7410
+
+  - name: ui
+    group: other
+    summary: Open your record in a browser
+    usage: varve ui
+    operation: '-'
+    description: |
+      Varve starts a browser server on a loopback address and opens the
+      launch URL in your browser. Press Ctrl-C to stop the server.
+
+      By default, Varve opens or creates the local record. If you select
+      a server endpoint, Varve uses that server's record. Your browser edits go
+      to the record you opened.
+    flags:
+      - name: listen
+        value: HOST:PORT
+        help: Listen on this loopback address. By default, try 127.0.0.1:7400, then a free port
+      - name: allowed-host
+        value: HOST
+        repeatable: true
+        help: Accept browser requests for this additional host name
+      - name: no-open
+        help: Print the launch URL on standard error without opening a browser
+      - name: insecure-no-auth
+        help: Skip the launch token and session checks. Anyone who reaches the port can read and edit the record
+    examples:
+      - varve ui
+      - varve ui --no-open
+
+  - name: completion
+    group: other
+    summary: Print a shell completion script
+    usage: varve completion SHELL
+    operation: '-'
+    description: |
+      The script completes Varve commands and flags in bash, zsh, fish
+      or powershell. Varve prints it without opening the record.
+
+      Load it in your current shell with one of these commands.
+
+        bash:        source <(varve completion bash)
+        zsh:         source <(varve completion zsh)
+        fish:        varve completion fish | source
+        powershell:  varve completion powershell | Out-String | Invoke-Expression
+
+      To load it in new shells, put the command in ~/.bashrc, ~/.zshrc,
+      ~/.config/fish/config.fish or the file $PROFILE names in PowerShell.
+      For bash, install bash-completion. For zsh, run this before you load
+      the script.
+
+        autoload -U compinit; compinit
+    arguments:
+      - name: SHELL
+        help: bash, zsh, fish or powershell
+    flags:
+      - name: no-descriptions
+        help: Omit descriptions from the completion suggestions
+    examples:
+      - varve completion zsh
+
+  - name: help
+    group: other
+    summary: Show help for a command or a topic
+    usage: varve help [COMMAND...|TOPIC]
+    operation: '-'
+    description: |
+      Without an argument, Varve shows the main help page. Varve reads no
+      record and contacts no server.
+
+      Topics: {{topics}}.
+    arguments:
+      - name: COMMAND
+        optional: true
+        repeatable: true
+        help: A command, such as storage add; or a topic
+    examples:
+      - varve help storage add
+      - varve help targets
+
+# Not in the help and not part of the stable surface: `varve swath ARGS…`
+# hands its arguments to the lister built into the binary, calls no
+# operation and may change in any release.
+hidden:
+  - swath
+
+# Words and letters kept for later (*Words and letters kept for later*). None
+# is a command or a flag of this release, and none does anything: each is an
+# unknown command or an unknown flag, as any other word is, but for the twelve
+# words of `data_words`, each of which is a mistake of the command line with
+# the sentence and the step of its row (*Words for data*). A step is the line
+# under the sentence as it is printed after its two spaces, and names only
+# commands that are in this file. `data_words` has one word that is not kept,
+# `add`, the name of `storage add`: typed at the top it is answered as the
+# twelve are.
+reserved:
+  commands: [mv, cp, rm, sync, move, copy, delete, cat, get, put, download, upload, data, cloud]
+  data_words:
+    - words: [mv, move]
+      sentence: 'varve does not move data at this time: it keeps a record of where data is'
+      step: 'move it with a tool such as aws s3 mv, gsutil mv, rclone or rsync, then point the record at the new place: varve relink SRC DST'
+    - words: [cp, copy, sync]
+      sentence: 'varve does not copy data at this time: it keeps a record of where data is'
+      step: 'copy it with a tool such as aws s3 cp, gsutil cp, rclone or rsync, then register the copy: varve register TARGET'
+    - words: [put, upload]
+      sentence: 'varve does not upload data at this time: it keeps a record of where data is'
+      step: 'upload it with a tool such as aws s3 cp, gsutil cp, rclone or rsync, then register where it is: varve register TARGET'
+    - words: [get, download]
+      sentence: 'varve does not download data at this time: it keeps a record of where data is'
+      step: 'download it with a tool of your own, such as: aws s3 cp, gsutil cp, rclone or rsync'
+    - words: [cat]
+      sentence: 'varve does not read file contents: it keeps a record of where data is'
+      step: 'read the file with a tool of your own; to see what the record has of a registered path: varve show TARGET'
+    - words: [rm, delete]
+      sentence: 'varve has no command that deletes data: it keeps a record of where data is'
+      step: 'to take a path out of the record, which deletes nothing in storage: varve unregister TARGET'
+    - words: [add]
+      sentence: 'varve has no command add: a disk or a bucket is added by storage add, and a path in it by register'
+      step: 'to add a disk or a bucket: varve storage add PATH|URI; to register a path in it: varve register TARGET'
+  short_flags:
+    n: dry-run
+    r: recursive
+
+# No command has an alias.
+aliases: []
+
+# ── The root page ──────────────────────────────────────────────────────────
+#
+# The root page is `root_help` with its line `{{commands}}` replaced by the
+# top-level commands under the titles of `groups`, in that order, each title
+# followed by `:` and the commands whose `group` is its `id`, in the order of
+# `commands`, one empty line between two groups. A command's line is two
+# spaces, its name, spaces up to the longest name of its group and four
+# more, and its `summary`. A command marked `unlisted` is not on the root
+# page; it is in its group everywhere else, and its page is made as every
+# page is.
+#
+# Its line `{{start_here}}` is replaced by the rows of `start_here`, in
+# order: two spaces, its `example`, spaces up to the longest `example` and
+# four more, and its `help`, or the `summary` of the command `summary_of`
+# names.
+groups:
+  - id: paths
+    title: Paths
+  - id: things
+    title: Things you set up
+  - id: other
+    title: Other
+
+start_here:
+  - example: varve machine mounts
+    help: See this machine's disks
+  - example: varve storage add PATH|URI
+    help: Add a disk or a bucket
+  - example: varve register TARGET
+    help: Register a folder in it
+  - example: varve paths [TARGET]
+    summary_of: paths
+  - example: varve show TARGET
+    summary_of: show
+  - example: varve du TARGET
+    help: See what a folder or bucket holds
+
+root_help: |
+  Varve keeps a record of the folders and prefixes that matter: what they
+  are, how big they are, and when that was last read.
+
+  Usage:
+    varve COMMAND [ARGUMENTS] [FLAGS]
+
+  Start here:
+  {{start_here}}
+
+  {{commands}}
+
+  Flags:
+    -h, --help       Show help for varve or for a command
+        --version    Print the version
+
+  A write that registers a path can give it a first size, from the
+  inventory in use or else a short read of storage; --no-refresh skips
+  it. A batch (register -f) takes it from the inventory only. Nothing
+  else reads storage unless its help says so.
+
+  Run "varve help COMMAND" for a command, and "varve help targets" for the
+  ways to name a path. Start with "varve help model"; the other topics are
+  inventories, cost, limits, output and environment. The guide is at
+  https://github.com/varveio/varve/tree/main/docs/guide
+
+# ── Topics of `varve help` ─────────────────────────────────────────────────
+#
+# A topic is printed as written, but for three lines, each replaced by rows:
+# `{{output_formats}}` by those of `output_formats`, `{{exit_codes}}` by
+# those of `exit_codes`, and `{{environment}}` by the rows of `environment`
+# that have a `help`. A row is two spaces, its `name` or `code`, spaces up
+# to the longest of its block and three more, and its `help`; each further
+# line of the `help` is indented to where its first line begins. A line
+# that names an entry of `vocabulary` is replaced as that map says. The
+# `{{topics}}` in the description of `help` is the names of the topics in
+# the order written here, joined by commas.
+topics:
+  targets: |
+    A TARGET names one path. There are four ways to write it.
+
+      runs/42, ./runs/42, /mnt/work/atlas
+      D:\Projects\Atlas (Windows)
+          A path on this machine. A word with no colon is always a path; on
+          Windows, so is an absolute drive path such as D:\Projects\Atlas.
+      work:atlas/runs/42
+          A path inside the Filesystem or Bucket called work. work: is its
+          root. An ID does as well: fs_d6jc2s8fctc5g3p2m7g0:atlas
+      devbox:/mnt/work/atlas
+      devbox:D:\Projects\Atlas (Windows)
+          An absolute path on the machine called devbox.
+      s3://example-archive/atlas/2026/
+          A key in a recorded Bucket; also gs:// and az://ACCOUNT/CONTAINER/
+
+    After a Filesystem's slug the path is inside it and has no leading
+    slash. After a Bucket's slug it is the key, whatever the key begins
+    with, with one case apart: a key that begins // after a slug that
+    reads as a scheme, which is a slug that begins with a letter and has
+    no _. archive://x is a URI, so that key is written after the Bucket's
+    ID; lab_disk://x is the key //x of the Bucket lab_disk. After a
+    machine's slug it is absolute.
+
+    In a Bucket a path is the key to the letter: atlas/2026 and atlas/2026/
+    are two paths. In a Filesystem a slash at the end changes nothing.
+
+    A file here whose name has a colon is written with a slash before it:
+    ./a:b
+
+    A command that writes through a path on this machine (register,
+    edit, tag, untag, unregister, refresh, relink, and a PATH or a
+    LOCATION typed as a path) refuses the path when a .. in it comes
+    after a symbolic link, or after a name that could not be checked
+    for one, and names that link or that name: type the path of the
+    folder you mean without ..
+
+    Varve prints a path as slug:path, and that form can be typed back.
+    A path that holds a character a terminal acts on, or a space at the
+    start or end of a name between its slashes, is printed with \u{HEX}
+    in its place and cannot: use the labelled form to type where show
+    or -o wide prints one, or -o json for the exact path.
+
+    A folder that the record knows under another address, such as a
+    checkout seen inside a container, is mapped with VARVE_PATH_MAP:
+
+      VARVE_PATH_MAP=/workspaces/proj=mac:/Users/me/proj
+
+    Then ./runs in /workspaces/proj is mac:/Users/me/proj/runs. Several
+    entries are separated by commas. The map is experimental: its form
+    may change. See: varve help environment
+  output: |
+    -o, --output chooses how a result is printed:
+
+    {{output_formats}}
+
+    Results go to standard output. Errors, warnings and notes go to
+    standard error. With -o json a request that was refused or failed,
+    or a mistake of the command line, is one JSON object on standard
+    error, {"error": {"code", "message", "details", "request_id"}}, and
+    code is what a program reads. With -o json a request that was
+    answered prints its result on standard output and nothing on
+    standard error, whatever the exit code: a command can exit 1 with
+    its result there.
+
+    A list that takes --limit and --all prints 100 rows unless one of
+    them says otherwise. find --group-by takes neither: --group-limit
+    caps the values printed for each key.
+
+    Exit codes:
+
+    {{exit_codes}}
+
+    A number that is only a lower bound is printed as "at least 18", or
+    ≥18 in a table, never bare. An inventory's lines say it once, before
+    the count of files: "(at least 18 files, 4.9 KiB)", and "Files: at
+    least 18" above a Size: line that has no such words. In tsv and json
+    the number is bare, and a coverage of truncated says it is a lower
+    bound: keep the column or member that holds it, coverage
+    (result.coverage for an inventory, listing.coverage in the json of
+    ls), or in find --group-by a truncated_count above 0. Where a
+    read reached its end and its one known shortfall is entries it
+    could not read (unread_entries_only beside the coverage in json),
+    the numbers print bare and one note says so once: "note: 33 entries
+    could not be read", "entry" for a count of one.
+  environment: |
+    Varve keeps its record in one folder, ~/.varveio.
+
+    {{environment}}
+
+    A flag wins over its variable.
+
+    VARVE_TOKEN_FILE and VARVE_TOKEN go with VARVE_ENDPOINT: the token
+    is sent to that server and to no other, so an --endpoint that names
+    another server gets none. When VARVE_ENDPOINT is not set, a plain
+    http:// --endpoint at a loopback address gets the token and no
+    other endpoint does.
+    --token-file gives a server its token whatever is set:
+
+      varve ls --endpoint https://HOST:8443 --token-file FILE
+
+    Varve checks for no update and reports no usage: it contacts nothing
+    that a command did not name.
+  model: |
+    Registration and measurement.
+
+    A registration tells Varve which path matters and who owns it, and
+    tagging a new path registers it too.
+
+    Before work, use plain find, paths or show to read registered paths and
+    their last measurements; after work, register or tag the path, refresh
+    it, and check the source, time and coverage in show.
+
+    Refreshing a folder measures it and eligible registered paths
+    underneath it, so its parent can still have an older size, and a batch
+    registration may have no size until a refresh.
+
+    Contents, du and summary describe the dated inventory in use,
+    and grouped find divides that listing among owners; without one,
+    grouped values use stored path observations and can overlap.
+
+    To check a discrepancy, use varve show PATH for the recorded
+    measurement or varve ls PATH --live for names visible now, and use
+    varve refresh work: or varve inventory create work when you want a new
+    whole-storage listing.
+
+    See also: varve help inventories, varve help limits
+  inventories: |
+    Inventories and their dates.
+
+    An inventory is a saved listing. varve inventory create STORAGE starts
+    a listing, and varve inventory show INVENTORY shows its status.
+    varve inventory use INVENTORY chooses the completed whole-storage
+    listing for ls, du and summary. With no inventory in use, these
+    commands read a local disk live if live listing is on.
+    varve show TARGET gives the registered path's stored observation,
+    which can describe another date.
+
+      {{vocabulary.inventory-date}}
+
+    When du reads an inventory, its table begins with the date:
+      Inventory as of 2026-11-29 11:00 UTC · 3d ago.
+  cost: |
+    Monthly storage cost.
+
+      {{vocabulary.estimate}}
+
+    du gives it for a Bucket; a Filesystem has none. The inventory date
+    tells you when the listing ended. The price date tells you when Varve
+    fetched the rates. Deleting these objects may save less.
+
+    To see which storage classes make up a prefix estimate:
+
+      varve du TARGET --by class
+
+    To see uncosted paths and unpriced files separately:
+
+      varve find TARGET --group-by KEY -o wide
+
+      {{vocabulary.assumed}}
+      {{vocabulary.unpriced}}
+      {{vocabulary.uncosted}}
+
+    Beside an amount:
+
+      *   Uses a fallback price list or an assumed tariff.
+      †   Intelligent-Tiering uses Frequent Access. A colder tier costs less.
+      ≥   covers only the priced part at the rates used.
+
+    Azure rates assume a flat namespace. Requests, retrieval, egress, free
+    allowances, discounts and taxes are outside the estimate. Check your
+    provider's rates and retained versions before reporting a saving.
+  limits: |
+    Reading limits.
+
+    A live ls lists one level without recording an observation. Folder
+    totals in ls require an inventory. Use --max-duration to bound a live
+    du or summary. A live refresh below the root can stop at a requested
+    limit, --max-entries or --max-duration. Use --require-full if a
+    partial refresh or one that cannot reach a registered path should fail
+    without publishing new observations. A Filesystem read can skip
+    symlinks and nested mounts under its read rules.
+
+    See also: varve help output
+
+# ── Words the topics define ────────────────────────────────────────────────
+#
+# A line of a topic that is `{{vocabulary.KEY}}` alone, after any spaces,
+# is replaced by that entry: its `term` at the line's indent, and under it
+# its `sentence`, four spaces further in and wrapped at 72 columns. The
+# first five entries are each used by a topic. A topic need not use an
+# entry of *Short forms*, below them.
+vocabulary:
+  estimate:
+    term: Monthly storage estimate
+    sentence: A monthly storage estimate gives the cost in US dollars of storing the priced objects for one month at the starting tier of the list prices used, without volume discounts.
+  assumed:
+    term: Assumed price (*)
+    sentence: An assumed price uses a fallback price list or a tariff based on a setting Varve does not know.
+  unpriced:
+    term: Unpriced
+    sentence: An unpriced file or object is left out of the cost amount because Varve has no price for it.
+  uncosted:
+    term: Uncosted
+    sentence: An uncosted path in grouped totals is a Filesystem path, a Bucket path without an inventory in use, or one for which the inventory in use has no figure.
+  inventory-date:
+    term: Inventory date
+    sentence: The inventory date is when the listing finished reading the storage.
+
+  # ── Short forms ──────────────────────────────────────────────────────────
+  #
+  # A sentence or two for a client to show beside a value, where the full
+  # definition is too long for that. Each stands beside its definition,
+  # which is in openapi.yaml unless a command of this file is named, and
+  # changes none: where the two seem to disagree, the definition is right.
+
+  # Coverage (`Coverage`).
+  truncated:
+    term: Truncated coverage
+    sentence: Known sizes and entry counts are lower bounds.
+
+  # Grouped totals (`PathGroup`, and the notes of `find --group-by`).
+  basis-partition:
+    term: Exclusive totals
+    sentence: Each file is counted once, under the value of its nearest registered path.
+  basis-subtree:
+    term: Overlapping registered-path totals
+    sentence: For each value, a path adds the subtree its last refresh measured only if no path above it with the same value has a measurement.
+
+  # An imported listing (`importInventory`, and `inventory import`).
+  import:
+    term: Imported listing
+    sentence: Varve reads the listing where it is and never copies, writes to or deletes it.
+  location:
+    term: LOCATION
+    sentence: 'LOCATION is the folder of one listing written by Swath: a path on the server''s machine, or an s3://, gs:// or az:// prefix.'
+  in-varve-store:
+    term: Location in Varve's record
+    sentence: Varve refuses imports from its record’s inventories folder.
+
+  # Why a listing failed (`LISTING_FAILED`, by its reason).
+  listing-failed-access-denied:
+    term: Access denied
+    sentence: The provider refused access or no credentials were found on the server.
+  listing-failed-not-found:
+    term: Not found
+    sentence: The storage to list was not found.
+  listing-failed-network:
+    term: Network
+    sentence: The listing failed with a network error.
+  listing-failed-configuration:
+    term: Configuration
+    sentence: The listing is not configured correctly.
+  listing-failed-host-not-found:
+    term: Host not found
+    sentence: The storage's host was not found, so the listing did not start.
+  listing-failed-unknown:
+    term: Unknown
+    sentence: The listing failed for a reason Varve could not classify.
+
+  # Why an inventory cannot be put in use (`INVENTORY_NOT_USABLE`, by its
+  # reason; `unreadable` in the words of `inventory use`).
+  inventory-not-usable-unreadable:
+    term: Unreadable
+    sentence: This listing cannot be used as it is. Try another listing for this storage.
+  inventory-not-usable-volume-changed:
+    term: Volume changed
+    sentence: The root cannot be reached, or is on another disk than its listing records.
+
+  # A refresh (`refreshPath`, and `refresh`).
+  refresh:
+    term: Refresh
+    sentence: Reads the path now, and gives it and each registered path under it what that read found.
+
+  # Inventories (`Inventory`).
+  inventory:
+    term: Inventory
+    sentence: 'An inventory is one listing of what a storage holds, kept as files: listed by Varve, or made elsewhere and imported.'
+  published:
+    term: Published
+    sentence: The time the maker of the listing published it, by the maker's clock.
+  draining:
+    term: Draining
+    sentence: Writing what was listed to the lister's files.
+  publishing:
+    term: Publishing
+    sentence: The lister is publishing the result.
+  finished:
+    term: Finished
+    sentence: The listing finished.
+  requested:
+    term: Requested
+    sentence: Waiting to start.
+  starting:
+    term: Starting
+    sentence: The inventory's lister is being started.
+  resume-resumable:
+    term: Resumable
+    sentence: It can resume where it stopped.
+  resume-workspace-missing:
+    term: Folder gone
+    sentence: The listing's working files are gone, so it cannot resume.
+
+  # A page of entries (`EntryWarning`, by its code).
+  unknown-lengths:
+    term: Unknown lengths
+    sentence: Some listed entries have unknown sizes.
+  multi-name-limit:
+    term: Limit on files with several names
+    sentence: Folder totals are missing because this read reached its limit on files with several names.
+
+  # The usage report (`PathUsage`).
+  subtree:
+    term: Subtree
+    sentence: The subtrees of nested registered paths overlap.
+  hard-links:
+    term: Files with several hard links
+    sentence: A file with several hard links counts once within each folder that holds a name of it, so the folders' shares can add up to more than 100%.
+  no-description:
+    term: No description
+    sentence: Counts only the files with no description.
+  folders-capped:
+    term: Folders not all counted
+    sentence: Too many folders to track them all, so this list may miss some.
+  types:
+    term: Files by extension
+    sentence: By file extension, not verified formats.
+
+  # A summary of a path (`getFilePatterns`).
+  ambiguous-title:
+    term: Layouts that read the same
+    sentence: Some layouts would read the same. At most one of those layouts was considered for display.
+  depth-limit:
+    term: More than 32 components
+    sentence: Names of more than 32 components take no part in the layouts.
+  field-limit:
+    term: More than 16 varying parts
+    sentence: A layout with more than 16 varying parts is not shown.
+  key-length:
+    term: Longer than 1,024 bytes
+    sentence: Names longer than 1,024 bytes take no part in the layouts.
+  range-complete:
+    term: Complete range
+    sentence: Every value in this range is present.
+
+  # A machine's mounts (`listMachineMounts`, `Mount`).
+  mounts:
+    term: Mounts
+    sentence: These disks and folders come from the server’s mount table.
+  sealed-system:
+    term: Sealed system volume
+    sentence: The sealed macOS system volume is excluded.
+
+# ── What the binary reads from the environment ─────────────────────────────
+#
+# What a variable is read as is its `help` and then its `reads`, or its
+# `reads` alone when it has no `help`. `help` is its row in `varve help
+# environment`, which lists the rows that have one, in this order.
+environment:
+  - name: VARVE_HOME
+    reads: 'Default `~/.varveio`. Not used by a command that has an endpoint.'
+    help: Keep the record in this folder instead.
+  - name: VARVE_ENDPOINT
+    flag: endpoint
+    reads: 'The URL is `unix:///path/to/varve.sock` on Unix, `npipe:///NAME` on Windows, `http://HOST:PORT` or `https://HOST[:PORT]`. The client adds `/api/v1`. A plain `http://` endpoint must name a loopback address or a host that is allowed, or it is a mistake of the command line.'
+    help: 'Use the server at this URL: --endpoint.'
+  - name: VARVE_TOKEN_FILE
+    flag: token-file
+    reads: 'The file supplies a token for its configured HTTP or HTTPS server. [Endpoint selection](spec/cli/files-and-the-environment.md#choose-a-token-for-an-endpoint).'
+    help: 'The file that holds its token: --token-file.'
+  - name: VARVE_TOKEN
+    reads: 'No file is named when neither --token-file nor VARVE_TOKEN_FILE is given. It is used for the endpoints `VARVE_TOKEN_FILE` is read for and no other. It has no flag: a token on a command line is seen by other users.'
+    help: The token itself, when no file is named.
+  - name: VARVE_ALLOW_HTTP_HOSTS
+    flag: allow-http-host
+    reads: 'The flag replaces the variable.'
+    help: |-
+      Hosts a plain http:// endpoint may name,
+      separated by commas: --allow-http-host.
+  - name: VARVE_OUTPUT
+    flag: output
+    reads: 'A value the command does not take, or no format at all, is read as `table`.'
+    help: The format when -o is not given.
+  - name: VARVE_PATH_MAP
+    experimental: true
+    reads: 'See *The path map*. The change may come in any release.'
+    help: |-
+      Folders of this machine that the record
+      knows under another address:
+      LOCAL=TARGET, separated by commas.
+      Experimental: its form may change.
+  - name: NO_COLOR
+    flag: no-color
+    reads: 'Anything but the empty value.'
+    help: 'Set to anything: never use color.'
+  - name: TERM
+    reads: '`dumb`: no color.'
+  - name: HOME
+    reads: 'On Windows `USERPROFILE`. Where `~/.varveio` is, when VARVE_HOME is not set.'
+  - name: XDG_RUNTIME_DIR
+    reads: 'Linux: where `serve` puts its socket by default.'
+  - name: TMPDIR
+    reads: 'On Windows `TMP`. The system''s temporary folder: outside Windows, the default socket when there is no runtime folder.'
+
+# ── Exit codes ─────────────────────────────────────────────────────────────
+#
+# The closed table of exit codes (*Errors*), in order. What a code means is
+# its `help`, which is its row in `varve help output`, and then its `detail`.
+exit_codes:
+  - code: 0
+    help: Done.
+    detail: 'Also: a repeat that changed nothing; a list with no row; a refresh that a limit stopped and published as `truncated`; a refresh after which the path named kept what it had; `untag` on a path that is not registered'
+  - code: 1
+    help: The command was understood and could not do what was asked.
+    detail: 'Its operation, or a read before it, answered with an `ErrorCode`; or `storage edit` settings flags select different kinds or protocols in one command; or the record does not hold what a target named (*Targets*); or the operation answered and what was asked for is reported inside the answer as not done (the entry''s `exit_1_when`)'
+  - code: 2
+    help: |-
+      The command line itself was wrong; nothing was sent, but for
+      the read storage edit makes before it checks --s3-region and
+      the reads relink makes to know that SRC and DST are in one storage.
+    detail: 'Checking `--s3-region` on storage edit requires `getStorage`. If both paths resolve to different storages, `relink` skips `relinkPath`. [Rules](spec/cli/errors.md#decide-which-error-to-report)'
+  - code: 130
+    help: Interrupted.
+    detail: 'It had not finished. `serve` and `ui` end with 0 when interrupted'
+
+# ── Output formats ─────────────────────────────────────────────────────────
+#
+# The values of `-o` and `VARVE_OUTPUT` (*Output*), in order. What a format
+# is, who it is for and what it prints, is its `help`, which is its row in
+# `varve help output`, and then its `detail`.
+output_formats:
+  - name: table
+    help: |-
+      For people, and the default: a table for a list, labelled
+      lines for one thing, one line for a write.
+  - name: wide
+    help: A list's table with more columns.
+    detail: For people. Lists only
+  - name: tsv
+    help: |-
+      Tab-separated rows with a header row of column names.
+      Null is \N. For cut, awk and spreadsheets.
+    detail: One row a line. Lists, and one item of a list
+  - name: json
+    help: The answer of the API, whole. For programs.
+
+# ── Errors: the sentence and the next steps, by code ───────────────────────
+#
+# `sentence` is what follows `error: `. Words in capitals are filled from the
+# error's `details`: PATH is `details.path` printed as a TARGET with the
+# storage's slug, SLUG the slug of `details.storage_id`. `the message` means
+# the error's `message` as the server wrote it, and `message` then says what
+# that message has to hold. `steps` are the lines under it, in this order,
+# each left out when the detail it needs is null. A step that is a command
+# is printed as *Errors* says, each word as a shell reads one word. A code
+# not listed here prints its message and no step. `exit` is always 1 for a
+# code the server answers.
+errors:
+  - code: INVALID_REQUEST
+    sentence: 'Use the server’s message unless the requested cloud account belongs to another provider. For a URI naming several Buckets, ask for one slug. [Rules](spec/cli/errors.md#the-invalid-request-sentence).'
+    message: 'Names the member or parameter at fault as the command line spells it where it has a flag (`--s3-region`), otherwise as the contract does.'
+    steps:
+      - 'For `storage add` of a folder refused on `settings.path`, explain which folders can be added. [Rules](spec/cli/errors.md#the-folder-selection-step).'
+      - 'For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](spec/cli/errors.md#the-cloud-account-selection-step).'
+      - 'For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](spec/cli/errors.md#the-batch-size-step).'
+    made_by_the_command_line: 'For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch. A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.'
+  - code: INVALID_PATH
+    sentence: 'Use the server’s message, except for `ls` with `not_in_inventory` and the target refusals the CLI words itself. [Rules](spec/cli/errors-paths.md#the-invalid-path-sentence).'
+    message: 'Names the path and says why. For a symbolic link it holds the words `symbolic link`.'
+    steps:
+      - 'After a leading `/` following a Filesystem slug, show how to name the path on the machine that owns the Filesystem. [Rules](spec/cli/errors-paths.md#the-machine-path-step).'
+      - 'for a relative path after a machine slug or the machine alone where a path is required: `a path on MACHINE looks like: MACHINE:/…`'
+      - 'For a `..` after a link or an uninspectable component, ask for a path that names the intended folder directly. [Rules](spec/cli/errors-paths.md#the-parent-component-step).'
+      - 'For `ls` with `not_in_inventory`, where live listing applies, show how to list the path live. [Rules](spec/cli/errors-paths.md#the-live-read-after-a-missing-inventory-entry).'
+    made_by_the_command_line: 'For `HEAD:REST`, with `details.path` the `REST`. For a `..` after a symbolic link or after a component that cannot be inspected, with `details.path` the word as it was typed and `details.reason` `dotdot_across_link`, the same for both.'
+  - code: INVALID_KEY
+    sentence: '`"KEY" is not a valid key` for `grammar`; `"KEY" is one of Varve''s own keys` for `reserved`'
+    steps:
+      - 'for `grammar`: `a key has: lowercase letters, digits, . _ and -, and starts with a letter or digit`'
+      - 'for `reserved`: `keys that begin varve. are set by Varve`'
+  - code: INVALID_CURSOR
+    sentence: the message
+  - code: SLUG_REQUIRED
+    sentence: 'Explain why the resource needs a different slug. [Rules](spec/cli/errors-storage.md#the-required-slug-sentence).'
+    steps:
+      - 'Suggest a slug and show how to supply it. [Rules](spec/cli/errors-storage.md#the-suggested-slug-step).'
+  - code: INVALID_INVENTORY
+    sentence: the message
+    message: 'Names the location and says what was found there, by the `reason`.'
+  - code: UNAUTHORIZED
+    sentence: 'Say whether the server needs a token or rejected the token it received. [Rules](spec/cli/errors.md#the-token-refusal-sentence).'
+    steps:
+      - 'when no token was sent: `to give it: --token-file FILE, or VARVE_TOKEN_FILE`'
+      - 'when one was sent: `to supply its current token: --token-file FILE`'
+  - code: FORBIDDEN
+    sentence: the message
+  - code: NOT_FOUND
+    sentence: '`the server at ENDPOINT has no such operation; it may be another version of varve`'
+    steps:
+      - 'When the endpoint’s path ends in `/api/v1`, show how to enter the server’s base address. [Rules](spec/cli/errors.md#the-server-base-address-step).'
+  - code: STORAGE_NOT_FOUND
+    sentence: 'Name the storage, machine path or URI the record could not resolve. [Rules](spec/cli/errors-paths.md#the-missing-storage-sentence).'
+    steps:
+      - 'for a name: `to see what is recorded: varve storage list`'
+      - 'For a path on the record’s own machine, explain how to add its disk or see the machine’s disks. [Rules](spec/cli/errors-paths.md#steps-for-a-disk-outside-the-record).'
+      - 'For a local path refused through a server, show how to name or map it. [Rules](spec/cli/errors-paths.md#the-unmapped-local-path-steps).'
+      - 'For a Bucket URI, suggest adding the Bucket by its URI without the key. [Rules](spec/cli/errors-paths.md#steps-for-a-missing-bucket-uri).'
+      - 'For a missing bare path naming storage, except in `relink` or with redacted words, show the command with that storage’s root. [Rules](spec/cli/errors-paths.md#the-bare-storage-name-step).'
+      - 'For a target head whose whole operand names an existing local entry, show how to name that entry explicitly. [Rules](spec/cli/errors-paths.md#the-local-filename-step).'
+    made_by_the_command_line: 'For a target, with `details.storage` the `HEAD`, the PATH as the sentence prints it, or the URI.'
+  - code: MACHINE_NOT_FOUND
+    sentence: 'Say which machine name is missing or that the record has no machine yet. [Rules](spec/cli/errors-paths.md#the-missing-machine-sentence).'
+    steps:
+      - 'when the record has none: `to name it: varve machine edit --slug SLUG`'
+    made_by_the_command_line: 'When the record''s own machine is asked for and there is none, with `details.machine` null.'
+  - code: CLOUD_ACCOUNT_NOT_FOUND
+    sentence: '`no cloud account is called "CLOUD_ACCOUNT"`'
+    steps:
+      - '`to see what is recorded: varve cloud-account list`'
+  - code: PATH_NOT_REGISTERED
+    sentence: '`PATH is not registered`'
+    steps:
+      - 'With a nearest registration, print `nearest registered path: ` and `details.nearest_registered_path` as a TARGET.'
+      - '`to register it: varve register PATH`'
+      - 'For `show` alone, when the nearest registration has effective tags, show the inherited tags after the steps. [Rules](spec/cli/errors-paths.md#inherited-tags-after-an-unregistered-path).'
+  - code: INVENTORY_NOT_FOUND
+    sentence: '`no inventory has the ID INVENTORY`'
+    steps:
+      - '`to see what is recorded: varve inventory list`'
+  - code: PATH_HAS_METADATA
+    sentence: '`PATH has ` and what it has, joined by commas and a last ` and `: `a description`, `N tag(s)`, `N attribute(s)`'
+    steps:
+      - '`to unregister it and delete them: varve unregister PATH --force`'
+  - code: PATH_ALREADY_REGISTERED
+    sentence: '`PATH is registered already`, PATH being `details.path` as a TARGET'
+    steps:
+      - '`to see the registration: varve show PATH`'
+  - code: PATH_IS_ROOT
+    sentence: 'Explain why the root of a storage cannot be unregistered or relinked. [Rules](spec/cli/errors-paths.md#the-sentence-for-the-root-of-a-storage).'
+    steps:
+      - 'Except for `relink`: `to remove the storage: varve storage remove SLUG`'
+  - code: INVENTORY_REQUIRED
+    sentence: 'Explain whether the storage has a listing in use or allows live reads. [Rules](spec/cli/errors-inventories.md#the-missing-inventory-sentence).'
+    steps:
+      - 'For `no_inventory`, offer only the steps that apply to the recorded storage, in the order below. [Rules](spec/cli/errors-inventories.md#steps-with-no-inventory-in-use).'
+      - 'For `no_inventory` from `ls` alone, show how to list registered paths under the folder. [Rules](spec/cli/errors-inventories.md#the-registered-paths-step).'
+      - 'For `no_inventory` from `ls`, when the storage can list the folder live, show how. [Rules](spec/cli/errors-inventories.md#the-live-listing-step).'
+      - 'For `no_inventory` on a local Filesystem or a Bucket other than an S3 directory bucket, show how to take an inventory. [Rules](spec/cli/errors-inventories.md#the-inventory-creation-step).'
+      - 'For `live_listing_off`, show how to read the saved listing when applicable, then how to enable live reads. [Rules](spec/cli/errors-inventories.md#the-disabled-live-listing-steps).'
+  - code: SLUG_IN_USE
+    sentence: '`the slug "SLUG" is the RESOURCE SLUG`, RESOURCE the kind of what has it: `machine`, `Filesystem`, `Bucket` or `cloud account`'
+  - code: STORAGE_CONFLICT
+    sentence: 'Except for --lookup-location conflicts on lookup fields and path conflicts on edit: `SLUG is recorded already, and its FIELD is not the one given`. [Rules](spec/cli/errors-storage.md#the-storage-conflict-sentence).'
+    steps:
+      - 'For `storage add --lookup-location` with a conflicting lookup field, show how to compare the recorded location. [Rules](spec/cli/errors-storage.md#the-lookup-comparison-step).'
+      - 'For `storage add` with an editable ungrouped field, show how to apply the typed value unless the lookup step takes precedence. [Rules](spec/cli/errors-storage.md#the-single-field-edit-step).'
+      - 'For `storage add` with a grouped setting, show the typed group flags in edit order, subject to the lookup and GCS exceptions. [Rules](spec/cli/errors-storage.md#the-grouped-edit-step).'
+      - 'For `storage add` with a GCS location conflict and an explicit non-dual location type without lookup, check for incompatible recorded data locations. [Rules](spec/cli/errors-storage.md#changing-a-recorded-dual-region).'
+      - 'For `storage add` with a path-style conflict, name the typed switch and explain how to keep the recorded setting. [Rules](spec/cli/errors-storage.md#the-fixed-path-style-step).'
+  - code: STORAGE_NOT_EMPTY
+    sentence: 'Count the registrations and inventories that removing the storage would delete. [Rules](spec/cli/errors-storage.md#the-storage-contents-sentence).'
+    steps:
+      - '`to remove it with them: varve storage remove SLUG --force`'
+  - code: NOT_A_MOUNT
+    sentence: '`PATH is not the top of a mount; its disk is mounted at MOUNT_PATH`'
+    steps:
+      - 'for `storage add --mount-only`: `to add that disk and register the folder: leave out --mount-only`'
+  - code: MARKER_CONFLICT
+    sentence: the message
+    message: 'As `addStorage` states: it prints `marker_path` and names no command.'
+    steps:
+      - 'For `storage add` with `recorded_elsewhere` and a slug, show how to change the recorded path if this is the same disk. [Rules](spec/cli/errors-storage.md#the-disk-move-step).'
+  - code: STORAGE_UNREACHABLE
+    sentence: 'Print `SLUG cannot be reached: ` followed by the reason. [Rules](spec/cli/errors-storage.md#the-unreachable-storage-sentence).'
+    steps:
+      - 'for a Filesystem: `to see its disks: varve machine check`'
+      - 'When the S3 host cannot be found, suggest changing the region or adding the Bucket with another endpoint. [Rules](spec/cli/errors-storage.md#steps-for-an-unknown-host).'
+  - code: ON_OTHER_MACHINE
+    sentence: 'Identify the machine that owns the disk or the machine named by the operand. [Rules](spec/cli/errors-paths.md#the-other-machine-sentence).'
+    steps:
+      - 'For a live `ls`, `du` or `summary`, explain how to read the disk’s saved listing or run a live read on its machine. [Rules](spec/cli/errors-paths.md#reading-a-disk-on-another-machine).'
+  - code: CLOUD_ACCOUNT_CONFLICT
+    sentence: 'Identify the conflicting cloud account setting or the account ID it already has. [Rules](spec/cli/errors-storage.md#the-cloud-account-conflict-sentence).'
+  - code: CLOUD_ACCOUNT_IN_USE
+    sentence: '`1 Bucket belongs to SLUG`, or `N Buckets belong to SLUG`'
+    steps:
+      - '`to unlink one: varve storage edit BUCKET --remove-cloud-account`'
+  - code: INVENTORY_ACTIVE
+    sentence: '`SLUG is being listed (INVENTORY_ID)`'
+    steps:
+      - '`to stop that listing: varve inventory cancel INVENTORY_ID`'
+  - code: INVENTORY_IN_USE
+    sentence: '`INVENTORY_ID is the inventory in use for SLUG`'
+    steps:
+      - '`to use another: varve inventory use INVENTORY`'
+      - '`to use none: varve storage edit SLUG --no-inventory`'
+  - code: INVENTORY_NOT_USABLE
+    sentence: 'Say why the named inventory cannot be used or why the inventory in use cannot answer the read. [Rules](spec/cli/errors-inventories.md#the-unusable-inventory-sentence).'
+    steps:
+      - 'For `inventory use` or import’s `use_error` with `not_one_filesystem`, show how to list the storage again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'
+      - 'For `ls`, `du` or `summary` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).'
+      - 'Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).'
+      - 'For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](spec/cli/errors-inventories.md#the-named-inventory-step).'
+      - 'for `du`, `summary` or a grouped `find` with reason `multi_name_limit`, print no step: the listing is readable'
+      - 'For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`'
+      - 'For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`'
+      - 'For an unreadable inventory in use: `to read it again: put its listing back where it was`. [Rules](spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).'
+  - code: INVENTORY_NOT_RESUMABLE
+    sentence: '`INVENTORY_ID cannot be resumed: ` and `it is STATUS` for `status`, `its files are gone` for `workspace_missing`'
+    steps:
+      - '`to list the storage anew: varve inventory create SLUG`'
+  - code: INVENTORY_CONFLICT
+    sentence: the message
+  - code: STORAGE_NOT_LISTABLE
+    sentence: the message
+    message: 'Say what the lister cannot read and name the storage or unknown provider. [Rules](spec/cli/errors-storage.md#the-unlistable-storage-message).'
+    steps:
+      - 'For `ls --live`, show how to read the saved listing after a live listing fails. [Rules](spec/cli/errors-storage.md#the-unlistable-storage-step).'
+  - code: INCOMPLETE_COVERAGE
+    sentence: 'For a refused refresh with --require-full or of an unregistered folder, print `PATH could not be read in full; nothing was written`. [Rules](spec/cli/errors.md#the-incomplete-read-sentence).'
+    steps:
+      - 'With --require-full, for a registered path, show how to keep the part of a registered path that Varve could read. [Rules](spec/cli/errors.md#the-registered-path-step).'
+      - 'With --require-full, for an unregistered folder, explain how to retry the folder measurement. [Rules](spec/cli/errors.md#the-incomplete-folder-step).'
+  - code: FILE_PATTERNS_TIME_LIMIT
+    sentence: 'Show the time limit and how many entries Varve read. [Rules](spec/cli/errors-inventories.md#the-summary-time-limit-sentence).'
+    steps:
+      - '`to see its folders by size: varve du TARGET`, TARGET as it was typed'
+      - 'Show how to summarize one folder under the original target. [Rules](spec/cli/errors-inventories.md#the-smaller-summary-step).'
+  - code: FILE_PATTERNS_ROW_LIMIT
+    sentence: 'Report the entry limit and, for a live summary, how much Varve counted. [Rules](spec/cli/errors-inventories.md#the-summary-entry-limit-sentence).'
+    steps:
+      - 'for a live summary, give only `to take an inventory: varve inventory create SLUG`'
+      - 'For an inventory summary: `to see its folders by size: varve du TARGET`, TARGET as it was typed'
+      - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `FILE_PATTERNS_TIME_LIMIT`.'
+  - code: CANCELLED
+    sentence: '`cancelled`'
+  - code: INTERNAL
+    sentence: the message
+    steps:
+      - '`this is a fault in varve; --verbose shows the request`'
+  - code: NOT_IMPLEMENTED
+    sentence: the message
+  - code: UNAVAILABLE
+    sentence: 'Print the server’s message when it answers, or say that the selected endpoint cannot be reached. [Rules](spec/cli/errors.md#the-unavailable-server-sentence).'
+    made_by_the_command_line: 'For an endpoint that gave no answer, with empty details. An `UNAVAILABLE` that a server answered is never given this sentence.'
+    steps:
+      - 'Without an endpoint, when permissions block the record folder, show how to choose another. [Rules](spec/cli/errors.md#the-unwritable-record-step).'

@@ -1,0 +1,59 @@
+# URI targets and signature queries
+
+The CLI recognizes four URI schemes. It checks a typed address for a signature before interpreting it.
+
+## Recognize a scheme
+
+A word begins with a scheme when it matches `^[a-z][a-z0-9+.-]*://`. On Windows a single letter before `://` denotes a drive.
+
+Varve reads `file`, `s3`, `gs` and `az`. Any other scheme in a TARGET, PATH or LOCATION is a [command-line mistake](errors.md#command-line-mistakes).
+
+For all three operands, the CLI never reads an unsupported scheme as a local path or a slug with a key. The reserved slug list does not decide this test.
+
+The command `varve storage add http://example.com/x` adds nothing and asks nothing. The command `varve show hf://x` asks nothing whatever the record holds, even though `hf` is not reserved.
+
+With or without a recorded Bucket called `hf`, the CLI refuses `hf://x`. It never reads that word as the key `//x`.
+
+## Refuse a signature in a typed address
+
+A provider's signed address for one object carries a credential in its query. Varve reads no storage with it.
+
+Check a word only if it begins with a scheme, in any letter case. The operands are TARGET, PATH (the operand of `storage add`, and `--path`), LOCATION and STORAGE.
+Check the word as typed, before cleaning, placement, tracing or sending. The check applies whether Varve reads the scheme or not.
+
+1. Cut the word at its first `#`. If what remains has a `?`, the query follows the first one.
+2. Split the query at each `&`. Take each parameter's name before its first `=`, or the whole parameter if it has none.
+3. Compare the whole name with `sig`, `X-Amz-Signature` and `X-Goog-Signature`, ignoring case. Decode nothing. A matching name counts whatever its value, including an empty one.
+
+If a name matches, the CLI reports a [command-line mistake](errors.md#command-line-mistakes) with exit 2. Its sentence is `Remove the signature query from the address and try
+again.`
+It calls no operation and writes nothing.
+
+On this refusal the CLI never prints the word, including in the sentence, a step, `--verbose` output or the JSON error.
+
+| Spelling or source | Treatment |
+|---|---|
+| `s3://b/report?designature=x` | The parameter name has no exact match. |
+| `%3F` in place of `?` | The encoded character does not start a query. |
+| Signature text only after `#` | The text is outside the query. |
+| `HEAD:REST` or a path | `?` is a name character. To address an object with such a key, type `STORAGE:KEY`, as in `archive:report?sig=x`. |
+| A stored name or description containing signature text | Varve prints it as it is in every format. The check applies only to typed addresses. |
+
+## Resolve a supported URI target
+
+| URI target after the scheme and signature checks | Path it names |
+|---|---|
+| `file:///abs/path` | The absolute path on the record's own machine. The CLI skips the path map. |
+| `s3://BUCKET/KEY` or `gs://BUCKET/KEY` | The key `KEY` in the recorded Bucket of that provider with that bucket name. |
+| `az://ACCOUNT/CONTAINER/KEY` | The key in the recorded Bucket for that account and container. |
+
+For a Bucket URI, if no recorded Bucket matches, the CLI returns `STORAGE_NOT_FOUND` with the step `varve storage add`.
+If the Bucket URI matches several, the CLI returns `INVALID_REQUEST` and lists their slugs. S3 buckets can share a name at different endpoints or in different partitions.
+
+## Address a key beginning with two slashes
+
+A word that begins with a scheme is a URI whatever the record holds. After a Bucket ID, type a key that begins with `//` as it stands, as in `bk_d6jc2u0fctc5g3p2m7hg://x`. The `_` in the ID rules out a scheme, so [form 4](targets-forms.md#choose-the-target-form) applies.
+
+Alternatively, type the Bucket URI, as in `s3://example-archive///x`. The key starts immediately after the one `/` following the bucket name.
+
+A slug containing `_` or beginning with a digit also rules out a scheme. After such a slug, type a key beginning with `//` as usual.

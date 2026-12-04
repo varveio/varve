@@ -1,0 +1,68 @@
+# local-links: a symbolic link cannot be registered, whether it leads
+# somewhere or nowhere: both are refused as the link they are, by the same
+# words, and --no-refresh skips the measuring, not this check. So neither
+# is registered.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+[windows] skip 'the tree needs sh, ln and du'
+
+exec sh build.sh
+exec sh lab-path.sh
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/data --no-refresh
+
+! varve register lab/data/link
+status 1
+empty stdout
+cmpvars stderr want/link.txt LAB
+! varve register lab/data/link --no-refresh -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_PATH"'
+! varve show lab/data/link
+status 1
+
+! varve register lab/data/dangling
+status 1
+empty stdout
+cmpvars stderr want/dangling.txt LAB
+! varve register lab/data/dangling --no-refresh -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_PATH"'
+! varve show lab/data/dangling
+status 1
+empty stdout
+cmpvars stderr want/dangling-not-registered.txt LAB
+
+-- build.sh --
+# Builds the parts of the tree that a file in this archive cannot hold.
+set -eu
+head -c 5000 /dev/zero >lab/data/sub/zeros.bin
+dd if=/dev/zero of=lab/data/sparse.bin bs=1 count=0 seek=1048576 2>/dev/null
+ln lab/data/plain.txt lab/data/hard.txt
+ln -s plain.txt lab/data/link
+ln -s nowhere lab/data/dangling
+# Space on disk is compared with du. A disk may put off giving a new file
+# its blocks until it writes the file out; this has it done now.
+sync
+-- lab/data/plain.txt --
+hello
+-- lab/data/with space.txt --
+two words
+-- lab/data/naïve café.txt --
+été
+-- lab/data/sub/deep.txt --
+deep
+-- want/link.txt --
+error: "@LAB@/data/link" is a symbolic link, which is never registered or followed
+-- want/dangling.txt --
+error: "@LAB@/data/dangling" is a symbolic link, which is never registered or followed
+-- want/dangling-not-registered.txt --
+error: work:@LAB@/data/dangling is not registered
+  nearest registered path: work:@LAB@/data
+  to register it: varve register work:@LAB@/data/dangling

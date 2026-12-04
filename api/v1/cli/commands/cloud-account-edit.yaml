@@ -1,0 +1,49 @@
+  - name: cloud-account edit
+    summary: Edit a recorded cloud account
+    usage: varve cloud-account edit CLOUD_ACCOUNT
+    operation: updateCloudAccount
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `cloud-account list` for the account as the operation answered it'
+    description: |
+      Varve reads the cloud account and sets or clears the values you
+      name with flags. Changing the slug keeps existing Bucket links.
+      Changing or clearing the AWS profile affects reads of linked S3
+      Buckets that have no profile of their own.
+    arguments:
+      - name: CLOUD_ACCOUNT
+        help: A cloud account's slug, ID or name
+    flags:
+      - use_flag: slug
+        help: A new slug
+      - name: name
+        value: NAME
+        sends: name
+        help: Set the cloud account's display name
+      - name: account-id
+        value: ID
+        sends: provider_account_id
+        help: Set the provider's ID in the record
+      - name: remove-account-id
+        sends: 'Clear the provider’s account ID. [Rules](spec/cli/commands/cloud-account-edit.md#removing-the-account-id).'
+        help: Clear the provider's ID from the record
+      - {use_flag: description}
+      - {use_flag: remove_description}
+      - {use_flag: tag}
+      - {use_flag: remove_tag}
+      - name: s3-profile
+        value: NAME
+        sends: aws.profile
+        help: The AWS profile that reads its buckets
+      - name: remove-s3-profile
+        sends: 'Clear the account’s AWS profile. [Rules](spec/cli/commands/cloud-account-edit.md#removing-the-profile).'
+        help: Forget the AWS profile
+    excludes:
+      - [description, remove-description]
+      - [account-id, remove-account-id]
+      - [s3-profile, remove-s3-profile]
+    needs_one_of: any flag of its own
+    prints:
+      - '`Updated SLUG`, with the slug the cloud account has afterwards'
+    examples:
+      - varve cloud-account edit lab-aws --tag billing=grant-7 --s3-profile lab-readonly

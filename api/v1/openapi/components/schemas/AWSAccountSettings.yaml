@@ -1,0 +1,13 @@
+type: object
+description: What only an AWS cloud account has.
+required: [profile]
+properties:
+  profile:
+    oneOf:
+      - $ref: 'settings-schemas.yaml#/AWSProfile'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: AWSProfile
+    description: The profile that reads its Buckets that name none of their own; null for none.
+example:
+  profile: lab-readonly

@@ -1,0 +1,278 @@
+type: object
+description: |
+  One listing of what a storage holds, kept as files. It covers
+  the whole storage or, for an import with `scope_prefix` set,
+  one Filesystem folder and all under it or one Bucket key prefix
+  and every key under it (`importInventory`, *A listing of one
+  prefix, imported* in spec/api/importInventory-prefix.md). A storage
+  has any number of inventories and at most one in use
+  (`Storage.inventory_id`), which every read
+  from the source `inventory` takes unless a refresh names
+  another, and which is a listing of the whole storage or an
+  imported listing of one prefix.
+
+  The full rules are in spec/api/schemas/Inventory.md, beside this file.
+required:
+  - id
+  - storage_id
+  - ownership
+  - status
+  - in_use
+  - location
+  - anonymous
+  - created_at
+  - attempt
+  - attempt_started_at
+  - finished_at
+  - cancel_requested_at
+  - resumable
+  - progress
+  - result
+  - error
+  - use_error
+properties:
+  id:
+    $ref: 'InventoryID.yaml'
+  storage_id:
+    allOf:
+      - $ref: 'StorageID.yaml'
+    description: The Filesystem or Bucket it lists. It never changes.
+  ownership:
+    $ref: 'InventoryOwnership.yaml'
+  status:
+    $ref: 'InventoryStatus.yaml'
+  in_use:
+    type: boolean
+    description: >-
+      True when this is the inventory its storage names in
+      `Storage.inventory_id`, and false otherwise. The two are
+      written together and never disagree.
+  location:
+    type: string
+    description: >-
+      Where the listing's files are. For a managed inventory, the
+      absolute path on the server's machine of its folder in
+      Varve's record: `inventories`, the storage's ID and the
+      inventory's ID, under the record's home. For an external
+      one, the location it was imported from: an absolute path on
+      the server's machine, or the URI of a key prefix, in the
+      one form `importInventory` stores (*Store the location* in
+      spec/api/importInventory-record.md).
+  scope_prefix:
+    type: string
+    nullable: true
+    x-experimental: true
+    x-omitempty: false
+    description: >-
+      Experimental. For an imported Filesystem folder, its path inside
+      the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never
+      the root, in the spelling the disk returned at import. For an
+      imported Bucket key prefix, that prefix to the letter, ending in `/`
+      (`importInventory`, *A listing of one prefix, imported* in
+      spec/api/importInventory-prefix.md).
+      It never changes. Null for a listing of the whole storage,
+      and for no other.
+  anonymous:
+    type: boolean
+    description: >-
+      True when a Bucket was listed without credentials, as asked
+      or because its `Storage.anonymous` is true. False for a
+      Filesystem and for an external inventory.
+  storage_match:
+    allOf:
+      - $ref: 'StorageMatch.yaml'
+    description: |
+      How the listing was found to be of its storage, when that
+      was by less than the storage's whole identity.
+
+      The full rules are in spec/api/schemas/Inventory.md#storage_match, beside this file.
+  created_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      When the inventory was recorded: when its listing was asked for,
+      or when it was imported.
+  attempt:
+    type: integer
+    minimum: 1
+    nullable: true
+    description: >-
+      The number of the current attempt of a managed inventory: 1
+      at first, and one more for each `resumeInventory`. Null for
+      an external one.
+  attempt_started_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+    description: >-
+      When the current attempt began to list, which is when the
+      inventory became `running`. Null while it is `pending`, and
+      for an external inventory.
+  finished_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+    description: >-
+      When the inventory entered the status it ended in; for an
+      external one, when it was imported. Null while it is active,
+      and null again once `resumeInventory` has made it `pending`.
+  cancel_requested_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+    description: When `cancelInventory` first asked the listing to stop; null when it never did.
+  resumable:
+    type: boolean
+    description: >-
+      True when `resumeInventory` would be accepted for this
+      inventory itself: it is `interrupted`, and its folder is
+      there. Another attempt needs no more: it carries on from a
+      checkpoint when the folder holds one it can use, and lists
+      from the beginning otherwise (`createInventory`,
+      *Attempts* in spec/api/createInventory.md).
+  progress:
+    oneOf:
+      - $ref: 'InventoryProgress.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryProgress
+    description: >-
+      How far the current attempt has got, while the inventory is
+      `running` or `cancelling`; null before its first report and
+      in every other status.
+  result:
+    oneOf:
+      - $ref: 'InventoryResult.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryResult
+    description: What the listing holds, once it is `completed`; null in every other status.
+  error:
+    oneOf:
+      - $ref: 'ErrorBody.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: ErrorBody
+    description: >-
+      Why the listing failed, as a `LISTING_FAILED` with its
+      `reason`; null unless the inventory is `failed`.
+  use_error:
+    oneOf:
+      - $ref: 'ErrorBody.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: ErrorBody
+    description: >-
+      Why this inventory was not put in use when it completed or
+      was imported: the refusal that `updateStorage` would have
+      answered, or the reason `settled_by_list` when
+      `listInventories` settled it (`createInventory`, *What a
+      read settles* in spec/api/createInventory.md). Null when that
+      succeeded or was not tried,
+      except for a listing of the whole storage that
+      `listInventories` completed, which carries
+      `settled_by_list`; null again once the inventory has been
+      put in use.
+  stage:
+    oneOf:
+      - $ref: 'InventoryStage.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryStage
+    x-experimental: true
+    description: |
+      A step of an active inventory that its `status` does not
+      tell apart.
+
+      The full rules are in spec/api/schemas/Inventory.md#stage, beside this file.
+  supervised:
+    type: boolean
+    nullable: true
+    x-experimental: true
+    description: >-
+      While the inventory is active, whether a server is watching
+      its lister and will settle the inventory when the lister
+      stops. The member is left out when that is not known and in
+      every other status: the server never sends it null.
+      Experimental.
+  resume_reason:
+    oneOf:
+      - $ref: 'InventoryResumeReason.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryResumeReason
+    x-experimental: true
+    description: >-
+      For an `interrupted` inventory, what `resumeInventory` would
+      do: `checkpoint_available`, carry on from the lister's
+      checkpoint; `not_started`, list from the beginning, as
+      nothing was listed; `restart_required`, list from the
+      beginning, as the checkpoint cannot be used;
+      `workspace_missing`, refuse, as
+      the inventory's folder is gone. The member is left out in
+      every other status: the server never sends it null.
+      Experimental.
+  interruption_reason:
+    oneOf:
+      - $ref: 'InventoryInterruptionReason.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryInterruptionReason
+    x-experimental: true
+    description: >-
+      For an `interrupted` inventory, why its listing stopped: one
+      word of a closed list (`InventoryInterruptionReason`), never
+      a message. It is recorded with the status when the attempt
+      is settled (`createInventory`, *How it ends* in
+      spec/api/createInventory.md), and is that
+      of the latest attempt. The member is left out in every other
+      status, so from the moment `resumeInventory` makes the
+      inventory `pending` again: the server never sends it null.
+      A `failed` inventory says why in `error`, and has no such
+      member. Experimental.
+  stored_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    x-experimental: true
+    description: >-
+      The bytes the inventory's files take where they are kept.
+      The member is left out when they were not measured (a named
+      part missing, not a regular file, or unreadable): the
+      server never sends it null. Zero is a measured value.
+      Experimental.
+example:
+  id: inv_d6jd41gfctc5g3p2m7j0
+  storage_id: bk_d6jc2u0fctc5g3p2m7hg
+  ownership: managed
+  status: completed
+  in_use: true
+  location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0
+  scope_prefix: null
+  anonymous: false
+  created_at: '2026-11-24T02:58:07.114093220Z'
+  attempt: 1
+  attempt_started_at: '2026-11-24T02:58:07.530118406Z'
+  finished_at: '2026-11-24T03:10:04.871200316Z'
+  cancel_requested_at: null
+  resumable: false
+  progress: null
+  result:
+    coverage: full
+    file_count: 48210
+    size_bytes: 1318554959872
+    allocated_bytes: null
+    unsized_files: 0
+    unmeasured_entries: 0
+    listing_started_at: '2026-11-24T02:58:07.912000000Z'
+    listing_finished_at: '2026-11-24T03:10:00.000000000Z'
+    manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
+  error: null
+  use_error: null

@@ -1,0 +1,8 @@
+  - code: STORAGE_CONFLICT
+    sentence: 'Except for --lookup-location conflicts on lookup fields and path conflicts on edit: `SLUG is recorded already, and its FIELD is not the one given`. [Rules](spec/cli/errors-storage.md#the-storage-conflict-sentence).'
+    steps:
+      - 'For `storage add --lookup-location` with a conflicting lookup field, show how to compare the recorded location. [Rules](spec/cli/errors-storage.md#the-lookup-comparison-step).'
+      - 'For `storage add` with an editable ungrouped field, show how to apply the typed value unless the lookup step takes precedence. [Rules](spec/cli/errors-storage.md#the-single-field-edit-step).'
+      - 'For `storage add` with a grouped setting, show the typed group flags in edit order, subject to the lookup and GCS exceptions. [Rules](spec/cli/errors-storage.md#the-grouped-edit-step).'
+      - 'For `storage add` with a GCS location conflict and an explicit non-dual location type without lookup, check for incompatible recorded data locations. [Rules](spec/cli/errors-storage.md#changing-a-recorded-dual-region).'
+      - 'For `storage add` with a path-style conflict, name the typed switch and explain how to keep the recorded setting. [Rules](spec/cli/errors-storage.md#the-fixed-path-style-step).'

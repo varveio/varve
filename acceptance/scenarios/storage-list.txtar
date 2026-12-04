@@ -1,0 +1,142 @@
+# storage-list: storage list shows Filesystems and Buckets in one list,
+# in slug order, each with the whole shape of its kind; --kind keeps one
+# kind. Adding a Bucket writes the record only: no network, no
+# credentials.
+
+cp $SCENARIO_HELPERS/targets-local-file-uri.jq file-uri.jq
+cp $SCENARIO_HELPERS/targets-local-view.jq view.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program storage-on-a-marked-disk. A condition names a program bare, so
+# PATH is that program's folder alone while the condition is read.
+exec sh where.sh marker storage-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:storage-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+# MOUNT is the mount point that holds this folder and MOUNTURI its
+# file:// URI escaped as varve escapes a path, worked out without Varve.
+exec sh where.sh native-mount
+capture MOUNT stdout
+[!windows] env URIPATH=$MOUNT
+[windows] exec sh where.sh mount-uri-path
+[windows] capture URIPATH stdout
+exec jq -n -r --arg path $URIPATH -f file-uri.jq
+capture MOUNTURI stdout
+exec jq -n --arg mount $MOUNT '$mount'
+capture MOUNTJSON stdout
+[darwin] env MAC=true
+[!darwin] env MAC=false
+
+varve machine edit --slug devbox
+capture MCH stdout '^ID: +(mch_[0-9a-v]{19}[0g])$'
+varve storage add lab --slug disk
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+varve storage edit disk --description 'Scratch disk' --tag site=lab-2
+varve storage show disk -o json
+cp stdout disk.json
+
+varve storage add s3://example-archive --slug work --s3-region eu-west-1
+stdout '\AAdded Bucket work\n'
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+
+# The width of URI moves with the mount point.
+varve storage list
+stdout '^disk: +filesystem +'${MOUNTURI@R}' +Scratch disk$'
+stdout '^work: +bucket +s3://example-archive +$'
+
+varve storage list -o json
+cp stdout got.json
+exec jq -S --argjson mac $MAC -f view.jq got.json
+cmpvars stdout want/list-both.json FS MCH MOUNTJSON MOUNTURI BK
+exec jq -e --slurpfile disk disk.json '.items[0] == $disk[0]' got.json
+
+varve storage list --kind bucket -o json
+stdin stdout
+exec jq -e '.total == 1 and [.items[].slug] == ["work"]'
+
+varve storage list --kind filesystem -o json
+stdin stdout
+exec jq -e '.total == 1 and [.items[].slug] == ["disk"]'
+
+# Nothing in lab was written by any of it.
+cmp lab/.varveio-fs marker.orig
+exists lab/atlas/README.md
+exists lab/atlas/runs/42/result.txt
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab/.varveio-fs --
+fs_d6jc2s8fctc5g3p2m7g0
+-- marker.orig --
+fs_d6jc2s8fctc5g3p2m7g0
+-- want/list-both.json --
+{
+  "items": [
+    {
+      "anonymous": false,
+      "cloud_account_id": null,
+      "created_at": "TIME",
+      "description": "Scratch disk",
+      "id": "@FS@",
+      "inventory_id": null,
+      "inventory_retention": "two",
+      "inventory_use": null,
+      "kind": "filesystem",
+      "live_listing": true,
+      "pricing": null,
+      "protocol": null,
+      "settings": {
+        "boot_volume_group": null,
+        "machine_id": "@MCH@",
+        "marker_required": false,
+        "path": @MOUNTJSON@
+      },
+      "slug": "disk",
+      "tags": {
+        "site": "lab-2"
+      },
+      "updated_at": "TIME",
+      "uri": "@MOUNTURI@"
+    },
+    {
+      "anonymous": false,
+      "cloud_account_id": null,
+      "created_at": "TIME",
+      "description": null,
+      "id": "@BK@",
+      "inventory_id": null,
+      "inventory_retention": "two",
+      "inventory_use": null,
+      "kind": "bucket",
+      "live_listing": true,
+      "pricing": {
+        "currency": "USD",
+        "dimensions": {},
+        "price_basis": "provider",
+        "rates_as_of": "DAY",
+        "region": "eu-west-1",
+        "service": "aws-s3"
+      },
+      "protocol": "s3",
+      "settings": {
+        "bucket": "example-archive",
+        "endpoint_url": null,
+        "path_style": false,
+        "profile": null,
+        "region": "eu-west-1"
+      },
+      "slug": "work",
+      "tags": {},
+      "updated_at": "TIME",
+      "uri": "s3://example-archive"
+    }
+  ],
+  "next_cursor": null,
+  "total": 2
+}

@@ -1,0 +1,30 @@
+type: object
+description: A cloud account to add.
+additionalProperties: false
+required: [name, provider]
+properties:
+  name:
+    type: string
+    minLength: 1
+    maxLength: 255
+  slug:
+    allOf:
+      - $ref: 'Slug.yaml'
+    description: Without one, the name unchanged when that is a valid slug no cloud account has.
+  provider:
+    $ref: 'CloudProvider.yaml'
+  provider_account_id:
+    type: string
+    minLength: 1
+  description:
+    type: string
+    minLength: 1
+  tags:
+    $ref: 'Tags.yaml'
+  aws:
+    $ref: 'NewAWSAccount.yaml'
+example:
+  name: Lab AWS
+  slug: lab-aws
+  provider: aws
+  provider_account_id: '123456789012'

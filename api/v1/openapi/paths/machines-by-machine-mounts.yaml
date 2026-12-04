@@ -1,0 +1,29 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/MachineOrOwnParam'
+get:
+  operationId: listMachineMounts
+  tags: [machines]
+  summary: Inspect the server's mounts and see which to add
+  description: >-
+    Varve reads the server's mount table and the record. Each mount shows
+    any Filesystem recorded there and whether Varve recommends adding it.
+    The call walks no folders and writes nothing.
+
+    Name the server's own machine by ID or slug, or use `-` even before
+    you record it. If the record has no machine, `machine_id` and all
+    `storage_id` fields are null. Varve returns the whole report without
+    paging.
+  parameters:
+    - $ref: '../components/parameters.yaml#/AllMountsParam'
+  responses:
+    '200':
+      description: The mounts, each before the mounts under it.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/MountReport.yaml'
+          examples:
+            devbox:
+              $ref: '../components/examples/machines-by-machine-mounts.yaml#/MountReportDevbox'
+    default:
+      $ref: '../components/responses.yaml#/Error'

@@ -1,0 +1,2 @@
+  - code: SLUG_IN_USE
+    sentence: '`the slug "SLUG" is the RESOURCE SLUG`, RESOURCE the kind of what has it: `machine`, `Filesystem`, `Bucket` or `cloud account`'

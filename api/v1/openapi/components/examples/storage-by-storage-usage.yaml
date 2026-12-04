@@ -1,0 +1,275 @@
+UsageAtlas:
+  summary: The key prefix `atlas/` of the Bucket, from its inventory
+  value:
+    storage_id: bk_d6jc2u0fctc5g3p2m7hg
+    path: atlas/
+    kind: prefix
+    entry: null
+    inventory_id: inv_d6jd41gfctc5g3p2m7j0
+    observed_at: '2026-11-24T03:10:00.000000000Z'
+    coverage: full
+    unread_entries: 0
+    pricing:
+      service: aws-s3
+      region: eu-west-1
+      dimensions: {}
+      currency: USD
+      rates_as_of: '2026-11-24'
+      price_basis: provider
+    subtree:
+      file_count: 322
+      size_bytes: 8250000000
+      allocated_bytes: null
+      unsized_files: 0
+      unmeasured_entries: 0
+    estimated_storage_cost:
+      monthly_usd: '0.176718'
+      billable_bytes: 8250000000
+      unpriced_objects: 0
+      unpriced_bytes: 0
+      price_basis: provider
+      objects_at_minimum: 0
+    direct:
+      file_count: 2
+      size_bytes: 1024
+      allocated_bytes: null
+      unsized_files: 0
+      unmeasured_entries: 0
+      estimated_storage_cost:
+        monthly_usd: '0.000000'
+        billable_bytes: 1024
+        unpriced_objects: 0
+        unpriced_bytes: 0
+        price_basis: provider
+        objects_at_minimum: 0
+    children:
+      - path: atlas/2026/
+        raw_key: null
+        display_name: 2026/
+        kind: prefix
+        subtree:
+          file_count: 310
+          size_bytes: 8246337208
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+        estimated_storage_cost:
+          monthly_usd: '0.176640'
+          billable_bytes: 8246337208
+          unpriced_objects: 0
+          unpriced_bytes: 0
+          price_basis: provider
+          objects_at_minimum: 0
+        children: []
+      - path: atlas/drafts/
+        raw_key: null
+        display_name: drafts/
+        kind: prefix
+        subtree:
+          file_count: 10
+          size_bytes: 3661768
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+        estimated_storage_cost:
+          monthly_usd: '0.000078'
+          billable_bytes: 3661768
+          unpriced_objects: 0
+          unpriced_bytes: 0
+          price_basis: provider
+          objects_at_minimum: 0
+        children: []
+    classes:
+      - storage_class: STANDARD
+        subtree:
+          file_count: 322
+          size_bytes: 8250000000
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+        estimated_storage_cost:
+          monthly_usd: '0.176718'
+          billable_bytes: 8250000000
+          unpriced_objects: 0
+          unpriced_bytes: 0
+          price_basis: provider
+          objects_at_minimum: 0
+    registered:
+      - path: atlas/2026/
+        description: Atlas results kept for the 2026 paper
+        own:
+          file_count: 310
+          size_bytes: 8246337208
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+        subtree:
+          file_count: 310
+          size_bytes: 8246337208
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+    unregistered:
+      file_count: 12
+      size_bytes: 3662792
+      allocated_bytes: null
+      unsized_files: 0
+      unmeasured_entries: 0
+UsageAtlasLargest:
+  summary: The same key prefix asked with `depth=0` and `view=largest`
+  description: >-
+    0.5 % of the 8,250,000,000 bytes under `atlas/` is 41,250,000
+    bytes. `atlas/drafts/` holds less and is no item: it is one of
+    the 4 entries of `atlas/`, of which the list has one.
+  value:
+    storage_id: bk_d6jc2u0fctc5g3p2m7hg
+    path: atlas/
+    kind: prefix
+    entry: null
+    inventory_id: inv_d6jd41gfctc5g3p2m7j0
+    observed_at: '2026-11-24T03:10:00.000000000Z'
+    coverage: full
+    unread_entries: 0
+    pricing:
+      service: aws-s3
+      region: eu-west-1
+      dimensions: {}
+      currency: USD
+      rates_as_of: '2026-11-24'
+      price_basis: provider
+    subtree:
+      file_count: 322
+      size_bytes: 8250000000
+      allocated_bytes: null
+      unsized_files: 0
+      unmeasured_entries: 0
+    estimated_storage_cost:
+      monthly_usd: '0.176718'
+      billable_bytes: 8250000000
+      unpriced_objects: 0
+      unpriced_bytes: 0
+      price_basis: provider
+      objects_at_minimum: 0
+    direct:
+      file_count: 2
+      size_bytes: 1024
+      allocated_bytes: null
+      unsized_files: 0
+      unmeasured_entries: 0
+      estimated_storage_cost:
+        monthly_usd: '0.000000'
+        billable_bytes: 1024
+        unpriced_objects: 0
+        unpriced_bytes: 0
+        price_basis: provider
+        objects_at_minimum: 0
+    children: []
+    classes:
+      - storage_class: STANDARD
+        subtree:
+          file_count: 322
+          size_bytes: 8250000000
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+        estimated_storage_cost:
+          monthly_usd: '0.176718'
+          billable_bytes: 8250000000
+          unpriced_objects: 0
+          unpriced_bytes: 0
+          price_basis: provider
+          objects_at_minimum: 0
+    registered:
+      - path: atlas/2026/
+        description: Atlas results kept for the 2026 paper
+        own:
+          file_count: 310
+          size_bytes: 8246337208
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+        subtree:
+          file_count: 310
+          size_bytes: 8246337208
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+    unregistered:
+      file_count: 12
+      size_bytes: 3662792
+      allocated_bytes: null
+      unsized_files: 0
+      unmeasured_entries: 0
+    largest:
+      - path: atlas/
+        kind: prefix
+        subtree:
+          file_count: 322
+          size_bytes: 8250000000
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+        entry_count: 4
+        last_modified_at: '2026-11-22T17:40:05.000000000Z'
+        estimated_storage_cost:
+          monthly_usd: '0.176718'
+          billable_bytes: 8250000000
+          unpriced_objects: 0
+          unpriced_bytes: 0
+          price_basis: provider
+          objects_at_minimum: 0
+        registered: false
+      - path: atlas/2026/
+        kind: prefix
+        subtree:
+          file_count: 310
+          size_bytes: 8246337208
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+        entry_count: 3
+        last_modified_at: '2026-11-22T17:40:05.000000000Z'
+        estimated_storage_cost:
+          monthly_usd: '0.176640'
+          billable_bytes: 8246337208
+          unpriced_objects: 0
+          unpriced_bytes: 0
+          price_basis: provider
+          objects_at_minimum: 0
+        registered: true
+      - path: atlas/2026/run-07/
+        kind: prefix
+        subtree:
+          file_count: 12
+          size_bytes: 8236337208
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+        entry_count: 12
+        last_modified_at: '2026-11-20T09:12:44.000000000Z'
+        estimated_storage_cost:
+          monthly_usd: '0.176426'
+          billable_bytes: 8236337208
+          unpriced_objects: 0
+          unpriced_bytes: 0
+          price_basis: provider
+          objects_at_minimum: 0
+        registered: false
+      - path: atlas/2026/run-07/weights.safetensors
+        kind: object
+        subtree:
+          file_count: 1
+          size_bytes: 8200000000
+          allocated_bytes: null
+          unsized_files: 0
+          unmeasured_entries: 0
+        entry_count: 0
+        last_modified_at: '2026-11-20T09:12:44.000000000Z'
+        estimated_storage_cost:
+          monthly_usd: '0.175647'
+          billable_bytes: 8200000000
+          unpriced_objects: 0
+          unpriced_bytes: 0
+          price_basis: provider
+          objects_at_minimum: 0
+        registered: false

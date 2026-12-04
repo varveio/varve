@@ -1,0 +1,40 @@
+# interface-storage-add: the mistakes of the command line that adding a
+# storage or a cloud account can make: exit 2, nothing on standard output,
+# and on standard error one sentence and the help to read. Nothing creates
+# a record.
+
+! varve storage add s3://example-archive
+status 2
+empty stdout
+cmp stderr want/s3-without-region.txt
+
+! varve storage add lab --s3-region eu-west-1
+status 2
+empty stdout
+cmp stderr want/flag-of-another-kind.txt
+
+# A Bucket is added by its bucket alone.
+! varve storage add s3://example-archive/atlas --s3-region eu-west-1
+status 2
+empty stdout
+cmp stderr want/key-after-bucket.txt
+
+# A flag that must be given.
+! varve cloud-account add 'Lab AWS'
+status 2
+empty stdout
+cmp stderr want/required-flag.txt
+
+absent $VARVE_HOME
+-- want/s3-without-region.txt --
+error: s3://example-archive needs --s3-region
+  see: varve storage add --help
+-- want/flag-of-another-kind.txt --
+error: --s3-region cannot be used with a path
+  see: varve storage add --help
+-- want/key-after-bucket.txt --
+error: s3://example-archive/atlas names a key; a Bucket is added by s3://example-archive
+  see: varve storage add --help
+-- want/required-flag.txt --
+error: varve cloud-account add needs --provider
+  see: varve cloud-account add --help

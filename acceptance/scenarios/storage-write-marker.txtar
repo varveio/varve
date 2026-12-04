@@ -1,0 +1,19 @@
+# storage-write-marker: a marker is a Filesystem's. storage write-marker
+# refuses a Bucket and leaves it as it was, to the last digit. A marker
+# written on a Filesystem's disk is not here: the operation writes at the
+# top of a mount and nowhere else, and no folder of a scenario is one.
+
+
+varve storage add s3://example-archive --slug work --s3-region eu-west-1
+varve storage show work -o json
+cp stdout before.json
+
+! varve storage write-marker work -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST"'
+
+varve storage show work -o json
+stdin stdout
+exec jq -e --slurpfile before before.json '. == $before[0]'

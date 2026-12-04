@@ -1,0 +1,167 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"context"
+
+	"github.com/varveio/swath/objfile"
+	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
+)
+
+// filesystemRanges is a Filesystem's live observer as a version of its
+// inventory in use asks it (versionRanges): a range is a folder, which
+// swath replaces with the directories above it restated
+// (refresh.Prepare), and its rows are measured by du's rules, which know
+// hard links, devices and mounts (localfs.ObserveInventory).
+type filesystemRanges struct {
+	*localfs.BoundSource
+	binding storage.RefreshBinding
+	version string
+}
+
+// refusal is filesystemRefreshRefusal: a listing kept to one filesystem
+// that read each entry's stat.
+func (ranges *filesystemRanges) refusal(metadata reader.Metadata) error {
+	return filesystemRefreshRefusal(metadata)
+}
+
+// arm hands the walk of the folder the read captures (localfs.FolderCapture)
+// to prepare. That is the folder at path, or the one holding it when the
+// listing has a folder where the tree now has another kind of entry.
+func (ranges *filesystemRanges) arm(ctx context.Context, path string, listed swathsource.Inventory, prepare *rangePrepare) (rangeCapture, error) {
+	folder, err := listed.Lookup(ctx, []byte(path))
+	if err != nil {
+		return nil, err
+	}
+
+	capture := &localfs.FolderCapture{
+		Walk:        prepare.walk,
+		VolumeID:    prepare.volumeID,
+		FolderOnly:  prepare.required,
+		ListsFolder: folder.State == listing.LookupPresent && folder.Entry != nil && folder.Entry.Kind == listing.KindDir,
+	}
+	ranges.Capture(capture)
+	return capture, nil
+}
+
+// disarm drops the capture of the next read.
+func (ranges *filesystemRanges) disarm() {
+	ranges.Capture(nil)
+}
+
+// key is a registered folder's directory key, "a/b/", or "" for the root.
+func (ranges *filesystemRanges) key(path string) string {
+	return directoryKey(path)
+}
+
+// replaced tallies the keys the version replaced, as swath names them
+// (replacedIn), in both versions, by du's rules, with the device of the
+// listing's root for the guard on devices. The folder's key, prefix, is
+// among them.
+func (ranges *filesystemRanges) replaced(ctx context.Context, measure versionMeasure, _ string, keys []string) (hidden, patch replacedRows, err error) {
+	replaced, err := replacedIn(measure.replaced)
+	if err != nil {
+		return replacedRows{}, replacedRows{}, err
+	}
+	before := ranges.listing(measure, measure.capture.listed, measure.capture.lease.listing.Metadata())
+	after := ranges.listing(measure, measure.rows, measure.metadata)
+	return tallyFilesystemReplacement(ctx, before, after, replaced, keys)
+}
+
+// tallyFilesystemReplacement tallies both ranges against the old root
+// device. Only devices inferred from the two listings can prove that
+// untouched mount boundaries still have the same meaning.
+func tallyFilesystemReplacement(ctx context.Context, before, after localfs.Inventory, replaced replacedKeys, keys []string) (hidden, patch replacedRows, err error) {
+	oldListedDevice, err := localfs.InventoryRootDevice(ctx, before.Lister)
+	if err != nil {
+		return replacedRows{}, replacedRows{}, err
+	}
+	newListedDevice, err := localfs.InventoryRootDevice(ctx, after.Lister)
+	if err != nil {
+		return replacedRows{}, replacedRows{}, err
+	}
+	rootDevice := oldListedDevice
+	if rootDevice == nil && before.OpenRootDevice != nil {
+		rootDevice = before.OpenRootDevice(ctx)
+	}
+
+	hidden, err = tallyReplaced(ctx, before.Lister, replaced, keys, rootDevice, before.MaxLinkedFiles)
+	if err != nil {
+		return replacedRows{}, replacedRows{}, err
+	}
+	patch, err = tallyReplaced(ctx, after.Lister, replaced, keys, rootDevice, after.MaxLinkedFiles)
+	hidden.listedRootDevice, patch.listedRootDevice = oldListedDevice, newListedDevice
+	return hidden, patch, err
+}
+
+// keepsOthers reports whether both versions show the same device for the
+// listing's root (sameRootDevice), in a listing whose unread entries let
+// figures be carried (unreadGaps.carriesFigures).
+func (ranges *filesystemRanges) keepsOthers(ctx context.Context, measure versionMeasure) (bool, error) {
+	if !measure.gaps.carriesFigures() {
+		return false, nil
+	}
+
+	before := ranges.listing(measure, measure.capture.listed, measure.capture.lease.listing.Metadata())
+	after := ranges.listing(measure, measure.rows, measure.metadata)
+	return sameRootDevice(ctx, before, after)
+}
+
+// sameRootDevice reports whether before and after, two versions of a
+// Filesystem's listing, list the same device for its root, without opening the live root.
+// A measure of any path from a listing compares each directory's device
+// with the root's, to stop where a live walk stops
+// (localfs.Inventory.RootDevice), and a version states the directories
+// above its folder again with the devices they have now: one that showed
+// another device for the root would measure a folder it did not touch as
+// one on another device.
+func sameRootDevice(ctx context.Context, before, after localfs.Inventory) (bool, error) {
+	was, err := localfs.InventoryRootDevice(ctx, before.Lister)
+	if err != nil {
+		return false, err
+	}
+	is, err := localfs.InventoryRootDevice(ctx, after.Lister)
+	if err != nil {
+		return false, err
+	}
+	return sameDevice(was, is), nil
+}
+
+// measured measures paths from the new version's rows in one walk of the
+// highest, by the rules of a refresh from the inventory
+// (localfs.ObserveInventory).
+func (ranges *filesystemRanges) measured(ctx context.Context, measure versionMeasure, paths []string) ([]storage.AncestorObservation, error) {
+	// The walk reads every row under the highest path once, so it bypasses
+	// the byte cache, as a refresh from the inventory does.
+	listed := ranges.listing(measure, measure.rows, measure.metadata)
+	listed.UnreadEntriesOnly = measure.unreadOnly
+	results, err := localfs.ObserveInventory(objfile.WithCacheMode(ctx, objfile.CacheBypass), listed, observation.Target{Path: paths[0]}, paths, ranges.version)
+	if err != nil {
+		return nil, err
+	}
+	return measuredAncestors(results), nil
+}
+
+// listing is a version of the inventory, read through rows, as a refresh
+// from it reads it.
+func (ranges *filesystemRanges) listing(measure versionMeasure, rows swathsource.Lister, metadata reader.Metadata) localfs.Inventory {
+	listed := localfs.Inventory{
+		Lister:             rows,
+		RootAllocatedBytes: manifestRootAllocatedBytes(metadata),
+		MaxLinkedFiles:     maxLinkedFiles,
+		Unreadable:         unreadEntries(metadata),
+		ListedAt:           measure.readAt,
+		OpenRootDevice:     rootDeviceOpener(ranges.binding, measure.capture.source.root),
+	}
+	if metadata.Coverage != nil {
+		listed.Excluded = metadata.Coverage.Exclusions
+	}
+	return listed
+}

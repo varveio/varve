@@ -1,0 +1,365 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"strings"
+
+	"github.com/varveio/swath/reader"
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/fileuri"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathrun"
+	"github.com/varveio/varve/internal/usage"
+)
+
+// versionsRefusal is the attachment error of a versions or generations
+// listing, whose keys repeat: varve reads current entries only.
+const versionsRefusal = "This inventory contains versions or generations; varve supports current entries only. Generate a listing without --all-versions."
+
+// errRefusedInventory reports a dataset varve does not accept as an
+// inventory of a resource: a listing of another source, of part of it, or
+// one that did not finish, or a dataset that is not the one a handle
+// recorded. It is a refusal like the reader's own (see invalidInventory).
+var errRefusedInventory = errors.New("Swath inventory refused")
+
+// inventorySource is what an inventory of one Filesystem or Bucket must
+// list, from the resource's identity and never from where the dataset is
+// stored: the source kind and container (a bucket's or Azure container's
+// name) or root (a Filesystem's path) swath records in the manifest, an
+// Azure container's storage account, and the one current-entry schema varve
+// presents for that resource.
+type inventorySource struct {
+	kind           string
+	container      string
+	storageAccount string
+	root           string
+	schema         reader.SchemaID
+	resource       string
+	// uri is a Bucket's URI (storage.BucketURI); empty for a Filesystem
+	// and for a provider this binary does not know.
+	uri string
+}
+
+// azureSourceKind is the source kind swath records for an Azure container.
+const azureSourceKind = "azure"
+
+// bucketInventorySource is a Bucket's: an S3 bucket or Cloud Storage bucket
+// by its name, and an Azure container by its name within storageAccount,
+// since a container's name is unique only within its storage account.
+// storageAccount is ignored for S3 and GCS.
+func bucketInventorySource(provider storage.BucketProvider, storageAccount, name string) inventorySource {
+	source := inventorySource{kind: string(provider), container: name, resource: "Bucket"}
+	source.uri = storage.BucketURI(storage.BucketRecord{Provider: provider, Namespace: storageAccount, Name: name})
+	switch provider {
+	case storage.BucketProviderS3:
+		source.schema = reader.S3ObjectsV1
+	case storage.BucketProviderGCS:
+		source.schema = reader.GCSObjectsV1
+	case storage.BucketProviderAzure:
+		source.kind = azureSourceKind
+		source.storageAccount = storageAccount
+		source.schema = reader.AzureObjectsV1
+	}
+	return source
+}
+
+// recordInventorySource is the inventory source of a stored Bucket.
+func recordInventorySource(bucket storage.BucketRecord) inventorySource {
+	return bucketInventorySource(bucket.Provider, bucket.Namespace, bucket.Name)
+}
+
+// filesystemInventorySource is a Filesystem's: the local tree at the
+// registered root, the path of its current file: locator. The root is
+// compared lexically; nothing is resolved or mapped.
+func filesystemInventorySource(locator string) (inventorySource, error) {
+	parsed, err := url.Parse(locator)
+	if err != nil || parsed.Scheme != "file" || parsed.Path == "" {
+		return inventorySource{}, errors.New("inventory source: invalid filesystem locator")
+	}
+	path, ok := fileuri.LocatorPath(parsed)
+	if !ok {
+		return inventorySource{}, errors.New("inventory source: invalid filesystem locator")
+	}
+	return inventorySource{kind: "local", root: path, schema: reader.LocalV1, resource: "Filesystem"}, nil
+}
+
+// bindingInventorySource is the inventory source of an allocated or
+// attachment binding.
+func bindingInventorySource(binding storage.RefreshBinding) (inventorySource, error) {
+	if locator, ok := binding.FilesystemLocator(); ok {
+		return filesystemInventorySource(locator)
+	}
+	bucket, ok := binding.Bucket()
+	if !ok {
+		return inventorySource{}, errors.New("inventory source: invalid binding")
+	}
+	return bucketInventorySource(bucket.Provider, bucket.StorageAccount, bucket.Name), nil
+}
+
+// checkSchema refuses, before admission reads any part, a dataset whose
+// schema is not the one this resource presents: versions or generations
+// with versionsRefusal, and any other schema naming it and the one expected.
+// A schema id swath does not write is the reader's refusal at open.
+func (source inventorySource) checkSchema(schema reader.SchemaID) error {
+	switch {
+	case schema == source.schema:
+		return nil
+	case schema == reader.S3VersionsV1 || schema == reader.GCSGenerationsV1 || schema == reader.AzureVersionsV1:
+		return apierr.New(apierr.CodeInvalidRequest, versionsRefusal, map[string]any{"schema": string(schema), "reasons": []string{versionsRefusal}})
+	}
+	return apierr.New(apierr.CodeInvalidRequest, "Swath inventory is invalid", map[string]any{"reasons": []string{
+		fmt.Sprintf("schema %s is not a %s inventory of this kind; expected %s", schema, source.resource, source.schema),
+	}})
+}
+
+// acceptWhole accepts metadata as a complete listing of the whole of this
+// source, published at a recorded time. Bucket refresh treats a key the
+// inventory lacks as absent, so a listing of a prefix, one that stopped
+// early, could not read some entries or was filtered is refused: it would
+// publish false absence. Every member must be present; a missing one is
+// refused, never read as false or zero. Exclusions (what a listing leaves
+// out by design, such as its own output directory) and a Filesystem listing
+// that stopped at mount points (acceptsFilters) refuse nothing. A Filesystem
+// listing that reached the end of its scope but could not read some entries
+// (coverage.complete false only for them) is admitted too: it is browsed and
+// summarized, and a refresh from it truncates every directory it measures,
+// so the gap publishes no absence and no complete total, and every page and
+// usage report reports it (unreadEntries).
+func (source inventorySource) acceptWhole(metadata reader.Metadata) error {
+	if !metadata.Swath {
+		return refuseInventory("the manifest has no extensions.swath")
+	}
+	if err := source.acceptSource(metadata.Source); err != nil {
+		return err
+	}
+
+	var scope reader.Scope
+	if metadata.Scope != nil {
+		scope = *metadata.Scope
+	}
+	switch {
+	case scope.Kind == nil:
+		return missingMember("scope.kind")
+	case *scope.Kind != "whole":
+		return refuseInventory("scope.kind %q: the listing covers part of the source", *scope.Kind)
+	case scope.Prefix != nil && *scope.Prefix != "":
+		return refuseInventory("scope.kind %q with scope.prefix %q", *scope.Kind, *scope.Prefix)
+	}
+	return source.acceptCoverage(metadata)
+}
+
+// acceptRecordedScope checks the original coordinates and admission evidence
+// from the pinned manifest against the scope in the inventory record.
+func (source inventorySource) acceptRecordedScope(metadata reader.Metadata, prefix string) error {
+	if prefix == "" {
+		return source.acceptWhole(metadata)
+	}
+	if !metadata.Swath {
+		return refuseInventory("the manifest has no extensions.swath")
+	}
+
+	if source.kind == "local" {
+		scope := source.filesystemScope(metadata)
+		// Admission verified placement against the disk. Reopening uses the
+		// pinned manifest, whose spelling may differ from the stored path.
+		if !strings.EqualFold(scope.prefix, prefix) || scope.folderRelative && !wholeScope(metadata.Scope) ||
+			!stopsAtMounts(metadata) {
+			return refuseInventory("the manifest does not describe the recorded folder")
+		}
+	} else {
+		if err := source.acceptSource(metadata.Source); err != nil {
+			return err
+		}
+		if source.bucketScope(metadata) != prefix {
+			return refuseInventory("the manifest does not describe the recorded key prefix")
+		}
+	}
+	return source.acceptCoverage(metadata)
+}
+
+// acceptCoverage checks the evidence of completeness and publication time
+// independently of the listing's coordinates.
+func (source inventorySource) acceptCoverage(metadata reader.Metadata) error {
+	var coverage reader.Coverage
+	if metadata.Coverage != nil {
+		coverage = *metadata.Coverage
+	}
+	switch {
+	case coverage.Complete == nil:
+		return missingMember("coverage.complete")
+	case coverage.StopReason == nil:
+		return missingMember("coverage.stop_reason")
+	case *coverage.StopReason != "end_of_scope":
+		return refuseInventory("coverage.stop_reason %q", *coverage.StopReason)
+	case coverage.Unreadable == nil:
+		return missingMember("coverage.unreadable")
+	case *coverage.Unreadable < 0:
+		return refuseInventory("coverage.unreadable %d is not a count", *coverage.Unreadable)
+	case *coverage.Unreadable != 0 && source.kind != "local":
+		return refuseInventory("coverage.unreadable: %d entries could not be read", *coverage.Unreadable)
+	case !*coverage.Complete && *coverage.Unreadable == 0:
+		return refuseInventory("coverage.complete false: the listing did not reach the end of its scope")
+	case coverage.Filters == nil:
+		return missingMember("coverage.filters")
+	case !source.acceptsFilters(coverage.Filters):
+		return refuseInventory("coverage.filters: filtered by %q", filterNames(coverage.Filters))
+	case metadata.PublishedAt == nil:
+		return missingMember("published_at")
+	case !swathrun.RecordableTime(*metadata.PublishedAt):
+		return refuseInventory("published_at is outside the years 1 to 9999")
+	}
+	return nil
+}
+
+// bucketScope returns the literal key prefix when the manifest declares one
+// and its recorded address agrees.
+func (source inventorySource) bucketScope(metadata reader.Metadata) string {
+	prefix := string(scopeKey(metadata))
+	if !strings.HasSuffix(prefix, "/") {
+		return ""
+	}
+	if metadata.Source.URI == nil {
+		return prefix
+	}
+
+	uri, base := *metadata.Source.URI, source.uri
+	if base != "" && (uri == base || uri == base+"/" || uri == base+"/"+prefix) {
+		return prefix
+	}
+	return ""
+}
+
+// unreadEntries is how many entries an admitted listing could not read:
+// they, and anything under them, are missing from it. Only a Filesystem
+// listing has any.
+func unreadEntries(metadata reader.Metadata) int64 {
+	if metadata.Coverage == nil || metadata.Coverage.Unreadable == nil {
+		return 0
+	}
+	return *metadata.Coverage.Unreadable
+}
+
+// filesystemSpace is the space of the filesystem holding a Filesystem
+// listing's root, as the listing recorded it, or nil when it recorded no
+// complete, plausible measurement.
+func filesystemSpace(metadata reader.Metadata) *usage.FilesystemSpace {
+	space := metadata.Filesystem
+	if space == nil || space.TotalBytes == nil || space.FreeBytes == nil || space.AvailableBytes == nil || space.MeasuredAt == nil {
+		return nil
+	}
+	if *space.TotalBytes <= 0 || *space.FreeBytes < 0 || *space.AvailableBytes < 0 || !swathrun.RecordableTime(*space.MeasuredAt) {
+		return nil
+	}
+
+	return &usage.FilesystemSpace{
+		TotalBytes:     *space.TotalBytes,
+		FreeBytes:      *space.FreeBytes,
+		AvailableBytes: *space.AvailableBytes,
+		MeasuredAt:     *space.MeasuredAt,
+	}
+}
+
+// acceptsFilters reports whether a listing filtered by filters still lists
+// what varve's own refresh of this source would. A Filesystem accepts
+// one_file_system: like varve's walk it keeps a mount point's row and does
+// not descend into another device. Any other filter leaves out entries
+// refresh would count.
+func (source inventorySource) acceptsFilters(filters []reader.Filter) bool {
+	for _, filter := range filters {
+		if source.kind != "local" || !isOneFileSystem(filter) {
+			return false
+		}
+	}
+	return true
+}
+
+// isOneFileSystem reports whether filter is the one that keeps a local
+// listing to its root's filesystem, which takes no value.
+func isOneFileSystem(filter reader.Filter) bool {
+	return filter.Filter == "one_file_system" && filter.Value == nil
+}
+
+// filterNames is each filter as name=value, or its name alone.
+func filterNames(filters []reader.Filter) []string {
+	names := make([]string, len(filters))
+	for i, filter := range filters {
+		names[i] = filter.String()
+	}
+	return names
+}
+
+// acceptSource checks that the manifest's source is this one: a bucket by
+// its kind and name, an Azure container also by the storage account its
+// source.uri names, and a Filesystem by its kind and root, where one
+// trailing separator on either root is ignored.
+func (source inventorySource) acceptSource(listed *reader.SourceInfo) error {
+	var info reader.SourceInfo
+	if listed != nil {
+		info = *listed
+	}
+	switch {
+	case info.Kind == nil:
+		return missingMember("source.kind")
+	case *info.Kind != source.kind:
+		return refuseInventory("source.kind %q, not %q", *info.Kind, source.kind)
+	case info.Container == nil && source.container != "":
+		return missingMember("source.container")
+	case info.Container != nil && *info.Container != source.container:
+		return refuseInventory("source.container %q, not %q", *info.Container, source.container)
+	case source.kind == azureSourceKind:
+		return source.acceptAzureURI(info.URI)
+	case source.root == "":
+		return nil
+	case info.URI == nil || *info.URI == "":
+		return missingMember("source.uri")
+	case trimSeparator(*info.URI) != trimSeparator(source.root):
+		return refuseInventory("source.uri %q, not %q", *info.URI, source.root)
+	}
+	return nil
+}
+
+// acceptAzureURI checks that an Azure listing's source.uri is
+// az://storage-account/container, optionally followed by one separator,
+// naming this container's storage account and name: the container's name
+// alone does not tell one storage account's listing from another's.
+func (source inventorySource) acceptAzureURI(uri *string) error {
+	if uri == nil || *uri == "" {
+		return missingMember("source.uri")
+	}
+
+	want := "az://" + source.storageAccount + "/" + source.container
+	path, ok := strings.CutPrefix(*uri, "az://")
+	if !ok {
+		return refuseInventory("source.uri %q is not an az:// URI; expected %q", *uri, want)
+	}
+	storageAccount, container, _ := strings.Cut(strings.TrimSuffix(path, "/"), "/")
+	switch {
+	case storageAccount != source.storageAccount:
+		return refuseInventory("source.uri %q names storage account %q, not %q", *uri, storageAccount, source.storageAccount)
+	case container != source.container:
+		return refuseInventory("source.uri %q, not %q", *uri, want)
+	}
+	return nil
+}
+
+// trimSeparator removes one trailing path separator from a root path.
+func trimSeparator(root string) string {
+	if n := len(root); n > 0 && (root[n-1] == '/' || root[n-1] == filepath.Separator) {
+		return root[:n-1]
+	}
+	return root
+}
+
+func refuseInventory(format string, args ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{errRefusedInventory}, args...)...)
+}
+
+func missingMember(member string) error {
+	return refuseInventory("%s absent", member)
+}

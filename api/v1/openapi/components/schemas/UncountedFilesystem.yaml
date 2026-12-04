@@ -1,0 +1,18 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental.
+  One Filesystem under the folder that the machine's usage does
+  not count, and why: `no_inventory`, it has no inventory in use;
+  `names_only`, its inventory in use records names and no sizes;
+  `same_place`, another Filesystem counted has the same place.
+required: [storage_id, path, reason]
+properties:
+  storage_id:
+    $ref: 'FilesystemID.yaml'
+  path:
+    type: string
+    description: The Filesystem's place, its `FilesystemSettings.path`.
+  reason:
+    type: string
+    enum: [no_inventory, names_only, same_place]

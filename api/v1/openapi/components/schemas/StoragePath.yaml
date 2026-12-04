@@ -1,0 +1,17 @@
+type: object
+description: >-
+  One place in one storage, by
+  exact identity: the storage's ID, never its slug, and the path
+  inside it, as `Path.storage_id` and `Path.path` name a
+  registered path. The place need not be registered.
+additionalProperties: false
+required: [storage_id, path]
+properties:
+  storage_id:
+    $ref: 'StorageID.yaml'
+  path:
+    type: string
+    description: The path inside the storage, exact; empty for its root.
+example:
+  storage_id: fs_d6jc2s8fctc5g3p2m7g0
+  path: atlas/runs

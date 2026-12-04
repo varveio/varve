@@ -1,0 +1,30 @@
+# The third managed listing replaces the oldest under default retention.
+# The note on standard error names the policy until the storage keeps every listing.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-shared --slug shared --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+
+varve inventory create shared -o json
+empty stderr
+stdin stdout
+exec jq -r .inventory.location
+capture FIRST stdout
+exists $FIRST
+varve inventory create shared -o tsv
+empty stderr
+exists $FIRST
+varve inventory create shared
+absent $FIRST
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(7 files, 280 B\), in use\n\z'
+cmp stderr want/retention.txt
+
+varve storage edit shared --inventory-retention all
+varve inventory create shared
+empty stderr
+
+-- want/retention.txt --
+note: shared keeps this listing and the one it replaced, and deletes the other whole-storage listings Varve made that have ended. To keep every listing: varve storage edit shared --inventory-retention all

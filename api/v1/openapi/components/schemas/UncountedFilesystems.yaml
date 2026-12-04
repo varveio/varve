@@ -1,0 +1,18 @@
+type: object
+x-experimental: true
+description: Experimental. The Filesystems under a machine's folder that its usage does not count.
+required: [uncounted_filesystems]
+properties:
+  uncounted_filesystems:
+    type: array
+    description: >-
+      Every Filesystem of the machine at or under the folder that
+      the usage left out whole, each with why; empty when all
+      of them were counted, and always given, so that no
+      Filesystem leaves the figures without being named. It is
+      apart from `coverage`: a Filesystem here adds nothing to any
+      figure, while a Filesystem among `inputs` whose listing is
+      `truncated` adds what was read of it and makes the figures
+      lower bounds.
+    items:
+      $ref: 'UncountedFilesystem.yaml'

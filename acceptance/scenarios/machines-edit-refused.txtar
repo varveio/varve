@@ -1,0 +1,49 @@
+# machines-edit-refused: a machine edit is applied whole or not at all. A
+# tag key outside the grammar, a slug a Filesystem has, one that starts a
+# URI and one shaped like an ID are refused, and the machine is as it was,
+# updated_at included.
+
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+exec sh where.sh marker machines-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:machines-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve machine edit --description 'The lab dev box' --tag owner=dana
+varve machine show -o json
+stdin stdout
+exec jq -S .
+cp stdout before.json
+
+# The good description is not written when the tag beside it is refused.
+! varve machine edit --description 'half an edit' --tag Owner=dana -o json
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and (.error | [.code, .details.key, .details.reason] == ["INVALID_KEY", "Owner", "grammar"])'
+varve machine show -o json
+stdin stdout
+exec jq -S .
+cmp stdout before.json
+
+# Machines, Filesystems and Buckets share their slugs.
+! varve machine edit --slug work -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and (.error | [.code, .details.slug, .details.resource] == ["SLUG_IN_USE", "work", "filesystem"])'
+! varve machine edit --slug file -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST"'
+! varve machine edit --slug mch_d6jc2rofctc5g3p2m7f0 -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST"'
+varve machine show -o json
+stdin stdout
+exec jq -S .
+cmp stdout before.json
+
+-- lab/atlas/README.md --
+Atlas experiments.

@@ -1,0 +1,28 @@
+phase3  280,114 files · 235.6 TiB · inventory of fixture
+  15 layouts hold 259,068 files (92%) · 225.7 TiB (96%) · from 65,536 sampled names
+      FILES        SIZE  LAYOUT
+    114,996    90.7 TiB  data/{HG,NA}{00096..21144 · >256 values}/sequence_read/{ERR,SRR}{000020..824936 · >256 values}_{1,2}.filt.fastq.gz
+     63,038     7.2 TiB  data/{HG,NA}{00096..21144 · >256 values}/sequence_read/{ERR,SRR}{000018..824936 · >256 values}.filt.fastq.gz
+     15,210     3.6 TiB  per suffix: data/{A=HG,NA}{B=00096..21144 · >256 values}/alignment/{=A}{=B}.chrom{11,20}.ILLUMINA.bwa.{code · 26 values}.low_coverage.{20120522..20130502 · 5 values}{.bam,.bam.bai,.bam.bas}
+                .bam 5,070 files · 3.6 TiB | .bam.bai 5,070 files · 1.4 GiB | .bam.bas 5,070 files · 14.3 MiB
+     15,210     1.7 TiB  per suffix: data/{A=HG,NA}{B=00096..21144 · >256 values}/exome_alignment/{=A}{=B}.chrom{11,20}.ILLUMINA.bwa.{code · 26 values}.exome.{20120522..20130422 · 4 values}{.bam,.bam.bai,.bam.bas}
+                .bam 5,070 files · 1.7 TiB | .bam.bai 5,070 files · 1.0 GiB | .bam.bas 5,070 files · 10.5 MiB
+      4,884     3.1 TiB  data/{HG,NA}{00403..19443 · 222 values}/cg_data/REF_LCL/coverageRefScore-chr{1..22}-GS{000012103..000019202 · 222 values}-ASM.tsv.bz2
+      3,234     2.1 TiB  data/HG{00731..03239 · 147 values}/cg_data/REF_Blood/coverageRefScore-chr{1..22}-GS{000012114..000017904 · 147 values}-ASM.tsv.bz2
+      7,605    55.9 TiB  per suffix: data/{A=HG,NA}{B=00096..21144 · >256 values}/alignment/{=A}{=B}.mapped.ILLUMINA.bwa.{code · 26 values}.low_coverage.{20120522..20130502 · 5 values}{.bam,.bam.bai,.bam.bas}
+                .bam 2,535 files · 55.9 TiB | .bam.bai 2,535 files · 20.7 GiB | .bam.bas 2,535 files · 7.5 MiB
+      7,605    22.6 TiB  per suffix: data/{A=HG,NA}{B=00096..21144 · >256 values}/exome_alignment/{=A}{=B}.mapped.ILLUMINA.bwa.{code · 26 values}.exome.{20120522..20130422 · 4 values}{.bam,.bam.bai,.bam.bas}
+                .bam 2,535 files · 22.6 TiB | .bam.bai 2,535 files · 15.7 GiB | .bam.bas 2,535 files · 5.5 MiB
+      5,070    17.1 TiB  per suffix: data/{A=HG,NA}{B=00096..21144 · >256 values}/alignment/{=A}{=B}.mapped.ILLUMINA.bwa.{code · 26 values}.low_coverage.{20120522..20130502 · 5 values}.bam{.cram,.cram.crai}
+                .cram 2,535 files · 17.1 TiB | .cram.crai 2,535 files · 1.0 GiB
+      5,070     7.0 TiB  per suffix: data/{A=HG,NA}{B=00096..21144 · >256 values}/exome_alignment/{=A}{=B}.mapped.ILLUMINA.bwa.{code · 26 values}.exome.{20120522..20130422 · 4 values}.bam{.cram,.cram.crai}
+                .cram 2,535 files · 7.0 TiB | .cram.crai 2,535 files · 514.5 MiB
+      1,058     6.5 TiB  data/{A=HG,NA}{B=00096..21137 · >256 values}/alignment/{=A}{=B}.mapped.ILLUMINA.bwa.{code · 19 values}.low_coverage.20120522.bam.csra
+         24     4.0 TiB  data/{A=HG,NA}{B=00096..20845 · 24 values}/high_coverage_alignment/{=A}{=B}.wgs.ILLUMINA.bwa.{code · 24 values}.high_cov_pcr_free.20140203.bam
+        854     3.1 TiB  data/{A=HG,NA}{B=00096..21137 · >256 values}/exome_alignment/{=A}{=B}.mapped.ILLUMINA.bwa.{code · 19 values}.exome.20120522.bam.csra
+      7,605   862.5 GiB  per suffix: data/{A=HG,NA}{B=00096..21144 · >256 values}/alignment/{=A}{=B}.unmapped.ILLUMINA.bwa.{code · 26 values}.low_coverage.{20120522..20130502 · 5 values}{.bam,.bam.bai,.bam.bas}
+                .bam 2,535 files · 862.5 GiB | .bam.bai 2,535 files · 22.0 MiB | .bam.bas 2,535 files · 5.9 MiB
+      7,605   192.2 GiB  per suffix: data/{A=HG,NA}{B=00096..21144 · >256 values}/exome_alignment/{=A}{=B}.unmapped.ILLUMINA.bwa.{code · 26 values}.exome.{20120522..20130422 · 4 values}{.bam,.bam.bai,.bam.bas}
+                .bam 2,535 files · 192.2 GiB | .bam.bai 2,535 files · 16.1 MiB | .bam.bas 2,535 files · 4.3 MiB
+  Outside all 15 layouts: 21,046 files · 10.0 TiB · 1 empty, invalid or folder-marker name
+  e.g. data/HG00096/sequence_read/SRR062634_1.filt.fastq.gz

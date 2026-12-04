@@ -1,0 +1,72 @@
+# targets-no-bucket: a URI that names no recorded Bucket is refused with
+# the next step, which for S3 has the flag adding an S3 bucket needs. Two
+# S3 Buckets can have one bucket name at different endpoints; the URI then
+# names neither, and the refusal lists both slugs.
+
+
+varve machine edit --slug devbox
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+varve register archive:atlas/2026/ --no-refresh
+
+! varve show gs://example-nowhere/atlas
+status 1
+empty stdout
+cmp stderr want/no-such-bucket.txt
+
+! varve show s3://example-nowhere/atlas
+status 1
+empty stdout
+cmp stderr want/no-such-s3-bucket.txt
+
+# With a region in place of REGION the step runs.
+varve storage add s3://example-nowhere --s3-region eu-west-1
+capture NOWHERE stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/nowhere-added.txt NOWHERE ADDED
+varve storage remove example-nowhere
+
+! varve show gs://example-nowhere/atlas -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "STORAGE_NOT_FOUND" and .error.details.storage == "gs://example-nowhere/atlas"'
+
+varve storage add s3://example-archive --slug archive-lab --s3-region us-east-1 --endpoint-url https://minio.lab.example:9000
+! varve show s3://example-archive/atlas/2026/
+status 1
+empty stdout
+cmp stderr want/two-buckets.txt
+! varve show s3://example-archive/atlas/2026/ -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST"'
+varve show archive:atlas/2026/ -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/prefix.txt BK
+
+-- want/prefix.txt --
+["@BK@","atlas/2026/"]
+-- want/no-such-bucket.txt --
+error: gs://example-nowhere/atlas names no Bucket of this record
+  to add it: varve storage add gs://example-nowhere
+-- want/no-such-s3-bucket.txt --
+error: s3://example-nowhere/atlas names no Bucket of this record
+  to add it: varve storage add s3://example-nowhere --s3-region REGION
+-- want/nowhere-added.txt --
+Added Bucket example-nowhere
+Address:              example-nowhere:
+Slug:                 example-nowhere
+ID:                   @NOWHERE@
+Kind:                 bucket
+Protocol:             s3
+URI:                  s3://example-nowhere
+Live listing:         on
+Inventory retention:  two
+Inventory:            none
+Cloud account:        none
+Region:               eu-west-1
+Added:                @ADDED@
+Updated:              @ADDED@
+-- want/two-buckets.txt --
+error: s3://example-archive/atlas/2026/ names 2 Buckets (archive, archive-lab); name one by its slug

@@ -1,0 +1,44 @@
+# output-empty: a list with no row is no error. A table and -o wide print
+# nothing on standard output and a note on standard error, for find and
+# for search; -o tsv prints the header row alone, and -o json the answer
+# with no item. With --group-by there is no value, no row and no header.
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve register archive:atlas/2026/ --no-refresh --tag project=atlas -d 'Results kept for the paper'
+
+varve find archive:nothing/
+empty stdout
+stderr '\Anote: no registered paths match\n\z'
+varve find archive:nothing/ -o wide
+empty stdout
+stderr '\Anote: no registered paths match\n\z'
+varve search no-such-word-anywhere
+empty stdout
+stderr '\Anote: no registered paths match\n\z'
+varve find archive:nothing/ -o tsv
+empty stderr
+cmp stdout want/header.tsv
+varve find archive:nothing/ -o json
+empty stderr
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+
+# Words that nothing holds are the same list with no row. A word of the
+# description finds the path, so it is the words that found none.
+varve search missing-word-9z
+empty stdout
+varve search missing-word-9z -o json
+empty stderr
+stdin stdout
+exec jq -e 'has("total") and .total == 0 and .items == []'
+varve search paper
+stdout '^archive:atlas/2026/ '
+
+varve find archive:nothing/ --group-by project
+empty stdout
+varve find archive:nothing/ --group-by project -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == [] and .groups.project.total_values == 0 and .groups.project.values == []'
+
+-- want/header.tsv --
+storage_id	path	kind	file_count	size_bytes	observed_at	allocated_bytes	last_modified_at	coverage	registered_at	tags	description	unsized_files	unmeasured_entries

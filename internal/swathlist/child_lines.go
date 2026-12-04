@@ -1,0 +1,234 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package swathlist
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+
+	swath "github.com/varveio/swath/command"
+	swathlocal "github.com/varveio/swath/source/local"
+)
+
+// ErrListingLost is a listing child that ended without saying how its
+// listing ended: its lines stopped before the end line, or one of them is
+// not a listing message. Such a listing never reads as one that completed.
+var ErrListingLost = errors.New("the listing child ended without saying how its listing ended")
+
+// ListingEnd is how a listing child said its listing ended.
+type ListingEnd struct {
+	// VolumeID is the identity observed on the root of a completed local listing.
+	VolumeID *swathlocal.VolumeID
+
+	// Result is swath's result of the listing. Of a resume
+	// (ByCommandLine) only ExitCode is known.
+	Result swath.ListResult
+
+	// Err is nil for a listing that completed. Otherwise its message is
+	// the one swath gave, and it matches with errors.Is each of swath's
+	// stable reasons (listingReasons) that the child's error matched.
+	Err error
+
+	// ByCommandLine is a resume, which the child runs through swath's
+	// command line (resumeByCommandLine): its outcome is in its report.
+	ByCommandLine bool
+}
+
+// listingReasons are swath's stable reasons a listing's error carries from
+// the child to the parent, by the name its end line gives each.
+var listingReasons = []struct {
+	name   string
+	reason error
+}{
+	{name: "output_in_use", reason: swath.ErrOutputInUse},
+	{name: "source_not_found", reason: swath.ErrSourceNotFound},
+	{name: "source_denied", reason: swath.ErrSourceDenied},
+	{name: "usage", reason: swath.ErrUsage},
+}
+
+// childLine is one line a listing child writes on its standard output: its
+// listing's progress, or, last, how its listing ended.
+type childLine struct {
+	Progress *swath.ListProgress `json:"progress,omitempty"`
+	End      *endLine            `json:"end,omitempty"`
+}
+
+// endLine is ListingEnd as a child's last line gives it.
+type endLine struct {
+	VolumeID      *swathlocal.VolumeID `json:"volume_id,omitempty"`
+	Status        swath.ListStatus     `json:"status"`
+	Class         string               `json:"class"`
+	Cause         string               `json:"cause,omitempty"`
+	ExitCode      int                  `json:"exit_code"`
+	Resumable     bool                 `json:"resumable"`
+	Complete      bool                 `json:"complete"`
+	Reasons       []string             `json:"reasons,omitempty"`
+	Message       string               `json:"message,omitempty"`
+	ByCommandLine bool                 `json:"by_command_line,omitempty"`
+}
+
+// endLineOf is the end line of a listing swath.List ended with result and
+// err.
+func endLineOf(result swath.ListResult, err error) *endLine {
+	line := &endLine{
+		Status:    result.Status,
+		Class:     result.Class,
+		Cause:     result.Cause,
+		ExitCode:  result.ExitCode,
+		Resumable: result.Resumable,
+		Complete:  result.Complete,
+	}
+	if err == nil {
+		return line
+	}
+
+	line.Message = err.Error()
+	for _, known := range listingReasons {
+		if errors.Is(err, known.reason) {
+			line.Reasons = append(line.Reasons, known.name)
+		}
+	}
+	return line
+}
+
+// listingEnd is the ListingEnd the line gives.
+func (line *endLine) listingEnd() ListingEnd {
+	end := ListingEnd{
+		Result: swath.ListResult{
+			Status:    line.Status,
+			Class:     line.Class,
+			Cause:     line.Cause,
+			ExitCode:  line.ExitCode,
+			Resumable: line.Resumable,
+			Complete:  line.Complete,
+		},
+		ByCommandLine: line.ByCommandLine,
+		VolumeID:      line.VolumeID,
+	}
+	if line.Status == swath.ListCompleted || line.ByCommandLine {
+		return end
+	}
+
+	failure := &listingError{message: line.Message}
+	for _, known := range listingReasons {
+		for _, name := range line.Reasons {
+			if name == known.name {
+				failure.reasons = append(failure.reasons, known.reason)
+			}
+		}
+	}
+	end.Err = failure
+	return end
+}
+
+// listingError is the error of a listing that did not complete, as its
+// child's end line gave it.
+type listingError struct {
+	message string
+	reasons []error
+}
+
+func (failure *listingError) Error() string {
+	return failure.message
+}
+
+// Unwrap returns swath's reasons the listing's error matched.
+func (failure *listingError) Unwrap() []error {
+	return failure.reasons
+}
+
+// lineWriter writes a child's lines. Once a write fails, as it does when
+// the parent has gone, it writes nothing more and the listing goes on.
+type lineWriter struct {
+	output io.Writer
+	failed bool
+}
+
+func (writer *lineWriter) write(line childLine) {
+	if writer.failed {
+		return
+	}
+	content, err := json.Marshal(line)
+	if err == nil {
+		_, err = writer.output.Write(append(content, '\n'))
+	}
+	writer.failed = err != nil
+}
+
+// readEnd reads the lines of a child asked for a resume (resume) or a
+// fresh listing until its end line and returns how its listing ended.
+// Lines that stop before the end line, a last line cut off before its
+// newline included, or a line that is not a listing message of the
+// listing asked for, are an error matching ErrListingLost.
+func readEnd(lines io.Reader, resume bool) (ListingEnd, error) {
+	reader := bufio.NewReader(lines)
+	for {
+		content, err := reader.ReadBytes('\n')
+		if errors.Is(err, io.EOF) {
+			if len(content) > 0 {
+				return ListingEnd{}, fmt.Errorf("%w: its last line was cut off", ErrListingLost)
+			}
+			return ListingEnd{}, fmt.Errorf("%w: its lines stopped before the end line", ErrListingLost)
+		}
+		if err != nil {
+			return ListingEnd{}, fmt.Errorf("%w: %w", ErrListingLost, err)
+		}
+
+		line, err := decodeLine(content, resume)
+		if err != nil {
+			return ListingEnd{}, fmt.Errorf("%w: %w: %w", ErrListingLost, errNotAMessage, err)
+		}
+		if line.End != nil {
+			return line.End.listingEnd(), nil
+		}
+	}
+}
+
+// errNotAMessage is a child's line that is not a listing message; with it
+// readEnd's error is a child that cannot be read, not one whose lines
+// stopped.
+var errNotAMessage = errors.New("a line that is not a listing message")
+
+// decodeLine decodes one line of a child asked for a resume (resume) or a
+// fresh listing: exactly one JSON value, refusing a member it does not
+// know, that is either progress or an end, never both. An end is
+// ByCommandLine exactly when the child was asked for a resume, never as
+// the child says otherwise: a fresh listing's end has one of swath's
+// statuses; a resume's has none, as its outcome is in its report.
+func decodeLine(content []byte, resume bool) (childLine, error) {
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	var line childLine
+	if err := decoder.Decode(&line); err != nil {
+		return childLine{}, err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return childLine{}, errors.New("more than one value")
+	}
+
+	switch {
+	case line.Progress == nil && line.End == nil:
+		return childLine{}, errors.New("neither progress nor an end")
+	case line.Progress != nil && line.End != nil:
+		return childLine{}, errors.New("both progress and an end")
+	case line.End != nil && line.End.ByCommandLine != resume:
+		return childLine{}, fmt.Errorf("an end that says by_command_line is %t of a listing whose resume is %t", line.End.ByCommandLine, resume)
+	case line.End != nil && !resume && !knownStatus(line.End.Status):
+		return childLine{}, fmt.Errorf("an end of unknown status %d", line.End.Status)
+	}
+	return line, nil
+}
+
+// knownStatus reports whether status is one swath.List ends with.
+func knownStatus(status swath.ListStatus) bool {
+	switch status {
+	case swath.ListCompleted, swath.ListCanceled, swath.ListFailed:
+		return true
+	}
+	return false
+}

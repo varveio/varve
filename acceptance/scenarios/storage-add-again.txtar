@@ -1,0 +1,193 @@
+# storage-add-again: adding a folder of a disk that is already recorded
+# adds nothing. The same folder again is safe: nothing is added, changed
+# or read, with the slug or without it. Another folder is registered in
+# the same Filesystem.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+cp $SCENARIO_HELPERS/targets-local-file-uri.jq file-uri.jq
+cp $SCENARIO_HELPERS/targets-local-view.jq view.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk whose top already carries a .varveio-fs belongs to some record,
+# and varve rightly refuses to add it to this one. where.sh then makes the
+# program storage-on-a-marked-disk. A condition names a program bare, so
+# PATH is that program's folder alone while the condition is read.
+exec sh where.sh marker storage-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:storage-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+# MOUNT is the mount point that holds this folder, MOUNTURI its file://
+# URI escaped as varve escapes a path, and LAB the registered path of lab,
+# all worked out without Varve.
+exec sh where.sh native-mount
+capture MOUNT stdout
+[!windows] env URIPATH=$MOUNT
+[windows] exec sh where.sh mount-uri-path
+[windows] capture URIPATH stdout
+exec jq -n -r --arg path $URIPATH -f file-uri.jq
+capture MOUNTURI stdout
+exec jq -n --arg mount $MOUNT '$mount'
+capture MOUNTJSON stdout
+exec sh lab-path.sh
+capture LAB stdout
+[darwin] env MAC=true
+[!darwin] env MAC=false
+exec jq -n -r --arg lab $LAB '$lab | sub("lab$"; "other")'
+capture OTHER stdout
+
+varve machine edit --slug devbox
+capture MCH stdout '^ID: +(mch_[0-9a-v]{19}[0g])$'
+varve storage add lab --slug work
+capture FS stdout '^ID: +(fs_[0-9a-v]{19}[0g])$'
+varve storage show work -o json
+cp stdout work.json
+varve show lab -o json
+cp stdout lab.json
+
+varve storage add lab --slug work
+stdout '\AFilesystem work is already added\n'
+stdout '^work:'${LAB@R}' is already registered\n\z'
+
+varve storage add lab -o json
+cp stdout got.json
+exec jq -S --argjson mac $MAC -f view.jq got.json
+cmpvars stdout want/work-repeat.json LAB FS MCH MOUNTJSON MOUNTURI
+
+# The repeat hands back the storage and the registered path as they were,
+# to the last digit: the same IDs, the same times, the same observation.
+exec jq -e --slurpfile work work.json --slurpfile lab lab.json '.storage == $work[0] and .registration_result.registration == $lab[0]' got.json
+
+varve storage add other -o json
+cp stdout got.json
+exec jq -S --argjson mac $MAC -f view.jq got.json
+cmpvars stdout want/other-added.json OTHER FS MCH MOUNTJSON MOUNTURI
+exec jq -e --slurpfile work work.json '.storage == $work[0]' got.json
+
+# Still one Filesystem in the record, as it was before the repeats.
+varve storage list -o json
+stdin stdout
+exec jq -e --slurpfile work work.json 'has("next_cursor") and .total == 1 and .next_cursor == null and .items == $work'
+
+# Nothing in lab was written by any of it.
+cmp lab/.varveio-fs marker.orig
+exists lab/atlas/README.md
+exists lab/atlas/runs/42/result.txt
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab/.varveio-fs --
+fs_d6jc2s8fctc5g3p2m7g0
+-- marker.orig --
+fs_d6jc2s8fctc5g3p2m7g0
+-- other/notes.txt --
+Notes.
+-- want/work-repeat.json --
+{
+  "created": false,
+  "marker": null,
+  "registration_result": {
+    "changed": false,
+    "created": false,
+    "refresh": {
+      "error": null,
+      "outcome": "skipped",
+      "source": null
+    },
+    "registration": {
+      "attributes": {},
+      "description": null,
+      "effective_tags": {},
+      "observation": {
+        "coverage": "full",
+        "kind": "directory",
+        "source": "live"
+      },
+      "path": "@LAB@",
+      "registered_at": "TIME",
+      "storage_id": "@FS@",
+      "tags": {},
+      "updated_at": "TIME"
+    }
+  },
+  "storage": {
+    "anonymous": false,
+    "cloud_account_id": null,
+    "created_at": "TIME",
+    "description": null,
+    "id": "@FS@",
+    "inventory_id": null,
+    "inventory_retention": "two",
+    "inventory_use": null,
+    "kind": "filesystem",
+    "live_listing": true,
+    "pricing": null,
+    "protocol": null,
+    "settings": {
+      "boot_volume_group": null,
+      "machine_id": "@MCH@",
+      "marker_required": false,
+      "path": @MOUNTJSON@
+    },
+    "slug": "work",
+    "tags": {},
+    "updated_at": "TIME",
+    "uri": "@MOUNTURI@"
+  }
+}
+-- want/other-added.json --
+{
+  "created": false,
+  "marker": null,
+  "registration_result": {
+    "changed": true,
+    "created": true,
+    "refresh": {
+      "error": null,
+      "outcome": "succeeded",
+      "source": "live"
+    },
+    "registration": {
+      "attributes": {},
+      "description": null,
+      "effective_tags": {},
+      "observation": {
+        "coverage": "full",
+        "kind": "directory",
+        "source": "live"
+      },
+      "path": "@OTHER@",
+      "registered_at": "TIME",
+      "storage_id": "@FS@",
+      "tags": {},
+      "updated_at": "TIME"
+    }
+  },
+  "storage": {
+    "anonymous": false,
+    "cloud_account_id": null,
+    "created_at": "TIME",
+    "description": null,
+    "id": "@FS@",
+    "inventory_id": null,
+    "inventory_retention": "two",
+    "inventory_use": null,
+    "kind": "filesystem",
+    "live_listing": true,
+    "pricing": null,
+    "protocol": null,
+    "settings": {
+      "boot_volume_group": null,
+      "machine_id": "@MCH@",
+      "marker_required": false,
+      "path": @MOUNTJSON@
+    },
+    "slug": "work",
+    "tags": {},
+    "updated_at": "TIME",
+    "uri": "@MOUNTURI@"
+  }
+}

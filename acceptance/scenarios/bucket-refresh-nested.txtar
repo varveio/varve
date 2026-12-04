@@ -1,0 +1,187 @@
+# A refresh of a registered prefix inside a registered prefix, then of the
+# prefix around it: the second covers the first. Straight after, at both
+# prefixes, at the prefixes above them and at the Bucket, `ls`, `du`
+# and `find` print what a fresh inventory of the same bucket gives.
+#
+# The bucket is example-lake, served by provider.py from bucket.json, which
+# lake.py writes. Each object is a second newer than the one before it in
+# key order:
+#
+#   top.txt                1 B   STANDARD
+#   reg/x.txt              2 B   STANDARD
+#   reg/mid/f-1/c.txt      5 B   STANDARD     sorts before reg/mid/f/
+#   reg/mid/f.txt          3 B   STANDARD     so does this
+#   reg/mid/f/a.txt        4 B   STANDARD
+#   reg/mid/f/b.txt        8 B   GLACIER
+#   reg/mid/f/e-0000 … e-1049    1,050 empty objects, so that `ls` of
+#                                f/ has more than one page
+#   reg/mid/f/sub/d.bin   16 B   STANDARD_IA
+#   reg/mid/f0.txt         6 B   STANDARD     sorts after reg/mid/f/
+#
+# oracle.sh compares each answer saved in p/ after the refresh with the
+# same command's answer saved in o/ after the fresh inventory, leaving out
+# only what two inventories legitimately differ in: the inventory's ID,
+# the times of a listing or of an observation, and where a figure came
+# from. reg/mid/ is the one prefix here that is not registered.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/refresh-oracle.sh oracle.sh
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+env TZ=UTC
+mkdir p o
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve register lake:reg/ --tag owner=dana
+varve register lake:reg/mid/f/ --tag owner=lee
+capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+varve register lake:reg/mid/f/sub/
+capture SUBREGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+varve inventory create lake
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1,058 files, 45 B\), in use\n\z'
+capture INV stdout '\A(inv_[0-9a-v]{19}[0g]) '
+
+exec python3 lake.py put reg/mid/f/sub/s2.txt 10 STANDARD
+varve refresh lake:reg/mid/f/sub/
+capture SUBMEASURED stdout '^Path measured: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC), live$'
+cmpvars stdout want/refresh-sub.txt SUBREGISTERED SUBMEASURED
+
+# The refresh of f/ covers the one of sub/ before it.
+exec python3 lake.py put reg/mid/f/t2.txt 20 STANDARD
+exec python3 lake.py delete reg/mid/f/sub/d.bin
+varve register lake:reg/mid/f/
+capture LISTED stdout '^Path measured: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC), inventory '
+cmpvars stdout want/register.txt REGISTERED LISTED INV
+varve refresh lake:reg/mid/f/
+capture MEASURED stdout '^Path measured: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC), live$'
+cmpvars stdout want/refresh.txt REGISTERED MEASURED
+
+varve ls lake:reg/mid/f/ --all -o json
+cp stdout p/folder-ls.json
+varve du lake:reg/mid/f/ -d 9 -o json
+cp stdout p/folder-du.json
+varve find lake:reg/mid/f/ -o json
+cp stdout p/folder-find.json
+varve find lake:reg/mid/f/ --group-by owner -o json
+cp stdout p/folder-group.json
+varve ls lake:reg/ --all -o json
+cp stdout p/reg-ls.json
+varve du lake:reg/ -d 9 -o json
+cp stdout p/reg-du.json
+varve find lake:reg/ -o json
+cp stdout p/reg-find.json
+varve find lake:reg/ --group-by owner -o json
+cp stdout p/reg-group.json
+varve ls lake:reg/mid/ --all -o json
+cp stdout p/unreg-ls.json
+varve du lake:reg/mid/ -d 9 -o json
+cp stdout p/unreg-du.json
+varve find lake:reg/mid/ -o json
+cp stdout p/unreg-find.json
+varve find lake:reg/mid/ --group-by owner -o json
+cp stdout p/unreg-group.json
+varve ls lake: --all -o json
+cp stdout p/bucket-ls.json
+varve du lake: -d 9 -o json
+cp stdout p/bucket-du.json
+varve find lake: -o json
+cp stdout p/bucket-find.json
+varve find lake: --group-by owner -o json
+cp stdout p/bucket-group.json
+varve ls lake:reg/mid/f/sub/ --all -o json
+cp stdout p/sub-ls.json
+varve du lake:reg/mid/f/sub/ -d 9 -o json
+cp stdout p/sub-du.json
+varve find lake:reg/mid/f/sub/ -o json
+cp stdout p/sub-find.json
+varve find lake:reg/mid/f/sub/ --group-by owner -o json
+cp stdout p/sub-group.json
+
+exec jq -e '.subtree | .file_count == 1 and .size_bytes == 10' p/sub-du.json
+exec jq -e '.subtree | .file_count == 1054 and .size_bytes == 42' p/folder-du.json
+exec jq -e '.subtree | .file_count == 1057 and .size_bytes == 56' p/unreg-du.json
+exec jq -e '.subtree | .file_count == 1058 and .size_bytes == 58' p/reg-du.json
+exec jq -e '.subtree | .file_count == 1059 and .size_bytes == 59' p/bucket-du.json
+
+varve inventory create lake
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1,059 files, 59 B\), in use\n\z'
+varve ls lake:reg/mid/f/ --all -o json
+cp stdout o/folder-ls.json
+varve du lake:reg/mid/f/ -d 9 -o json
+cp stdout o/folder-du.json
+varve find lake:reg/mid/f/ -o json
+cp stdout o/folder-find.json
+varve find lake:reg/mid/f/ --group-by owner -o json
+cp stdout o/folder-group.json
+varve ls lake:reg/ --all -o json
+cp stdout o/reg-ls.json
+varve du lake:reg/ -d 9 -o json
+cp stdout o/reg-du.json
+varve find lake:reg/ -o json
+cp stdout o/reg-find.json
+varve find lake:reg/ --group-by owner -o json
+cp stdout o/reg-group.json
+varve ls lake:reg/mid/ --all -o json
+cp stdout o/unreg-ls.json
+varve du lake:reg/mid/ -d 9 -o json
+cp stdout o/unreg-du.json
+varve find lake:reg/mid/ -o json
+cp stdout o/unreg-find.json
+varve find lake:reg/mid/ --group-by owner -o json
+cp stdout o/unreg-group.json
+varve ls lake: --all -o json
+cp stdout o/bucket-ls.json
+varve du lake: -d 9 -o json
+cp stdout o/bucket-du.json
+varve find lake: -o json
+cp stdout o/bucket-find.json
+varve find lake: --group-by owner -o json
+cp stdout o/bucket-group.json
+varve ls lake:reg/mid/f/sub/ --all -o json
+cp stdout o/sub-ls.json
+varve du lake:reg/mid/f/sub/ -d 9 -o json
+cp stdout o/sub-du.json
+varve find lake:reg/mid/f/sub/ -o json
+cp stdout o/sub-find.json
+varve find lake:reg/mid/f/sub/ --group-by owner -o json
+cp stdout o/sub-group.json
+
+exec sh oracle.sh same
+
+-- want/refresh-sub.txt --
+Refreshed lake:reg/mid/f/sub/ (2 files, 26 B)
+Path:           lake:reg/mid/f/sub/
+Registered:     @SUBREGISTERED@
+Tags:           owner=lee  (from lake:reg/mid/f/)
+Path measured:  @SUBMEASURED@, live
+Kind:           prefix
+Coverage:       full
+Files:          2
+Size:           26 B
+Modified:       2026-11-21 10:01 UTC
+-- want/register.txt --
+lake:reg/mid/f/ is already registered
+Path:           lake:reg/mid/f/
+Registered:     @REGISTERED@
+Tags:           owner=lee
+Path measured:  @LISTED@, inventory @INV@
+Kind:           prefix
+Coverage:       full
+Files:          1,054
+Size:           38 B
+Modified:       2026-11-21 10:01 UTC
+-- want/refresh.txt --
+Refreshed lake:reg/mid/f/ (1,054 files, 42 B)
+Path:           lake:reg/mid/f/
+Registered:     @REGISTERED@
+Tags:           owner=lee
+Path measured:  @MEASURED@, live
+Kind:           prefix
+Coverage:       full
+Files:          1,054
+Size:           42 B
+Modified:       2026-11-21 10:02 UTC

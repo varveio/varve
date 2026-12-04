@@ -1,0 +1,7 @@
+type: string
+description: >-
+  A `StorageID` that is a Filesystem's (`fs_`), where a member can
+  name no Bucket. Read in either letter case and answered in
+  lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+pattern: '^[Ff][Ss]_[0-9A-Va-v]{19}[0Gg]$'
+example: fs_d6jc2s8fctc5g3p2m7g0

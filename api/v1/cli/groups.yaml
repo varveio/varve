@@ -1,0 +1,7 @@
+groups:
+  - id: paths
+    title: Paths
+  - id: things
+    title: Things you set up
+  - id: other
+    title: Other

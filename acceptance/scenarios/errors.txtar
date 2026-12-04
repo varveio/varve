@@ -1,0 +1,112 @@
+# errors: the first errors a newcomer meets, before anything is set up,
+# each with its sentence, the step it names and exit code 1 for a failed
+# command. A folder of this machine is in no Filesystem yet: the step adds
+# the disk of a folder that exists, and shows this machine's disks for one
+# that does not. Asking creates no record.
+
+cp $SCENARIO_HELPERS/interface-output-plain.sh plain.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk whose top has a .varveio-fs belongs to some other record, and a
+# step puts in quotes a path that a shell would not read as one word,
+# which the steps below do not expect: either skips the scenario. PATH is
+# bin alone while the conditions are read.
+exec sh where.sh marker errors-on-a-marked-disk
+exec sh plain.sh errors-in-a-folder-to-quote
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:errors-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:errors-in-a-folder-to-quote] skip 'the path of the work directory holds a character that a shell does not read as part of a word'
+env PATH=$HOSTPATH
+
+# HERE is this folder as the system resolves it.
+exec sh where.sh here
+[!windows] capture HERE stdout '^(/.*)$'
+[windows] capture HERE stdout '^([A-Za-z]:\\.*)$'
+[windows] env SEP='\'
+[!windows] env SEP='/'
+[windows] env QUOTE='"'
+[!windows] env QUOTE=''''
+
+! varve show lab/atlas
+status 1
+empty stdout
+cmpvars stderr want/no-disk.txt HERE SEP
+absent $VARVE_HOME
+
+# With -o json the same failure is the contract's error object.
+! varve show lab/atlas -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "STORAGE_NOT_FOUND" and .error.details.storage == $ENV.HERE + $ENV.SEP + "lab" + $ENV.SEP + "atlas"'
+
+# A step is a command that runs as it is printed: a path with a space is
+# in quotes there, and bare in the sentence.
+mkdir 'lab/my runs'
+! varve show 'lab/my runs'
+status 1
+empty stdout
+cmpvars stderr want/no-disk-space.txt HERE SEP QUOTE
+absent $VARVE_HOME
+
+! varve show lab/absent
+status 1
+empty stdout
+cmpvars stderr want/no-disk-absent.txt HERE SEP
+absent $VARVE_HOME
+! varve summary lab/absent
+status 1
+empty stdout
+cmpvars stderr want/no-disk-absent.txt HERE SEP
+absent $VARVE_HOME
+! varve find lab
+status 1
+empty stdout
+cmpvars stderr want/no-disk-lab.txt HERE SEP
+
+! varve machine show
+status 1
+empty stdout
+cmp stderr want/no-machine.txt
+absent $VARVE_HOME
+! varve storage show work
+status 1
+empty stdout
+cmp stderr want/no-such-storage.txt
+
+# With a machine, find asks what is registered under a folder, and under
+# one in no Filesystem nothing is: no row and no error, the note of a list
+# with no row. show names one path, and still needs its disk.
+varve machine edit --slug devbox
+varve find lab
+empty stdout
+stderr '\Anote: no registered paths match\n\z'
+varve find lab -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+! varve show lab/atlas
+status 1
+empty stdout
+cmpvars stderr want/no-disk.txt HERE SEP
+
+-- lab/atlas/runs/42/result.txt --
+ok
+-- want/no-disk.txt --
+error: @HERE@@SEP@lab@SEP@atlas is not in a Filesystem of this record
+  to add its disk: varve storage add @HERE@@SEP@lab@SEP@atlas
+-- want/no-disk-space.txt --
+error: @HERE@@SEP@lab@SEP@my runs is not in a Filesystem of this record
+  to add its disk: varve storage add @QUOTE@@HERE@@SEP@lab@SEP@my runs@QUOTE@
+-- want/no-disk-absent.txt --
+error: @HERE@@SEP@lab@SEP@absent is not in a Filesystem of this record
+  to see this machine's disks: varve machine mounts
+-- want/no-disk-lab.txt --
+error: @HERE@@SEP@lab is not in a Filesystem of this record
+  to add its disk: varve storage add @HERE@@SEP@lab
+-- want/no-machine.txt --
+error: this record has no machine yet
+  to name it: varve machine edit --slug SLUG
+-- want/no-such-storage.txt --
+error: no Filesystem or Bucket is called "work"
+  to see what is recorded: varve storage list

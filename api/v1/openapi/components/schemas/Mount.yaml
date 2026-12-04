@@ -1,0 +1,119 @@
+type: object
+description: >-
+  One mounted filesystem of a machine, and whether to add it as a
+  Filesystem.
+required:
+  - path
+  - label
+  - docker_volume
+  - device
+  - filesystem_type
+  - kind
+  - space
+  - container_root
+  - parent_path
+  - covered_by
+  - omitted_mount_count
+  - omitted_reason
+  - recommendation
+  - marker_recommended
+  - storage_id
+properties:
+  path:
+    type: string
+    description: The absolute mount point, which `addStorage` takes as `settings.path`.
+  label:
+    type: string
+    nullable: true
+    description: The volume's label where the platform gives one; otherwise null.
+  docker_volume:
+    type: string
+    nullable: true
+    description: The name of the Docker volume mounted here; otherwise null.
+  device:
+    type: string
+    description: What is mounted, as the mount table gives it.
+  filesystem_type:
+    type: string
+    description: The filesystem's type, as the mount table gives it, such as `ext4` or `apfs`.
+  kind:
+    $ref: 'MountKind.yaml'
+  space:
+    oneOf:
+      - $ref: 'Space.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Space
+    description: >-
+      The disk's space now, read for this answer and kept nowhere.
+      Null for a mount of part of a device and for a share, which
+      would report the whole device's figures.
+  container_root:
+    type: boolean
+    description: True for a container's own root, which is lost when the container is rebuilt.
+  parent_path:
+    type: string
+    nullable: true
+    description: The mount point of the nearest mount whose tree holds this one; null at the top.
+  covered_by:
+    type: string
+    nullable: true
+    description: >-
+      The mount point of the mount above whose walk already counts
+      this one, because both are one device; otherwise null. Such a
+      mount is not recommended.
+  omitted_mount_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: How many mounts directly under this one a walk of it leaves out.
+  omitted_reason:
+    oneOf:
+      - $ref: 'MountOmittedReason.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: MountOmittedReason
+    description: >-
+      Set when the Filesystem at this mount deliberately leaves out
+      part of the disk. Otherwise null.
+  recommendation:
+    type: string
+    description: >-
+      `add`: worth adding as a Filesystem. `skip`: listed, not
+      recommended. `hide`: returned only with `all`, such as a
+      system or memory mount.
+    enum: [add, skip, hide]
+  marker_recommended:
+    type: boolean
+    nullable: true
+    description: >-
+      Whether to write a marker when adding it: true for a volume
+      that can show up somewhere else, such as a removable disk or a
+      share. Null where no marker can be written, such as a
+      read-only mount.
+  storage_id:
+    oneOf:
+      - $ref: 'StorageID.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: StorageID
+    description: The Filesystem recorded at this mount; null when none is.
+example:
+  path: /mnt/work
+  label: null
+  docker_volume: null
+  device: /dev/nvme1n1p1
+  filesystem_type: ext4
+  kind: local
+  space:
+    total_bytes: 1000204886016
+    free_bytes: 412316860416
+    available_bytes: 361301037056
+  container_root: false
+  parent_path: /
+  covered_by: null
+  omitted_mount_count: 0
+  omitted_reason: null
+  recommendation: add
+  marker_recommended: false
+  storage_id: fs_d6jc2s8fctc5g3p2m7g0

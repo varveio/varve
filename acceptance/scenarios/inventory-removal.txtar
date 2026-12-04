@@ -1,0 +1,189 @@
+# With --force a storage is removed with its inventories: their rows go,
+# and so do the listing files Varve itself wrote. A listing made elsewhere
+# and attached is left where it is, to the last byte, and the answer says
+# where; so is a file that a person put in an inventory's folder.
+
+cp $SCENARIO_HELPERS/copy-listing.sh copy-listing.sh
+cp $SCENARIO_HELPERS/folders.sh folders.sh
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/place-inventory.jq place.jq
+cp $SCENARIO_HELPERS/tree.sh tree.sh
+cp $SCENARIO_HELPERS/views.jq views.jq
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+exec sh where.sh native-mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped. The helpers make the program named, and PATH is the scenario's
+# own bin alone while the condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+# Another record, with its own home, lists the same disk. Its inventory's
+# folder, copied to ext, is a listing made elsewhere for this record.
+env VARVE_HOME=$WORK/other-home
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve inventory create work
+exec sh copy-listing.sh other-home ext
+env VARVE_HOME=$WORK/.varve-home
+exec sh tree.sh ext
+cp stdout ext-before.txt
+exec sh tree.sh other-home/inventories
+cp stdout other-before.txt
+
+# Two inventories: one that Varve lists itself, and the listing in ext,
+# attached where it is and put in use.
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/data
+varve inventory create work
+varve inventory import work ext
+varve inventory list work -o json
+cp stdout list.json
+exec jq -e '.total == 2 and (.items | map([.ownership, .in_use])) == [["external", true], ["managed", false]]' list.json
+exec sh folders.sh list.json
+! stdout gone
+
+# Attaching the listing changed nothing in it, entry for entry.
+exec sh tree.sh ext
+cmp stdout ext-before.txt
+exec sh tree.sh other-home/inventories
+cmp stdout other-before.txt
+
+# Varve's own listing has files, and a person adds a note beside them.
+exec sh tree.sh .varve-home/inventories
+stdout '^file '
+exec sh note.sh list.json
+
+# Nothing counted is registered: lab/data, and lab, which storage add
+# made, are unregistered, and Varve's own folder, tagged by a person, is
+# untagged again. The answer counts no path and both inventories, and says
+# where the one is that Varve did not write.
+varve unregister lab/data
+varve unregister lab
+varve tag .varve-home/inventories keep=yes
+varve untag .varve-home/inventories keep
+varve storage remove work --force -o json
+cp stdout got.json
+exec jq -S --slurpfile place place.json --arg view removal -f views.jq got.json
+stdin stdout
+exec jq -S 'del(.storage.settings.volume_id)'
+cmp stdout want/removed.json
+
+# Of the files under inventories only the person's note is left, as it was.
+exec sh listing-files.sh .varve-home
+stdout '\A\.varve-home/inventories/fs_[0-9a-v]{19}[0g]/inv_[0-9a-v]{19}[0g]/a-note-of-mine\.txt\n\z'
+exec sh note.sh list.json check
+stdout '^1 file, the note, as it was$'
+
+# The listing made elsewhere, and the other record's files, are as they were.
+exec sh tree.sh ext
+cmp stdout ext-before.txt
+exec sh tree.sh other-home/inventories
+cmp stdout other-before.txt
+
+# The rows went with the storage. Added again, the disk has no inventory,
+# and no folder of an inventory is registered.
+varve storage add lab --slug work
+varve inventory list -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+varve find --include-varve --tag varve.contents=inventories -o json
+stdin stdout
+exec jq -e '.total == 0 and .items == []'
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/sub/c.txt --
+beta
+-- listing-files.sh --
+# Prints every file under the folder inventories of the record's home $1,
+# whatever kind of file it is, and nothing when there is none or the
+# folder is not there. Folders are not printed.
+set -eu
+if [ -d "$1/inventories" ]; then
+	find "$1/inventories" ! -type d | LC_ALL=C sort
+fi
+-- note.sh --
+# Puts a person's file in the folder of the managed inventory that the
+# list $1 names, as varve printed it. With a second word it checks
+# instead: that the file is there with what it held, and that it is the
+# only file left in the folder.
+set -eu
+folder=$(jq -r '.items[] | select(.ownership == "managed") | .location' "$1")
+case $folder in
+/*|[A-Za-z]:\\*) ;;
+*)
+	echo "note.sh: expected one managed inventory with an absolute location, got: $folder" >&2
+	exit 1
+	;;
+esac
+
+if [ $# -eq 1 ]; then
+	printf 'mine, not the lister'"'"'s\n' >"$folder/a-note-of-mine.txt"
+	exit 0
+fi
+
+held=$(cat "$folder/a-note-of-mine.txt")
+if [ "$held" != "mine, not the lister's" ]; then
+	echo "note.sh: the note holds: $held" >&2
+	exit 1
+fi
+count=$(find "$folder" ! -type d | wc -l)
+echo "$((count + 0)) file, the note, as it was"
+-- want/removed.json --
+{
+  "external_inventory_locations": [
+    "EXT"
+  ],
+  "inventory_count": 2,
+  "marker_path": null,
+  "path_count": 0,
+  "storage": {
+    "anonymous": false,
+    "cloud_account_id": null,
+    "created_at": "TIME",
+    "description": null,
+    "id": "FS",
+    "inventory_id": "INV",
+    "inventory_retention": "two",
+    "inventory_use": {
+      "location": "EXT",
+      "manifest_digest": "DIGEST",
+      "published_at": "TIME",
+      "put_in_use_at": "TIME",
+      "space": {
+        "available_bytes": "AVAILABLE",
+        "free_bytes": "FREE",
+        "measured_at": "TIME",
+        "total_bytes": "TOTAL"
+      }
+    },
+    "kind": "filesystem",
+    "live_listing": true,
+    "pricing": null,
+    "protocol": null,
+    "settings": {
+      "boot_volume_group": null,
+      "machine_id": "MCH",
+      "marker_required": false,
+      "path": "MOUNT"
+    },
+    "slug": "work",
+    "tags": {},
+    "updated_at": "TIME",
+    "uri": "file://MOUNT"
+  }
+}

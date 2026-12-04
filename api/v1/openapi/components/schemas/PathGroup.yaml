@@ -1,0 +1,67 @@
+type: object
+x-experimental: true
+description: |
+  Experimental: how a group owns and shows registered paths that
+  nest is not settled, so grouped totals may change in any release.
+
+  The full rules are in spec/api/schemas/PathGroup.md, beside this file.
+required: [basis, storages, overlaps, total_values, values]
+properties:
+  basis:
+    type: string
+    enum: [partition, subtree, mixed]
+  storages:
+    type: array
+    description: Each storage that has a matching path, with the rule it used, in order of storage ID.
+    items:
+      $ref: 'PathGroupStorage.yaml'
+  overlaps:
+    type: boolean
+    description: False when no storage used the `subtree` rule.
+  total_values:
+    type: integer
+    format: int64
+    minimum: 0
+    description: How many values the key has among the matching paths, the null value included.
+  values:
+    type: array
+    description: At most `group_limit` values, the first in the order `group_sort` gives.
+    items:
+      $ref: 'PathGroupValue.yaml'
+example:
+  basis: partition
+  storages:
+    - storage_id: bk_d6jc2u0fctc5g3p2m7hg
+      basis: partition
+      pricing:
+        service: aws-s3
+        region: eu-west-1
+        dimensions: {}
+        currency: USD
+        rates_as_of: '2026-11-24'
+        price_basis: provider
+  overlaps: false
+  total_values: 1
+  values:
+    - value: atlas
+      path_count: 1
+      file_count: 310
+      size_bytes: 8246337208
+      allocated_bytes: null
+      unsized_files: 0
+      unmeasured_entries: 0
+      size_unknown_count: 0
+      allocation_unknown_count: 1
+      estimated_storage_cost:
+        monthly_usd: '0.176640'
+        billable_bytes: 8246337208
+        unpriced_objects: 0
+        unpriced_bytes: 0
+        price_basis: provider
+        objects_at_minimum: 0
+      cost_unknown_count: 0
+      last_modified_at: '2026-10-02T11:00:00.000000000Z'
+      unobserved_count: 0
+      truncated_count: 0
+      oldest_observed_at: '2026-11-24T03:10:00.000000000Z'
+      newest_observed_at: '2026-11-24T03:10:00.000000000Z'

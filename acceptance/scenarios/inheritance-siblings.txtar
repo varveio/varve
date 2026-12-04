@@ -1,0 +1,53 @@
+# inheritance-siblings: a path inherits from the folders above it, not
+# from a path whose name starts the same: runs-old is beside runs, not
+# under it.
+
+cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
+
+# LAB is the registered path of lab, worked out without Varve.
+[!windows] exec sh lab-path.sh
+[windows] exec jq -n -r --arg work $WORK -f lab-path-windows.jq
+capture LAB stdout
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+varve register lab/atlas/runs
+varve register lab/atlas/runs/42
+varve register lab/atlas/runs-old
+
+# owner is set on runs once the paths below and beside it are registered.
+varve tag lab/atlas/runs owner=dana
+
+varve show lab/atlas/runs/42 -o json
+stdin stdout
+exec jq -e '.effective_tags.owner.value == "dana"'
+
+varve show lab/atlas/runs-old -o json
+stdin stdout
+exec jq -e '.effective_tags | has("owner") | not'
+
+# Nor is it found under runs.
+varve find lab/atlas/runs -o json
+stdin stdout
+exec jq -S 'if has("next_cursor") and has("groups") then {total, next_cursor, groups, paths: [.items[].path]} else error("next_cursor or groups is missing") end'
+cmpvars stdout want/find-under-runs.json LAB
+
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- lab/atlas/runs-old/result.txt --
+recall 0.64
+-- lab-path-windows.jq --
+# The same on Windows, where a Filesystem is a drive: the work directory
+# without its drive letter, with / between folders, and then /lab.
+$work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
+-- want/find-under-runs.json --
+{
+  "groups": {},
+  "next_cursor": null,
+  "paths": [
+    "@LAB@/atlas/runs",
+    "@LAB@/atlas/runs/42"
+  ],
+  "total": 2
+}

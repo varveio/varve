@@ -1,0 +1,60 @@
+# A report has at most 15 rows. A layout that holds more than a twentieth
+# of the bytes keeps a row even when it was counted after the fifteenth.
+# A folder no row says anything of is named on the line of what is
+# outside, and the report ends with the command that summarises it, in
+# the form TARGET was typed.
+#
+# provider.py is an S3 endpoint that lists example-wide, 265 objects of
+# 5,740 bytes in sixteen layouts:
+#
+#   main/NAME/NAME-0000 … 0019.dat, twelve names amber … lagoon,
+#       1 byte each: 20 bytes a name
+#   main/NAME/NAME-0000 … 0005.dat for maple, nectar and onyx,
+#       200 bytes each: 1,200 bytes a name
+#   big/part-0000 … 0003.bin, 250 bytes each: 1,000
+#   vault/keys.kdbx, ledger.sqlite and notes.txt: 900
+#
+# big/ is counted sixteenth, so its row takes the place of one of the
+# rows of 20 bytes, whichever: the rows hold 242 objects and 4,820 bytes.
+
+cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-summary.jq summary.jq
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-wide --slug wide --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+absent asked
+varve inventory create wide --anonymous
+exists asked
+rm asked
+varve storage show wide -o json
+cp stdout wide.json
+varve inventory list wide -o json
+cp stdout list.json
+exec jq -r '.items[0].result.listing_finished_at | .[0:10] + " " + .[11:16] + " UTC"' list.json
+capture STAMP stdout '^([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)\r?$'
+
+# The rows of 20 bytes are matched, as which one gave way is not fixed.
+varve summary wide:
+empty stderr
+stdout '\AInventory as of '${STAMP@R}' · [0-9]+[smhd] ago\nwide:  265 files · 5\.6 KiB\n  15 layouts hold 242 files \(91%\) · 4\.7 KiB \(84%\) · from 265 sampled names\n      FILES        SIZE  LAYOUT\n'
+stdout -count=1 '^          4      1000 B  big/part-\{0000,0001,0002,0003\}\.bin$'
+stdout -count=1 'Outside all 15 layouts'
+stdout '\n  Outside all 15 layouts: 23 files · 920 B · largest share in vault/ \(900 B\)\n  e\.g\. main/([a-z]+)/[a-z]+-0000\.dat\n  Next: varve summary wide:vault/\n\z'
+
+varve summary s3://example-wide
+stdout -count=1 '^  Next: varve summary s3://example-wide/vault/$'
+
+# The answer has fifteen rows of sixteen layouts found, big/'s among
+# them, says that a limit was reached, and has vault/ with what it holds
+# and what of it no row holds.
+varve summary wide: -o json
+stdin stdout
+exec jq -c -S --slurpfile storage wide.json --slurpfile list list.json -f summary.jq
+stdin stdout
+exec jq -c '[.ids, .made, .caps, (.rows | length), [.rows[] | select(.template | startswith("big/")) | [.template, .matched]], .uncovered_branches, .subtree, .covered, .outside]'
+cmp stdout want/wide.json
+
+-- want/wide.json --
+[[true,true,true],[true,16],["model_limit"],15,[["big/part-{1}.bin",[4,1000,null]]],[["vault",[3,900,null],[0,0,null],900]],[265,5740,null],[242,4820,null],[23,920,null]]

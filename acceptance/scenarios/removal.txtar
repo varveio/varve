@@ -1,0 +1,245 @@
+# removal: storage remove --force takes a Filesystem out of the record with
+# every path registered in it, and answers with the storage as it was and
+# a count of what went with it. Without --force it is refused. Nothing on
+# the disk changes, and no marker is written.
+
+cp $SCENARIO_HELPERS/place-storage.jq place.jq
+cp $SCENARIO_HELPERS/targets-local-file-uri.jq file-uri.jq
+cp $SCENARIO_HELPERS/tree.sh tree.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+exec sh where.sh native-mount
+cp stdout mount.txt
+exec sh where.sh inside
+cp stdout inside.txt
+[!darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac false -f place.jq
+[darwin] exec jq -n --rawfile mount mount.txt --rawfile inside inside.txt --argjson mac true -f place.jq
+cp stdout place.json
+[windows] exec sh where.sh mount-uri-path
+[windows] capture URIPATH stdout
+[windows] exec jq -n -r --arg path $URIPATH -f file-uri.jq
+[windows] capture MOUNTURI stdout
+exec sh where.sh marker removal-on-a-marked-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:removal-on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve storage edit work --description 'Scratch disk' --tag site=lab-2
+varve register lab/atlas --description 'Atlas experiments' --tag project=atlas
+varve tag lab/atlas/runs/42 retention=scratch
+
+# Three paths are registered: lab, lab/atlas and lab/atlas/runs/42.
+varve storage show work -o json
+stdin stdout
+exec jq -S .
+cp stdout storage.json
+varve find lab -o json
+stdin stdout
+exec jq -S .
+cp stdout paths.json
+exec jq -e '[.total, (.items | length)] == [3, 3]' paths.json
+exec sh tree.sh lab
+cp stdout tree-before.txt
+
+! varve storage remove work
+status 1
+empty stdout
+cmp stderr want/refused.txt
+! varve storage remove work -o json
+status 1
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and (.error | [.code, .details.path_count, .details.inventory_count] == ["STORAGE_NOT_EMPTY", 3, 0])'
+
+# The refusals changed nothing.
+varve storage show work -o json
+stdin stdout
+exec jq -S .
+cmp stdout storage.json
+varve find lab -o json
+stdin stdout
+exec jq -S .
+cmp stdout paths.json
+
+varve storage remove work --force -o json
+cp stdout removed.json
+exec jq -S --slurpfile place place.json --arg view removal --arg mount_uri $MOUNTURI -f views.jq removed.json
+cmp stdout want/removed.json
+exec jq -e --slurpfile before storage.json '.storage == $before[0]' removed.json
+exec sh tree.sh lab
+cmp stdout tree-before.txt
+
+# Added again, the disk knows nothing of lab/atlas, and its root has
+# nothing written on it.
+varve storage add lab --slug work
+! varve show lab/atlas -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED"'
+varve show work: -o json
+stdin stdout
+exec jq -e 'has("description") and [.description, .tags] == [null, {}]'
+
+varve storage remove work --force
+cmp stdout want/removed.txt
+! varve storage remove work --force -o json
+stdin stderr
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and ([.error.code, .error.details.storage] == ["STORAGE_NOT_FOUND", "work"])'
+
+# Every file is as it was, and no marker is at the top of the mount, which
+# held none when the scenario began.
+exec sh tree.sh lab
+cmp stdout tree-before.txt
+cmp lab/atlas/README.md keep/README.md
+cmp lab/atlas/runs/42/result.txt keep/result.txt
+exec sh where.sh marker removal-left-a-marker
+absent bin/removal-left-a-marker
+
+-- lab/atlas/README.md --
+Atlas experiments.
+-- lab/atlas/runs/42/result.txt --
+recall 0.71
+-- keep/README.md --
+Atlas experiments.
+-- keep/result.txt --
+recall 0.71
+-- want/refused.txt --
+error: work has 3 registered paths
+  to remove it with them: varve storage remove work --force
+-- want/removed.txt --
+Removed Filesystem work
+  1 registered path
+-- views.jq --
+# Views of varve's JSON, for comparison with the files under want/.
+#
+# What depends on where and when the suite runs is replaced by a word: the
+# mount point that place.json holds by MOUNT, a well-formed time by TIME, a
+# well-formed ID by the code of its kind. A value of the wrong form, and a
+# mount point that is not exactly the one expected, is left as it is, so
+# the comparison fails and shows it. Everything else is passed through
+# whole, so a member the contract does not have fails the comparison too.
+# A member the contract requires is checked with `need` before anything
+# reads it: jq reads a missing member as null, and null is often the value
+# expected. The scenario compares IDs and times themselves where it says
+# that a command left them alone.
+
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+def place: $place[0];
+
+# Stops the view when varve printed one of the views' own words.
+def never($word): if . == $word then error("varve returned \($word) itself") else . end;
+
+def a_time:
+  never("TIME")
+  | if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z$")
+    then "TIME"
+    else . end;
+
+def an_id($code; $word):
+  never($word)
+  | if type == "string" and test("^" + $code + "_[0-9a-v]{19}[0g]$")
+    then $word
+    else . end;
+
+def or_null(f): if . == null then . else f end;
+
+# The mount point, written MOUNT. MOUNT itself stops the view.
+def a_mount:
+  if . == place.mount then "MOUNT"
+  elif . == "MOUNT" then error("varve returned MOUNT itself as a mount point")
+  else . end;
+
+# A Filesystem's URI is file:// and its path, written plainly or with each
+# component percent-encoded.
+def file_uri($path):
+  if $mount_uri != "" then $mount_uri
+  else "file://" + $path, "file://" + ($path | split("/") | map(@uri) | join("/"))
+  end;
+
+# A firmlink as the contract has it: those two members and no other, an
+# absolute machine path that is not / itself, and a path inside the
+# Filesystem that is not empty.
+def is_firmlink:
+  type == "object"
+  and keys == ["filesystem_path", "machine_path"]
+  and (.machine_path | type == "string" and test("^/[^/]"))
+  and (.filesystem_path | type == "string" and length > 0);
+
+# boot_volume_group is null everywhere but on a Mac's boot disk. Only on a
+# Mac is a group of the contract's shape accepted, and written as null so
+# that one expected file serves; anywhere else, and in any other shape,
+# whatever is there is left as it is and must be null.
+def boot_group:
+  if place.mac and type == "object" then
+    need(["firmlinks"])
+    | if keys == ["firmlinks"]
+        and (.firmlinks | type) == "array"
+        and all(.firmlinks[]; is_firmlink)
+      then null
+      else . end
+  else . end;
+
+def a_filesystem:
+  need(["machine_id", "path", "marker_required", "boot_volume_group"])
+  | .machine_id |= an_id("mch"; "MCH")
+  | .path |= a_mount
+  | .boot_volume_group |= boot_group
+  | del(.volume_id);
+
+def a_storage:
+  need(["id", "slug", "kind", "uri", "description", "tags", "live_listing", "inventory_id", "created_at", "updated_at",
+        "settings", "protocol", "cloud_account_id"])
+  | .uri as $uri
+  | (if .kind == "filesystem" and any(file_uri(place.mount); . == $uri) then .uri = "file://MOUNT"
+     elif $uri == "file://MOUNT" then error("varve returned file://MOUNT itself as a URI")
+     else . end)
+  | .id |= (an_id("fs"; "FS") | an_id("bk"; "BK"))
+  | .created_at |= a_time
+  | .updated_at |= a_time
+  | if .kind == "filesystem" then .settings |= a_filesystem else . end;
+
+if $view == "removal" then
+  need(["storage", "path_count", "inventory_count", "external_inventory_locations", "marker_path"])
+  | .storage |= a_storage
+else
+  error("views.jq: no view called \($view)")
+end
+-- want/removed.json --
+{
+  "external_inventory_locations": [],
+  "inventory_count": 0,
+  "marker_path": null,
+  "path_count": 3,
+  "storage": {
+    "anonymous": false,
+    "cloud_account_id": null,
+    "created_at": "TIME",
+    "description": "Scratch disk",
+    "id": "FS",
+    "inventory_id": null,
+    "inventory_retention": "two",
+    "inventory_use": null,
+    "kind": "filesystem",
+    "live_listing": true,
+    "pricing": null,
+    "protocol": null,
+    "settings": {
+      "boot_volume_group": null,
+      "machine_id": "MCH",
+      "marker_required": false,
+      "path": "MOUNT"
+    },
+    "slug": "work",
+    "tags": {
+      "site": "lab-2"
+    },
+    "updated_at": "TIME",
+    "uri": "file://MOUNT"
+  }
+}

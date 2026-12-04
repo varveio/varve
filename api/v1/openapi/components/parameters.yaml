@@ -1,0 +1,404 @@
+StorageParam:
+  name: storage
+  in: path
+  required: true
+  description: A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+  schema:
+    type: string
+  example: work
+PathParam:
+  name: path
+  in: query
+  required: true
+  description: >-
+    The path inside the storage. It must be given, and is empty for the
+    root (`?path=`).
+  allowEmptyValue: true
+  schema:
+    type: string
+  example: atlas/runs/42
+OptionalPathParam:
+  name: path
+  in: query
+  description: The path inside the storage. Absent or empty is the root.
+  allowEmptyValue: true
+  schema:
+    type: string
+    default: ''
+  example: atlas/runs
+UsageDepthParam:
+  name: depth
+  in: query
+  description: >-
+    How many levels of folders or key prefixes under the path the
+    usage answers. 0 is the path alone, with empty `children`; 1,
+    the default, is its children; 2 is theirs as well, each child
+    with `children` of its own; and so on. A level the storage does
+    not have answers nothing. Not a whole number of 0 or more is
+    `INVALID_REQUEST` with `details.field` `depth`.
+  schema:
+    type: integer
+    minimum: 0
+    default: 1
+  example: 2
+UsageSortParam:
+  name: sort
+  in: query
+  description: >-
+    What to order `children`, at every level, and `classes` by;
+    `UsageSort` says how each choice orders them.
+  schema:
+    $ref: 'schemas/UsageSort.yaml'
+  example: size_bytes
+UsageViewParam:
+  name: view
+  in: query
+  description: >-
+    What the usage answers besides the members it always has.
+    `largest` adds `PathUsage.largest`. Absent: the answer has no such
+    member. It is apart from `depth` and `sort`, which neither bound
+    nor order that list. A value that `UsageView` does not list is
+    `INVALID_REQUEST` with `details.field` `view`.
+  schema:
+    $ref: 'schemas/UsageView.yaml'
+  example: largest
+MachinePathParam:
+  name: path
+  in: query
+  description: >-
+    An absolute folder of the machine, in the form a Filesystem's
+    place has (`FilesystemSettings.path`). Absent is the machine's
+    root folder.
+  schema:
+    type: string
+  example: /data
+UsageTagFilterParam:
+  name: tag
+  in: query
+  explode: true
+  x-experimental: true
+  description: |
+    Experimental.
+    Keep the files by their effective tags, each condition as
+    `KEY=VALUE` (`tag=project=atlas`), split at the first `=`: KEY
+    is a `Key` and VALUE a `TagValue`, by those grammars and no
+    other, so a value may hold any character a tag value may.
+
+    The full rules are in spec/api/schemas/UsageTagFilterParam.md, beside this file.
+  schema:
+    type: array
+    items:
+      type: string
+      minLength: 2
+  example: [project=atlas]
+UsageIncludeParam:
+  name: include
+  in: query
+  style: form
+  explode: false
+  x-experimental: true
+  description: >-
+    Experimental. The parts to add to the usage, comma-separated,
+    each named by the member it adds (`UsageParts`): `include=tags,timeline`.
+    Absent or empty: none. A token that `UsagePart` does not list
+    is `INVALID_REQUEST` with `details.field` `include`.
+  schema:
+    type: array
+    items:
+      $ref: 'schemas/UsagePart.yaml'
+  example: [tags, timeline]
+UsageSizeBandParam:
+  name: size_band
+  in: query
+  x-experimental: true
+  description: >-
+    Experimental. Keep the files of one size band, by its key
+    (`UsageSizeBandGroup.band`).
+  schema:
+    $ref: 'schemas/UsageSizeBand.yaml'
+UsageExtensionParam:
+  name: extension
+  in: query
+  allowEmptyValue: true
+  x-experimental: true
+  description: >-
+    Experimental.
+    Keep the files of one extension, a label of `UsageParts.types`.
+    Given empty, it keeps the files with no extension.
+  schema:
+    type: string
+UsageModifiedAtGteParam:
+  name: modified_at_gte
+  in: query
+  x-experimental: true
+  description: >-
+    Experimental.
+    Keep the files last modified at or after this instant, at or
+    before the listing's end. A file with no modification time is
+    kept by neither `modified_at_gte` nor `modified_at_lt`.
+  schema:
+    $ref: 'schemas/TimestampInput.yaml'
+UsageModifiedAtLtParam:
+  name: modified_at_lt
+  in: query
+  x-experimental: true
+  description: Experimental. Keep the files last modified before this instant.
+  schema:
+    $ref: 'schemas/TimestampInput.yaml'
+UsageResolutionParam:
+  name: resolution
+  in: query
+  x-experimental: true
+  description: >-
+    Experimental.
+    The calendar unit of `UsageParts.timeline`'s bins. `auto`,
+    the default, chooses the finest that shows the dates in a few
+    dozen bins.
+  schema:
+    type: string
+    enum: [auto, hour, day, week, month, quarter, year]
+    default: auto
+PathSortParam:
+  name: sort
+  in: query
+  x-experimental: true
+  description: >-
+    What to order the paths by, as `PathQuery.sort` orders. Without
+    it, path order. The order is settled over every path the request
+    selects, after `under_path` and `nearest_descendants` have chosen them
+    and before `limit` and `cursor` are applied: a page is a run of
+    that one order, and no page is ordered by itself. Experimental.
+  schema:
+    $ref: 'schemas/PathListSort.yaml'
+PathDirectionParam:
+  name: direction
+  in: query
+  x-experimental: true
+  description: >-
+    The order of `sort`. Experimental.
+  schema:
+    $ref: 'schemas/Direction.yaml'
+TagValueBasisParam:
+  name: basis
+  in: query
+  x-experimental: true
+  description: >-
+    Experimental.
+    Which registered paths give a value its row and are counted in
+    its `path_count`: `set`, the default, the paths the key is set
+    on directly; `effective`, the paths it applies to, those that
+    inherit it included (`listTagValues`). `effective` is
+    experimental.
+  schema:
+    type: string
+    enum: [set, effective]
+    default: set
+UnderPathParam:
+  name: under_path
+  in: query
+  description: >-
+    Only paths at or under this one. It matches whole components in a
+    Filesystem and in a Bucket (`atlas` never matches `atlas-old`),
+    and in a Bucket a path that ends in `/` matches every key that
+    begins with it. This selects; it is not the *above* rule of
+    spec/api/wire-rules.md.
+  allowEmptyValue: true
+  schema:
+    type: string
+  example: atlas
+NearestDescendantsParam:
+  name: nearest_descendants
+  in: query
+  description: >-
+    With `under_path`: `under_path` itself is left out first, and
+    then every path that has another of the remaining paths above it.
+    What is left is the first registered path on each branch below it.
+  schema:
+    type: boolean
+    default: false
+  example: false
+ForceParam:
+  name: force
+  in: query
+  description: Unregister a path even though it has a description, tags or attributes.
+  schema:
+    type: boolean
+    default: false
+  example: false
+RefreshParam:
+  name: refresh
+  in: query
+  description: >-
+    Whether a path this call registers gets a first observation, as
+    `CreatePathRequest.refresh` says. False takes no observation; the
+    look at the path that registering makes (`registerPath`) is not
+    skipped.
+  schema:
+    type: boolean
+    default: true
+  example: true
+SourceParam:
+  name: source
+  in: query
+  description: >-
+    Where the listing is read from. Absent: the inventory in use, as
+    `inventory` is. Either without an inventory in use fails with
+    `INVENTORY_REQUIRED` and the reason `no_inventory`, and never
+    reads the storage instead. `live` reads storage now and records nothing.
+  schema:
+    $ref: 'schemas/Source.yaml'
+  example: inventory
+EntrySortParam:
+  name: sort
+  in: query
+  description: What to order the entries by; `EntrySort` says how each choice orders them.
+  schema:
+    $ref: 'schemas/EntrySort.yaml'
+  example: name
+DirectionParam:
+  name: direction
+  in: query
+  schema:
+    $ref: 'schemas/Direction.yaml'
+  example: asc
+MaxDurationSecondsParam:
+  name: max_duration_seconds
+  in: query
+  description: >-
+    The longest a live listing may take, in seconds. With getUsage and
+    getFilePatterns, a listing stopped by the limit reports lower bounds.
+    With listEntries, entries are ordered over the whole level, so the
+    listing reads to its end before it answers. If the limit stops it
+    first, items is empty, total and next_cursor are null, and
+    listing.coverage is truncated.
+  schema:
+    type: integer
+    minimum: 1
+  example: 5
+LimitParam:
+  name: limit
+  in: query
+  description: The most items to return.
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 1000
+    default: 100
+  example: 100
+CursorParam:
+  name: cursor
+  in: query
+  description: The `next_cursor` of the page before, with the same request otherwise.
+  schema:
+    type: string
+  example: eyJhZnRlciI6ImF0bGFzL3J1bnMvNDIifQ
+IncludeVarveParam:
+  name: include_varve
+  in: query
+  description: >-
+    Count Varve's own paths as well, which brings in the `varve.` keys
+    they carry. spec/api/wire-rules.md says which paths those are.
+  schema:
+    type: boolean
+    default: false
+  example: false
+TagKeyParam:
+  name: tag_key
+  in: path
+  required: true
+  description: A tag key.
+  schema:
+    $ref: 'schemas/Key.yaml'
+  example: retention
+MachineParam:
+  name: machine
+  in: path
+  required: true
+  description: A machine's ID (`mch_…`) or its slug.
+  schema:
+    type: string
+  example: devbox
+MachineOrOwnParam:
+  name: machine
+  in: path
+  required: true
+  description: >-
+    One of three forms: a machine's ID (`mch_…`), its slug, or the
+    one character `-`, which names the record's own machine and can
+    be neither a slug nor an ID. `listMachineMounts` and
+    `getMachineUsage` take it, and each says what `-` answers on
+    a record that has no machine yet.
+  schema:
+    type: string
+  example: '-'
+CloudAccountParam:
+  name: cloud_account
+  in: path
+  required: true
+  description: A cloud account's ID (`ca_…`) or its slug.
+  schema:
+    type: string
+  example: lab-aws
+StorageKindParam:
+  name: kind
+  in: query
+  description: Only Filesystems, or only Buckets.
+  schema:
+    $ref: 'schemas/StorageKind.yaml'
+  example: bucket
+StorageForceParam:
+  name: force
+  in: query
+  description: Remove a storage even though paths are registered in it or it has inventories.
+  schema:
+    type: boolean
+    default: false
+  example: false
+AllContainersParam:
+  name: all_containers
+  in: query
+  description: >-
+    Also write how the Azure container named is priced, as it holds
+    that after the patch, on every other container of its storage
+    account (`updateStorage`, *Every container of a storage
+    account* in spec/api/updateStorage.md).
+  schema:
+    type: boolean
+    default: false
+  example: false
+AllMountsParam:
+  name: all
+  in: query
+  description: Also return the mounts whose recommendation is `hide`.
+  schema:
+    type: boolean
+    default: false
+  example: false
+InventoryParam:
+  name: inventory
+  in: path
+  required: true
+  description: An inventory's ID (`inv_…`). An inventory has no slug.
+  schema:
+    type: string
+  example: inv_d6jd41gfctc5g3p2m7j0
+InventoryStorageParam:
+  name: storage
+  in: query
+  description: Only the inventories of this Filesystem or Bucket, named by its ID or its slug.
+  schema:
+    type: string
+  example: archive
+InventoryStatusParam:
+  name: status
+  in: query
+  description: >-
+    Only the inventories in this status. Given more than once, in any
+    of them (`?status=completed&status=failed` lists the inventories
+    that are either); more than one is experimental.
+  explode: true
+  schema:
+    type: array
+    items:
+      $ref: 'schemas/InventoryStatus.yaml'
+  example: [completed]

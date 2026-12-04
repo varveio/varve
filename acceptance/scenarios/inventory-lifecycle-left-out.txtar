@@ -1,0 +1,89 @@
+# A listing that left something out cannot say that a path is gone: the
+# path is left without an observation. lab/locked cannot be opened while the
+# mount is listed, so the listing leaves it out, except for a user whom a
+# mode does not stop, as root: can-open.sh says which, and there the listing
+# may leave nothing out and say that the path is gone.
+
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped. The helpers make the program named, and PATH is the scenario's
+# own bin alone while the condition is read.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve inventory create work
+varve inventory list work -o json
+cp stdout before.json
+
+# lab/lost, with nothing there, is registered a second before the listing.
+mkdir lab/locked
+varve register lab/lost --no-refresh
+varve show lab/lost -o json
+stdin stdout
+exec jq -e 'has("observation") and .observation == null'
+exec sleep 1
+chmod 000 lab/locked
+exec sh can-open.sh lab/locked
+cp stdout locked.txt
+varve inventory create work
+chmod 755 lab/locked
+varve inventory list work -o json
+cp stdout after.json
+
+varve show lab/lost -o json
+cp stdout got.json
+exec jq -n -e --slurpfile path got.json --slurpfile list after.json --slurpfile before before.json --rawfile locked locked.txt -f left-out.jq
+
+-- lab/data/a.txt --
+alpha
+-- can-open.sh --
+# Says whether this user can open the folder $1 as it is now: open or
+# closed. A folder of mode 000 is closed to every user but one whom the
+# system lets past the mode, as it lets root.
+set -eu
+if ls "$1" >/dev/null 2>&1; then
+	echo open
+else
+	echo closed
+fi
+-- left-out.jq --
+# Whether lab/lost has what the listing made while lab/locked was of mode
+# 000 may give it. That listing is in use, and is another inventory than
+# the one in use before it ($before). A listing whose coverage is truncated
+# left something out, and the path has no observation. Where this user
+# cannot open the folder no listing has any other coverage, and one that
+# says full stops the scenario; where this user can, as root, the listing
+# may have left nothing out, and the path is then absent. A member that is
+# missing stops the scenario.
+def need($names):
+  . as $it
+  | if type != "object" then error("expected an object, got \(tojson)") else . end
+  | reduce $names[] as $name (.;
+      if $it | has($name) then . else error("the member \($name) is missing from \($it | tojson)") end);
+
+($locked | sub("[\r\n]+$"; "")) as $folder
+| ($list[0] | need(["items"]) | .items[0] | need(["id", "in_use", "result"])) as $inventory
+| ($before[0] | need(["items"]) | .items[0] | need(["id"])) as $previous
+| ($inventory.result | need(["coverage"])) as $result
+| ($path[0] | need(["observation"]) | .observation) as $seen
+| if $folder != "open" and $folder != "closed" then
+    error("can-open.sh said \($folder | tojson)")
+  elif $result.coverage == "full" and $folder == "closed" then
+    error("the listing could not open lab/locked, and says that its coverage is full")
+  elif $result.coverage != "full" and $result.coverage != "truncated" then
+    error("the coverage of the listing is \($result.coverage | tojson)")
+  else
+    $inventory.in_use == true and $inventory.id != $previous.id
+    and if $result.coverage == "truncated" then $seen == null
+        else ($seen | need(["kind"]) | .kind) == "absent" end
+  end

@@ -1,0 +1,7 @@
+type: string
+description: >-
+  The SHA-256 of a listing's manifest, which tells one listing from
+  another at the same location: `sha256:` and 64 lower-case
+  hexadecimal digits.
+pattern: '^sha256:[0-9a-f]{64}$'
+example: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2

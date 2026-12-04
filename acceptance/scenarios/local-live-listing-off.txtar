@@ -1,0 +1,17 @@
+# An automatic live read honors the Filesystem's live listing setting.
+# Turning listing on lets the same command read the folder.
+
+varve storage add lab --slug work --no-refresh --no-live-listing
+! varve du lab -d 0
+status 1
+empty stdout
+stderr '^error: work is not read live$'
+stderr '^  to allow live reads: varve storage edit work --live-listing$'
+
+varve storage edit work --live-listing
+varve du lab -d 0
+stdout '^Listed live at [0-9]{2}:[0-9]{2} UTC$'
+stdout ' +1 +'
+
+-- lab/notes.txt --
+notes

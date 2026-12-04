@@ -1,0 +1,141 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package storage
+
+import (
+	"context"
+	"errors"
+
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
+)
+
+// RangeVersionWriter is a live observer of a Filesystem or a Bucket that
+// can write what one read of a folder, or of a key prefix, found into the
+// storage's inventory in use, as a new version of that inventory
+// (InventoryVersionUpdate). The refresher arms it before the read and
+// asks it for the version after.
+type RangeVersionWriter interface {
+	// CaptureRange arms the observer's next read, of path, to keep what
+	// its walk reads, for a version of inventory, the inventory in use as
+	// the record holds it now. It reports false, and arms nothing, when the
+	// inventory cannot take a version written here. An inventory whose
+	// recorded version is gone is ErrInventoryVersionChanged. Required
+	// capture takes only the addressed folder or prefix and never falls
+	// back to a second live read.
+	CaptureRange(ctx context.Context, id extid.StorageID, path string, inventory InventoryInUse, required bool) (bool, error)
+
+	// PrepareVersion prepares what the version in which read, the armed
+	// read as it ended, replaces what the inventory lists at its path
+	// publishes: the read, an observation for each of ancestors, and the
+	// inventory's totals. The version's files are written and no record
+	// names it yet; one left unpublished stays, named by nothing, until the
+	// inventory is removed. It answers nil when the read is not written
+	// into the inventory, as one that left something out is not; the read
+	// then publishes as any live read.
+	PrepareVersion(ctx context.Context, read PathRead, ancestors []SavedAncestor) (*InventoryVersionUpdate, error)
+}
+
+// SavedAncestor is a registered path above the path read, with the
+// observation its row holds, nil for none.
+type SavedAncestor struct {
+	Path        string
+	Observation *ObservationRecord
+}
+
+// versionPublisher publishes a prepared version of the inventory in use.
+type versionPublisher interface {
+	PublishInventoryVersion(ctx context.Context, id extid.StorageID, update InventoryVersionUpdate) (PathRefreshResult, error)
+}
+
+// rangeVersion is the writer of one live refresh that may write its read
+// into the inventory in use, or nil when the refresh cannot: a request
+// under a limit, whose read may stop early, an observer or a repository
+// that writes no version.
+func (service *Refresher) rangeVersion(request PathRefreshRequest, observer observation.MultiSource) RangeVersionWriter {
+	if request.MaxDuration != nil || request.MaxEntries != nil {
+		return nil
+	}
+	if _, publishes := service.repository.(versionPublisher); !publishes {
+		return nil
+	}
+
+	writer, _ := observer.(RangeVersionWriter)
+	return writer
+}
+
+// captureRange arms writer, when the refresh has one, for the next read
+// of path when the storage has a completed inventory in use with a handle
+// that names it, and reports whether it did. Whether that inventory takes
+// a version is the writer's to say.
+func (service *Refresher) captureRange(ctx context.Context, id extid.StorageID, path string, writer RangeVersionWriter) (bool, error) {
+	if writer == nil {
+		return false, nil
+	}
+	inUse, ok, err := service.repository.InventoryInUse(ctx, id)
+	if err != nil || !ok {
+		return false, err
+	}
+
+	handle := inUse.Handle
+	if !inUse.Completed || handle == nil || handle.InventoryID == nil || *handle.InventoryID != inUse.ID {
+		return false, nil
+	}
+	return writer.CaptureRange(ctx, id, path, inUse, false)
+}
+
+// prepareVersion asks writer for the version read is written into, with
+// the registered paths above the read as their rows are now.
+func (service *Refresher) prepareVersion(ctx context.Context, writer RangeVersionWriter, read PathRead) (*InventoryVersionUpdate, error) {
+	var ancestors []SavedAncestor
+	for _, path := range PathAndAbove(read.StorageID, read.Path)[1:] {
+		row, err := service.paths.repository.GetRegisteredPath(ctx, read.StorageID.Owner(), path)
+		if errors.Is(err, ErrPathRecordNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		ancestors = append(ancestors, SavedAncestor{Path: path, Observation: row.Observation})
+	}
+
+	version, err := writer.PrepareVersion(ctx, read, ancestors)
+	if err != nil || version == nil || !version.ReplacedHolder {
+		return version, err
+	}
+	beside, err := service.registeredBeside(ctx, read)
+	if err != nil || beside {
+		return nil, err
+	}
+	return version, nil
+}
+
+// registeredBeside reports whether a path is registered in the folder that
+// holds read.Path other than that folder and read.Path with what is under
+// it. A version that replaced that folder's keys (ReplacedHolder) would
+// give such a path a row its figure does not have, so the read is written
+// into no version and publishes its figures alone.
+func (service *Refresher) registeredBeside(ctx context.Context, read PathRead) (bool, error) {
+	holder := PathAndAbove(read.StorageID, read.Path)[1]
+	rows, err := service.repository.RegisteredPathsUnder(ctx, read.StorageID, holder)
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if row.Path != holder && !AtOrUnder(read.StorageID, read.Path, row.Path) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// publishVersion publishes a prepared version. The answer is a live
+// read's: the folder was read from storage, and no inventory was.
+func (service *Refresher) publishVersion(ctx context.Context, version *InventoryVersionUpdate) (PathRefreshResult, error) {
+	publisher, ok := service.repository.(versionPublisher)
+	if !ok {
+		return PathRefreshResult{}, errors.New("refresh: the repository publishes no inventory version")
+	}
+	return publisher.PublishInventoryVersion(ctx, version.Read.StorageID, *version)
+}

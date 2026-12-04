@@ -1,0 +1,71 @@
+{
+  "format": "seekparquet",
+  "format_version": 0,
+  "draft_revision": 1,
+  "schema_id": "swath/local-entries/v1",
+  "parts": [
+    {
+      "path": "data/part-00000.parquet",
+      "rows": 5,
+      "bytes": 3700,
+      "min_key_base64": "YS50eHQ=",
+      "max_key_base64": "ZGlyLw==",
+      "sha256": "96f50d01844f4ef1302737db68510f5f7453de0344877376c423450c8f5eae97"
+    },
+    {
+      "path": "data/part-00001.parquet",
+      "rows": 5,
+      "bytes": 3725,
+      "min_key_base64": "ZGlyL2IudHh0",
+      "max_key_base64": "Zmlmbw==",
+      "sha256": "12e588301121ad483b05fc5a5e421030e97a08d955ced038c14ad5453beb5570"
+    },
+    {
+      "path": "data/part-00002.parquet",
+      "rows": 2,
+      "bytes": 3646,
+      "min_key_base64": "bGluaw==",
+      "max_key_base64": "ei50eHQ=",
+      "sha256": "d9daa897424a30348f663e5ef63f10242d424a9510389b1ac8ab2ab0847fcd45"
+    }
+  ],
+  "extensions": {
+    "swath": {
+      "version": 1,
+      "published_at": "2026-11-18T00:59:56.906111Z",
+      "source": {
+        "kind": "local",
+        "uri": "/fixture/tree"
+      },
+      "scope": {
+        "kind": "whole"
+      },
+      "coverage": {
+        "complete": true,
+        "stop_reason": "end_of_scope",
+        "unreadable": 0,
+        "exclusions": [],
+        "filters": [],
+        "listing_started_at": "2026-11-18T00:59:56.892048Z",
+        "listing_finished_at": "2026-11-18T00:59:56.904170Z"
+      },
+      "collected": {
+        "metadata": "stat",
+        "columns": [
+          "link_target"
+        ]
+      },
+      "committed_object_bytes": 138,
+      "filesystem": {
+        "total_bytes": 1073741824,
+        "free_bytes": 536870912,
+        "available_bytes": 268435456,
+        "measured_at": "2026-11-18T00:59:56.904181Z"
+      }
+    }
+  },
+  "key": {
+    "column": "key",
+    "unique": true
+  }
+}

@@ -1,0 +1,63 @@
+# interface-unknown: a command or a flag that varve does not have is a
+# mistake of the command line: exit 2, nothing on standard output, and on
+# standard error the word and the help to read. No word is an alias of a
+# command, a plural or a longer spelling included. The mistake is found
+# before anything is read, so it wins over a failure, and nothing creates
+# a record.
+
+! varve no-such-command
+status 2
+empty stdout
+cmp stderr want/unknown-command.txt
+
+! varve storage rename work
+status 2
+empty stdout
+cmp stderr want/unknown-in-group.txt
+
+# A plural of a command is not a command.
+! varve tags
+status 2
+empty stdout
+stderr '\Aerror: unknown command "tags"\n  see: varve --help\n\z'
+! varve machines
+status 2
+empty stdout
+stderr '\Aerror: unknown command "machines"\n  see: varve --help\n\z'
+
+! varve find --colour
+status 2
+empty stdout
+cmp stderr want/unknown-flag.txt
+! varve find -x
+status 2
+empty stdout
+cmp stderr want/unknown-short-flag.txt
+
+! varve help no-such-topic
+status 2
+empty stdout
+cmp stderr want/not-a-topic.txt
+
+# lab/not-registered would fail as a path; the unknown flag comes first.
+! varve show lab/not-registered --colour
+status 2
+empty stdout
+stderr '\Aerror: unknown flag --colour\n  see: varve show --help\n\z'
+
+absent $VARVE_HOME
+-- want/unknown-command.txt --
+error: unknown command "no-such-command"
+  see: varve --help
+-- want/unknown-in-group.txt --
+error: unknown command "rename"
+  see: varve storage --help
+-- want/unknown-flag.txt --
+error: unknown flag --colour
+  see: varve find --help
+-- want/unknown-short-flag.txt --
+error: unknown flag -x
+  see: varve find --help
+-- want/not-a-topic.txt --
+error: "no-such-topic" is not a command or a topic
+  see: varve --help

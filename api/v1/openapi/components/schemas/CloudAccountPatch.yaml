@@ -1,0 +1,72 @@
+type: object
+description: >-
+  A JSON Merge Patch (RFC 7386) of a cloud account. An absent member
+  is unchanged, null removes, a value sets; in `tags` the same holds
+  for each key. `slug`, `name` and `aws` cannot be removed, so null
+  is refused for them. Applied in one transaction or not at all.
+additionalProperties: false
+properties:
+  slug:
+    type: string
+    description: A new slug, in the form of `Slug`. One another cloud account has is `SLUG_IN_USE`.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  name:
+    type: string
+    minLength: 1
+    maxLength: 255
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  provider_account_id:
+    type: string
+    nullable: true
+    minLength: 1
+    description: >-
+      The provider's own ID for it. Null removes it. One that
+      another cloud account of the same provider has is refused, as
+      `updateCloudAccount` says.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  description:
+    type: string
+    nullable: true
+    minLength: 1
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  tags:
+    type: object
+    nullable: true
+    additionalProperties:
+      type: string
+      nullable: true
+      minLength: 1
+    x-go-type: wire.Field[map[string]*string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  aws:
+    allOf:
+      - $ref: 'AWSAccountPatch.yaml'
+    x-go-type: wire.Field[AWSAccountPatch]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+example:
+  tags:
+    billing: grant-7
+  aws:
+    profile: lab-readonly

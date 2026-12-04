@@ -1,0 +1,237 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+
+	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/server"
+	"github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/storage"
+)
+
+// OpenStampedServer opens a long-running server with the executable's
+// release stamp available to its backend.
+func OpenStampedServer(ctx context.Context, home Home, build server.BuildStamp, logger *slog.Logger) (*Server, error) {
+	selected, err := OpenServer(ctx, home, build.Version, logger)
+	if err != nil {
+		return nil, err
+	}
+	selected.backend.Build = build
+	return selected, nil
+}
+
+// OpenBackend opens the record of home, creating it when it has none, and
+// composes the v1 server's backend over it. The caller calls the function
+// returned once, on every path out; it closes the record.
+func OpenBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
+	store, err := sqlite.Open(ctx, home.DatabasePath())
+	if err != nil {
+		return server.Backend{}, nil, err
+	}
+
+	record := compose(store, home, version, nil)
+	backend := record.backend()
+	return backend, closeAfterListings(backend, record.close), nil
+}
+
+// OpenReadBackend is OpenBackend for a caller that only reads: it creates
+// nothing in home. A home with no database is served by the real service
+// over an empty record of its own, in a private temporary folder that the
+// function returned removes; the backend still reports home as the
+// record's home. A read that meets an inventory no process carries any
+// more opens the existing record for writing to settle it and observe the
+// folders the settlement registers (settlingStore).
+func OpenReadBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
+	store, exists, err := sqlite.OpenRead(ctx, home.DatabasePath())
+	if err != nil {
+		return server.Backend{}, nil, err
+	}
+	if exists {
+		record := compose(store, home, version, nil)
+		settling := newSettlingStore(store, home.DatabasePath())
+		backend := record.backend()
+		refresher := storage.NewRefresher(settling, record.resolver, record.service, nil)
+		backend.Lister = newInventoryLister(settling, record.service, refresher, home, Home(backend.ListingHome))
+		closeRecord := func() error {
+			return errors.Join(settling.closeWritable(), record.close())
+		}
+		return backend, closeAfterListings(backend, closeRecord), nil
+	}
+
+	return openEmptyBackend(ctx, home, version)
+}
+
+// openEmptyBackend composes the backend of home over a new empty record in
+// a private temporary folder, removed with the record when it is closed.
+func openEmptyBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
+	folder, err := os.MkdirTemp("", "varve-empty-")
+	if err != nil {
+		return server.Backend{}, nil, emptyRecordFolderError{err}
+	}
+	removeFolder := func() error { return os.RemoveAll(folder) }
+
+	backend, closeRecord, err := OpenBackend(ctx, Home(filepath.Join(folder, "home")), version)
+	if err != nil {
+		return server.Backend{}, nil, errors.Join(err, removeFolder())
+	}
+	backend.Home = string(home)
+
+	return backend, func() error {
+		return errors.Join(closeRecord(), removeFolder())
+	}, nil
+}
+
+// emptyRecordFolderError is a failure to create the private temporary
+// folder of an empty record. The folder is made under TMPDIR, not in the
+// record's home, so another home cannot fix it.
+type emptyRecordFolderError struct {
+	err error
+}
+
+func (e emptyRecordFolderError) Error() string {
+	return "create an empty record under TMPDIR: " + e.err.Error()
+}
+
+func (e emptyRecordFolderError) Unwrap() error {
+	return e.err
+}
+
+// TemporaryFolder reports that the failure is in the temporary folder, not
+// in the record's home, to a caller that does not import this package.
+func (emptyRecordFolderError) TemporaryFolder() bool {
+	return true
+}
+
+// composition is the domain over one opened store of one home, as every
+// server and in-process client of this package has it.
+type composition struct {
+	store          *sqlite.Store
+	home           Home
+	listingFiles   listingFiles
+	bucketChildren *listingSource
+	service        *storage.Service
+	resolver       *refreshObserverResolver
+	refresher      *storage.Refresher
+}
+
+// compose builds the domain over store, the record of home: this
+// machine's mounts, markers and boot disk, the Bucket children and the
+// removal of what the lister wrote, and the refresher whose resolver
+// reads a Filesystem, a Bucket and an inventory, which moves swath's
+// CURRENT in a managed listing to each version it publishes
+// (currentKeeping). The
+// lister's files, their remover and the server's and the store's later
+// reads of a managed listing all start from the one home resolved here
+// (listingRoot).
+// Inventory browsing logs to logger, which may be nil.
+func compose(store *sqlite.Store, home Home, version string, logger *slog.Logger) composition {
+	files := listingFiles{home: listingRoot(home)}
+	store.SetListingHome(string(files.home))
+	bucketChildren := newListingSource(store)
+	bucketChildren.recordHome = string(home)
+	bucketChildren.inventories.setLogger(logger)
+	service := storage.New(store, thisMachine(version), storage.Readers{
+		Buckets:      bucketChildren,
+		Usages:       bucketChildren,
+		ListingFiles: files,
+	}, nil, nil)
+
+	resolver := newRefreshObserverResolver(version, bucketChildren.inventories)
+	refresher := storage.NewRefresher(currentKeeping{store}, resolver, service, nil)
+
+	return composition{
+		store:          store,
+		home:           home,
+		listingFiles:   files,
+		bucketChildren: bucketChildren,
+		service:        service,
+		resolver:       resolver,
+		refresher:      refresher,
+	}
+}
+
+// backend is the v1 server's backend over the composition: its store,
+// service and refresher, which also takes a path's first observation;
+// its home, as the record's home; this machine's mount table, read only
+// when asked for; Varve's own folders, registered when a Filesystem added
+// holds the home; and the removal of what the lister wrote for an
+// inventory deleted or a storage removed, by the composition's one
+// remover.
+func (record composition) backend() server.Backend {
+	home := record.home
+	root := record.listingFiles.home
+	lister := newInventoryLister(record.store, record.service, record.refresher, home, root)
+
+	return server.Backend{
+		Service:     record.service,
+		Store:       record.store,
+		Observer:    record.refresher,
+		Refresher:   record.refresher,
+		Home:        string(home),
+		ListingHome: string(root),
+		Mounts:      mounts.Read,
+
+		FilesystemAdded:  newOwnFolders(home, record.service, nil).FilesystemAdded,
+		Inventories:      storage.NewInventoryImporter(record.store, importListings{}, record.refresher, home.InventoriesDirectory(), nil, nil),
+		Lister:           lister,
+		InventoryDeleter: storage.NewInventoryDeleter(record.store, lister, record.listingFiles, string(home)),
+	}
+}
+
+// closeAfterListings closes the backend within one deadline,
+// listingStopAllowance and listingSettleAllowance from its call: first the
+// lister, which stops and settles every listing it carries, then the
+// record (closeRecord). It returns by the deadline. A listing not settled
+// by then is reported in the error and settled by the next reader once
+// its lister has exited; a record still closing then is reported, and its
+// close goes on.
+func closeAfterListings(backend server.Backend, closeRecord func() error) func() error {
+	return func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), listingStopAllowance+listingSettleAllowance)
+		defer cancel()
+
+		listingsErr := backend.Lister.Close(ctx)
+		recordErr := closeWithin(ctx, func() error {
+			if listingsErr != nil {
+				// The caller's deadline expired. Keep the record available
+				// until the remaining workers finish settlement.
+				_ = backend.Lister.Close(context.Background())
+			}
+			return closeRecord()
+		})
+		return errors.Join(listingsErr, recordErr)
+	}
+}
+
+// closeWithin is what closeRecord reports, or, once ctx ends first, an
+// error saying that the record is still closing.
+func closeWithin(ctx context.Context, closeRecord func() error) error {
+	closed := make(chan error, 1)
+	go func() { closed <- closeRecord() }()
+
+	select {
+	case err := <-closed:
+		return err
+	case <-ctx.Done():
+	}
+
+	select {
+	case err := <-closed:
+		return err
+	default:
+		return fmt.Errorf("close the record: still closing: %w", context.Cause(ctx))
+	}
+}
+
+// close closes the Bucket children and then the store.
+func (record composition) close() error {
+	return errors.Join(record.bucketChildren.Close(), record.store.Close())
+}
