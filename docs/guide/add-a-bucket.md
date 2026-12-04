@@ -20,12 +20,16 @@ When you run a command without a server, the command uses its own environment.
 
 Grant the listing identity the permissions for your bucket or container.
 
-- **S3** — Grant `s3:ListBucket` on the bucket ARN (for example, `arn:aws:s3:::example-archive`). The same action covers the `HeadBucket` region lookup. Looking up one exact object uses `HeadObject`, which also needs `s3:GetObject`. [S3 listing permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html).
+- **S3** — Grant `s3:ListBucket` on the bucket ARN (for example, `arn:aws:s3:::example-archive`). The same action covers the `HeadBucket` region lookup. For a key without a trailing slash, Varve calls `HeadObject`. Grant `s3:GetObject` on `arn:aws:s3:::example-archive/*` for that check. A prefix ending in `/` needs only `s3:ListBucket`. [S3 listing permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html).
 - **GCS** — Grant `storage.objects.list`, included in Storage Object Viewer (`roles/storage.objectViewer`). Location lookup also needs `storage.buckets.get`. [Cloud Storage IAM roles](https://cloud.google.com/storage/docs/access-control/iam-roles).
-- **Azure** — For List Blobs, use the **Storage Blob Data Reader** role on the container, or a SAS with list permission (`l`). [List Blobs permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs#permissions).
+- **Azure** — For the List Blobs call in live `ls`, use the **Storage Blob Data Reader** role on the container, or a SAS with list permission (`l`). [List Blobs permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs#permissions).
 
-To walk an Azure prefix, Varve also checks that the account has a flat namespace.
-The account information check uses `Microsoft.Storage/storageAccounts/blobServices/getInfo/action` with Entra ID. Varve can fall back to filesystem properties.
+On Azure, live `du`, live `summary` and `inventory create` first call Get Account Information to confirm the namespace is flat.
+With Entra ID, grant `Microsoft.Storage/storageAccounts/blobServices/getInfo/action` in addition to Storage Blob Data Reader, which lacks that action.
+For SAS authorization, this call needs an account SAS.
+
+If Get Account Information cannot tell, Varve can try Data Lake Filesystem Get Properties.
+The walk can proceed if that fallback establishes a flat namespace.
 See [Get Account Information permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/get-account-information#permissions) and [namespace troubleshooting](troubleshooting.md#varve-cannot-list-).
 
 To try the sample addresses, use a fresh [practice record](../concepts/record.md#example).

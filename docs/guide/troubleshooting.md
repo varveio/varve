@@ -134,14 +134,27 @@ that its address is in the form the reference accepts. See
 [Add a bucket at an S3-compatible store](add-an-s3-compatible-bucket.md)
 and the [storage add reference](../reference/cli/storage-add.md).
 
+## no such path in this inventory
+
+> `no such path in this inventory: archive:runs`
+
+On a live S3 read, `varve du archive:runs` checks for an object named `runs`.
+Without `s3:GetObject` on the object, the command can report this error even when the prefix exists.
+For the prefix total, run `varve du archive:runs/`. For object permissions, see [Add a bucket](add-a-bucket.md).
+
 ## Varve cannot list …
 
 > `Varve cannot list SLUG: its storage account has a hierarchical namespace, or does not say which it has`
 
-Check that the Azure storage account uses a flat namespace. If it does,
-ask the account administrator whether the credentials can read that
-setting. If the container has a hierarchical namespace, use a flat
-container for Varve listings.
+Live `ls` can list blobs with Storage Blob Data Reader or a SAS with list permission (`l`).
+Live `du`, live `summary` and `inventory create` also need to establish that the account uses a flat namespace.
+
+For a flat account, authorize Get Account Information. With Entra ID, ask for a custom role with `Microsoft.Storage/storageAccounts/blobServices/getInfo/action` in addition to Storage Blob Data Reader.
+With SAS, use an account SAS that permits the call.
+
+Varve can also establish the namespace through Data Lake Filesystem Get Properties.
+We have not verified the permissions for that fallback against a real account.
+For a hierarchical account, use a container in a flat account for Varve listings.
 
 If you already have a usable listing, see [Import a listing](import-a-listing.md).
 See [STORAGE_NOT_LISTABLE](../reference/errors.md#storage_not_listable).
