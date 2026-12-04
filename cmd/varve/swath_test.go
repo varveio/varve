@@ -5,11 +5,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/pprof"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
@@ -20,8 +23,18 @@ import (
 // with it set: the built-in swath needs the real process.
 const runAsVarve = "VARVE_TEST_RUN_AS_VARVE"
 
+// stuckVarveLimit bounds a varve this test binary plays: a command still
+// running then prints every goroutine's stack and fails, so a hang names
+// where it waits instead of running into the package's deadline.
+const stuckVarveLimit = 3 * time.Minute
+
 func TestMain(m *testing.M) {
 	if os.Getenv(runAsVarve) == "1" {
+		time.AfterFunc(stuckVarveLimit, func() {
+			fmt.Fprintf(os.Stderr, "varve still running after %s:\n", stuckVarveLimit)
+			_ = pprof.Lookup("goroutine").WriteTo(os.Stderr, 2)
+			os.Exit(2)
+		})
 		main()
 	}
 
