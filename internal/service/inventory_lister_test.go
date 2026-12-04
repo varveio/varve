@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -48,9 +47,9 @@ const stopAllowanceVariable = "VARVE_TEST_STOP_ALLOWANCE"
 const progressListerVariable = "VARVE_TEST_PROGRESS_LISTER"
 
 // reportProgressAndHang writes the sample in the run folder of listing, in
-// the folder the child entered (swathlist.PrepareChild), and waits for
-// SIGTERM.
-func reportProgressAndHang(listing swathlist.Listing) {
+// the folder the child entered (swathlist.PrepareChild), and waits until
+// the child is asked to stop.
+func reportProgressAndHang(ctx context.Context, listing swathlist.Listing) {
 	workspace := filepath.Join(listing.Output, ".swath")
 	sample := fmt.Sprintf(`{"attempt_id": "a", "state": "listing", "rows_fetched": 7, "object_bytes": 99, "as_of": %q}`, time.Now().UTC().Format(time.RFC3339Nano))
 	if err := os.MkdirAll(workspace, 0o700); err != nil {
@@ -59,7 +58,7 @@ func reportProgressAndHang(listing swathlist.Listing) {
 	if err := os.WriteFile(filepath.Join(workspace, "progress.json"), []byte(sample), 0o600); err != nil {
 		os.Exit(1)
 	}
-	hangUntilTerminated()
+	hangUntilTerminated(ctx)
 }
 
 // stopReasonVariable makes this test binary, started as an inventory's
@@ -104,19 +103,19 @@ const (
 	endReportVariable = "VARVE_TEST_END_REPORT"
 )
 
-// hangUntilTerminated waits for SIGTERM and exits as a process it ended.
-// With readyFileVariable set, it first writes that file, once it runs
-// with the owner lock it inherited; and asked to stop, it exits only once
-// the file releaseFileVariable names is there, or a minute has passed.
-func hangUntilTerminated() {
-	terminated := make(chan os.Signal, 1)
-	signal.Notify(terminated, syscall.SIGTERM)
+// hangUntilTerminated waits until the child is asked to stop, which ends
+// ctx (swathlist.PrepareChild: SIGTERM on Unix, the carrier's pipe closing
+// on Windows), and exits as a process SIGTERM ended. With
+// readyFileVariable set, it first writes that file, once it runs with the
+// owner lock it inherited; and asked to stop, it exits only once the file
+// releaseFileVariable names is there, or a minute has passed.
+func hangUntilTerminated(ctx context.Context) {
 	if ready := os.Getenv(readyFileVariable); ready != "" {
 		if err := os.WriteFile(ready, nil, 0o600); err != nil {
 			os.Exit(1)
 		}
 	}
-	<-terminated
+	<-ctx.Done()
 
 	if release := os.Getenv(releaseFileVariable); release != "" {
 		for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
@@ -648,9 +647,6 @@ func TestARunningListingShowsItsProgress(t *testing.T) {
 }
 
 func TestCreateInventoryJoinsTheListingOnItsWayAndCloseInterruptsIt(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the hanging lister stops on SIGTERM, which Windows does not send")
-	}
 	t.Setenv(hangingListerVariable, "1")
 	record := newListerRecord(t)
 
