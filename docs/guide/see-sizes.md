@@ -7,8 +7,15 @@ Use `varve du` to see which folders or key prefixes hold the most data.
 On your own disk with live listing on and no inventory in use, give `du` your folder's address.
 It walks that folder each time. Use a saved listing for faster repeat reads or when the disk is offline.
 
-For a one-off look at a Bucket, give `du` the prefix. With live listing on and no inventory in use,
-it lists that prefix live. The provider may charge the Bucket owner for each run's LIST requests.
+### Buckets you can read live
+
+With live listing on and no inventory in use, `du` walks the prefix on a supported Bucket.
+
+- **S3** supports live reads on general-purpose buckets and compatible endpoints. On Cloudflare R2, `ls` can list one level, but `du` and `summary` need a saved listing. S3 directory buckets support no live reads.
+- **Google Cloud Storage** supports live `ls`, `du` and `summary`.
+- **Azure Blob Storage** supports live `du` and `summary` when Varve can confirm a flat namespace. A one-level `ls` can work even when a walk cannot.
+
+The provider may charge the Bucket owner for each run's LIST requests.
 
 Substitute your Bucket's address for `1000genomes:`. To try the example, add the public Bucket.
 

@@ -248,7 +248,7 @@ or [build from source](CONTRIBUTING.md#build).
   machine (v0.1, tested on Linux; builds for Linux, macOS, and Windows).
 - **Record + inventory.** The record tracks registered paths, descriptions, and
   tags. An inventory saves a listing for repeated or offline reads. On a local
-  disk or supported bucket with live listing on, you can also read sizes directly
+  disk or [supported bucket](docs/guide/see-sizes.md#buckets-you-can-read-live) with live listing on, you can also read sizes directly
   ([the record and the inventory](docs/internals/model.md)).
 - **Sorted Parquet, no database import.** Inventories are key-disjoint Parquet
   parts with a manifest of exact key bounds and page indexes, using the draft

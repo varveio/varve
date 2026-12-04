@@ -23,7 +23,7 @@ For a saved listing, check `Coverage` in `varve inventory show ID`. Get read acc
 > `TARGET is not covered by the inventory in use (scope: SLUG:PREFIX)`
 
 The listing covers another part of the storage. The error does not
-mean the path is missing. For a one-off read on your own disk or a supported Bucket with live listing on, rerun `ls`, `du` or `summary` with `--live`.
+mean the path is missing. For a one-off read on your own disk or a [supported Bucket](see-sizes.md#buckets-you-can-read-live) with live listing on, rerun `ls`, `du` or `summary` with `--live`.
 The Bucket owner may pay for the LIST requests.
 
 To stay within the listing, browse the folder or prefix named in the error. For wider offline coverage, [switch to a whole-storage inventory](switch-inventories.md).
@@ -280,7 +280,7 @@ restored record can still point at the old location. Put the original
 listing there with all its parts. Check that the server's account can
 read them. Alternatively, [switch to another completed listing](switch-inventories.md).
 
-For a current answer on a reachable local disk or supported Bucket with live listing on, use `--live` with `ls`, `du` or `summary`.
+For a current answer on a reachable local disk or [supported Bucket](see-sizes.md#buckets-you-can-read-live) with live listing on, use `--live` with `ls`, `du` or `summary`.
 The provider may charge the Bucket owner for LIST requests.
 
 ## The storage has no inventory in use
