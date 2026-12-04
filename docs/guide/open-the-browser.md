@@ -1,18 +1,33 @@
 # Open the browser
 
-Run `varve ui` in a terminal on the machine with your record. It starts a loopback listener and opens your browser on that machine.
+Open a folder from your record and see its contents in the browser.
 
-## 1. Open your folder
+## Before you begin
 
-On the **Record** page, click your folder's link under **Registered paths**.
+Choose a registered folder on a storage with live listing on.
 To add your first folder, see [Add a disk](add-a-disk.md).
 
-Check that the tab shows the storage you expect. In **Browse**, click **List this folder live** to see one level when live listing is on.
+## 1. Open the record
+
+Run `varve ui` in a terminal on the machine with your record.
+It starts a loopback listener and opens the **Record** page in your browser on that machine.
+Keep the terminal open while you work.
+
+## 2. Open your folder
+
+Click your folder’s path in the list on the **Record** page.
 For a Bucket, the provider may charge the owner for LIST requests.
+In **Browse**, click **List this folder live** to see one level.
 
-Keep the tab open while you work. The server runs until you press Ctrl-C in the terminal. See [The record](../concepts/record.md).
+## Check it worked
 
-## 2. Open the launch URL yourself if needed
+Check that **Browse** shows your folder and its immediate contents.
+For an empty folder, look for **No contents at this level**.
+When you finish, press Ctrl-C in the terminal to stop the server.
+
+## Next
+
+### Open the launch URL yourself
 
 Use `varve ui --no-open` to print the private launch URL on standard error.
 Paste the whole URL, including the part after `#`, into one tab on the same machine.
@@ -45,11 +60,4 @@ When you finish the background example, interrupt the server and wait for it to 
 $ kill -INT "$ui" && wait "$ui"
 ```
 
-## Check it worked
-
-The terminal returns to its prompt when the server stops. The browser tab
-loses access to the record.
-
-## Next
-
-[Serve a record](serve-a-record.md)
+To connect from another terminal, see [Serve a record](serve-a-record.md).

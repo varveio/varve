@@ -35,14 +35,11 @@ stderr>   to register a path: varve register <1000genomes:PATH>
 You can now refer to the bucket by its short name, `1000genomes`.
 You can list it without AWS credentials.
 
-For a one-off size check, `du` can list the Bucket live when live listing is on and no inventory is in use.
-Each live read sends LIST requests that the provider may charge to the owner.
-For the cost table below, save a listing (an inventory) for fast repeat and offline reads. See [Inventories](../concepts/inventories.md).
-
 ## 3. List the bucket
 
-The listing took about five seconds on the example run. Varve saves the object names and sizes in your record. The
-owner pays for the roughly 1,000 LIST requests, so you would pay on your
+Save a listing (an inventory) for the cost table. The example listing took about five seconds. Varve saves the object names and sizes in your record.
+
+The owner pays for the roughly 1,000 LIST requests, so you would pay on your
 own bucket.
 
 <!-- example: continue -->
@@ -81,9 +78,11 @@ With `--sort cost`, the most expensive prefix comes first. Here
 You can run `du` again offline because it reads the inventory in use.
 See [The source of a figure](../concepts/source-of-a-figure.md).
 
-You can stop here with the size and cost table. To track who owns a prefix, continue with the optional exercise below.
+## Next
 
-## 5. Choose a prefix to give an owner
+### Track the owner of a prefix
+
+List the children of `phase3/` to choose a prefix to tag.
 
 <!-- example: continue -->
 ```console
@@ -100,9 +99,7 @@ Under `phase3/`, most of the bytes are in `data/`. The rest are in
 `integrated_sv_map/`.
 
 Suppose Dana looks after both parts of Phase 3. Use their parent prefix
-for the next step, including the final slash in `1000genomes:phase3/`.
-
-## 6. Describe and tag the prefix
+for the owner tag, including the final slash in `1000genomes:phase3/`.
 
 Giving this prefix a description registers its address. Varve saves the description and owner in your local record.
 
@@ -127,7 +124,7 @@ Tags:           owner=dana
 …
 ```
 
-## 7. Find the prefix again
+Find the prefix by its owner tag.
 
 <!-- example: continue -->
 ```console
@@ -149,7 +146,7 @@ PATH                 KIND      FILES       SIZE  REFRESHED
 Use `--in` to keep the search inside the bucket. For the other fields
 you can search, see the [search reference](../reference/cli/search.md).
 
-## 8. Total the bucket by owner
+Total the bucket by owner.
 
 <!-- example: continue -->
 ```console
@@ -161,13 +158,11 @@ owner  dana       1  280,114  235.6 TiB   $5,549
 stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
 ```
 
-## Check it worked
-
 Dana's row gives the size and monthly cost of the prefix you tagged.
 The `—` under `VALUE` marks the 461.2 TiB that still has no owner
 in your record.
 
-## Next
+### More guides
 
 - [Add a disk](add-a-disk.md)
 - [Add a bucket](add-a-bucket.md)
