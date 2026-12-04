@@ -93,10 +93,10 @@ The verbose trace covers Varve's API calls and leaves out the provider's respons
 
 > `bucket children producer is unavailable`
 
-Live `ls`, `du` and `summary` all print this message when S3 redirects a listing to another region.
+One cause is an S3 redirect to another region during live `ls`, `du` or `summary`.
 For the same redirect, `inventory create` reports `the listing failed because of its configuration`.
 
-An ordinary add records the region you supply. Repeat the add with `--lookup-location` to check it.
+An ordinary add records the region you supply. To check for a region mismatch, repeat the add with `--lookup-location`.
 If the regions differ, Varve reports `archive is recorded already, and its --s3-region is not the one this add would record`.
 
 Compare `varve storage show archive` with the region in the S3 bucket properties.
@@ -152,9 +152,11 @@ and the [storage add reference](../reference/cli/storage-add.md).
 
 > `no such path in this inventory: archive:runs`
 
-On a live S3 read, `varve du archive:runs` checks for an object named `runs`.
-Without `s3:GetObject` on the object, the command can report this error even when the prefix exists.
-For the prefix total, run `varve du archive:runs/`. For object permissions, see [Add a bucket](add-a-bucket.md).
+Bucket paths match keys exactly. On a live S3 read, `varve du archive:runs` looks up the object key `runs`
+and reports this error if that key is absent. For the prefix total, add the trailing slash and run `varve du archive:runs/`.
+
+If an object with the exact key exists, a `HeadObject` 403 due to missing `s3:GetObject` produces the same error.
+With permission, `du` reports that the target is a file. See [Add a bucket](add-a-bucket.md).
 
 ## Varve cannot list …
 

@@ -24,9 +24,11 @@ Grant the listing identity the permissions for your bucket or container.
 - **GCS** — Grant `storage.objects.list`, included in Storage Object Viewer (`roles/storage.objectViewer`). Location lookup also needs `storage.buckets.get`. [Cloud Storage IAM roles](https://cloud.google.com/storage/docs/access-control/iam-roles).
 - **Azure** — For the List Blobs call in live `ls`, use the **Storage Blob Data Reader** role on the container, or a SAS with list permission (`l`). [List Blobs permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs#permissions).
 
-For an S3 key without a trailing slash, Varve calls `HeadObject`.
-Grant `s3:GetObject` on `arn:aws:s3:::example-archive/*` for that check.
-A prefix ending in `/` needs only `s3:ListBucket`. See [Troubleshoot an exact key lookup](troubleshooting.md#no-such-path-in-this-inventory).
+Use a trailing slash for an S3 prefix such as `archive:runs/`. Listing that prefix needs `s3:ListBucket`.
+
+When an exact object key exists, `s3:GetObject` on `arn:aws:s3:::example-archive/*`
+lets live `du` and `summary` recognize the object.
+See [Troubleshoot an exact key lookup](troubleshooting.md#no-such-path-in-this-inventory).
 
 On Azure, live `du`, live `summary` and `inventory create` first call Get Account Information to confirm the namespace is flat.
 With Entra ID, grant `Microsoft.Storage/storageAccounts/blobServices/getInfo/action` in addition to Storage Blob Data Reader, which lacks that action.

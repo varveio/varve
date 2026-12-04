@@ -17,6 +17,8 @@ With live listing on and no inventory in use, `du` walks the prefix on a support
 
 The provider may charge the Bucket owner for each run's LIST requests.
 
+### The 1000 Genomes example
+
 Substitute your Bucket's address for `1000genomes:`. To try the example, add the public Bucket.
 
 <!-- example: seed=empty bucket=1000genomes -->

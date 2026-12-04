@@ -179,9 +179,12 @@ With `warning: the marker was not written`, the disk can still be in the
 record. Use a mount writable only by your account before trying again.
 [Mark a disk](mark-a-disk.md).
 
-## A Bucket lists one level but gives no live folder total
+## A Bucket gives no live folder total
 
-For a Bucket that cannot supply live totals, use a saved listing that covers the prefix.
+On R2, use `varve inventory create` to save a listing for folder totals.
+For S3 directory buckets and Azure accounts whose namespace is hierarchical or cannot be confirmed flat,
+Varve also refuses `inventory create`. For folder totals from a listing that covers the prefix, see [Import a listing](import-a-listing.md).
+
 For provider support, see [Buckets you can read live](see-sizes.md#buckets-you-can-read-live).
 Azure listing has had less use than S3. If its figures look wrong, compare them with a Swath listing.
 For an Azure namespace refusal, see [Troubleshoot Azure listing](troubleshooting.md#varve-cannot-list-).
