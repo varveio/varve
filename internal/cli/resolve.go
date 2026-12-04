@@ -579,8 +579,7 @@ func noSuchHead(head string) error {
 // Filesystem holds. Only on the record's own machine does it have a step:
 // the command that adds the path's disk where storage add takes the path
 // as it is printed (or why it cannot, addDiskStep), and otherwise the
-// command that shows the disks. From summary, which reads no Filesystem,
-// the step says what summary takes instead.
+// command that shows the disks.
 func (s *session) notInFilesystem(ctx context.Context, path string, own bool) error {
 	var steps []step
 	switch {
@@ -589,9 +588,7 @@ func (s *session) notInFilesystem(ctx context.Context, path string, own bool) er
 		add := addDiskStep(ctx, path)
 		steps = append(steps, add)
 		if add.label == "to add its disk" {
-			if cmd, ok := inventoryOnlyCommand(s.command); ok {
-				steps = append(steps, listOnceStep(cmd))
-			}
+			steps = append(steps, s.afterAddSteps(false)...)
 		}
 	default:
 		steps = append(steps, step{"to see this machine's disks", programName + " machine mounts"})
@@ -602,21 +599,23 @@ func (s *session) notInFilesystem(ctx context.Context, path string, own bool) er
 	return explained(failure, failureText{sentence: printablePath(path) + " is not in a Filesystem of this record", steps: steps})
 }
 
-// inventoryOnlyCommand names commands that read a saved listing and never live
-// storage, so unlisted-storage diagnostics can explain why an inventory is needed.
-func inventoryOnlyCommand(cmd *cobra.Command) (string, bool) {
-	switch name := commandName(cmd); name {
-	case "du", "summary":
-		return name, true
+// afterAddSteps explains how to retry a listing after adding its storage.
+func (s *session) afterAddSteps(directoryBucket bool) []step {
+	switch commandName(s.command) {
+	case "du", "summary", "ls":
+		if directoryBucket {
+			return []step{{"to use a listing made elsewhere", programName + " inventory import --help"}}
+		}
+		retry := "retry your command"
+		if refresh, _ := s.command.Flags().GetBool("refresh"); refresh {
+			retry += " with --live in place of --refresh"
+		}
+		return []step{
+			{"to read it live", retry},
+			{"optional, for faster repeat or offline reads", programName + " inventory create SLUG"},
+		}
 	default:
-		return "", false
-	}
-}
-
-func listOnceStep(cmd string) step {
-	return step{
-		"then list it once (" + cmd + " reads a saved listing, not live storage)",
-		programName + " inventory create SLUG",
+		return nil
 	}
 }
 
@@ -838,9 +837,8 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 			add += " --s3-region REGION"
 		}
 		text.steps = []step{{"to add it", add}}
-		if cmd, ok := inventoryOnlyCommand(s.command); ok {
-			text.steps = append(text.steps, listOnceStep(cmd))
-		}
+		directoryBucket := typed.scheme == "s3" && storage.IsDirectoryBucket(storage.BucketProviderS3, address[0])
+		text.steps = append(text.steps, s.afterAddSteps(directoryBucket)...)
 	}
 
 	return explained(failure, text)

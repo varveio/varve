@@ -34,6 +34,12 @@ empty stdout
 cmpvars stderr want/no-disk.txt HERE SEP
 absent $VARVE_HOME
 
+! varve du lab/atlas
+status 1
+empty stdout
+cmpvars stderr want/du-no-disk.txt HERE SEP
+absent $VARVE_HOME
+
 # With -o json the same failure is the contract's error object.
 ! varve show lab/atlas -o json
 status 1
@@ -95,6 +101,11 @@ ok
 -- want/no-disk.txt --
 error: @HERE@@SEP@lab@SEP@atlas is not in a Filesystem of this record
   to add its disk: varve storage add @HERE@@SEP@lab@SEP@atlas
+-- want/du-no-disk.txt --
+error: @HERE@@SEP@lab@SEP@atlas is not in a Filesystem of this record
+  to add its disk: varve storage add @HERE@@SEP@lab@SEP@atlas
+  to read it live: retry your command
+  optional, for faster repeat or offline reads: varve inventory create SLUG
 -- want/no-disk-space.txt --
 error: @HERE@@SEP@lab@SEP@my runs is not in a Filesystem of this record
   to add its disk: varve storage add @QUOTE@@HERE@@SEP@lab@SEP@my runs@QUOTE@

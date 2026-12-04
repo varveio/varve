@@ -240,7 +240,8 @@ func (s *session) nonFolderReadStep(at resolved, path string) step {
 }
 
 func (s *session) liveReadStep(at resolved, word string) step {
-	if at.storage.Kind != apiv1.StorageKindFilesystem && s.command.Name() != "ls" {
+	s3 := readStorageSettings(at.storage).s3
+	if s.command.Name() != "ls" && s3 != nil && swathsource.WalkRefused(storage.BucketRecord{Provider: storage.BucketProviderS3, EndpointURL: s3.EndpointURL}) {
 		return step{"to take an inventory", commandLine(programName+" inventory create", at.label())}
 	}
 	return step{"to read it live", s.readAgain(word, "--live")}

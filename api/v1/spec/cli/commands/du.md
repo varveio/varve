@@ -31,7 +31,7 @@ or a refresh that leaves something out or cannot update the inventory,
 refuse and offer the same read with `--live` where that read is supported.
 With live listing off, offer `varve storage edit STORAGE --live-listing`.
 For a disk on another machine, direct the live read to that machine.
-Where a Bucket read needs an inventory, offer `varve inventory create STORAGE`.
+For a Cloudflare R2 endpoint, offer `varve inventory create STORAGE` because Varve cannot walk its prefixes live.
 
 ## Read an imported prefix
 

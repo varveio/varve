@@ -296,7 +296,7 @@ func entrySourceText(now time.Time, listing apiv1.EntryListing, items []apiv1.En
 			}
 			line += "\nFor folder totals: " + commandLine(prefix, word)
 		} else {
-			line += "\nFolder totals require an inventory."
+			line += "\nFolder totals in ls come from a saved listing."
 		}
 	}
 	return line

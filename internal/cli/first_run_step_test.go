@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/varveio/varve/internal/localfs"
@@ -21,7 +22,7 @@ import (
 // existing folder that no symbolic link leads to, with no --slug whatever
 // its mount point is called, a step that names no
 // command where the mount cannot be looked up, and machine mounts for
-// every other path. From summary the step is what summary takes instead.
+// every other path. The read commands can retry after the disk is added.
 func TestNotInAFilesystemStepRunsAsPrinted(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_OUTPUT", "")
@@ -59,6 +60,7 @@ func TestNotInAFilesystemStepRunsAsPrinted(t *testing.T) {
 	}))
 
 	const disks = "  to see this machine's disks: varve machine mounts\n"
+	const retry = "  to read it live: retry your command\n  optional, for faster repeat or offline reads: varve inventory create SLUG\n"
 	cases := []struct {
 		name    string
 		command string
@@ -76,8 +78,8 @@ func TestNotInAFilesystemStepRunsAsPrinted(t *testing.T) {
 		{"a symbolic link to a folder", "show", disk, link, disks},
 		{"a folder through a symbolic link", "show", disk, filepath.Join(link, "inside"), disks},
 		{"summary of a path that does not exist", "summary", disk, filepath.Join(root, "absent"), disks},
-		{"summary of an existing folder", "summary", disk, folder, "  to add its disk: varve storage add " + folder + "\n  then list it once (summary reads a saved listing, not live storage): varve inventory create SLUG\n"},
-		{"du of an existing folder", "du", disk, folder, "  to add its disk: varve storage add " + folder + "\n  then list it once (du reads a saved listing, not live storage): varve inventory create SLUG\n"},
+		{"summary of an existing folder", "summary", disk, folder, "  to add its disk: varve storage add " + folder + "\n" + retry},
+		{"du of an existing folder", "du", disk, folder, "  to add its disk: varve storage add " + folder + "\n" + retry},
 	}
 
 	run := noteSession(t, service.Home(filepath.Join(t.TempDir(), "home")))
@@ -90,13 +92,25 @@ func TestNotInAFilesystemStepRunsAsPrinted(t *testing.T) {
 		}
 	}
 
-	for _, cmd := range []string{"du", "summary"} {
+	for _, cmd := range []string{"du", "summary", "ls"} {
 		stdout, stderr, status := run(cmd, "s3://1000genomes")
 		want := "error: s3://1000genomes names no Bucket of this record\n" +
 			"  to add it: varve storage add s3://1000genomes --s3-region REGION\n" +
-			"  then list it once (" + cmd + " reads a saved listing, not live storage): varve inventory create SLUG\n"
+			retry
 		if status != 1 || stdout != "" || stderr != want {
 			t.Errorf("%s s3 URI: exit %d, stdout %q, stderr %q, want exit 1 and stderr %q", cmd, status, stdout, stderr, want)
+		}
+	}
+	for _, tc := range []struct {
+		args []string
+		line string
+	}{
+		{[]string{"ls", folder, "--refresh", "--max-duration", "1s"}, "  to read it live: retry your command with --live in place of --refresh\n"},
+		{[]string{"du", "s3://data--use1-az4--x-s3"}, "  to use a listing made elsewhere: varve inventory import --help\n"},
+	} {
+		_, stderr, status := run(tc.args...)
+		if status != 1 || !strings.Contains(stderr, tc.line) {
+			t.Errorf("%v: exit %d, stderr %q, want %q", tc.args, status, stderr, tc.line)
 		}
 	}
 }

@@ -145,7 +145,7 @@ func TestHelpTopics(t *testing.T) {
 		topic, first, has string
 	}{
 		{"cost", "Monthly storage cost.", "  Monthly storage estimate\n      A monthly storage estimate gives"},
-		{"inventories", "Inventories and their dates.", "commands read a local disk live if live listing is on."},
+		{"inventories", "Inventories and their dates.", "commands read a local disk or supported Bucket live if live listing is on."},
 		{"model", "Registration and measurement.", "A registration tells Varve which path matters"},
 		{"limits", "Reading limits.", "Use --max-duration to bound a live\ndu or summary."},
 	} {

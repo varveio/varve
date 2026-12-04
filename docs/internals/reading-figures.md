@@ -13,12 +13,10 @@ Filling an empty cell from another source can silently combine all three.
 | `summary` | The file-pattern reader needs two passes over the same names. A live disk summary lists the held folder once into a temporary file. It removes the temporary directory before answering. | [Temporary listing](../../internal/service/temporary_inventory.go) · [Pattern inference](file-patterns.md) |
 | Grouped `find` | The inventory's exclusive shares or the contributing paths' own observations, per storage. | [Grouped figures](grouped-figures.md) |
 
-The CLI selects live reads for a Filesystem without a selected inventory, or with `--live` on any Filesystem. Live access
-needs a reachable local disk and permission to list live. An unreadable selected
-inventory is a refusal.
-
-For a Bucket, only `ls --live` among these three contents commands can request a live
-answer. None of these live reads publishes a path observation.
+The CLI selects a live read for `ls`, `du` and `summary` when no inventory is in use
+or the caller requests `--live`. Live listing must be enabled. A disk must be
+reachable on the server's machine, and a Bucket must support the requested read.
+An unreadable selected inventory is a refusal. Live reads publish no path observation.
 [Source rules](../../api/v1/spec/cli/the-inventory-first-and-live-by-name.md) ·
 [Live and saved disk comparison](../../internal/service/live_parity_linux_test.go)
 
