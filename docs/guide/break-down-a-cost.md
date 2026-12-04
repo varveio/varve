@@ -39,6 +39,7 @@ stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may
 ```
 
 `technical/` leads the prefix rows. The row above it is the Bucket total.
+The $16,411 monthly estimate uses the first list-price tier for every byte. Tiered S3 pricing would be lower at this size.
 
 ## 2. Split a prefix by storage class
 

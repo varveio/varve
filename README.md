@@ -62,7 +62,8 @@ data/                         8,084   63.3 TiB   $1,491
 note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
 ```
 
-Cost figures estimate one month of storage at list prices and leave out
+The $16,411 monthly estimate uses the first list-price tier for every byte.
+Tiered S3 pricing would be lower at this size. The estimate leaves out
 requests, retrieval, egress, and discounts
 ([what a cost figure means](docs/concepts/cost-estimates.md)).
 In 0.1, `du`, `find --group-by`, and `summary` are experimental.
