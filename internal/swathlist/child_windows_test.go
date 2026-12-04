@@ -301,13 +301,16 @@ func TestWindowsOwnerLockRefusesAnInaccessibleRecordedProcess(t *testing.T) {
 // DACL that denies this user what checkChildOwner opens a process for, and
 // returns its ID. Its handle is held until the test ends, so the ID names
 // that process even after it exits. An elevated account may open the System
-// process, so only a DACL of the test's own makes the refusal repeatable.
+// process, so only a DACL of the test's own makes the refusal repeatable;
+// SeDebugPrivilege, which would bypass that DACL, is disabled until the
+// test ends.
 func startUnopenableProcess(t *testing.T) uint32 {
 	t.Helper()
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		t.Fatal(err)
 	}
+	disableDebugPrivilege(t)
 	// Deny SYNCHRONIZE (0x100000) and PROCESS_QUERY_LIMITED_INFORMATION
 	// (0x1000); allow the rest.
 	sddl := fmt.Sprintf("D:(D;;0x101000;;;%s)(A;;GA;;;%s)", user.User.Sid, user.User.Sid)
@@ -332,6 +335,30 @@ func startUnopenableProcess(t *testing.T) uint32 {
 	}
 	t.Cleanup(func() { _ = cmd.Wait() })
 	return uint32(cmd.Process.Pid)
+}
+
+// disableDebugPrivilege disables SeDebugPrivilege in this process's token,
+// if it holds it, and restores its state when the test ends.
+func disableDebugPrivilege(t *testing.T) {
+	t.Helper()
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &token); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = token.Close() })
+	var debug windows.LUID
+	if err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr("SeDebugPrivilege"), &debug); err != nil {
+		t.Fatal(err)
+	}
+
+	disabled := windows.Tokenprivileges{PrivilegeCount: 1, Privileges: [1]windows.LUIDAndAttributes{{Luid: debug}}}
+	var previous windows.Tokenprivileges
+	var size uint32
+	err := windows.AdjustTokenPrivileges(token, false, &disabled, uint32(unsafe.Sizeof(previous)), &previous, &size)
+	if err != nil && !errors.Is(err, windows.ERROR_NOT_ALL_ASSIGNED) {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = windows.AdjustTokenPrivileges(token, false, &previous, 0, nil, nil) })
 }
 
 // TestWindowsUnusableInheritedHandleFailsPreparation passes each inherited
