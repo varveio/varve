@@ -100,6 +100,43 @@ func TestLsFirstColumnHeading(t *testing.T) {
 	}
 }
 
+// A one-level Bucket listing can succeed where plain du would choose
+// another source, send different credentials, or refuse the prefix walk.
+func TestLsBucketFolderTotalsHint(t *testing.T) {
+	const gcs = `"protocol":"gcs","settings":{"bucket":"lab"}`
+	const s3 = `"protocol":"s3","settings":{"bucket":"lab","region":"eu-west-1"}`
+	const r2 = `"protocol":"s3","settings":{"bucket":"lab","endpoint_url":"https://example.r2.cloudflarestorage.com"}`
+	const azure = `"protocol":"azure_blob","settings":{"container":"lab"}`
+	const du = "For folder totals: varve du lab:runs/"
+	const saved = "Folder totals in ls come from a saved listing."
+
+	for _, tc := range []struct {
+		name, fields, hint string
+		anonymous          bool
+	}{
+		{"s3", s3, du, false},
+		{"gcs", gcs, du, false},
+		{"r2", r2, saved, false},
+		{"azure namespace unknown", azure, saved, false},
+		{"inventory in use", s3 + `,"inventory_id":"` + standInInventoryID + `"`, saved, false},
+		{"anonymous override", s3, saved, true},
+		{"anonymous bucket", s3 + `,"anonymous":true`, du, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var st apiv1.Storage
+			if err := json.Unmarshal([]byte(`{"kind":"bucket",`+tc.fields+`}`), &st); err != nil {
+				t.Fatal(err)
+			}
+			listing := apiv1.EntryListing{Source: apiv1.SourceLive}
+			rows := []apiv1.Entry{{Kind: apiv1.EntryKindObjectAndPrefix}}
+			got := entrySourceText(time.Time{}, listing, rows, st, "lab:runs/", tc.anonymous)
+			if _, hint, _ := strings.Cut(got, "\n"); hint != tc.hint {
+				t.Errorf("source lines = %q, want hint %q", got, tc.hint)
+			}
+		})
+	}
+}
+
 // TestRootIsSentAsItsPath checks that a storage's root is sent as the path
 // "", in under_path of listPaths and in the filter of queryPaths, as
 // any other path is.

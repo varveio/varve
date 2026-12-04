@@ -206,7 +206,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 		return writeTSV(out, options, columns, result.items)
 	}
 	if s.app.format != formatTSV {
-		if _, err := fmt.Fprintln(out, entrySourceText(now, listing, result.items, at, word)); err != nil {
+		if _, err := fmt.Fprintln(out, entrySourceText(now, listing, result.items, at.storage, word, flags.anonymous)); err != nil {
 			return err
 		}
 	}
@@ -280,7 +280,7 @@ func (s *session) explainNotInInventory(ctx context.Context, at resolved, err er
 	return explained(failure, text)
 }
 
-func entrySourceText(now time.Time, listing apiv1.EntryListing, items []apiv1.Entry, at resolved, word string) string {
+func entrySourceText(now time.Time, listing apiv1.EntryListing, items []apiv1.Entry, st apiv1.Storage, word string, anonymous bool) string {
 	if listing.Source != apiv1.SourceLive {
 		return inventorySourceLine(now, listing.ObservedAt, false)
 	}
@@ -289,7 +289,7 @@ func entrySourceText(now time.Time, listing apiv1.EntryListing, items []apiv1.En
 	if slices.ContainsFunc(items, func(e apiv1.Entry) bool {
 		return e.Kind == apiv1.EntryKindDirectory || e.Kind == apiv1.EntryKindPrefix || e.Kind == apiv1.EntryKindObjectAndPrefix
 	}) {
-		if at.storage.Kind == apiv1.StorageKindFilesystem {
+		if suggestDuAfterLs(st, anonymous) {
 			prefix := programName + " du"
 			if strings.HasPrefix(word, "-") {
 				prefix += " --"
@@ -300,6 +300,19 @@ func entrySourceText(now time.Time, listing apiv1.EntryListing, items []apiv1.En
 		}
 	}
 	return line
+}
+
+// suggestDuAfterLs keeps the Filesystem hint. For a Bucket, plain du must
+// select live storage, use the same credentials and support a prefix walk.
+func suggestDuAfterLs(st apiv1.Storage, anonymous bool) bool {
+	if st.Kind == apiv1.StorageKindFilesystem {
+		return true
+	}
+	if st.InventoryID != nil || anonymous && !st.Anonymous {
+		return false
+	}
+	settings := readStorageSettings(st)
+	return settings.gcs != nil || settings.s3 != nil && !settings.r2Endpoint()
 }
 
 // joinEntryPages is what the joined body of ls --all says beside its

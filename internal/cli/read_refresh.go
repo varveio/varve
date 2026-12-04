@@ -17,7 +17,6 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
-	"github.com/varveio/varve/internal/swathsource"
 )
 
 const refreshReadHelp = "Refresh TARGET in the managed inventory in use, then read it"
@@ -141,7 +140,7 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 	if st.Kind == apiv1.StorageKindBucket && !strings.HasSuffix(at.path, "/") {
 		return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a Bucket prefix ending in /", s.liveReadStep(at, word))
 	}
-	if s3 := settings.s3; s3 != nil && swathsource.WalkRefused(storage.BucketRecord{Provider: storage.BucketProviderS3, EndpointURL: s3.EndpointURL}) {
+	if settings.r2Endpoint() {
 		return newFailure(apierr.CodeInvalidRequest, nil, "this Bucket cannot write a refreshed prefix into its inventory", s.liveReadStep(at, word))
 	}
 
@@ -240,8 +239,7 @@ func (s *session) nonFolderReadStep(at resolved, path string) step {
 }
 
 func (s *session) liveReadStep(at resolved, word string) step {
-	s3 := readStorageSettings(at.storage).s3
-	if s.command.Name() != "ls" && s3 != nil && swathsource.WalkRefused(storage.BucketRecord{Provider: storage.BucketProviderS3, EndpointURL: s3.EndpointURL}) {
+	if s.command.Name() != "ls" && readStorageSettings(at.storage).r2Endpoint() {
 		return step{"to take an inventory", commandLine(programName+" inventory create", at.label())}
 	}
 	return step{"to read it live", s.readAgain(word, "--live")}
