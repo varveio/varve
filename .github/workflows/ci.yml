@@ -1,35 +1,107 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: read
+
+# A newer push to a pull request replaces its older run. Runs on main all finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CGO_ENABLED: '0'
   GOWORK: 'off'
 
 jobs:
+  # Checks whose result does not depend on the operating system.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.19.0'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Go formatting
+        run: |
+          unformatted=$(gofmt -l cmd internal acceptance .github/markdown)
+          if [[ -n "$unformatted" ]]; then
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
+      - run: go mod tidy -diff
+      - name: Markdown links
+        run: go test -count=1 ./.github/markdown
+      - run: npm ci --prefix ui
+      - run: make generate-check
+      - name: Browser checks
+        run: npm run verify --prefix ui
+      - name: Embedded browser build
+        run: make ui-check
+
   test:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - run: go build ./...
       - run: go vet ./...
       # Unix-only internal runtime tests are selected by Go build constraints.
-      - run: go test ./...
+      - run: go test -count=1 -timeout=20m ./...
+
+  # The race detector needs cgo; the released binaries stay cgo-free.
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make race
+
+  # The scenarios exercise Unix sockets, signals and filesystem permissions.
+  acceptance:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            acceptance/go.sum
       - name: Acceptance
-        # The scenarios exercise Unix sockets, signals and filesystem permissions.
-        if: ${{ runner.os != 'Windows' }}
         shell: bash
         run: |
           go build -o "$RUNNER_TEMP/varve" ./cmd/varve
@@ -41,33 +113,5 @@ jobs:
           cd acceptance
           # -v names every skipped scenario in the log of a green job.
           set -o pipefail
-          VARVE_BIN="$RUNNER_TEMP/varve" go test -count=1 -v ./... | tee "$RUNNER_TEMP/acceptance.log"
+          VARVE_BIN="$RUNNER_TEMP/varve" go test -count=1 -timeout=30m -v ./... | tee "$RUNNER_TEMP/acceptance.log"
           grep -F -- '--- SKIP' "$RUNNER_TEMP/acceptance.log" || true
-      - name: Go formatting
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        shell: bash
-        run: |
-          unformatted=$(gofmt -l cmd internal acceptance .github/markdown)
-          if [[ -n "$unformatted" ]]; then
-            printf '%s\n' "$unformatted"
-            exit 1
-          fi
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        with:
-          node-version: '24.19.0'
-      - if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: make generate-check
-      - if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: go mod tidy -diff
-      - name: Markdown links
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: go test ./.github/markdown
-      - name: Browser checks
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: |
-          npm ci --prefix ui
-          npm run verify --prefix ui
-      - name: Embedded browser build
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: make ui-check
