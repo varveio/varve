@@ -44,7 +44,7 @@ type listingBindings interface {
 // the read follows no link. The root of each listing of a Filesystem it
 // starts is checked first (rootCheck).
 func newInventoryLister(store storage.InventoryListStore, service *storage.Service, refresher *storage.Refresher, home, root Home) *storage.InventoryLister {
-	own, valid := ownHome(home)
+	own, valid := ownHome(context.Background(), home)
 	lister := storage.NewInventoryLister(store, service, swathLister{home: root, bindings: store}, own, valid)
 
 	// A root check produces no observation, so its source has no producer
