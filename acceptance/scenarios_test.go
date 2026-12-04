@@ -34,6 +34,10 @@ const (
 	// which names this directory.
 	helpersDir = "testdata/scenario-helpers"
 
+	// pythonDir holds sitecustomize.py, which every python3 of a scenario
+	// loads: it keeps a stand-in server from looking up the host's name.
+	pythonDir = "testdata/python"
+
 	// killBeforeDeadline is how long before the test deadline a varve process
 	// that is still running is killed, which leaves time to report its
 	// scenario.
@@ -625,13 +629,21 @@ func varveProcess(ctx context.Context, bin, dir string, env []string, args ...st
 // the credentials of whoever runs the suite. The home directory exists and is
 // empty. VARVE_HOME is named and not created, so a scenario can assert that a
 // command left it absent. SCENARIO_HELPERS names helpersDir, which the
-// preflight lets a scenario only copy from.
+// preflight lets a scenario only copy from. PYTHONPATH names pythonDir.
 func isolate(env *testscript.Env) error {
 	helpers, err := filepath.Abs(helpersDir)
 	if err != nil {
 		return err
 	}
 	if _, err := os.Stat(helpers); err != nil {
+		return err
+	}
+
+	python, err := filepath.Abs(pythonDir)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(python, "sitecustomize.py")); err != nil {
 		return err
 	}
 
@@ -645,6 +657,7 @@ func isolate(env *testscript.Env) error {
 	env.Setenv("USERPROFILE", home)
 	env.Setenv("VARVE_HOME", filepath.Join(env.WorkDir, ".varve-home"))
 	env.Setenv(helpersVariable, helpers)
+	env.Setenv("PYTHONPATH", python)
 	if jqPath != "" {
 		env.Setenv(jqPathVariable, jqPath)
 	}
