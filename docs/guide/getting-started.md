@@ -39,7 +39,9 @@ stderr>   to register a path: varve register <1000genomes:PATH>
 You can now refer to the bucket by its short name, `1000genomes`.
 You can list it without AWS credentials.
 
-An inventory is a saved listing. See [Inventories](../concepts/inventories.md).
+For a one-off size check, `du` can list the Bucket live when live listing is on and no inventory is in use.
+Each live read sends LIST requests that the provider may charge to the owner.
+For the cost table below, save a listing (an inventory) for fast repeat and offline reads. See [Inventories](../concepts/inventories.md).
 
 ## 3. List the bucket
 

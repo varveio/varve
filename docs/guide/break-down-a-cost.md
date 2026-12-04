@@ -5,7 +5,11 @@ contribute to one prefix's estimate.
 
 ## Before you begin
 
-Use a Bucket with an inventory in use and have `jq` ready for the JSON check.
+For a one-off size check, plain `du` reads a Bucket live when live listing is on and no inventory is in use.
+Each live read sends LIST requests that the provider may charge to the Bucket owner.
+
+For the cost and storage-class breakdown below, use a saved listing covering your prefix.
+It also gives you fast repeat and offline reads. Have `jq` ready for the JSON check.
 
 Skip the example setup if you already listed `1000genomes`. The listing saved
 object keys and sizes in about five seconds. The Bucket owner pays for LIST

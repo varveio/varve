@@ -7,9 +7,19 @@ Use `varve du` to see which folders or key prefixes hold the most data.
 On your own disk with live listing on and no inventory in use, give `du` your folder's address.
 It walks that folder each time. Use a saved listing for faster repeat reads or when the disk is offline.
 
-For a Bucket, put an inventory covering your prefix in use. Substitute your address for `1000genomes:` below.
+For a one-off look at a Bucket, give `du` the prefix. With live listing on and no inventory in use,
+it lists that prefix live. The provider may charge the Bucket owner for each run's LIST requests.
 
-Skip the setup if you already listed `1000genomes`.
+Substitute your Bucket's address for `1000genomes:`. To try the example, add the public Bucket.
+
+<!-- example: seed=empty bucket=1000genomes -->
+```sh
+varve storage add s3://1000genomes --s3-region us-east-1 --anonymous
+varve du 1000genomes:phase3/ -d 1
+```
+
+For fast repeat or offline reads, use a saved listing covering your prefix. The next table uses one.
+Skip this step if you already listed `1000genomes`.
 
 - Varve saves the object names and sizes. The example listing took five seconds.
 - The Bucket owner pays for the LIST requests.
@@ -18,9 +28,8 @@ Skip the setup if you already listed `1000genomes`.
   Varve deletes older listings it made beyond that limit without asking.
   [List a whole storage](list-a-storage.md).
 
-<!-- example: seed=empty bucket=1000genomes -->
+<!-- example: continue -->
 ```sh
-varve storage add s3://1000genomes --s3-region us-east-1 --anonymous
 varve inventory create 1000genomes
 ```
 
