@@ -14,9 +14,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	swath "github.com/varveio/swath/command"
 	"golang.org/x/sys/windows"
@@ -252,14 +255,13 @@ func TestWindowsListingChildFollowsCarrier(t *testing.T) {
 // process this one may not open: whether it is the child still running
 // cannot be told, so the owner lock is refused and its byte left free.
 func TestWindowsOwnerLockRefusesAnInaccessibleRecordedProcess(t *testing.T) {
-	// Windows denies OpenProcess on the System process (PID 4).
-	const systemPID = 4
-	process, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, systemPID)
+	inaccessible := startUnopenableProcess(t)
+	process, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, inaccessible)
 	if err == nil {
 		_ = windows.CloseHandle(process)
 	}
 	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-		t.Fatalf("open System process = %v, want access denied", err)
+		t.Fatalf("open a process whose DACL denies this user = %v, want access denied", err)
 	}
 
 	born, err := processCreationTime(windows.CurrentProcess())
@@ -275,7 +277,7 @@ func TestWindowsOwnerLockRefusesAnInaccessibleRecordedProcess(t *testing.T) {
 
 	// Combine the inaccessible PID with this test process's creation time.
 	var record [childRecordSize]byte
-	binary.LittleEndian.PutUint32(record[:4], systemPID)
+	binary.LittleEndian.PutUint32(record[:4], inaccessible)
 	binary.LittleEndian.PutUint64(record[4:], born)
 	if _, err := file.WriteAt(record[:], childRecordOffset); err != nil {
 		t.Fatal(err)
@@ -293,6 +295,43 @@ func TestWindowsOwnerLockRefusesAnInaccessibleRecordedProcess(t *testing.T) {
 	if err := unlock(file); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// startUnopenableProcess starts this test binary, running no test, with a
+// DACL that denies this user what checkChildOwner opens a process for, and
+// returns its ID. Its handle is held until the test ends, so the ID names
+// that process even after it exits. An elevated account may open the System
+// process, so only a DACL of the test's own makes the refusal repeatable.
+func startUnopenableProcess(t *testing.T) uint32 {
+	t.Helper()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Deny SYNCHRONIZE (0x100000) and PROCESS_QUERY_LIMITED_INFORMATION
+	// (0x1000); allow the rest.
+	sddl := fmt.Sprintf("D:(D;;0x101000;;;%s)(A;;GA;;;%s)", user.User.Sid, user.User.Sid)
+	descriptor, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(executable, "-test.run=^$")
+	cmd.SysProcAttr = &syscall.SysProcAttr{ProcessAttributes: &syscall.SecurityAttributes{
+		Length:             uint32(unsafe.Sizeof(syscall.SecurityAttributes{})),
+		SecurityDescriptor: uintptr(unsafe.Pointer(descriptor)),
+	}}
+	err = cmd.Start()
+	runtime.KeepAlive(descriptor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Wait() })
+	return uint32(cmd.Process.Pid)
 }
 
 // TestWindowsUnusableInheritedHandleFailsPreparation passes each inherited
