@@ -16,6 +16,7 @@ readable templates.
 offline with monthly cost estimates and registered paths.*
 
 For a step-by-step introduction, see [First time here in the user guide](docs/guide/README.md#first-time-here).
+You can also read the [hosted docs](https://varve.io/docs).
 [Install Varve](#install), then choose an example below. Replace `./code` with an existing folder below its mount point.
 
 | Start here | Run in order |
@@ -40,11 +41,15 @@ Added Bucket 1000genomes
 …
 ```
 
+When a new listing goes into use, Varve defaults to keeping it and the one it replaces.
+It deletes the other ended whole-bucket listings it made. To keep every listing, run
+`varve storage edit 1000genomes --inventory-retention all` before creating one.
+
 <!-- example: continue real-run -->
 ```console
 $ varve inventory create 1000genomes
 inv_dc8imb8t7bg2btqjtgkg completed (477,714 files, 696.8 TiB), in use
-note: 1000genomes keeps this listing and the one it replaced, and deletes the other whole-storage listings Varve made that have ended. To keep every listing: varve storage edit 1000genomes --inventory-retention all
+…
 ```
 
 <!-- example: continue -->
@@ -67,7 +72,6 @@ The $16,411 monthly estimate uses the first list-price tier for every byte.
 Tiered S3 pricing would be lower at this size. The estimate leaves out
 requests, retrieval, egress, and discounts
 ([what a cost figure means](docs/concepts/cost-estimates.md)).
-In 0.1, `du`, `find --group-by`, and `summary` are experimental.
 
 ### Describe and tag any prefix
 
@@ -172,6 +176,10 @@ For totals that count each file once across tags, take an inventory first.
 It saves names and sizes from the whole disk and can take minutes.
 [What a whole-disk listing changes](docs/guide/list-a-storage.md).
 
+By default, Varve keeps the new listing and the one it replaces. It deletes
+the other ended whole-disk listings it made. To keep every listing, run
+`varve storage edit home --inventory-retention all` before creating one.
+
 Here `~/code` is tagged `kind=source`, then `find` overrides the outermost
 `node_modules` directories with `kind=node_modules`:
 
@@ -179,7 +187,7 @@ Here `~/code` is tagged `kind=source`, then `find` overrides the outermost
 ```console
 $ varve inventory create home
 inv_dc8impltlhtb7tcjsvag completed (… files, … on disk), in use
-note: home keeps this listing and the one it replaced, and deletes the other whole-storage listings Varve made that have ended. To keep every listing: varve storage edit home --inventory-retention all
+…
 
 $ varve tag ~/code kind=source
 Updated home:code
@@ -205,11 +213,23 @@ on disk, which depends on the filesystem. You can also
 populate tags from other tools, such as each checkout's Git remote:
 [Set tags from another tool](docs/guide/tag-from-another-tool.md).
 
+## Open the record in a browser, or serve it
+
+Run `varve ui` to browse your local record in a browser. You can also run Varve
+as a server and connect from another terminal or a dev container; when pointed
+at a server, writes go to the server's record
+([The server](docs/concepts/server.md)).
+
+<img src="docs/guide/images/ui-overview-1000genomes.png" width="836" alt="Varve's 1000 Genomes bucket Overview in Cost mode, with a ranked Folders table and cost totals by project, kind, and team.">
+
+*Folders in the public 1000 Genomes bucket are ranked by estimated monthly cost, with descriptions and tag totals beside them. We added the descriptions and tags in our local record.*
+
 ## Install
 
-Download the archive for your platform from the release, check it against
-`SHA256SUMS`, and put `varve` on your `PATH`: [Install](docs/guide/install.md)
-has the steps for Linux, macOS, and Windows on amd64 and arm64. See [tested platforms](docs/guide/known-limits.md#windows-arm64-lacks-a-native-ci-run)
+Download the archive for your platform from [the release](https://github.com/varveio/varve/releases).
+Check it against `SHA256SUMS` and put `varve` on your `PATH`.
+[Install Varve](docs/guide/install.md) has the steps for Linux, macOS, and Windows on amd64 and arm64.
+See [tested platforms](docs/guide/known-limits.md#windows-arm64-lacks-a-native-ci-run)
 or [build from source](CONTRIBUTING.md#build).
 
 ## Beside what you already use
@@ -236,12 +256,15 @@ or [build from source](CONTRIBUTING.md#build).
   across parallel workers
   ([field guide](https://swath.varve.io/field-guide/)): 37M S3 objects in 60.9 s
   on a 4-vCPU VM, and 1.09B objects (`sentinel-cogs`) in 238 s on 64 vCPUs.
-- **Direct prefix reads over plain Parquet.** Listings use
-  [SeekParquet](https://github.com/varveio/seekparquet), a sorted-key Parquet
-  profile we built so Varve skips unrelated parts using key bounds and narrows
-  reads with Parquet page indexes. Counting objects needs no size values;
-  summing bytes reads only the relevant size pages, with no database import—and
-  DuckDB or pyarrow can still read the same files.
+- **Direct prefix reads over plain Parquet.** Listings use the draft
+  [SeekParquet](https://github.com/varveio/seekparquet) profile we built to store
+  only names and metadata in sorted, key-disjoint Parquet parts. Varve uses
+  exact key bounds in a manifest to skip unrelated parts and Parquet page
+  indexes to narrow reads. Whole-bucket queries still read the whole listing.
+  Counting objects skips size values, and summing bytes reads only the relevant
+  size pages. Varve queries the files directly without a database import.
+  DuckDB or pyarrow can read the same files.
+  [How readers select and check a listing](docs/internals/inventory-selection.md).
 - **Read-only, offline, one Go binary.** Varve lists names and metadata
   without reading file contents or moving or deleting files. A locally saved
   listing works offline. Apache-2.0, no sign-up, everything stays on your
@@ -250,12 +273,6 @@ or [build from source](CONTRIBUTING.md#build).
   tags. An inventory saves a listing for repeated or offline reads. On a local
   disk or [supported bucket](docs/guide/see-sizes.md#buckets-you-can-read-live) with live listing on, you can also read sizes directly
   ([the record and the inventory](docs/internals/model.md)).
-- **Sorted Parquet, no database import.** Inventories are key-disjoint Parquet
-  parts with a manifest of exact key bounds and page indexes, using the draft
-  [SeekParquet](https://github.com/varveio/seekparquet) profile so prefix
-  queries skip unrelated parts (whole-bucket queries still read the whole
-  listing). Only names and metadata are stored, never file contents
-  ([how readers select and check a listing](docs/internals/inventory-selection.md)).
 - **Notes stay separate from measurements.** Refreshing an inventory updates
   sizes and costs without ever modifying a description or tag.
 - **One typed API.** The CLI, browser UI, and server all talk through the same
@@ -269,13 +286,6 @@ By default, your local record and the listings Varve makes live in `~/.varveio`
 ([back up](docs/guide/backup.md) · [restore](docs/guide/restore.md) ·
 [known limits](docs/guide/known-limits.md) ·
 [internals](docs/internals/README.md)).
-
-## Open the record in a browser, or serve it
-
-Run `varve ui` to browse your local record in a browser. You can also run Varve
-as a server and connect from another terminal or a dev container; when pointed
-at a server, writes go to the server's record
-([The server](docs/concepts/server.md)).
 
 ## Roadmap and Varve Cloud
 
