@@ -147,7 +147,7 @@ func TestHelpTopics(t *testing.T) {
 		{"cost", "Monthly storage cost.", "  Monthly storage estimate\n      A monthly storage estimate gives"},
 		{"inventories", "Inventories and their dates.", "commands read a local disk or supported Bucket live if live listing is on."},
 		{"model", "Registration and measurement.", "A registration tells Varve which path matters"},
-		{"limits", "Reading limits.", "Use --max-duration to bound a live\ndu or summary."},
+		{"limits", "Reading limits.", "For live totals on supported storage, use\nvarve du TARGET --live."},
 	} {
 		got := runHelp(t, tt.topic)
 		if !strings.HasPrefix(got, tt.first+"\n") || !strings.Contains(got, tt.has) {

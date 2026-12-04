@@ -21,6 +21,8 @@ which can describe another date.
 
 When du reads an inventory, its table begins with the date:
   Inventory as of 2026-11-29 11:00 UTC · 3d ago.
+
+See also: varve help limits
 ```
 
 ---
