@@ -25,6 +25,12 @@ func TestThreeWayFragmentRebase(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The repository pins LF in its .gitattributes; without the same rule, a
+	// Git that converts line endings would write the patched fragments as CRLF.
+	if err := os.WriteFile(filepath.Join(current, ".gitattributes"), []byte("* text=auto eol=lf\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
 	git := func(index string, args ...string) string {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), "git", args...)

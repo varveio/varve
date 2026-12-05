@@ -22,7 +22,9 @@ import (
 
 func TestTemporaryInventoryCleanup(t *testing.T) {
 	temp := t.TempDir()
+	// os.TempDir reads TMPDIR on Unix, and TMP, then TEMP, on Windows.
 	t.Setenv("TMPDIR", temp)
+	t.Setenv("TMP", temp)
 	t.Setenv("TEMP", temp)
 	rootDir := t.TempDir()
 	for _, name := range []string{"a.txt", "b.txt"} {
