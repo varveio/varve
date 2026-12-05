@@ -7,7 +7,7 @@ import { isBucket, type Storage, storageListQuery, storageSettings } from "../ap
 import { useIsRail } from "../lib/use-mobile";
 import { ADD_STORAGE_HREF, machineHref, resourceHref, SETTINGS_HREF } from "../navigation";
 import { useRecordMachine } from "../storage/machines";
-import { Button } from "../components/ui/button";
+import { Button, buttonVariants } from "../components/ui/button";
 import { Sidebar as SidebarFrame, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "../components/ui/sidebar";
 import { StorageIcon } from "../components/Icons";
 import { ServerStatus } from "./ServerStatus";
@@ -126,6 +126,8 @@ export function Sidebar() {
       </SidebarContent>
       <SidebarFooter className={collapsed ? "resource-footer collapsed" : "resource-footer"}>
         <ServerStatus compact={collapsed} />
+        <a className={buttonVariants({ variant: "link", size: "xs" })} data-slot="button"
+          href="https://varve.io/docs" target="_blank" rel="noopener noreferrer">Docs</a>
         <SettingsLink current={pathname === SETTINGS_HREF} onClick={closeOnSelection} />
         {collapsed && <Button ref={expandRef} variant="ghost" size="icon-sm" aria-label="Expand sidebar" onClick={toggle}><ChevronsRight /></Button>}
       </SidebarFooter>
