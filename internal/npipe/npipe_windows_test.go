@@ -21,7 +21,7 @@ const fileAllAccess = 0x1f01ff
 
 // TestListenIsOwnerOnly checks the descriptor and exclusive bind on Windows.
 func TestListenIsOwnerOnly(t *testing.T) {
-	endpoint, path, accepted := listenTest(t)
+	_, endpoint, path, accepted := listenTest(t)
 	user, err := currentUser()
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestListenIsOwnerOnly(t *testing.T) {
 
 // TestDialTrustsOnlyThePipeListenMakes checks the owner and DACL before I/O.
 func TestDialTrustsOnlyThePipeListenMakes(t *testing.T) {
-	_, path, accepted := listenTest(t)
+	listener, _, path, accepted := listenTest(t)
 
 	// Positive control: Listen's pipe, the current account's alone.
 	conn, err := Dial(testContext(t), path)
@@ -102,7 +102,7 @@ func TestDialTrustsOnlyThePipeListenMakes(t *testing.T) {
 	if conn != nil || !errors.Is(err, errForeignPipe) {
 		t.Fatalf("dial a pipe another account owns = %v, %v; want %v", conn, err, errForeignPipe)
 	}
-	closedUnread(t, nextConn(t, accepted))
+	refusedUnread(t, listener, accepted)
 
 	// The account owns this pipe, but its DACL also lets the guests serve
 	// an instance of it.
@@ -111,7 +111,7 @@ func TestDialTrustsOnlyThePipeListenMakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	permissive := `\\.\pipe\varve-test-` + rand.Text()
-	listener, err := listenPipe(permissive, "O:"+user.String()+"D:P(A;;GA;;;"+user.String()+")(A;;GA;;;BG)")
+	listener, err = listenPipe(permissive, "O:"+user.String()+"D:P(A;;GA;;;"+user.String()+")(A;;GA;;;BG)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestDialTrustsOnlyThePipeListenMakes(t *testing.T) {
 	if conn != nil || !errors.Is(err, errForeignPipe) {
 		t.Fatalf("dial a pipe open to another account = %v, %v; want %v", conn, err, errForeignPipe)
 	}
-	closedUnread(t, nextConn(t, accepted))
+	refusedUnread(t, listener, accepted)
 }
 
 // TestCheckOwnerOnlyDescriptorRefusesForeignOwner isolates the owner
@@ -157,7 +157,7 @@ func TestDefaultURL(t *testing.T) {
 
 // listenTest listens on a new pipe until the test ends and hands on each
 // connection it accepts.
-func listenTest(t *testing.T) (endpoint, path string, accepted <-chan net.Conn) {
+func listenTest(t *testing.T) (listener net.Listener, endpoint, path string, accepted <-chan net.Conn) {
 	name := "varve-test-" + rand.Text()
 	listener, err := Listen("npipe:///" + name)
 	if err != nil {
@@ -165,13 +165,15 @@ func listenTest(t *testing.T) (endpoint, path string, accepted <-chan net.Conn) 
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 
-	return "npipe:///" + name, `\\.\pipe\` + name, acceptAll(listener)
+	return listener, "npipe:///" + name, `\\.\pipe\` + name, acceptAll(listener)
 }
 
-// acceptAll hands on each connection listener accepts until it is closed.
+// acceptAll hands on each connection listener accepts. The channel closes
+// once listener stops accepting.
 func acceptAll(listener net.Listener) <-chan net.Conn {
 	connections := make(chan net.Conn, 4)
 	go func() {
+		defer close(connections)
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
@@ -181,6 +183,18 @@ func acceptAll(listener net.Listener) <-chan net.Conn {
 		}
 	}()
 	return connections
+}
+
+// refusedUnread closes listener and requires that every connection it had
+// accepted was closed before the client sent a byte. A client that connects
+// and closes before Accept sees it may never be handed on: go-winio retries
+// such an instance, so the test cannot wait for it.
+func refusedUnread(t *testing.T, listener net.Listener, accepted <-chan net.Conn) {
+	t.Helper()
+	_ = listener.Close()
+	for peer := range accepted {
+		closedUnread(t, peer)
+	}
 }
 
 // closedUnread requires that the client closed peer before sending a byte.
@@ -197,7 +211,10 @@ func closedUnread(t *testing.T, peer net.Conn) {
 func nextConn(t *testing.T, accepted <-chan net.Conn) net.Conn {
 	t.Helper()
 	select {
-	case conn := <-accepted:
+	case conn, ok := <-accepted:
+		if !ok {
+			t.Fatal("the listener stopped accepting")
+		}
 		return conn
 	case <-time.After(10 * time.Second):
 		t.Fatal("the listener accepted no connection")
