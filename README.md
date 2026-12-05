@@ -1,24 +1,12 @@
 # Varve
 
-**Offline `du`, bucket prefix costs, and tag rollups for S3, GCS, Azure, and local disks.**
+**du for S3, GCS, Azure, and local disks, with prefix costs and tag rollups. Read-only, one Go binary.**
 
-Varve can read a folder or bucket prefix live, or save a disk or bucket listing in sorted
-Parquet files on your machine for offline queries. You can see folder sizes,
-estimated monthly storage cost per bucket prefix, and totals grouped by any `key=value` tags you set
-(`owner`, `team`, `project`, `retention`, `kind`). Attach free-text descriptions
-and inheritable tags to any path, see everything untagged in its own row, or run
-`varve summary` to collapse tens of thousands of repetitive file names into
-readable templates.
+Check sizes live on a folder or bucket. Save the listing as an inventory, tag the folders you know, and explore it offline.
+It only looks; nothing changes.
 
-![varve du 1000genomes: adaptive prefix tree with sizes, share bars, newest dates, monthly cost estimates, and registered paths for the 697 TiB public 1000 Genomes bucket](docs/guide/images/du-1000genomes.png)
-
-*After one `inventory create`, `varve du 1000genomes:` draws the 697 TiB bucket
-offline with monthly cost estimates and registered paths.*
-
-The quickest start is to measure one folder on your disk, with no inventory.
-For a walkthrough, see [First time here in the user guide](docs/guide/README.md#first-time-here).
-You can also read the [hosted docs](https://varve.io/docs).
-[Install Varve](#install), then choose an example below. Replace `./code` with an existing folder below its mount point.
+[Install Varve](#install), then try the two commands below with a folder on your disk.
+For a walkthrough, see [First time here](docs/guide/README.md#first-time-here) or the [hosted docs](https://varve.io/docs).
 
 | Start here | Run in order |
 | --- | --- |
@@ -47,13 +35,9 @@ chalk          2         …
 express        2         …
 ```
 
-This live read saved nothing and took no inventory, though you can take one for faster repeat or offline reads.
-On a local disk, `du` reports space on disk and omits cost. Varve offers to take an inventory
-when output and errors go to the same terminal.
-
 ## Try it on a public bucket
 
-Save a bucket listing once to read it offline, see estimated costs per prefix, and total them by tag.
+Save an inventory for fast repeat reads offline, estimated costs per prefix, and totals by the owner tags you set.
 The [1000 Genomes](https://registry.opendata.aws/1000-genomes/) bucket on S3 is public, so you can try this without
 credentials ([install](#install) Varve first to run along). `storage add` gives
 the bucket the short name `1000genomes`; a trailing colon (`1000genomes:`)
@@ -95,21 +79,26 @@ data/                         8,084   63.3 TiB   $1,491
 note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
 ```
 
-The folder rows, including those omitted here, account for 477,695 files.
-The bucket total includes 19 more objects directly at the root.
+You don't pay once for data you keep. You pay for it every month.
+The bucket total includes 19 objects directly at the root as well as the 477,695 under prefixes.
 
 The $16,411 monthly estimate uses the first list-price tier for every byte.
 Tiered S3 pricing would be lower at this size. The estimate leaves out
 requests, retrieval, egress, and discounts
 ([what a cost figure means](docs/concepts/cost-estimates.md)).
 
+![varve du 1000genomes: adaptive prefix tree with sizes, share bars, newest dates, monthly cost estimates, and registered paths for the 697 TiB public 1000 Genomes bucket](docs/guide/images/du-1000genomes.png)
+
+*After one `inventory create`, `varve du 1000genomes:` draws the 697 TiB bucket
+offline with monthly cost estimates and registered paths.*
+
 ### Describe and tag any prefix
 
-You can attach a free-text description and any `key=value` tags you want
-(`owner`, `team`, `project`, `retention`, and so on) to any folder or bucket
-prefix. Here `phase3/` gets a description and `owner=me` in your local record,
-then `find --group-by` totals the bucket by `owner`. Nothing is written to the
-bucket.
+The best time to label data was the day it was created. The second best is today: you're already looking at it.
+A listing alone leaves questions open. What is this? Who created it? Do we still need it?
+
+Give `phase3/` a free-text description and an inheritable `owner` tag in your local record.
+Then total the bucket by that tag.
 
 <!-- The output shown is from the real bucket, read on 2026-12-03; TestExamples runs these commands against a stand-in for it. -->
 <!-- example: continue -->
@@ -134,7 +123,7 @@ note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
 
 Tags inherit down the tree unless a nested prefix overrides the same key. Every
 object is counted once, so the rows sum cleanly to the bucket total ($5,549 +
-$10,862 = $16,411). The `—` row holds the 197,600 objects with no `owner` tag
+$10,862 = $16,411). The `—` row shows that 461.2 TiB has no owner tag
 ([how grouped figures assign ownership](docs/internals/grouped-figures.md)).
 
 Descriptions and tags live in your local record, keyed by path, searchable with
@@ -143,7 +132,7 @@ Varve does not guess them.
 
 ### What a listing costs
 
-Creating the inventory is the only step that talks to S3. This anonymous demo
+Queries against this saved inventory send no requests to S3. This anonymous demo
 needs no AWS account. Its 1,039 LIST requests would cost about half a cent at
 the US East (N. Virginia) list price. Once saved,
 you can explore the local listing and find registered paths offline
@@ -246,10 +235,11 @@ the browser UI or commit stamp. For both, use a release archive or `make build`.
   workflow across local disks and S3/GCS/Azure buckets, adds monthly storage
   cost estimates per prefix, and keeps descriptions and inheritable tags that
   survive re-listing.
+- [Amazon S3 Inventory](https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-inventory.html) delivers scheduled object reports. Varve lists a bucket on demand and saves the metadata on your machine as Parquet.
 - **Provider dashboards and prefix cost reports:** Show storage usage and cost
   within one cloud provider, often with extra setup or depth limits. Varve reads names and metadata across
-  providers and local disks. It groups sizes and costs by the owners or tags
-  you define at any depth.
+  providers and local disks. It groups sizes and costs by the tags
+  you set at any depth.
 - **Native bucket and object tags:** Mutate the storage itself and do not
   inherit across prefixes. Varve keeps tags in your local record, touches
   nothing in storage, and propagates tags down the tree.
@@ -273,10 +263,6 @@ the browser UI or commit stamp. For both, use a release archive or `make build`.
   size pages. Varve queries the files directly without a database import.
   DuckDB or pyarrow can read the same files.
   [How readers select and check a listing](docs/internals/inventory-selection.md).
-- **Read-only, offline, one Go binary.** Varve lists names and metadata
-  without reading file contents or moving or deleting files. A locally saved
-  listing works offline. Apache-2.0, no sign-up, everything stays on your
-  machine (v0.1, tested on Linux; builds for Linux, macOS, and Windows).
 - **Record + inventory.** The record tracks registered paths, descriptions, and
   tags. An inventory saves a listing for repeated or offline reads. On a local
   disk or [supported bucket](docs/guide/see-sizes.md#buckets-you-can-read-live) with live listing on, you can also read sizes directly
@@ -295,15 +281,18 @@ By default, your local record and the listings Varve makes live in `~/.varveio`
 [known limits](docs/guide/known-limits.md) ·
 [internals](docs/internals/README.md)).
 
+## Why Varve?
+
+"What is this data, whose is it, and can we delete it?" should be a lookup, not an archaeology project.
+
 ## Roadmap and Varve Cloud
 
 Varve is Apache-2.0 and will stay open-source. We are building **Varve Cloud**
 on the same data model and API for teams managing shared storage. Planned
 features include:
 
-- **Multi-account discovery and history:** Connect cloud accounts, discover
-  meaningful prefixes automatically, and track growth across inventories over
-  time.
+- **Multi-account history:** Connect cloud accounts, identify meaningful prefixes
+  automatically, and track growth across inventories over time.
 - **Access visibility and tag-scoped access:** Roll up access logs by prefix
   to see who reads what (and what is untouched), and scope least-privilege
   access for teams and agents by prefix tags rather than whole buckets.
