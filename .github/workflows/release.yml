@@ -215,6 +215,8 @@ jobs:
           name: varve-release-${{ inputs.commit || github.sha }}
           path: dist/
           if-no-files-found: error
+          # The draft release keeps the archives; this copy is for checking the run.
+          retention-days: 7
           compression-level: 0
 
   # Only this job may write to the repository, and only for a pushed tag.
