@@ -29,6 +29,7 @@
 //	real-run        a provider read in a seed with a bucket stand-in. Its
 //	                counts, paths and sizes can differ. Compare their forms,
 //	                preserving table headings, literal cells and row counts.
+//	real-run=disk   allocated sizes in a README fence may differ by filesystem.
 //
 // A console fence holds commands after "$ " (a line ending in a backslash
 // continues on the next line), the standard output after each command as
@@ -306,6 +307,7 @@ type example struct {
 	bucketAway     bool
 	disk           string
 	realRun        bool
+	diskSizes      bool
 	commands       []command
 }
 
@@ -416,6 +418,8 @@ func parseExample(marker string, console bool, fenceLine int, body []string) (ex
 			ex.disk = value
 		case key == "real-run" && value == "":
 			ex.realRun = true
+		case key == "real-run" && value == "disk":
+			ex.diskSizes = true
 		case key == "exit":
 			code, err := strconv.Atoi(value)
 			if err != nil {
@@ -596,7 +600,7 @@ func runExample(t *testing.T, sh *shell, page string, ex example, b *bindings, s
 			cmd = withStandInPrices(cmd)
 		}
 		if page == readme {
-			compareTerminal(t, where, sh, cmd, got, b, ex.realRun)
+			compareTerminal(t, where, sh, cmd, got, b, ex)
 			continue
 		}
 		if diff := b.compare(cmd.stdout, outputLines(got.stdout), ex.realRun); diff != "" {
@@ -612,10 +616,13 @@ func runExample(t *testing.T, sh *shell, page string, ex example, b *bindings, s
 // rowCountPattern matches the count of rows a terminal prints after a table.
 var rowCountPattern = regexp.MustCompile(`^note: [\d,]+ rows?$`)
 
+// diskSizePattern matches an allocated size at the end of a table row or in a registration line.
+var diskSizePattern = regexp.MustCompile(`( {2,}|, )\d+(?:\.\d+)? (?:B|[KMGTPE]iB)($| on disk\)$)`)
+
 // compareTerminal compares the output a README console fence shows, as a
 // terminal shows it, with the command's standard output and standard error,
 // or only their forms for a real run.
-func compareTerminal(t *testing.T, where string, sh *shell, cmd command, got result, b *bindings, realRun bool) {
+func compareTerminal(t *testing.T, where string, sh *shell, cmd command, got result, b *bindings, ex example) {
 	t.Helper()
 
 	var shown []string
@@ -648,9 +655,16 @@ func compareTerminal(t *testing.T, where string, sh *shell, cmd command, got res
 	}
 
 	if strings.HasPrefix(cmd.text, "varve du ./") && len(shown) >= 3 && len(real) >= 3 {
-		compareReadmeDuHeader(t, where, shown[1], real[1], real[2])
+		compareReadmeDuHeader(t, where, shown[1], real[1], real[2], ex.diskSizes)
 	}
-	if diff := b.compare(shown, real, realRun); diff != "" {
+	if ex.diskSizes {
+		for _, lines := range [][]string{shown, real} {
+			for i, line := range lines {
+				lines[i] = diskSizePattern.ReplaceAllString(line, `${1}<size>${2}`)
+			}
+		}
+	}
+	if diff := b.compare(shown, real, ex.realRun); diff != "" {
 		t.Errorf("%s: output of %q:\n%s", where, cmd.text, diff)
 	}
 }
@@ -720,7 +734,7 @@ func wordForm(text string, tableCell bool) string {
 // compareReadmeDuHeader checks the exact heading after the work address in
 // the first row has been shortened. FILES and its first value are both
 // right-aligned, so the shortened row gives the new end of that column.
-func compareReadmeDuHeader(t *testing.T, where, shown, header, firstRow string) {
+func compareReadmeDuHeader(t *testing.T, where, shown, header, firstRow string, diskSizes bool) {
 	t.Helper()
 
 	_, rest, _ := strings.Cut(firstRow, " ")
@@ -734,6 +748,12 @@ func compareReadmeDuHeader(t *testing.T, where, shown, header, firstRow string) 
 		return
 	}
 	want := header[:len("PATH")] + strings.Repeat(" ", padding) + header[files:]
+	if diskSizes {
+		// Right alignment lets the size column's width change with its values.
+		shown, _, _ = strings.Cut(shown, "  ON DISK")
+		want, _, _ = strings.Cut(want, "  ON DISK")
+		shown, want = strings.TrimRight(shown, " "), strings.TrimRight(want, " ")
+	}
 	if shown != want {
 		t.Errorf("%s: du table heading = %q, want %q", where, shown, want)
 	}

@@ -28,23 +28,24 @@ For both, use a release archive or [build from source with `make build`](CONTRIB
 Replace `./code` with a folder on your disk. The first command names its whole filesystem `home` and registers the folder.
 With no inventory in use, `du` walks only the folder you ask about and saves nothing.
 
-<!-- example: seed=disk -->
+<!-- The output shown is from a real run of the disk fixture on Linux tmpfs. TestExamples runs both commands and checks the table and file counts, allowing allocated sizes to vary. -->
+<!-- example: seed=disk real-run=disk -->
 ```console
 $ varve storage add ./code --slug home
 Added Filesystem home
 …
-Registered home:code (6 files, … on disk)
+Registered home:code (6 files, 44.0 KiB on disk)
 
 $ varve du ./code -d 1
 Listed live at … UTC
 PATH       FILES   ON DISK
-home:code      6         …
-axios          2         …
-chalk          2         …
-express        2         …
+home:code      6  44.0 KiB
+axios          2  24.0 KiB
+chalk          2  12.0 KiB
+express        2   8.0 KiB
 ```
 
-`PATH` names each folder, `FILES` counts the files below it, and `ON DISK` measures allocated space (44.0 KiB for `home:code` on our filesystem).
+`PATH` names each folder, `FILES` counts the files below it, and `ON DISK` measures allocated space.
 
 Run `varve ui` to [browse the folder you just added](docs/guide/open-the-browser.md).
 
@@ -61,7 +62,7 @@ Added Bucket 1000genomes
 …
 ```
 
-By default Varve keeps the new listing and the one it replaces, deleting the other whole-bucket listings it made that have ended. To keep them all, run `varve storage edit 1000genomes --inventory-retention all` first.
+By default Varve keeps the new listing and the one it replaces, then deletes its other finished whole-bucket listings. To keep them all, run `varve storage edit 1000genomes --inventory-retention all` first.
 
 <!-- example: continue real-run -->
 ```console
@@ -144,7 +145,6 @@ home:.codex/sessions  30 files · … on disk
 
 ## What else it does
 
-- [Read a file name layout](docs/guide/browse-a-folder.md#find-patterns-in-file-names)
 - [Group sizes by tag on your own disk](docs/guide/total-by-owner.md#group-sizes-by-tag-on-your-own-disk)
 - [Serve the record](docs/guide/serve-a-record.md) so connected clients write to the server’s record.
 - [Permissions for your own buckets](docs/guide/add-a-bucket.md#before-you-begin)
