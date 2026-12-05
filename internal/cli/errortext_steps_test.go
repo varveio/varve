@@ -193,7 +193,7 @@ func TestStorageAddLookupAccessDenied(t *testing.T) {
 	}{
 		{"signed S3", []string{"s3://archive", "--s3-region", "us-east-1"}, signed},
 		{"anonymous S3", []string{"s3://archive", "--s3-region", "us-east-1", "--anonymous"}, "anonymous listing was denied, so check that this bucket allows public listing."},
-		{"GCS with anonymous listing", []string{"gs://archive", "--anonymous"}, signed},
+		{"anonymous GCS", []string{"gs://archive", "--anonymous"}, "anonymous listing was denied, so check that this bucket allows public listing."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, stand := serveRoutes(t, map[string][]standInAnswer{

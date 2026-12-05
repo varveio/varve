@@ -10,8 +10,8 @@ registers the folder and normally takes a first measurement.
 
 Use s3://BUCKET, gs://BUCKET or az://ACCOUNT/CONTAINER for a
 Bucket. With --anonymous, omit --s3-profile and --cloud-account.
-Only --lookup-location contacts the provider, and a GCS lookup
-uses server credentials even with --anonymous.
+Only --lookup-location contacts the provider. With --anonymous the
+lookup sends no credentials.
 
 Repeating an add keeps the recorded settings. On a recorded
 Filesystem you can still register another folder or request a

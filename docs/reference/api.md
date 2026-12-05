@@ -31,6 +31,7 @@ settings, [`api/v1/providers/`](../../api/v1/providers/).
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | yes |
+| `anonymous` | query | no |
 | `refresh` | query | no |
 
 Body: `PathPatch`

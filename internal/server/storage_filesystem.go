@@ -46,7 +46,7 @@ func (ops *operations) filesystemAddResult(ctx context.Context, added storage.Fi
 	result := apiv1.CreateStorageResult{Created: added.Created, Marker: markerOutcome(added.Marker)}
 	if added.Folder != "" {
 		write := storage.PathWrite{Path: added.Folder, Created: added.FolderCreated, Changed: added.FolderCreated}
-		registration, err := ops.writeResult(ctx, id.String(), id, write, refresh)
+		registration, err := ops.writeResult(ctx, id.String(), id, write, refresh, false)
 		if err != nil {
 			return apiv1.CreateStorageResult{}, err
 		}

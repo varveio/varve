@@ -24,7 +24,7 @@ var queryParameters = map[string][]string{
 
 	"DELETE /api/v1/storage/{storage}/path":       {"force", "path"},
 	"GET /api/v1/storage/{storage}/path":          {"path"},
-	"PATCH /api/v1/storage/{storage}/path":        {"refresh", "path"},
+	"PATCH /api/v1/storage/{storage}/path":        {"refresh", "path", "anonymous"},
 	"POST /api/v1/storage/{storage}/path/refresh": {"path"},
 	"POST /api/v1/storage/{storage}/path/relink":  {"path"},
 	"GET /api/v1/storage/{storage}/paths":         {"under_path", "nearest_descendants", "sort", "direction", "limit", "cursor"},

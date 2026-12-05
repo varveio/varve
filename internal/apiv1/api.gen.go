@@ -1924,6 +1924,8 @@ type CreateInventoryResult struct {
 //
 // Example: {"attributes":{"git.commit":"a1b2c3d"},"description":"Run 42: baseline","path":"atlas/runs/42","tags":{"retention":"scratch"}}
 type CreatePathRequest struct {
+	// Anonymous Use no credentials if registration reads the Bucket live.
+	Anonymous   *bool                      `json:"anonymous,omitempty"`
 	Attributes  wire.Field[map[string]any] `json:"attributes,omitzero"`
 	Description wire.Field[string]         `json:"description,omitzero"`
 
@@ -3671,6 +3673,9 @@ type PathBatchItemResultStatus string
 //
 // Example: {"atomic":true,"items":[{"path":"atlas/runs/43","tags":{"retention":"scratch"}},{"path":"atlas/runs/42","tags":{"stage":null}}]}
 type PathBatchRequest struct {
+	// Anonymous Use no credentials if registration reads the Bucket live.
+	Anonymous *bool `json:"anonymous,omitempty"`
+
 	// Atomic Write every item in one transaction, or none when any item is invalid.
 	Atomic *bool `json:"atomic,omitempty"`
 
@@ -5864,6 +5869,9 @@ type GetPathParams struct {
 
 // UpdatePathParams defines parameters for UpdatePath.
 type UpdatePathParams struct {
+	// Anonymous Use no credentials if registration reads the Bucket live.
+	Anonymous *bool `form:"anonymous,omitempty" json:"anonymous,omitempty"`
+
 	// Refresh Whether a path this call registers gets a first observation, as `CreatePathRequest.refresh` says. False takes no observation; the look at the path that registering makes (`registerPath`) is not skipped.
 	Refresh *RefreshParam `form:"refresh,omitempty" json:"refresh,omitempty"`
 
@@ -10505,6 +10513,18 @@ func NewUpdatePathRequestWithBody(server string, storage StorageParam, params *U
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.Anonymous != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "anonymous", *params.Anonymous, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.Refresh != nil {
 
@@ -18069,6 +18089,19 @@ func (siw *ServerInterfaceWrapper) UpdatePath(w http.ResponseWriter, r *http.Req
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params UpdatePathParams
+
+	// ------------- Optional query parameter "anonymous" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "anonymous", r.URL.Query(), &params.Anonymous, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "anonymous"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "anonymous", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "refresh" -------------
 

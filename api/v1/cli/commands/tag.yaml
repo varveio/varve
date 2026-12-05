@@ -28,6 +28,9 @@
         repeatable: true
         help: A tag to set, with a nonempty value
     flags:
+      - name: anonymous
+        sends: 'anonymous: true'
+        help: Use no credentials if registration reads the Bucket live.
       - name: list
         help: List tag keys or list the values for KEY
       - name: include-varve
@@ -39,6 +42,7 @@
     excludes:
       - [limit, all]
       - [list, no-refresh]
+      - [list, anonymous]
     columns:
       keys:
         - [KEY, key, '']

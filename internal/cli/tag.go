@@ -22,6 +22,7 @@ func (a *app) newTag() *cobra.Command {
 	var (
 		list         bool
 		includeVarve bool
+		anonymous    bool
 		noRefresh    bool
 		paging       pageFlags
 	)
@@ -34,12 +35,16 @@ func (a *app) newTag() *cobra.Command {
 	setFormats(command, listFormats)
 	command.Flags().BoolVar(&list, "list", false, "List the keys in use, or with KEY its values")
 	command.Flags().BoolVar(&includeVarve, "include-varve", false, "When listing, also the keys Varve sets on its own folders")
+	command.Flags().BoolVar(&anonymous, "anonymous", false, anonymousRegistrationHelp)
 	command.Flags().BoolVar(&noRefresh, "no-refresh", false, "Do not read storage for a first size when this registers a path")
 	paging.add(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
 		flags := command.Flags()
 		if list || len(args) == 0 {
+			if anonymous {
+				return mistake("--list and --anonymous cannot be used together")
+			}
 			if noRefresh {
 				return mistake("--list and --no-refresh cannot be used together")
 			}
@@ -85,7 +90,7 @@ func (a *app) newTag() *cobra.Command {
 			return err
 		}
 
-		return a.updatePath(command, typed, apiv1.PathPatch{Tags: wire.Of(tags)}, noRefresh)
+		return a.updatePath(command, typed, apiv1.PathPatch{Tags: wire.Of(tags)}, noRefresh, anonymous)
 	}
 
 	return command

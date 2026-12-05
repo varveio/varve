@@ -6,6 +6,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -13,9 +14,14 @@ import (
 	"github.com/varveio/varve/internal/observation"
 )
 
+// RegistrationRead controls source selection and publication for one registration.
+type RegistrationRead struct {
+	Live, Replace, Anonymous bool
+}
+
 // ObserveFirst takes and publishes the first observation of a registration.
 func (service *Refresher) ObserveFirst(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time, live bool) (*ObservationRecord, error) {
-	return service.ObserveRegistration(ctx, id, path, registeredAt, live, false)
+	return service.ObserveRegistration(ctx, id, path, registeredAt, RegistrationRead{Live: live})
 }
 
 // ObserveRegistration reads one registered path from the inventory in use,
@@ -23,12 +29,13 @@ func (service *Refresher) ObserveFirst(ctx context.Context, id extid.StorageID, 
 // to the same registration at the claimed refresh generation. With replace,
 // it can overwrite an existing observation. It retries source selection if
 // the attached inventory changes, and returns nil if nothing is published.
-func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time, live, replace bool) (*ObservationRecord, error) {
+func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time, options RegistrationRead) (*ObservationRecord, error) {
 	if err := validatePath(id, path); err != nil {
 		return nil, err
 	}
 
-	reader := firstReader{service: service, id: id, path: path, live: live}
+	reader := firstReader{service: service, id: id, path: path, live: options.Live, anonymous: options.Anonymous}
+	replace := options.Replace
 	var generation int64
 	for attempt := range registrationAttempts {
 		claim, err := service.repository.ClaimRegistrationObservation(ctx, id, path, registeredAt, replace)
@@ -74,11 +81,12 @@ func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.Stor
 // kept by every later one, so that choosing the source again does not
 // extend it.
 type firstReader struct {
-	service  *Refresher
-	id       extid.StorageID
-	path     string
-	live     bool
-	deadline time.Time
+	service   *Refresher
+	id        extid.StorageID
+	path      string
+	live      bool
+	anonymous bool
+	deadline  time.Time
 }
 
 // read is the path's first observation from the inventory in use, else,
@@ -134,6 +142,9 @@ func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObserva
 	if err != nil || !ok || inUse.Handle == nil {
 		return ObservationRecord{}, false, err
 	}
+	if reader.anonymous && strings.Contains(inUse.Handle.Location, "://") {
+		return ObservationRecord{}, false, nil
+	}
 	if !sameHandle(*inUse.Handle, claim.Handle) {
 		return ObservationRecord{}, false, ErrInventoryHandleChanged
 	}
@@ -178,6 +189,9 @@ func (reader *firstReader) fromLive(ctx context.Context, target pathStorage) (Ob
 	binding, err := service.repository.InventoryListingBinding(ctx, target.id)
 	if err != nil {
 		return ObservationRecord{}, false, err
+	}
+	if reader.anonymous {
+		binding = binding.Anonymously()
 	}
 	observer, err := service.resolver.Resolve(ctx, target.id, binding)
 	if err != nil {

@@ -27,6 +27,7 @@ varve edit TARGET
 
 | Flag | What it does |
 |---|---|
+| `--anonymous` | Use no credentials if registration reads the Bucket live.. |
 | `--attr KEY=VALUE` | Set an attribute to a string. Repeatable. |
 | `--attr-json KEY=JSON` | Set an attribute to a JSON string, number or boolean. Repeatable. |
 | `-d, --description TEXT` | Set the description. |

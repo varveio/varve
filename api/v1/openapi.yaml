@@ -84,6 +84,10 @@ paths:
 
         The full rules are in spec/api/updatePath.md, beside this file.
       parameters:
+        - name: anonymous
+          in: query
+          schema: {type: boolean}
+          description: Use no credentials if registration reads the Bucket live.
         - $ref: '#/components/parameters/RefreshParam'
       requestBody:
         required: true
@@ -2915,6 +2919,9 @@ components:
       additionalProperties: false
       required: [path]
       properties:
+        anonymous:
+          type: boolean
+          description: Use no credentials if registration reads the Bucket live.
         path:
           type: string
           description: The path inside the storage. The root always exists and need not be registered.
@@ -3077,6 +3084,9 @@ components:
       additionalProperties: false
       required: [items]
       properties:
+        anonymous:
+          type: boolean
+          description: Use no credentials if registration reads the Bucket live.
         items:
           type: array
           minItems: 1

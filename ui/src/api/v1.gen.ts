@@ -1510,6 +1510,8 @@ export interface components {
          *     }
          */
         CreatePathRequest: {
+            /** @description Use no credentials if registration reads the Bucket live. */
+            anonymous?: boolean;
             /** @description The path inside the storage. The root always exists and need not be registered. */
             path: string;
             description?: string | null;
@@ -1613,6 +1615,8 @@ export interface components {
          *     }
          */
         PathBatchRequest: {
+            /** @description Use no credentials if registration reads the Bucket live. */
+            anonymous?: boolean;
             /** @description Each path at most once. */
             items: components["schemas"]["PathBatchItem"][];
             /**
@@ -6086,6 +6090,8 @@ export interface operations {
                  * @example atlas/runs/42
                  */
                 path: components["parameters"]["PathParam"];
+                /** @description Use no credentials if registration reads the Bucket live. */
+                anonymous?: boolean;
                 /**
                  * @description Whether a path this call registers gets a first observation, as `CreatePathRequest.refresh` says. False takes no observation; the look at the path that registering makes (`registerPath`) is not skipped.
                  * @example true
