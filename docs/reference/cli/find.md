@@ -17,6 +17,9 @@ Without an inventory, Varve adds saved path measurements.
 Overlapping paths can count a file more than once, and missing
 measurements can leave totals incomplete.
 
+For coverage and lower bounds, see
+https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
+
 ## Usage
 
 ```text

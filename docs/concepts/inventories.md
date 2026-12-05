@@ -12,6 +12,8 @@ Everyone reading from the inventory sees that selection. See
 
 A *managed* inventory covers the whole disk or Bucket. Varve makes the listing and keeps it in the record's home.
 When the listing goes into use, Varve uses it to update eligible registered paths.
+For the effect of one unread folder on a whole-disk listing, see
+[Lower bounds and unknown figures](sizes.md#lower-bounds-and-unknown-figures).
 
 A listing imported from Swath is *external*. Varve reads its files where
 you keep them. An external inventory can cover a single folder or prefix,

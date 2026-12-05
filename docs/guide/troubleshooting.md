@@ -32,11 +32,20 @@ See [INVENTORY_NOT_USABLE](../reference/errors.md#inventory_not_usable).
 
 ## note: 1 registered path here was measured after this inventory
 
-> `note: 1 registered path here was measured after this inventory (out.dat); it does not have its newer figure`
+Here `out.dat` was created and registered after the listing. The table from
+`varve find fx:lab/runs/42 --group-by owner` uses that listing and prints:
 
-The table comes from a listing that lacks the path's newer measurement.
-Follow the `varve show` command in the note for that path's newer figure.
-To bring the table up to date, [list the storage again](list-a-storage.md).
+```text
+note: 1 registered path here was measured after this inventory (out.dat); it does not have its newer figure
+  for the newer figure: varve show fx:lab/runs/42/out.dat
+  to list fx again: varve inventory create fx
+```
+
+For that folder address, grouped `find`, `ls` and `du` all name the file relative to the folder.
+Grouped `find` prints the full address with no target or with `.` as the target in that folder.
+
+Use the suggested `show` command for the file's newer measurement. To update
+the table, [list the storage again](list-a-storage.md).
 
 ## … cannot be resumed
 

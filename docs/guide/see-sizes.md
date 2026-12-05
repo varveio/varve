@@ -30,7 +30,7 @@ varve du 1000genomes:phase3/ -d 1
 For fast repeat or offline reads, use a saved listing covering your prefix. The next table uses one.
 Skip this step if you already listed `1000genomes`.
 
-- Varve saves the object names and sizes. The example listing took five seconds.
+- Varve saves the object names and sizes. Listing this bucket took 5.1 s on a 16-vCPU Arm VM in the [measured run](../../README.md#try-it-on-a-public-bucket).
 - The Bucket owner pays for the LIST requests.
 - The new inventory changes the figures other readers see.
 - The storage's settings say how many whole-bucket listings Varve keeps.
