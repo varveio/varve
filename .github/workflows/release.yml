@@ -1,7 +1,7 @@
-# A pushed v* tag builds the executables, code-signs the darwin ones, writes,
-# verifies and attests the archives, and attaches them to a draft GitHub
-# release, which a maintainer reviews and publishes. A manual run builds any
-# commit as a dry run: it signs nothing and drafts nothing.
+# A pushed v* tag builds the executables, code-signs the darwin and Windows
+# ones, writes, verifies and attests the archives, and attaches them to a
+# draft GitHub release, which a maintainer reviews and publishes. A manual
+# run builds any commit as a dry run: it signs nothing and drafts nothing.
 name: Release
 
 on:
@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   # CI on pull requests skips the race job, so a tag must name a commit whose
-  # push to main passed CI in full.
+  # full CI run on main (a push or a manual run) passed.
   main-ci:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -36,7 +36,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: |
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&event=push&status=success" --jq .total_count)
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&status=success" --jq .total_count)
           if [[ "$passed" == 0 ]]; then
             echo "::error::Commit $SHA has no successful CI run on main. Wait for it, or rerun this job once it passes."
             exit 1
@@ -83,11 +83,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Signs the darwin executables with the Developer ID certificate and has
-  # Apple notarize them. Only this job reads the signing secrets: they belong
-  # to the public-release environment, which takes version tags only and waits
-  # for the owner's approval. A manual run is a dry run and skips it, so its
-  # darwin executables are unsigned.
+  # Signs the Windows executables with the company's certificate from Azure
+  # Artifact Signing, and the darwin ones with the Developer ID certificate,
+  # which Apple notarizes. Only this job reads the signing secrets and may
+  # request an OIDC token for Azure: both belong to the public-release
+  # environment, which takes version tags only and waits for the owner's
+  # approval. A manual run is a dry run and skips it, so its executables are
+  # unsigned.
   codesign:
     if: ${{ github.event_name == 'push' }}
     needs: [main-ci, build]
@@ -96,6 +98,7 @@ jobs:
     environment: public-release
     permissions:
       contents: read
+      id-token: write
     outputs:
       packages: ${{ steps.digest.outputs.packages }}
     steps:
@@ -123,6 +126,63 @@ jobs:
           mkdir -p "$RUNNER_TEMP/quill"
           tar -xzf "$RUNNER_TEMP/quill.tar.gz" -C "$RUNNER_TEMP/quill" quill
           "$RUNNER_TEMP/quill/quill" --version
+      # Checksum-verified like quill, with the release asset's SHA-256, which
+      # equals Maven Central's. It runs on the runner's Java.
+      - name: Install jsign
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/jsign"
+          curl -fsSL https://github.com/ebourg/jsign/releases/download/7.6/jsign-7.6.jar -o "$RUNNER_TEMP/jsign/jsign.jar"
+          echo "6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5  $RUNNER_TEMP/jsign/jsign.jar" | sha256sum --check -
+          cat > "$RUNNER_TEMP/jsign/jsign" <<'EOF'
+          #!/bin/sh
+          exec java -jar "${0%/*}/jsign.jar" "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/jsign/jsign"
+          "$RUNNER_TEMP/jsign/jsign" --version
+      # The job's GitHub OIDC token is exchanged for an Artifact Signing access
+      # token through the Entra app's federated credential for this
+      # environment. Each token is masked as soon as it is read and lives in
+      # this step's shell only: curl reads it from standard input and jsign
+      # from the environment, never from a command line. A refusal prints
+      # Entra's error codes, never its answer.
+      - name: Sign the Windows executables
+        env:
+          JSIGN: ${{ runner.temp }}/jsign/jsign
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+        run: |
+          set -euo pipefail
+          for name in AZURE_TENANT_ID AZURE_CLIENT_ID; do
+            [[ -n ${!name} ]] || { echo "::error::$name is not set in the public-release environment"; exit 1; }
+          done
+          [[ -n ${ACTIONS_ID_TOKEN_REQUEST_URL:-} ]] || { echo "::error::The job may not request an OIDC token (id-token: write)"; exit 1; }
+          if ! assertion=$(printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" |
+            curl -fsS -H @- "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" |
+            jq -r '.value // empty') || [[ -z $assertion ]]; then
+            echo "::error::GitHub issued no OIDC token"
+            exit 1
+          fi
+          echo "::add-mask::$assertion"
+          if ! response=$(printf '%s' "$assertion" | curl -sS --fail-with-body \
+            --data-urlencode grant_type=client_credentials \
+            --data-urlencode "client_id=$AZURE_CLIENT_ID" \
+            --data-urlencode scope=https://codesigning.azure.net/.default \
+            --data-urlencode client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer \
+            --data-urlencode client_assertion@- \
+            "https://login.microsoftonline.com/$AZURE_TENANT_ID/oauth2/v2.0/token"); then
+            codes=$(printf '%s' "$response" | jq -r '[.error, (.error_codes // [] | map(tostring) | join(","))] | join(" ")' 2>/dev/null || true)
+            echo "::error::Entra ID issued no access token: ${codes:-no error code}"
+            exit 1
+          fi
+          token=$(printf '%s' "$response" | jq -r '.access_token // empty')
+          unset response
+          [[ -n $token ]] || { echo "::error::Entra ID's answer holds no access token"; exit 1; }
+          echo "::add-mask::$token"
+          AZURE_SIGNING_TOKEN=$token ./scripts/release/codesign-windows.sh "$RUNNER_TEMP/packages"
       - name: Sign and notarize the darwin executables
         env:
           QUILL: ${{ runner.temp }}/quill/quill
