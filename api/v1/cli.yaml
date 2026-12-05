@@ -2384,8 +2384,8 @@ root_help: |
 
   Run "varve help COMMAND" for a command, and "varve help targets" for the
   ways to name a path. Start with "varve help model"; the other topics are
-  inventories, cost, limits, output and environment. The guide is at
-  https://github.com/varveio/varve/tree/main/docs/guide
+  inventories, cost, limits, output and environment. The docs are at
+  https://varve.io/docs
 
 # ── Topics of `varve help` ─────────────────────────────────────────────────
 #
