@@ -44,6 +44,7 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
+      - run: ./scripts/release/tag-test.sh
       - run: go mod tidy -diff
       - name: Markdown links
         run: go test -count=1 ./.github/markdown
