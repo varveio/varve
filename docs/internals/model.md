@@ -30,9 +30,8 @@ for each path someone registered, at any depth. The inventory can list files far
 
 A registered path is usually a folder, or a key prefix in a Bucket. It can
 also be one file or one object: nothing stops you from registering,
-describing and tagging a single file. Describing the folders higher up is
-usually enough to start with, because what you write there reaches
-everything below.
+describing and tagging a single file. A description belongs to the path
+where you wrote it. Tags apply down the tree until a nearer path overrides the key.
 
 For an unregistered folder or prefix, `varve du` can show its size from an inventory
 or read it live on a local disk or [supported Bucket](../guide/see-sizes.md#buckets-you-can-read-live).
