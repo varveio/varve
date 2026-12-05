@@ -1,0 +1,24 @@
+name: Save Go caches
+description: >-
+  Saves the caches setup-go restored, on pushes to main only. Pull requests
+  read main's caches and save none, so they cannot fill the repository's
+  cache space.
+
+runs:
+  using: composite
+  steps:
+    - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      id: paths
+      shell: bash
+      run: |
+        {
+          echo "paths<<EOF"
+          go env GOMODCACHE GOCACHE
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
+
+    - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.paths.outputs.paths }}
+        key: ${{ env.GO_CACHE_KEY }}
