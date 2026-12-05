@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -231,18 +230,13 @@ func storageAddRequest(command *cobra.Command, word string, given storageAddFlag
 	return body, cloudAccount, nil
 }
 
-// awsRegion is the shape of the name of an AWS region: lowercase letters
-// and digits in at least three parts joined by "-", the last part a
-// number (us-east-1, us-gov-west-1, cn-north-1).
-var awsRegion = regexp.MustCompile(`^([a-z0-9]+-){2,}[0-9]+$`)
-
 // checkAWSRegion refuses, as a mistake of the command line, the --s3-region
 // of an S3 Bucket at AWS itself that is not shaped like an AWS region. It
 // checks the shape alone: it keeps no list of regions and asks no
 // provider. A Bucket at an endpoint takes any region, since an
 // S3-compatible store names its own.
 func checkAWSRegion(region string) error {
-	if awsRegion.MatchString(region) {
+	if storage.ValidAWSRegion(region) {
 		return nil
 	}
 

@@ -388,6 +388,16 @@ func bucketProviderFailure(provider storage.BucketProvider, operation string, ca
 // bucketUnreachable maps a provider failure to the reason for a live read.
 func bucketUnreachable(provider storage.BucketProvider, err error) *storage.BucketUnreachableError {
 	failure := &storage.BucketUnreachableError{Err: err}
+	// Swath classifies a redirect with no region header as unavailable.
+	var response interface {
+		error
+		Library() string
+	}
+	if provider == storage.BucketProviderS3 && errors.As(err, &response) && (strings.HasPrefix(response.Library(), "S3 301 ") || strings.HasPrefix(response.Library(), "S3 307 ") || strings.HasPrefix(response.Library(), "S3 308 ")) {
+		failure.Reason = "region_redirect"
+		failure.Region = redirectRegion(response.Error())
+		return failure
+	}
 	switch {
 	case errors.Is(err, listing.ErrAuth):
 		failure.Reason = "access_denied"

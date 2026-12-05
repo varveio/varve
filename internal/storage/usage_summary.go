@@ -126,15 +126,22 @@ type usageInventoryRecordReader interface {
 // The inventory ID and the end of its listing come from the selected handle.
 // Coverage comes from the inventory record identified by that handle.
 func (s *Service) Summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery) (Summary, error) {
-	return s.summarize(ctx, id, path, query, false, 0, false)
+	return s.summarize(ctx, id, path, query, usageSource{})
 }
 
 // SummarizeLive reads one local Filesystem without publishing its figures.
 func (s *Service) SummarizeLive(ctx context.Context, id extid.StorageID, path string, query UsageQuery, budget time.Duration, anonymous bool) (Summary, error) {
-	return s.summarize(ctx, id, path, query, true, budget, anonymous)
+	return s.summarize(ctx, id, path, query, usageSource{live: true, budget: budget, anonymous: anonymous})
 }
 
-func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery, live bool, budget time.Duration, anonymous bool) (Summary, error) {
+type usageSource struct {
+	live, anonymous bool
+	budget          time.Duration
+	transient       *BucketRecord
+}
+
+func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery, selected usageSource) (Summary, error) {
+	live, budget := selected.live, selected.budget
 	if err := query.validate(); err != nil {
 		return Summary{}, err
 	}
@@ -190,9 +197,12 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		}
 	}
 
-	input, err := s.usageInput(ctx, id, path)
-	if err != nil {
-		return Summary{}, err
+	input := usage.Request{Scope: path}
+	if selected.transient == nil {
+		input, err = s.usageInput(ctx, id, path)
+		if err != nil {
+			return Summary{}, err
+		}
 	}
 	query.apply(&input, path)
 	if query.panels() {
@@ -211,7 +221,15 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	var cost *storageCost
 	var facts LiveRead
 	if live && !filesystem {
-		source, bucket, readErr := s.liveBucketReader(ctx, id, anonymous)
+		var source liveBucketReadSource
+		var bucket BucketRecord
+		var readErr error
+		if selected.transient != nil {
+			bucket = *selected.transient
+			source, readErr = s.bucketWalkSource()
+		} else {
+			source, bucket, readErr = s.liveBucketReader(ctx, id, selected.anonymous)
+		}
 		if readErr != nil {
 			return Summary{}, readErr
 		}

@@ -117,12 +117,17 @@ func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID, anon
 	if !bucket.LiveListing {
 		return nil, bucket, LiveListingOff(id)
 	}
+	bucket.Anonymous = bucket.Anonymous || anonymous
+	source, err := s.bucketWalkSource()
+	return source, bucket, err
+}
+
+func (s *Service) bucketWalkSource() (liveBucketReadSource, error) {
 	source, ok := s.usages.(liveBucketReadSource)
 	if !ok {
-		return nil, bucket, apierr.New(apierr.CodeUnavailable, "no live reader of a Bucket is available", nil)
+		return nil, apierr.New(apierr.CodeUnavailable, "no live reader of a Bucket is available", nil)
 	}
-	bucket.Anonymous = bucket.Anonymous || anonymous
-	return source, bucket, nil
+	return source, nil
 }
 
 // LiveProgress reports current counts to an in-process caller during a live read.
