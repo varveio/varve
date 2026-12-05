@@ -92,7 +92,7 @@ func TestInventoryTips(t *testing.T) {
 
 	for _, cmd := range []string{"du", "summary", "ls"} {
 		t.Run("public "+cmd, func(t *testing.T) {
-			const want = "note: an inventory makes exploring s3://example-public faster\n  to add the Bucket: varve storage add s3://example-public --anonymous --s3-region eu-west-1\n  then take an inventory: varve inventory create example-public\n"
+			const want = "note: an inventory makes exploring s3://example-public faster\n  to add the Bucket: varve storage add s3://example-public --anonymous --s3-region eu-west-1\n  then use the slug printed by storage add: varve inventory create SLUG\n"
 			for _, test := range []struct {
 				duration           time.Duration
 				dest, format, want string

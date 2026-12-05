@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/wire"
@@ -206,5 +207,22 @@ func TestRegistrationWithObserveRefreshesFromThePreference(t *testing.T) {
 	}
 	if source, _ := pathSource(t, selected, id, "dir"); source != apiv1.SourceInventory {
 		t.Fatalf("observation source = %q, want inventory", source)
+	}
+}
+
+func TestFilesystemRegistrationRefusesAnonymousBeforeWriting(t *testing.T) {
+	record := openV1Record(t)
+	id := record.addFilesystem(t, t.TempDir()).ID
+	ctx := t.Context()
+	_, err := record.client.RegisterPathWithResponse(ctx, id, apiv1.CreatePathRequest{Path: "single", Anonymous: new(true)})
+	wantCode(t, err, apierr.CodeInvalidRequest)
+	_, err = record.client.ApplyPathBatchWithResponse(ctx, id, apiv1.PathBatchRequest{Items: []apiv1.PathBatchItem{{Path: "batch"}}, Anonymous: new(true)})
+	wantCode(t, err, apierr.CodeInvalidRequest)
+	_, err = record.client.UpdatePathWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, id,
+		&apiv1.UpdatePathParams{Path: "patch", Anonymous: new(true)}, apiv1.PathPatch{Description: wire.Of("example")})
+	wantCode(t, err, apierr.CodeInvalidRequest)
+	for _, path := range []string{"single", "batch", "patch"} {
+		_, err := record.path(ctx, id, path)
+		wantCode(t, err, apierr.CodePathNotRegistered)
 	}
 }

@@ -141,3 +141,42 @@ func (lister probedLister) Page(ctx context.Context, request listing.PageRequest
 	defer close(lister.probed)
 	return lister.Lister.Page(ctx, request)
 }
+
+// A redirect from a recorded endpoint needs Swath's region classification.
+// A bare redirect can also come from the endpoint's proxy.
+func TestRecordedBucketRedirects(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "fixture")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "fixture-secret")
+	for _, tc := range []struct {
+		status         int
+		region, reason string
+	}{
+		{301, "eu-west-1", "region_redirect"},
+		{301, "", "network"},
+		{307, "", "network"},
+		{308, "", "network"},
+	} {
+		t.Run(fmt.Sprintf("%d/%s", tc.status, tc.region), func(t *testing.T) {
+			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") == "" {
+					t.Error("expected a signed read")
+				}
+				w.Header().Set("X-Amz-Bucket-Region", tc.region)
+				w.WriteHeader(tc.status)
+				if tc.status == 301 {
+					fmt.Fprint(w, "<Error><Code>PermanentRedirect</Code></Error>")
+				}
+			}))
+			defer endpoint.Close()
+			bucket := testBucketRecord()
+			bucket.EndpointURL, bucket.UsePathStyle = &endpoint.URL, new(true)
+			source := newListingSource(nil)
+			defer source.Close()
+			_, err := source.ListBucketChildren(t.Context(), bucket, storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})
+			var failure *apierr.Error
+			if !errors.As(err, &failure) || failure.Code() != apierr.CodeStorageUnreachable || failure.Details()["reason"] != tc.reason || tc.region != "" && failure.Details()["region"] != tc.region {
+				t.Fatalf("redirect returned %v, want %s %s", err, tc.reason, tc.region)
+			}
+		})
+	}
+}

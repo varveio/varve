@@ -10,7 +10,7 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-const publicRegionHelp = "Use this AWS region for an unrecorded public S3 Bucket."
+const publicRegionHelp = "Use this AWS region for an unrecorded public S3 Bucket"
 
 type publicReadTarget struct {
 	uri        string

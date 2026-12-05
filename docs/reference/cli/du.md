@@ -39,13 +39,13 @@ varve du TARGET
 
 | Flag | What it does |
 |---|---|
-| `--anonymous` | Read this public Bucket live without credentials.. |
+| `--anonymous` | Read this public Bucket live without credentials. |
 | `--by WHAT` | Use class to show totals by Bucket storage class. Choose --by or --depth. Experimental. One of `class`. |
 | `-d, --depth N` | Show N levels below TARGET (default 1). Use 0 for TARGET alone. Experimental. |
 | `--live` | Answer from storage now and save nothing. |
 | `--max-duration DURATION` | Stop a live listing after this long. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |
-| `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket.. Needs `--anonymous`. |
+| `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |
 | `--sort FIELD` | Sort the rows under each folder by size, file-size, cost, files or name. Experimental. One of `size`, `file-size`, `cost`, `files` or `name`. |
 
 - `--anonymous` and `--refresh` cannot be used together.

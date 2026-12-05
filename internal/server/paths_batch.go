@@ -51,6 +51,9 @@ func (ops *operations) ApplyPathBatch(ctx context.Context, request apiv1.ApplyPa
 		return nil, err
 	}
 
+	if body.Anonymous != nil && id.Type == extid.Filesystem {
+		return nil, invalidParameter("anonymous", "only a Bucket is read with or without credentials")
+	}
 	batch := storage.PathBatch{
 		Items:  make([]storage.PathBatchItem, len(body.Items)),
 		Atomic: body.Atomic != nil && *body.Atomic,

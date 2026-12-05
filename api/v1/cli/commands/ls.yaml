@@ -49,15 +49,15 @@
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        help: Set a time limit for the live listing
+        help: Set a time limit for the listing with --live or --anonymous
       - name: s3-region
         value: REGION
         needs: anonymous
         sends: s3_region
-        help: Use this AWS region for an unrecorded public S3 Bucket.
+        help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
         sends: 'source: live, anonymous: true'
-        help: Read this public Bucket live without credentials.
+        help: Read this public Bucket live without credentials
       - {use_flag: limit}
       - {use_flag: all}
     excludes:

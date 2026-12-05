@@ -18,7 +18,7 @@ import (
 	"github.com/varveio/varve/internal/wire"
 )
 
-const anonymousRegistrationHelp = "Use no credentials if registration reads the Bucket live."
+const anonymousRegistrationHelp = "Use no credentials if registration reads the Bucket live"
 
 // registerLimit bounds one registration, its short reading included.
 const registerLimit = time.Minute

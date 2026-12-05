@@ -29,7 +29,7 @@
     flags:
       - name: anonymous
         sends: 'anonymous: true'
-        help: Use no credentials if registration reads the Bucket live.
+        help: Use no credentials if registration reads the Bucket live
       - {use_flag: description}
       - {use_flag: tag}
       - {use_flag: attr}

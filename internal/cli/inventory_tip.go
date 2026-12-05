@@ -4,7 +4,6 @@
 package cli
 
 import (
-	"strings"
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
@@ -32,11 +31,7 @@ func (s *session) inventoryTip(at resolved, suggested string, elapsed time.Durat
 		if at.public.region != nil && storage.ValidAWSRegion(*at.public.region) {
 			add += " --s3-region " + *at.public.region
 		}
-		_, name, _ := strings.Cut(at.storage.URI, "://")
-		if _, container, ok := strings.Cut(name, "/"); ok {
-			name = container
-		}
-		s.app.note(s.command, "an inventory makes exploring "+slug+" faster", step{"to add the Bucket", add}, step{"then take an inventory", commandLine(programName+" inventory create", name)})
+		s.app.note(s.command, "an inventory makes exploring "+slug+" faster", step{"to add the Bucket", add}, step{"then use the slug printed by storage add", programName + " inventory create SLUG"})
 		return
 	}
 	if at.public != nil {

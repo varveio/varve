@@ -30,7 +30,7 @@
     flags:
       - name: anonymous
         sends: 'anonymous: true'
-        help: Use no credentials if registration reads the Bucket live.
+        help: Use no credentials if registration reads the Bucket live
       - name: list
         help: List tag keys or list the values for KEY
       - name: include-varve

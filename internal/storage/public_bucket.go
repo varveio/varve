@@ -160,13 +160,34 @@ func retryPublicRead[T any](r *PublicBucketRead, read func(BucketRecord) (T, err
 		}
 	}
 	delete(details, "storage_id")
-	details["uri"] = BucketURI(bucket)
+	uri := BucketURI(bucket)
+	details["uri"] = uri
 	message := failure.Message()
-	if details["reason"] == "region_redirect" {
-		message = "S3 region discovery failed. Retry with --s3-region REGION."
-	}
-	if details["reason"] == "access_denied" {
-		message = "anonymous listing was denied, so check that this bucket allows public listing."
+	switch details["reason"] {
+	case "region_redirect":
+		message = "S3 region discovery failed for " + uri + ". Retry with --s3-region REGION."
+	case "not_found":
+		message = uri + " was not found. Check the bucket name."
+		if bucket.Provider == BucketProviderAzure {
+			message = uri + " was not found. Check the container name."
+		}
+	case "network":
+		message = uri + " could not be reached over the network. Check the connection and retry."
+	case "host_not_found":
+		host, _ := details["host"].(string)
+		message = "the host " + host + " for " + uri + " was not found."
+		switch bucket.Provider {
+		case BucketProviderAzure:
+			message += " Check the storage account name."
+		case BucketProviderS3:
+			message += " Check the bucket name and AWS region."
+		}
+	case "access_denied":
+		if r.Path != "" && !strings.HasSuffix(r.Path, "/") {
+			message = "anonymous access to " + uri + "/" + r.Path + " was denied. Check that the object allows public reads."
+		} else {
+			message = "anonymous listing of " + uri + " was denied. Check that the bucket allows public listing."
+		}
 	}
 	return result, apierr.Wrap(failure.Code(), message, details, err)
 }

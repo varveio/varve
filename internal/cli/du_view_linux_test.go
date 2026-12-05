@@ -633,3 +633,40 @@ func TestAnonymousBucketCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestDuLiveBucketClasses(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "fixture")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "fixture-secret")
+	_, run, _, _ := duRunner(t)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<ListBucketResult><Contents><Key>a</Key><Size>9</Size><StorageClass>GLACIER</StorageClass><LastModified>2025-01-01T00:00:00Z</LastModified></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`)
+	}))
+	defer provider.Close()
+	run(t, io.Discard, "storage", "add", "s3://fixture-bucket", "--slug", "archive", "--s3-region", "us-east-1", "--endpoint-url", provider.URL, "--s3-path-style")
+	for _, format := range []string{"json", "tsv"} {
+		var previous string
+		for _, mode := range []string{"--live", "--anonymous"} {
+			var out bytes.Buffer
+			run(t, &out, "du", "archive:", mode, "--by", "class", "-o", format)
+			body := out.String()
+			if format == "json" {
+				var usage apiv1.PathUsage
+				if err := json.Unmarshal(out.Bytes(), &usage); err != nil {
+					t.Fatal(err)
+				}
+				if len(usage.Classes) != 1 || usage.Classes[0].Subtree.SizeBytes == nil || *usage.Classes[0].Subtree.SizeBytes != 9 || usage.EstimatedStorageCost != nil {
+					t.Fatalf("%s classes or cost: %s", mode, body)
+				}
+				data, err := json.Marshal(usage.Classes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body = string(data)
+			}
+			if !strings.Contains(body, "GLACIER") || previous != "" && body != previous {
+				t.Errorf("%s %s classes %q, previous %q", mode, format, body, previous)
+			}
+			previous = body
+		}
+	}
+}

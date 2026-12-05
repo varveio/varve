@@ -58,6 +58,9 @@ func (ops *operations) UpdatePath(ctx context.Context, request apiv1.UpdatePathR
 	if err != nil {
 		return nil, err
 	}
+	if request.Params.Anonymous != nil && id.Type == extid.Filesystem {
+		return nil, invalidParameter("anonymous", "only a Bucket is read with or without credentials")
+	}
 	path := request.Params.Path
 	if !storagepath.Valid(id, path) {
 		return nil, invalidPath(path)
@@ -91,6 +94,9 @@ func (ops *operations) RegisterPath(ctx context.Context, request apiv1.RegisterP
 	id, err := ops.resolveStorage(ctx, request.Storage)
 	if err != nil {
 		return nil, err
+	}
+	if body.Anonymous != nil && id.Type == extid.Filesystem {
+		return nil, invalidParameter("anonymous", "only a Bucket is read with or without credentials")
 	}
 	if !storagepath.Valid(id, body.Path) {
 		return nil, invalidPath(body.Path)

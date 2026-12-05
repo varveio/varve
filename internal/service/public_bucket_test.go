@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
@@ -26,6 +28,7 @@ import (
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/wire"
 )
 
 func TestPublicBucketRegionDiscovery(t *testing.T) {
@@ -38,9 +41,11 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 		message      string
 	}{
 		{"redirect", "eu-west-1", 301, []string{"us-east-1", "eu-west-1"}, ""},
-		{"missing", "", 301, []string{"us-east-1"}, "S3 region discovery failed. Retry with --s3-region REGION."},
-		{"invalid", "not-a-region", 301, []string{"us-east-1"}, "S3 region discovery failed. Retry with --s3-region REGION."},
-		{"denied", "", 403, []string{"us-east-1"}, "anonymous listing was denied, so check that this bucket allows public listing."},
+		{"missing", "", 301, []string{"us-east-1"}, "S3 region discovery failed for s3://fixture-bucket. Retry with --s3-region REGION."},
+		{"invalid", "not-a-region", 301, []string{"us-east-1"}, "S3 region discovery failed for s3://fixture-bucket. Retry with --s3-region REGION."},
+		{"temporary redirect", "", 307, []string{"us-east-1"}, "s3://fixture-bucket could not be reached over the network. Check the connection and retry."},
+		{"permanent redirect", "", 308, []string{"us-east-1"}, "s3://fixture-bucket could not be reached over the network. Check the connection and retry."},
+		{"denied", "", 403, []string{"us-east-1"}, "anonymous listing of s3://fixture-bucket was denied. Check that the bucket allows public listing."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newBrowseHarness(t)
@@ -57,7 +62,7 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 					w.WriteHeader(tc.status)
 					if tc.status == 301 {
 						fmt.Fprint(w, "<Error><Code>PermanentRedirect</Code></Error>")
-					} else {
+					} else if tc.status == 403 {
 						fmt.Fprint(w, "<Error><Code>AccessDenied</Code></Error>")
 					}
 					return
@@ -77,21 +82,8 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 			if err != nil || read.StorageID() != nil {
 				t.Fatalf("resolve: %+v, %v", read, err)
 			}
-			snapshot := func() map[string]string {
-				data := map[string]string{}
-				for _, suffix := range []string{"", "-wal", "-journal"} {
-					contents, err := os.ReadFile(h.database + suffix)
-					if errors.Is(err, os.ErrNotExist) {
-						continue
-					}
-					if err != nil {
-						t.Fatal(err)
-					}
-					data[suffix] = string(bytes.Clone(contents))
-				}
-				return data
-			}
-			before := snapshot()
+
+			before := recordBytes(t, h.database)
 			usage, err := read.Usage(t.Context(), storage.UsageQuery{Depth: 1}, 0)
 			if !reflect.DeepEqual(opened, tc.want) {
 				t.Fatalf("opened regions %v, want %v", opened, tc.want)
@@ -104,7 +96,7 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 			} else if err != nil || usage.Subtree.Files != 1 || usage.Subtree.SizeBytes != 9 {
 				t.Fatalf("usage = %+v, %v", usage, err)
 			}
-			if !reflect.DeepEqual(before, snapshot()) {
+			if !reflect.DeepEqual(before, recordBytes(t, h.database)) {
 				t.Fatal("database or journal bytes changed")
 			}
 		})
@@ -254,4 +246,232 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPublicBucketCLIErrors(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_OUTPUT", "")
+	h := newBrowseHarness(t)
+	for _, tc := range []struct {
+		name, uri, message string
+		status             int
+	}{
+		{"missing", "s3://fixture-bucket/", "s3://fixture-bucket was not found. Check the bucket name.", 404},
+		{"network", "s3://fixture-bucket/", "s3://fixture-bucket could not be reached over the network. Check the connection and retry.", 0},
+		{"object denied", "s3://fixture-bucket/file", "anonymous access to s3://fixture-bucket/file was denied. Check that the object allows public reads.", 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				if tc.status == 404 {
+					fmt.Fprint(w, "<Error><Code>NoSuchBucket</Code></Error>")
+				}
+			}))
+			defer provider.Close()
+			h.source.openLive = func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+				if tc.status == 0 {
+					return nil, listing.ErrUnavailable
+				}
+				b.EndpointURL, b.UsePathStyle = &provider.URL, new(true)
+				return swathsource.Open(ctx, swathsource.Request{Bucket: &b, Anonymous: anon})
+			}
+			backend := h.record.backend
+			backend.Service = h.inventories
+			connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+				client, err := apiclient.Local(NewAPIHandler(backend))
+				return client, func() error { return nil }, err
+			}
+			var out, stderr bytes.Buffer
+			root := cli.New(connect, nil, &out, &stderr, cli.BuildInfo{}, cli.Runners{})
+			code := cli.Run(t.Context(), root, []string{"du", tc.uri, "--anonymous"})
+			if code != 1 || stderr.String() != "error: "+tc.message+"\n" {
+				t.Fatalf("exit %d, stderr %q, want %q", code, stderr.String(), tc.message)
+			}
+		})
+	}
+}
+
+func recordBytes(t *testing.T, database string) map[string]string {
+	t.Helper()
+	data := map[string]string{}
+	for _, suffix := range []string{"", "-wal", "-journal"} {
+		contents, err := os.ReadFile(database + suffix)
+		if suffix != "" && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		data[suffix] = string(contents)
+	}
+	return data
+}
+
+// Exercise the CLI's normal read-only backend. The DNS stub observes S3
+// endpoint selection and refuses Azure. Only the local GCS fixture can
+// receive HTTP requests.
+func TestPublicBucketCLIReadBackend(t *testing.T) {
+	if !withoutProxy(t) {
+		return
+	}
+	resolveNothing(t)
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_OUTPUT", "")
+	t.Setenv("AWS_ENDPOINT_URL", "https://global.invalid")
+	t.Setenv("AWS_ENDPOINT_URL_S3", "https://s3.invalid")
+	t.Setenv("STORAGE_EMULATOR_HOST", "https://emulator.invalid")
+	config := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(config, []byte("[default]\nendpoint_url = https://shared.invalid\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CONFIG_FILE", config)
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	t.Cleanup(swathsource.UseHostLookup(func(_ context.Context, host string) ([]string, error) {
+		if host == "storage.googleapis.com" {
+			return []string{"127.0.0.1"}, nil
+		}
+		return nil, &net.DNSError{Name: host, IsNotFound: true}
+	}))
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "storage.googleapis.com" || r.Header.Get("Authorization") != "" {
+			t.Errorf("unexpected GCS request to %q, signed %v", r.Host, r.Header.Get("Authorization") != "")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"kind":"storage#objects","items":[{"name":"file","bucket":"fixture-data","generation":"1700000000000000","etag":"fixture","size":"9","updated":"2025-01-01T00:00:00Z","storageClass":"STANDARD"}]}`)
+	}))
+	defer provider.Close()
+	transport := provider.Client().Transport.(*http.Transport).Clone()
+	transport.TLSClientConfig.ServerName = "example.com" // httptest certificate
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address != "storage.googleapis.com:443" {
+			return nil, fmt.Errorf("unexpected provider address %s", address)
+		}
+		return new(net.Dialer).DialContext(ctx, network, provider.Listener.Addr().String())
+	}
+	previous := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() {
+		http.DefaultTransport = previous
+		transport.CloseIdleConnections()
+	})
+
+	home := Home(t.TempDir())
+	t.Run("seed record", func(t *testing.T) {
+		openV1RecordAt(t, home).swathTestBucket(t, "already-recorded")
+	})
+	connect := func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+		backend, closeRecord, err := OpenReadBackend(ctx, home, "test")
+		if err != nil {
+			return nil, nil, err
+		}
+		client, err := apiclient.Local(NewAPIHandler(backend))
+		return client, closeRecord, err
+	}
+	before := recordBytes(t, home.DatabasePath())
+	for _, tc := range []struct{ uri, want string }{
+		{"s3://fixture-data", "error: the host fixture-data.s3.us-east-1.amazonaws.com for s3://fixture-data was not found. Check the bucket name and AWS region.\n"},
+		{"az://nosuchacct/cont", "error: the host nosuchacct.blob.core.windows.net for az://nosuchacct/cont was not found. Check the storage account name.\n"},
+		{"gs://fixture-data", ""},
+	} {
+		var out, stderr bytes.Buffer
+		root := cli.New(connect, nil, &out, &stderr, cli.BuildInfo{}, cli.Runners{})
+		args := []string{"du", tc.uri, "--anonymous"}
+		if tc.want == "" {
+			args = append(args, "-o", "json")
+		}
+		code := cli.Run(t.Context(), root, args)
+		if tc.want != "" {
+			if code != 1 || stderr.String() != tc.want {
+				t.Errorf("%s exit %d, stderr %q, want %q", tc.uri, code, stderr.String(), tc.want)
+			}
+		} else {
+			var usage apiv1.URIUsage
+			if code != 0 || stderr.Len() != 0 || json.Unmarshal(out.Bytes(), &usage) != nil || usage.Subtree.SizeBytes == nil || *usage.Subtree.SizeBytes != 9 || usage.StorageID != nil {
+				t.Errorf("%s exit %d, out %s, stderr %q", tc.uri, code, &out, &stderr)
+			}
+		}
+		after := recordBytes(t, home.DatabasePath())
+		// SQLite can create an empty WAL when it opens a checkpointed
+		// database for reading. It must not append even one frame.
+		if _, hadWAL := before["-wal"]; !hadWAL && after["-wal"] == "" {
+			delete(after, "-wal")
+		}
+		if !reflect.DeepEqual(before, after) {
+			t.Fatalf("%s changed the record or journal bytes", tc.uri)
+		}
+	}
+}
+
+func TestRecordedPublicBucketHTTP(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "fixture")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "fixture-secret")
+	t.Setenv("AWS_SESSION_TOKEN", "fixture-token")
+	var requests atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Header.Get("Authorization") != "" || r.Header.Get("X-Amz-Security-Token") != "" || r.URL.Query().Has("X-Amz-Credential") {
+			t.Error("URI read sent provider credentials")
+		}
+		fmt.Fprint(w, `<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>`)
+	}))
+	defer provider.Close()
+	record := openV1Record(t)
+	add := func(slug, endpoint string) string {
+		t.Helper()
+		result, err := record.addStorage(t.Context(), apiv1.CreateStorageRequest{
+			Slug: &slug, Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3),
+			Settings: newStorageSettings(apiv1.NewS3Bucket{
+				Bucket: "fixture-bucket", Region: "us-east-1", EndpointURL: &endpoint, PathStyle: new(true),
+			}),
+			LiveListing: new(true),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Storage.ID
+	}
+	id := add("archive", provider.URL)
+	api := httptest.NewServer(responsecheck.Handler(t, NewAPIHandler(record.backend)))
+	defer api.Close()
+	const uri = "s3://fixture-bucket/"
+	for _, route := range []string{"usage", "file-patterns", "entries"} {
+		before := requests.Load()
+		resp, err := api.Client().Get(api.URL + "/api/v1/public-bucket/" + route + "?uri=" + uri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			StorageID string `json:"storage_id"`
+			URI       string `json:"uri"`
+		}
+		err = json.NewDecoder(resp.Body).Decode(&body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 || body.StorageID != id || body.URI != uri || requests.Load() == before {
+			t.Fatalf("%s returned %d %+v: %v, provider requests %d", route, resp.StatusCode, body, err, requests.Load()-before)
+		}
+	}
+	client, err := apiclient.Remote(api.URL+"/api/v1", api.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(region *string, code apierr.Code, detail, value string) {
+		t.Helper()
+		before := requests.Load()
+		_, err := client.GetPublicBucketUsageWithResponse(t.Context(), &apiv1.GetPublicBucketUsageParams{URI: uri, S3Region: region})
+		var failure *apierr.Error
+		if !errors.As(err, &failure) || failure.Code() != code || requests.Load() != before {
+			t.Fatalf("URI request = %v, extra provider requests %d", err, requests.Load()-before)
+		}
+		if detail != "" && failure.Details()[detail] != value || detail == "" && !strings.Contains(failure.Message(), value) {
+			t.Fatalf("unexpected refusal %v %+v", failure, failure.Details())
+		}
+	}
+	refused(new("us-west-2"), apierr.CodeInvalidRequest, "field", "s3_region")
+	_, err = record.updateStorage(t.Context(), id, apiv1.StoragePatch{LiveListing: wire.Of(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused(nil, apierr.CodeInventoryRequired, "reason", "live_listing_off")
+	add("another", "http://127.0.0.1:1")
+	refused(nil, apierr.CodeInvalidRequest, "", "names 2 Buckets (another, archive)")
 }

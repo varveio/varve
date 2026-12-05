@@ -310,7 +310,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		if err := cost.addSummary(&summary, result); err != nil {
 			return Summary{}, err
 		}
-	} else if !filesystem && selected.anonymous {
+	} else if !filesystem {
 		if err := (&storageCost{}).addClasses(&summary, result.Classes); err != nil {
 			return Summary{}, err
 		}

@@ -45,7 +45,7 @@ func (a *app) newLs() *cobra.Command {
 	command.Flags().BoolVar(&flags.refresh, "refresh", false, refreshReadHelp)
 	wordFlag(command, &flags.sort, "sort", "FIELD", []string{"name", "kind", "size", "on-disk", "file-size", "files", "modified", "registered", "issue", "tags"}, "Order by: name, kind, size, on-disk, file-size, files, modified, registered, issue or tags")
 	command.Flags().BoolVar(&flags.reverse, "reverse", false, "The other way round")
-	stringFlag(command, &flags.maxDuration, "max-duration", "", formDuration, "With --live, give up the listing after this long")
+	stringFlag(command, &flags.maxDuration, "max-duration", "", formDuration, "Set a time limit for the listing with --live or --anonymous")
 	stringFlag(command, &flags.region, "s3-region", "", "REGION", publicRegionHelp)
 	command.Flags().BoolVar(&flags.anonymous, "anonymous", false, anonymousReadHelp)
 	flags.fields.add(command)
@@ -291,8 +291,12 @@ func entrySourceText(now time.Time, listing apiv1.EntryListing, items []apiv1.En
 	if slices.ContainsFunc(items, func(e apiv1.Entry) bool {
 		return e.Kind == apiv1.EntryKindDirectory || e.Kind == apiv1.EntryKindPrefix || e.Kind == apiv1.EntryKindObjectAndPrefix
 	}) {
-		if st.ID == "" && (strings.HasPrefix(st.URI, "s3://") || strings.HasPrefix(st.URI, "gs://")) && anonymous {
-			line += "\nFor prefix totals: " + commandLine(programName+" du --anonymous", word)
+		if st.ID == "" && st.URI != "" && st.Kind == apiv1.StorageKindBucket && anonymous {
+			label := "For prefix totals"
+			if strings.HasPrefix(st.URI, "az://") {
+				label += " in a flat namespace"
+			}
+			line += "\n" + label + ": " + commandLine(programName+" du --anonymous", word)
 		} else if suggestDuAfterLs(st, anonymous) {
 			prefix := programName + " du"
 			if strings.HasPrefix(word, "-") {

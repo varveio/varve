@@ -164,7 +164,8 @@ mode it was started with.
 
 For one live read, `listEntries`, `getUsage`, `getFilePatterns`, `refreshPath`
 and `createInventory` accept `anonymous: true`. So do `registerPath`,
-`updatePath` and `applyPathBatch` for first readings. Registration still uses
+`updatePath` and `applyPathBatch` for first readings. These three registration operations refuse
+`anonymous` for a Filesystem with `INVALID_REQUEST` before writing. Registration still uses
 a suitable inventory first. Only batch items requesting a refresh can read
 live. Setting the request member to false preserves the Bucket's own setting.
 Authentication to the Varve server is independent of provider credentials.

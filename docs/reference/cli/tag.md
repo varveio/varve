@@ -34,7 +34,7 @@ varve tag --list [KEY]
 | Flag | What it does |
 |---|---|
 | `--all` | Print every row. |
-| `--anonymous` | Use no credentials if registration reads the Bucket live.. |
+| `--anonymous` | Use no credentials if registration reads the Bucket live. |
 | `--include-varve` | Include tags from Varve's own folders when listing. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--list` | List tag keys or list the values for KEY. |

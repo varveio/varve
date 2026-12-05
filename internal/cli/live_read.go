@@ -18,7 +18,7 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-const anonymousReadHelp = "Read this public Bucket live without credentials."
+const anonymousReadHelp = "Read this public Bucket live without credentials"
 
 type liveReadFlags struct {
 	region    string

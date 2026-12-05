@@ -282,15 +282,15 @@ commands:
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        help: Set a time limit for the live listing
+        help: Set a time limit for the listing with --live or --anonymous
       - name: s3-region
         value: REGION
         needs: anonymous
         sends: s3_region
-        help: Use this AWS region for an unrecorded public S3 Bucket.
+        help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
         sends: 'source: live, anonymous: true'
-        help: Read this public Bucket live without credentials.
+        help: Read this public Bucket live without credentials
       - *limit
       - *all
     excludes:
@@ -666,10 +666,10 @@ commands:
         value: REGION
         needs: anonymous
         sends: s3_region
-        help: Use this AWS region for an unrecorded public S3 Bucket.
+        help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
         sends: 'source: live, anonymous: true'
-        help: Read this public Bucket live without credentials.
+        help: Read this public Bucket live without credentials
       - name: live
         sends: 'source: live'
         help: Answer from storage now and save nothing
@@ -762,10 +762,10 @@ commands:
         value: REGION
         needs: anonymous
         sends: s3_region
-        help: Use this AWS region for an unrecorded public S3 Bucket.
+        help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
         sends: 'source: live, anonymous: true'
-        help: Read this public Bucket live without credentials.
+        help: Read this public Bucket live without credentials
       - name: live
         sends: 'source: live'
         help: Answer from storage now and save nothing
@@ -831,7 +831,7 @@ commands:
     flags:
       - name: anonymous
         sends: 'anonymous: true'
-        help: Use no credentials if registration reads the Bucket live.
+        help: Use no credentials if registration reads the Bucket live
       - *description
       - *tag
       - *attr
@@ -895,7 +895,7 @@ commands:
     flags:
       - name: anonymous
         sends: 'anonymous: true'
-        help: Use no credentials if registration reads the Bucket live.
+        help: Use no credentials if registration reads the Bucket live
       - *description
       - *remove_description
       - *tag
@@ -949,7 +949,7 @@ commands:
     flags:
       - name: anonymous
         sends: 'anonymous: true'
-        help: Use no credentials if registration reads the Bucket live.
+        help: Use no credentials if registration reads the Bucket live
       - name: list
         help: List tag keys or list the values for KEY
       - name: include-varve
