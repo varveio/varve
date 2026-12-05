@@ -37,7 +37,8 @@ You can list it without AWS credentials.
 
 ## 3. List the bucket
 
-Save a listing (an inventory) for the cost table. The example listing took about five seconds. Varve saves the object names and sizes in your record.
+Save a listing (an inventory) for the cost table. Varve saves the object names and sizes in your record.
+Listing this bucket took 5.1 s on a 16-vCPU Arm VM in the [measured run](../../README.md#try-it-on-a-public-bucket).
 
 The owner pays for the roughly 1,000 LIST requests, so you would pay on your
 own bucket.
@@ -69,6 +70,8 @@ stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may
 
 The first row totals the bucket. The rows below it group objects whose keys
 start with the same prefix, such as `phase3/`.
+The folder rows, including those omitted here, account for 477,695 files.
+The bucket total includes 19 more objects directly at the root.
 
 With `--sort cost`, the most expensive prefix comes first. Here
 `technical/` and `phase3/` each account for over $5,000 a month.

@@ -20,10 +20,18 @@ defines the byte fields for scripts.
 
 ### Lower bounds and unknown figures
 
-`≥` marks a lower bound. For example, a listing can miss folders the
-reader cannot open. If Varve reports unread entries in a note, the table
-can show measured figures without `≥`. A dash (`—`) means the figure is
-unknown.
+A whole-disk inventory saves one count of unread entries for the disk.
+It cannot tell you which folders contain them. If the count is positive,
+every figure drawn from that inventory has `truncated` coverage, even for a folder you can read in full.
+
+When unread entries are the only known omission, most commands print the
+measured figures without a mark and give the count in one note.
+`find --group-by` still prefixes a group's measured count and size with
+`≥` if any contributing path has truncated coverage.
+
+A lower bound can equal the exact total. A dash (`—`) means the figure
+is unknown. To measure one folder as it is now, run `varve du TARGET --live -o wide`.
+See [Coverage](coverage.md).
 
 ### Hard links
 

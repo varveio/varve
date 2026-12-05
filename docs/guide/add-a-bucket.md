@@ -18,29 +18,110 @@ When you run a command without a server, the command uses its own environment.
 | Google Cloud Storage | Google Application Default Credentials. | Use `--gcs-location` and `--gcs-location-type`. If you chose the two regions for a dual-region bucket, give each with `--gcs-data-location`. |
 | Azure Blob Storage | Varve tries `AZURE_STORAGE_SAS_TOKEN` first, then `AZURE_STORAGE_KEY`, then the Azure SDK's default Entra ID credentials. | Use `--azure-region`, `--azure-account-kind` and `--azure-redundancy`. |
 
-Grant the listing identity the permissions for your bucket or container.
-
-- **S3** — Grant `s3:ListBucket` on the bucket ARN (for example, `arn:aws:s3:::example-archive`). The same action covers the `HeadBucket` region lookup. [S3 listing permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html).
-- **GCS** — Grant `storage.objects.list`, included in Storage Object Viewer (`roles/storage.objectViewer`). Location lookup also needs `storage.buckets.get`. [Cloud Storage IAM roles](https://cloud.google.com/storage/docs/access-control/iam-roles).
-- **Azure** — For the List Blobs call in live `ls`, use the **Storage Blob Data Reader** role on the container, or a SAS with list permission (`l`). [List Blobs permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs#permissions).
-
-Use a trailing slash for an S3 prefix such as `archive:runs/`. Listing that prefix needs `s3:ListBucket`.
-
-When an exact object key exists, `s3:GetObject` on `arn:aws:s3:::example-archive/*`
-lets live `du` and `summary` recognize the object.
-See [Troubleshoot an exact key lookup](troubleshooting.md#no-such-path-in-this-inventory).
-
-On Azure, live `du`, live `summary` and `inventory create` first call Get Account Information to confirm the namespace is flat.
-With Entra ID, grant `Microsoft.Storage/storageAccounts/blobServices/getInfo/action` in addition to Storage Blob Data Reader, which lacks that action.
-For SAS authorization, this call needs an account SAS.
-
-If Get Account Information cannot tell, Varve can try Data Lake Filesystem Get Properties.
-The walk can proceed if that fallback establishes a flat namespace.
-See [Get Account Information permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/get-account-information#permissions) and [namespace troubleshooting](troubleshooting.md#varve-cannot-list-).
-
 To try the sample addresses, use a fresh [practice record](../concepts/record.md#example).
 For a bucket at another S3 endpoint, see
 [Add a bucket at an S3-compatible store](add-an-s3-compatible-bucket.md).
+
+Replace the example names with your own. These policy examples have not been verified against real accounts.
+
+### Amazon S3
+
+Attach this IAM policy to the listing identity. It covers listing the bucket,
+listing prefixes such as `archive:runs/` and the `HeadBucket` region lookup.
+See [S3 listing permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html).
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::example-archive"
+    }
+  ]
+}
+```
+
+**Optional for exact keys.** To let live `du` and `summary` recognize an
+existing object, add this statement to the policy's `Statement` array.
+You can narrow the object ARN to the keys you need.
+See [Troubleshoot an exact key lookup](troubleshooting.md#no-such-path-in-this-inventory).
+
+```json
+{
+  "Effect": "Allow",
+  "Action": "s3:GetObject",
+  "Resource": "arn:aws:s3:::example-archive/*"
+}
+```
+
+### Google Cloud Storage
+
+Storage Object Viewer (`roles/storage.objectViewer`) includes `storage.objects.list`.
+To grant only listing access, create a custom role in the bucket's project and bind it on the bucket.
+For `--lookup-location`, change the permissions line below to `permissions=storage.objects.list,storage.buckets.get`.
+See [Cloud Storage IAM roles](https://cloud.google.com/storage/docs/access-control/iam-roles).
+
+```bash
+project=example-project
+bucket=example-archive
+member="serviceAccount:varve-reader@$project.iam.gserviceaccount.com"
+permissions=storage.objects.list
+gcloud iam roles create varveBucketLister --project="$project" \
+  --title="Varve bucket lister" --permissions="$permissions" --stage=GA
+gcloud storage buckets add-iam-policy-binding "gs://$bucket" \
+  --member="$member" --role="projects/$project/roles/varveBucketLister"
+```
+
+**Optional for exact keys.** For live `du` and `summary`, use this permissions line when creating the role.
+Varve needs `storage.objects.get` to look up the object.
+After a `404 notFound`, it needs `storage.buckets.get` to confirm the bucket exists before reporting the key as absent.
+
+```bash
+permissions=storage.objects.list,storage.objects.get,storage.buckets.get
+```
+
+### Azure Blob Storage
+
+For live `ls`, assign Storage Blob Data Reader on the container to the
+Varve service principal. Use its **object ID**. See [List Blobs permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs#permissions).
+
+```bash
+subscription=YOUR_SUBSCRIPTION_ID
+group=YOUR_RESOURCE_GROUP
+principal=YOUR_SERVICE_PRINCIPAL_OBJECT_ID
+account=examplemedia
+container=example-archive
+group_scope="/subscriptions/$subscription/resourceGroups/$group"
+account_scope="$group_scope/providers/Microsoft.Storage/storageAccounts/$account"
+az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
+  --role "Storage Blob Data Reader" --scope "$account_scope/blobServices/default/containers/$container"
+```
+
+Live `du`, live `summary` and `inventory create` first call Get Account Information
+to confirm the namespace is flat. For these walks, create a role with that one
+additional action and assign it on the storage account.
+
+```bash
+role=$(cat <<JSON
+{
+  "Name": "Varve Get Account Information",
+  "Description": "Read the Blob service account information.",
+  "Actions": ["Microsoft.Storage/storageAccounts/blobServices/getInfo/action"],
+  "AssignableScopes": ["$group_scope"]
+}
+JSON
+)
+az role definition create --subscription "$subscription" --role-definition "$role"
+az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
+  --role "Varve Get Account Information" --scope "$account_scope"
+```
+
+For SAS authorization, Varve reads one token from `AZURE_STORAGE_SAS_TOKEN`.
+For walks, use an account SAS that also grants list permission (`l`).
+If the account check is inconclusive, Varve can walk if Data Lake Filesystem Get Properties confirms a flat namespace.
+See [Get Account Information permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/get-account-information#permissions) and [namespace troubleshooting](troubleshooting.md#varve-cannot-list-).
 
 ## 1. Record the bucket
 

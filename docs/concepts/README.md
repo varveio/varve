@@ -9,5 +9,6 @@
 - [The source of a figure](source-of-a-figure.md)
 - [Refresh](refresh.md)
 - [Size and space on disk](sizes.md)
+- [Coverage](coverage.md)
 - [Cost estimates](cost-estimates.md)
 - [The server](server.md)

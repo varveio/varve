@@ -169,6 +169,9 @@ measurement. In the default output, Varve can also estimate Bucket
 storage cost from the inventory in use. The command leaves the
 record as it is.
 
+For coverage and lower bounds, see
+https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
+
 Usage:
   varve show TARGET
 
@@ -202,6 +205,9 @@ incur charges for the account that hosts it.
 Without an inventory, Varve adds saved path measurements.
 Overlapping paths can count a file more than once, and missing
 measurements can leave totals incomplete.
+
+For coverage and lower bounds, see
+https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
 
 Usage:
   varve find [TARGET]
@@ -318,6 +324,9 @@ unrecognized S3-compatible endpoint.
 On a terminal, Varve can show a tree of the largest items. Use
 --depth for folder totals or --by class for Bucket storage
 classes.
+
+For coverage and lower bounds, see
+https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
 
 Usage:
   varve du TARGET
