@@ -33,7 +33,7 @@ Then choose an example below. Replace `./code` with an existing folder below its
 
 | Start here | Run in order |
 | --- | --- |
-| Read a public bucket once, with no setup and nothing saved | `varve du s3://1000genomes/ --anonymous` |
+| Read a public bucket once, with sizes and estimated costs, no setup and nothing saved | `varve du s3://1000genomes/ --anonymous` |
 | Inspect a folder live, without cloud access or an inventory | `varve storage add ./code` <br> `varve du ./code -d 1` |
 | [Save an inventory of that bucket](#try-it-on-a-public-bucket) for offline repeat queries and tag totals | `varve storage add s3://1000genomes --s3-region us-east-1 --anonymous` <br> `varve inventory create 1000genomes` <br> `varve du 1000genomes: -d 1 --sort cost` |
 | [Open one folder in the browser](docs/guide/open-the-browser.md). Adding it measures only that folder. | `varve storage add ./code` <br> `varve ui` |
@@ -280,7 +280,7 @@ at a server, writes go to the server's record
   machine (v0.1, tested on Linux and macOS; builds for Linux, macOS, and Windows).
 - **Record + inventory.** The record tracks registered paths, descriptions, and
   tags. An inventory saves a listing for repeated or offline reads. On a local
-  disk or [supported bucket](docs/guide/see-sizes.md#buckets-you-can-read-live) with live listing on, you can also read sizes directly
+  disk or [supported bucket](docs/guide/see-sizes.md#buckets-you-can-read-live) with live listing on, you can also read sizes and estimated bucket costs directly
   ([the record and the inventory](docs/internals/model.md)).
 - **Notes stay separate from measurements.** Refreshing an inventory updates
   sizes and costs without ever modifying a description or tag.
