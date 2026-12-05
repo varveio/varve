@@ -118,6 +118,7 @@ func (a *app) mapPath(g grammar, typed typedTarget) (typedTarget, error) {
 // the path inside it, and for a Filesystem that has no slug what prints
 // its paths (session.addressed).
 type resolved struct {
+	public  *publicReadTarget
 	storage apiv1.Storage
 	path    string
 
@@ -132,6 +133,9 @@ type resolved struct {
 // slug, or for a Filesystem that has none the address of its root, or
 // failing that its ID.
 func (r resolved) label() string {
+	if r.public != nil {
+		return r.storage.URI
+	}
 	if r.storage.Slug != nil {
 		return *r.storage.Slug
 	}
@@ -152,6 +156,12 @@ func (r resolved) address() string {
 // for a Filesystem that has no slug its machine's path (machineSpelling),
 // or failing that its ID and the path.
 func (r resolved) at(path string) string {
+	if r.public != nil {
+		if path == "" {
+			return r.storage.URI
+		}
+		return r.storage.URI + "/" + path
+	}
 	id := string(r.storage.ID)
 	if r.storage.Slug != nil {
 		return storageAddress(id, *r.storage.Slug, path)
@@ -218,7 +228,12 @@ func (s *session) resolve(ctx context.Context, typed typedTarget) (resolved, err
 		s.typedWords = append(s.typedWords, typed.word)
 	}
 	s.typedLocal = typed.unmapped
-	s.traceTarget(typed.word, target.address()+" ("+string(target.storage.ID)+")")
+	if target.storage.ID == "" && target.storage.Kind == apiv1.StorageKindBucket {
+		target.public = &publicReadTarget{uri: typed.word}
+		s.traceTarget(typed.word, target.address())
+	} else {
+		s.traceTarget(typed.word, target.address()+" ("+string(target.storage.ID)+")")
+	}
 
 	return target, nil
 }
@@ -801,6 +816,9 @@ func (s *session) bucketByURI(ctx context.Context, typed typedTarget) (location,
 
 	switch len(found) {
 	case 0:
+		if anonymous, _ := s.command.Flags().GetBool("anonymous"); anonymous && publicReadCommand(s.command.Name()) {
+			return s.publicBucketLocation(typed)
+		}
 		return location{}, s.noSuchBucket(typed)
 	case 1:
 		at := location{storage: &found[0], path: key}
@@ -839,6 +857,9 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 		text.steps = []step{{"to add it", add}}
 		directoryBucket := typed.scheme == "s3" && storage.IsDirectoryBucket(storage.BucketProviderS3, address[0])
 		text.steps = append(text.steps, s.afterAddSteps(directoryBucket)...)
+		if publicReadCommand(s.command.Name()) && kept == len(typed.word) && !directoryBucket {
+			text.steps = append(text.steps, step{"to read a public Bucket once", commandLine(programName+" "+s.command.Name()+" --anonymous", typed.word)})
+		}
 	}
 
 	return explained(failure, text)

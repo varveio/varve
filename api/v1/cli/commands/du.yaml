@@ -3,6 +3,9 @@
     summary: Show folder or prefix sizes and estimated Bucket costs
     usage: varve du TARGET
     operation: getUsage
+    operation_when:
+      - 'for recorded storage: `getUsage`'
+      - 'for an unrecorded Bucket URI with --anonymous: `getPublicBucketUsage`'
     formats: [table, wide, tsv, json]
     description: |
       The du command is experimental. Varve totals a folder or key
@@ -28,6 +31,14 @@
         help: A folder or key prefix, registered or not
         sends: 'Selects the folder or prefix to total. [Rules](spec/cli/commands/du-columns.md#the-target-argument).'
     flags:
+      - name: s3-region
+        value: REGION
+        needs: anonymous
+        sends: s3_region
+        help: Use this AWS region for an unrecorded public S3 Bucket
+      - name: anonymous
+        sends: 'source: live, anonymous: true'
+        help: Read this public Bucket live without credentials
       - name: live
         sends: 'source: live'
         help: Answer from storage now and save nothing
@@ -57,6 +68,7 @@
         experimental: true
         help: 'Use class to show totals by Bucket storage class. Choose --by or --depth'
     excludes:
+      - [anonymous, refresh]
       - [by, depth]
     columns:
       folders:
@@ -81,6 +93,7 @@
         - [UNSIZED, unsized_files, 'In TSV, show the number of files in this class with no recorded length. [Rules](spec/cli/commands/du-columns.md#the-class-unsized-column).']
     exit_1_when: 'the answer''s `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer''s `coverage` is `full`'
     examples:
+      - varve du s3://1000genomes/phase3/ --anonymous
       - 'varve du archive:'
       - varve du archive:atlas/ -d 2
       - 'varve du archive: --by class'

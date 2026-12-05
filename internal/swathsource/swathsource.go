@@ -127,7 +127,10 @@ func bucketSource(bucket storage.BucketRecord, anonymous bool) (string, source.O
 		}
 		location = "s3://" + bucket.Name
 	case storage.BucketProviderGCS:
-		location, options = "gs://"+bucket.Name, gcsOptions()
+		location = "gs://" + bucket.Name
+		if !bucket.PublicEndpoint() {
+			options = gcsOptions()
+		}
 	case storage.BucketProviderAzure:
 		location, options = AzureSource(bucket.Namespace, bucket.Name)
 	default:

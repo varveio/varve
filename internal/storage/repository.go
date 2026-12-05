@@ -145,10 +145,12 @@ type FilesystemRecord struct {
 
 // BucketRecord is the adapter-neutral persisted Bucket and provider binding.
 type BucketRecord struct {
-	InventoryID *extid.Payload
-	ID          extid.Payload
-	Slug        string
-	Provider    BucketProvider
+	// publicEndpoint restricts a transient read to the provider service.
+	publicEndpoint bool
+	InventoryID    *extid.Payload
+	ID             extid.Payload
+	Slug           string
+	Provider       BucketProvider
 	// Namespace is the scope a Bucket's name is unique in, set when it is
 	// added and never changed: with Provider and Name it is which real bucket
 	// this is.
@@ -200,6 +202,9 @@ func (record BucketRecord) ReadProfile() *string {
 
 	return record.CloudAccountAWSProfile
 }
+
+// PublicEndpoint reports whether this transient binding uses only the provider service.
+func (record BucketRecord) PublicEndpoint() bool { return record.publicEndpoint }
 
 // PathRecord is the adapter-neutral sparse path authority.
 type PathRecord struct {

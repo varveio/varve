@@ -36,6 +36,17 @@ func TestProductionProviderImports(t *testing.T) {
 				if err != nil {
 					return err
 				}
+				// Swath remote.OpenWith cannot open anonymous datasets. Only
+				// this adapter builds unsigned clients for the pinned objfile readers.
+				if path == filepath.Join(root, "swathremote", "anonymous.go") {
+					switch importPath {
+					case "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob",
+						"github.com/aws/aws-sdk-go-v2/aws",
+						"github.com/aws/aws-sdk-go-v2/config",
+						"github.com/aws/aws-sdk-go-v2/service/s3":
+						continue
+					}
+				}
 				for _, provider := range []string{"cloud.google.com/go", "google.golang.org/api", "github.com/aws", "github.com/Azure"} {
 					if importPath == provider || strings.HasPrefix(importPath, provider+"/") {
 						t.Errorf("%s imports provider SDK %q", files.Position(spec.Pos()), importPath)

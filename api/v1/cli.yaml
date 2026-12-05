@@ -236,6 +236,9 @@ commands:
     summary: List the contents of a folder or key prefix
     usage: varve ls [TARGET]
     operation: listEntries
+    operation_when:
+      - 'for recorded storage: `listEntries`'
+      - 'for an unrecorded Bucket URI with --anonymous: `listPublicBucketEntries`'
     formats: [table, wide, tsv, json]
     description: |
       Varve lists one level from the inventory in use. Omit TARGET to
@@ -279,15 +282,19 @@ commands:
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        needs: live
-        help: Set a time limit for the live listing
+        help: Set a time limit for the listing with --live or --anonymous
+      - name: s3-region
+        value: REGION
+        needs: anonymous
+        sends: s3_region
+        help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
-        sends: 'anonymous: true'
-        needs: live
-        help: List a public Bucket live without sending credentials
+        sends: 'source: live, anonymous: true'
+        help: Read this public Bucket live without credentials
       - *limit
       - *all
     excludes:
+      - [anonymous, refresh]
       - [limit, all]
     columns:
       contents:
@@ -308,7 +315,7 @@ commands:
       - varve ls ./runs --sort size --reverse
       - 'varve ls work: --fields path,size_bytes -o tsv'
       - varve ls ./runs --live
-      - varve ls open-data:main/ --live --anonymous
+      - varve ls s3://1000genomes/phase3/ --anonymous
 
   - name: paths
     group: paths
@@ -627,6 +634,9 @@ commands:
     summary: Show folder or prefix sizes and estimated Bucket costs
     usage: varve du TARGET
     operation: getUsage
+    operation_when:
+      - 'for recorded storage: `getUsage`'
+      - 'for an unrecorded Bucket URI with --anonymous: `getPublicBucketUsage`'
     formats: [table, wide, tsv, json]
     description: |
       The du command is experimental. Varve totals a folder or key
@@ -652,6 +662,14 @@ commands:
         help: A folder or key prefix, registered or not
         sends: 'Selects the folder or prefix to total. [Rules](spec/cli/commands/du-columns.md#the-target-argument).'
     flags:
+      - name: s3-region
+        value: REGION
+        needs: anonymous
+        sends: s3_region
+        help: Use this AWS region for an unrecorded public S3 Bucket
+      - name: anonymous
+        sends: 'source: live, anonymous: true'
+        help: Read this public Bucket live without credentials
       - name: live
         sends: 'source: live'
         help: Answer from storage now and save nothing
@@ -681,6 +699,7 @@ commands:
         experimental: true
         help: 'Use class to show totals by Bucket storage class. Choose --by or --depth'
     excludes:
+      - [anonymous, refresh]
       - [by, depth]
     columns:
       folders:
@@ -705,6 +724,7 @@ commands:
         - [UNSIZED, unsized_files, 'In TSV, show the number of files in this class with no recorded length. [Rules](spec/cli/commands/du-columns.md#the-class-unsized-column).']
     exit_1_when: 'the answer''s `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer''s `coverage` is `full`'
     examples:
+      - varve du s3://1000genomes/phase3/ --anonymous
       - 'varve du archive:'
       - varve du archive:atlas/ -d 2
       - 'varve du archive: --by class'
@@ -716,6 +736,9 @@ commands:
     summary: Summarize repeating file name layouts under a folder or Bucket prefix
     usage: varve summary TARGET
     operation: getFilePatterns
+    operation_when:
+      - 'for recorded storage: `getFilePatterns`'
+      - 'for an unrecorded Bucket URI with --anonymous: `getPublicBucketLayouts`'
     formats: [table, tsv, json]
     description: |
       The summary command is experimental. Varve shows repeating layouts
@@ -735,6 +758,14 @@ commands:
         help: A folder of a Filesystem or a key prefix of a Bucket, registered or not
         sends: 'Selects the folder or key prefix to summarize. [Rules](spec/cli/commands/summary-formats.md#the-target-argument).'
     flags:
+      - name: s3-region
+        value: REGION
+        needs: anonymous
+        sends: s3_region
+        help: Use this AWS region for an unrecorded public S3 Bucket
+      - name: anonymous
+        sends: 'source: live, anonymous: true'
+        help: Read this public Bucket live without credentials
       - name: live
         sends: 'source: live'
         help: Answer from storage now and save nothing
@@ -754,6 +785,7 @@ commands:
       - name: folders
         help: Show the immediate folders instead of layouts
     excludes:
+      - [anonymous, refresh]
       - [layouts, folders]
     columns:
       rows:
@@ -764,6 +796,7 @@ commands:
         - [UNSIZED, unsized_files, 'tsv only; `matched.unsized_files`']
         - [ALLOCATED, allocated_bytes, 'Space on disk used by the matching files; `\N` for a Bucket. TSV only. [Rules](spec/cli/commands/summary-formats.md#the-allocated-column).']
     examples:
+      - varve summary s3://1000genomes/phase3/ --anonymous
       - 'varve summary archive:'
       - varve summary archive:atlas/2026/ -o json
 
@@ -796,6 +829,9 @@ commands:
       - name: TARGET
         help: The path to register; with -f, the folder the file's paths are under
     flags:
+      - name: anonymous
+        sends: 'anonymous: true'
+        help: Use no credentials if registration reads the Bucket live
       - *description
       - *tag
       - *attr
@@ -857,6 +893,9 @@ commands:
       - name: TARGET
         help: The path to edit
     flags:
+      - name: anonymous
+        sends: 'anonymous: true'
+        help: Use no credentials if registration reads the Bucket live
       - *description
       - *remove_description
       - *tag
@@ -908,6 +947,9 @@ commands:
         repeatable: true
         help: A tag to set, with a nonempty value
     flags:
+      - name: anonymous
+        sends: 'anonymous: true'
+        help: Use no credentials if registration reads the Bucket live
       - name: list
         help: List tag keys or list the values for KEY
       - name: include-varve
@@ -919,6 +961,7 @@ commands:
     excludes:
       - [limit, all]
       - [list, no-refresh]
+      - [list, anonymous]
     columns:
       keys:
         - [KEY, key, '']
@@ -1098,8 +1141,8 @@ commands:
 
       Use s3://BUCKET, gs://BUCKET or az://ACCOUNT/CONTAINER for a
       Bucket. With --anonymous, omit --s3-profile and --cloud-account.
-      Only --lookup-location contacts the provider, and a GCS lookup
-      uses server credentials even with --anonymous.
+      Only --lookup-location contacts the provider. With --anonymous the
+      lookup sends no credentials.
 
       Repeating an add keeps the recorded settings. On a recorded
       Filesystem you can still register another folder or request a
@@ -2379,8 +2422,8 @@ root_help: |
 
   A write that registers a path can give it a first size, from the
   inventory in use or else a short read of storage; --no-refresh skips
-  it. A batch (register -f) takes it from the inventory only. Nothing
-  else reads storage unless its help says so.
+  it. In a batch (register -f), only items with refresh set to true can
+  read storage live.
 
   Run "varve help COMMAND" for a command, and "varve help targets" for the
   ways to name a path. Start with "varve help model"; the other topics are
@@ -2413,7 +2456,9 @@ topics:
       devbox:D:\Projects\Atlas (Windows)
           An absolute path on the machine called devbox.
       s3://example-archive/atlas/2026/
-          A key in a recorded Bucket; also gs:// and az://ACCOUNT/CONTAINER/
+          A key in a Bucket. Also gs:// and az://ACCOUNT/CONTAINER/.
+          For one read of an unrecorded public Bucket, give du, summary
+          or ls the URI and --anonymous. Writes require recorded storage.
 
     After a Filesystem's slug the path is inside it and has no leading
     slash. After a Bucket's slug it is the key, whatever the key begins
@@ -2521,6 +2566,10 @@ topics:
     Grouped find divides the selected listing among owners. Without one,
     grouped values use stored path observations and can overlap.
 
+    With register, edit and tag, --anonymous keeps the usual choice of
+    first measurement and sends no provider credentials. For a batch,
+    only an item with refresh set to true can trigger a live read.
+
     To check a discrepancy, use varve show PATH for the recorded
     measurement or varve ls PATH --live for names visible now, and use
     varve refresh work: or varve inventory create work when you want a new
@@ -2581,6 +2630,10 @@ topics:
     folder totals in ls. For live totals on supported storage, use
     varve du TARGET --live. For Bucket support, see
     https://github.com/varveio/varve/blob/main/docs/guide/see-sizes.md#buckets-you-can-read-live
+
+    On a public Bucket, du, summary and ls accept --anonymous for a live
+    read without credentials. A provider URI can name an unrecorded Bucket.
+    Each read makes new provider requests and saves nothing.
 
     Use --max-duration to bound a live du or summary.
     A live refresh below the root can stop at a requested limit,

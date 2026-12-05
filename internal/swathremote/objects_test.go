@@ -63,7 +63,13 @@ func (store *fakeS3) serve(response http.ResponseWriter, request *http.Request) 
 // location.
 func TestObjectSourcePinsAcrossSnapshots(t *testing.T) {
 	store := &fakeS3{data: []byte("0123456789"), etag: `"first"`, version: "v1"}
-	server := httptest.NewServer(http.HandlerFunc(store.serve))
+	var unsigned bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if unsigned && (r.Header.Get("Authorization") != "" || r.Header.Get("X-Amz-Security-Token") != "") {
+			t.Error("unsigned dataset read sent credentials")
+		}
+		store.serve(w, r)
+	}))
 	defer server.Close()
 	t.Setenv("AWS_ENDPOINT_URL_S3", server.URL)
 	t.Setenv("AWS_REGION", "us-east-1")
@@ -91,7 +97,8 @@ func TestObjectSourcePinsAcrossSnapshots(t *testing.T) {
 		t.Fatalf("snapshot = %s, %v", saved, err)
 	}
 
-	restored, err := OpenObjects(ctx, "s3://bucket/run/", saved, nil)
+	unsigned = true
+	restored, err := OpenAnonymousObjects(ctx, "s3://bucket/run/", saved, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

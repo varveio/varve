@@ -284,7 +284,7 @@ func entryPosition(id extid.StorageID, path string, request EntriesRequest, hand
 	if err != nil {
 		return entryContinuation{}, "", err
 	}
-	matches := cursor.Storage == id.String() &&
+	matches := cursor.Storage == cmp.Or(request.cursorURI, id.String()) &&
 		cursor.Path == path &&
 		cursor.Sort == request.Sort &&
 		cursor.Descending == request.Descending &&
@@ -339,7 +339,7 @@ func cutPage(entries []orderedEntry, position entryContinuation, request Entries
 
 	cursor := entryCursor{
 		Pricing:     position.pricing,
-		Storage:     id.String(),
+		Storage:     cmp.Or(request.cursorURI, id.String()),
 		Path:        path,
 		Sort:        request.Sort,
 		Descending:  request.Descending,

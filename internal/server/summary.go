@@ -16,11 +16,12 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/pathsummary"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // Keep the experimental route and its allowed query together.
 func init() {
-	queryParameters["GET /api/v1/storage/{storage}/file-patterns"] = []string{"path", "source", "max_duration_seconds"}
+	queryParameters["GET /api/v1/storage/{storage}/file-patterns"] = []string{"path", "source", "max_duration_seconds", "anonymous"}
 }
 
 // filePatternsLimit bounds the read of one summary, as UsageTimeout bounds a
@@ -53,6 +54,9 @@ func (ops *operations) GetFilePatterns(ctx context.Context, request apiv1.GetFil
 	if err != nil {
 		return nil, err
 	}
+	if request.Params.Anonymous != nil && !live {
+		return nil, invalidParameter("anonymous", "anonymous needs source live")
+	}
 	if live {
 		return ops.getLiveFilePatterns(ctx, request, budget)
 	}
@@ -83,17 +87,26 @@ func (ops *operations) getLiveFilePatterns(ctx context.Context, request apiv1.Ge
 	if err != nil {
 		return nil, err
 	}
+	if request.Params.Anonymous != nil && id.Type == extid.Filesystem {
+		return nil, invalidParameter("anonymous", "only a Bucket is read with or without credentials")
+	}
 	path := ""
 	if request.Params.Path != nil {
 		path = *request.Params.Path
 	}
-	summary, facts, err := ops.backend.Service.LivePathLayouts(ctx, id, path, budget)
+	summary, facts, err := ops.backend.Service.LivePathLayouts(ctx, id, path, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
 	if err != nil {
 		return nil, domainErrorWithContext(ctx, err, request.Storage)
 	}
 
+	report := liveLayoutReport(summary, facts, path)
+	report.StorageID = id.String()
+	return liveFilePatternsResponse{report, ops.liveInventorySuggestion(ctx, id, true)}, nil
+}
+
+func liveLayoutReport(summary pathsummary.Summary, facts storage.LiveRead, path string) apiv1.FilePatternSummary {
 	report := filePatternReport(summary)
-	report.StorageID, report.Path = id.String(), path
+	report.Path = path
 	report.ObservedAt = timestamp(facts.Finished)
 	report.Coverage = apiv1.CoverageFull
 	if facts.Stopped || facts.Omitted || facts.Unread > 0 {
@@ -103,7 +116,7 @@ func (ops *operations) getLiveFilePatterns(ctx context.Context, request apiv1.Ge
 		}
 	}
 
-	return liveFilePatternsResponse{report, ops.liveInventorySuggestion(ctx, id, true)}, nil
+	return report
 }
 
 type liveFilePatternsResponse struct {

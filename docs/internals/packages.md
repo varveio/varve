@@ -59,7 +59,7 @@ tally. Varve defines which roots and paths a read may serve, how to interpret mi
 facts and when a result becomes visible in the record.
 
 - [swathlist](../../internal/swathlist) manages the child lister and its workspace. Varve decides which attempt owns the files and which ended listings to retain.
-- [swathsource](../../internal/swathsource) adapts live and inventory readers. [swathremote](../../internal/swathremote) opens remote listing stores.
+- [swathsource](../../internal/swathsource) adapts live and inventory readers. [swathremote](../../internal/swathremote) opens remote listing stores. Its anonymous reader supplies unsigned clients to Swath’s pinned object readers for first measurements from remote inventories.
 - [usage](../../internal/usage) builds storage and machine reports. [pathsummary](../../internal/pathsummary) discovers file-name layouts. [objprice](../../internal/objprice) prices measured Bucket objects.
 
 The [acceptance suite](../../acceptance/README.md) exercises the assembled application

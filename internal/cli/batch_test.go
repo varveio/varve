@@ -44,7 +44,7 @@ func TestPathFileBodyJoinsStringsOnly(t *testing.T) {
 	}
 	at := resolved{storage: apiv1.Storage{Kind: apiv1.StorageKindFilesystem}, path: "parent"}
 
-	body, err := file.body(at, false, false)
+	body, err := file.body(at, false, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestPathFilePreservesNullItems(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, err := file.body(resolved{}, false, false)
+		body, err := file.body(resolved{}, false, false, false)
 		if err != nil {
 			t.Fatal(err)
 		}

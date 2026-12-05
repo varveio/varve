@@ -75,7 +75,7 @@ func (a *app) newEdit() *cobra.Command {
 			patch.Attributes = wire.Of(attributes)
 		}
 
-		return a.updatePath(command, typed, patch, flags.noRefresh)
+		return a.updatePath(command, typed, patch, flags.noRefresh, flags.anonymous)
 	}
 
 	return command
@@ -113,7 +113,7 @@ func (f *editFlags) checkSetAndRemoved() error {
 
 // updatePath sends one updatePath and prints what edit prints (cli.yaml,
 // edit's `prints`). It is edit, tag with a TARGET, and untag.
-func (a *app) updatePath(command *cobra.Command, typed typedTarget, patch apiv1.PathPatch, noRefresh bool) error {
+func (a *app) updatePath(command *cobra.Command, typed typedTarget, patch apiv1.PathPatch, noRefresh, anonymous bool) error {
 	return a.run(command, writeRecord, registerLimit, func(ctx context.Context, s *session) error {
 		at, err := s.resolve(ctx, typed)
 		if err != nil {
@@ -121,6 +121,9 @@ func (a *app) updatePath(command *cobra.Command, typed typedTarget, patch apiv1.
 		}
 
 		params := &apiv1.UpdatePathParams{Path: at.path}
+		if anonymous {
+			params.Anonymous = new(true)
+		}
 		if noRefresh {
 			refresh := false
 			params.Refresh = &refresh
@@ -164,7 +167,7 @@ func (a *app) newUntag() *cobra.Command {
 			tags[key] = nil
 		}
 
-		return a.updatePath(command, typed, apiv1.PathPatch{Tags: wire.Of(tags)}, false)
+		return a.updatePath(command, typed, apiv1.PathPatch{Tags: wire.Of(tags)}, false, false)
 	}
 
 	return command

@@ -40,7 +40,7 @@ func (source *listingSource) openBucketRead(ctx context.Context, bucket storage.
 		return nil, directoryBucketRefusal(id, bucket.Provider, bucket.Slug)
 	}
 
-	lister, err := source.openLive(ctx, bucket, false)
+	lister, err := source.openLive(ctx, bucket, bucket.Anonymous)
 	if err != nil {
 		return nil, liveChildrenError(ctx, id, bucket, unloadableCredentials(bucket.Provider, err))
 	}
@@ -100,6 +100,9 @@ func (source *listingSource) LiveBucketUsage(ctx context.Context, bucket storage
 
 	if path != "" && !strings.HasSuffix(path, "/") {
 		found, err := lister.Lookup(ctx, []byte(path))
+		if bucket.PublicEndpoint() && err == nil && found.State == listing.LookupUnknown {
+			err = found.Reason
+		}
 		facts := storage.LiveRead{Finished: time.Now().UTC()}
 		if err != nil {
 			return usage.Result{}, facts, liveChildrenError(ctx, id, bucket, err)
@@ -113,7 +116,11 @@ func (source *listingSource) LiveBucketUsage(ctx context.Context, bucket storage
 
 	walk := &liveBucketWalk{Lister: lister, bucket: bucket, id: id, budget: budget, counts: storage.LiveProgress{Phase: "listing"}}
 	input.Reference = time.Now().UTC()
-	result, err := usage.Compute(ctx, usage.Run{Objects: usage.Walked(walk)}, input)
+	objects := usage.Walked(walk)
+	if bucket.PublicEndpoint() {
+		objects = usage.WalkedPublicBucket(walk)
+	}
+	result, err := usage.Compute(ctx, usage.Run{Objects: objects}, input)
 	if path == "" || walk.counts.Entries > 0 {
 		walk.facts.Kind = new(storage.EntryKindPrefix)
 	}

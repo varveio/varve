@@ -96,7 +96,7 @@ func TestNotInAFilesystemStepRunsAsPrinted(t *testing.T) {
 		stdout, stderr, status := run(cmd, "s3://1000genomes")
 		want := "error: s3://1000genomes names no Bucket of this record\n" +
 			"  to add it: varve storage add s3://1000genomes --s3-region REGION\n" +
-			retry
+			retry + "  to read a public Bucket once: varve " + cmd + " --anonymous s3://1000genomes\n"
 		if status != 1 || stdout != "" || stderr != want {
 			t.Errorf("%s s3 URI: exit %d, stdout %q, stderr %q, want exit 1 and stderr %q", cmd, status, stdout, stderr, want)
 		}

@@ -69,7 +69,8 @@ Only after the add step, `ls`, `du` and `summary` print two more lines in order.
 
 1. For a URI, print `to add it: varve storage add ` followed by its URI without the key. Only for `s3://`, append ` --s3-region REGION`: only the user knows the required region.
 2. After the add step, `ls`, `du` and `summary` print the same [retry and optional inventory steps](#steps-for-a-disk-outside-the-record).
-3. For those commands on an S3 directory bucket, replace the retry and optional inventory steps with `to use a listing made elsewhere: varve inventory import --help`.
+3. For an address that can be printed in full and supports live listing, those three commands also print `to read a public Bucket once: varve COMMAND --anonymous URI`, retaining the requested prefix.
+4. For those commands on an S3 directory bucket, replace the retry and optional inventory steps with `to use a listing made elsewhere: varve inventory import --help`.
 
 ## The bare storage name step
 

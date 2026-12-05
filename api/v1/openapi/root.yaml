@@ -59,6 +59,12 @@ paths:
 
   /tag-keys/{tag_key}/values: {$ref: paths/tag-keys-by-tag-key-values.yaml}
 
+  /public-bucket/usage: {$ref: paths/public-bucket-usage.yaml}
+
+  /public-bucket/file-patterns: {$ref: paths/public-bucket-file-patterns.yaml}
+
+  /public-bucket/entries: {$ref: paths/public-bucket-entries.yaml}
+
   /storage/{storage}/entries: {$ref: paths/storage-by-storage-entries.yaml}
 
   /storage/{storage}/usage: {$ref: paths/storage-by-storage-usage.yaml}
@@ -136,6 +142,9 @@ components:
     EntrySortParam: {$ref: components/parameters.yaml#/EntrySortParam}
     DirectionParam: {$ref: components/parameters.yaml#/DirectionParam}
     MaxDurationSecondsParam: {$ref: components/parameters.yaml#/MaxDurationSecondsParam}
+    PublicBucketURIParam: {$ref: components/parameters.yaml#/PublicBucketURIParam}
+    PublicBucketRegionParam: {$ref: components/parameters.yaml#/PublicBucketRegionParam}
+    AnonymousParam: {$ref: components/parameters.yaml#/AnonymousParam}
     LimitParam: {$ref: components/parameters.yaml#/LimitParam}
     CursorParam: {$ref: components/parameters.yaml#/CursorParam}
     IncludeVarveParam: {$ref: components/parameters.yaml#/IncludeVarveParam}
@@ -225,9 +234,13 @@ components:
     EntryKind: {$ref: components/schemas/EntryKind.yaml}
     EntryIssue: {$ref: components/schemas/EntryIssue.yaml}
     EntrySort: {$ref: components/schemas/EntrySort.yaml}
+    PublicBucketUsage: {$ref: components/schemas/PublicBucketUsage.yaml}
+    PublicBucketLayouts: {$ref: components/schemas/PublicBucketLayouts.yaml}
+    PublicBucketEntries: {$ref: components/schemas/PublicBucketEntries.yaml}
     EntryPage: {$ref: components/schemas/EntryPage.yaml}
     EntryListing: {$ref: components/schemas/EntryListing.yaml}
     EntryWarning: {$ref: components/schemas/EntryWarning.yaml}
+    PathUsageFields: {$ref: components/schemas/PathUsageFields.yaml}
     PathUsage: {$ref: components/schemas/PathUsage.yaml}
     UsageFigures: {$ref: components/schemas/UsageFigures.yaml}
     UsageChild: {$ref: components/schemas/UsageChild.yaml}
@@ -261,6 +274,7 @@ components:
     MachineUsageInput: {$ref: components/schemas/MachineUsageInput.yaml}
     UncountedFilesystems: {$ref: components/schemas/UncountedFilesystems.yaml}
     UncountedFilesystem: {$ref: components/schemas/UncountedFilesystem.yaml}
+    FilePatternSummaryFields: {$ref: components/schemas/FilePatternSummaryFields.yaml}
     FilePatternSummary: {$ref: components/schemas/FilePatternSummary.yaml}
     FilePatternSummaryRow: {$ref: components/schemas/FilePatternSummaryRow.yaml}
     FilePatternSummaryField: {$ref: components/schemas/FilePatternSummaryField.yaml}

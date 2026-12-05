@@ -37,6 +37,10 @@ patch:
 
     The full rules are in spec/api/updatePath.md, beside this file.
   parameters:
+    - name: anonymous
+      in: query
+      schema: {type: boolean}
+      description: Use no credentials if registration reads the Bucket live.
     - $ref: '../components/parameters.yaml#/RefreshParam'
   requestBody:
     required: true

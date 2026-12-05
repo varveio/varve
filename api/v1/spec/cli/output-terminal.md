@@ -166,7 +166,8 @@ The wording of the line is not part of the contract.
 
 | Successful live read of at least two seconds, with human output and both streams on the same terminal | Final note and steps on standard error |
 |---|---|
-| Filesystem, or Bucket with no inventory in use | Print `note: an inventory makes exploring SLUG faster` and offer `varve inventory create SLUG`. |
+| Unrecorded Bucket | Print `note: an inventory makes exploring URI faster`, then `to add the Bucket: varve storage add URI --anonymous` (append `--s3-region REGION` for S3), then `then use the slug printed by storage add: varve inventory create SLUG`. URI is the Bucket root and SLUG is a placeholder. |
+| Filesystem, or recorded Bucket with no inventory in use | Print `note: an inventory makes exploring SLUG faster` and offer `varve inventory create SLUG`. |
 | Filesystem `ls`, `du` or `summary` with no inventory in use and a completed inventory available | Offer `varve inventory use ID` before the create step. |
 
 Omit the tip in `json` or `tsv`, or when either stream is redirected.

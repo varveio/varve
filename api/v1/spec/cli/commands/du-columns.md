@@ -99,4 +99,4 @@ Use the answer's `coverage` for every row.
 
 ## The TARGET argument
 
-Send TARGET's storage and `path`.
+Send TARGET's storage and `path` for recorded storage. For a one-shot read send the provider URI. In the folder TSV, the first column is then `uri` and holds the Bucket root. The `path` column remains relative to that root.

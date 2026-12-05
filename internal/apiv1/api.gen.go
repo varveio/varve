@@ -1924,6 +1924,8 @@ type CreateInventoryResult struct {
 //
 // Example: {"attributes":{"git.commit":"a1b2c3d"},"description":"Run 42: baseline","path":"atlas/runs/42","tags":{"retention":"scratch"}}
 type CreatePathRequest struct {
+	// Anonymous Use no credentials if registration reads the Bucket live.
+	Anonymous   *bool                      `json:"anonymous,omitempty"`
 	Attributes  wire.Field[map[string]any] `json:"attributes,omitzero"`
 	Description wire.Field[string]         `json:"description,omitzero"`
 
@@ -2369,8 +2371,6 @@ type Exclusions struct {
 // inventory in use or a temporary live inventory (`getFilePatterns`).
 //
 // The full rules are in spec/api/schemas/FilePatternSummary.md, beside this file.
-//
-// Example: {"abstained":false,"algorithm_version":"sample-frozen-8","candidate_count":2,"caps":[],"coverage":"full","covered":{"allocated_bytes":null,"file_count":308,"size_bytes":8246312000,"unmeasured_entries":0,"unsized_files":0},"descriptor_files":[{"matched":{"allocated_bytes":null,"file_count":1,"size_bytes":1208,"unmeasured_entries":0,"unsized_files":0},"name":"README.md","nearest":"README.md"},{"matched":{"allocated_bytes":null,"file_count":1,"size_bytes":24000,"unmeasured_entries":0,"unsized_files":0},"name":"manifest.json","nearest":"manifest.json"}],"descriptors":{"allocated_bytes":null,"file_count":2,"size_bytes":25208,"unmeasured_entries":0,"unsized_files":0},"direct":{"allocated_bytes":null,"file_count":0,"size_bytes":0,"unmeasured_entries":0,"unsized_files":0},"immediate_folders":[{"layout_confirmed":null,"name":"runs","subtree":{"allocated_bytes":null,"file_count":300,"size_bytes":8245800000,"unmeasured_entries":0,"unsized_files":0}},{"layout_confirmed":null,"name":"logs","subtree":{"allocated_bytes":null,"file_count":8,"size_bytes":512000,"unmeasured_entries":0,"unsized_files":0}}],"inventory_id":"inv_d6jd41gfctc5g3p2m7j0","largest_files":[{"allocated_bytes":null,"path":"runs/run-001/checkpoints/step-01000.safetensors","size_bytes":27486000},{"allocated_bytes":null,"path":"runs/run-001/checkpoints/step-02000.safetensors","size_bytes":27486000},{"allocated_bytes":null,"path":"runs/run-001/checkpoints/step-03000.safetensors","size_bytes":27486000},{"allocated_bytes":null,"path":"runs/run-001/checkpoints/step-04000.safetensors","size_bytes":27486000}],"observed_at":"2026-11-24T03:10:00.000000000Z","outside":{"allocated_bytes":null,"file_count":2,"size_bytes":25208,"unmeasured_entries":0,"unsized_files":0},"outside_examples":[{"allocated_bytes":null,"path":"README.md","size_bytes":1208},{"allocated_bytes":null,"path":"manifest.json","size_bytes":24000}],"outside_unnamed_count":0,"path":"atlas/2026/","rows":[{"examples":["runs/run-001/checkpoints/step-01000.safetensors","runs/run-001/checkpoints/step-02000.safetensors","runs/run-001/checkpoints/step-03000.safetensors"],"fields":[{"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"fixed_width":3,"max":"030","min":"001","name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null},{"calendar_timestamp":false,"distinct":10,"distinct_more_than":null,"fixed_width":5,"max":"10000","min":"01000","name":null,"placeholder":2,"range_status":"incomplete","same_as_field":null,"top_values":[{"file_count":30,"value":"01000"},{"file_count":30,"value":"02000"},{"file_count":30,"value":"03000"},{"file_count":30,"value":"04000"},{"file_count":30,"value":"05000"}],"type":"counter","values":null}],"group":1,"matched":{"allocated_bytes":null,"file_count":300,"size_bytes":8245800000,"unmeasured_entries":0,"unsized_files":0},"template":"runs/run-{1}/checkpoints/step-{2}.safetensors"},{"examples":["logs/part-0000.log.gz","logs/part-0001.log.gz","logs/part-0002.log.gz"],"fields":[{"calendar_timestamp":false,"distinct":8,"distinct_more_than":null,"fixed_width":4,"max":"0007","min":"0000","name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":1,"value":"0000"},{"file_count":1,"value":"0001"},{"file_count":1,"value":"0002"},{"file_count":1,"value":"0003"},{"file_count":1,"value":"0004"}],"type":"counter","values":null}],"group":2,"matched":{"allocated_bytes":null,"file_count":8,"size_bytes":512000,"unmeasured_entries":0,"unsized_files":0},"template":"logs/part-{1}.log.gz"}],"sampled_file_count":310,"storage_id":"bk_d6jc2u0fctc5g3p2m7hg","subtree":{"allocated_bytes":null,"file_count":310,"size_bytes":8246337208,"unmeasured_entries":0,"unsized_files":0},"uncovered_branches":[]}
 type FilePatternSummary struct {
 	// Abstained True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover.
 	Abstained bool `json:"abstained"`
@@ -2604,6 +2604,89 @@ type FilePatternSummaryFieldValue struct {
 
 	// Value The value, as it is spelled in a name.
 	Value string `json:"value"`
+}
+
+// FilePatternSummaryFields Fields shared by recorded and public Bucket reads.
+type FilePatternSummaryFields struct {
+	// Abstained True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover.
+	Abstained bool `json:"abstained"`
+
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version. It is another name wherever a build may give other rows, or another profile of a field, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	AlgorithmVersion string `json:"algorithm_version"`
+
+	// CandidateCount How many different layouts were found in the names the rows were learned from, before any was left out (`getFilePatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
+	CandidateCount int `json:"candidate_count"`
+
+	// Caps Each limit that shaped this answer, in the order of their
+	// names; empty when none did.
+	//
+	// The full rules are in spec/api/schemas/FilePatternSummary.md#caps, beside this file.
+	//
+	//
+	// Example: []
+	Caps []string `json:"caps"`
+
+	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getFilePatterns`, *A folder of a Filesystem* in spec/api/getFilePatterns.md).
+	Coverage Coverage `json:"coverage"`
+
+	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
+	Covered Measure `json:"covered"`
+
+	// DescriptorFiles The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first.
+	DescriptorFiles []FilePatternSummaryDescriptor `json:"descriptor_files"`
+
+	// Descriptors Every descriptor under the path (`outside_examples`), whether a row counts it or not: the files a reader looks for first to learn what the path holds.
+	Descriptors Measure `json:"descriptors"`
+
+	// Direct The files directly in the path and in no folder under it, as `getUsage` counts them (`PathUsage.direct`).
+	Direct Measure `json:"direct"`
+
+	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32 are kept track of (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
+	ImmediateFolders []FilePatternSummaryFolder `json:"immediate_folders"`
+
+	// InventoryID The inventory read, or null for a live answer.
+	InventoryID *InventoryID `json:"inventory_id"`
+
+	// LargestFiles The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true.
+	LargestFiles []FilePatternSummaryFile `json:"largest_files"`
+
+	// ObservedAt When the inventory's listing ended.
+	ObservedAt Timestamp `json:"observed_at"`
+
+	// OtherEntries A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0.
+	OtherEntries *Measure `json:"other_entries,omitempty"`
+
+	// Outside The files under the path that are in no row.
+	Outside Measure `json:"outside"`
+
+	// OutsideExamples A few of the files that `outside` counts, at most eight and none twice. First up to four that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the four largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first four.
+	OutsideExamples []FilePatternSummaryFile `json:"outside_examples"`
+
+	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
+	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
+
+	// Path The path summarised; empty for the root.
+	Path string `json:"path"`
+
+	// Rows The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getFilePatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`.
+	Rows []FilePatternSummaryRow `json:"rows"`
+
+	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of 65,536 of them when it has. A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
+	SampledFileCount int64 `json:"sampled_file_count"`
+
+	// Subtree Every file at or under the path, and on a Filesystem every entry's space on disk (*Which size*).
+	Subtree Measure `json:"subtree"`
+
+	// UncoveredBranches The folders directly under the path that the rows say
+	// little of (`getFilePatterns`): the bytes of each that no
+	// row holds (`unexplained_bytes`) are a twentieth or more
+	// of `subtree.size_bytes`.
+	//
+	// The full rules are in spec/api/schemas/FilePatternSummary.md#uncovered_branches, beside this file.
+	UncoveredBranches []FilePatternSummaryBranch `json:"uncovered_branches"`
+
+	// UnreadEntriesOnly The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise.
+	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 }
 
 // FilePatternSummaryFile Experimental. One file of a summary, by its path and its two sizes (*Sizes* in spec/api/wire-rules.md); its size is that of `FilePatternSummary`, *Which size* in spec/api/schemas/FilePatternSummary.md.
@@ -3671,6 +3754,9 @@ type PathBatchItemResultStatus string
 //
 // Example: {"atomic":true,"items":[{"path":"atlas/runs/43","tags":{"retention":"scratch"}},{"path":"atlas/runs/42","tags":{"stage":null}}]}
 type PathBatchRequest struct {
+	// Anonymous Use no credentials if registration reads the Bucket live.
+	Anonymous *bool `json:"anonymous,omitempty"`
+
 	// Atomic Write every item in one transaction, or none when any item is invalid.
 	Atomic *bool `json:"atomic,omitempty"`
 
@@ -4015,7 +4101,7 @@ type PathQueryResult struct {
 type PathSort string
 
 // PathUsage Experimental. A summary of one folder or key prefix, read from the
-// inventory in use or live from a local Filesystem.
+// inventory in use or live from a local Filesystem or Bucket.
 //
 // The full rules are in spec/api/schemas/PathUsage.md, beside this file.
 type PathUsage struct {
@@ -4168,6 +4254,152 @@ type PathUsage struct {
 	Unregistered Measure `json:"unregistered"`
 }
 
+// PathUsageFields Fields shared by recorded and public Bucket reads.
+type PathUsageFields struct {
+	// Ages The files by the time since their last modification up to the listing's end, one row for each band, newest band first.
+	Ages *[]UsageGroup `json:"ages,omitempty"`
+
+	// Children The folders or key prefixes directly inside the path, every one of them, in the order `sort` gives: largest first unless it says otherwise. `direct` and the children's subtrees add up to `subtree` on a Bucket. Empty when `depth` is 0.
+	Children []UsageChild `json:"children"`
+
+	// Classes The objects at or under the path by storage class: one item for each class that at least one of them has, in the order `sort` gives, and for a key prefix or the Bucket root their `subtree`s add up to `subtree`. Empty for a Filesystem, whose files have no storage class, and where the path holds nothing. Where `kind` is `object` it has one item, for the object's class, from the same exact lookup: its `subtree` counts the object itself, a `file_count` of 1 and the object's `size_bytes`, which the `subtree` of the usage does not, and its `estimated_storage_cost` is the usage's.
+	Classes []UsageClass `json:"classes"`
+
+	// Coverage The coverage of the inventory read, its `result.coverage`:
+	// `truncated` when its listing left out anything, wherever in
+	// the storage that was. Every count and every known size of
+	// this usage is then a lower bound.
+	//
+	// The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
+	Coverage Coverage `json:"coverage"`
+
+	// Described The files with a description at or above them, above the path included.
+	Described *Measure `json:"described,omitempty"`
+
+	// Direct The files whose parent folder is the path itself: a `Measure`, with its count and its two sizes as its own members, and here with what keeping them costs as well.
+	Direct struct {
+		// AllocatedBytes The sum of the space on disk that the listing records for the entries of the set, folders and symbolic links among them (*A sum of what is known*). Null where the set has no space on disk to measure: in a Bucket, and in a `Measure` said to give lengths alone.
+		AllocatedBytes *int64 `json:"allocated_bytes"`
+
+		// EstimatedStorageCost What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem and never null for a Bucket, as the cost beside `subtree` is. That cost still prices the whole subtree, these objects included. Experimental.
+		EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
+
+		// FileCount How many files are in the set; 0 is a count that was measured. Null in one case alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md). Nothing then says that the set is empty, which 0 would say. The null is experimental, as those two operations are.
+		FileCount *int64 `json:"file_count"`
+
+		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
+		SizeBytes *int64 `json:"size_bytes"`
+
+		// UnmeasuredEntries The entries of the set whose space on disk the listing does not record, which `allocated_bytes` leaves out; 0 where the set has no space on disk to measure.
+		UnmeasuredEntries int64 `json:"unmeasured_entries"`
+
+		// UnsizedFiles The files of the set whose length the listing does not record, which `size_bytes` leaves out.
+		UnsizedFiles int64 `json:"unsized_files"`
+	} `json:"direct"`
+
+	// Entry The file or the object at the path, when `kind` is `file` or `object`: its length, its space on disk and its time, as the inventory records them. A Bucket object's `allocated_bytes` is null. Null for every other kind and where `kind` is null. It is counted in no `Measure` of this usage, but for an object in the `subtree` of its class (`classes`).
+	Entry *EntryFacts `json:"entry"`
+
+	// EstimatedStorageCost What keeping the objects that `subtree` counts stored costs a month. Null for a Filesystem and never null for a Bucket, here and on each child and class. Where `kind` is `object` it is the cost of that one object, which `subtree` does not count: the object at its storage class, from the one exact lookup that gave `entry`, with nothing under it added up. An object that has no price (`EstimatedStorageCost`) is counted as any unpriced object is: `unpriced_objects` is 1, `unpriced_bytes` is its length, null where the listing records none, and `monthly_usd` is null.
+	EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
+
+	// Hints For each immediate child of `panel_path` with one, by its path, its effective value of the tag that best tells folders apart: the first key of `tags` with three values or more. Only nonempty values are listed, and a child whose path is not valid UTF-8 has no hint, as it has no path to be a key.
+	Hints *map[string]string `json:"hints,omitempty"`
+
+	// Inspection Experimental. Folders worth a look. The folders looked at are those one level below the immediate children of the usage's `panel_path`, and with them each immediate child that has no folder of its own, so that a flat level has something to list. Each list has a test of its own and its own order, and is at most eight folders. Folders equal in a list's measure are in the order of their paths, comparing bytes (`UsageAddress`).
+	Inspection *UsageInspection `json:"inspection,omitempty"`
+
+	// InventoryID The inventory read, or null for a live answer.
+	InventoryID *InventoryID `json:"inventory_id"`
+
+	// Issue Present as `nested_mount` when the selected folder is the top of another volume.
+	Issue *EntryIssue `json:"issue,omitempty"`
+
+	// Kind What the inventory in use has at the path itself.
+	//
+	// The full rules are in spec/api/schemas/UsageFigures.md#kind, beside this file.
+	Kind *EntryKind `json:"kind"`
+
+	// Kinds The entries at or under the request's path by kind, one row for each kind that at least one has, in the order of `EntryKind`. Absent for a Bucket.
+	Kinds *[]UsageKind `json:"kinds,omitempty"`
+
+	// Largest Experimental. Given only in the answer to a request with `view=largest`;
+	// the answer to any other request has no such member. What
+	// holds the most at or under the path, at whatever depth it
+	// is: folders or key prefixes and files or objects alike, each
+	// with what the adaptive view of `varve du` chooses and draws
+	// its rows from.
+	//
+	// The full rules are in spec/api/schemas/UsageFigures.md#largest, beside this file.
+	Largest *[]UsageLargestEntry `json:"largest,omitempty"`
+
+	// LargestFiles The ten largest of the files the filters keep, among those whose length the listing records: the largest first, and files of one length in the order of their paths, comparing bytes (`UsageAddress`). A file whose length is not recorded is ranked nowhere and is no row. Where the listing records no length for any file, as a listing of names alone does not, the panel cannot be drawn and the member is absent; an empty array says that lengths are recorded and no file is kept.
+	LargestFiles *[]UsageFile `json:"largest_files,omitempty"`
+
+	// LargestOnePercentSizeBytes An estimate of the bytes in the largest 1 % of the files, at least one file. Null when no file is kept, and null when the listing records no length for a file that is kept: the figure is then not knowable, by the rule of every size (*Sizes* in spec/api/wire-rules.md), and is no 0. A 0 is measured: the files are empty.
+	LargestOnePercentSizeBytes *int64 `json:"largest_one_percent_size_bytes,omitempty"`
+
+	// MedianBytes An estimate of the median file's size. Null and 0 as for `largest_one_percent_size_bytes`.
+	MedianBytes *int64 `json:"median_bytes,omitempty"`
+
+	// NestedMountCount The same count as `Observation.exclusions.nested_mount` for the scope of this answer. Absent when the count is unknown.
+	NestedMountCount *int64 `json:"nested_mount_count,omitempty"`
+
+	// ObservedAt When the listing ended.
+	ObservedAt Timestamp `json:"observed_at"`
+
+	// PanelPath The path the panels summarise: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
+	PanelPath *string `json:"panel_path,omitempty"`
+
+	// Path The folder or key prefix summarised; empty for the root.
+	Path string `json:"path"`
+
+	// Pricing The prices every cost of this usage was worked out with. It is given once, here, and not on each cost, because a price line belongs to the Bucket and not to a set of its objects: every cost of one usage report has the same. Null for a Filesystem, and for a Bucket that has no price line (`StoragePricing`), where no cost of the usage has an amount.
+	Pricing *StoragePricing `json:"pricing"`
+
+	// Registered The registered paths at or under the path that hold the most, by `own`: on a Filesystem by its space on disk, the known part where `allocated_bytes` is null, and on a Bucket by its `size_bytes`; then by path.
+	Registered []UsageRegisteredPath `json:"registered"`
+
+	// RowObservedAt The finish of the oldest read the selected path's figures draw on.
+	RowObservedAt *Timestamp `json:"row_observed_at,omitempty"`
+
+	// SizeBands The files by size, one row for each band, in the order of `UsageSizeBand`.
+	SizeBands *[]UsageSizeBandGroup `json:"size_bands,omitempty"`
+
+	// Space The space of the filesystem that holds the root of the Filesystem's listing, as the lister measured it while it made the listing: its `measured_at` is in that listing and is not now. Absent for a Bucket, and where the listing recorded no complete, plausible measurement.
+	Space *MeasuredSpace `json:"space,omitempty"`
+
+	// Subtree Every file at or under the path, but for a file of a
+	// Filesystem or an object of a Bucket at exactly the path
+	// (`kind` is `object`): `entry` describes it, and it is
+	// counted in no `Measure` of this usage, but for an object
+	// in the `subtree` of its class (`classes`).
+	//
+	// The full rules are in spec/api/schemas/UsageFigures.md#subtree, beside this file.
+	Subtree Measure `json:"subtree"`
+
+	// Tags The files by each tag key's effective value, the key that splits the bytes most evenly first, and keys that split them alike in the order of the keys, comparing bytes.
+	Tags *[]UsageTag `json:"tags,omitempty"`
+
+	// Timeline Experimental. The files by last modification, in contiguous UTC calendar bins of `resolution`, oldest first, each from `start` up to, not including, `end`. `older` is the files before the first bin, and `undated_count` those with no modification time or one after the listing's end.
+	Timeline *UsageTimeline `json:"timeline,omitempty"`
+
+	// Types The files by extension, lower case; an empty label is no extension.
+	Types *UsageRollup `json:"types,omitempty"`
+
+	// Unfiltered Every file at or under the request's path, whatever the filters keep.
+	Unfiltered *Measure `json:"unfiltered,omitempty"`
+
+	// UnreadEntries How many entries the inventory could not read. Each is missing from this usage with everything under it. The count is the inventory's, of all it lists and not of this path alone, and is the one a page of `listEntries` gives in its warning `unread_entries`. `coverage` is `truncated` whenever it is above 0, and may be for another reason when it is 0. In a machine's usage it is the sum over `inputs`, the count of each inventory added once however many of the paths answered are read from it.
+	UnreadEntries int64 `json:"unread_entries"`
+
+	// UnreadEntriesOnly `unread_entries`, when those entries are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. A machine's usage gives it only when every contributing listing that is `truncated` is so for this reason alone, and then counts each inventory once.
+	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
+
+	// Unregistered The files under the path that no registered path at or under it holds.
+	Unregistered Measure `json:"unregistered"`
+}
+
 // PathWriteResult What a register or an edit did, with the stored state.
 //
 // Example: {"changed":true,"created":true,"refresh":{"error":null,"outcome":"skipped","source":null},"registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":null,"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481772Z","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481772Z"}}
@@ -4191,6 +4423,15 @@ type PathWriteResult struct {
 //
 // Example: provider
 type PriceBasis string
+
+// PublicBucketEntries An unsigned live result identified by its requested URI.
+type PublicBucketEntries = URIEntries
+
+// PublicBucketLayouts An unsigned live result identified by its requested URI.
+type PublicBucketLayouts = URILayouts
+
+// PublicBucketUsage An unsigned live result identified by its requested URI.
+type PublicBucketUsage = URIUsage
 
 // Record Where the server keeps the record, the machine it runs on, and the server that answers.
 //
@@ -5539,6 +5780,9 @@ type AllContainersParam = bool
 // AllMountsParam defines model for AllMountsParam.
 type AllMountsParam = bool
 
+// AnonymousParam defines model for AnonymousParam.
+type AnonymousParam = bool
+
 // CloudAccountParam defines model for CloudAccountParam.
 type CloudAccountParam = string
 
@@ -5606,6 +5850,12 @@ type PathParam = string
 //
 // Example: size_bytes
 type PathSortParam = PathListSort
+
+// PublicBucketRegionParam defines model for PublicBucketRegionParam.
+type PublicBucketRegionParam = string
+
+// PublicBucketURIParam defines model for PublicBucketURIParam.
+type PublicBucketURIParam = string
 
 // RefreshParam defines model for RefreshParam.
 type RefreshParam = bool
@@ -5759,6 +6009,61 @@ type GetMachineUsageParams struct {
 // GetMachineUsageParamsResolution defines parameters for GetMachineUsage.
 type GetMachineUsageParamsResolution string
 
+// ListPublicBucketEntriesParams defines parameters for ListPublicBucketEntries.
+type ListPublicBucketEntriesParams struct {
+	// URI Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+	URI PublicBucketURIParam `form:"uri" json:"uri"`
+
+	// S3Region AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
+	S3Region *PublicBucketRegionParam `form:"s3_region,omitempty" json:"s3_region,omitempty"`
+
+	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
+
+	// Sort What to order the entries by; `EntrySort` says how each choice orders them.
+	Sort      *EntrySortParam `form:"sort,omitempty" json:"sort,omitempty"`
+	Direction *DirectionParam `form:"direction,omitempty" json:"direction,omitempty"`
+
+	// Limit The most items to return.
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the page before, with the same request otherwise.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetPublicBucketLayoutsParams defines parameters for GetPublicBucketLayouts.
+type GetPublicBucketLayoutsParams struct {
+	// URI Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+	URI PublicBucketURIParam `form:"uri" json:"uri"`
+
+	// S3Region AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
+	S3Region *PublicBucketRegionParam `form:"s3_region,omitempty" json:"s3_region,omitempty"`
+
+	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
+}
+
+// GetPublicBucketUsageParams defines parameters for GetPublicBucketUsage.
+type GetPublicBucketUsageParams struct {
+	// URI Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+	URI PublicBucketURIParam `form:"uri" json:"uri"`
+
+	// S3Region AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
+	S3Region *PublicBucketRegionParam `form:"s3_region,omitempty" json:"s3_region,omitempty"`
+
+	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
+
+	// Depth How many levels of folders or key prefixes under the path the usage answers. 0 is the path alone, with empty `children`; 1, the default, is its children; 2 is theirs as well, each child with `children` of its own; and so on. A level the storage does not have answers nothing. Not a whole number of 0 or more is `INVALID_REQUEST` with `details.field` `depth`.
+	Depth *UsageDepthParam `form:"depth,omitempty" json:"depth,omitempty"`
+
+	// Sort What to order `children`, at every level, and `classes` by; `UsageSort` says how each choice orders them.
+	Sort *UsageSortParam `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// View What the usage answers besides the members it always has. `largest` adds `PathUsage.largest`. Absent: the answer has no such member. It is apart from `depth` and `sort`, which neither bound nor order that list. A value that `UsageView` does not list is `INVALID_REQUEST` with `details.field` `view`.
+	View *UsageViewParam `form:"view,omitempty" json:"view,omitempty"`
+}
+
 // GetRecordParams defines parameters for GetRecord.
 type GetRecordParams struct {
 	// View What the answer has besides the members it always has, as `view` of `getUsage` adds one to a usage report. `status` adds `Record.status`. Absent: the answer has no such member, and none of its counts is made. A value that `RecordView` does not list is `INVALID_REQUEST` with `details.field` `view`. Experimental.
@@ -5820,7 +6125,7 @@ type ListEntriesParams struct {
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
 
 	// Anonymous Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
-	Anonymous *bool `form:"anonymous,omitempty" json:"anonymous,omitempty"`
+	Anonymous *AnonymousParam `form:"anonymous,omitempty" json:"anonymous,omitempty"`
 
 	// Limit The most items to return.
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
@@ -5836,6 +6141,9 @@ type GetFilePatternsParams struct {
 
 	// Source Where the listing is read from. Absent: the inventory in use, as `inventory` is. Either without an inventory in use fails with `INVENTORY_REQUIRED` and the reason `no_inventory`, and never reads the storage instead. `live` reads storage now and records nothing.
 	Source *SourceParam `form:"source,omitempty" json:"source,omitempty"`
+
+	// Anonymous Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
+	Anonymous *AnonymousParam `form:"anonymous,omitempty" json:"anonymous,omitempty"`
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
@@ -5858,6 +6166,9 @@ type GetPathParams struct {
 
 // UpdatePathParams defines parameters for UpdatePath.
 type UpdatePathParams struct {
+	// Anonymous Use no credentials if registration reads the Bucket live.
+	Anonymous *bool `form:"anonymous,omitempty" json:"anonymous,omitempty"`
+
 	// Refresh Whether a path this call registers gets a first observation, as `CreatePathRequest.refresh` says. False takes no observation; the look at the path that registering makes (`registerPath`) is not skipped.
 	Refresh *RefreshParam `form:"refresh,omitempty" json:"refresh,omitempty"`
 
@@ -5905,6 +6216,9 @@ type GetUsageParams struct {
 
 	// Source Where the listing is read from. Absent: the inventory in use, as `inventory` is. Either without an inventory in use fails with `INVENTORY_REQUIRED` and the reason `no_inventory`, and never reads the storage instead. `live` reads storage now and records nothing.
 	Source *SourceParam `form:"source,omitempty" json:"source,omitempty"`
+
+	// Anonymous Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
+	Anonymous *AnonymousParam `form:"anonymous,omitempty" json:"anonymous,omitempty"`
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
@@ -6864,6 +7178,27 @@ type ClientInterface interface {
 	// Corresponds with POST /paths/query (the `QueryPaths` operationId).
 	QueryPaths(ctx context.Context, body QueryPathsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListPublicBucketEntries Read live entries by public Bucket URI
+	//
+	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	//
+	// Corresponds with GET /public-bucket/entries (the `ListPublicBucketEntries` operationId).
+	ListPublicBucketEntries(ctx context.Context, params *ListPublicBucketEntriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPublicBucketLayouts Read live file-patterns by public Bucket URI
+	//
+	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	//
+	// Corresponds with GET /public-bucket/file-patterns (the `GetPublicBucketLayouts` operationId).
+	GetPublicBucketLayouts(ctx context.Context, params *GetPublicBucketLayoutsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPublicBucketUsage Read live usage by public Bucket URI
+	//
+	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	//
+	// Corresponds with GET /public-bucket/usage (the `GetPublicBucketUsage` operationId).
+	GetPublicBucketUsage(ctx context.Context, params *GetPublicBucketUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetRecord Get the record location, machine and server features
 	//
 	// Varve returns the record's home (`VARVE_HOME`, or `~/.varveio` by default), the server's own machine and the features it supports. This is the route for discovering server features. On a new record, `own_machine` is null and the call creates nothing.
@@ -7760,6 +8095,57 @@ func (c *Client) QueryPathsWithBody(ctx context.Context, contentType string, bod
 // Corresponds with POST /paths/query (the `QueryPaths` operationId).
 func (c *Client) QueryPaths(ctx context.Context, body QueryPathsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewQueryPathsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListPublicBucketEntries Read live entries by public Bucket URI
+//
+// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+//
+// Corresponds with GET /public-bucket/entries (the `ListPublicBucketEntries` operationId).
+func (c *Client) ListPublicBucketEntries(ctx context.Context, params *ListPublicBucketEntriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListPublicBucketEntriesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetPublicBucketLayouts Read live file-patterns by public Bucket URI
+//
+// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+//
+// Corresponds with GET /public-bucket/file-patterns (the `GetPublicBucketLayouts` operationId).
+func (c *Client) GetPublicBucketLayouts(ctx context.Context, params *GetPublicBucketLayoutsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPublicBucketLayoutsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetPublicBucketUsage Read live usage by public Bucket URI
+//
+// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+//
+// Corresponds with GET /public-bucket/usage (the `GetPublicBucketUsage` operationId).
+func (c *Client) GetPublicBucketUsage(ctx context.Context, params *GetPublicBucketUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPublicBucketUsageRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -9517,6 +9903,312 @@ func NewQueryPathsRequestWithBody(server string, contentType string, body io.Rea
 	return req, nil
 }
 
+// NewListPublicBucketEntriesRequest constructs an http.Request for the ListPublicBucketEntries method
+func NewListPublicBucketEntriesRequest(server string, params *ListPublicBucketEntriesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/public-bucket/entries"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "uri", params.URI, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.S3Region != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "s3_region", *params.S3Region, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MaxDurationSeconds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "max_duration_seconds", *params.MaxDurationSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Sort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "sort", *params.Sort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Direction != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "direction", *params.Direction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetPublicBucketLayoutsRequest constructs an http.Request for the GetPublicBucketLayouts method
+func NewGetPublicBucketLayoutsRequest(server string, params *GetPublicBucketLayoutsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/public-bucket/file-patterns"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "uri", params.URI, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.S3Region != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "s3_region", *params.S3Region, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MaxDurationSeconds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "max_duration_seconds", *params.MaxDurationSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetPublicBucketUsageRequest constructs an http.Request for the GetPublicBucketUsage method
+func NewGetPublicBucketUsageRequest(server string, params *GetPublicBucketUsageParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/public-bucket/usage"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "uri", params.URI, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.S3Region != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "s3_region", *params.S3Region, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MaxDurationSeconds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "max_duration_seconds", *params.MaxDurationSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Depth != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "depth", *params.Depth, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Sort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "sort", *params.Sort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.View != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "view", *params.View, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetRecordRequest constructs an http.Request for the GetRecord method
 func NewGetRecordRequest(server string, params *GetRecordParams) (*http.Request, error) {
 	var err error
@@ -10146,6 +10838,18 @@ func NewGetFilePatternsRequest(server string, storage StorageParam, params *GetF
 
 		}
 
+		if params.Anonymous != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "anonymous", *params.Anonymous, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.MaxDurationSeconds != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "max_duration_seconds", *params.MaxDurationSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
@@ -10484,6 +11188,18 @@ func NewUpdatePathRequestWithBody(server string, storage StorageParam, params *U
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.Anonymous != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "anonymous", *params.Anonymous, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.Refresh != nil {
 
@@ -10926,6 +11642,18 @@ func NewGetUsageRequest(server string, storage StorageParam, params *GetUsagePar
 		if params.Source != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "source", *params.Source, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Anonymous != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "anonymous", *params.Anonymous, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -11549,6 +12277,33 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /paths/query (the `QueryPaths` operationId).
 	QueryPathsWithResponse(ctx context.Context, body QueryPathsJSONRequestBody, reqEditors ...RequestEditorFn) (*QueryPathsResponse, error)
+
+	// ListPublicBucketEntriesWithResponse Read live entries by public Bucket URI
+	//
+	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /public-bucket/entries (the `ListPublicBucketEntries` operationId).
+	ListPublicBucketEntriesWithResponse(ctx context.Context, params *ListPublicBucketEntriesParams, reqEditors ...RequestEditorFn) (*ListPublicBucketEntriesResponse, error)
+
+	// GetPublicBucketLayoutsWithResponse Read live file-patterns by public Bucket URI
+	//
+	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /public-bucket/file-patterns (the `GetPublicBucketLayouts` operationId).
+	GetPublicBucketLayoutsWithResponse(ctx context.Context, params *GetPublicBucketLayoutsParams, reqEditors ...RequestEditorFn) (*GetPublicBucketLayoutsResponse, error)
+
+	// GetPublicBucketUsageWithResponse Read live usage by public Bucket URI
+	//
+	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /public-bucket/usage (the `GetPublicBucketUsage` operationId).
+	GetPublicBucketUsageWithResponse(ctx context.Context, params *GetPublicBucketUsageParams, reqEditors ...RequestEditorFn) (*GetPublicBucketUsageResponse, error)
 
 	// GetRecordWithResponse Get the record location, machine and server features
 	//
@@ -12903,6 +13658,150 @@ func (r QueryPathsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r QueryPathsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListPublicBucketEntriesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PublicBucketEntries
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListPublicBucketEntriesResponse) GetJSON200() *PublicBucketEntries {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListPublicBucketEntriesResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListPublicBucketEntriesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListPublicBucketEntriesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListPublicBucketEntriesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListPublicBucketEntriesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetPublicBucketLayoutsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PublicBucketLayouts
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPublicBucketLayoutsResponse) GetJSON200() *PublicBucketLayouts {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetPublicBucketLayoutsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPublicBucketLayoutsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPublicBucketLayoutsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPublicBucketLayoutsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPublicBucketLayoutsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetPublicBucketUsageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PublicBucketUsage
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPublicBucketUsageResponse) GetJSON200() *PublicBucketUsage {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetPublicBucketUsageResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPublicBucketUsageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPublicBucketUsageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPublicBucketUsageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPublicBucketUsageResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -14430,6 +15329,51 @@ func (c *ClientWithResponses) QueryPathsWithResponse(ctx context.Context, body Q
 	return ParseQueryPathsResponse(rsp)
 }
 
+// ListPublicBucketEntriesWithResponse Read live entries by public Bucket URI
+//
+// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /public-bucket/entries (the `ListPublicBucketEntries` operationId).
+func (c *ClientWithResponses) ListPublicBucketEntriesWithResponse(ctx context.Context, params *ListPublicBucketEntriesParams, reqEditors ...RequestEditorFn) (*ListPublicBucketEntriesResponse, error) {
+	rsp, err := c.ListPublicBucketEntries(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListPublicBucketEntriesResponse(rsp)
+}
+
+// GetPublicBucketLayoutsWithResponse Read live file-patterns by public Bucket URI
+//
+// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /public-bucket/file-patterns (the `GetPublicBucketLayouts` operationId).
+func (c *ClientWithResponses) GetPublicBucketLayoutsWithResponse(ctx context.Context, params *GetPublicBucketLayoutsParams, reqEditors ...RequestEditorFn) (*GetPublicBucketLayoutsResponse, error) {
+	rsp, err := c.GetPublicBucketLayouts(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPublicBucketLayoutsResponse(rsp)
+}
+
+// GetPublicBucketUsageWithResponse Read live usage by public Bucket URI
+//
+// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /public-bucket/usage (the `GetPublicBucketUsage` operationId).
+func (c *ClientWithResponses) GetPublicBucketUsageWithResponse(ctx context.Context, params *GetPublicBucketUsageParams, reqEditors ...RequestEditorFn) (*GetPublicBucketUsageResponse, error) {
+	rsp, err := c.GetPublicBucketUsage(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPublicBucketUsageResponse(rsp)
+}
+
 // GetRecordWithResponse Get the record location, machine and server features
 //
 // Varve returns the record's home (`VARVE_HOME`, or `~/.varveio` by default), the server's own machine and the features it supports. This is the route for discovering server features. On a new record, `own_machine` is null and the call creates nothing.
@@ -15722,6 +16666,105 @@ func ParseQueryPathsResponse(rsp *http.Response) (*QueryPathsResponse, error) {
 	return response, nil
 }
 
+// ParseListPublicBucketEntriesResponse parses an HTTP response from a ListPublicBucketEntriesWithResponse call
+func ParseListPublicBucketEntriesResponse(rsp *http.Response) (*ListPublicBucketEntriesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListPublicBucketEntriesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PublicBucketEntries
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPublicBucketLayoutsResponse parses an HTTP response from a GetPublicBucketLayoutsWithResponse call
+func ParseGetPublicBucketLayoutsResponse(rsp *http.Response) (*GetPublicBucketLayoutsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPublicBucketLayoutsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PublicBucketLayouts
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPublicBucketUsageResponse parses an HTTP response from a GetPublicBucketUsageWithResponse call
+func ParseGetPublicBucketUsageResponse(rsp *http.Response) (*GetPublicBucketUsageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPublicBucketUsageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PublicBucketUsage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetRecordResponse parses an HTTP response from a GetRecordWithResponse call
 func ParseGetRecordResponse(rsp *http.Response) (*GetRecordResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -16572,6 +17615,15 @@ type ServerInterface interface {
 	// QueryPaths Search and group registered paths
 	// (POST /paths/query)
 	QueryPaths(w http.ResponseWriter, r *http.Request)
+	// ListPublicBucketEntries Read live entries by public Bucket URI
+	// (GET /public-bucket/entries)
+	ListPublicBucketEntries(w http.ResponseWriter, r *http.Request, params ListPublicBucketEntriesParams)
+	// GetPublicBucketLayouts Read live file-patterns by public Bucket URI
+	// (GET /public-bucket/file-patterns)
+	GetPublicBucketLayouts(w http.ResponseWriter, r *http.Request, params GetPublicBucketLayoutsParams)
+	// GetPublicBucketUsage Read live usage by public Bucket URI
+	// (GET /public-bucket/usage)
+	GetPublicBucketUsage(w http.ResponseWriter, r *http.Request, params GetPublicBucketUsageParams)
 	// GetRecord Get the record location, machine and server features
 	// (GET /record)
 	GetRecord(w http.ResponseWriter, r *http.Request, params GetRecordParams)
@@ -17344,6 +18396,274 @@ func (siw *ServerInterfaceWrapper) QueryPaths(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListPublicBucketEntries operation middleware
+func (siw *ServerInterfaceWrapper) ListPublicBucketEntries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPublicBucketEntriesParams
+
+	// ------------- Required query parameter "uri" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "uri", r.URL.Query(), &params.URI, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "uri"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uri", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "s3_region" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "s3_region", r.URL.Query(), &params.S3Region, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "s3_region"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "s3_region", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "max_duration_seconds" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "max_duration_seconds", r.URL.Query(), &params.MaxDurationSeconds, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "max_duration_seconds"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "max_duration_seconds", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", r.URL.Query(), &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "direction"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "direction", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPublicBucketEntries(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPublicBucketLayouts operation middleware
+func (siw *ServerInterfaceWrapper) GetPublicBucketLayouts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPublicBucketLayoutsParams
+
+	// ------------- Required query parameter "uri" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "uri", r.URL.Query(), &params.URI, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "uri"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uri", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "s3_region" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "s3_region", r.URL.Query(), &params.S3Region, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "s3_region"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "s3_region", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "max_duration_seconds" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "max_duration_seconds", r.URL.Query(), &params.MaxDurationSeconds, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "max_duration_seconds"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "max_duration_seconds", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPublicBucketLayouts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPublicBucketUsage operation middleware
+func (siw *ServerInterfaceWrapper) GetPublicBucketUsage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPublicBucketUsageParams
+
+	// ------------- Required query parameter "uri" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "uri", r.URL.Query(), &params.URI, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "uri"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uri", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "s3_region" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "s3_region", r.URL.Query(), &params.S3Region, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "s3_region"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "s3_region", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "max_duration_seconds" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "max_duration_seconds", r.URL.Query(), &params.MaxDurationSeconds, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "max_duration_seconds"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "max_duration_seconds", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "depth" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "depth", r.URL.Query(), &params.Depth, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "depth"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "depth", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "view" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "view", r.URL.Query(), &params.View, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "view"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "view", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPublicBucketUsage(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetRecord operation middleware
 func (siw *ServerInterfaceWrapper) GetRecord(w http.ResponseWriter, r *http.Request) {
 
@@ -17807,6 +19127,19 @@ func (siw *ServerInterfaceWrapper) GetFilePatterns(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// ------------- Optional query parameter "anonymous" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "anonymous", r.URL.Query(), &params.Anonymous, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "anonymous"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "anonymous", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "max_duration_seconds" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "max_duration_seconds", r.URL.Query(), &params.MaxDurationSeconds, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
@@ -18023,6 +19356,19 @@ func (siw *ServerInterfaceWrapper) UpdatePath(w http.ResponseWriter, r *http.Req
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params UpdatePathParams
+
+	// ------------- Optional query parameter "anonymous" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "anonymous", r.URL.Query(), &params.Anonymous, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "anonymous"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "anonymous", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "refresh" -------------
 
@@ -18344,6 +19690,19 @@ func (siw *ServerInterfaceWrapper) GetUsage(w http.ResponseWriter, r *http.Reque
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "source"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "anonymous" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "anonymous", r.URL.Query(), &params.Anonymous, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "anonymous"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "anonymous", Err: err})
 		}
 		return
 	}
@@ -18780,6 +20139,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/machines/{machine}/refresh", wrapper.RefreshMachine)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/machines/{machine}/usage", wrapper.GetMachineUsage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/paths/query", wrapper.QueryPaths)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/entries", wrapper.ListPublicBucketEntries)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/file-patterns", wrapper.GetPublicBucketLayouts)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/usage", wrapper.GetPublicBucketUsage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/record", wrapper.GetRecord)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/record/machine", wrapper.UpdateRecordMachine)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage", wrapper.ListStorage)
@@ -19518,6 +20880,123 @@ type QueryPathsdefaultJSONResponse struct {
 }
 
 func (response QueryPathsdefaultJSONResponse) VisitQueryPathsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPublicBucketEntriesRequestObject struct {
+	Params ListPublicBucketEntriesParams
+}
+
+type ListPublicBucketEntriesResponseObject interface {
+	VisitListPublicBucketEntriesResponse(w http.ResponseWriter) error
+}
+
+type ListPublicBucketEntries200JSONResponse PublicBucketEntries
+
+func (response ListPublicBucketEntries200JSONResponse) VisitListPublicBucketEntriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPublicBucketEntriesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListPublicBucketEntriesdefaultJSONResponse) VisitListPublicBucketEntriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublicBucketLayoutsRequestObject struct {
+	Params GetPublicBucketLayoutsParams
+}
+
+type GetPublicBucketLayoutsResponseObject interface {
+	VisitGetPublicBucketLayoutsResponse(w http.ResponseWriter) error
+}
+
+type GetPublicBucketLayouts200JSONResponse PublicBucketLayouts
+
+func (response GetPublicBucketLayouts200JSONResponse) VisitGetPublicBucketLayoutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublicBucketLayoutsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPublicBucketLayoutsdefaultJSONResponse) VisitGetPublicBucketLayoutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublicBucketUsageRequestObject struct {
+	Params GetPublicBucketUsageParams
+}
+
+type GetPublicBucketUsageResponseObject interface {
+	VisitGetPublicBucketUsageResponse(w http.ResponseWriter) error
+}
+
+type GetPublicBucketUsage200JSONResponse PublicBucketUsage
+
+func (response GetPublicBucketUsage200JSONResponse) VisitGetPublicBucketUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublicBucketUsagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPublicBucketUsagedefaultJSONResponse) VisitGetPublicBucketUsageResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -20573,6 +22052,15 @@ type StrictServerInterface interface {
 	// QueryPaths Search and group registered paths
 	// (POST /paths/query)
 	QueryPaths(ctx context.Context, request QueryPathsRequestObject) (QueryPathsResponseObject, error)
+	// ListPublicBucketEntries Read live entries by public Bucket URI
+	// (GET /public-bucket/entries)
+	ListPublicBucketEntries(ctx context.Context, request ListPublicBucketEntriesRequestObject) (ListPublicBucketEntriesResponseObject, error)
+	// GetPublicBucketLayouts Read live file-patterns by public Bucket URI
+	// (GET /public-bucket/file-patterns)
+	GetPublicBucketLayouts(ctx context.Context, request GetPublicBucketLayoutsRequestObject) (GetPublicBucketLayoutsResponseObject, error)
+	// GetPublicBucketUsage Read live usage by public Bucket URI
+	// (GET /public-bucket/usage)
+	GetPublicBucketUsage(ctx context.Context, request GetPublicBucketUsageRequestObject) (GetPublicBucketUsageResponseObject, error)
 	// GetRecord Get the record location, machine and server features
 	// (GET /record)
 	GetRecord(ctx context.Context, request GetRecordRequestObject) (GetRecordResponseObject, error)
@@ -21173,6 +22661,84 @@ func (sh *strictHandler) QueryPaths(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(QueryPathsResponseObject); ok {
 		if err := validResponse.VisitQueryPathsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPublicBucketEntries operation middleware
+func (sh *strictHandler) ListPublicBucketEntries(w http.ResponseWriter, r *http.Request, params ListPublicBucketEntriesParams) {
+	var request ListPublicBucketEntriesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPublicBucketEntries(ctx, request.(ListPublicBucketEntriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPublicBucketEntries")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPublicBucketEntriesResponseObject); ok {
+		if err := validResponse.VisitListPublicBucketEntriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPublicBucketLayouts operation middleware
+func (sh *strictHandler) GetPublicBucketLayouts(w http.ResponseWriter, r *http.Request, params GetPublicBucketLayoutsParams) {
+	var request GetPublicBucketLayoutsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPublicBucketLayouts(ctx, request.(GetPublicBucketLayoutsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPublicBucketLayouts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPublicBucketLayoutsResponseObject); ok {
+		if err := validResponse.VisitGetPublicBucketLayoutsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPublicBucketUsage operation middleware
+func (sh *strictHandler) GetPublicBucketUsage(w http.ResponseWriter, r *http.Request, params GetPublicBucketUsageParams) {
+	var request GetPublicBucketUsageRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPublicBucketUsage(ctx, request.(GetPublicBucketUsageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPublicBucketUsage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPublicBucketUsageResponseObject); ok {
+		if err := validResponse.VisitGetPublicBucketUsageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

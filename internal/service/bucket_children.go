@@ -279,7 +279,7 @@ func liveChildrenError(ctx context.Context, id extid.StorageID, bucket storage.B
 	if errors.As(err, &unreachable) {
 		return storage.BucketUnreachable(id, err)
 	}
-	if failure := bucketUnreachable(bucket.Provider, err); failure != nil {
+	if failure := bucketUnreachable(bucket.Provider, bucket.PublicEndpoint(), err); failure != nil {
 		return storage.BucketUnreachable(id, failure)
 	}
 	if bucket.Provider == storage.BucketProviderAzure && azureNotListable(err) {

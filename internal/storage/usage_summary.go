@@ -126,15 +126,22 @@ type usageInventoryRecordReader interface {
 // The inventory ID and the end of its listing come from the selected handle.
 // Coverage comes from the inventory record identified by that handle.
 func (s *Service) Summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery) (Summary, error) {
-	return s.summarize(ctx, id, path, query, false, 0)
+	return s.summarize(ctx, id, path, query, usageSource{})
 }
 
 // SummarizeLive reads one local Filesystem without publishing its figures.
-func (s *Service) SummarizeLive(ctx context.Context, id extid.StorageID, path string, query UsageQuery, budget time.Duration) (Summary, error) {
-	return s.summarize(ctx, id, path, query, true, budget)
+func (s *Service) SummarizeLive(ctx context.Context, id extid.StorageID, path string, query UsageQuery, budget time.Duration, anonymous bool) (Summary, error) {
+	return s.summarize(ctx, id, path, query, usageSource{live: true, budget: budget, anonymous: anonymous})
 }
 
-func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery, live bool, budget time.Duration) (Summary, error) {
+type usageSource struct {
+	live, anonymous bool
+	budget          time.Duration
+	transient       *BucketRecord
+}
+
+func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery, selected usageSource) (Summary, error) {
+	live, budget := selected.live, selected.budget
 	if err := query.validate(); err != nil {
 		return Summary{}, err
 	}
@@ -190,9 +197,12 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		}
 	}
 
-	input, err := s.usageInput(ctx, id, path)
-	if err != nil {
-		return Summary{}, err
+	input := usage.Request{Scope: path}
+	if selected.transient == nil {
+		input, err = s.usageInput(ctx, id, path)
+		if err != nil {
+			return Summary{}, err
+		}
 	}
 	query.apply(&input, path)
 	if query.panels() {
@@ -211,7 +221,15 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	var cost *storageCost
 	var facts LiveRead
 	if live && !filesystem {
-		source, bucket, readErr := s.liveBucketReader(ctx, id)
+		var source liveBucketReadSource
+		var bucket BucketRecord
+		var readErr error
+		if selected.transient != nil {
+			bucket = *selected.transient
+			source, readErr = s.bucketWalkSource()
+		} else {
+			source, bucket, readErr = s.liveBucketReader(ctx, id, selected.anonymous)
+		}
 		if readErr != nil {
 			return Summary{}, readErr
 		}
@@ -290,6 +308,10 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 			cost = &storageCost{}
 		}
 		if err := cost.addSummary(&summary, result); err != nil {
+			return Summary{}, err
+		}
+	} else if !filesystem {
+		if err := (&storageCost{}).addClasses(&summary, result.Classes); err != nil {
 			return Summary{}, err
 		}
 	}
@@ -548,19 +570,27 @@ func (cost *storageCost) addSummary(summary *Summary, result usage.Result) error
 	summary.Cost, summary.ObjectsAtMinimum = estimate(result.Classes)
 	summary.DirectCost, summary.DirectObjectsAtMinimum = estimate(result.DirectClasses)
 	addSummaryChildCosts(summary.Children, result.Children, estimate)
-	for _, class := range result.Classes {
-		value, minimum := estimate([]usage.ClassGroup{class})
-		summary.Classes = append(summary.Classes, SummaryClass{
-			Class:            class.Label,
-			Subtree:          SummaryMeasure{Files: class.Objects, SizeBytes: class.Bytes, UnsizedFiles: class.Unsized},
-			Cost:             *value,
-			ObjectsAtMinimum: minimum,
-		})
-	}
 	if overflow {
 		return apierr.New(apierr.CodeUnavailable, "storage usage report cost estimate overflowed", nil)
 	}
 
+	return cost.addClasses(summary, result.Classes)
+}
+
+// addClasses preserves the classes a live listing reports even when it has no
+// price card. The class counts and sizes then carry an unpriced estimate.
+func (cost *storageCost) addClasses(summary *Summary, classes []usage.ClassGroup) error {
+	for _, class := range classes {
+		value, minimum := cost.sumClasses([]usage.ClassGroup{class})
+		if value.Overflow {
+			return apierr.New(apierr.CodeUnavailable, "storage usage report cost estimate overflowed", nil)
+		}
+		summary.Classes = append(summary.Classes, SummaryClass{
+			Class:   class.Label,
+			Subtree: SummaryMeasure{Files: class.Objects, SizeBytes: class.Bytes, UnsizedFiles: class.Unsized},
+			Cost:    value, ObjectsAtMinimum: minimum,
+		})
+	}
 	return nil
 }
 

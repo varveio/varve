@@ -40,6 +40,16 @@ cmp stderr want/two-buckets.txt
 status 1
 stdin stderr
 exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST"'
+! varve du s3://example-archive/atlas/2026/ --anonymous
+status 1
+cmp stderr want/two-buckets.txt
+
+varve storage edit archive --no-live-listing
+! varve summary archive:atlas/ --anonymous -o json
+status 1
+stdin stderr
+exec jq -e '.error.code == "INVENTORY_REQUIRED" and .error.details.reason == "live_listing_off"'
+
 varve show archive:atlas/2026/ -o json
 stdin stdout
 exec jq -c '[.storage_id, .path]'

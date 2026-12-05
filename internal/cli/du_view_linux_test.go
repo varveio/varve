@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -601,5 +602,71 @@ func TestDuViewWritesTheNoteItCounted(t *testing.T) {
 	}
 	if want := "note: 1 registered path here was measured after this inventory (run-1)"; asked != 1 || !strings.Contains(stderr.String(), want) {
 		t.Errorf("%d reads of the paths measured after the inventory, notes:\n%s\nwant one read and its note %q", asked, &stderr, want)
+	}
+}
+
+// TestAnonymousBucketCommands checks the requests that reach the provider,
+// including an explicit first reading in a batch.
+func TestAnonymousBucketCommands(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "fixture")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "fixture-secret")
+	_, run, _, _ := duRunner(t)
+	var requests atomic.Int64
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Header.Get("Authorization") != "" || r.Header.Get("X-Amz-Security-Token") != "" || r.URL.Query().Has("X-Amz-Credential") {
+			t.Error("provider received credentials")
+		}
+		fmt.Fprint(w, `<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>`)
+	}))
+	defer provider.Close()
+	run(t, io.Discard, "storage", "add", "s3://fixture-bucket", "--slug", "archive", "--s3-region", "us-east-1", "--endpoint-url", provider.URL, "--s3-path-style")
+	file := filepath.Join(t.TempDir(), "paths.json")
+	if err := os.WriteFile(file, []byte(`{"items":[{"path":"batch/","refresh":true}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"du", "archive:"}, {"summary", "archive:"}, {"ls", "archive:"}, {"register", "archive:first/"}, {"edit", "archive:second/", "-d", "description"}, {"tag", "archive:third/", "site=lab"}, {"register", "archive:", "-f", file}} {
+		before := requests.Load()
+		run(t, io.Discard, append(args, "--anonymous")...)
+		if requests.Load() == before {
+			t.Errorf("%s made no provider request", args)
+		}
+	}
+}
+
+func TestDuLiveBucketClasses(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "fixture")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "fixture-secret")
+	_, run, _, _ := duRunner(t)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<ListBucketResult><Contents><Key>a</Key><Size>9</Size><StorageClass>GLACIER</StorageClass><LastModified>2025-01-01T00:00:00Z</LastModified></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`)
+	}))
+	defer provider.Close()
+	run(t, io.Discard, "storage", "add", "s3://fixture-bucket", "--slug", "archive", "--s3-region", "us-east-1", "--endpoint-url", provider.URL, "--s3-path-style")
+	for _, format := range []string{"json", "tsv"} {
+		var previous string
+		for _, mode := range []string{"--live", "--anonymous"} {
+			var out bytes.Buffer
+			run(t, &out, "du", "archive:", mode, "--by", "class", "-o", format)
+			body := out.String()
+			if format == "json" {
+				var usage apiv1.PathUsage
+				if err := json.Unmarshal(out.Bytes(), &usage); err != nil {
+					t.Fatal(err)
+				}
+				if len(usage.Classes) != 1 || usage.Classes[0].Subtree.SizeBytes == nil || *usage.Classes[0].Subtree.SizeBytes != 9 || usage.EstimatedStorageCost != nil {
+					t.Fatalf("%s classes or cost: %s", mode, body)
+				}
+				data, err := json.Marshal(usage.Classes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body = string(data)
+			}
+			if !strings.Contains(body, "GLACIER") || previous != "" && body != previous {
+				t.Errorf("%s %s classes %q, previous %q", mode, format, body, previous)
+			}
+			previous = body
+		}
 	}
 }

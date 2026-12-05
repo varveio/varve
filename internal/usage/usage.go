@@ -139,6 +139,12 @@ func Walked(walker Walker) Scanner {
 	return walkedObjects{walker: walker}
 }
 
+// WalkedPublicBucket scans a transient Bucket. A provider that reports a
+// missing Bucket fails the read, even when the walk emitted no entries.
+func WalkedPublicBucket(walker Walker) Scanner {
+	return walkedObjects{walker: walker, requireBucket: true}
+}
+
 // WalkedFilesystem is Walked over a Filesystem listing kept to one
 // filesystem, stopping where bounds stops a refresh's walk: a scope below
 // such a place holds no objects.
@@ -165,10 +171,11 @@ var ErrLengthUnknown = errors.New("usage: file lengths are unknown")
 type walkFailureKey struct{}
 
 type walkedObjects struct {
-	lengths bool
-	live    bool
-	walker  Walker
-	bounds  *Bounds
+	requireBucket bool
+	lengths       bool
+	live          bool
+	walker        Walker
+	bounds        *Bounds
 }
 
 func (objects walkedObjects) ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(Batch) error) error {
@@ -200,7 +207,7 @@ func (objects walkedObjects) ScanBatches(ctx context.Context, prefix []byte, wor
 		}
 		return fn(batch)
 	})
-	if err != nil && summary.Entries == 0 && missingScope(err) {
+	if !objects.requireBucket && err != nil && summary.Entries == 0 && missingScope(err) {
 		return nil
 	}
 	if err != nil || objects.bounds == nil || objects.live {

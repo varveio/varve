@@ -21,12 +21,9 @@ for a bucket of the two regions `us-central1` and `us-east1`
 is 201 with `location` `us`, `location_type` `dual-region`
 and `data_locations` `["us-central1","us-east1"]`.
 
-For GCS, the metadata is read with the credentials of the server's
-own environment, whatever `anonymous` says in the request
-or on the Bucket recorded: it is one of the two exceptions
-that `Storage.anonymous` names. For S3, the region is read as
-a listing of the Bucket in the request would be, unsigned
-when the request says `anonymous: true`.
+S3 and GCS location lookups use the credential mode of the add request.
+With `anonymous: true` the lookup and its retries send no credentials.
+GCS requires public access to the bucket metadata for this lookup.
 
 A `cloud_account_id` is checked before the location is
 read, as `addStorage` checks it before a repeat is compared,

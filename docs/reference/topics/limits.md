@@ -12,6 +12,10 @@ folder totals in ls. For live totals on supported storage, use
 varve du TARGET --live. For Bucket support, see
 https://github.com/varveio/varve/blob/main/docs/guide/see-sizes.md#buckets-you-can-read-live
 
+On a public Bucket, du, summary and ls accept --anonymous for a live
+read without credentials. A provider URI can name an unrecorded Bucket.
+Each read makes new provider requests and saves nothing.
+
 Use --max-duration to bound a live du or summary.
 A live refresh below the root can stop at a requested limit,
 --max-entries or --max-duration. Use --require-full if a

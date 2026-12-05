@@ -5,6 +5,7 @@ package service
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -42,6 +43,12 @@ func TestSwathImportSurface(t *testing.T) {
 	walkModuleImports(t, func(path string, imports []string) error {
 		for _, imported := range imports {
 			isSwath := imported == "github.com/varveio/swath" || strings.HasPrefix(imported, "github.com/varveio/swath/")
+			if strings.HasSuffix(filepath.ToSlash(path), "/internal/swathremote/anonymous.go") {
+				switch imported {
+				case "github.com/varveio/swath/objfile/s3", "github.com/varveio/swath/objfile/gcs", "github.com/varveio/swath/objfile/azblob":
+					continue // Dataset range readers for unsigned clients only.
+				}
+			}
 			if isSwath && !swathSurface[imported] {
 				t.Errorf("%s imports %s, outside the pinned swath surface", path, imported)
 			}
