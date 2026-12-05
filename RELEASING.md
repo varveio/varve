@@ -1,61 +1,128 @@
-# Releasing Varve
+# Release Varve
 
-The repository owner cuts and publishes releases by hand.
+Push an annotated tag to start the [Release workflow](.github/workflows/release.yml).
+A verified `vX.Y.Z-rc.N` publishes automatically as a GitHub pre-release.
+A verified `vX.Y.Z` stays in draft for the owner to review and publish.
+Each number is decimal, with no leading zeros.
 
-After publishing the Swath and SeekParquet tags, run
-[`scripts/release/after-dependency-tags.sh`](scripts/release/after-dependency-tags.sh)
-with those tags, Swath first. Review the printed diff and commit the dependency
-versions, sums, notices and hard-link documentation. Once that commit is available
-in the public repository, run
-`scripts/release/after-dependency-tags.sh --cold-check CLONE_URL COMMIT` with
-the public HTTPS clone URL and the full commit SHA as it appears there.
-Proceed to the Varve tag after the anonymous embedded build and `make check`
-pass.
+## Prepare the dependencies
 
-1. Choose the release commit on `main` after its CI run on `main` passes.
-   Pull requests skip the race job and macOS acceptance, and the Release
-   workflow drafts nothing for a commit without a successful run there. Create
-   an annotated tag on that commit and push it to `origin`. Set
-   `release_commit` to the full SHA. Use `v0.1.0` for the first release.
+A Varve candidate may use a published Swath candidate. A Varve final requires a
+published stable Swath tag. Choose the published Swath and SeekParquet tags,
+then run the [dependency update](scripts/release/after-dependency-tags.sh) in a
+clean checkout before selecting the Varve commit.
+
+```bash
+read -rp 'Swath tag: ' swath_tag
+read -rp 'SeekParquet tag: ' seekparquet_tag
+scripts/release/after-dependency-tags.sh "$swath_tag" "$seekparquet_tag"
+go list -m github.com/varveio/swath github.com/varveio/seekparquet/go
+git diff -- go.mod go.sum THIRD_PARTY_NOTICES docs/internals/hard-links.md
+```
+
+Review the resolved versions, sums, notices and hard-link documentation.
+Commit any changes with a sign-off and merge them to the public repository.
+For a final, confirm that the resolved Swath version has the form `vX.Y.Z`.
+
+## Cut a release candidate
+
+1. Fetch public `main` from `origin`. The example selects its tip. To release
+   an earlier commit, set `release_commit` to its full SHA. Run these checks
+   in Bash from the repository root.
 
    ```bash
-   git tag -a v0.1.0 "$release_commit" -m "Varve v0.1.0"
-   git push origin refs/tags/v0.1.0
+   repo=varveio/varve
+   tag=v0.1.0-rc.2
+   git fetch origin main
+   release_commit=$(git rev-parse 'origin/main^{commit}')
+   git merge-base --is-ancestor "$release_commit" origin/main
+   gh run list --repo "$repo" --workflow ci.yml --branch main --event push \
+     --commit "$release_commit" --limit 1 --json headSha,conclusion,url
    ```
 
-2. The pushed tag starts the [Release](.github/workflows/release.yml)
-   workflow. It builds the executables with [build.sh](scripts/release/build.sh),
-   then waits for the owner to approve the `public-release` environment, which
-   holds the Apple and Azure signing secrets and takes version tags only. Once
-   approved it [signs](scripts/release/codesign-windows.sh) the two Windows
-   executables with the company's certificate from Azure Artifact Signing,
-   with a timestamp, and [signs](scripts/release/codesign-darwin.sh) the two
-   macOS executables with the company's Developer ID certificate and has Apple
-   notarize them, which takes a few minutes. It then writes, verifies and
-   attests the archives, uploads them as the workflow artifact
-   `varve-release-<commit-sha>`, and attaches them to a draft GitHub release
-   for the tag. To build a commit without a tag or a draft, run the workflow
-   by hand in Actions with the commit's full SHA: that run signs nothing, so its macOS and Windows
-   executables are unsigned.
-3. Check `SHA256SUMS` against all six archives: `varve_linux_<arch>.tar.gz`,
-   `varve_darwin_<arch>.tar.gz`, and `varve_windows_<arch>.zip`, each for
-   `amd64` and `arm64`. Use
-   `sha256sum -c SHA256SUMS` or `shasum -a 256 -c SHA256SUMS` from the extracted directory.
-   Verify an archive's build provenance with
-   `gh attestation verify ARCHIVE --repo OWNER/REPO`,
-   replacing the placeholders with the archive's filename and the GitHub
-   repository that built it. A private-repository build carries no
-   attestation.
-   Check that the archives contain the executable, `README.md`, `LICENSE`,
-   and `THIRD_PARTY_NOTICES`, and `NOTICE` when the repository has one. The
-   [notices script](scripts/release/notices.sh) reads each binary's Go build
-   metadata and includes the npm package licenses for its embedded browser
-   bundle.
-4. On a Mac, check the signature of a macOS archive from the draft. Download
-   it with a browser and extract it in Finder: `tar` in a terminal drops the
-   quarantine mark, and without the mark the last line proves nothing. The
-   first run needs the network, because a bare executable carries no stapled
-   notarization ticket.
+   Proceed only when the ancestry check succeeds and the run shows the exact SHA
+   with `conclusion` equal to `success`. Push CI includes the race tests, macOS
+   acceptance and release build. Verify the same commit builds from a clean
+   anonymous checkout and passes `make check`.
+
+   ```bash
+   scripts/release/after-dependency-tags.sh --cold-check \
+     https://github.com/varveio/varve.git "$release_commit"
+   ```
+
+2. Qualify the commit **before pushing the tag**. A Go module proxy can cache
+   that version as soon as the tag is visible, even while the GitHub release
+   is a draft. `go install github.com/varveio/varve/cmd/varve@latest` prefers
+   a stable version and can select a candidate when no stable version exists.
+
+   ```bash
+   git tag -a "$tag" "$release_commit" -m "Varve $tag"
+   git push origin "refs/tags/$tag"
+   ```
+
+3. Open **Actions → Release** and select the run for the tag. Check its tag
+   and commit, choose **Review deployments**, and approve `public-release`.
+   Only the signing job uses this environment.
+
+   The workflow qualifies the tag, checks push CI, and builds six executables
+   stamped with the tag. After approval it signs and timestamps both Windows
+   executables with Azure Artifact Signing and has Apple notarize both signed
+   Darwin executables. It packs the archives, checks their contents and attests
+   the archives and `SHA256SUMS`.
+
+   A secret-free Mac verifies both Darwin signatures and checks notarization
+   before the workflow creates a draft.
+
+4. Wait for **publish-rc** to succeed. The workflow generates notes from the
+   greatest lower published version. It downloads the draft assets, checks the
+   exact seven files against the build, and verifies every attestation against
+   this workflow, tag and commit. It publishes the verified draft as a pre-release.
+
+## Check the public download
+
+Use a fresh directory on Linux and a version-specific download URL. These
+`curl` commands send no GitHub credentials. The owner had to publish
+`v0.1.0-rc.1` manually on 5 December 2026 before a tester could download it.
+
+```bash
+download=$(mktemp -d) && cd "$download"
+base="https://github.com/$repo/releases/download/$tag"
+for file in SHA256SUMS varve_{linux,darwin}_{amd64,arm64}.tar.gz varve_windows_{amd64,arm64}.zip; do
+  curl -q -fLSs "$base/$file" -o "$file" || exit 1
+done
+sha256sum -c SHA256SUMS
+```
+
+Expect six `OK` lines. Use a GitHub CLI login with public read access for
+attestation lookup. Each of the seven verifications must succeed.
+
+```bash
+for file in SHA256SUMS varve_*.tar.gz varve_*.zip; do
+  gh attestation verify "$file" --repo "$repo" \
+    --signer-workflow "$repo/.github/workflows/release.yml" \
+    --source-ref "refs/tags/$tag" --source-digest "$release_commit" || exit 1
+done
+arch=$(go env GOHOSTARCH)
+tar -xzf "varve_linux_${arch}.tar.gz" varve
+./varve version
+```
+
+Check the reported version and short commit against the pushed tag and SHA.
+Return to the repository root before cutting another release.
+
+## Cut a final
+
+1. Prepare the stable dependencies. Follow steps 1–3 under **Cut a release
+   candidate**, setting `tag=v0.1.0` (or the intended final) before tagging.
+   RC and final tags can name the same qualified commit.
+2. Wait for **verify** to succeed. Open the draft in **Releases**. Its
+   pre-release box is clear. GitHub generates notes from the previous lower
+   published stable release. With no eligible predecessor the starting point
+   is the full history, including for the first final after several candidates.
+3. Check Gatekeeper on a real Mac. Sign in as the owner, download the matching
+   Darwin archive from the draft **in a browser**, and extract it **in Finder**.
+   Terminal extraction can drop quarantine. Keep the Mac online for first launch
+   so Gatekeeper can fetch the notarization ticket for the bare executable.
 
    ```bash
    codesign --verify --strict --verbose=2 varve   # valid on disk; satisfies its Designated Requirement
@@ -63,17 +130,45 @@ pass.
    xattr -p com.apple.quarantine varve            # prints a value; "No such xattr" means the mark is gone
    ./varve version                                # runs with no Gatekeeper dialog
    ```
-5. On Windows, check the signature of a Windows archive from the draft,
-   extracted as the [install guide](docs/guide/install.md) says. The release
-   job only checks that each signature names the company's certificate and
-   carries a timestamp; it does not verify that the certificate signed the
-   executable or that the timestamp is valid. This step does. SmartScreen
-   may still warn on download or first run: the certificate's reputation builds
-   with downloads, and the signature check does not depend on it.
+
+4. On Windows, extract the matching archive from the draft and check
+   Authenticode. Look for `Valid`, a signer of `CN=Varve Systems Ltd` and a
+   timestamp certificate. SmartScreen can warn while a new certificate builds
+   reputation. See the [install guide](docs/guide/install.md).
 
    ```powershell
-   Get-AuthenticodeSignature .\varve.exe | Format-List   # Status Valid; SignerCertificate CN=Varve Systems Ltd; a TimeStamperCertificate
+   Get-AuthenticodeSignature .\varve.exe | Format-List
    .\varve.exe version
    ```
-6. Open the draft release, write its release notes by hand (no file is read
-   for them), then publish the draft.
+
+5. Edit the generated notes for users. Confirm the tag, seven assets and clear
+   pre-release box, then choose **Publish release**. Repeat **Check the public
+   download** with the final tag.
+
+## Update the website
+
+Redeploy the website after publication. The site renders this repository's docs
+at build time. For a final, set `VARVE_DOCS_REF` to the exact final tag in the
+website build environment before redeploying. Open [varve.io/docs](https://varve.io/docs)
+and check a page against the released revision.
+
+Share the tag-specific release or asset URL for a candidate. GitHub reserves
+`/releases/latest` and `/releases/latest/download/…` for a published stable
+release. Until the first stable release, those URLs have no stable target.
+
+## Recover a failed release
+
+- **Failed job.** Read the first failing step. For a transient failure, choose
+  **Re-run failed jobs** on the original run while its artifacts are retained.
+  This reuses successful signing and packaging. The draft job compares every
+  existing asset and uploads only missing files. Different bytes, unexpected
+  assets, an incomplete asset or a published release stop the retry. Re-signing
+  can change the Darwin bytes.
+- **Wrong tag or wrong bytes.** Leave every pushed tag in place. Never delete
+  and re-push a published tag. Fix and qualify a new commit, then cut the next
+  candidate number. For a bad final, choose a new patch version.
+- **Abandoned draft.** Stop active release runs for the tag. Open the draft
+  under **Releases**, confirm the tag and draft status, then discard the draft
+  and its assets. Keep the Git tag. A disposable rehearsal can use **Actions →
+  Release → Run workflow** with a full commit SHA. That path builds unsigned
+  archives and leaves the results in the run artifacts.
