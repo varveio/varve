@@ -68,7 +68,7 @@ func (a *app) newSummary() *cobra.Command {
 			readCtx, done := s.liveReadContext(ctx, at, source != nil, summaryWait)
 			params := apiv1.GetFilePatternsParams{Path: &at.path, Source: source, MaxDurationSeconds: budget}
 			response, err := s.client.GetFilePatternsWithResponse(readCtx, string(at.storage.ID), &params)
-			done()
+			readDuration := done()
 			if source != nil && (err == nil || liveReadFailed(err)) {
 				s.noteCredentialedUse(at.storage)
 			}
@@ -112,7 +112,7 @@ func (a *app) newSummary() *cobra.Command {
 					return err
 				}
 				if source != nil {
-					s.inventoryTip(at, response.HTTPResponse.Header.Get("Varve-Suggested-Inventory"))
+					s.inventoryTip(at, response.HTTPResponse.Header.Get("Varve-Suggested-Inventory"), readDuration)
 					return nil
 				}
 				s.inventoryAgeNote(ctx, at, target.word, now.Sub(response.JSON200.ObservedAt.Time))()

@@ -4,14 +4,19 @@
 package cli
 
 import (
+	"time"
+
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 )
 
+// inventoryTipMinDuration is the minimum elapsed time for a live listing to trigger the note.
+const inventoryTipMinDuration = 2 * time.Second
+
 // inventoryTip writes the last note when both streams go to the same
-// terminal after a live listing.
-func (s *session) inventoryTip(at resolved, suggested string) {
-	if s.app.format == formatJSON || s.app.format == formatTSV || !s.app.screen.sameTerminal {
+// terminal after a slow live listing.
+func (s *session) inventoryTip(at resolved, suggested string, elapsed time.Duration) {
+	if elapsed < inventoryTipMinDuration || s.app.format == formatJSON || s.app.format == formatTSV || !s.app.screen.sameTerminal {
 		return
 	}
 

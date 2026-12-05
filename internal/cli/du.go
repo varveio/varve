@@ -88,7 +88,7 @@ func (a *app) newDu() *cobra.Command {
 			}
 			readCtx, done := s.liveReadContext(ctx, at, params.Source != nil, readLimit)
 			response, err := s.duUsage(readCtx, at, params)
-			done()
+			readDuration := done()
 			if params.Source != nil && (err == nil || liveReadFailed(err)) {
 				s.noteCredentialedUse(at.storage)
 			}
@@ -122,7 +122,7 @@ func (a *app) newDu() *cobra.Command {
 			}
 			after := func() error {
 				if params.Source != nil {
-					s.inventoryTip(at, response.HTTPResponse.Header.Get("Varve-Suggested-Inventory"))
+					s.inventoryTip(at, response.HTTPResponse.Header.Get("Varve-Suggested-Inventory"), readDuration)
 					return nil
 				}
 				if measured == nil {
