@@ -12,7 +12,9 @@ the public HTTPS clone URL and the full commit SHA as it appears there.
 Proceed to the Varve tag after the anonymous embedded build and `make check`
 pass.
 
-1. Choose the release commit on `main` after the release checks pass. Create
+1. Choose the release commit on `main` after its CI run on `main` passes.
+   Pull requests skip the race job and macOS acceptance, and the Release
+   workflow drafts nothing for a commit without a successful run there. Create
    an annotated tag on that commit and push it to `origin`. Set
    `release_commit` to the full SHA. Use `v0.1.0` for the first release.
 
