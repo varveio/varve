@@ -1,28 +1,41 @@
 # Varve
 
-**Offline `du`, bucket prefix costs, and tag rollups for S3, GCS, Azure, and local disks.**
+**du for S3, GCS, Azure, and local disks, with estimated prefix costs and a local record of what each prefix is for. Read-only, one Go binary.**
 
-Varve can read a folder or bucket prefix live, or save a disk or bucket listing in sorted
-Parquet files on your machine for offline queries. You can see folder sizes,
+Varve can read a folder or bucket prefix live, or save a disk or bucket listing as an inventory, in sorted
+Parquet files on your machine, so repeat queries run offline. You can see folder sizes,
 estimated monthly storage cost per bucket prefix, and totals grouped by any `key=value` tags you set
 (`owner`, `team`, `project`, `retention`, `kind`). Attach free-text descriptions
-and inheritable tags to any path, see everything untagged in its own row, or run
+and inheritable tags to any path to record what it is for and who owns it, see everything untagged in its own row, or run
 `varve summary` to collapse tens of thousands of repetitive file names into
-readable templates.
+readable templates. Varve never modifies your storage or reads file contents.
 
 ![varve du 1000genomes: adaptive prefix tree with sizes, share bars, newest dates, monthly cost estimates, and registered paths for the 697 TiB public 1000 Genomes bucket](docs/guide/images/du-1000genomes.png)
 
 *After one `inventory create`, `varve du 1000genomes:` draws the 697 TiB bucket
 offline with monthly cost estimates and registered paths.*
 
+## Install
+
+```sh
+brew install varveio/tap/varve
+```
+
+Or download the archive for your platform from [the release](https://github.com/varveio/varve/releases),
+check it against `SHA256SUMS` and put `varve` on your `PATH`.
+[Install Varve](docs/guide/install.md) has the steps for Linux, macOS, and Windows on amd64 and arm64.
+See [tested platforms](docs/guide/known-limits.md#windows-arm64-lacks-a-native-ci-run)
+or [build from source](CONTRIBUTING.md#build).
+
 For a step-by-step introduction, see [First time here in the user guide](docs/guide/README.md#first-time-here).
 You can also read the [hosted docs](https://varve.io/docs).
-[Install Varve](#install), then choose an example below. Replace `./code` with an existing folder below its mount point.
+Then choose an example below. Replace `./code` with an existing folder below its mount point.
 
 | Start here | Run in order |
 | --- | --- |
+| Read a public bucket once, with no setup and nothing saved | `varve du s3://1000genomes/ --anonymous` |
 | Inspect a folder live, without cloud access or an inventory | `varve storage add ./code` <br> `varve du ./code -d 1` |
-| [Try the public S3 demo](#try-it-on-a-public-bucket). The bucket owner pays for the LIST requests. | `varve storage add s3://1000genomes --s3-region us-east-1 --anonymous` <br> `varve inventory create 1000genomes` <br> `varve du 1000genomes: -d 1 --sort cost` |
+| [Save an inventory of that bucket](#try-it-on-a-public-bucket) for offline repeat queries and tag totals | `varve storage add s3://1000genomes --s3-region us-east-1 --anonymous` <br> `varve inventory create 1000genomes` <br> `varve du 1000genomes: -d 1 --sort cost` |
 | [Open one folder in the browser](docs/guide/open-the-browser.md). Adding it measures only that folder. | `varve storage add ./code` <br> `varve ui` |
 
 ## Try it on a public bucket
@@ -147,8 +160,8 @@ chalk          2         …
 express        2         …
 ```
 
-For a local disk, `du` reports space on disk and omits cost. When output and errors go to the
-same terminal, Varve also offers to take an inventory for faster repeat reads.
+For a local disk, `du` reports space on disk and omits cost. After a live read of two seconds
+or more on a terminal, Varve also offers to take an inventory for faster repeat reads.
 
 ### Find patterns in file names
 
@@ -227,17 +240,6 @@ at a server, writes go to the server's record
 
 *Folders in the public 1000 Genomes bucket are ranked by estimated monthly cost, with descriptions and tag totals beside them. We added the descriptions and tags in our local record.*
 
-## Install
-
-Download the archive for your platform from [the release](https://github.com/varveio/varve/releases).
-Check it against `SHA256SUMS` and put `varve` on your `PATH`.
-[Install Varve](docs/guide/install.md) has the steps for Linux, macOS, and Windows on amd64 and arm64.
-See [tested platforms](docs/guide/known-limits.md#windows-arm64-lacks-a-native-ci-run)
-or [build from source](CONTRIBUTING.md#build).
-
-`go install github.com/varveio/varve/cmd/varve@latest` installs the CLI without
-the browser UI or commit stamp. For both, use a release archive or `make build`.
-
 ## Beside what you already use
 
 - **`du`, `ncdu`, `s5cmd du`, `rclone ncdu`:** Fast ways to inspect a tree right
@@ -275,7 +277,7 @@ the browser UI or commit stamp. For both, use a release archive or `make build`.
 - **Read-only, offline, one Go binary.** Varve lists names and metadata
   without reading file contents or moving or deleting files. A locally saved
   listing works offline. Apache-2.0, no sign-up, everything stays on your
-  machine (v0.1, tested on Linux; builds for Linux, macOS, and Windows).
+  machine (v0.1, tested on Linux and macOS; builds for Linux, macOS, and Windows).
 - **Record + inventory.** The record tracks registered paths, descriptions, and
   tags. An inventory saves a listing for repeated or offline reads. On a local
   disk or [supported bucket](docs/guide/see-sizes.md#buckets-you-can-read-live) with live listing on, you can also read sizes directly
