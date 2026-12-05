@@ -64,7 +64,10 @@ pass.
    ./varve version                                # runs with no Gatekeeper dialog
    ```
 5. On Windows, check the signature of a Windows archive from the draft,
-   extracted as the [install guide](docs/guide/install.md) says. SmartScreen
+   extracted as the [install guide](docs/guide/install.md) says. The release
+   job only checks that each signature names the company's certificate and
+   carries a timestamp; it does not verify that the certificate signed the
+   executable or that the timestamp is valid. This step does. SmartScreen
    may still warn on download or first run: the certificate's reputation builds
    with downloads, and the signature check does not depend on it.
 

@@ -9,6 +9,16 @@
 # company's certificate and a timestamp.
 set -euo pipefail
 
+# The subject of the certificate Azure issues for the company, part for part.
+# Each signature must name a certificate with exactly these parts, in any order.
+signer='CN=Varve Systems Ltd, O=Varve Systems Ltd, L=Tel Aviv, C=IL'
+
+# subject_parts prints the parts of a subject such as signer, one a line, sorted.
+subject_parts() {
+    local subject=${1// = /=}
+    printf '%s\n' "${subject//, /$'\n'}" | LC_ALL=C sort
+}
+
 fail() {
     printf 'codesign: %s\n' "$*" >&2
     exit 1
@@ -55,8 +65,12 @@ for index in "${!binaries[@]}"; do
     cp -- "$binary" "$copy"
     "$JSIGN" extract --format PEM "$copy" > /dev/null || fail "$binary carries no signature"
     openssl pkcs7 -in "$copy.sig.pem" -print_certs -noout > "$work/$index.certs" || fail "$binary: unreadable signature"
-    grep -Eq '^subject=(.*, )?CN ?= ?Varve Systems Ltd(, |$)' "$work/$index.certs" ||
-        fail "$binary is not signed with the certificate of CN=Varve Systems Ltd"
+    named=no
+    while IFS= read -r line; do
+        [[ $line == subject=* ]] || continue
+        [[ $(subject_parts "${line#subject=}") != "$(subject_parts "$signer")" ]] || named=yes
+    done < "$work/$index.certs"
+    [[ $named == yes ]] || fail "$binary is not signed with the certificate of $signer"
     # The RFC 3161 timestamp is an unsigned attribute of the signature, under
     # Microsoft's object identifier for it.
     openssl asn1parse -in "$copy.sig.pem" > "$work/$index.asn1" || fail "$binary: unreadable signature"
