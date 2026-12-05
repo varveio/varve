@@ -68,6 +68,8 @@ data/                         8,084   63.3 TiB   $1,491
 note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
 ```
 
+The folder rows account for 477,695 files, and the bucket total includes 19 more objects directly at the root.
+
 The $16,411 monthly estimate uses the first list-price tier for every byte.
 Tiered S3 pricing would be lower at this size. The estimate leaves out
 requests, retrieval, egress, and discounts

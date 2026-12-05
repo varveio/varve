@@ -69,6 +69,7 @@ stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may
 
 The first row totals the bucket. The rows below it group objects whose keys
 start with the same prefix, such as `phase3/`.
+The folder rows account for 477,695 files, and the bucket total includes 19 more objects directly at the root.
 
 With `--sort cost`, the most expensive prefix comes first. Here
 `technical/` and `phase3/` each account for over $5,000 a month.
