@@ -3,6 +3,9 @@
     summary: List the contents of a folder or key prefix
     usage: varve ls [TARGET]
     operation: listEntries
+    operation_when:
+      - 'for recorded storage: `listEntries`'
+      - 'for an unrecorded Bucket URI with --anonymous: `listPublicBucketEntries`'
     formats: [table, wide, tsv, json]
     description: |
       Varve lists one level from the inventory in use. Omit TARGET to
@@ -79,4 +82,4 @@
       - varve ls ./runs --sort size --reverse
       - 'varve ls work: --fields path,size_bytes -o tsv'
       - varve ls ./runs --live
-      - varve ls open-data:main/ --live --anonymous
+      - varve ls s3://1000genomes/phase3/ --anonymous

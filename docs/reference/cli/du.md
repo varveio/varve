@@ -67,7 +67,8 @@ varve du TARGET
 
 ## Operation
 
-It calls [`getUsage`](../api.md#getusage).
+- for recorded storage: [`getUsage`](../api.md#getusage)
+- for an unrecorded Bucket URI with --anonymous: [`getPublicBucketUsage`](../api.md#getpublicbucketusage)
 
 - `TARGET`: Selects the folder or prefix to total.
 - `--by`: Groups Bucket totals by storage class.
@@ -112,6 +113,7 @@ It exits 1 when the answer's `kind` is `file`, `object`, `symlink` or `other`; o
 ## Examples
 
 ```text
+varve du s3://1000genomes/phase3/ --anonymous
 varve du archive:
 varve du archive:atlas/ -d 2
 varve du archive: --by class

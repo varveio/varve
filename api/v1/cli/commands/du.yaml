@@ -3,6 +3,9 @@
     summary: Show folder or prefix sizes and estimated Bucket costs
     usage: varve du TARGET
     operation: getUsage
+    operation_when:
+      - 'for recorded storage: `getUsage`'
+      - 'for an unrecorded Bucket URI with --anonymous: `getPublicBucketUsage`'
     formats: [table, wide, tsv, json]
     description: |
       The du command is experimental. Varve totals a folder or key
@@ -90,6 +93,7 @@
         - [UNSIZED, unsized_files, 'In TSV, show the number of files in this class with no recorded length. [Rules](spec/cli/commands/du-columns.md#the-class-unsized-column).']
     exit_1_when: 'the answer''s `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer''s `coverage` is `full`'
     examples:
+      - varve du s3://1000genomes/phase3/ --anonymous
       - 'varve du archive:'
       - varve du archive:atlas/ -d 2
       - 'varve du archive: --by class'

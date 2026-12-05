@@ -18,7 +18,9 @@ A TARGET names one path. There are four ways to write it.
   devbox:D:\Projects\Atlas (Windows)
       An absolute path on the machine called devbox.
   s3://example-archive/atlas/2026/
-      A key in a recorded Bucket; also gs:// and az://ACCOUNT/CONTAINER/
+      A key in a Bucket. Also gs:// and az://ACCOUNT/CONTAINER/.
+      For one read of an unrecorded public Bucket, give du, summary
+      or ls the URI and --anonymous. Writes require recorded storage.
 
 After a Filesystem's slug the path is inside it and has no leading
 slash. After a Bucket's slug it is the key, whatever the key begins

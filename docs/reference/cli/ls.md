@@ -63,7 +63,8 @@ varve ls [TARGET]
 
 ## Operation
 
-It calls [`listEntries`](../api.md#listentries).
+- for recorded storage: [`listEntries`](../api.md#listentries)
+- for an unrecorded Bucket URI with --anonymous: [`listPublicBucketEntries`](../api.md#listpublicbucketentries)
 
 - `TARGET`: Selects the folder or key prefix to list.
 - `--sort`: Orders the entries by the chosen field.
@@ -96,7 +97,7 @@ varve ls work:atlas
 varve ls ./runs --sort size --reverse
 varve ls work: --fields path,size_bytes -o tsv
 varve ls ./runs --live
-varve ls open-data:main/ --live --anonymous
+varve ls s3://1000genomes/phase3/ --anonymous
 ```
 
 See also: [`varve help targets`](../topics/targets.md).

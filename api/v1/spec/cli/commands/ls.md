@@ -73,6 +73,7 @@ REGISTERED is no such figure.
 |---|---|
 | Filesystem with at least one `directory` row | `For folder totals: varve du TARGET` |
 | S3 (except Cloudflare R2) or GCS with a prefix row, no inventory in use and no change from the Bucket's recorded access mode | `For folder totals: varve du TARGET` |
+| Unrecorded public S3 or GCS Bucket with a prefix row | `For prefix totals: varve du --anonymous URI` |
 | Any other Bucket with a prefix row | `Folder totals in ls come from a saved listing.` |
 
 A Bucket prefix row has kind `prefix` or `object_and_prefix`.

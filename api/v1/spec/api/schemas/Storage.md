@@ -157,24 +157,17 @@ takes the ID, never a slug.
 
 ## anonymous
 
-For a Bucket that has it, no
-credential is looked up and none is sent, whatever the
-server's environment holds, by every read of it: a live
-read (`listEntries`, `getUsage`, `getFilePatterns`, `refreshPath`), the first observation
-of a path being registered (`registerPath`), and the
-listing that `createInventory` or a refresh of its root
-starts, whose inventory has `anonymous: true`. There are
-two exceptions. `resumeInventory` is one: resuming an
-inventory reads in the mode it was started with. The
-metadata read of `CreateStorageRequest.lookup_location` is the
-other: it uses the server's credentials when a GCS Bucket
-is added with `anonymous: true`, and on a repeat for one
-that has it. The member
-`anonymous` of `listEntries`, `refreshPath` and
-`createInventory` asks the same for one read; for a Bucket
-that has it, it adds nothing, and `false` does not make a
-read send credentials. `registerPath` takes no such member:
-its first observation is read as the Bucket's setting says.
+A Bucket with `anonymous: true` sends no provider credentials on live reads,
+including retries. This applies to entries, usage, layouts, first observations,
+refreshes and new inventory listings. A resumed inventory keeps the credential
+mode it was started with.
+
+For one live read, `listEntries`, `getUsage`, `getFilePatterns`, `refreshPath`
+and `createInventory` accept `anonymous: true`. So do `registerPath`,
+`updatePath` and `applyPathBatch` for first readings. Registration still uses
+a suitable inventory first. Only batch items requesting a refresh can read
+live. Setting the request member to false preserves the Bucket's own setting.
+Authentication to the Varve server is independent of provider credentials.
 
 A Bucket read without credentials has none to state: true
 is refused with `INVALID_REQUEST` and the field `anonymous`

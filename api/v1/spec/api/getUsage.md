@@ -13,6 +13,12 @@ The operation totals a folder or key prefix from the source the request selects.
 
 For a live answer, `inventory_id` is null and `observed_at` dates the end of the read.
 
+## Unsigned reads by URI
+
+`getPublicBucketUsage`, `getPublicBucketLayouts` and `listPublicBucketEntries` accept the provider URI with its literal prefix. Each returns the requested `uri` and includes `storage_id` only for a recorded match. Ambiguous matches fail before contacting a provider. A single match must permit live listing. All provider requests, including retries, are unsigned.
+
+An unrecorded S3 read starts in `us-east-1`, or the requested `s3_region`. With automatic selection it retries one region redirect using the validated AWS region supplied by S3. The response includes the region used. A failed discovery returns `STORAGE_UNREACHABLE` with the message `S3 region discovery failed. Retry with --s3-region REGION.` Transient provider errors identify the Bucket in `details.uri`. GCS takes the bucket name. Azure takes the storage account and container and preserves `STORAGE_NOT_LISTABLE` for unsupported walks. These reads use provider endpoints, omit price estimates and save nothing.
+
 ## How long a live read takes
 
 Without `max_duration_seconds`, a live walk has no fixed time limit.

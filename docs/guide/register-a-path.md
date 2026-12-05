@@ -52,6 +52,8 @@ Registered archive:atlas/2026/
 …
 ```
 
+On a public Bucket, `--anonymous` on `register`, `edit` or `tag` keeps the usual first measurement and sends no provider credentials. In a registration file, only items with `"refresh": true` can trigger a live read.
+
 See the [register reference](../reference/cli/register.md).
 
 ## Check it worked

@@ -2551,7 +2551,7 @@ export interface components {
         } & (components["schemas"]["UsageFigures"] & components["schemas"]["UsageParts"]);
         /**
          * @description Experimental. A summary of one folder or key prefix, read from the
-         *     inventory in use or live from a local Filesystem.
+         *     inventory in use or live from a local Filesystem or Bucket.
          *
          *     The full rules are in spec/api/schemas/PathUsage.md, beside this file.
          * @example {

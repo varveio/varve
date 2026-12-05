@@ -63,7 +63,8 @@ varve summary TARGET
 
 ## Operation
 
-It calls [`getFilePatterns`](../api.md#getfilepatterns).
+- for recorded storage: [`getFilePatterns`](../api.md#getfilepatterns)
+- for an unrecorded Bucket URI with --anonymous: [`getPublicBucketLayouts`](../api.md#getpublicbucketlayouts)
 
 - `TARGET`: Selects the folder or key prefix to summarize.
 
@@ -85,6 +86,7 @@ Columns of `rows`:
 ## Examples
 
 ```text
+varve summary s3://1000genomes/phase3/ --anonymous
 varve summary archive:
 varve summary archive:atlas/2026/ -o json
 ```
