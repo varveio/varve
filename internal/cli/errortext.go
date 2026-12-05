@@ -138,7 +138,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	case apierr.CodeInternal:
 		message.steps = []step{
 			{text: "this is a fault in " + programName + "; --verbose shows the request"},
-			{text: "report it at https://github.com/varveio/varve/issues"},
+			{text: "report it with " + programName + " version output at https://github.com/varveio/varve/issues"},
 		}
 		return message
 	case apierr.CodeNotAMount:

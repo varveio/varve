@@ -215,7 +215,7 @@ commands:
     operation: '-'
     formats: [table, tsv, json]
     description: |
-      Varve prints its version, build commit, build time and home address
+      Varve prints its version, build commit, build time and the Varve website
       without opening a record. Use varve --version to print only the first line.
     lines:
       - 'first line: `varve VERSION`'
@@ -395,7 +395,7 @@ commands:
       record as it is.
 
       For coverage and lower bounds, see
-      https://varve.io/docs/spec/cli/output-coverage/
+      https://varve.io/docs/concepts/coverage
     columns:
       row: 'TSV shows the registered path in the same columns as the nearest-path list. [Rules](spec/cli/commands/show.md#the-tsv-row).'
     arguments:
@@ -442,7 +442,7 @@ commands:
       measurements can leave totals incomplete.
 
       For coverage and lower bounds, see
-      https://varve.io/docs/spec/cli/output-coverage/
+      https://varve.io/docs/concepts/coverage
     arguments:
       - name: TARGET
         optional: true
@@ -647,7 +647,7 @@ commands:
       classes.
 
       For coverage and lower bounds, see
-      https://varve.io/docs/spec/cli/output-coverage/
+      https://varve.io/docs/concepts/coverage
     arguments:
       - name: TARGET
         help: A folder or key prefix, registered or not
@@ -2580,8 +2580,8 @@ topics:
 
     A live ls lists one level and saves nothing. A saved listing supplies
     folder totals in ls. For live totals on supported storage, use
-    varve du TARGET --live. For examples of reading sizes, see
-    https://varve.io/docs/guide/see-sizes/
+    varve du TARGET --live. For Bucket support, see
+    https://varve.io/docs/guide/see-sizes#buckets-you-can-read-live
 
     Use --max-duration to bound a live du or summary.
     A live refresh below the root can stop at a requested limit,
@@ -3052,7 +3052,7 @@ errors:
     sentence: the message
     steps:
       - '`this is a fault in varve; --verbose shows the request`'
-      - '`report it at https://github.com/varveio/varve/issues`'
+      - '`report it with varve version output at https://github.com/varveio/varve/issues`'
   - code: NOT_IMPLEMENTED
     sentence: the message
   - code: UNAVAILABLE

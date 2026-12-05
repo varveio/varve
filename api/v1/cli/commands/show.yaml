@@ -11,7 +11,7 @@
       record as it is.
 
       For coverage and lower bounds, see
-      https://varve.io/docs/spec/cli/output-coverage/
+      https://varve.io/docs/concepts/coverage
     columns:
       row: 'TSV shows the registered path in the same columns as the nearest-path list. [Rules](spec/cli/commands/show.md#the-tsv-row).'
     arguments:

@@ -10,7 +10,7 @@ storage cost from the inventory in use. The command leaves the
 record as it is.
 
 For coverage and lower bounds, see
-https://varve.io/docs/spec/cli/output-coverage/
+https://varve.io/docs/concepts/coverage
 
 ## Usage
 

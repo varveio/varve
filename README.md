@@ -231,7 +231,7 @@ at a server, writes go to the server's record
 
 Download the archive for your platform from [the release](https://github.com/varveio/varve/releases).
 Check it against `SHA256SUMS` and put `varve` on your `PATH`.
-[Install Varve](https://varve.io/docs/guide/install/) covers Linux, macOS, and Windows (amd64 and arm64).
+[Install Varve](https://varve.io/docs/guide/install) covers Linux, macOS, and Windows (amd64 and arm64).
 See [tested platforms](docs/guide/known-limits.md#windows-arm64-lacks-a-native-ci-run)
 or [build from source](CONTRIBUTING.md#build).
 

@@ -18,7 +18,7 @@ Overlapping paths can count a file more than once, and missing
 measurements can leave totals incomplete.
 
 For coverage and lower bounds, see
-https://varve.io/docs/spec/cli/output-coverage/
+https://varve.io/docs/concepts/coverage
 
 ## Usage
 

@@ -22,7 +22,7 @@
       classes.
 
       For coverage and lower bounds, see
-      https://varve.io/docs/spec/cli/output-coverage/
+      https://varve.io/docs/concepts/coverage
     arguments:
       - name: TARGET
         help: A folder or key prefix, registered or not

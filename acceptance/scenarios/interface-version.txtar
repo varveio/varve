@@ -1,5 +1,5 @@
 # interface-version: --version prints one line, `varve version` that line
-# followed by the commit, build time and home address. JSON gives the
+# followed by the commit, build time and the Varve website. JSON gives the
 # three build fields: version, commit and built_at.
 
 varve --version

@@ -5,7 +5,7 @@
     operation: '-'
     formats: [table, tsv, json]
     description: |
-      Varve prints its version, build commit, build time and home address
+      Varve prints its version, build commit, build time and the Varve website
       without opening a record. Use varve --version to print only the first line.
     lines:
       - 'first line: `varve VERSION`'

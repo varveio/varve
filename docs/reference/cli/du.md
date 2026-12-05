@@ -21,7 +21,7 @@ On a terminal, Varve can show a tree of the largest items. Use
 classes.
 
 For coverage and lower bounds, see
-https://varve.io/docs/spec/cli/output-coverage/
+https://varve.io/docs/concepts/coverage
 
 ## Usage
 

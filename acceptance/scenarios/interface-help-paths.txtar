@@ -95,7 +95,7 @@ See also: varve help targets
 -- help/version.txt --
 Print the Varve version and build details.
 
-Varve prints its version, build commit, build time and home address
+Varve prints its version, build commit, build time and the Varve website
 without opening a record. Use varve --version to print only the first line.
 
 Usage:
@@ -170,7 +170,7 @@ storage cost from the inventory in use. The command leaves the
 record as it is.
 
 For coverage and lower bounds, see
-https://varve.io/docs/spec/cli/output-coverage/
+https://varve.io/docs/concepts/coverage
 
 Usage:
   varve show TARGET
@@ -207,7 +207,7 @@ Overlapping paths can count a file more than once, and missing
 measurements can leave totals incomplete.
 
 For coverage and lower bounds, see
-https://varve.io/docs/spec/cli/output-coverage/
+https://varve.io/docs/concepts/coverage
 
 Usage:
   varve find [TARGET]
@@ -326,7 +326,7 @@ On a terminal, Varve can show a tree of the largest items. Use
 classes.
 
 For coverage and lower bounds, see
-https://varve.io/docs/spec/cli/output-coverage/
+https://varve.io/docs/concepts/coverage
 
 Usage:
   varve du TARGET

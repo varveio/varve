@@ -19,7 +19,7 @@
       measurements can leave totals incomplete.
 
       For coverage and lower bounds, see
-      https://varve.io/docs/spec/cli/output-coverage/
+      https://varve.io/docs/concepts/coverage
     arguments:
       - name: TARGET
         optional: true
