@@ -136,9 +136,21 @@ The record holds registered paths, descriptions and tags. An inventory saves nam
 
 ## Roadmap and Varve Cloud
 
-Varve is Apache-2.0 and will stay open-source. We are building Varve Cloud on the same data model and API for teams managing shared storage.
-Plans include multi-account history, access reports by prefix, access scoped by tag, and retention and tiering plans with simulation and owner approval.
-Get in touch at [hello@varve.io](mailto:hello@varve.io).
+Varve is Apache-2.0 and will stay open-source. We are building **Varve Cloud**
+on the same data model and API for teams managing shared storage. Planned
+features include:
+
+- **Multi-account discovery and history:** Connect cloud accounts, discover
+  meaningful prefixes automatically, and track growth across inventories over
+  time.
+- **Access visibility and tag-scoped access:** Roll up access logs by prefix
+  to see who reads what (and what is untouched), and scope least-privilege
+  access for teams and agents by prefix tags rather than whole buckets.
+- **Tag-driven lifecycle plans:** Write retention and tiering rules against
+  prefix tags, with simulation and owner approval before anything changes.
+
+Dealing with a messy storage estate or want to compare notes? Email
+[hello@varve.io](mailto:hello@varve.io).
 
 ## Release status
 
