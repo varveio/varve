@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   # CI on pull requests skips the race job, so a tag must name a commit whose
-  # push to main passed CI in full.
+  # full CI run on main (a push or a manual run) passed.
   main-ci:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -36,7 +36,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: |
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&event=push&status=success" --jq .total_count)
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&status=success" --jq .total_count)
           if [[ "$passed" == 0 ]]; then
             echo "::error::Commit $SHA has no successful CI run on main. Wait for it, or rerun this job once it passes."
             exit 1
