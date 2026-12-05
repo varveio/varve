@@ -392,6 +392,9 @@ commands:
       measurement. In the default output, Varve can also estimate Bucket
       storage cost from the inventory in use. The command leaves the
       record as it is.
+
+      For coverage and lower bounds, see
+      https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
     columns:
       row: 'TSV shows the registered path in the same columns as the nearest-path list. [Rules](spec/cli/commands/show.md#the-tsv-row).'
     arguments:
@@ -436,6 +439,9 @@ commands:
       Without an inventory, Varve adds saved path measurements.
       Overlapping paths can count a file more than once, and missing
       measurements can leave totals incomplete.
+
+      For coverage and lower bounds, see
+      https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
     arguments:
       - name: TARGET
         optional: true
@@ -638,6 +644,9 @@ commands:
       On a terminal, Varve can show a tree of the largest items. Use
       --depth for folder totals or --by class for Bucket storage
       classes.
+
+      For coverage and lower bounds, see
+      https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
     arguments:
       - name: TARGET
         help: A folder or key prefix, registered or not
