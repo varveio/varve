@@ -519,7 +519,7 @@ func TestSummaryRejectsNullFileCount(t *testing.T) {
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/file-patterns": {ok(body)},
 	})
 	runAgainst(t, server, "summary", "archive:").check(t, commandRun{
-		exit: 1, stderr: "error: summary response contains a null file count\n  this is a fault in varve; --verbose shows the request\n",
+		exit: 1, stderr: "error: summary response contains a null file count\n  this is a fault in varve; --verbose shows the request\n  report it at https://github.com/varveio/varve/issues\n",
 	})
 }
 

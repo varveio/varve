@@ -91,7 +91,7 @@ func TestOpenRefusesADatabaseItCannotRecover(t *testing.T) {
 		sidecar   string
 	}{
 		{name: "not a SQLite database", leave: leaveTextFile, refusal: "is not a readable Varve record; set VARVE_HOME to another record folder", namesFile: true},
-		{name: "damaged record", leave: leaveDamagedRecord, refusal: "may be damaged. To restore the record from a backup, see https://github.com/varveio/varve/blob/main/docs/guide/restore.md", namesFile: true},
+		{name: "damaged record", leave: leaveDamagedRecord, refusal: "may be damaged. To restore the record from a backup, see https://varve.io/docs/guide/restore/", namesFile: true},
 		{name: "unrelated table named goose_db_version", leave: leaveUnrelatedVersionTable, refusal: "Set VARVE_HOME", namesFile: true},
 		{name: "tables without a version table", leave: leaveTablesWithoutVersion, refusal: "is not a record this binary can open", namesFile: true},
 		{name: "version 0 beside tables", leave: leaveTablesAtVersionZero, refusal: "is not a record this binary can open", namesFile: true},

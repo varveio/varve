@@ -3052,6 +3052,7 @@ errors:
     sentence: the message
     steps:
       - '`this is a fault in varve; --verbose shows the request`'
+      - '`report it at https://github.com/varveio/varve/issues`'
   - code: NOT_IMPLEMENTED
     sentence: the message
   - code: UNAVAILABLE
