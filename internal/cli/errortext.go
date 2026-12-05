@@ -644,6 +644,9 @@ func (s *session) describeInvalidRequest(details failureDetails, message failure
 
 	switch {
 	case command == "storage add" && field == "settings.path":
+		if rest, found := strings.CutPrefix(message.sentence, `"settings.path" `); found {
+			message.sentence = fmt.Sprintf("%q %s", displayWord(s.command.Flags().Arg(0)), rest)
+		}
 		message.steps = []step{{"to add a folder", "choose an existing folder that is not a symbolic link"}}
 	case (command == "storage add" || command == "storage edit") && field == "cloud_account_id":
 		if needs, ok := s.link.otherProvider(); ok {

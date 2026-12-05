@@ -27,7 +27,7 @@ varve tag --list [KEY]
 | Argument | What it is |
 |---|---|
 | `TARGET` | The path to tag |
-| `KEY=VALUE` | A tag to set |
+| `KEY=VALUE` | A tag to set, with a nonempty value |
 
 ## Flags
 

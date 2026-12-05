@@ -71,7 +71,7 @@ func TestContractSteps(t *testing.T) {
 			name:    "a folder that cannot be added",
 			command: commandAt(t, "storage add", nil),
 			failure: apierr.New(apierr.CodeInvalidRequest, `"settings.path" is not an existing folder, or is a symbolic link`, map[string]any{"field": "settings.path"}),
-			want: "error: \"settings.path\" is not an existing folder, or is a symbolic link\n" +
+			want: "error: \"fxlink\" is not an existing folder, or is a symbolic link\n" +
 				"  to add a folder: choose an existing folder that is not a symbolic link\n",
 		},
 		{
@@ -122,6 +122,9 @@ func TestContractSteps(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if err := c.command.ParseFlags([]string{"fxlink"}); err != nil {
+				t.Fatal(err)
+			}
 			s := session{command: c.command, storageProvider: c.provider}
 			if got := describedText(t, &s, c.failure); got != c.want {
 				t.Errorf("got %q, want %q", got, c.want)

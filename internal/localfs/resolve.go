@@ -18,6 +18,16 @@ import (
 // Inspector validates local Filesystem registrations without scanning descendants.
 type Inspector struct{}
 
+// refusedFolder describes an open that already failed. Inspecting the link
+// itself can clarify the refusal and never authorizes an open.
+func refusedFolder(path string) error {
+	const message = "filesystem locator must name an existing non-symlink directory"
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return apierr.Wrap(apierr.CodeInvalidRequest, message, nil, storage.ErrFolderSymlink)
+	}
+	return apierr.New(apierr.CodeInvalidRequest, message, nil)
+}
+
 func inspectFilesystem(locator string, resolvePath func(string) (string, error)) (storage.FilesystemRegistration, error) {
 	path, _, err := parseFileURI(locator)
 	if err != nil {
@@ -27,7 +37,7 @@ func inspectFilesystem(locator string, resolvePath func(string) (string, error))
 	path = filepath.Clean(path)
 	selected, err := openDirectoryFile(path)
 	if err != nil {
-		return storage.FilesystemRegistration{}, apierr.New(apierr.CodeInvalidRequest, "filesystem locator must name an existing non-symlink directory", nil)
+		return storage.FilesystemRegistration{}, refusedFolder(path)
 	}
 	defer selected.Close()
 

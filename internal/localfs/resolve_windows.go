@@ -6,7 +6,6 @@ package localfs
 import (
 	"path/filepath"
 
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/fileuri"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -20,7 +19,7 @@ func (Inspector) InspectFilesystem(locator string) (storage.FilesystemRegistrati
 	}
 	selected, err := openDirectoryFile(filepath.Clean(path))
 	if err != nil {
-		return storage.FilesystemRegistration{}, apierr.New(apierr.CodeInvalidRequest, "filesystem locator must name an existing non-symlink directory", nil)
+		return storage.FilesystemRegistration{}, refusedFolder(filepath.Clean(path))
 	}
 	defer selected.Close()
 

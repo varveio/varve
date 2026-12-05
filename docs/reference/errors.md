@@ -20,7 +20,7 @@ Message: Names the member or parameter at fault as the command line spells it wh
 
 Steps:
 
-- For `storage add` of a folder refused on `settings.path`, explain which folders can be added. [Rules](../../api/v1/spec/cli/errors.md#the-folder-selection-step).
+- For `storage add` of a folder refused on `settings.path`, name the typed folder and explain which folders can be added. [Rules](../../api/v1/spec/cli/errors.md#the-folder-selection-step).
 - For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](../../api/v1/spec/cli/errors.md#the-cloud-account-selection-step).
 - For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](../../api/v1/spec/cli/errors.md#the-batch-size-step).
 

@@ -204,6 +204,7 @@ Print `to keep what can be read, as a lower bound: leave out --require-full`.
 ## The folder selection step
 
 When `storage add` of a folder returns `details.field` equal to `settings.path`, print advice without a command.
+In the sentence, print the quoted PATH operand in place of `"settings.path"`.
 Use `to add a folder: choose an existing folder that is not a symbolic link`.
 
 ## The cloud account selection step

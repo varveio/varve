@@ -75,6 +75,9 @@ func (a *app) newTag() *cobra.Command {
 			if err != nil {
 				return mistakef(programName+" tag needs KEY=VALUE, got %q", displayWord(pair))
 			}
+			if value == "" {
+				return mistakef("tag %q needs a value", displayWord(key))
+			}
 			tags[key] = &value
 		}
 		typed, err := a.readWriteTarget(args[0])
