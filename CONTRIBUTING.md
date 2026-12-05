@@ -9,6 +9,10 @@ The browser UI needs the Node and npm versions pinned in `ui/package.json`.
 Git obtains the checkout and supplies the version's commit and date.
 Without Git metadata, `varve version` reports `unknown` for the commit and uses the executable's modification time for the date.
 
+`go install github.com/varveio/varve/cmd/varve@latest` reports the Go module
+version (a pseudo-version for an untagged revision) and `commit: unknown`.
+Use a release archive or `make build` for the embedded browser UI and commit stamp.
+
 On Linux or macOS, build the CLI with the browser UI and check its version:
 
 ```bash

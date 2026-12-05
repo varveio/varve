@@ -232,6 +232,9 @@ Check it against `SHA256SUMS` and put `varve` on your `PATH`.
 See [tested platforms](docs/guide/known-limits.md#windows-arm64-lacks-a-native-ci-run)
 or [build from source](CONTRIBUTING.md#build).
 
+`go install github.com/varveio/varve/cmd/varve@latest` installs the CLI without
+the browser UI or commit stamp. For both, use a release archive or `make build`.
+
 ## Beside what you already use
 
 - **`du`, `ncdu`, `s5cmd du`, `rclone ncdu`:** Fast ways to inspect a tree right
