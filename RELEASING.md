@@ -26,15 +26,17 @@ pass.
 2. The pushed tag starts the [Release](.github/workflows/release.yml)
    workflow. It builds the executables with [build.sh](scripts/release/build.sh),
    then waits for the owner to approve the `public-release` environment, which
-   holds the Apple signing secrets and takes version tags only. Once approved it
-   [signs](scripts/release/codesign-darwin.sh) the two macOS executables with
-   the company's Developer ID certificate and has Apple notarize them, which
-   takes a few minutes. It then writes, verifies and attests the archives,
-   uploads them as the workflow artifact `varve-release-<commit-sha>`, and
-   attaches them to a draft GitHub release for the tag. To build a commit
-   without a tag or a draft, run the workflow by hand in Actions with the
-   commit's full SHA: that run signs nothing, so its macOS executables are
-   unsigned. The Windows executables are not code-signed in either.
+   holds the Apple and Azure signing secrets and takes version tags only. Once
+   approved it [signs](scripts/release/codesign-windows.sh) the two Windows
+   executables with the company's certificate from Azure Artifact Signing,
+   with a timestamp, and [signs](scripts/release/codesign-darwin.sh) the two
+   macOS executables with the company's Developer ID certificate and has Apple
+   notarize them, which takes a few minutes. It then writes, verifies and
+   attests the archives, uploads them as the workflow artifact
+   `varve-release-<commit-sha>`, and attaches them to a draft GitHub release
+   for the tag. To build a commit without a tag or a draft, run the workflow
+   by hand in Actions with the commit's full SHA: that run signs nothing, so its macOS and Windows
+   executables are unsigned.
 3. Check `SHA256SUMS` against all six archives: `varve_linux_<arch>.tar.gz`,
    `varve_darwin_<arch>.tar.gz`, and `varve_windows_<arch>.zip`, each for
    `amd64` and `arm64`. Use
@@ -61,5 +63,14 @@ pass.
    xattr -p com.apple.quarantine varve            # prints a value; "No such xattr" means the mark is gone
    ./varve version                                # runs with no Gatekeeper dialog
    ```
-5. Open the draft release, write its release notes by hand (no file is read
+5. On Windows, check the signature of a Windows archive from the draft,
+   extracted as the [install guide](docs/guide/install.md) says. SmartScreen
+   may still warn on download or first run: the certificate's reputation builds
+   with downloads, and the signature check does not depend on it.
+
+   ```powershell
+   Get-AuthenticodeSignature .\varve.exe | Format-List   # Status Valid; SignerCertificate CN=Varve Systems Ltd; a TimeStamperCertificate
+   .\varve.exe version
+   ```
+6. Open the draft release, write its release notes by hand (no file is read
    for them), then publish the draft.
