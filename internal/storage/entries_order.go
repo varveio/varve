@@ -272,6 +272,15 @@ type entryContinuation struct {
 	pricing string
 }
 
+func (position *entryContinuation) usePricing(cost *storageCost) error {
+	pricing := cost.identity()
+	if position.after != nil && position.pricing != pricing {
+		return invalidEntryCursor()
+	}
+	position.pricing = pricing
+	return nil
+}
+
 // entryPosition reads a request's cursor and chooses its source. A first
 // page has no position.
 func entryPosition(id extid.StorageID, path string, request EntriesRequest, handle *InventoryHandleRecord) (entryContinuation, EntrySource, error) {

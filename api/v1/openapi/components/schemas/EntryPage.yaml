@@ -45,8 +45,8 @@ properties:
       The prices every `estimated_storage_cost` of the page was
       worked out with, as `PathUsage.pricing` is. Left out for a
       Filesystem, which has no price; null for a page of a Bucket
-      that has none: one read live, or of a Bucket with no price
-      line. Experimental.
+      with no price line. A live page prices the objects listed at this
+      level. A child prefix has no subtree estimate on that page. Experimental.
 example:
   items: []
   total: 0

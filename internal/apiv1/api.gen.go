@@ -2155,7 +2155,7 @@ type EntryPage struct {
 	// NextCursor A cursor continues with the source that issued it.
 	NextCursor *string `json:"next_cursor"`
 
-	// Pricing The prices every `estimated_storage_cost` of the page was worked out with, as `PathUsage.pricing` is. Left out for a Filesystem, which has no price; null for a page of a Bucket that has none: one read live, or of a Bucket with no price line. Experimental.
+	// Pricing The prices every `estimated_storage_cost` of the page was worked out with, as `PathUsage.pricing` is. Left out for a Filesystem, which has no price; null for a page of a Bucket with no price line. A live page prices the objects listed at this level. A child prefix has no subtree estimate on that page. Experimental.
 	Pricing wire.Field[StoragePricing] `json:"pricing,omitzero"`
 
 	// Total How many entries there are in all, when the listing has established it, as it has once it was read to its end; otherwise null. An imported listing of one prefix establishes none for a level above its prefix.
@@ -5008,7 +5008,7 @@ type StoragePricing struct {
 	// Dimensions Every other setting the provider prices by, as words: a GCS Bucket's location type, an Azure container's account kind and redundancy. Empty for S3.
 	Dimensions map[string]string `json:"dimensions"`
 
-	// PriceBasis `provider` when this is the list of the Bucket's own provider, at the location recorded for it; the lists of Cloudflare R2 and of Backblaze B2 are so. `assumed` when the Bucket is at an endpoint the server does not recognise: the list is then Amazon S3's for us-east-1, taken because nobody can tell that service's prices, and what the service charges may differ. `assumed` also at an endpoint of Tigris: the tariff is then Global / Single-Region, taken because the Bucket's placement is not recorded, and its actual placement may cost more.
+	// PriceBasis `provider` when this is the list of the Bucket's own provider, at the location used for the estimate; the lists of Cloudflare R2 and of Backblaze B2 are so. `assumed` when the Bucket is at an endpoint the server does not recognise: the list is then Amazon S3's for us-east-1, taken because nobody can tell that service's prices, and what the service charges may differ. `assumed` also at an endpoint of Tigris: the tariff is then Global / Single-Region, taken because the Bucket's placement is not recorded, and its actual placement may cost more.
 	PriceBasis PriceBasis `json:"price_basis"`
 
 	// RatesAsOf The day the table was fetched from the provider's price list, as `YYYY-MM-DD`. It is a day and not a time, so it is not a `Timestamp`.
@@ -7194,7 +7194,7 @@ type ClientInterface interface {
 
 	// GetPublicBucketUsage Read live usage by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
 	//
 	// Corresponds with GET /public-bucket/usage (the `GetPublicBucketUsage` operationId).
 	GetPublicBucketUsage(ctx context.Context, params *GetPublicBucketUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -7638,7 +7638,7 @@ type ClientInterface interface {
 
 	// GetUsage Get usage for a folder or key prefix
 	//
-	// Varve counts files and bytes and estimates monthly Bucket storage costs from the inventory in use, even for unregistered paths. Reading a remote inventory can incur charges for the account that hosts it. Use source live to read a local Filesystem or Bucket directly. Neither source writes to the record.
+	// Varve counts files and bytes and estimates monthly Bucket storage costs, even for unregistered paths. It reads the inventory in use by default. Use source live to read a local Filesystem or Bucket directly. Both sources use the same Bucket pricing rules and write nothing to the record. Reading a remote listing can incur charges for its host.
 	// Incomplete inventories can yield lower bounds or unknown figures. A scoped import covers its prefix and descendants, gives partial figures for ancestors and cannot answer for unrelated paths. If the read exceeds the limit on files with several names, Varve returns an error without figures.
 	// This operation is experimental. Only the names of its counts and sizes are settled.
 	// The full rules are in spec/api/getUsage.md, beside this file.
@@ -8141,7 +8141,7 @@ func (c *Client) GetPublicBucketLayouts(ctx context.Context, params *GetPublicBu
 
 // GetPublicBucketUsage Read live usage by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
 //
 // Corresponds with GET /public-bucket/usage (the `GetPublicBucketUsage` operationId).
 func (c *Client) GetPublicBucketUsage(ctx context.Context, params *GetPublicBucketUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -8905,7 +8905,7 @@ func (c *Client) ApplyPathBatch(ctx context.Context, storage StorageParam, body 
 
 // GetUsage Get usage for a folder or key prefix
 //
-// Varve counts files and bytes and estimates monthly Bucket storage costs from the inventory in use, even for unregistered paths. Reading a remote inventory can incur charges for the account that hosts it. Use source live to read a local Filesystem or Bucket directly. Neither source writes to the record.
+// Varve counts files and bytes and estimates monthly Bucket storage costs, even for unregistered paths. It reads the inventory in use by default. Use source live to read a local Filesystem or Bucket directly. Both sources use the same Bucket pricing rules and write nothing to the record. Reading a remote listing can incur charges for its host.
 // Incomplete inventories can yield lower bounds or unknown figures. A scoped import covers its prefix and descendants, gives partial figures for ancestors and cannot answer for unrelated paths. If the read exceeds the limit on files with several names, Varve returns an error without figures.
 // This operation is experimental. Only the names of its counts and sizes are settled.
 // The full rules are in spec/api/getUsage.md, beside this file.
@@ -12298,7 +12298,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetPublicBucketUsageWithResponse Read live usage by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -12762,7 +12762,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetUsageWithResponse Get usage for a folder or key prefix
 	//
-	// Varve counts files and bytes and estimates monthly Bucket storage costs from the inventory in use, even for unregistered paths. Reading a remote inventory can incur charges for the account that hosts it. Use source live to read a local Filesystem or Bucket directly. Neither source writes to the record.
+	// Varve counts files and bytes and estimates monthly Bucket storage costs, even for unregistered paths. It reads the inventory in use by default. Use source live to read a local Filesystem or Bucket directly. Both sources use the same Bucket pricing rules and write nothing to the record. Reading a remote listing can incur charges for its host.
 	// Incomplete inventories can yield lower bounds or unknown figures. A scoped import covers its prefix and descendants, gives partial figures for ancestors and cannot answer for unrelated paths. If the read exceeds the limit on files with several names, Varve returns an error without figures.
 	// This operation is experimental. Only the names of its counts and sizes are settled.
 	// The full rules are in spec/api/getUsage.md, beside this file.
@@ -15361,7 +15361,7 @@ func (c *ClientWithResponses) GetPublicBucketLayoutsWithResponse(ctx context.Con
 
 // GetPublicBucketUsageWithResponse Read live usage by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -16017,7 +16017,7 @@ func (c *ClientWithResponses) ApplyPathBatchWithResponse(ctx context.Context, st
 
 // GetUsageWithResponse Get usage for a folder or key prefix
 //
-// Varve counts files and bytes and estimates monthly Bucket storage costs from the inventory in use, even for unregistered paths. Reading a remote inventory can incur charges for the account that hosts it. Use source live to read a local Filesystem or Bucket directly. Neither source writes to the record.
+// Varve counts files and bytes and estimates monthly Bucket storage costs, even for unregistered paths. It reads the inventory in use by default. Use source live to read a local Filesystem or Bucket directly. Both sources use the same Bucket pricing rules and write nothing to the record. Reading a remote listing can incur charges for its host.
 // Incomplete inventories can yield lower bounds or unknown figures. A scoped import covers its prefix and descendants, gives partial figures for ancestors and cannot answer for unrelated paths. If the read exceeds the limit on files with several names, Varve returns an error without figures.
 // This operation is experimental. Only the names of its counts and sizes are settled.
 // The full rules are in spec/api/getUsage.md, beside this file.

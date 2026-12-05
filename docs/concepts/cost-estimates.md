@@ -6,6 +6,7 @@ provider bills the actual usage over time under your agreement.
 
 ## How it works
 
+Live and saved listings use the same prices for the objects they count.
 Varve uses public list prices built into the release, at the starting
 volume tier. It picks a rate for the Bucket and storage class. Some
 classes bill a minimum size or add metadata bytes, so the bytes that
@@ -19,6 +20,13 @@ date. The listing has its own date. See [The source of a figure](source-of-a-fig
 List, the Google Cloud Billing Catalog API, the Azure Retail Prices API
 and the public prices for Cloudflare R2, Backblaze B2 and Tigris. Azure
 estimates assume a flat namespace.
+
+For a one-time anonymous read, Varve uses the S3 region of the listing or
+the placement GCS returns to an unsigned bucket metadata request. If the
+GCS bucket allows listing but keeps its placement private, its objects
+are unpriced. A public Azure listing lacks the account region needed to
+price a container. Record its region, account kind and redundancy to get
+an estimate.
 
 ### The signs beside an amount
 

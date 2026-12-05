@@ -19,7 +19,10 @@ The provider may charge the Bucket owner for each run's LIST requests.
 
 ### The 1000 Genomes example
 
-For a one-time size check, run `varve du s3://1000genomes/phase3/ --anonymous`. Varve lists that prefix without credentials and saves nothing. Use `summary` for file name layouts or `ls` for one level. A one-time read has no monthly cost estimate.
+For a one-time size and cost check, run `varve du s3://1000genomes/phase3/ --anonymous`.
+Varve lists that prefix without credentials and estimates a month of storage
+at S3 rates for the listing region. It saves nothing. Use `summary` for file
+name layouts or `ls` for one level.
 
 To follow the saved-inventory example, add the public Bucket.
 

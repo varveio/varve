@@ -25,6 +25,19 @@ varve register shared:a/ --no-refresh
 
 # The deadline comes after the first answer, while the level is half read.
 cp flag hold-next
+varve du shared:a/ --live --max-duration 2s -d 0
+stdout '^shared:a/ +≥2 +≥30 B +≥\$0\*$'
+stderr '^warning: the listing is not complete$'
+exists asked-next
+rm asked-next
+
+varve du shared:a/ --live --max-duration 2s -d 0 -o json
+empty stderr
+stdin stdout
+exec jq -e '.coverage == "truncated" and .subtree.file_count == 2 and .subtree.size_bytes == 30 and (.estimated_storage_cost | .billable_bytes == 30 and .monthly_usd != null and .price_basis == "assumed")'
+exists asked-next
+rm asked-next
+
 varve ls shared:a/ --live --max-duration 2s
 stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC · one level\n\z'
 stderr '^warning: the listing is not complete$'

@@ -26,7 +26,8 @@ the cost line in `show` comes from the listing used for the estimate. See the
 | `du --live`, `summary --live` | A reachable local disk or Bucket with live listing on, even with an inventory in use |
 | Plain `refresh` of a registered path below the root | A local disk or Bucket with live listing on, otherwise the inventory in use |
 
-`Listed live at` gives the time the read ended. Live `du` walks the folder once.
+`Listed live at` gives the time the read ended. Live `du` walks the folder once. For a Bucket, it prices the objects read
+using the same rates as an inventory read.
 Live `summary` lists the folder into temporary files and removes them after the read.
 
 An inventory read can succeed while a disk is unplugged or a bucket is

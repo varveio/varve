@@ -37,7 +37,7 @@ You can list it without AWS credentials.
 
 ## 3. List the bucket
 
-Save a listing (an inventory) for the cost table. Varve saves the object names and sizes in your record.
+Save a listing (an inventory) to explore costs offline. Varve saves the object names and sizes in your record.
 Listing this bucket took 5.1 s on a 16-vCPU Arm VM in the [measured run](../../README.md#try-it-on-a-public-bucket).
 
 The owner pays for the roughly 1,000 LIST requests, so you would pay on your

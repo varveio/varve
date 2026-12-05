@@ -75,7 +75,7 @@ func TestALiveListingChecksTheRecordItReads(t *testing.T) {
 	children := &recordingChildren{}
 	service := New(repository, Machine{Markers: disk, Children: children}, Readers{}, nil, nil)
 
-	_, err := service.liveLevel(context.Background(), filesystemStorageID(old.ID), "", 0, false)
+	_, err := service.liveFilesystemLevel(context.Background(), filesystemStorageID(old.ID), "", 0)
 
 	var portable *apierr.Error
 	if !errors.As(err, &portable) || portable.Code() != apierr.CodeFilesystemNotReachable {
@@ -155,7 +155,7 @@ func TestALiveListingRequiresAMarkerWrittenAfterItsCapture(t *testing.T) {
 	children := &recordingChildren{}
 	service := New(repository, Machine{Markers: disk, Children: children}, Readers{}, nil, nil)
 
-	_, err := service.liveLevel(context.Background(), filesystemStorageID(captured.ID), "", 0, false)
+	_, err := service.liveFilesystemLevel(context.Background(), filesystemStorageID(captured.ID), "", 0)
 
 	if !wrote {
 		t.Fatal("the marker write never landed between capture and check")
@@ -182,7 +182,7 @@ func TestLiveListingRejectsAnUnmountedUnmarkedDisk(t *testing.T) {
 	children := &recordingChildren{}
 	service := New(repository, Machine{Markers: disk, Children: children}, Readers{}, nil, nil)
 
-	_, err := service.liveLevel(t.Context(), filesystemStorageID(record.ID), "", 0, false)
+	_, err := service.liveFilesystemLevel(t.Context(), filesystemStorageID(record.ID), "", 0)
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeFilesystemNotReachable || len(children.listed) != 0 {
 		t.Fatalf("unmounted disk: err = %v, reads = %v; want reachability refusal before reading", err, children.listed)
@@ -225,7 +225,7 @@ func TestLiveListingStopsWaitingForAStalledRoot(t *testing.T) {
 			}
 			done := make(chan result, 1)
 			go func() {
-				page, err := service.liveLevel(ctx, filesystemStorageID(record.ID), "", test.budget, false)
+				page, err := service.liveFilesystemLevel(ctx, filesystemStorageID(record.ID), "", test.budget)
 				done <- result{page: page, err: err}
 			}()
 

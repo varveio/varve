@@ -93,7 +93,7 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 				if !errors.As(err, &failure) || failure.Message() != tc.message || failure.Details()["storage_id"] != nil {
 					t.Fatalf("error = %v, want %s", err, tc.message)
 				}
-			} else if err != nil || usage.Subtree.Files != 1 || usage.Subtree.SizeBytes != 9 {
+			} else if err != nil || usage.Subtree.Files != 1 || usage.Subtree.SizeBytes != 9 || usage.Pricing == nil || usage.Pricing.Region != tc.region || usage.Pricing.Assumed || usage.Cost == nil || usage.Cost.BillableBytes != 9 {
 				t.Fatalf("usage = %+v, %v", usage, err)
 			}
 			if !reflect.DeepEqual(before, recordBytes(t, h.database)) {
@@ -115,10 +115,15 @@ func TestPublicBucketCommandParity(t *testing.T) {
 		if r.Header.Get("Authorization") != "" || r.Header.Get("X-Amz-Security-Token") != "" {
 			t.Error("provider received credentials")
 		}
+		if r.Method == http.MethodHead && strings.HasSuffix(r.URL.Path, "/atlas/a") {
+			w.Header().Set("Content-Length", "9")
+			w.Header().Set("x-amz-storage-class", "STANDARD_IA")
+			return
+		}
 		if r.URL.Query().Get("prefix") != "atlas/" {
 			t.Errorf("provider prefix %q", r.URL.Query().Get("prefix"))
 		}
-		fmt.Fprint(w, `<ListBucketResult><Contents><Key>atlas/a</Key><Size>9</Size><StorageClass>STANDARD</StorageClass><LastModified>2025-01-01T00:00:00Z</LastModified></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`)
+		fmt.Fprint(w, `<ListBucketResult><Contents><Key>atlas/a</Key><Size>9</Size><StorageClass>STANDARD_IA</StorageClass><LastModified>2025-01-01T00:00:00Z</LastModified></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`)
 	}))
 	defer provider.Close()
 	h.source.openLive = func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
@@ -169,15 +174,19 @@ func TestPublicBucketCommandParity(t *testing.T) {
 			}
 			if cmd == "du" {
 				classes := body["classes"].([]any)
-				if len(classes) != 1 || classes[0].(map[string]any)["storage_class"] != "STANDARD" || body["estimated_storage_cost"] != nil {
+				cost := body["estimated_storage_cost"].(map[string]any)
+				if len(classes) != 1 || classes[0].(map[string]any)["storage_class"] != "STANDARD_IA" ||
+					cost["billable_bytes"] != float64(131072) || cost["objects_at_minimum"] != float64(1) ||
+					cost["price_basis"] != "provider" || body["pricing"].(map[string]any)["region"] != "eu-west-1" {
 					t.Fatalf("unexpected live classes or price: %s", &out)
 				}
 			}
 			delete(body, "observed_at")
 			if cmd == "ls" {
 				delete(body["listing"].(map[string]any), "observed_at")
-				if len(body["items"].([]any)) != 1 {
-					t.Fatal("missing entry")
+				items := body["items"].([]any)
+				if len(items) != 1 || items[0].(map[string]any)["estimated_storage_cost"].(map[string]any)["billable_bytes"] != float64(131072) {
+					t.Fatalf("unexpected entry cost: %s", &out)
 				}
 			} else if body["subtree"].(map[string]any)["size_bytes"] != float64(9) {
 				t.Fatalf("%s totals %s", cmd, &out)
@@ -189,15 +198,26 @@ func TestPublicBucketCommandParity(t *testing.T) {
 			}
 		}
 	}
+
+	// An exact lookup prices the object once, while its subtree stays empty.
+	read, err := h.inventories.ResolvePublicBucket(t.Context(), uri+"a", "eu-west-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	object, err := read.Usage(t.Context(), storage.UsageQuery{}, 0)
+	if err != nil || object.Subtree.Files != 0 || object.ObjectsAtMinimum != 1 ||
+		object.Cost == nil || object.Cost.BillableBytes != 131072 || len(object.Classes) != 1 {
+		t.Fatalf("exact object usage %+v, %v", object, err)
+	}
 }
 
 func TestPublicBucketGCSAndAzure(t *testing.T) {
 	t.Setenv("AZURE_STORAGE_SAS_TOKEN", "sig=fixture")
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "/missing/credential-fixture.json")
-	for _, uri := range []string{"gs://fixture-data/atlas/", "az://acct/cont/atlas/"} {
+	for _, uri := range []string{"gs://fixture-data/atlas/", "gs://private-placement/atlas/", "az://acct/cont/d/", "az://acct/cont/atlas/"} {
 		t.Run(uri, func(t *testing.T) {
 			h := newBrowseHarness(t)
-			fake := fakeAzureAccount{hierarchical: true, listings: new(atomic.Int32)}
+			fake := fakeAzureAccount{hierarchical: strings.HasSuffix(uri, "atlas/"), listings: new(atomic.Int32)}
 			var requests atomic.Int32
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)
@@ -206,6 +226,15 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 				}
 				if strings.HasPrefix(uri, "az://") {
 					fake.ServeHTTP(w, r)
+					return
+				}
+				switch r.URL.Path {
+				case "/storage/v1/b/fixture-data":
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, `{"kind":"storage#bucket","name":"fixture-data","location":"US-EAST4","locationType":"REGION"}`)
+					return
+				case "/storage/v1/b/private-placement":
+					w.WriteHeader(http.StatusForbidden)
 					return
 				}
 				if r.URL.Query().Get("prefix") != "atlas/" {
@@ -236,13 +265,19 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 			if requests.Load() == 0 {
 				t.Fatal("no provider requests")
 			}
-			if strings.HasPrefix(uri, "az://") {
+			if strings.HasPrefix(uri, "az://") && fake.hierarchical {
 				var failure *apierr.Error
 				if !errors.As(err, &failure) || failure.Code() != apierr.CodeStorageNotListable || fake.listings.Load() != 0 {
 					t.Fatalf("namespace refusal %v, listings %d", err, fake.listings.Load())
 				}
-			} else if err != nil || usage.Subtree.SizeBytes != 9 {
-				t.Fatalf("GCS usage %+v, %v", usage, err)
+			} else if err != nil || usage.Cost == nil || usage.Subtree.Files != 1 {
+				t.Fatalf("usage %+v, %v", usage, err)
+			} else if strings.HasPrefix(uri, "gs://fixture-data") {
+				if usage.Pricing == nil || usage.Pricing.Region != "us-east4" || usage.Pricing.Assumed || usage.Cost.BillableBytes != 9 {
+					t.Fatalf("public GCS placement: %+v, %+v", usage.Pricing, usage.Cost)
+				}
+			} else if usage.Pricing != nil || usage.Cost.MonthlyUSD != nil || usage.Cost.UnpricedObjects != 1 {
+				t.Fatalf("unknown placement: %+v, %+v", usage.Pricing, usage.Cost)
 			}
 		})
 	}
