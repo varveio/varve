@@ -603,7 +603,7 @@ const (
 
 // BucketUnreachableError is a Bucket's provider that refused a live read
 // or could not be reached, for a reason the contract names: access_denied,
-// not_found, network or host_not_found. It carries no provider message;
+// not_found, network, host_not_found or region_redirect. It carries no provider message;
 // Err does.
 type BucketUnreachableError struct {
 	Reason string
@@ -611,6 +611,9 @@ type BucketUnreachableError struct {
 	// Host is, for host_not_found, the host from the Bucket's settings
 	// that the resolver said does not exist; "" otherwise.
 	Host string
+
+	// Region is the reported S3 region for region_redirect, when known.
+	Region string
 
 	Err error
 }
@@ -640,7 +643,14 @@ func BucketUnreachable(id extid.StorageID, err error) error {
 		details["host"] = unreachable.Host
 	}
 
-	return apierr.Wrap(apierr.CodeStorageUnreachable, "the Bucket cannot be reached", details, err)
+	message := "the Bucket cannot be reached"
+	if unreachable.Reason == "region_redirect" {
+		message = RegionRedirectMessage(unreachable.Region)
+		if unreachable.Region != "" {
+			details["region"] = unreachable.Region
+		}
+	}
+	return apierr.Wrap(apierr.CodeStorageUnreachable, message, details, err)
 }
 
 // observe captures the paths scope names, as registered now, and reads

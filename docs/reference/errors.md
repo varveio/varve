@@ -20,7 +20,7 @@ Message: Names the member or parameter at fault as the command line spells it wh
 
 Steps:
 
-- For `storage add` of a folder refused on `settings.path`, explain which folders can be added. [Rules](../../api/v1/spec/cli/errors.md#the-folder-selection-step).
+- For `storage add` of a folder refused on `settings.path`, name the typed folder and explain which folders can be added. [Rules](../../api/v1/spec/cli/errors.md#the-folder-selection-step).
 - For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](../../api/v1/spec/cli/errors.md#the-cloud-account-selection-step).
 - For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](../../api/v1/spec/cli/errors.md#the-batch-size-step).
 
@@ -39,6 +39,7 @@ Steps:
 - After a leading `/` following a Filesystem slug, show how to name the path on the machine that owns the Filesystem. [Rules](../../api/v1/spec/cli/errors-paths.md#the-machine-path-step).
 - for a relative path after a machine slug or the machine alone where a path is required: `a path on MACHINE looks like: MACHINE:/…`
 - For a `..` after a link or an uninspectable component, ask for a path that names the intended folder directly. [Rules](../../api/v1/spec/cli/errors-paths.md#the-parent-component-step).
+- For a missing path on disk, show its parent folder. [Rules](../../api/v1/spec/cli/errors-paths.md#a-missing-path-on-disk).
 - For `ls` with `not_in_inventory`, where live listing applies, show how to list the path live. [Rules](../../api/v1/spec/cli/errors-paths.md#the-live-read-after-a-missing-inventory-entry).
 
 Made by the command line: For `HEAD:REST`, with `details.path` the `REST`. For a `..` after a symbolic link or after a component that cannot be inspected, with `details.path` the word as it was typed and `details.reason` `dotdot_across_link`, the same for both.
@@ -270,6 +271,7 @@ Sentence: Print `SLUG cannot be reached: ` followed by the reason. [Rules](../..
 
 Steps:
 
+- For an S3 region redirect, show how to correct or look up the region. [Rules](../../api/v1/spec/cli/errors-storage.md#the-unreachable-storage-sentence).
 - for a Filesystem: `to see its disks: varve machine check`
 - When the S3 host cannot be found, suggest changing the region or adding the Bucket with another endpoint. [Rules](../../api/v1/spec/cli/errors-storage.md#steps-for-an-unknown-host).
 

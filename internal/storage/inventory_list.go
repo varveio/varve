@@ -128,7 +128,18 @@ type ListingOutcome struct {
 	// not resolve; "" otherwise.
 	Host string
 
+	// Region is the S3 region reported for a region_redirect, when known.
+	Region string
+
 	Interrupted bool
+}
+
+// RegionRedirectMessage describes the S3 redirect using its reported region when known.
+func RegionRedirectMessage(region string) string {
+	if region != "" {
+		return "the bucket is in another region (" + region + ")"
+	}
+	return "the bucket is in another region"
 }
 
 // ListingRunner runs the lister Varve ships for one inventory, whose files

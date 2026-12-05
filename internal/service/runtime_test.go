@@ -4,6 +4,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -48,6 +50,15 @@ func TestResolveHomeDefaultsToHomeDirectory(t *testing.T) {
 	}
 	if want := filepath.Join(home, ".varveio", "inventories"); got.InventoriesDirectory() != want {
 		t.Fatalf("InventoriesDirectory() = %q, want %q", got.InventoriesDirectory(), want)
+	}
+}
+
+func TestResolveHomeWithoutUserHome(t *testing.T) {
+	testtemp.Home(t, "", "")
+	_, err := ResolveHome()
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeUnavailable || !strings.Contains(failure.Message(), "set VARVE_HOME") {
+		t.Fatalf("ResolveHome() error = %v, want UNAVAILABLE with record folder guidance", err)
 	}
 }
 

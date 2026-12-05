@@ -13,6 +13,7 @@ import (
 
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/database"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 )
 
@@ -119,6 +120,17 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 		return 0, fmt.Errorf("read database schema version: %w", err)
 	}
 
+	// An unstamped database may use goose's table name for unrelated columns.
+	if applicationID == 0 && objects.versioned {
+		matches, err := hasGooseColumns(ctx, tx)
+		if err != nil {
+			return 0, fmt.Errorf("read database schema version: %w", err)
+		}
+		if !matches {
+			return 0, foreignApplicationIDError(path, applicationID)
+		}
+	}
+
 	var version sql.NullInt64
 	if objects.versioned {
 		value, err := sqlcgen.New(tx).ReadSchemaVersion(ctx)
@@ -140,11 +152,13 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 			return 0, fmt.Errorf("read database schema version: %w", err)
 		}
 		if !recoverable {
-			return 0, fmt.Errorf("database %s holds tables and no schema version, so it is not a record this binary can open; move it aside or choose another home", path)
+			message := fmt.Sprintf("database %s holds tables and no schema version, so it is not a record this binary can open. Set VARVE_HOME to another record folder", path)
+			return 0, apierr.New(apierr.CodeUnavailable, message, nil)
 		}
 	}
 	if version.Int64 > latestSchemaVersion {
-		return 0, fmt.Errorf("database schema version %d is newer than supported version %d; use a compatible varve binary or choose a fresh record", version.Int64, latestSchemaVersion)
+		message := fmt.Sprintf("%s: schema version %d is newer than supported version %d. Use the newer Varve that wrote this record or set VARVE_HOME to another record folder", path, version.Int64, latestSchemaVersion)
+		return 0, apierr.New(apierr.CodeUnavailable, message, nil)
 	}
 	if version.Int64 != 0 && version.Int64 < latestSchemaVersion {
 		return 0, fmt.Errorf("database schema version %d is older than supported version %d and is not upgraded", version.Int64, latestSchemaVersion)

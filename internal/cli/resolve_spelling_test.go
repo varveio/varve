@@ -206,6 +206,10 @@ func TestRefusalAfterPlacingNamesTheStorage(t *testing.T) {
 			notRegistered("audit") + "  to read the storage audit: varve show audit:\n"},
 		{"a missing folder in a live Filesystem, flags kept", []string{"du", "audit", "-d", "1"},
 			missingFolder + "  to read the storage audit: varve du --depth 1 audit:\n"},
+		{"ls names the missing path and its parent", []string{"ls", "./missing"},
+			"error: no such path on disk: work:missing\n  to see what is there: varve ls work:\n"},
+		{"summary names the missing path and its parent", []string{"summary", "./missing"},
+			"error: no such path on disk: work:missing\n  to see what is there: varve ls work:\n"},
 		{"the same bare slug twice would change the relink source", []string{"relink", "audit", "audit"},
 			notRegistered("audit")},
 		{"a placed bare slug as the relink source", []string{"relink", "work", "work:moved"},
@@ -222,8 +226,7 @@ func TestRefusalAfterPlacingNamesTheStorage(t *testing.T) {
 	}
 	for _, c := range cases {
 		stdout, stderr, status := noteSession(t, home)(c.args...)
-		wantSource := c.args[0] == "du"
-		if status != 1 || stderr != c.want || wantSource && !strings.HasPrefix(stdout, "Listed live at ") || !wantSource && stdout != "" {
+		if status != 1 || stderr != c.want || stdout != "" {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q, want exit 1 and stderr %q", c.name, status, stdout, stderr, c.want)
 		}
 	}

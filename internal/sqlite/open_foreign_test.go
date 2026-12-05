@@ -169,7 +169,7 @@ func TestOpenRefusesNegativeApplicationIDAsSigned(t *testing.T) {
 		_ = store.Close()
 		t.Fatal("Open succeeded on a foreign database")
 	}
-	want := "database " + path + " carries application ID -1, not varve's, so it is not a record this binary can open; move it aside or choose another home"
+	want := "database " + path + " carries application ID -1, not varve's, so it is not a record this binary can open. Set VARVE_HOME to another record folder"
 	if err.Error() != want {
 		t.Errorf("Open error = %q, want %q", err, want)
 	}
@@ -193,7 +193,7 @@ func TestValidateSchemaVersionRefusesForeignIDBeforeGoose(t *testing.T) {
 	defer db.Close()
 
 	_, err = validateSchemaVersion(t.Context(), db, path)
-	want := "database " + path + " carries application ID 42, not varve's, so it is not a record this binary can open; move it aside or choose another home"
+	want := "database " + path + " carries application ID 42, not varve's, so it is not a record this binary can open. Set VARVE_HOME to another record folder"
 	if err == nil || err.Error() != want {
 		t.Errorf("validateSchemaVersion error = %v, want %q", err, want)
 	}

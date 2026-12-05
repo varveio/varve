@@ -182,7 +182,7 @@ For example, run `varve storage add s3://example-archive --s3-region eu-west-1 -
 If the lookup is skipped, Varve keeps the location you supplied.
 
 An S3 lookup honors `--anonymous`. A GCS lookup uses credentials even with `--anonymous`.
-For a recorded S3 region, see [Troubleshoot an S3 redirect](troubleshooting.md#bucket-children-producer-is-unavailable).
+For a recorded S3 region, see [Troubleshoot an S3 redirect](troubleshooting.md#the-bucket-is-in-another-region).
 
 ## Check it worked
 

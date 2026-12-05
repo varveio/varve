@@ -108,6 +108,7 @@ at the help of the command typed, and never the usage itself:
 | a flag that must be given (the flag's `required`) is not | `varve COMMAND needs --NAME` |
 | a flag without its value | `--NAME needs FORM` |
 | a flag's value of the wrong form: not a whole number, not `KEY=VALUE`, a size, time or duration that cannot be read, a word outside the flag's `one_of` | `--NAME needs FORM, got "VALUE"` |
+| An empty tag value in `tag TARGET KEY=`, `edit TARGET --tag KEY=` or `register TARGET --tag KEY=` | Before resolving TARGET, print `tag "KEY" needs a value`. |
 | two flags that exclude each other (the entry's `excludes`, named in that order), or one key set and removed in one call | `--A and --B cannot be used together` |
 | a flag given without the flag it needs (the entry's `needs`) | `--A needs --B` |
 | on `tag`, a flag of the other form: `--no-refresh` in the list form, which is `--list` and also no operand at all; `--include-varve`, `--limit` or `--all` in the form with TARGET | as the two rows above, with `--list` the other flag whether or not it was typed: `--list and --no-refresh cannot be used together`; `--include-varve needs --list`, `--limit needs --list`, `--all needs --list`. This row is the whole rule for which form takes those three flags, none of which has a `needs` in the entry: each belongs to the list form, with `--list` typed or without, and to no other. It decides the form a flag belongs to and nothing else about it: in the list form the entry's `excludes` holds as it does in every command, so `varve tag --limit 10 --all` is the mistake `--limit and --all cannot be used together`, as `varve tag --list --limit 10 --all` is, and `listTagKeys` is not called |
@@ -194,6 +195,10 @@ For a URI that names several Buckets, the CLI prints `URI names N Buckets (SLUG,
 | Source of the error | Sentence |
 |---|---|
 | The server answered | Use its message, with or without an endpoint. For an unwritable record, print `the record cannot be written: ` and the reason, through `--endpoint` as on the record’s own machine. |
+| Without an endpoint, the user home is unset and no `VARVE_HOME` was given | Report the missing home and ask the user to set `VARVE_HOME`. |
+| The local record file is unreadable as a database or belongs to another application | Name the file and explain how to choose another record folder. |
+| SQLite reports damage while opening the local record | Name the file, say it may be damaged and point to the restore guide. |
+| A newer Varve wrote the local record | Name the file and advise using that version or setting `VARVE_HOME` to another record folder. |
 | An endpoint was given and no answer came because the connection failed or the socket is absent | The CLI prints `the server at ENDPOINT cannot be reached`. Example: `the server at http://127.0.0.1:1 cannot be reached`. |
 
 ## The registered path step
@@ -204,6 +209,7 @@ Print `to keep what can be read, as a lower bound: leave out --require-full`.
 ## The folder selection step
 
 When `storage add` of a folder returns `details.field` equal to `settings.path`, print advice without a command.
+In the sentence, print the quoted PATH operand in place of `"settings.path"`.
 Use `to add a folder: choose an existing folder that is not a symbolic link`.
 
 ## The cloud account selection step

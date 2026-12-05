@@ -150,7 +150,7 @@ func (resolver *refreshObserverResolver) bindBucket(ctx context.Context, id exti
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, bucketProviderFailure("configure", unloadableCredentials(configuration.Provider, err))
+		return nil, bucketProviderFailure(configuration.Provider, "configure", unloadableCredentials(configuration.Provider, err))
 	}
 
 	return &bucketObserver{lister: lister, version: resolver.version, provider: configuration.Provider, walkRefused: swathsource.WalkRefused(bucket)}, nil

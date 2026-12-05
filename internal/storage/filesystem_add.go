@@ -18,6 +18,9 @@ import (
 	"github.com/varveio/varve/internal/mounts"
 )
 
+// ErrFolderSymlink means the selected folder itself is a symbolic link.
+var ErrFolderSymlink = errors.New("the selected folder is a symbolic link")
+
 // NewFilesystem is a Filesystem that createStorage adds, as the request
 // states it: a folder on the server's machine, whose mount is the
 // Filesystem. A nil member was not stated: a new Filesystem takes its
@@ -349,6 +352,9 @@ func (s *Service) mountedFolder(ctx context.Context, folder, field string) (moun
 	cleaned := filepath.Clean(folder)
 	locator := fileLocator(filepath.ToSlash(cleaned))
 	inspected, err := s.files.InspectFilesystem(locator)
+	if errors.Is(err, ErrFolderSymlink) {
+		return mountedFolder{}, invalidBucketMember(field, "is a symbolic link")
+	}
 	if err != nil {
 		return mountedFolder{}, invalidBucketMember(field, "is not an existing folder, or is a symbolic link")
 	}

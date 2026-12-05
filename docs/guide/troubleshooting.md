@@ -98,18 +98,22 @@ If the Bucket permits public listing, retry with `--anonymous`.
 If it requires credentials, use the provider setup in [Add a bucket](add-a-bucket.md).
 The verbose trace covers Varve's API calls and leaves out the provider's response.
 
+## The bucket is in another region
+
+> `error: archive cannot be reached: the bucket is in another region (eu-west-1)`
+
+S3 reported a different region from the one you recorded. Run `varve storage edit archive --s3-region eu-west-1` and retry the live read or inventory.
+If the message gives no region, repeat your original `storage add` with `--lookup-location` to check the recorded location.
+
 ## bucket children producer is unavailable
 
-> `bucket children producer is unavailable`
+> `error: bucket children producer is unavailable`
 
-One cause is an S3 redirect to another region during live `ls`, `du` or `summary`.
-For the same redirect, `inventory create` reports `the listing failed because of its configuration`.
+On a live S3 read, this can mean the endpoint rejected the listing request without giving Varve a more specific reason.
+Check the endpoint and region in `varve storage show archive`. Some S3-compatible services reject an unsupported listing parameter or report a signing-region mismatch only in the response body.
 
-An ordinary add records the region you supply. To check for a region mismatch, repeat the add with `--lookup-location`.
-If the regions differ, Varve reports `archive is recorded already, and its --s3-region is not the one this add would record`.
-
-Compare `varve storage show archive` with the region in the S3 bucket properties.
-If S3 shows `eu-west-1`, run `varve storage edit archive --s3-region eu-west-1` and retry the listing.
+Repeat your original `storage add` with `--lookup-location` to check the region.
+Run the failed command with `-v` to see which Varve API request failed. The trace omits the provider’s response.
 
 ## Not in use because:
 

@@ -530,6 +530,10 @@ func (s *session) describeUnreachable(ctx context.Context, details failureDetail
 		"access_denied":     "access was denied",
 		"network":           "the provider could not be reached",
 	}[cause]
+	if cause == "region_redirect" {
+		label := s.storageLabel(ctx, details.text("storage_id"))
+		return failureText{sentence: label + " cannot be reached: " + message.sentence, steps: []step{regionRepair(label, details)}}
+	}
 	if cause == "host_not_found" {
 		return s.describeHostNotFound(ctx, details)
 	}
@@ -559,6 +563,13 @@ func (s *session) describeUnreachable(ctx context.Context, details failureDetail
 	}
 
 	return text
+}
+
+func regionRepair(slug string, details failureDetails) step {
+	if region := details.text("region"); region != "" {
+		return step{"to fix the region", commandLine(programName+" storage edit", slug, "--s3-region", region)}
+	}
+	return step{"to check the region", "repeat storage add with --lookup-location"}
 }
 
 func bucketAccessDeniedReason(anonymous bool) string {
@@ -633,6 +644,9 @@ func (s *session) describeInvalidRequest(details failureDetails, message failure
 
 	switch {
 	case command == "storage add" && field == "settings.path":
+		if rest, found := strings.CutPrefix(message.sentence, `"settings.path" `); found {
+			message.sentence = fmt.Sprintf("%q %s", displayWord(s.command.Flags().Arg(0)), rest)
+		}
 		message.steps = []step{{"to add a folder", "choose an existing folder that is not a symbolic link"}}
 	case (command == "storage add" || command == "storage edit") && field == "cloud_account_id":
 		if needs, ok := s.link.otherProvider(); ok {

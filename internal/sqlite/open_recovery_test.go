@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/pressly/goose/v3/database"
+	"github.com/varveio/varve/internal/apierr"
 )
 
 // recordOpen is one of the two ways the production path opens a record.
@@ -88,7 +90,9 @@ func TestOpenRefusesADatabaseItCannotRecover(t *testing.T) {
 		namesFile bool
 		sidecar   string
 	}{
-		{name: "not a SQLite database", leave: leaveTextFile, refusal: "ping database for schema validation: file is not a database"},
+		{name: "not a SQLite database", leave: leaveTextFile, refusal: "is not a readable Varve record; set VARVE_HOME to another record folder", namesFile: true},
+		{name: "damaged record", leave: leaveDamagedRecord, refusal: "may be damaged. To restore the record from a backup, see https://github.com/varveio/varve/blob/main/docs/guide/restore.md", namesFile: true},
+		{name: "unrelated table named goose_db_version", leave: leaveUnrelatedVersionTable, refusal: "Set VARVE_HOME", namesFile: true},
 		{name: "tables without a version table", leave: leaveTablesWithoutVersion, refusal: "is not a record this binary can open", namesFile: true},
 		{name: "version 0 beside tables", leave: leaveTablesAtVersionZero, refusal: "is not a record this binary can open", namesFile: true},
 		{name: "empty version table", leave: leaveEmptyVersionTable, refusal: "is not a record this binary can open", namesFile: true},
@@ -100,7 +104,7 @@ func TestOpenRefusesADatabaseItCannotRecover(t *testing.T) {
 		{name: "version table with another column", leave: leaveVersionTableWithExtraColumn, refusal: "is not a record this binary can open", namesFile: true},
 		{name: "sequence row goose does not leave", leave: leaveEditedSequence, refusal: "is not a record this binary can open", namesFile: true},
 		{name: "foreign table in WAL", leave: leaveForeignWAL, refusal: "is not a record this binary can open", namesFile: true, sidecar: "-wal"},
-		{name: "version 999 in WAL", leave: leaveNewerWAL, refusal: "schema version 999 is newer than supported", sidecar: "-wal"},
+		{name: "version 999 in WAL", leave: leaveNewerWAL, refusal: "schema version 999 is newer than supported", namesFile: true, sidecar: "-wal"},
 		{name: "foreign file with hot journal", leave: leaveHotJournal, refusal: "is accessible and writable", sidecar: "-journal"},
 	}
 
@@ -125,6 +129,10 @@ func TestOpenRefusesADatabaseItCannotRecover(t *testing.T) {
 				}
 				if store != nil {
 					defer store.Close()
+				}
+				var failure *apierr.Error
+				if !errors.As(err, &failure) || failure.Code() != apierr.CodeUnavailable {
+					t.Errorf("open error = %v, want UNAVAILABLE", err)
 				}
 				if state.namesFile && err != nil && !strings.Contains(err.Error(), path) {
 					t.Errorf("refusal %q does not name %s", err, path)
@@ -342,12 +350,26 @@ func copyLiveWAL(t *testing.T, source, path string) {
 	}
 }
 
+func leaveDamagedRecord(t *testing.T, path string) {
+	t.Helper()
+	data := readFixtureFile(t, freshRecord(t))
+	data[100] = 0xff // Invalid b-tree page type on the first page, past the database header.
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func leaveTextFile(t *testing.T, path string) {
 	t.Helper()
 
 	if err := os.WriteFile(path, bytes.Repeat([]byte("not a database\n"), 100), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func leaveUnrelatedVersionTable(t *testing.T, path string) {
+	t.Helper()
+	runForeignStatements(t, path, "CREATE TABLE goose_db_version (name TEXT)")
 }
 
 func leaveTablesWithoutVersion(t *testing.T, path string) {

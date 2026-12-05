@@ -56,6 +56,9 @@ vocabulary:
   listing-failed-network:
     term: Network
     sentence: The listing failed with a network error.
+  listing-failed-region-redirect:
+    term: Wrong region
+    sentence: The bucket is in another region.
   listing-failed-configuration:
     term: Configuration
     sentence: The listing is not configured correctly.

@@ -906,7 +906,7 @@ commands:
         help: The path to tag
       - name: KEY=VALUE
         repeatable: true
-        help: A tag to set
+        help: A tag to set, with a nonempty value
     flags:
       - name: list
         help: List tag keys or list the values for KEY
@@ -2656,6 +2656,9 @@ vocabulary:
   listing-failed-network:
     term: Network
     sentence: The listing failed with a network error.
+  listing-failed-region-redirect:
+    term: Wrong region
+    sentence: The bucket is in another region.
   listing-failed-configuration:
     term: Configuration
     sentence: The listing is not configured correctly.
@@ -2868,7 +2871,7 @@ errors:
     sentence: 'Use the server’s message unless the requested cloud account belongs to another provider. For a URI naming several Buckets, ask for one slug. [Rules](spec/cli/errors.md#the-invalid-request-sentence).'
     message: 'Names the member or parameter at fault as the command line spells it where it has a flag (`--s3-region`), otherwise as the contract does.'
     steps:
-      - 'For `storage add` of a folder refused on `settings.path`, explain which folders can be added. [Rules](spec/cli/errors.md#the-folder-selection-step).'
+      - 'For `storage add` of a folder refused on `settings.path`, name the typed folder and explain which folders can be added. [Rules](spec/cli/errors.md#the-folder-selection-step).'
       - 'For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](spec/cli/errors.md#the-cloud-account-selection-step).'
       - 'For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](spec/cli/errors.md#the-batch-size-step).'
     made_by_the_command_line: 'For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch. A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.'
@@ -2879,6 +2882,7 @@ errors:
       - 'After a leading `/` following a Filesystem slug, show how to name the path on the machine that owns the Filesystem. [Rules](spec/cli/errors-paths.md#the-machine-path-step).'
       - 'for a relative path after a machine slug or the machine alone where a path is required: `a path on MACHINE looks like: MACHINE:/…`'
       - 'For a `..` after a link or an uninspectable component, ask for a path that names the intended folder directly. [Rules](spec/cli/errors-paths.md#the-parent-component-step).'
+      - 'For a missing path on disk, show its parent folder. [Rules](spec/cli/errors-paths.md#a-missing-path-on-disk).'
       - 'For `ls` with `not_in_inventory`, where live listing applies, show how to list the path live. [Rules](spec/cli/errors-paths.md#the-live-read-after-a-missing-inventory-entry).'
     made_by_the_command_line: 'For `HEAD:REST`, with `details.path` the `REST`. For a `..` after a symbolic link or after a component that cannot be inspected, with `details.path` the word as it was typed and `details.reason` `dotdot_across_link`, the same for both.'
   - code: INVALID_KEY
@@ -2981,6 +2985,7 @@ errors:
   - code: STORAGE_UNREACHABLE
     sentence: 'Print `SLUG cannot be reached: ` followed by the reason. [Rules](spec/cli/errors-storage.md#the-unreachable-storage-sentence).'
     steps:
+      - 'For an S3 region redirect, show how to correct or look up the region. [Rules](spec/cli/errors-storage.md#the-unreachable-storage-sentence).'
       - 'for a Filesystem: `to see its disks: varve machine check`'
       - 'When the S3 host cannot be found, suggest changing the region or adding the Bucket with another endpoint. [Rules](spec/cli/errors-storage.md#steps-for-an-unknown-host).'
   - code: ON_OTHER_MACHINE

@@ -34,7 +34,7 @@ The CLI refuses the following spellings of `HEAD` as [command-line mistakes](err
 
 - `file`, `s3`, `gs` or `az` without `//` after the colon.
 - A word shaped like a cloud account ID or an inventory ID.
-- A single letter anywhere except on Windows.
+- A single letter anywhere except on Windows. When nothing follows the colon, print `no storage can be called "HEAD": single letters are reserved for Windows drives`.
 - Any other reserved scheme slug, whatever follows the colon. [`Slug`](../api/schemas/Slug.md) lists `varve`, `http`, `https`, `ftp`, `sftp`, `ssh`, `nfs`, `smb`, `hdfs`, `abfs` and `abfss`.
 
 The CLI refuses `http:x` here and `http://example.com/x` under [form 1](#choose-the-target-form). Neither can address a key of a Bucket called `http`.

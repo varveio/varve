@@ -14,6 +14,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -73,8 +74,18 @@ func (s *session) readingLive() bool {
 
 func (s *session) liveReadRefusal(at resolved, word string, err error) error {
 	var failure *apierr.Error
-	if s.app.format == formatJSON || !errors.As(err, &failure) ||
-		failure.Code() != apierr.CodeInventoryNotUsable || failure.Details()["reason"] != "outside_prefix" ||
+	if s.app.format == formatJSON || !errors.As(err, &failure) {
+		return err
+	}
+	if at.storage.Kind == apiv1.StorageKindFilesystem && failure.Code() == apierr.CodeInvalidPath && failure.Message() == localfs.ListingMissingPathMessage {
+		spell := at.shown
+		if s.app.format == formatTSV {
+			spell = at.at
+		}
+		text := missingPathText("on disk", printableTarget(spell(at.path)), spell(duParent(at.storage.Kind, at.path)))
+		return explained(failure, text)
+	}
+	if failure.Code() != apierr.CodeInventoryNotUsable || failure.Details()["reason"] != "outside_prefix" ||
 		at.storage.Kind != apiv1.StorageKindFilesystem || !at.storage.LiveListing {
 		return err
 	}

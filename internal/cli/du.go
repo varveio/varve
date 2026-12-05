@@ -189,12 +189,12 @@ func duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error {
 		if usage.Coverage == apiv1.CoverageTruncated {
 			return nil
 		}
-		message := "no such path in this inventory: "
+		source := "in this inventory"
 		if usage.InventoryID == nil && at.storage.Kind == apiv1.StorageKindFilesystem {
-			message = "no such path on disk: "
+			source = "on disk"
 		}
-		return newFailure(apierr.CodeInvalidPath, nil, message+target,
-			step{"to see what is there", commandLine(programName+" ls", above)})
+		text := missingPathText(source, target, above)
+		return newFailure(apierr.CodeInvalidPath, nil, text.sentence, text.steps...)
 	}
 
 	inFolder := step{"to see it in its folder", commandLine(programName+" ls", above)}
@@ -214,6 +214,11 @@ func duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error {
 	}
 
 	return nil
+}
+
+func missingPathText(source, target, parent string) failureText {
+	return failureText{sentence: "no such path " + source + ": " + target,
+		steps: []step{{"to see what is there", commandLine(programName+" ls", parent)}}}
 }
 
 // shown is another path of the same storage as du's table and wide and
@@ -355,6 +360,9 @@ func (s *session) writeDuSource(now time.Time, usage apiv1.PathUsage, newer bool
 // writeDu writes du's rows and the notes under them; after writes the
 // notes that du prints next, which the adaptive view leaves room for.
 func (s *session) writeDu(now time.Time, at resolved, usage apiv1.PathUsage, byClass bool, refusal error, after func() error) error {
+	if refusal != nil && usage.Kind == nil && usage.InventoryID == nil && at.storage.Kind == apiv1.StorageKindFilesystem && s.app.format != formatTSV {
+		return refusal
+	}
 	if usage.Largest != nil && len(*usage.Largest) > 0 && refusal == nil {
 		return s.writeDuView(now, at, usage, *usage.Largest, after)
 	}

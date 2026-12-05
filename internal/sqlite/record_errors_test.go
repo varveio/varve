@@ -153,15 +153,15 @@ func TestOpenExistingUnreadableRecord(t *testing.T) {
 // TestClassifyRecordErrorFromTheSystem classifies a failure the operating
 // system reports under SQLite.
 func TestClassifyRecordErrorFromTheSystem(t *testing.T) {
-	const folder = "/records/home"
+	folder := filepath.FromSlash("/records/home")
 	for _, tc := range []struct {
 		cause error
 		want  string
 	}{
 		{syscall.EIO, "the disk holding the record may be full or failing"},
-		{syscall.EROFS, "check that the record folder /records/home is accessible and writable"},
+		{syscall.EROFS, "check that the record folder " + folder + " is accessible and writable"},
 	} {
-		err := classifyRecordError(fmt.Errorf("write the record: %w", tc.cause), folder)
+		err := classifyRecordError(fmt.Errorf("write the record: %w", tc.cause), filepath.Join(folder, "varve.db"))
 
 		var portable *apierr.Error
 		if !errors.As(err, &portable) || portable.Code() != apierr.CodeUnavailable || portable.Message() != tc.want {

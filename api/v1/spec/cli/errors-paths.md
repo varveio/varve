@@ -98,6 +98,11 @@ Print `if you meant the machine's path: MACHINE:REST`. MACHINE is the slug of th
 If a `..` follows a symbolic link or a component that cannot be inspected, print this step after [the sentence](#the-invalid-path-sentence).
 The step is advice, not a command: `to name the folder you mean: type its path without ..`.
 
+## A missing path on disk
+
+When a live Filesystem read by `ls` or `summary` finds the path missing, print `no such path on disk: TARGET`.
+Give the same parent folder step as [du](commands/du.md).
+
 ## The live read after a missing inventory entry
 
 For `ls` with `not_in_inventory`, apply the [live-listing step](errors-inventories.md#the-live-listing-step) of `INVENTORY_REQUIRED`.

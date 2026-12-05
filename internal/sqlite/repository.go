@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"io/fs"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -192,7 +193,7 @@ func classify(err error) error {
 	return classifyRecordError(err, "")
 }
 
-func classifyRecordError(err error, folder string) error {
+func classifyRecordError(err error, path string) error {
 	if err == nil {
 		return nil
 	}
@@ -207,21 +208,25 @@ func classifyRecordError(err error, folder string) error {
 
 	var message string
 	switch {
+	case path != "" && primary == sqlite3.SQLITE_CORRUPT:
+		message = path + " may be damaged. To restore the record from a backup, see https://github.com/varveio/varve/blob/main/docs/guide/restore.md"
+	case path != "" && primary == sqlite3.SQLITE_NOTADB:
+		message = path + " is not a readable Varve record; set VARVE_HOME to another record folder"
 	case primary == sqlite3.SQLITE_BUSY || primary == sqlite3.SQLITE_LOCKED:
 		message = "store is busy"
 	case primary == sqlite3.SQLITE_FULL || errors.Is(err, syscall.ENOSPC):
 		message = "the disk holding the record is full"
 	case primary == sqlite3.SQLITE_IOERR || errors.Is(err, syscall.EIO):
 		message = "the disk holding the record may be full or failing"
-	case primary == sqlite3.SQLITE_READONLY && folder == "":
+	case primary == sqlite3.SQLITE_READONLY && path == "":
 		// SQLite reports a write through a store opened only for reading
 		// and one through a read-only database file with the same code.
 		message = "the record cannot be written: it was opened only for reading, or its file is read-only"
 	case primary == sqlite3.SQLITE_READONLY || primary == sqlite3.SQLITE_CANTOPEN ||
 		errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS):
 		message = "check that the record folder"
-		if folder != "" {
-			message += " " + folder
+		if path != "" {
+			message += " " + filepath.Dir(path)
 		}
 		message += " is accessible and writable"
 	default:

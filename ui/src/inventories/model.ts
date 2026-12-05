@@ -108,6 +108,7 @@ const failureReasons: Record<string, string> = {
   unknown: vocabulary["listing-failed-unknown"].sentence,
   incomplete: "The listing ended without covering the storage or the requested prefix.",
   not_listable: "Varve does not list this storage.",
+  region_redirect: vocabulary["listing-failed-region-redirect"].sentence,
   host_not_found: vocabulary["listing-failed-host-not-found"].sentence,
 };
 
@@ -143,6 +144,10 @@ function failedState(error: ErrorBody | null, anonymous: boolean): Pick<Inventor
   const reason = error.code === "LISTING_FAILED" ? error.details.reason : undefined;
   if (reason === "access_denied" && anonymous) {
     return { shown: "Access was refused to a listing without credentials: the storage may not be public.", detail: null };
+  }
+  const region = error.details.region;
+  if (reason === "region_redirect" && typeof region === "string" && region) {
+    return { shown: `The bucket is in another region (${region}).`, detail: null };
   }
   const host = error.details.host;
   if (reason === "host_not_found" && typeof host === "string") {

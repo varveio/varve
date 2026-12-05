@@ -130,6 +130,8 @@ func (g grammar) readOperand(word string, writing bool) (typedTarget, error) {
 
 	head, tail := word[:colon], word[colon+1:]
 	switch {
+	case tail == "" && len(head) == 1 && fileuri.IsDriveLetter(head[0]):
+		return typedTarget{}, mistakef("no storage can be called %q: single letters are reserved for Windows drives", head)
 	case storage.ReservedSlug(head), otherIDShape.MatchString(head):
 		return typedTarget{}, notATarget
 	case !idShape.MatchString(head) && !slugShape.MatchString(head):

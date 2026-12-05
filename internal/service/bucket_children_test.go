@@ -214,6 +214,27 @@ func TestBucketChildrenSourceTruncatesLivePageAtItsBudget(t *testing.T) {
 	}
 }
 
+// TestRedirectRegion pins the diagnostic produced by Swath v0.5.0-rc.4's
+// internal S3 client.Error, including its optional message and request ID.
+func TestRedirectRegion(t *testing.T) {
+	const redirect = "S3 301 PermanentRedirect"
+	const advice = " (the bucket is in us-east-1: give --s3-region us-east-1)"
+	for _, test := range []struct{ name, message, want string }{
+		{"redirect", redirect + advice, "us-east-1"},
+		{"malformed authorization", "S3 400 AuthorizationHeaderMalformed: wrong region" + advice + " (request id scenario)", "us-east-1"},
+		{"no advice", redirect, ""},
+		{"ambiguous advice", redirect + ": elsewhere" + advice + advice, ""},
+		{"mismatched region", redirect + " (the bucket is in us-east-1: give --s3-region us-west-2)", ""},
+		{"invalid token", redirect + " (the bucket is in wrong region: give --s3-region wrong region)", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := redirectRegion(test.message); got != test.want {
+				t.Errorf("redirectRegion(%q) = %q, want %q", test.message, got, test.want)
+			}
+		})
+	}
+}
+
 func TestBucketChildrenSourceSanitizesProviderErrors(t *testing.T) {
 	source := newListingSource(nil)
 	for _, test := range []struct {

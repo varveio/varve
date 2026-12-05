@@ -47,6 +47,9 @@ func (a *app) newEdit() *cobra.Command {
 		if err := flags.checkSetAndRemoved(); err != nil {
 			return err
 		}
+		if err := flags.checkTagValues(); err != nil {
+			return err
+		}
 		typed, err := a.readWriteTarget(args[0])
 		if err != nil {
 			return err

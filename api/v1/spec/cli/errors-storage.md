@@ -99,7 +99,11 @@ Inside a registration receipt (`refresh.error`), `register` prints the message i
 | `access_denied` on a signed Bucket read or location lookup | `access was denied or credentials were unavailable. Check the bucket policy and the credentials available to the Varve server (or the command when no server is used).` |
 | `access_denied` on an anonymous Bucket read or location lookup | `anonymous listing was denied, so check that this bucket allows public listing.` |
 | Other `access_denied`, including when the storage cannot be read | `access was denied` |
+| `region_redirect` | `the bucket is in another region`. Append ` (REGION)` when the provider reported a region. |
 | Provider unreachable | `the provider could not be reached` |
+
+For `region_redirect`, print `to fix the region: varve storage edit SLUG --s3-region REGION` when `details.region` is present.
+Otherwise print `to check the region: repeat storage add with --lookup-location`.
 
 For S3, GCS and Azure, use the Bucket's `access_denied` wording for both explicit and implicit live reads.
 This includes `ls`, `du` and `summary` with `--live` or with no inventory in use. Print no separate step.

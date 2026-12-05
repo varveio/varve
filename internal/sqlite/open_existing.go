@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 )
 
 // OpenExisting opens for writing the database at path when it is there and
@@ -21,7 +20,7 @@ import (
 // version is refused.
 func OpenExisting(ctx context.Context, path string) (*Store, error) {
 	store, err := openExisting(ctx, path, newStore)
-	return store, classifyRecordError(err, filepath.Dir(path))
+	return store, classifyRecordError(err, path)
 }
 
 // openExisting refuses the record through a read-only connection before it

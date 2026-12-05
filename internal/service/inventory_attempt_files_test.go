@@ -25,6 +25,7 @@ func TestOnlyAProviderRefusalFailsAResumableRun(t *testing.T) {
 	}{
 		{cause: "access_denied", want: storage.ListingOutcome{Failed: true, Reason: "access_denied"}},
 		{cause: "auth", want: storage.ListingOutcome{Failed: true, Reason: "access_denied"}},
+		{cause: "region_redirect", want: storage.ListingOutcome{Failed: true, Reason: "region_redirect"}},
 		{cause: "not_found", want: storage.ListingOutcome{Failed: true, Reason: "not_found"}},
 		{cause: "", want: storage.ListingOutcome{Interrupted: true, Reason: "unknown"}},
 	} {

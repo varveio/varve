@@ -36,6 +36,9 @@ func TestRefusedValueRedacted(t *testing.T) {
 	}{
 		{[]string{"find", "--min-size", secret}, `--min-size needs SIZE, got "s3://[redacted]@b"`},
 		{[]string{"ls", "-o", secret}, `varve ls has no -o s3://[redacted]@b`},
+		{[]string{"tag", "work:", secret + "="}, `tag "s3://[redacted]@b" needs a value`},
+		{[]string{"edit", "work:", "--tag", secret + "="}, `tag "s3://[redacted]@b" needs a value`},
+		{[]string{"register", "work:", "--tag", secret + "="}, `tag "s3://[redacted]@b" needs a value`},
 		{[]string{"tag", "work:", secret}, `varve tag needs KEY=VALUE, got "s3://[redacted]@b"`},
 		{[]string{"storage", "add", "s3://b", "--s3-region", secret}, `--s3-region needs an AWS region such as us-east-1, got "s3://[redacted]@b"`},
 		{[]string{"register", "work:", "-f", secret}, `s3://[redacted]@b: it cannot be read`},

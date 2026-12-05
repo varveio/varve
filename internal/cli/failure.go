@@ -144,11 +144,11 @@ func writeMessageText(writer io.Writer, kind string, text failureText) {
 
 // warn writes a warning on standard error unless the format is json or
 // tsv.
-func (a *app) warn(command *cobra.Command, sentence string) {
+func (a *app) warn(command *cobra.Command, sentence string, steps ...step) {
 	if a.format == formatJSON || a.format == formatTSV {
 		return
 	}
-	a.writeDiagnostic(command.ErrOrStderr(), "warning", false, "", failureText{sentence: sentence, steps: a.connected(command, nil)}, nil, nil)
+	a.writeDiagnostic(command.ErrOrStderr(), "warning", false, "", failureText{sentence: sentence, steps: a.connected(command, steps)}, nil, nil)
 }
 
 // note writes a note on standard error unless the format is json or tsv.

@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -278,13 +279,31 @@ func liveChildrenError(ctx context.Context, id extid.StorageID, bucket storage.B
 	if errors.As(err, &unreachable) {
 		return storage.BucketUnreachable(id, err)
 	}
-	if reason, ok := bucketUnreachableReason(err); ok {
-		return storage.BucketUnreachable(id, &storage.BucketUnreachableError{Reason: reason, Err: err})
+	if failure := bucketUnreachable(bucket.Provider, err); failure != nil {
+		return storage.BucketUnreachable(id, failure)
 	}
 	if bucket.Provider == storage.BucketProviderAzure && azureNotListable(err) {
 		return storage.LevelNotListable(id, bucket)
 	}
 	return unavailableChildren()
+}
+
+// Swath v0.5.0-rc.4 keeps its S3 client.Error internal. It carries the
+// S3 region in both the response diagnostic and the child's outcome.
+// Keep only an unambiguous region token.
+var regionAdvice = regexp.MustCompile(`^([a-z0-9][a-z0-9-]{0,62}): give --s3-region ([a-z0-9][a-z0-9-]{0,62})\)`)
+
+func redirectRegion(message string) string {
+	const marker = " (the bucket is in "
+	_, advice, ok := strings.Cut(message, marker)
+	if !ok || strings.Contains(advice, marker) {
+		return ""
+	}
+	match := regionAdvice.FindStringSubmatch(advice)
+	if match == nil || match[1] != match[2] {
+		return ""
+	}
+	return match[1]
 }
 
 // directoryBucketRefusal is STORAGE_NOT_LISTABLE for a live read of the

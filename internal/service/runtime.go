@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/server"
@@ -68,7 +69,7 @@ func (home Home) InventoriesDirectory() string {
 func HomeDirectory() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("resolve user home: %w", err)
+		return "", apierr.Wrap(apierr.CodeUnavailable, err.Error()+"; set VARVE_HOME to the folder for your record", nil, err)
 	}
 	if !filepath.IsAbs(home) {
 		home, err = namedDirectory(home)

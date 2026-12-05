@@ -26,7 +26,7 @@
         help: The path to tag
       - name: KEY=VALUE
         repeatable: true
-        help: A tag to set
+        help: A tag to set, with a nonempty value
     flags:
       - name: list
         help: List tag keys or list the values for KEY

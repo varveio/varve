@@ -78,7 +78,7 @@ In these refusal cases the operation answered. Its output depends on the format.
 
 | Format for an answered target refusal above | Output |
 |---|---|
-| `table` or `wide` | Standard output consists of the source line, which identifies the source and time of the read. |
+| `table` or `wide` | For a missing path on a live Filesystem, leave standard output empty. For other refusals above, print the source line alone. |
 | `tsv` | Print its header row and no row. |
 | `-o json` | Print the answer whole, with standard error empty. Its `kind`, `entry` and `coverage` describe the failure. See [*A failure in JSON*](../output-formats.md#a-failure-in-json). |
 

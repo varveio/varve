@@ -15,6 +15,11 @@ status 2
 empty stdout
 cmp stderr want/s3-no-slashes.txt
 
+[!windows] ! varve du g:
+[!windows] status 2
+[!windows] empty stdout
+[!windows] cmp stderr want/drive-slug.txt
+
 ! varve show c:atlas
 status 2
 empty stdout
@@ -75,6 +80,9 @@ varve storage remove lab_disk
 -- want/s3-no-slashes.txt --
 error: "s3:example-archive/atlas" is not a TARGET
   see: varve show --help
+-- want/drive-slug.txt --
+error: no storage can be called "g": single letters are reserved for Windows drives
+  see: varve du --help
 -- want/letter.txt --
 error: "c:atlas" is not a TARGET
   see: varve show --help
