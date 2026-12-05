@@ -4,8 +4,8 @@ Read Varve's results and decide when your script can act on them.
 
 ## Before you begin
 
-Use registered paths for the list and size checks, and a Bucket with an
-inventory in use for the cost check. Have `jq` on your path.
+Use registered paths for the list and size checks, and a Bucket with a
+known price line for the cost check. Have `jq` on your path.
 
 For the example, add `work`, give Dana a run and register its output file.
 Listing the public Bucket can take seconds and saves its object names

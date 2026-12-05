@@ -22,6 +22,8 @@ import (
 
 // Service owns validation and ordering for sparse storage metadata operations.
 type Service struct {
+	publicCursorKey [32]byte
+
 	usages       StorageUsageSource
 	repository   Repository
 	files        FilesystemInspector
@@ -81,7 +83,11 @@ func New(repository Repository, machine Machine, readers Readers, now func() tim
 		hostname = os.Hostname
 	}
 
+	var publicCursorKey [32]byte
+	rand.Read(publicCursorKey[:])
 	return &Service{
+		publicCursorKey: publicCursorKey,
+
 		usages:       readers.Usages,
 		repository:   repository,
 		files:        machine.Files,

@@ -15,8 +15,7 @@ import (
 )
 
 // bucketContentsCost returns how a Bucket's contents rows are priced, or nil
-// when no price line applies: a provider whose list price is not estimated,
-// an S3-compatible endpoint, no region, or a region the rate card lacks.
+// when the embedded cards have no line for its provider and placement.
 func bucketContentsCost(bucket BucketRecord) (*storageCost, error) {
 	cost, err := bucketStorageCost(bucket)
 	if err != nil {

@@ -10,8 +10,10 @@ per object, and pricing adds exact amounts per class.
 
 ## Select the price line
 
-`BucketPrices` passes recorded settings to `objprice.Lookup`. A read uses the cards
-embedded in the executable.
+`BucketPrices` passes the Bucket settings to `objprice.Lookup` for both
+live and inventory reads. A recorded Bucket supplies its stored settings.
+A one-shot read uses its S3 listing region or publicly readable GCS placement.
+The cards are embedded in the executable.
 
 Their fetch dates are independent of the listing date. A pricing change should keep the
 card's source, fetch date, unit, dimensions and notice together.
@@ -20,7 +22,7 @@ card's source, fetch date, unit, dimensions and notice together.
 
 | Bucket setting | Selection and assumption | Guard |
 |---|---|---|
-| Amazon S3 | Use the recorded region and class, at the first volume tier. A single inventory cannot establish account-wide discounts. | [TestStoragePricesUsesZeroBand](../../internal/objprice/s3gen/main_test.go) |
+| Amazon S3 | Use the listing region and object class, at the first volume tier. A single inventory cannot establish account-wide discounts. | [TestStoragePricesUsesZeroBand](../../internal/objprice/s3gen/main_test.go) |
 | S3-compatible endpoint | Match the host against the embedded endpoint cards for Backblaze B2, Cloudflare R2 and Tigris. An unmatched endpoint uses assumed S3 us-east-1 prices regardless of signing region. | [TestEmbeddedEndpointPrices](../../internal/objprice/hosts_test.go) · [TestS3CompatibleEndpointIsAssumedAtUSEast1](../../internal/objprice/objprice_test.go) |
 | Google Cloud Storage | Select by location type, location and class. A predefined dual-region has its own row. For a configurable pair add the two dual-region rates only for classes present in both. | [TestBuildSelectsFirstTierStoragePrices](../../internal/objprice/gcsgen/main_test.go) · [TestGCSDualRegionSumsUnequalShares](../../internal/objprice/gcs_test.go) |
 | Azure Blob Storage | Select by region, account kind, namespace, redundancy and tier. The lookup assumes a flat namespace. An account-wide pricing edit copies the patched container's settings to its peers in one transaction. | [TestBuildFollowsPagesAndKeepsFirstBandTiers](../../internal/objprice/azuregen/main_test.go) · [TestAzurePricesTiersAtItsAccountSettings](../../internal/objprice/azure_test.go) · [Account write](../../internal/sqlite/resources.go) |

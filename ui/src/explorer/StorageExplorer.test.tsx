@@ -11,7 +11,7 @@ import { BrowseView, LocationDetails, storageSegments } from "./StorageExplorer"
 import { locatorPath, namedStorage } from "../storage/storageLabels";
 import { resolveMachinePath } from "../storage/addresses";
 import { MAC_DATA, macFilesystems } from "../test/fixtures/mac";
-import { v1Wire } from "../test/v1-explorer";
+import { pricedLivePage, v1Wire } from "../test/v1-explorer";
 import type { EntryPage } from "../api/v1/contents";
 import { archiveExternal, archiveInUse } from "../test/v1-inventories";
 import { rootUsage } from "../test/overviewFixture";
@@ -1082,6 +1082,25 @@ it("adds a Per month column only to a listing that prices its rows, in whole dol
   const unpricedTable = await screen.findByRole("table", { name: "Contents" });
   await within(unpricedTable).findByRole("row", { name: /whole/ });
   expect(within(unpricedTable).getAllByRole("columnheader").slice(2).map((header) => header.textContent)).toEqual(["Size", "Files", "Modified", "Details"]);
+});
+
+it("shows a priced object and a dash for an uncounted prefix on live Contents", async () => {
+  const wire = v1Wire((input) => Response.json(String(input).includes("/children") ? children() : pathRow({ storage_id: bucketID })));
+  vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input), "http://varve.test");
+    if (url.pathname.endsWith("/entries") && url.searchParams.get("source") === "live") return Response.json(pricedLivePage);
+    return wire(input, init);
+  });
+  renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive", provider: "s3", live_listing: true } });
+  fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
+
+  const table = await screen.findByRole("table", { name: "Contents" });
+  const header = await within(table).findByRole("columnheader", { name: "Per month" });
+  const column = within(table).getAllByRole("columnheader").indexOf(header);
+  const prefix = within(table).getByRole("row", { name: /logs/ });
+  expect(within(prefix).getAllByRole("cell")[column].textContent).toBe("—");
+  const object = within(table).getByRole("row", { name: /data\.bin/ });
+  expect(within(object).getAllByRole("cell")[column].querySelector("[title]")?.getAttribute("title")).toBe("$0.02");
 });
 
 it("names the listing's source and age above the contents", async () => {

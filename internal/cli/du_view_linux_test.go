@@ -654,7 +654,9 @@ func TestDuLiveBucketClasses(t *testing.T) {
 				if err := json.Unmarshal(out.Bytes(), &usage); err != nil {
 					t.Fatal(err)
 				}
-				if len(usage.Classes) != 1 || usage.Classes[0].Subtree.SizeBytes == nil || *usage.Classes[0].Subtree.SizeBytes != 9 || usage.EstimatedStorageCost != nil {
+				cost := usage.EstimatedStorageCost
+				if len(usage.Classes) != 1 || usage.Classes[0].Subtree.SizeBytes == nil || *usage.Classes[0].Subtree.SizeBytes != 9 ||
+					cost == nil || cost.MonthlyUsd == nil || cost.BillableBytes != 9+40*1024 || cost.PriceBasis == nil || *cost.PriceBasis != apiv1.PriceBasisAssumed {
 					t.Fatalf("%s classes or cost: %s", mode, body)
 				}
 				data, err := json.Marshal(usage.Classes)

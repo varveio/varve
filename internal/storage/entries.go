@@ -70,7 +70,9 @@ const (
 // without credentials, for this request alone. A nil Source chooses as
 // ListEntries says.
 type EntriesRequest struct {
-	cursorURI   string
+	publicCursorKey []byte
+	cursorURI       string
+
 	Source      *EntrySource
 	Sort        EntrySort
 	Descending  bool
@@ -236,27 +238,30 @@ func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path stri
 	var read level
 	var bucket *BucketRecord
 	var cost *storageCost
-	if source == EntrySourceInventory && id.Type == extid.Bucket {
+	if id.Type == extid.Bucket {
 		record, err := s.entriesBucket(ctx, id)
 		if err != nil {
 			return EntryPage{}, err
+		}
+		if source == EntrySourceLive && !record.LiveListing {
+			return EntryPage{}, LiveListingOff(id)
 		}
 		bucket = &record
 		cost, err = bucketContentsCost(record)
 		if err != nil {
 			return EntryPage{}, err
 		}
-		pricing := cost.identity()
-		if position.after != nil && position.pricing != pricing {
-			return EntryPage{}, invalidEntryCursor()
+		if err := position.usePricing(cost); err != nil {
+			return EntryPage{}, err
 		}
-		position.pricing = pricing
 	}
 
 	reader, canTotalPage := s.bucketSource.(filesystemPageTotals)
 	pageTotals := !aboveScope && canTotalPage && source == EntrySourceInventory && id.Type == extid.Filesystem && (request.Sort == EntrySortName || request.Sort == "")
-	if source == EntrySourceLive {
-		read, err = s.liveLevel(ctx, id, path, request.MaxDuration, request.Anonymous)
+	if source == EntrySourceLive && bucket != nil {
+		read, err = s.bucketLevel(ctx, id, *bucket, path, request.MaxDuration, nil, request.Anonymous, cost)
+	} else if source == EntrySourceLive {
+		read, err = s.liveFilesystemLevel(ctx, id, path, request.MaxDuration)
 	} else {
 		read, err = s.inventoryFolderLevel(ctx, id, path, handle, bucket, cost, pageTotals)
 		read.entries = slices.Clone(read.entries)
@@ -474,21 +479,8 @@ func entrySource(id extid.StorageID, asked *EntrySource, handle *InventoryHandle
 	return source, nil
 }
 
-// liveLevel reads one level of the storage itself, a Bucket without
-// credentials when anonymous. A Filesystem must be on this machine and
-// reachable, and either storage must have live listing on.
-func (s *Service) liveLevel(ctx context.Context, id extid.StorageID, path string, budget time.Duration, anonymous bool) (level, error) {
-	if id.Type == extid.Bucket {
-		bucket, err := s.entriesBucket(ctx, id)
-		if err != nil {
-			return level{}, err
-		}
-		if !bucket.LiveListing {
-			return level{}, LiveListingOff(id)
-		}
-		return s.bucketLevel(ctx, id, bucket, path, budget, nil, anonymous, nil)
-	}
-
+// liveFilesystemLevel reads one level of a reachable local Filesystem.
+func (s *Service) liveFilesystemLevel(ctx context.Context, id extid.StorageID, path string, budget time.Duration) (level, error) {
 	levelCtx, cancel := childrenMaterializationContext(ctx, budget)
 	defer cancel()
 

@@ -3,7 +3,7 @@
 A table is as old as the release that carries it.
 
 A Bucket has a price line when its provider, its location and
-the settings the provider prices by are recorded and the table
+the settings the provider prices by are known and the table
 has them: its `price_basis` is then `provider`. An S3 Bucket at
 an endpoint of its own (`settings.endpoint_url` is not null) always
 has one. An endpoint the server recognises, by its host, as
@@ -26,9 +26,10 @@ an endpoint is what requests are signed for, has no part in it.
 A Bucket has no price line, and every object of it is unpriced,
 when the region of an S3 Bucket of Amazon's, a GCS Bucket's
 `location` and `location_type`, or an Azure container's
-`region`, `account_kind` and `redundancy` are not recorded; and
-when the table has no line for what is recorded. The location
-is the one recorded for the Bucket; no provider is asked.
+`region`, `account_kind` and `redundancy` are unknown, or
+when the table has no line for those settings. A recorded Bucket uses
+its recorded location. [Unsigned reads by URI](../getUsage.md#unsigned-reads-by-uri)
+describe how an unrecorded Bucket supplies placement.
 
 The price line and the cost of a Bucket at an endpoint the
 server does not recognise, in a usage report. Two of its objects

@@ -82,6 +82,22 @@ export function v1Entry(row: Row, parent: string): Entry {
   };
 }
 
+/** A one-level live listing prices the object and leaves the prefix total unknown. */
+export const pricedLivePage: EntryPage = {
+  listing: { source: "live", inventory_id: null, coverage: "full", observed_at: TIME },
+  pricing: { service: "aws-s3", region: "us-east-1", dimensions: {}, currency: "USD", rates_as_of: "2026-11-21", price_basis: "provider" },
+  items: [
+    v1Entry({ path: "logs/" }, ""),
+    {
+      ...v1Entry({ path: "data.bin", type: "object", listing_exact: { bytes: 1073741824 } }, ""),
+      estimated_storage_cost: { monthly_usd: "0.023000", billable_bytes: 1073741824, unpriced_objects: 0, unpriced_bytes: 0, price_basis: "provider", objects_at_minimum: 0 },
+    },
+  ],
+  total: 2,
+  next_cursor: null,
+  warnings: [],
+};
+
 const legacySorts: Record<string, string> = { name: "path", size_bytes: "bytes", last_modified_at: "modified_at" };
 
 function legacyPath(path: string) {

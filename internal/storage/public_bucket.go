@@ -192,6 +192,43 @@ func retryPublicRead[T any](r *PublicBucketRead, read func(BucketRecord) (T, err
 	return result, apierr.Wrap(failure.Code(), message, details, err)
 }
 
+const publicGCSMetadataTimeout = 2 * time.Second
+
+// publicPricingBucket supplies optional placement and the remaining listing budget.
+// Metadata permission on GCS is independent of permission to list objects.
+func (s *Service) publicPricingBucket(ctx context.Context, bucket BucketRecord, budget time.Duration) (BucketRecord, time.Duration) {
+	if bucket.Provider != BucketProviderGCS {
+		return bucket, budget
+	}
+	reader, ok := s.bucketSource.(interface {
+		PublicGCSLocation(context.Context, BucketRecord) (BucketLocation, error)
+	})
+	if !ok {
+		return bucket, budget
+	}
+	// An optional metadata request must not hold up a usable public listing.
+	timeout := publicGCSMetadataTimeout
+	if budget > 0 {
+		timeout = min(timeout, budget/10)
+	}
+	start := time.Now()
+	lookup, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	location, err := reader.PublicGCSLocation(lookup, bucket)
+	if budget > 0 {
+		// Zero means unlimited to the listing reader.
+		budget = max(time.Nanosecond, budget-time.Since(start))
+	}
+	if err != nil {
+		return bucket, budget
+	}
+	location, err = normalizeBucketLocation(location)
+	if err == nil {
+		bucket.Region, bucket.LocationType, bucket.DualRegions = location.Region, location.LocationType, location.DualRegions
+	}
+	return bucket, budget
+}
+
 // Usage totals the requested prefix without saving the read.
 func (r *PublicBucketRead) Usage(ctx context.Context, q UsageQuery, budget time.Duration) (Summary, error) {
 	if id := r.StorageID(); id != nil {
@@ -232,20 +269,46 @@ func (r *PublicBucketRead) Entries(ctx context.Context, request EntriesRequest) 
 		return r.service.ListEntries(ctx, *id, r.Path, request)
 	}
 	request.cursorURI = BucketURI(r.bucket)
-	return retryPublicRead(r, func(b BucketRecord) (EntryPage, error) {
-		id := bucketStorageID(b.ID)
-		if err := validateEntriesPath(id, r.Path); err != nil {
-			return EntryPage{}, err
+	id := bucketStorageID(r.bucket.ID)
+	if err := validateEntriesPath(id, r.Path); err != nil {
+		return EntryPage{}, err
+	}
+	if r.bucket.Provider == BucketProviderS3 || r.bucket.Provider == BucketProviderGCS {
+		request.publicCursorKey = r.service.publicCursorKey[:]
+	}
+	position, source, err := entryPosition(id, r.Path, request, nil)
+	if err != nil {
+		return EntryPage{}, err
+	}
+
+	if placement := position.placement; placement != nil && r.bucket.Provider == BucketProviderS3 {
+		if r.regionGiven && *r.bucket.Region != *placement.Region {
+			return EntryPage{}, invalidEntryCursor()
 		}
-		position, source, err := entryPosition(id, r.Path, request, nil)
+		r.bucket.Region = placement.Region
+	}
+	return retryPublicRead(r, func(b BucketRecord) (EntryPage, error) {
+		budget := request.MaxDuration
+		if placement := position.placement; placement == nil {
+			b, budget = r.service.publicPricingBucket(ctx, b, budget)
+		} else if b.Provider == BucketProviderGCS {
+			b.Region, b.LocationType, b.DualRegions = placement.Region, placement.LocationType, placement.DualRegions
+		}
+		cost, err := bucketContentsCost(b)
 		if err != nil {
 			return EntryPage{}, err
 		}
-		read, err := r.service.bucketLevel(ctx, id, b, r.Path, request.MaxDuration, nil, true, nil)
+		if err := position.usePricing(cost); err != nil {
+			return EntryPage{}, err
+		}
+		read, err := r.service.bucketLevel(ctx, id, b, r.Path, budget, nil, true, cost)
 		if err != nil {
 			return EntryPage{}, err
 		}
 		page := EntryPage{Source: source, ObservedAt: read.observedAt, Truncated: read.truncated, UnreadEntries: unreadOfPage(read), ExcludedBelow: read.excludedBelow, Items: []Entry{}}
+		if cost != nil {
+			page.Pricing = cost.prices
+		}
 		if page.ObservedAt.IsZero() {
 			page.ObservedAt = r.service.now().UTC()
 		}
@@ -253,6 +316,9 @@ func (r *PublicBucketRead) Entries(ctx context.Context, request EntriesRequest) 
 			return page, nil
 		}
 		ordered := sortEntries(read.entries, id, request.Sort, request.Descending, nil)
+		if request.publicCursorKey != nil {
+			position.placement = &BucketLocation{Region: b.Region, LocationType: b.LocationType, DualRegions: b.DualRegions}
+		}
 		page.Items, page.NextCursor, err = cutPage(ordered, position, request, id, r.Path, source, nil)
 		page.Total = new(int64(len(ordered)))
 		return page, err
