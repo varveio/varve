@@ -32,6 +32,13 @@ const runAsVarve = "VARVE_TEST_RUN_AS_VARVE"
 const stuckVarveLimit = 3 * time.Minute
 
 func TestMain(m *testing.M) {
+	// The tests add Filesystems at temporary folders, never the top of a
+	// mount: each folder is taken as the top of its own, also in each varve
+	// this binary plays, so that no inventory lists the disk that holds them.
+	localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+		return mounts.Location{Point: directory}, nil
+	})
+
 	if os.Getenv(runAsVarve) == "1" {
 		limit := stuckVarveLimit
 		if swathlist.IsChild(os.Args[1:]) {
@@ -46,12 +53,6 @@ func TestMain(m *testing.M) {
 	}
 
 	testtemp.Resolve()
-
-	// The tests add Filesystems at temporary folders, never the top of a
-	// mount: each folder is taken as the top of its own.
-	localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
-		return mounts.Location{Point: directory}, nil
-	})
 
 	os.Exit(m.Run())
 }

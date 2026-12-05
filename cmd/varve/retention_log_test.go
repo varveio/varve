@@ -41,11 +41,6 @@ func TestADirectRetentionFailureLogsNothing(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		process.Stdout, process.Stderr = &stdout, &stderr
 		if err := process.Run(); err != nil {
-			logs, _ := filepath.Glob(filepath.Join(home, "inventories", "*", "*.log"))
-			for _, name := range logs {
-				data, _ := os.ReadFile(name)
-				t.Logf("%s:\n%s", name, data)
-			}
 			t.Fatalf("%v: %v\nstdout: %s\nstderr: %s", args, err, &stdout, &stderr)
 		}
 		return stdout.String(), stderr.String()
