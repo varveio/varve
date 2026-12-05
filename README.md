@@ -5,6 +5,11 @@
 Check folder or bucket sizes live. For offline reads, create an inventory: a dated listing of the whole disk or bucket, saved on your machine. Descriptions and tags stay in your record.
 Varve never modifies your storage or reads file contents.
 
+![varve du 1000genomes: adaptive prefix tree with sizes, share bars, newest dates, monthly cost estimates, and registered paths for the 697 TiB public 1000 Genomes bucket](docs/guide/images/du-1000genomes.png)
+
+*`varve du 1000genomes:` reads a saved inventory of the 697 TiB public 1000 Genomes bucket offline,
+showing monthly cost estimates and registered paths. [Try it on a public bucket](#try-it-on-a-public-bucket).*
+
 ## Your own disk
 
 [Install Varve](#install), then replace `./code` with a folder on your disk. Here `home` names the disk. `du` walks that folder live.
@@ -84,11 +89,6 @@ The $16,411 monthly estimate uses the first list-price tier for every byte.
 Tiered S3 pricing would be lower at this size. The estimate leaves out
 requests, retrieval, egress, and discounts
 ([what a cost figure means](docs/concepts/cost-estimates.md)).
-
-![varve du 1000genomes: adaptive prefix tree with sizes, share bars, newest dates, monthly cost estimates, and registered paths for the 697 TiB public 1000 Genomes bucket](docs/guide/images/du-1000genomes.png)
-
-*After one `inventory create`, `varve du 1000genomes:` draws the 697 TiB bucket
-offline with monthly cost estimates and registered paths.*
 
 ### Describe and tag any prefix
 
