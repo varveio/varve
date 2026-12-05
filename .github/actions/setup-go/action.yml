@@ -12,9 +12,10 @@ runs:
         go-version-file: go.mod
         cache: false
 
-    # One cache per job and runner, keyed by the dependency sums and the commit.
-    # A saved key never changes, so naming the commit lets each push to main
-    # save a fresh cache; older ones age out under GitHub's own eviction.
+    # One cache per job and runner, keyed by the dependency sums and the run.
+    # A saved key never changes, so naming the commit and the run attempt lets
+    # each push to main, and each rerun, save a fresh cache; older ones age out
+    # under GitHub's own eviction.
     - id: cache
       shell: bash
       env:
@@ -28,12 +29,12 @@ runs:
           echo "family=$FAMILY"
           echo "deps=$DEPS"
         } >> "$GITHUB_OUTPUT"
-        echo "GO_CACHE_KEY=$FAMILY-$DEPS-$GITHUB_SHA" >> "$GITHUB_ENV"
+        echo "GO_CACHE_KEY=$FAMILY-$DEPS-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
 
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.cache.outputs.paths }}
-        key: ${{ steps.cache.outputs.family }}-${{ steps.cache.outputs.deps }}-${{ github.sha }}
+        key: ${{ env.GO_CACHE_KEY }}
         restore-keys: |
           ${{ steps.cache.outputs.family }}-${{ steps.cache.outputs.deps }}-
           ${{ steps.cache.outputs.family }}-
