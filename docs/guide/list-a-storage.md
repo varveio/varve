@@ -41,7 +41,7 @@ address on the `URI` line. To save just one folder, [import a listing](import-a-
 
 - Varve reads every file name on the whole disk, including folders outside
   `lab`. This can take minutes. Run it only if you want those names and
-  sizes saved in the record.
+  sizes saved in local Parquet files.
 - On a Bucket, each run sends billable LIST requests. On your own bucket
   you pay for them. See [What a listing costs](../concepts/inventories.md#what-a-listing-costs).
 - The new listing supplies the figures everyone sees in plain `du`. When it

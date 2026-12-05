@@ -20,8 +20,7 @@
 // A marker may also stand in for what the test cannot reach:
 //
 //	bucket=NAME     a typed s3://NAME is listed from a stand-in for that
-//	                bucket on this machine (bucket_test.go). The example-archive
-//	                fixture starts with the Bucket already added.
+//	                bucket on this machine (bucket_test.go).
 //	bucket-away     the stand-in is stopped before the fence runs, so a
 //	                command that would read the bucket fails
 //	disk=PATH       substitute the corresponding folder in the README fixture
@@ -511,21 +510,13 @@ func runExamples(t *testing.T, page, bin, base string, examples []example) {
 				sh.close(t)
 			}
 			sh = startShell(t, bin, base)
-			if page == readme && ex.disk != "" {
+			if page == readme {
 				seedReadme(t, filepath.Join(sh.root, "work"))
 			}
 		}
 
 		if ex.bucket != "" && stand == nil {
 			stand = startBucketStandIn(t, ex.bucket)
-			if ex.bucket == "example-archive" {
-				// The guide starts with a configured private bucket. Only the
-				// loopback fixture uses anonymous access.
-				setup := ex.standIns("varve storage add s3://example-archive --s3-region us-east-1 --anonymous", sh, stand)
-				if got := sh.run(t, setup); got.exit != 0 {
-					t.Fatalf("add archive stand-in: %s", got.stderr)
-				}
-			}
 		}
 		fenceStand := stand
 		if ex.bucketAway && stand != nil {
@@ -580,7 +571,14 @@ func runExample(t *testing.T, sh *shell, page string, ex example, b *bindings, s
 		if ex.realRun {
 			readsBefore = stand.reads.Load()
 		}
-		got := sh.run(t, ex.standIns(cmd.text, sh, stand))
+		text := ex.standIns(cmd.text, sh, stand)
+		// A reader pastes the ID printed by create into inventory show.
+		if id, ok := strings.CutPrefix(text, "varve inventory show "); ok && idPattern.MatchString(id) {
+			if actual, bound := b.real[id]; bound {
+				text = "varve inventory show " + actual
+			}
+		}
+		got := sh.run(t, text)
 		if ex.realRun && stand.reads.Load() == readsBefore {
 			t.Errorf("%s: %q did not read the bucket stand-in; remove real-run", where, cmd.text)
 		}
@@ -648,7 +646,7 @@ func compareTerminal(t *testing.T, where string, sh *shell, cmd command, got res
 		real[i] = strings.ReplaceAll(line, workAddress, "home:")
 	}
 
-	if strings.HasPrefix(cmd.text, "varve du ~/") && len(shown) >= 3 && len(real) >= 3 {
+	if strings.HasPrefix(cmd.text, "varve du ./") && len(shown) >= 3 && len(real) >= 3 {
 		compareReadmeDuHeader(t, where, shown[1], real[1], real[2])
 	}
 	if diff := b.compare(shown, real, realRun); diff != "" {
@@ -753,7 +751,11 @@ func (ex example) standIns(text string, sh *shell, stand *bucketStandIn) string 
 	}
 	if ex.bucket != "" {
 		uri := "s3://" + ex.bucket
-		text = strings.ReplaceAll(text, uri, uri+" --endpoint-url "+stand.URL+" --s3-path-style")
+		endpoint := uri + " --endpoint-url " + stand.URL + " --s3-path-style"
+		if ex.bucket == "example-archive" {
+			endpoint += " --anonymous" // Only the loopback stand-in is public.
+		}
+		text = strings.ReplaceAll(text, uri, endpoint)
 	}
 	return text
 }
@@ -1046,7 +1048,8 @@ var finalAmount = regexp.MustCompile(`\s[<≥]?\$[0-9,]+$`)
 // withStandInPrices expects the extra mark and note that the local endpoint
 // adds to a public bucket's price table. The amounts must still match exactly.
 func withStandInPrices(cmd command) command {
-	if !slices.ContainsFunc(cmd.stdout, func(line string) bool { return strings.HasSuffix(line, " COST/MO") }) {
+	if !slices.ContainsFunc(cmd.stdout, func(line string) bool { return strings.HasSuffix(line, " COST/MO") }) ||
+		!slices.ContainsFunc(cmd.stdout, finalAmount.MatchString) {
 		return cmd
 	}
 	cmd.stdout = slices.Clone(cmd.stdout)

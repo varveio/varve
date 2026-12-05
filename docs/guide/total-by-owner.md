@@ -22,9 +22,9 @@ varve tag ./lab/runs/43 owner=lee
 ```
 
 Without an inventory, grouped totals use stored measurements and can overlap.
-Take an inventory to count each file under one owner. Listing can take minutes.
+Create an inventory to count each file once when grouping by your tag. Listing can take minutes.
 
-Anyone reading the record can see names and
+Anyone who can read the inventory can see names and
 sizes from the whole disk, including folders outside `lab`. By default,
 Varve keeps the new listing and the one it replaced. It deletes the other
 whole-storage listings it made that have ended.

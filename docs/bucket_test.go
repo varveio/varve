@@ -29,9 +29,9 @@ type bucketObject struct {
 func bucketSnapshot(bucket string) []bucketObject {
 	if bucket == "example-archive" {
 		return []bucketObject{
-			{"exports/old.csv", 1 << 40},
-			{"reports/2024.csv", 1 << 40},
-			{"reports/2025.csv", 1 << 40},
+			{"reports/annual.pdf", 4 << 20},
+			{"surveys/2024.csv", 12 << 20},
+			{"surveys/2025.csv", 20 << 20},
 		}
 	}
 

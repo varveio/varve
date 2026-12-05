@@ -37,7 +37,7 @@ You can list it without AWS credentials.
 
 ## 3. List the bucket
 
-Save a listing (an inventory) for the cost table. Varve saves the object names and sizes in your record.
+Create an inventory for the cost table. Varve saves object names and sizes in local Parquet files.
 Listing this bucket took 5.1 s on a 16-vCPU Arm VM in the [measured run](../../README.md#try-it-on-a-public-bucket).
 
 The owner pays for the roughly 1,000 LIST requests, so you would pay on your
@@ -70,7 +70,7 @@ stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may
 
 The first row totals the bucket. The rows below it group objects whose keys
 start with the same prefix, such as `phase3/`.
-The folder rows, including those omitted here, account for 477,695 files.
+The prefix rows, including those omitted here, account for 477,695 files.
 The bucket total includes 19 more objects directly at the root.
 
 With `--sort cost`, the most expensive prefix comes first. Here
@@ -101,10 +101,9 @@ integrated_sv_map/  prefix               1,183  588.2 GiB  3907d ago
 Under `phase3/`, most of the bytes are in `data/`. The rest are in
 `integrated_sv_map/`.
 
-Suppose Dana looks after both parts of Phase 3. Use their parent prefix
-for the owner tag, including the final slash in `1000genomes:phase3/`.
+Suppose Dana looks after both parts of Phase 3. Use the tag key `owner` for this example. Tag their parent prefix, including the final slash in `1000genomes:phase3/`.
 
-Giving this prefix a description registers its address. Varve saves the description and owner in your local record.
+Giving this prefix a description registers its address. The description stays on that prefix in your local record.
 
 <!-- example: continue -->
 ```console

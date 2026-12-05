@@ -1,103 +1,107 @@
 # Inventory your storage
 
-Save a dated listing of a Bucket, then use the record to track what each prefix holds and which prefixes you have reviewed.
+Create an inventory of a bucket, then record who is responsible for each prefix and what still needs review.
 
 ## Before you begin
 
-Choose a Bucket you have permission to list and use its short name wherever you see `example-archive`.
-The example uses a hypothetical private archive with two prefixes, `reports/` and `exports/`.
+Choose one bucket you have permission to list. This example uses a hypothetical private S3 bucket with survey exports under `surveys/`. Substitute your bucket name for `example-archive` throughout and its region for `eu-west-1`.
 
-Have `jq` ready for the coverage check. If your Bucket is new to the record, [add the Bucket](add-a-bucket.md).
+For a private bucket, use credentials with the permissions for your provider. No Varve account needed. See [Bucket permissions](add-a-bucket.md#before-you-begin).
 
-The UK NCSC describes one part of migration planning as “forming a record of the data you hold (including its expected lifetime and its value to an adversary)”.
-See the [NCSC migration guidance](https://www.ncsc.gov.uk/guidance/pqc-migration-timelines).
+The UK NCSC describes one part of migration planning as “forming a record of the data you hold (including its expected lifetime and its value to an adversary)”. See the [NCSC migration guidance](https://www.ncsc.gov.uk/guidance/pqc-migration-timelines).
 
-## 1. Save the listing and check its coverage
+## 1. Create an inventory and check its coverage
 
-Listing saves object names and metadata on your machine. You pay for LIST requests on your Bucket. A large listing can take minutes.
-
-Readers of the record will see the new listing. By default Varve keeps it and its predecessor and silently deletes older whole-bucket listings it made.
+Add the bucket to your local record. This command saves its address and region without contacting S3. Its objects stay untouched throughout the review.
 
 <!-- example: seed=empty bucket=example-archive -->
-```console
-$ listing=$(varve inventory create example-archive -o json) && \
-  printf '%s\n' "$listing" | jq -ec '.inventory | select(.in_use) | .result | {coverage, file_count, size_bytes}'
-{"coverage":"full","file_count":3,"size_bytes":3298534883328}
+```sh
+varve storage add s3://example-archive --s3-region eu-west-1
 ```
 
-`full` means the listing reached all entries in scope. With `truncated`, treat the size as a lower bound.
+Creating the inventory saves object names and metadata in local Parquet files. Listing a large bucket can take minutes, and the bucket owner pays for LIST requests. When the new inventory goes into use, Varve can silently delete older local listings under the [retention rules](list-a-storage.md#2-start-the-listing-and-wait).
 
-## 2. Compare monthly cost by prefix
-
-Read the saved inventory and sort the prefixes by estimated monthly storage cost.
+Use the ID printed by `create` in the `show` command. The output below illustrates a run against a local stand-in for the example bucket.
 
 <!-- example: continue -->
 ```console
-$ varve du example-archive: -d 1 --sort cost
-Inventory as of 2026-12-05 09:00 UTC · 0s ago
-PATH              FILES     SIZE  COST/MO
-example-archive:      3  3.0 TiB      $71
-reports/              2  2.0 TiB      $47
-exports/              1  1.0 TiB      $24
-stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
+$ varve inventory create example-archive
+inv_dca678d3snnff0c4eahg completed (3 files, 36.0 MiB), in use
+stderr> …
+$ varve inventory show inv_dca678d3snnff0c4eahg
+…
+Coverage:   full
+…
 ```
 
-## 3. Record what you know about a prefix
+With `full` coverage, the listing reached all entries in scope. With `truncated` coverage, treat the size as a lower bound.
 
-Ask the team responsible for `reports/` who owns it, what it is for, how long to keep it and how long it must stay confidential.
-Write their answers as tags in the record. These example dates represent two separate decisions.
+## 2. Compare prefixes by cost
+
+Read the inventory offline. The table ranks top-level prefixes by estimated monthly storage cost.
 
 <!-- example: continue -->
 ```sh
-varve tag example-archive:reports/ owner=finance purpose=annual-reporting keep-until=2033-06-30 confidential-until=2030-06-30
+varve du example-archive: -d 1 --sort cost
 ```
 
-## 4. Total the bytes by owner tag
+## 3. Record the team's handling decisions
 
-Group the same listing by the owner tags you set.
+Ask the team responsible for `surveys/` what the exports contain, who owns them, and how long to keep them. Ask “What could someone learn or do with these exports if they obtained a copy?”
 
-<!-- example: continue -->
-```console
-$ varve find example-archive: --group-by owner
-Inventory as of 2026-12-05 09:00 UTC · 0s ago
-KEY    VALUE    PATHS  FILES     SIZE  COST/MO
-owner  finance      1      2  2.0 TiB      $47
-owner  —            1      1  1.0 TiB      $24
-stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
-```
-
-The `—` row shows that 1.0 TiB has no owner tag. Ask about `exports/` next.
-
-## 5. Track the review
-
-Mark `reports/` once you have reviewed it. After migration, change its tag to `status=migrated`. On a prefix due for earlier removal, you could record `delete-by=2027-06-30`.
+Here the team records its answer in the prefix description. Its example dates say the exports must stay confidential for three years after retention ends.
 
 <!-- example: continue -->
 ```sh
-varve tag example-archive:reports/ status=reviewed
+varve edit example-archive:surveys/ --description "Survey exports. Individual responses could identify participants."
+varve tag example-archive:surveys/ owner=research keep-until=2030-06-30 confidential-until=2033-06-30
+```
+
+The description applies to this prefix alone. The tags apply below it unless a nearer prefix sets the same key. Your descriptions and tags survive another listing.
+
+## 4. Track the review
+
+Mark the prefix reviewed in the record. Change its tag to `status=migrated` when the team finishes migration.
+
+<!-- example: continue -->
+```sh
+varve tag example-archive:surveys/ status=reviewed
 ```
 
 ## Check it worked
 
-Total by `status` to see what is left. Here 2.0 TiB is marked reviewed and 1.0 TiB still has no status tag.
+Group `example-archive:` by `owner`, the tag key you chose. Bytes under `surveys/` count toward `research` unless a nearer prefix sets another owner. The `—` row counts bytes with no `owner` tag.
+
+<!-- example: continue -->
+```sh
+varve find example-archive: --group-by owner
+```
+
+Group by `status` to check progress. In this illustrative output from the same stand-in, 32 MiB carry the review tag and 4 MiB still have no status tag.
 
 <!-- example: continue -->
 ```console
 $ varve find example-archive: --group-by status
-Inventory as of 2026-12-05 09:00 UTC · 0s ago
-KEY     VALUE     PATHS  FILES     SIZE  COST/MO
-status  reviewed      1      2  2.0 TiB      $47
-status  —             1      1  1.0 TiB      $24
+Inventory as of 2026-12-05 19:18 UTC · 0s ago
+KEY     VALUE     PATHS  FILES      SIZE  COST/MO
+status  reviewed      1      2  32.0 MiB     <$1*
+status  —             1      1   4.0 MiB     <$1*
 stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
+stderr> note: * includes amounts estimated using a fallback price list or an assumed tariff; actual prices may differ
 ```
 
 ### What this is not
 
-Varve lists names and metadata. It does not read file contents, classify data or detect sensitive data.
+Varve covers only the buckets and disks you add. Databases and SaaS services are outside that scope. Varve never reads file contents, detects sensitive data, inspects encryption, or finds owners.
 
-It knows nothing about encryption, keys or algorithms. Varve does not find owners. You record them and their handling decisions.
+An inventory is a point-in-time listing. It omits later writes, and this S3 listing excludes noncurrent object versions and delete markers.
+
+Anyone who can read the inventory can see object names, which may themselves be sensitive. Protect the local inventory files and the descriptions and tags in your record.
+
+Date tags such as `keep-until`, `confidential-until`, and `delete-by` are notes. Varve neither validates nor enforces their dates. It sets no retention or lock policy on your bucket and deletes nothing in your storage.
+
+Your team assesses the risk, records its decision, and carries it out.
 
 ## Next
 
-Start with one bucket you've been afraid to touch. It only looks; nothing changes.
 [Tag a path](tag-a-path.md).

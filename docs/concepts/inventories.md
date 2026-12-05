@@ -1,7 +1,7 @@
 # Inventories
 
-An inventory is one dated, saved listing of a disk, Bucket, folder or key prefix.
-When you keep it locally, Varve can use its names and metadata to answer size questions offline.
+When you create an inventory, Varve saves one dated listing of the whole disk or Bucket on your machine.
+Varve reads its names and metadata to answer size questions offline.
 Your descriptions and tags belong to registered paths in [the record](record.md).
 
 ## How it works

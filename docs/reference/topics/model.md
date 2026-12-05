@@ -7,8 +7,9 @@ What `varve help model` prints.
 ```text
 Registration and measurement.
 
-A registration tells Varve which path matters. Set an owner tag to
-record who is responsible. Tagging a new path registers it too.
+A registration tells Varve which path matters. To record who is
+responsible, choose a tag such as owner=research. Tagging a new
+path registers it too.
 
 Before work, use plain find, paths or show to read registered paths and
 their last measurements; after work, register or tag the path, refresh
