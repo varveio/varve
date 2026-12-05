@@ -8,7 +8,7 @@ for its sizes.
 Start at step 1 with the short name of your disk or Bucket in place of `work`.
 For new storage, see [Add a bucket](add-a-bucket.md) or [Add a disk](add-a-disk.md).
 
-For a one-off look at a local folder or Bucket prefix, `du` reads it live with live listing on and no inventory in use.
+For a one-off look at a local folder or supported Bucket prefix, `du` reads it live with live listing on and no inventory in use.
 A live Bucket read sends LIST requests that the provider may charge to the owner.
 Save a listing for fast repeat or offline reads. See [See sizes by folder](see-sizes.md).
 

@@ -1,6 +1,6 @@
 # Total sizes by owner
 
-See how much data each owner accounts for and how much still has no owner.
+Total sizes by the owner tags you set, including the bytes with no owner tag.
 
 ## Before you begin
 
@@ -9,7 +9,7 @@ in place of `./lab` and its tag key in place of `owner`. To assign an owner,
 see [Tag a path](tag-a-path.md).
 
 The example gives run 42 to Dana and run 43 to Lee. The folder `lab`
-has no owner. Choose a small disk you can list in full and start a
+has no owner tag. Choose a small disk you can list in full and start a
 [practice record](../concepts/record.md#example) in an empty folder on it.
 
 <!-- example: seed=empty -->
@@ -54,7 +54,7 @@ owner  —          1      0      0 B
 
 `PATHS` counts the registered paths for each value. `FILES` and `SIZE`
 give the corresponding file count and size. The `—` under `VALUE` marks
-the paths with no owner.
+the paths with no owner tag.
 
 `--group-sort files` puts the largest file count first.
 [Sorting and limit options](../reference/cli/find.md)

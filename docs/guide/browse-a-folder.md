@@ -7,7 +7,7 @@ Use `varve ls` to see the contents one level below a folder or key prefix.
 On your own disk with live listing on, plain `ls` reads the folder when no inventory is in use.
 With an inventory in use, plain `ls` reads the saved listing and can show folder totals.
 
-For a Bucket with no inventory in use, plain `ls` lists the prefix live when live listing is on.
+For a supported Bucket with no inventory in use, plain `ls` lists the prefix live when live listing is on.
 Use this for a one-off look. The Bucket owner pays for live LIST requests.
 For fast repeat or offline reads, put a saved listing covering your prefix in use. See [Change a storage's settings](change-storage-settings.md).
 

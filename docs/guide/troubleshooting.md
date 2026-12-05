@@ -278,7 +278,7 @@ descriptions out of shared logs.
 
 > `archive cannot be reached: access was denied or credentials were unavailable. Check the bucket policy and the credentials available to the Varve server (or the command when no server is used).`
 
-Adding a Bucket normally checks no credentials. Plain `ls`, `du` and `summary` read it live when live listing is on and no inventory is in use.
+Adding a Bucket normally checks no credentials. Plain `ls`, `du` and `summary` read a supported Bucket live when live listing is on and no inventory is in use.
 
 Anonymous reads report `archive cannot be reached: anonymous listing was denied, so check that this bucket allows public listing.`
 Check the saved address and region with `varve storage show archive`.

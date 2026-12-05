@@ -162,8 +162,7 @@ stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may
 ```
 
 Dana's row gives the size and monthly cost of the prefix you tagged.
-The `—` under `VALUE` marks the 461.2 TiB that still has no owner
-in your record.
+The `—` under `VALUE` shows that 461.2 TiB has no owner tag.
 
 ### More guides
 

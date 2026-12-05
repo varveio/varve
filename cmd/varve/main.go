@@ -1,7 +1,9 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-// Command varve exposes the local open-source Varve CLI.
+// Command varve is the Varve CLI.
+//
+// du for S3, GCS, Azure, and local disks, with prefix costs and tag rollups. Read-only, one Go binary.
 package main
 
 import (

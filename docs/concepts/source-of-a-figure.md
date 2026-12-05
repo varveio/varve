@@ -20,10 +20,10 @@ the cost line in `show` comes from the listing used for the estimate. See the
 | --- | --- |
 | `paths`, `show` (except the Bucket cost), `find` without grouping, `search`, `status` | The record |
 | Plain `du`, `ls`, `summary` with an inventory in use | The selected listing |
-| Plain `du`, `ls`, `summary` without an inventory in use | A Bucket or a reachable disk of the server's machine with live listing on. Otherwise the command stops. |
+| Plain `du`, `ls`, `summary` without an inventory in use | A supported Bucket or a reachable disk of the server's machine with live listing on. Otherwise the command stops. |
 | `find --group-by` | The inventory in use, or stored path measurements for storage with no inventory in use |
-| `ls --live` | One level of a reachable local disk or Bucket with live listing on |
-| `du --live`, `summary --live` | A reachable local disk or Bucket with live listing on, even with an inventory in use |
+| `ls --live` | One level of a reachable local disk or supported Bucket with live listing on |
+| `du --live`, `summary --live` | A reachable local disk or supported Bucket with live listing on, even with an inventory in use |
 | Plain `refresh` of a registered path below the root | A local disk or Bucket with live listing on, otherwise the inventory in use |
 
 `Listed live at` gives the time the read ended. Live `du` walks the folder once.

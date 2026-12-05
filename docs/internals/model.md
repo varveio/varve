@@ -34,8 +34,9 @@ describing and tagging a single file. Describing the folders higher up is
 usually enough to start with, because what you write there reaches
 everything below.
 
-A folder that nobody registered still has a size, which `varve du` shows
-from an inventory or a permitted live disk read. For each tag key, its files take the closest setting on a containing registered path.
+For an unregistered folder or prefix, `varve du` can show its size from an inventory
+or read it live on a local disk or [supported Bucket](../guide/see-sizes.md#buckets-you-can-read-live).
+For each tag key, the files take the closest setting on a containing registered path.
 
 ## One model for files and objects
 

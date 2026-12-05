@@ -1,5 +1,7 @@
 # Varve documentation
 
+An inventory of what you store: what it is, what it's for, and what it costs. Across S3, GCS, Azure, and local disks.
+
 To measure your first folder, start with [First time here](guide/README.md#first-time-here).
 
 - [User guide](guide/README.md) — Install Varve, get started, and do each
