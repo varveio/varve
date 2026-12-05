@@ -96,6 +96,16 @@ The verbose trace covers Varve's API calls and leaves out the provider's respons
 S3 reported a different region from the one you recorded. Run `varve storage edit archive --s3-region eu-west-1` and retry the live read or inventory.
 If the message gives no region, repeat your original `storage add` with `--lookup-location` to check the recorded location.
 
+## bucket children producer is unavailable
+
+> `error: bucket children producer is unavailable`
+
+On a live S3 read, this can mean the endpoint rejected the listing request without giving Varve a more specific reason.
+Check the endpoint and region in `varve storage show archive`. Some S3-compatible services reject an unsupported listing parameter or report a signing-region mismatch only in the response body.
+
+Repeat your original `storage add` with `--lookup-location` to check the region.
+Run the failed command with `-v` to see which Varve API request failed. The trace omits the provider’s response.
+
 ## Not in use because:
 
 > `Not in use because:  the inventory could not be put in use`

@@ -178,7 +178,7 @@ func (s *session) reportListingEnd(inventory apiv1.Inventory, slug string) error
 	case inventory.Status == apiv1.InventoryStatusFailed && inventory.Error != nil:
 		text := failureText{sentence: "the listing of " + slug + " failed: " + inventory.Error.Message}
 		if inventory.Error.Details["reason"] == "region_redirect" {
-			text.steps = []step{regionRepair(slug, inventory.Error.Details)}
+			text.steps = s.app.connected(s.command, []step{regionRepair(slug, inventory.Error.Details)})
 		}
 		s.app.writeDiagnostic(stderr, "error", false, "", text, nil, nil)
 	case inventory.Status == apiv1.InventoryStatusCompleted && inventory.UseError != nil:

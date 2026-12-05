@@ -25,6 +25,28 @@ varve inventory show $ID -o json
 stdin stdout
 exec jq -e '.status == "failed" and .error.code == "LISTING_FAILED" and .error.details == {"reason":"region_redirect","region":"us-east-1"}'
 
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+cp $VARVE_HOME/serve-token token
+env ENDPOINT=http://127.0.0.1:$PORT
+! varve inventory create wr --endpoint $ENDPOINT --token-file token
+status 1
+cmpvars stderr served-inventory.txt ENDPOINT
+
+varve register wr:a/ --endpoint $ENDPOINT --token-file token
+cmpvars stderr first-reading.txt ENDPOINT
+! varve refresh wr:a/
+cmp stderr live.txt
+! varve refresh wr:a/ -o json
+stdin stderr
+exec jq -e '.error | .code == "STORAGE_UNREACHABLE" and .details.reason == "region_redirect" and .details.region == "us-east-1"'
+varve register wr:key -o json
+stdin stdout
+exec jq -e '.created and (.refresh.error | .code == "STORAGE_UNREACHABLE" and .details.reason == "region_redirect" and .details.region == "us-east-1")'
+
 -- flag --
 redirect
 -- live.txt --
@@ -33,3 +55,9 @@ error: wr cannot be reached: the bucket is in another region (us-east-1)
 -- inventory.txt --
 error: the listing of wr failed: the bucket is in another region (us-east-1)
   to fix the region: varve storage edit wr --s3-region us-east-1
+-- served-inventory.txt --
+error: the listing of wr failed: the bucket is in another region (us-east-1)
+  to fix the region: varve --endpoint @ENDPOINT@ --token-file token storage edit wr --s3-region us-east-1
+-- first-reading.txt --
+warning: the first reading of wr:a/ failed: the bucket is in another region (us-east-1)
+  to fix the region: varve --endpoint @ENDPOINT@ --token-file token storage edit wr --s3-region us-east-1

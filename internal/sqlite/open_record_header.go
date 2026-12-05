@@ -238,6 +238,6 @@ func walChecksumMatches(sum [2]uint32, stored []byte) bool {
 }
 
 func foreignApplicationIDError(path string, id int64) error {
-	message := fmt.Sprintf("database %s carries application ID %d, not varve's, so it is not a record this binary can open; move it aside or choose another home", path, id)
+	message := fmt.Sprintf("database %s carries application ID %d, not varve's, so it is not a record this binary can open. Set VARVE_HOME to another record folder", path, id)
 	return apierr.New(apierr.CodeUnavailable, message, nil)
 }

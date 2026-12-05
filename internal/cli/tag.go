@@ -75,8 +75,8 @@ func (a *app) newTag() *cobra.Command {
 			if err != nil {
 				return mistakef(programName+" tag needs KEY=VALUE, got %q", displayWord(pair))
 			}
-			if value == "" {
-				return mistakef("tag %q needs a value", displayWord(key))
+			if err := checkTagValue(key, value); err != nil {
+				return err
 			}
 			tags[key] = &value
 		}
@@ -170,4 +170,11 @@ func (a *app) listTags(command *cobra.Command, args []string, includeVarve bool,
 
 		return stream.print(result)
 	})
+}
+
+func checkTagValue(key, value string) error {
+	if value == "" {
+		return mistakef("tag %q needs a value", displayWord(key))
+	}
+	return nil
 }

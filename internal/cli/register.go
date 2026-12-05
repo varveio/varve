@@ -52,6 +52,17 @@ func (m *metadataFlags) addPathSetters(command *cobra.Command) {
 	command.Flags().BoolVar(&m.noRefresh, "no-refresh", false, "Do not read storage for a first size when this registers a path")
 }
 
+// checkTagValues checks path tag assignments before resolving the target.
+func (m *metadataFlags) checkTagValues() error {
+	for _, pair := range m.tags {
+		key, value, _ := parseKeyValue(pair) // checkForms already checked the pair.
+		if err := checkTagValue(key, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // tagValues are the --tag pairs as the wire's tags.
 func (m *metadataFlags) tagValues() map[string]*string {
 	values := map[string]*string{}
@@ -104,6 +115,10 @@ func (a *app) newRegister() *cobra.Command {
 
 	command.RunE = func(command *cobra.Command, args []string) error {
 		if err := registerRules.check(command); err != nil {
+			return err
+		}
+
+		if err := metadata.checkTagValues(); err != nil {
 			return err
 		}
 
@@ -244,7 +259,12 @@ func (s *session) writeReceipt(writer io.Writer, at resolved, result apiv1.PathW
 	}
 
 	if result.Refresh.Outcome == apiv1.RegistrationRefreshOutcomeFailed && result.Refresh.Error != nil {
-		s.app.warn(s.command, "the first reading of "+written+" failed: "+result.Refresh.Error.Message)
+		failure := result.Refresh.Error
+		var steps []step
+		if failure.Code == apiv1.ErrorCodeSTORAGEUNREACHABLE && failure.Details["reason"] == "region_redirect" {
+			steps = []step{regionRepair(at.label(), failure.Details)}
+		}
+		s.app.warn(s.command, "the first reading of "+written+" failed: "+failure.Message, steps...)
 	}
 	if firstReadingLive(result.Refresh) {
 		s.noteCredentialedUse(at.storage)

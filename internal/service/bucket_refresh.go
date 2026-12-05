@@ -317,7 +317,7 @@ func (observer *bucketObserver) failure(operation string, cause error) error {
 	if observer.provider == storage.BucketProviderAzure && azureNotListable(cause) {
 		cause = errors.Join(storage.ErrNotListable, cause)
 	}
-	return bucketProviderFailure(operation, cause)
+	return bucketProviderFailure(observer.provider, operation, cause)
 }
 
 // azureNotFlat matches pinned swath's refusal, under AzureRefuseHNS, of an
@@ -375,29 +375,42 @@ func unloadableCredentials(provider storage.BucketProvider, err error) error {
 
 // bucketProviderFailure is UNAVAILABLE with the operation and without the
 // provider's message, which stays on the wrapped cause only. A failure the
-// lister classes as a denial, a missing Bucket or a store it could not
-// reach wraps a storage.BucketUnreachableError, which a live read answers
+// lister classes as a refusal, redirect, missing or unreachable Bucket
+// wraps a storage.BucketUnreachableError, which a live read answers
 // as STORAGE_UNREACHABLE.
-func bucketProviderFailure(operation string, cause error) error {
-	if reason, ok := bucketUnreachableReason(cause); ok {
-		cause = &storage.BucketUnreachableError{Reason: reason, Err: cause}
+func bucketProviderFailure(provider storage.BucketProvider, operation string, cause error) error {
+	if failure := bucketUnreachable(provider, cause); failure != nil {
+		cause = failure
 	}
 	return apierr.Wrap(apierr.CodeUnavailable, "bucket provider request failed", map[string]any{"operation": operation}, cause)
 }
 
-// bucketUnreachableReason is the contract's reason a Bucket cannot be
-// reached for the lister's error class, when it has one.
-func bucketUnreachableReason(err error) (string, bool) {
+// bucketUnreachable maps a provider failure to the reason for a live read.
+func bucketUnreachable(provider storage.BucketProvider, err error) *storage.BucketUnreachableError {
+	failure := &storage.BucketUnreachableError{Err: err}
 	switch {
 	case errors.Is(err, listing.ErrAuth):
-		return "access_denied", true
+		failure.Reason = "access_denied"
 	case errors.Is(err, listing.ErrNotFound):
-		return "not_found", true
+		failure.Reason = "not_found"
 	case errors.Is(err, listing.ErrUnavailable):
-		return "network", true
+		failure.Reason = "network"
+	case provider == storage.BucketProviderS3 && errors.Is(err, listing.ErrInvalidRequest):
+		// Swath also uses ErrInvalidRequest for invalid caller input.
+		// Only a provider response in this class denotes a redirect.
+		var response interface {
+			error
+			Library() string
+		}
+		if !errors.As(err, &response) {
+			return nil
+		}
+		failure.Reason = "region_redirect"
+		failure.Region = redirectRegion(response.Error())
 	default:
-		return "", false
+		return nil
 	}
+	return failure
 }
 
 // bucketAccumulator keeps, per captured path, the object at exactly it and

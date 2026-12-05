@@ -208,7 +208,9 @@ func classifyRecordError(err error, path string) error {
 
 	var message string
 	switch {
-	case path != "" && (primary == sqlite3.SQLITE_NOTADB || primary == sqlite3.SQLITE_CORRUPT):
+	case path != "" && primary == sqlite3.SQLITE_CORRUPT:
+		message = path + " may be damaged. To restore the record from a backup, see https://github.com/varveio/varve/blob/main/docs/guide/restore.md"
+	case path != "" && primary == sqlite3.SQLITE_NOTADB:
 		message = path + " is not a readable Varve record; set VARVE_HOME to another record folder"
 	case primary == sqlite3.SQLITE_BUSY || primary == sqlite3.SQLITE_LOCKED:
 		message = "store is busy"

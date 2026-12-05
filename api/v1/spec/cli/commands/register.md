@@ -67,7 +67,8 @@ The `show` lines below begin with `Path: work:atlas`, `Registered:` and its time
 ## The first reading warning
 
 When `refresh.outcome` is `failed`, print the warning `the first reading of slug:path failed: ` followed by `refresh.error.message`.
-Whatever the code of `refresh.error`, use the server’s message as written. Print no step: the [`errors` table](../errors.md#print-a-text-error) applies when the command failed.
+Use the server’s message as written. For `STORAGE_UNREACHABLE` with reason `region_redirect`, add the [region repair step](../errors-storage.md#the-unreachable-storage-sentence).
+For every other first-reading warning, print no step.
 
 For example, the five-second limit can expire before the reading finds anything there.
 If the reading gave the path no observation and returned `INCOMPLETE_COVERAGE`, print neither the sentence nor the step for a failed refresh.

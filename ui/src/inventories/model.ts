@@ -145,6 +145,10 @@ function failedState(error: ErrorBody | null, anonymous: boolean): Pick<Inventor
   if (reason === "access_denied" && anonymous) {
     return { shown: "Access was refused to a listing without credentials: the storage may not be public.", detail: null };
   }
+  const region = error.details.region;
+  if (reason === "region_redirect" && typeof region === "string" && region) {
+    return { shown: `The bucket is in another region (${region}).`, detail: null };
+  }
   const host = error.details.host;
   if (reason === "host_not_found" && typeof host === "string") {
     return { shown: `The host ${host} was not found, so the listing did not start.`, detail: null };

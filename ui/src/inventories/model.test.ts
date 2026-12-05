@@ -24,12 +24,15 @@ it("says why a listing failed by its reason alone", () => {
   expect(inventoryState({ ...archiveFailed, error: null })).toMatchObject({ shown: "The listing failed.", detail: null });
 });
 
-it("has a sentence for every reason the contract gives a failed listing, and names a host it did not find", () => {
-  const reasons = ["access_denied", "not_found", "network", "configuration", "timeout", "disk", "memory", "incomplete", "not_listable", "host_not_found", "unknown"];
+it("has a sentence for every reason the contract gives a failed listing, and shows a reported host or region", () => {
+  const reasons = ["access_denied", "not_found", "network", "configuration", "timeout", "disk", "memory", "incomplete", "not_listable", "host_not_found", "region_redirect", "unknown"];
   for (const reason of reasons) {
     const failed = { ...archiveFailed, error: { ...archiveFailed.error, details: { reason } } };
     expect(inventoryState(failed).detail, reason).toBeNull();
   }
+
+  const redirect = { ...archiveFailed, error: { ...archiveFailed.error, details: { reason: "region_redirect", region: "us-east-1" } } };
+  expect(inventoryState(redirect).shown).toBe("The bucket is in another region (us-east-1).");
 
   const host = { ...archiveFailed, error: { ...archiveFailed.error, details: { reason: "host_not_found", host: "archive.s3.example.net" } } };
   expect(inventoryState(host).shown).toBe("The host archive.s3.example.net was not found, so the listing did not start.");
