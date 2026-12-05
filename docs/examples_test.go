@@ -20,7 +20,8 @@
 // A marker may also stand in for what the test cannot reach:
 //
 //	bucket=NAME     a typed s3://NAME is listed from a stand-in for that
-//	                public bucket on this machine (bucket_test.go)
+//	                bucket on this machine (bucket_test.go). The example-archive
+//	                fixture starts with the Bucket already added.
 //	bucket-away     the stand-in is stopped before the fence runs, so a
 //	                command that would read the bucket fails
 //	disk=PATH       substitute the corresponding folder in the README fixture
@@ -517,6 +518,14 @@ func runExamples(t *testing.T, page, bin, base string, examples []example) {
 
 		if ex.bucket != "" && stand == nil {
 			stand = startBucketStandIn(t, ex.bucket)
+			if ex.bucket == "example-archive" {
+				// The guide starts with a configured private bucket. Only the
+				// loopback fixture uses anonymous access.
+				setup := ex.standIns("varve storage add s3://example-archive --s3-region us-east-1 --anonymous", sh, stand)
+				if got := sh.run(t, setup); got.exit != 0 {
+					t.Fatalf("add archive stand-in: %s", got.stderr)
+				}
+			}
 		}
 		fenceStand := stand
 		if ex.bucketAway && stand != nil {

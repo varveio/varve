@@ -128,7 +128,8 @@ $10,862 = $16,411). The `—` row shows that 461.2 TiB has no owner tag
 
 Descriptions and tags live in your local record, keyed by path, searchable with
 `varve search`, and untouched when you re-list. You or your scripts supply them;
-Varve does not guess them.
+Varve does not guess them. For a worked review of a private bucket, see
+[Inventory your storage](docs/guide/inventory-your-storage.md).
 
 ### What a listing costs
 

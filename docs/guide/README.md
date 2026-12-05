@@ -15,6 +15,7 @@ and a separate record. See [The record](../concepts/record.md).
 - [Add a bucket](add-a-bucket.md)
 - [Add a disk](add-a-disk.md)
 - [List a whole storage](list-a-storage.md)
+- [Inventory your storage](inventory-your-storage.md)
 
 ## Read sizes and costs
 

@@ -24,10 +24,17 @@ type bucketObject struct {
 	size int64
 }
 
-// bucketSnapshot reproduces the counts and rounded figures in the December
-// 2026 public-bucket transcript. Only the prefix totals matter to the commands
-// on the page. Generate synthetic names and lengths, never object contents.
-func bucketSnapshot() []bucketObject {
+// bucketSnapshot supplies synthetic keys and lengths for the private archive
+// or reproduces the prefix totals in the December 2026 public-bucket transcript.
+func bucketSnapshot(bucket string) []bucketObject {
+	if bucket == "example-archive" {
+		return []bucketObject{
+			{"exports/old.csv", 1 << 40},
+			{"reports/2024.csv", 1 << 40},
+			{"reports/2025.csv", 1 << 40},
+		}
+	}
+
 	const gib = 1 << 30
 	const tib = 1 << 40
 	const objectsInBucket = 477_714
@@ -75,7 +82,7 @@ type bucketStandIn struct {
 
 // startBucketStandIn serves unsigned S3 LIST requests for one bucket.
 func startBucketStandIn(t *testing.T, bucket string) *bucketStandIn {
-	objects := bucketSnapshot()
+	objects := bucketSnapshot(bucket)
 	stand := new(bucketStandIn)
 	stand.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
