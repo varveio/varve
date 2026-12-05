@@ -11,16 +11,51 @@ require_file() {
     [[ -f $1 && -s $1 ]] || fail "$1 is missing or empty"
 }
 
-[[ $# -le 1 ]] || fail "usage: $0 [commit]"
+usage() {
+    fail "usage: $0 [commit] | $0 --packages DIR [commit] | $0 --archives DIR"
+}
+
+# With no option the script builds the packages and writes the archives. The
+# Release workflow runs the two halves in separate jobs, with the job that
+# code-signs the darwin executables between them: --packages DIR stops after
+# the packages and leaves them in DIR; --archives DIR writes the archives from
+# such a directory and needs no checkout of the release commit.
+mode=all
+staged=
+case ${1:-} in
+--packages | --archives)
+    [[ $# -ge 2 ]] || usage
+    mode=${1#--}
+    staged=$2
+    shift 2
+    ;;
+-*) usage ;;
+esac
+[[ $# -le 1 && ($mode != archives || $# -eq 0) ]] || usage
+
+platforms=(linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64)
+# The packages' file beside them: what the archives need from the release commit.
+stamps=archive-stamps
+
 root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
-revision=$(git -C "$root" rev-parse --verify --end-of-options "${1:-HEAD}^{commit}")
 output="$root/dist"
-[[ ! -e $output && ! -L $output ]] || fail "move or remove $output before building"
+if [[ $mode == packages ]]; then
+    [[ ! -e $staged && ! -L $staged ]] || fail "move or remove $staged before building"
+else
+    [[ ! -e $output && ! -L $output ]] || fail "move or remove $output before building"
+fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/varve-release.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+export CGO_ENABLED=0 GOTOOLCHAIN=go1.27.4 GOWORK=off GOFLAGS=
+host="$(go env GOHOSTOS)/$(go env GOHOSTARCH)"
+
+# The packages: everything down to the matching fi, left unindented.
+if [[ $mode != archives ]]; then
+revision=$(git -C "$root" rev-parse --verify --end-of-options "${1:-HEAD}^{commit}")
 git clone --no-local --no-checkout -- "$root" "$work/source"
 cd "$work/source"
 if ! git cat-file -e "$revision^{commit}"; then
@@ -45,8 +80,6 @@ archive_epoch=$(git log -1 --format=%ct)
 archive_touch_time=$(TZ=UTC git -c log.date=format-local:%Y%m%d%H%M.%S log -1 --format=%cd)
 ldflags="-s -w -X main.version=$version -X main.commit=$commit -X main.buildDate=$date"
 
-export CGO_ENABLED=0 GOTOOLCHAIN=go1.27.4 GOWORK=off GOFLAGS=
-host="$(go env GOHOSTOS)/$(go env GOHOSTARCH)"
 npm ci --no-audit --prefix ui >&2
 npm run build --prefix ui >&2
 
@@ -54,10 +87,8 @@ npm run build --prefix ui >&2
 report=internal/ui/dist/npm-licenses.json
 require_file "$report"
 
-mkdir "$work/archives" "$work/package"
-names=()
-executables=()
-for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+mkdir "$work/package"
+for platform in "${platforms[@]}"; do
     os=${platform%/*}
     arch=${platform#*/}
     executable=varve
@@ -100,12 +131,54 @@ JS
     ./scripts/release/notices.sh "$binary" "$package/THIRD_PARTY_NOTICES" "$report"
     cp -- "${documents[@]}" "$package/"
     require_file "$package/THIRD_PARTY_NOTICES"
+done
 
+printf '%s\n' "$archive_epoch" "$archive_touch_time" "${documents[@]}" > "$work/package/$stamps"
+cd "$root"
+if [[ $mode == packages ]]; then
+    mv -- "$work/package" "$staged"
+    printf '%s\n' "$staged"
+    exit 0
+fi
+staged="$work/package"
+fi # the packages
+
+# Every package is complete before any archive is written. The stamps are the
+# commit's times and the documents' names, read back strictly: in the Release
+# workflow they arrive from another job.
+require_file "$staged/$stamps"
+mapfile -t documents < "$staged/$stamps"
+[[ ${#documents[@]} -ge 4 ]] || fail "$staged/$stamps: names no documents"
+archive_epoch=${documents[0]}
+archive_touch_time=${documents[1]}
+documents=("${documents[@]:2}")
+[[ $archive_epoch =~ ^[0-9]+$ && $archive_touch_time =~ ^[0-9]{12}\.[0-9]{2}$ ]] || fail "$staged/$stamps: unexpected times"
+for document in "${documents[@]}"; do
+    [[ $document =~ ^[A-Za-z][A-Za-z0-9_.]*$ ]] || fail "$staged/$stamps: unexpected document name"
+done
+names=()
+executables=()
+for platform in "${platforms[@]}"; do
+    name="${platform%/*}_${platform#*/}"
+    executable=varve
+    if [[ $platform == windows/* ]]; then
+        executable=varve.exe
+    fi
+    for member in "$executable" "${documents[@]}" THIRD_PARTY_NOTICES; do
+        [[ ! -L $staged/$name/$member ]] || fail "$staged/$name/$member is a link"
+        require_file "$staged/$name/$member"
+    done
+    # The ZIP takes every file of the directory, so it holds these and no more.
+    found=$(find "$staged/$name" -mindepth 1 | wc -l)
+    [[ $found -eq $((${#documents[@]} + 2)) ]] || fail "$staged/$name holds other files than the package's"
+    # A workflow artifact drops the mode bits, and the archives record them.
+    chmod 644 "$staged/$name"/*
+    chmod 755 "$staged/$name/$executable"
     names+=("$name")
     executables+=("$executable")
 done
+mkdir "$work/archives"
 
-# Every package is complete before any archive is written.
 # Use the host Go toolchain to write ZIPs without requiring a zip utility.
 cat > "$work/zip.go" <<'GO'
 package main
@@ -136,7 +209,7 @@ GO
 
 archives=()
 for index in "${!names[@]}"; do
-    package="$work/package/${names[index]}"
+    package="$staged/${names[index]}"
     members=("${executables[index]}" "${documents[@]}" THIRD_PARTY_NOTICES)
     if [[ ${names[index]} == windows_* ]]; then
         archive="varve_${names[index]}.zip"
