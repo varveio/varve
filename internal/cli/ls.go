@@ -172,7 +172,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 		entryPages = append(entryPages, *response.JSON200)
 		return response.Body, nil
 	}, stream.page)
-	stream.end()
+	readDuration := stream.end()
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -245,7 +245,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 		s.app.warn(s.command, "the listing is not complete")
 	}
 	if listing.Source != apiv1.SourceInventory {
-		s.inventoryTip(at, suggestedInventory)
+		s.inventoryTip(at, suggestedInventory, readDuration)
 		return nil
 	}
 

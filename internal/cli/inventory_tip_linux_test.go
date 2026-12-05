@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apiv1"
@@ -81,7 +83,8 @@ func TestInventoryTips(t *testing.T) {
 		var stderr bytes.Buffer
 		// Separate stderr from stdout after New detects their terminal.
 		root.SetErr(&stderr)
-		status := cli.Run(t.Context(), root, args)
+		var status int
+		synctest.Test(t, func(t *testing.T) { status = cli.Run(t.Context(), root, args) })
 		_ = written()
 
 		return status, stderr.String()
@@ -94,7 +97,12 @@ func TestInventoryTips(t *testing.T) {
 		{"ls", "archive:private/", "--live"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			connect := inventoryTipStandIn(t, false, true, "[]")
+			connect := inventoryTipStandIn(t, false, true, "[]", 2*time.Second-time.Nanosecond)
+			if exit, stderr := run(t, connect, "same terminal", args...); exit != 0 || stderr != "" {
+				t.Fatalf("just below two seconds: exit %d, stderr %q, want exit 0 and empty stderr", exit, stderr)
+			}
+
+			connect = inventoryTipStandIn(t, false, true, "[]", 2*time.Second)
 			if exit, stderr := run(t, connect, "same terminal", args...); exit != 0 || stderr != note {
 				t.Fatalf("exit %d, stderr %q, want exit 0 and stderr %q", exit, stderr, note)
 			}
@@ -112,7 +120,7 @@ func TestInventoryTips(t *testing.T) {
 			}
 
 			forced := args[len(args)-1] == "--live"
-			connect = inventoryTipStandIn(t, true, forced, "[]")
+			connect = inventoryTipStandIn(t, true, forced, "[]", 2*time.Second)
 			if status, got := run(t, connect, "same terminal", args...); status != 0 || got != "" {
 				t.Errorf("inventory in use: exit %d, stderr %q, want exit 0 and empty stderr", status, got)
 			}
@@ -122,8 +130,8 @@ func TestInventoryTips(t *testing.T) {
 
 // inventoryTipStandIn serves the storage and the listing responses without
 // opening a record or contacting a Bucket; a live listing has items, a
-// JSON array.
-func inventoryTipStandIn(t *testing.T, inUse, live bool, items string) cli.Connect {
+// JSON array. The command runs on synctest's virtual clock.
+func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, duration time.Duration) cli.Connect {
 	t.Helper()
 
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
@@ -141,6 +149,7 @@ func inventoryTipStandIn(t *testing.T, inUse, live bool, items string) cli.Conne
 		case "/api/v1/paths/query":
 			io.WriteString(w, `{"items":[]}`)
 		case storagePath + id + "/usage", storagePath + id + "/file-patterns", storagePath + id + "/entries":
+			time.Sleep(duration)
 			if wantLive := live || !inUse; (r.URL.Query().Get("source") == "live") != wantLive {
 				t.Errorf("%s: source = %q, want live = %t", r.URL.Path, r.URL.Query().Get("source"), wantLive)
 			}
@@ -154,6 +163,8 @@ func inventoryTipStandIn(t *testing.T, inUse, live bool, items string) cli.Conne
 				io.WriteString(w, `{"kind":"prefix","observed_at":"2999-01-01T00:00:00.000000000Z","path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)
 			case strings.HasSuffix(r.URL.Path, "/file-patterns"):
 				io.WriteString(w, `{"path":"private/","observed_at":"2999-01-01T00:00:00.000000000Z","coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0}}`)
+			case live && r.URL.Query().Has("max_duration_seconds"):
+				io.WriteString(w, `{"items":[],"listing":{"source":"live","coverage":"truncated"},"warnings":[]}`)
 			case live:
 				io.WriteString(w, `{"items":`+items+`,"listing":{"source":"live","coverage":"full"},"warnings":[]}`)
 			default:
@@ -191,13 +202,16 @@ func TestNoteSetApartOnTheSameTerminal(t *testing.T) {
 		want  string
 	}{
 		{"no row", []string{"ls", "archive:private/", "--live"}, true, "[]", "one level\n" + note},
+		{"cut short", []string{"ls", "archive:private/", "--live", "--max-duration", "2s"}, true, "[]", "warning: the listing is not complete\n" + note},
 		{"a row", []string{"ls", "archive:private/", "--live"}, true, `[{"display_name":"a","path":"private/a","kind":"object"}]`, "\n\nnote: 1 row\n" + note},
 		{"an error", []string{"du", "archive:private/"}, false, "[]", "error: archive is not read live\n  to allow live reads: varve storage edit archive --live-listing\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			terminal, written := openTerminal(t, 120)
-			connect := inventoryTipStandIn(t, false, tc.live, tc.items)
-			cli.Run(t.Context(), cli.New(connect, connect, terminal, terminal, cli.BuildInfo{}, cli.Runners{}), tc.args)
+			connect := inventoryTipStandIn(t, false, tc.live, tc.items, 2*time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				cli.Run(t.Context(), cli.New(connect, connect, terminal, terminal, cli.BuildInfo{}, cli.Runners{}), tc.args)
+			})
 			if got := written(); !strings.HasSuffix(got, tc.want) || strings.Contains(got, "\n\n\n") {
 				t.Fatalf("the terminal has %q, want it to end %q", got, tc.want)
 			}

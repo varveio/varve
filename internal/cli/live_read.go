@@ -49,13 +49,17 @@ func (flags liveReadFlags) params(at resolved) (*apiv1.Source, *int, error) {
 	return new(apiv1.SourceLive), new(int(duration / time.Second)), nil
 }
 
-func (s *session) liveReadContext(ctx context.Context, at resolved, live bool, inventoryLimit time.Duration) (context.Context, func()) {
+func (s *session) liveReadContext(ctx context.Context, at resolved, live bool, inventoryLimit time.Duration) (context.Context, func() time.Duration) {
 	if !live {
-		return callContext(ctx, inventoryLimit)
+		ctx, cancel := callContext(ctx, inventoryLimit)
+		return ctx, func() time.Duration {
+			cancel()
+			return 0
+		}
 	}
 	writer, colour := s.app.progressWriter()
 	if writer == nil || s.app.format == formatTSV {
-		return ctx, func() {}
+		return ctx, func() time.Duration { return 0 }
 	}
 	progress := &rowsProgress{writer: writer, colour: colour, now: s.app.now, line: &s.app.screen.listLine}
 	progress.start(printableTarget(at.address())+" live", true)

@@ -164,7 +164,7 @@ The wording of the line is not part of the contract.
 
 ## Inventory tips.
 
-| Successful live read in human output, with standard output and standard error on the same terminal | Final note and steps on standard error |
+| Successful live read of at least two seconds, with human output and both streams on the same terminal | Final note and steps on standard error |
 |---|---|
 | Filesystem, or Bucket with no inventory in use | Print `note: an inventory makes exploring SLUG faster` and offer `varve inventory create SLUG`. |
 | Filesystem `ls`, `du` or `summary` with no inventory in use and a completed inventory available | Offer `varve inventory use ID` before the create step. |

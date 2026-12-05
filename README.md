@@ -147,8 +147,9 @@ chalk          2         …
 express        2         …
 ```
 
-For a local disk, `du` reports space on disk and omits cost. When output and errors go to the
-same terminal, Varve also offers to take an inventory for faster repeat reads.
+For a local disk, `du` reports space on disk and omits cost. When a live read takes at least
+two seconds and output and errors go to the same terminal, Varve offers to take an inventory
+for faster repeat reads.
 
 ### Find patterns in file names
 
