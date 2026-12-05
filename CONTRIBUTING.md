@@ -4,8 +4,9 @@ Thank you for helping with Varve. Use the [contributor index](docs/internals/REA
 
 ## Build
 
-Building needs Make and Go 1.27.4 or newer in the 1.27 line. Builds are CGO-free.
-The browser UI needs the Node and npm versions pinned in `ui/package.json`.
+Use Go 1.27.4 or newer in the 1.27 line. With automatic toolchain selection,
+an older Go installation may need network access to download Go 1.27.4.
+Builds are CGO-free. For the browser UI, use Node 24.19.0 and npm 11.17.0 as specified in `ui/package.json`.
 Git obtains the checkout and supplies the version's commit and date.
 Without Git metadata, `varve version` reports `unknown` for the commit and uses the executable's modification time for the date.
 
@@ -21,6 +22,18 @@ cd varve
 make build
 export PATH="$PWD/bin:$PATH"
 varve --version
+```
+
+Without Make on Linux or macOS, run these commands from the source checkout:
+
+```bash
+npm ci --prefix ui
+npm run build --prefix ui
+version=$(git describe --tags --match 'v*' --exact-match HEAD 2>/dev/null || echo 0.1.0-dev)
+CGO_ENABLED=0 go build -tags embedui -trimpath \
+  -ldflags "-s -w -X main.version=$version -X main.commit=$(git rev-parse --short HEAD) -X main.buildDate=$(git log -1 --format=%cI)" \
+  -o bin/varve ./cmd/varve
+./bin/varve version
 ```
 
 On Windows, open PowerShell in the source checkout. To build the CLI and API:
