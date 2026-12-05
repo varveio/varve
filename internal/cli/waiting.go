@@ -176,7 +176,11 @@ func (s *session) reportListingEnd(inventory apiv1.Inventory, slug string) error
 	stderr := s.command.ErrOrStderr()
 	switch {
 	case inventory.Status == apiv1.InventoryStatusFailed && inventory.Error != nil:
-		s.app.writeDiagnostic(stderr, "error", false, "", failureText{sentence: "the listing of " + slug + " failed: " + inventory.Error.Message}, nil, nil)
+		text := failureText{sentence: "the listing of " + slug + " failed: " + inventory.Error.Message}
+		if inventory.Error.Details["reason"] == "region_redirect" {
+			text.steps = []step{regionRepair(slug, inventory.Error.Details)}
+		}
+		s.app.writeDiagnostic(stderr, "error", false, "", text, nil, nil)
 	case inventory.Status == apiv1.InventoryStatusCompleted && inventory.UseError != nil:
 		s.app.writeDiagnostic(stderr, "error", false, "", failureText{sentence: inventory.ID + " was not put in use: " + inventory.UseError.Message}, nil, nil)
 	}

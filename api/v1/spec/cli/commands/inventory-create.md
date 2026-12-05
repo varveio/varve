@@ -38,5 +38,5 @@ The inventory does not identify deletions from [settlement](../../api/createInve
 
 | Outcome | Error after the inventory line |
 |---|---|
-| Inventory ended `failed` | Print `the listing of SLUG failed: ` and `error.message`. |
+| Inventory ended `failed` | Print `the listing of SLUG failed: ` and `error.message`. For `region_redirect`, add the [region repair step](../errors-storage.md#the-unreachable-storage-sentence). |
 | Inventory completed but was not put in use | Print `ID was not put in use: ` and `use_error.message`. |

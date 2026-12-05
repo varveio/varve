@@ -177,7 +177,11 @@ func (evidence workspaceEvidence) outcomeOf(report swathrun.Outcome) *storage.Li
 		return &storage.ListingOutcome{Interrupted: true, Reason: reason}
 	}
 
-	return &storage.ListingOutcome{Failed: true, Reason: reason}
+	outcome := &storage.ListingOutcome{Failed: true, Reason: reason}
+	if reason == "region_redirect" {
+		outcome.Region = redirectRegion(report.Message)
+	}
+	return outcome
 }
 
 // endOutcome is the outcome of how this process's child said the listing
@@ -287,7 +291,7 @@ func (inspection folderInspection) Close() error {
 // provider refuses shows as an inventory that is failed) even when swath
 // could resume its run, as another attempt would meet it again.
 func providerRefused(class, cause string) bool {
-	return class == "fatal" && (cause == "auth" || cause == "access_denied" || cause == "not_found")
+	return class == "fatal" && (cause == "auth" || cause == "access_denied" || cause == "not_found" || cause == "region_redirect")
 }
 
 // listingFailedReason is LISTING_FAILED's reason for swath's outcome class,
@@ -320,7 +324,9 @@ func listingFailedReason(class, cause, message string, azure bool) (string, bool
 			return "access_denied", false
 		case "not_found":
 			return "not_found", false
-		case "region_redirect", "unsafe_layout", "part_limit":
+		case "region_redirect":
+			return cause, false
+		case "unsafe_layout", "part_limit":
 			return "configuration", false
 		}
 	}

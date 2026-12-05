@@ -12,9 +12,10 @@
 # and every request about another bucket, is refused with 403
 # AccessDenied, which no client tries again.
 #
-# Three files beside this script change what it does, each for as long as
+# Four files beside this script change what it does, each for as long as
 # the file is there:
 #
+#   redirect    every request returns the bucket region us-east-1
 #   refuse      every request is refused with 403 AccessDenied
 #   hold        every request is kept waiting
 #   hold-next   a request that carries on a listing, after its first
@@ -137,6 +138,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
         about_bucket = self.command == "GET" and url.path.strip("/") == BUCKET
         lists = about_bucket and (query.get("list-type") == "2" or set(query) <= LIST_WORDS)
         status, kind = (200, listing(query)) if lists and not there("refuse") else (403, REFUSAL)
+        if there("redirect"):
+            status, kind = 301, b"<Error><Code>PermanentRedirect</Code></Error>"
         body = b"" if self.command == "HEAD" else kind
         self.close_connection = True
         try:
@@ -145,6 +148,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(kind)))
             self.send_header("x-amz-request-id", "scenario")
             self.send_header("Connection", "close")
+            if status == 301:
+                self.send_header("x-amz-bucket-region", "us-east-1")
             self.end_headers()
             self.wfile.write(body)
         except OSError:

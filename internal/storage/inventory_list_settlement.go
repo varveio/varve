@@ -421,6 +421,10 @@ func listingFailure(outcome ListingOutcome) *InventoryError {
 		details["host"] = outcome.Host
 	}
 
+	if outcome.Region != "" {
+		details["region"] = outcome.Region
+	}
+
 	return &InventoryError{Code: listingFailed, Details: details}
 }
 

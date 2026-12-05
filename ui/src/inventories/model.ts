@@ -108,6 +108,7 @@ const failureReasons: Record<string, string> = {
   unknown: vocabulary["listing-failed-unknown"].sentence,
   incomplete: "The listing ended without covering the storage or the requested prefix.",
   not_listable: "Varve does not list this storage.",
+  region_redirect: vocabulary["listing-failed-region-redirect"].sentence,
   host_not_found: vocabulary["listing-failed-host-not-found"].sentence,
 };
 

@@ -34,6 +34,7 @@ A request that joined a listing at check 5 skips the root inspection.
 
 The server does not contact a Bucket before the answer, whichever its provider is.
 A provider refusal shows up later as a `failed` inventory.
+An S3 region redirect fails the inventory with reason `region_redirect` and the reported region in `details.region` when available.
 Missing credentials on the server's machine also fail the inventory, with the reason `access_denied`.
 
 An inventory also fails when the lister cannot list the Bucket. Each listing below ends `failed` with the reason `not_listable`. See `refreshPath`, [*What the lister does not read*](refreshPath-buckets.md#what-the-lister-does-not-read).

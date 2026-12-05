@@ -1,0 +1,35 @@
+# A provider redirect gives the same repair for live reads and a failed inventory.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+cp flag redirect
+varve storage add s3://example-shared --slug wr --s3-region eu-west-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+
+! varve ls wr: --live
+cmp stderr live.txt
+! varve du wr: --live
+cmp stderr live.txt
+! varve summary wr: --live
+cmp stderr live.txt
+! varve ls wr: --live -o json
+stdin stderr
+exec jq -e '.error | .code == "STORAGE_UNREACHABLE" and .details.reason == "region_redirect" and .details.region == "us-east-1"'
+
+! varve inventory create wr
+cmp stderr inventory.txt
+capture ID stdout '^(inv_[a-z0-9]+) failed$'
+varve inventory show $ID -o json
+stdin stdout
+exec jq -e '.status == "failed" and .error.code == "LISTING_FAILED" and .error.details == {"reason":"region_redirect","region":"us-east-1"}'
+
+-- flag --
+redirect
+-- live.txt --
+error: wr cannot be reached: the bucket is in another region (us-east-1)
+  to fix the region: varve storage edit wr --s3-region us-east-1
+-- inventory.txt --
+error: the listing of wr failed: the bucket is in another region (us-east-1)
+  to fix the region: varve storage edit wr --s3-region us-east-1

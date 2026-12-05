@@ -270,6 +270,7 @@ Sentence: Print `SLUG cannot be reached: ` followed by the reason. [Rules](../..
 
 Steps:
 
+- For an S3 region redirect, show how to correct or look up the region. [Rules](../../api/v1/spec/cli/errors-storage.md#the-unreachable-storage-sentence).
 - for a Filesystem: `to see its disks: varve machine check`
 - When the S3 host cannot be found, suggest changing the region or adding the Bucket with another endpoint. [Rules](../../api/v1/spec/cli/errors-storage.md#steps-for-an-unknown-host).
 

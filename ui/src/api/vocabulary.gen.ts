@@ -93,6 +93,10 @@ export const vocabulary = {
     "sentence": "The storage to list was not found.",
     "term": "Not found"
   },
+  "listing-failed-region-redirect": {
+    "sentence": "The bucket is in another region.",
+    "term": "Wrong region"
+  },
   "listing-failed-unknown": {
     "sentence": "The listing failed for a reason Varve could not classify.",
     "term": "Unknown"

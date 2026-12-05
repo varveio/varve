@@ -225,17 +225,18 @@ type inventoryErrorSlot struct {
 var listingErrorSlot = inventoryErrorSlot{
 	code: apiv1.ErrorCodeLISTINGFAILED,
 	messages: map[string]string{
-		"access_denied":  "access to storage was denied or credentials were unavailable",
-		"not_found":      "the storage to list could not be found",
-		"network":        "the listing could not reach storage over the network",
-		"configuration":  "the listing failed because of its configuration",
-		"timeout":        "the listing timed out",
-		"disk":           "the disk ran out of space while writing the listing",
-		"memory":         "the listing ran out of memory",
-		"incomplete":     "the listing ended before it covered the storage",
-		"not_listable":   "the lister cannot list this storage",
-		"host_not_found": "the host of the storage was not found",
-		"unknown":        "the listing failed for an unknown reason",
+		"access_denied":   "access to storage was denied or credentials were unavailable",
+		"not_found":       "the storage to list could not be found",
+		"network":         "the listing could not reach storage over the network",
+		"region_redirect": storage.RegionRedirectMessage(""),
+		"configuration":   "the listing failed because of its configuration",
+		"timeout":         "the listing timed out",
+		"disk":            "the disk ran out of space while writing the listing",
+		"memory":          "the listing ran out of memory",
+		"incomplete":      "the listing ended before it covered the storage",
+		"not_listable":    "the lister cannot list this storage",
+		"host_not_found":  "the host of the storage was not found",
+		"unknown":         "the listing failed for an unknown reason",
 	},
 }
 
@@ -279,6 +280,10 @@ func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded sto
 	details := map[string]any{"reason": reason}
 	if host, ok := recorded.Details["host"].(string); ok && reason == "host_not_found" {
 		details["host"] = host
+	}
+	if region, ok := recorded.Details["region"].(string); ok && reason == "region_redirect" {
+		details["region"] = region
+		message = storage.RegionRedirectMessage(region)
 	}
 	if slot.ids {
 		details["storage_id"] = record.StorageID.String()
