@@ -24,11 +24,17 @@ pass.
    ```
 
 2. The pushed tag starts the [Release](.github/workflows/release.yml)
-   workflow. It calls [build.sh](scripts/release/build.sh), verifies and
-   attests the archives, uploads them as the workflow artifact
-   `varve-release-<commit-sha>`, and attaches them to a draft GitHub release
-   for the tag. To build a commit without a tag or a draft, run the workflow
-   by hand in Actions with the commit's full SHA.
+   workflow. It builds the executables with [build.sh](scripts/release/build.sh),
+   then waits for the owner to approve the `public-release` environment, which
+   holds the Apple signing secrets and takes version tags only. Once approved it
+   [signs](scripts/release/codesign-darwin.sh) the two macOS executables with
+   the company's Developer ID certificate and has Apple notarize them, which
+   takes a few minutes. It then writes, verifies and attests the archives,
+   uploads them as the workflow artifact `varve-release-<commit-sha>`, and
+   attaches them to a draft GitHub release for the tag. To build a commit
+   without a tag or a draft, run the workflow by hand in Actions with the
+   commit's full SHA: that run signs nothing, so its macOS executables are
+   unsigned. The Windows executables are not code-signed in either.
 3. Check `SHA256SUMS` against all six archives: `varve_linux_<arch>.tar.gz`,
    `varve_darwin_<arch>.tar.gz`, and `varve_windows_<arch>.zip`, each for
    `amd64` and `arm64`. Use
@@ -43,5 +49,17 @@ pass.
    [notices script](scripts/release/notices.sh) reads each binary's Go build
    metadata and includes the npm package licenses for its embedded browser
    bundle.
-4. Open the draft release, write its release notes by hand (no file is read
+4. On a Mac, check the signature of a macOS archive from the draft. Download
+   it with a browser and extract it in Finder: `tar` in a terminal drops the
+   quarantine mark, and without the mark the last line proves nothing. The
+   first run needs the network, because a bare executable carries no stapled
+   notarization ticket.
+
+   ```bash
+   codesign --verify --strict --verbose=2 varve   # valid on disk; satisfies its Designated Requirement
+   spctl --assess --type install --verbose varve  # accepted; source=Notarized Developer ID
+   xattr -p com.apple.quarantine varve            # prints a value; "No such xattr" means the mark is gone
+   ./varve version                                # runs with no Gatekeeper dialog
+   ```
+5. Open the draft release, write its release notes by hand (no file is read
    for them), then publish the draft.

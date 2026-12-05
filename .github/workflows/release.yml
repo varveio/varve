@@ -1,6 +1,7 @@
-# A pushed v* tag builds the archives, verifies and attests them, and attaches
-# them to a draft GitHub release, which a maintainer reviews and publishes. A
-# manual run builds any commit as a dry run and drafts nothing.
+# A pushed v* tag builds the executables, code-signs the darwin ones, writes,
+# verifies and attests the archives, and attaches them to a draft GitHub
+# release, which a maintainer reviews and publishes. A manual run builds any
+# commit as a dry run: it signs nothing and drafts nothing.
 name: Release
 
 on:
@@ -41,13 +42,15 @@ jobs:
             exit 1
           fi
 
+  # The executables and their notices, one directory a platform. This job runs
+  # the npm and Go builds and holds no secret and no write permission.
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
-      id-token: write
-      attestations: write
+    outputs:
+      packages: ${{ steps.digest.outputs.packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,7 +64,7 @@ jobs:
         with:
           node-version: '24.19.0'
           package-manager-cache: false
-      - name: Build release archives
+      - name: Build the packages
         env:
           RELEASE_COMMIT: ${{ inputs.commit || github.sha }}
         run: |
@@ -69,7 +72,114 @@ jobs:
             echo "Supply a full commit SHA" >&2
             exit 1
           fi
-          ./scripts/release/build.sh "$RELEASE_COMMIT"
+          ./scripts/release/build.sh --packages "$RUNNER_TEMP/packages" "$RELEASE_COMMIT"
+      - id: digest
+        name: Record the digest of the packages
+        run: printf 'packages=%s\n' "$(./scripts/release/packages-digest.sh "$RUNNER_TEMP/packages")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: varve-packages-${{ inputs.commit || github.sha }}
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          retention-days: 1
+
+  # Signs the darwin executables with the Developer ID certificate and has
+  # Apple notarize them. Only this job reads the signing secrets: they belong
+  # to the public-release environment, which takes version tags only and waits
+  # for the owner's approval. A manual run is a dry run and skips it, so its
+  # darwin executables are unsigned.
+  codesign:
+    if: ${{ github.event_name == 'push' }}
+    needs: [main-ci, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: public-release
+    permissions:
+      contents: read
+    outputs:
+      packages: ${{ steps.digest.outputs.packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: varve-packages-${{ github.sha }}
+          path: ${{ runner.temp }}/packages
+      - name: Verify the packages are the ones built
+        env:
+          BUILT: ${{ needs.build.outputs.packages }}
+        run: |
+          got=$(./scripts/release/packages-digest.sh "$RUNNER_TEMP/packages")
+          [[ $got == "$BUILT" ]] || { echo "::error::downloaded packages digest $got, built $BUILT"; exit 1; }
+      # Checksum-verified before it runs: this job holds the signing
+      # certificate. Hand-bumped, with the release asset's SHA-256.
+      - name: Install quill
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/anchore/quill/releases/download/v0.7.1/quill_0.7.1_linux_amd64.tar.gz -o "$RUNNER_TEMP/quill.tar.gz"
+          echo "e58c6f86378a22507c1123e24412afd4ee2d3bb32ebd94d6059827dc0c1b3fbf  $RUNNER_TEMP/quill.tar.gz" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/quill"
+          tar -xzf "$RUNNER_TEMP/quill.tar.gz" -C "$RUNNER_TEMP/quill" quill
+          "$RUNNER_TEMP/quill/quill" --version
+      - name: Sign and notarize the darwin executables
+        env:
+          QUILL: ${{ runner.temp }}/quill/quill
+          QUILL_SIGN_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          QUILL_SIGN_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          QUILL_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          QUILL_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          QUILL_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+          # quill's wait for Apple's answer, 15 minutes by default. No more
+          # than 18: quill signs its App Store Connect token for this wait
+          # plus two minutes, and Apple refuses a token that lives longer
+          # than 20.
+          QUILL_STATUS_TIMEOUT_SECONDS: "1020"
+        run: ./scripts/release/codesign-darwin.sh "$RUNNER_TEMP/packages"
+      - id: digest
+        name: Record the digest of the code-signed packages
+        run: printf 'packages=%s\n' "$(./scripts/release/packages-digest.sh "$RUNNER_TEMP/packages")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: varve-packages-codesigned-${{ github.sha }}
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          retention-days: 1
+
+  # The archives and SHA256SUMS, from the code-signed packages for a pushed
+  # tag and from the built ones for a manual run. A failed, cancelled or
+  # unapproved codesign archives nothing.
+  pack:
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.codesign.result == 'success' || (github.event_name != 'push' && needs.codesign.result == 'skipped')) }}
+    needs: [build, codesign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.codesign.result == 'success' && 'varve-packages-codesigned' || 'varve-packages' }}-${{ inputs.commit || github.sha }}
+          path: ${{ runner.temp }}/packages
+      - name: Verify the packages are the ones built or code-signed
+        env:
+          EXPECTED: ${{ needs.codesign.result == 'success' && needs.codesign.outputs.packages || needs.build.outputs.packages }}
+        run: |
+          got=$(./scripts/release/packages-digest.sh "$RUNNER_TEMP/packages")
+          [[ -n $EXPECTED && $got == "$EXPECTED" ]] || { echo "::error::downloaded packages digest $got, expected $EXPECTED"; exit 1; }
+      - name: Write the release archives
+        run: ./scripts/release/build.sh --archives "$RUNNER_TEMP/packages"
       - name: Verify release checksums
         working-directory: dist
         run: sha256sum --check --strict SHA256SUMS
@@ -84,6 +194,13 @@ jobs:
               echo "$archive is missing $file" >&2
               exit 1
             fi
+          done
+      - name: The executables kept their mode in the archives
+        working-directory: dist
+        run: |
+          for archive in varve_*.tar.gz; do
+            mode=$(tar -tvzf "$archive" varve | cut -c1-10)
+            [[ $mode == -rwxr-xr-x ]] || { echo "::error::$archive holds varve as $mode"; exit 1; }
           done
       - name: Attest release archives and checksums
         if: ${{ !github.event.repository.private }}
@@ -103,7 +220,7 @@ jobs:
   # Only this job may write to the repository, and only for a pushed tag.
   draft:
     if: ${{ github.event_name == 'push' }}
-    needs: [main-ci, build]
+    needs: [main-ci, pack]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
