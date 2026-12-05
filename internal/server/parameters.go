@@ -19,7 +19,7 @@ type parameterRouter struct {
 
 var queryParameters = map[string][]string{
 	"GET /api/v1/record":                   {"view", "location", "include", "under", "tag"},
-	"GET /api/v1/storage/{storage}/usage":  append(slices.Clone(usageQueryParameters), "source", "max_duration_seconds"),
+	"GET /api/v1/storage/{storage}/usage":  append(slices.Clone(usageQueryParameters), "source", "max_duration_seconds", "anonymous"),
 	"GET /api/v1/machines/{machine}/usage": usageQueryParameters,
 
 	"DELETE /api/v1/storage/{storage}/path":       {"force", "path"},

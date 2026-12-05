@@ -136,6 +136,7 @@ components:
     EntrySortParam: {$ref: components/parameters.yaml#/EntrySortParam}
     DirectionParam: {$ref: components/parameters.yaml#/DirectionParam}
     MaxDurationSecondsParam: {$ref: components/parameters.yaml#/MaxDurationSecondsParam}
+    AnonymousParam: {$ref: components/parameters.yaml#/AnonymousParam}
     LimitParam: {$ref: components/parameters.yaml#/LimitParam}
     CursorParam: {$ref: components/parameters.yaml#/CursorParam}
     IncludeVarveParam: {$ref: components/parameters.yaml#/IncludeVarveParam}

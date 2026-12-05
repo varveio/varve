@@ -402,3 +402,16 @@ InventoryStatusParam:
     items:
       $ref: 'schemas/InventoryStatus.yaml'
   example: [completed]
+AnonymousParam:
+  name: anonymous
+  in: query
+  description: >-
+    Read a Bucket live without credentials, as a public bucket
+    allows, for this request alone: nothing is stored. A Bucket
+    whose `Storage.anonymous` is true is read so without it.
+    Refused with `INVALID_REQUEST`, whichever value it has, for
+    a Filesystem and without `source: live`.
+  schema:
+    type: boolean
+    default: false
+  example: true

@@ -28,6 +28,9 @@
         help: A folder or key prefix, registered or not
         sends: 'Selects the folder or prefix to total. [Rules](spec/cli/commands/du-columns.md#the-target-argument).'
     flags:
+      - name: anonymous
+        sends: 'source: live, anonymous: true'
+        help: Read this public Bucket live without credentials.
       - name: live
         sends: 'source: live'
         help: Answer from storage now and save nothing
@@ -57,6 +60,7 @@
         experimental: true
         help: 'Use class to show totals by Bucket storage class. Choose --by or --depth'
     excludes:
+      - [anonymous, refresh]
       - [by, depth]
     columns:
       folders:

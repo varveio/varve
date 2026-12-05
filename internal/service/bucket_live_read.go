@@ -40,7 +40,7 @@ func (source *listingSource) openBucketRead(ctx context.Context, bucket storage.
 		return nil, directoryBucketRefusal(id, bucket.Provider, bucket.Slug)
 	}
 
-	lister, err := source.openLive(ctx, bucket, false)
+	lister, err := source.openLive(ctx, bucket, bucket.Anonymous)
 	if err != nil {
 		return nil, liveChildrenError(ctx, id, bucket, unloadableCredentials(bucket.Provider, err))
 	}

@@ -33,7 +33,7 @@ func (a *app) newDu() *cobra.Command {
 	wordFlag(command, &by, "by", "WHAT", []string{"class"}, "Print one row for each storage class")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		if err := (rules{excludes: [][2]string{{"by", "depth"}}}).check(command); err != nil {
+		if err := (rules{excludes: [][2]string{{"anonymous", "refresh"}, {"by", "depth"}}}).check(command); err != nil {
 			return err
 		}
 		levels := 1
@@ -86,10 +86,13 @@ func (a *app) newDu() *cobra.Command {
 			if view {
 				params.Depth, params.View = new(0), new(apiv1.UsageViewLargest)
 			}
+			if live.anonymous {
+				params.Anonymous = new(true)
+			}
 			readCtx, done := s.liveReadContext(ctx, at, params.Source != nil, readLimit)
 			response, err := s.duUsage(readCtx, at, params)
 			readDuration := done()
-			if params.Source != nil && (err == nil || liveReadFailed(err)) {
+			if params.Source != nil && !live.anonymous && (err == nil || liveReadFailed(err)) {
 				s.noteCredentialedUse(at.storage)
 			}
 			if ctx.Err() != nil {

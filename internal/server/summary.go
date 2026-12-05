@@ -20,7 +20,7 @@ import (
 
 // Keep the experimental route and its allowed query together.
 func init() {
-	queryParameters["GET /api/v1/storage/{storage}/file-patterns"] = []string{"path", "source", "max_duration_seconds"}
+	queryParameters["GET /api/v1/storage/{storage}/file-patterns"] = []string{"path", "source", "max_duration_seconds", "anonymous"}
 }
 
 // filePatternsLimit bounds the read of one summary, as UsageTimeout bounds a
@@ -53,6 +53,9 @@ func (ops *operations) GetFilePatterns(ctx context.Context, request apiv1.GetFil
 	if err != nil {
 		return nil, err
 	}
+	if request.Params.Anonymous != nil && !live {
+		return nil, invalidParameter("anonymous", "anonymous needs source live")
+	}
 	if live {
 		return ops.getLiveFilePatterns(ctx, request, budget)
 	}
@@ -83,11 +86,14 @@ func (ops *operations) getLiveFilePatterns(ctx context.Context, request apiv1.Ge
 	if err != nil {
 		return nil, err
 	}
+	if request.Params.Anonymous != nil && id.Type == extid.Filesystem {
+		return nil, invalidParameter("anonymous", "only a Bucket is read with or without credentials")
+	}
 	path := ""
 	if request.Params.Path != nil {
 		path = *request.Params.Path
 	}
-	summary, facts, err := ops.backend.Service.LivePathLayouts(ctx, id, path, budget)
+	summary, facts, err := ops.backend.Service.LivePathLayouts(ctx, id, path, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
 	if err != nil {
 		return nil, domainErrorWithContext(ctx, err, request.Storage)
 	}

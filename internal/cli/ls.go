@@ -45,13 +45,13 @@ func (a *app) newLs() *cobra.Command {
 	wordFlag(command, &flags.sort, "sort", "FIELD", []string{"name", "kind", "size", "on-disk", "file-size", "files", "modified", "registered", "issue", "tags"}, "Order by: name, kind, size, on-disk, file-size, files, modified, registered, issue or tags")
 	command.Flags().BoolVar(&flags.reverse, "reverse", false, "The other way round")
 	stringFlag(command, &flags.maxDuration, "max-duration", "", formDuration, "With --live, give up the listing after this long")
-	command.Flags().BoolVar(&flags.anonymous, "anonymous", false, "With --live, read a public Bucket without credentials")
+	command.Flags().BoolVar(&flags.anonymous, "anonymous", false, anonymousReadHelp)
 	flags.fields.add(command)
 	flags.paging.add(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		check := rules{excludes: [][2]string{{"limit", "all"}}, needs: [][2]string{{"anonymous", "live"}}}
-		if !flags.refresh {
+		check := rules{excludes: [][2]string{{"limit", "all"}, {"anonymous", "refresh"}}}
+		if !flags.refresh && !flags.anonymous {
 			check.needs = append([][2]string{{"max-duration", "live"}}, check.needs...)
 		}
 		if err := check.check(command); err != nil {
@@ -110,7 +110,7 @@ var lsEntrySort = map[string]apiv1.EntrySort{
 func (s *session) listEntries(ctx context.Context, at resolved, word string, flags lsFlags, projection lsProjection) error {
 	path := at.path
 	params := apiv1.ListEntriesParams{Path: &path, Limit: flags.paging.limitValue()}
-	if flags.live || at.storage.InventoryID == nil {
+	if flags.live || flags.anonymous || at.storage.InventoryID == nil {
 		source := apiv1.SourceLive
 		params.Source = &source
 	}

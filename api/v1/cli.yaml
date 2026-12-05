@@ -279,15 +279,14 @@ commands:
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        needs: live
         help: Set a time limit for the live listing
       - name: anonymous
-        sends: 'anonymous: true'
-        needs: live
-        help: List a public Bucket live without sending credentials
+        sends: 'source: live, anonymous: true'
+        help: Read this public Bucket live without credentials.
       - *limit
       - *all
     excludes:
+      - [anonymous, refresh]
       - [limit, all]
     columns:
       contents:
@@ -652,6 +651,9 @@ commands:
         help: A folder or key prefix, registered or not
         sends: 'Selects the folder or prefix to total. [Rules](spec/cli/commands/du-columns.md#the-target-argument).'
     flags:
+      - name: anonymous
+        sends: 'source: live, anonymous: true'
+        help: Read this public Bucket live without credentials.
       - name: live
         sends: 'source: live'
         help: Answer from storage now and save nothing
@@ -681,6 +683,7 @@ commands:
         experimental: true
         help: 'Use class to show totals by Bucket storage class. Choose --by or --depth'
     excludes:
+      - [anonymous, refresh]
       - [by, depth]
     columns:
       folders:
@@ -735,6 +738,9 @@ commands:
         help: A folder of a Filesystem or a key prefix of a Bucket, registered or not
         sends: 'Selects the folder or key prefix to summarize. [Rules](spec/cli/commands/summary-formats.md#the-target-argument).'
     flags:
+      - name: anonymous
+        sends: 'source: live, anonymous: true'
+        help: Read this public Bucket live without credentials.
       - name: live
         sends: 'source: live'
         help: Answer from storage now and save nothing
@@ -754,6 +760,7 @@ commands:
       - name: folders
         help: Show the immediate folders instead of layouts
     excludes:
+      - [anonymous, refresh]
       - [layouts, folders]
     columns:
       rows:

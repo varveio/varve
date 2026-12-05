@@ -46,15 +46,14 @@
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        needs: live
         help: Set a time limit for the live listing
       - name: anonymous
-        sends: 'anonymous: true'
-        needs: live
-        help: List a public Bucket live without sending credentials
+        sends: 'source: live, anonymous: true'
+        help: Read this public Bucket live without credentials.
       - {use_flag: limit}
       - {use_flag: all}
     excludes:
+      - [anonymous, refresh]
       - [limit, all]
     columns:
       contents:

@@ -32,9 +32,15 @@ func (ops *operations) GetUsage(ctx context.Context, request apiv1.GetUsageReque
 		return nil, err
 	}
 
+	if request.Params.Anonymous != nil && !live {
+		return nil, invalidParameter("anonymous", "anonymous needs source live")
+	}
 	id, err := ops.resolveStorage(ctx, request.Storage)
 	if err != nil {
 		return nil, err
+	}
+	if request.Params.Anonymous != nil && id.Type == extid.Filesystem {
+		return nil, invalidParameter("anonymous", "only a Bucket is read with or without credentials")
 	}
 	path := ""
 	if request.Params.Path != nil {
@@ -43,7 +49,7 @@ func (ops *operations) GetUsage(ctx context.Context, request apiv1.GetUsageReque
 
 	var summary storage.Summary
 	if live {
-		summary, err = ops.backend.Service.SummarizeLive(ctx, id, path, asked.query, budget)
+		summary, err = ops.backend.Service.SummarizeLive(ctx, id, path, asked.query, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
 	} else {
 		summary, err = ops.backend.Service.Summarize(ctx, id, path, asked.query)
 	}

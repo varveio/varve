@@ -479,18 +479,7 @@ paths:
         - $ref: '#/components/parameters/EntrySortParam'
         - $ref: '#/components/parameters/DirectionParam'
         - $ref: '#/components/parameters/MaxDurationSecondsParam'
-        - name: anonymous
-          in: query
-          description: >-
-            Read a Bucket live without credentials, as a public bucket
-            allows, for this request alone: nothing is stored. A Bucket
-            whose `Storage.anonymous` is true is read so without it.
-            Refused with `INVALID_REQUEST`, whichever value it has, for
-            a Filesystem and without `source: live`.
-          schema:
-            type: boolean
-            default: false
-          example: true
+        - $ref: '#/components/parameters/AnonymousParam'
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
       responses:
@@ -535,6 +524,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/OptionalPathParam'
         - $ref: '#/components/parameters/SourceParam'
+        - $ref: '#/components/parameters/AnonymousParam'
         - $ref: '#/components/parameters/MaxDurationSecondsParam'
         - $ref: '#/components/parameters/UsageDepthParam'
         - $ref: '#/components/parameters/UsageSortParam'
@@ -586,6 +576,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/OptionalPathParam'
         - $ref: '#/components/parameters/SourceParam'
+        - $ref: '#/components/parameters/AnonymousParam'
         - $ref: '#/components/parameters/MaxDurationSecondsParam'
       responses:
         '200':
@@ -1831,6 +1822,19 @@ components:
         type: integer
         minimum: 1
       example: 5
+    AnonymousParam:
+      name: anonymous
+      in: query
+      description: >-
+        Read a Bucket live without credentials, as a public bucket
+        allows, for this request alone: nothing is stored. A Bucket
+        whose `Storage.anonymous` is true is read so without it.
+        Refused with `INVALID_REQUEST`, whichever value it has, for
+        a Filesystem and without `source: live`.
+      schema:
+        type: boolean
+        default: false
+      example: true
     LimitParam:
       name: limit
       in: query

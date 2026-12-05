@@ -20,10 +20,10 @@ cmp stderr want/set-and-removed.txt
 status 2
 empty stdout
 cmp stderr want/needs-flag.txt
-! varve ls lab/a --anonymous
+! varve ls lab/a --anonymous --refresh
 status 2
 empty stdout
-cmp stderr want/needs-live.txt
+cmp stderr want/anonymous-refresh.txt
 ! varve register lab/a --dry-run
 status 2
 empty stdout
@@ -79,8 +79,8 @@ error: --tag and --remove-tag cannot be used together
 -- want/needs-flag.txt --
 error: --sort needs path, registered, refreshed, size, on-disk, file-size, files, modified, kind or tags, got "issue"
   see: varve paths --help
--- want/needs-live.txt --
-error: --anonymous needs --live
+-- want/anonymous-refresh.txt --
+error: --anonymous and --refresh cannot be used together
   see: varve ls --help
 -- want/needs-file.txt --
 error: --dry-run needs --file

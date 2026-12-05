@@ -5924,6 +5924,11 @@ export interface components {
          */
         MaxDurationSecondsParam: number;
         /**
+         * @description Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
+         * @example true
+         */
+        AnonymousParam: boolean;
+        /**
          * @description The most items to return.
          * @example 100
          */
@@ -6457,7 +6462,7 @@ export interface operations {
                  * @description Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
                  * @example true
                  */
-                anonymous?: boolean;
+                anonymous?: components["parameters"]["AnonymousParam"];
                 /**
                  * @description The most items to return.
                  * @example 100
@@ -6506,6 +6511,11 @@ export interface operations {
                  * @example inventory
                  */
                 source?: components["parameters"]["SourceParam"];
+                /**
+                 * @description Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
+                 * @example true
+                 */
+                anonymous?: components["parameters"]["AnonymousParam"];
                 /**
                  * @description The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5
@@ -6595,6 +6605,11 @@ export interface operations {
                  * @example inventory
                  */
                 source?: components["parameters"]["SourceParam"];
+                /**
+                 * @description Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
+                 * @example true
+                 */
+                anonymous?: components["parameters"]["AnonymousParam"];
                 /**
                  * @description The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5

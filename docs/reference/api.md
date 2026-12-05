@@ -211,6 +211,7 @@ Body: `PathQuery`
 | `storage` | path | yes |
 | `path` | query | no |
 | `source` | query | no |
+| `anonymous` | query | no |
 | `max_duration_seconds` | query | no |
 | `depth` | query | no |
 | `sort` | query | no |
@@ -237,6 +238,7 @@ Body: `PathQuery`
 | `storage` | path | yes |
 | `path` | query | no |
 | `source` | query | no |
+| `anonymous` | query | no |
 | `max_duration_seconds` | query | no |
 
 | Status | Answer |

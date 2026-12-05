@@ -84,12 +84,12 @@ func (s *Service) openLiveFilesystem(ctx context.Context, id extid.StorageID) (*
 }
 
 // LivePathLayouts describes a folder using a temporary listing of the disk.
-func (s *Service) LivePathLayouts(ctx context.Context, id extid.StorageID, path string, budget time.Duration) (pathsummary.Summary, LiveRead, error) {
+func (s *Service) LivePathLayouts(ctx context.Context, id extid.StorageID, path string, budget time.Duration, anonymous bool) (pathsummary.Summary, LiveRead, error) {
 	if err := validateEntriesPath(id, path); err != nil {
 		return pathsummary.Summary{}, LiveRead{}, err
 	}
 	if id.Type == extid.Bucket {
-		source, bucket, err := s.liveBucketReader(ctx, id)
+		source, bucket, err := s.liveBucketReader(ctx, id, anonymous)
 		if err != nil {
 			return pathsummary.Summary{}, LiveRead{}, err
 		}
@@ -109,7 +109,7 @@ func (s *Service) LivePathLayouts(ctx context.Context, id extid.StorageID, path 
 	return source.LiveLayouts(ctx, root, filesystem, id, path, budget)
 }
 
-func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID) (liveBucketReadSource, BucketRecord, error) {
+func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID, anonymous bool) (liveBucketReadSource, BucketRecord, error) {
 	bucket, err := s.entriesBucket(ctx, id)
 	if err != nil {
 		return nil, bucket, err
@@ -121,6 +121,7 @@ func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID) (liv
 	if !ok {
 		return nil, bucket, apierr.New(apierr.CodeUnavailable, "no live reader of a Bucket is available", nil)
 	}
+	bucket.Anonymous = bucket.Anonymous || anonymous
 	return source, bucket, nil
 }
 
