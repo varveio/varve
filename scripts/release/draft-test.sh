@@ -55,7 +55,9 @@ gh() {
     esac
 }
 curl() {
-    local url=${!#} name id digest
+    local url=${!#} name id digest header
+    IFS= read -r header
+    [[ $header == "Authorization: Bearer $GH_TOKEN" && $* == *"--header @-"* ]] || return 1
     [[ $url == "https://uploads.github.com/repos/example/varve/releases/42/assets?name="* ]] || return 1
     name=${url##*=}
     [[ $name != "${INTERRUPT_AT:-}" ]] || return 1

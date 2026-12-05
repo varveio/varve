@@ -74,9 +74,11 @@ prepare)
     for file in "${files[@]}"; do
         name=${file##*/}
         if ! jq -e --arg name "$name" 'any(.[]; .name == $name)' >/dev/null <<< "$assets"; then
-            curl --silent --show-error --fail --output /dev/null \
-                --header "Authorization: Bearer $GH_TOKEN" --header 'Content-Type: application/octet-stream' \
-                --data-binary "@$file" "https://uploads.github.com/$releases/$id/assets?name=$name"
+            check_draft
+            printf 'Authorization: Bearer %s\n' "$GH_TOKEN" |
+                curl --silent --show-error --fail --output /dev/null --header @- \
+                    --header 'Content-Type: application/octet-stream' \
+                    --data-binary "@$file" "https://uploads.github.com/$releases/$id/assets?name=$name"
         fi
     done
     check_draft
