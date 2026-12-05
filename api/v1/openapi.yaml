@@ -458,6 +458,85 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /public-bucket/usage:
+    get:
+      operationId: getPublicBucketUsage
+      tags: [contents]
+      summary: Read live usage by public Bucket URI
+      x-experimental: true
+      description: >-
+        Read the prefix unsigned and save nothing. Apply recorded settings and
+        live-listing restrictions when the URI matches one Bucket. Refuse an
+        ambiguous URI. For an unrecorded Bucket use only its provider's service.
+      parameters:
+        - $ref: '#/components/parameters/PublicBucketURIParam'
+        - $ref: '#/components/parameters/PublicBucketRegionParam'
+        - $ref: '#/components/parameters/MaxDurationSecondsParam'
+        - $ref: '#/components/parameters/UsageDepthParam'
+        - $ref: '#/components/parameters/UsageSortParam'
+        - $ref: '#/components/parameters/UsageViewParam'
+      responses:
+        '200':
+          description: The live result. Only a recorded Bucket has a storage_id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicBucketUsage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /public-bucket/file-patterns:
+    get:
+      operationId: getPublicBucketLayouts
+      tags: [contents]
+      summary: Read live file-patterns by public Bucket URI
+      x-experimental: true
+      description: >-
+        Read the prefix unsigned and save nothing. Apply recorded settings and
+        live-listing restrictions when the URI matches one Bucket. Refuse an
+        ambiguous URI. For an unrecorded Bucket use only its provider's service.
+      parameters:
+        - $ref: '#/components/parameters/PublicBucketURIParam'
+        - $ref: '#/components/parameters/PublicBucketRegionParam'
+        - $ref: '#/components/parameters/MaxDurationSecondsParam'
+      responses:
+        '200':
+          description: The live result. Only a recorded Bucket has a storage_id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicBucketLayouts'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /public-bucket/entries:
+    get:
+      operationId: listPublicBucketEntries
+      tags: [contents]
+      summary: Read live entries by public Bucket URI
+      x-experimental: true
+      description: >-
+        Read the prefix unsigned and save nothing. Apply recorded settings and
+        live-listing restrictions when the URI matches one Bucket. Refuse an
+        ambiguous URI. For an unrecorded Bucket use only its provider's service.
+      parameters:
+        - $ref: '#/components/parameters/PublicBucketURIParam'
+        - $ref: '#/components/parameters/PublicBucketRegionParam'
+        - $ref: '#/components/parameters/MaxDurationSecondsParam'
+        - $ref: '#/components/parameters/EntrySortParam'
+        - $ref: '#/components/parameters/DirectionParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+      responses:
+        '200':
+          description: The live result. Only a recorded Bucket has a storage_id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicBucketEntries'
+        default:
+          $ref: '#/components/responses/Error'
+
   /storage/{storage}/entries:
     parameters:
       - $ref: '#/components/parameters/StorageParam'
@@ -1826,6 +1905,19 @@ components:
         type: integer
         minimum: 1
       example: 5
+    PublicBucketURIParam:
+      name: uri
+      in: query
+      required: true
+      description: Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+      schema: {type: string}
+      example: s3://example-public/atlas/
+    PublicBucketRegionParam:
+      name: s3_region
+      in: query
+      description: AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
+      schema: {type: string}
+      example: eu-west-1
     AnonymousParam:
       name: anonymous
       in: query
@@ -4233,6 +4325,57 @@ components:
       enum: [name, kind, size_bytes, file_count, last_modified_at, registered_at, issue, allocated_bytes, shown_bytes, tags]
       default: name
       example: name
+    PublicBucketUsage:
+      type: object
+      x-experimental: true
+      x-go-type: URIUsage
+      description: An unsigned live result identified by its requested URI.
+      allOf:
+        - $ref: '#/components/schemas/PathUsageFields'
+      required: [uri]
+      properties:
+        uri:
+          type: string
+          description: The provider URI including the requested prefix.
+        storage_id:
+          $ref: '#/components/schemas/StorageID'
+        s3_region:
+          type: string
+          description: The S3 region used, when applicable.
+    PublicBucketLayouts:
+      type: object
+      x-experimental: true
+      x-go-type: URILayouts
+      description: An unsigned live result identified by its requested URI.
+      allOf:
+        - $ref: '#/components/schemas/FilePatternSummaryFields'
+      required: [uri]
+      properties:
+        uri:
+          type: string
+          description: The provider URI including the requested prefix.
+        storage_id:
+          $ref: '#/components/schemas/StorageID'
+        s3_region:
+          type: string
+          description: The S3 region used, when applicable.
+    PublicBucketEntries:
+      type: object
+      x-experimental: true
+      x-go-type: URIEntries
+      description: An unsigned live result identified by its requested URI.
+      allOf:
+        - $ref: '#/components/schemas/EntryPage'
+      required: [uri]
+      properties:
+        uri:
+          type: string
+          description: The provider URI including the requested prefix.
+        storage_id:
+          $ref: '#/components/schemas/StorageID'
+        s3_region:
+          type: string
+          description: The S3 region used, when applicable.
     EntryPage:
       type: object
       description: One page of the entries directly inside a folder or under a key prefix.
@@ -4374,21 +4517,15 @@ components:
       example:
         code: unread_entries
         count: 3
-    PathUsage:
+    PathUsageFields:
       type: object
       x-experimental: true
-      description: |
-        Experimental. A summary of one folder or key prefix, read from the
-        inventory in use or live from a local Filesystem.
-
-        The full rules are in spec/api/schemas/PathUsage.md, beside this file.
+      description: Fields shared by recorded and public Bucket reads.
       allOf:
         - $ref: '#/components/schemas/UsageFigures'
         - $ref: '#/components/schemas/UsageParts'
-      required: [storage_id, path, inventory_id, observed_at]
+      required: [path, inventory_id, observed_at]
       properties:
-        storage_id:
-          $ref: '#/components/schemas/StorageID'
         path:
           type: string
           description: The folder or key prefix summarised; empty for the root.
@@ -4425,6 +4562,20 @@ components:
           description: >-
             The same count as `Observation.exclusions.nested_mount` for
             the scope of this answer. Absent when the count is unknown.
+    PathUsage:
+      type: object
+      x-experimental: true
+      description: |
+        Experimental. A summary of one folder or key prefix, read from the
+        inventory in use or live from a local Filesystem.
+
+        The full rules are in spec/api/schemas/PathUsage.md, beside this file.
+      allOf:
+        - $ref: '#/components/schemas/PathUsageFields'
+      required: [storage_id]
+      properties:
+        storage_id:
+          $ref: '#/components/schemas/StorageID'
       example:
         storage_id: bk_d6jc2u0fctc5g3p2m7hg
         path: atlas/
@@ -5809,17 +5960,11 @@ components:
         reason:
           type: string
           enum: [no_inventory, names_only, same_place]
-    FilePatternSummary:
+    FilePatternSummaryFields:
       type: object
       x-experimental: true
-      description: |
-        Experimental. The repeating layouts of the names under one
-        folder of a Filesystem or one path of a Bucket, read from the
-        inventory in use or a temporary live inventory (`getFilePatterns`).
-
-        The full rules are in spec/api/schemas/FilePatternSummary.md, beside this file.
+      description: Fields shared by recorded and public Bucket reads.
       required:
-        - storage_id
         - path
         - inventory_id
         - observed_at
@@ -5842,8 +5987,6 @@ components:
         - uncovered_branches
         - largest_files
       properties:
-        storage_id:
-          $ref: '#/components/schemas/StorageID'
         path:
           type: string
           description: The path summarised; empty for the root.
@@ -6057,6 +6200,21 @@ components:
             shows them when `abstained` is true.
           items:
             $ref: '#/components/schemas/FilePatternSummaryFile'
+    FilePatternSummary:
+      type: object
+      x-experimental: true
+      description: |
+        Experimental. The repeating layouts of the names under one
+        folder of a Filesystem or one path of a Bucket, read from the
+        inventory in use or a temporary live inventory (`getFilePatterns`).
+
+        The full rules are in spec/api/schemas/FilePatternSummary.md, beside this file.
+      allOf:
+        - $ref: '#/components/schemas/FilePatternSummaryFields'
+      required: [storage_id]
+      properties:
+        storage_id:
+          $ref: '#/components/schemas/StorageID'
       example:
         storage_id: bk_d6jc2u0fctc5g3p2m7hg
         path: atlas/2026/

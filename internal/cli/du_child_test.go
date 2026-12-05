@@ -29,7 +29,7 @@ func TestDuRowOfAChildWithoutAPath(t *testing.T) {
 	if len(rows) != 4 {
 		t.Fatalf("rows = %+v, want TARGET and three children", rows)
 	}
-	path := duColumns(usage, apiv1.StorageKindBucket, false, false, false, formatTSV, time.Time{})[0]
+	path := duColumns(usage, apiv1.Storage{Kind: apiv1.StorageKindBucket}, false, false, false, formatTSV, time.Time{})[0]
 
 	if rows[1].label != "a/" || !slices.Equal(path.tsv(rows[1]), []string{id, "a/"}) {
 		t.Errorf("child with a path: label %q, tsv %q", rows[1].label, path.tsv(rows[1]))
@@ -52,7 +52,7 @@ func TestDuUnreadableFolderSizes(t *testing.T) {
 		}}
 
 		row := duRows(at, usage, false)[1]
-		for _, column := range duColumns(usage, at.storage.Kind, false, false, false, formatWide, time.Time{}) {
+		for _, column := range duColumns(usage, at.storage, false, false, false, formatWide, time.Time{}) {
 			if column.header == "ON DISK" || column.header == "SIZE" {
 				if got := column.text(row); got != "unreadable" {
 					t.Errorf("%s %s = %q, want unreadable", issue, column.header, got)

@@ -218,7 +218,14 @@ func (resolver *refreshObserverResolver) ResolveInventory(ctx context.Context, i
 		return nil, err
 	}
 
-	lease, err := resolver.inventories.acquire(ctx, source, id, handle)
+	browser := resolver.inventories
+	if storage.UnsignedInventoryRead(ctx) && remoteLocation(handle.Location) {
+		// A shared listing can own an authenticated client. Retire this
+		// private listing after acquisition. Its lease closes the client.
+		browser = newInventoryBrowser(browser.handles)
+		defer browser.Close()
+	}
+	lease, err := browser.acquire(ctx, source, id, handle)
 	if err != nil {
 		return nil, inventoryRefreshError(ctx, err)
 	}

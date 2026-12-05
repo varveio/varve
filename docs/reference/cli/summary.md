@@ -43,6 +43,7 @@ varve summary TARGET
 | `--live` | Answer from storage now and save nothing. |
 | `--max-duration DURATION` | Stop a live listing after this long. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |
+| `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket.. Needs `--anonymous`. |
 
 - `--anonymous` and `--refresh` cannot be used together.
 - `--layouts` and `--folders` cannot be used together.

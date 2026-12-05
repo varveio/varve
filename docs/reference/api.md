@@ -182,6 +182,58 @@ Body: `PathQuery`
 | 200 | `TagValuePage` |
 | default | `Error` |
 
+### getPublicBucketUsage
+
+[`GET /public-bucket/usage`](../../api/v1/openapi/paths/public-bucket-usage.yaml): Read live usage by public Bucket URI
+
+| Parameter | In | Required |
+|---|---|---|
+| `uri` | query | yes |
+| `s3_region` | query | no |
+| `max_duration_seconds` | query | no |
+| `depth` | query | no |
+| `sort` | query | no |
+| `view` | query | no |
+
+| Status | Answer |
+|---|---|
+| 200 | `PublicBucketUsage` |
+| default | `Error` |
+
+### getPublicBucketLayouts
+
+[`GET /public-bucket/file-patterns`](../../api/v1/openapi/paths/public-bucket-file-patterns.yaml): Read live file-patterns by public Bucket URI
+
+| Parameter | In | Required |
+|---|---|---|
+| `uri` | query | yes |
+| `s3_region` | query | no |
+| `max_duration_seconds` | query | no |
+
+| Status | Answer |
+|---|---|
+| 200 | `PublicBucketLayouts` |
+| default | `Error` |
+
+### listPublicBucketEntries
+
+[`GET /public-bucket/entries`](../../api/v1/openapi/paths/public-bucket-entries.yaml): Read live entries by public Bucket URI
+
+| Parameter | In | Required |
+|---|---|---|
+| `uri` | query | yes |
+| `s3_region` | query | no |
+| `max_duration_seconds` | query | no |
+| `sort` | query | no |
+| `direction` | query | no |
+| `limit` | query | no |
+| `cursor` | query | no |
+
+| Status | Answer |
+|---|---|
+| 200 | `PublicBucketEntries` |
+| default | `Error` |
+
 ### listEntries
 
 [`GET /storage/{storage}/entries`](../../api/v1/openapi/paths/storage-by-storage-entries.yaml): List the immediate contents of a folder or key prefix

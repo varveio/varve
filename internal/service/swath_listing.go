@@ -217,7 +217,11 @@ func openLocalDataset(ctx context.Context, location string) (*swathListing, erro
 // restored from snapshot when one is given, keeping the bytes it reads in
 // cache, which may be nil.
 func openRemoteDataset(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache, options seekparquet.OpenOptions) (*swathListing, error) {
-	objects, err := swathremote.OpenObjects(ctx, location, snapshot, cache)
+	open := swathremote.OpenObjects
+	if storage.UnsignedInventoryRead(ctx) {
+		open = swathremote.OpenAnonymousObjects
+	}
+	objects, err := open(ctx, location, snapshot, cache)
 	if err != nil {
 		return nil, err
 	}

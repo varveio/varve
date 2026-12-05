@@ -45,6 +45,7 @@ varve du TARGET
 | `--live` | Answer from storage now and save nothing. |
 | `--max-duration DURATION` | Stop a live listing after this long. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |
+| `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket.. Needs `--anonymous`. |
 | `--sort FIELD` | Sort the rows under each folder by size, file-size, cost, files or name. Experimental. One of `size`, `file-size`, `cost`, `files` or `name`. |
 
 - `--anonymous` and `--refresh` cannot be used together.

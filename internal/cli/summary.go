@@ -38,7 +38,7 @@ func (a *app) newSummary() *cobra.Command {
 	live.add(command)
 	setFormats(command, []outputFormat{formatTable, formatTSV, formatJSON})
 	command.RunE = func(command *cobra.Command, args []string) error {
-		if err := (rules{excludes: [][2]string{{"anonymous", "refresh"}, {"layouts", "folders"}}}).check(command); err != nil {
+		if err := (rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: [][2]string{{"anonymous", "refresh"}, {"layouts", "folders"}}}).check(command); err != nil {
 			return err
 		}
 		target, err := a.refreshReadTarget(args[0], live.refresh)
@@ -46,7 +46,7 @@ func (a *app) newSummary() *cobra.Command {
 			return err
 		}
 		return a.run(command, refreshReadAccess(live.refresh), 0, func(ctx context.Context, s *session) error {
-			at, err := s.resolve(ctx, target)
+			at, err := s.resolveBucketRead(ctx, target, live.anonymous, live.region)
 			if err != nil {
 				return err
 			}
@@ -70,7 +70,7 @@ func (a *app) newSummary() *cobra.Command {
 			if live.anonymous {
 				params.Anonymous = new(true)
 			}
-			response, err := s.client.GetFilePatternsWithResponse(readCtx, string(at.storage.ID), &params)
+			response, err := s.readLayouts(readCtx, at, params)
 			readDuration := done()
 			if source != nil && !live.anonymous && (err == nil || liveReadFailed(err)) {
 				s.noteCredentialedUse(at.storage)

@@ -21,6 +21,7 @@ import (
 const anonymousReadHelp = "Read this public Bucket live without credentials."
 
 type liveReadFlags struct {
+	region    string
 	force     bool
 	anonymous bool
 	refresh   bool
@@ -28,6 +29,7 @@ type liveReadFlags struct {
 }
 
 func (flags *liveReadFlags) add(command *cobra.Command) {
+	stringFlag(command, &flags.region, "s3-region", "", "REGION", publicRegionHelp)
 	command.Flags().BoolVar(&flags.anonymous, "anonymous", false, anonymousReadHelp)
 	command.Flags().BoolVar(&flags.force, "live", false, "Answer from storage now and save nothing")
 	command.Flags().BoolVar(&flags.refresh, "refresh", false, refreshReadHelp)

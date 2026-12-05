@@ -224,7 +224,7 @@ func (r *PublicBucketRead) Entries(ctx context.Context, request EntriesRequest) 
 		if err != nil {
 			return EntryPage{}, err
 		}
-		page := EntryPage{Source: source, ObservedAt: read.observedAt, Truncated: read.truncated, Items: []Entry{}}
+		page := EntryPage{Source: source, ObservedAt: read.observedAt, Truncated: read.truncated, UnreadEntries: unreadOfPage(read), ExcludedBelow: read.excludedBelow, Items: []Entry{}}
 		if page.ObservedAt.IsZero() {
 			page.ObservedAt = r.service.now().UTC()
 		}

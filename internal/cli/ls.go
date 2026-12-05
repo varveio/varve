@@ -26,6 +26,7 @@ type lsFlags struct {
 	sort        string
 	reverse     bool
 	maxDuration string
+	region      string
 	anonymous   bool
 	fields      fieldFlags
 	paging      pageFlags
@@ -45,12 +46,13 @@ func (a *app) newLs() *cobra.Command {
 	wordFlag(command, &flags.sort, "sort", "FIELD", []string{"name", "kind", "size", "on-disk", "file-size", "files", "modified", "registered", "issue", "tags"}, "Order by: name, kind, size, on-disk, file-size, files, modified, registered, issue or tags")
 	command.Flags().BoolVar(&flags.reverse, "reverse", false, "The other way round")
 	stringFlag(command, &flags.maxDuration, "max-duration", "", formDuration, "With --live, give up the listing after this long")
+	stringFlag(command, &flags.region, "s3-region", "", "REGION", publicRegionHelp)
 	command.Flags().BoolVar(&flags.anonymous, "anonymous", false, anonymousReadHelp)
 	flags.fields.add(command)
 	flags.paging.add(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		check := rules{excludes: [][2]string{{"limit", "all"}, {"anonymous", "refresh"}}}
+		check := rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: [][2]string{{"limit", "all"}, {"anonymous", "refresh"}}}
 		if !flags.refresh && !flags.anonymous {
 			check.needs = append([][2]string{{"max-duration", "live"}}, check.needs...)
 		}
@@ -76,7 +78,7 @@ func (a *app) newLs() *cobra.Command {
 		// inventory can take long, and --max-duration and the operation
 		// bound a live read.
 		return a.run(command, refreshReadAccess(flags.refresh), 0, func(ctx context.Context, s *session) error {
-			at, err := s.resolve(ctx, typed)
+			at, err := s.resolveBucketRead(ctx, typed, flags.anonymous, flags.region)
 			if err != nil {
 				return err
 			}
@@ -158,7 +160,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	var suggestedInventory string
 	result, err := readEachPage(flags.paging.all, func(cursor *string) ([]byte, error) {
 		params.Cursor = cursor
-		response, err := s.client.ListEntriesWithResponse(ctx, string(at.storage.ID), &params)
+		response, err := s.readEntries(ctx, at, params)
 		if err != nil {
 			return nil, err
 		}
@@ -289,7 +291,9 @@ func entrySourceText(now time.Time, listing apiv1.EntryListing, items []apiv1.En
 	if slices.ContainsFunc(items, func(e apiv1.Entry) bool {
 		return e.Kind == apiv1.EntryKindDirectory || e.Kind == apiv1.EntryKindPrefix || e.Kind == apiv1.EntryKindObjectAndPrefix
 	}) {
-		if suggestDuAfterLs(st, anonymous) {
+		if st.ID == "" && (strings.HasPrefix(st.URI, "s3://") || strings.HasPrefix(st.URI, "gs://")) && anonymous {
+			line += "\nFor prefix totals: " + commandLine(programName+" du --anonymous", word)
+		} else if suggestDuAfterLs(st, anonymous) {
 			prefix := programName + " du"
 			if strings.HasPrefix(word, "-") {
 				prefix += " --"

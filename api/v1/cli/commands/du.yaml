@@ -28,6 +28,11 @@
         help: A folder or key prefix, registered or not
         sends: 'Selects the folder or prefix to total. [Rules](spec/cli/commands/du-columns.md#the-target-argument).'
     flags:
+      - name: s3-region
+        value: REGION
+        needs: anonymous
+        sends: s3_region
+        help: Use this AWS region for an unrecorded public S3 Bucket.
       - name: anonymous
         sends: 'source: live, anonymous: true'
         help: Read this public Bucket live without credentials.

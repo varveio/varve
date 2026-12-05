@@ -41,6 +41,7 @@ varve ls [TARGET]
 | `--max-duration DURATION` | Set a time limit for the live listing. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |
 | `--reverse` | Reverse the sort order. |
+| `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket.. Needs `--anonymous`. |
 | `--sort FIELD` | Sort by name, kind, size, on-disk, file-size, files, modified, registered, issue or tags. One of `name`, `kind`, `size`, `on-disk`, `file-size`, `files`, `modified`, `registered`, `issue` or `tags`. |
 
 - `--anonymous` and `--refresh` cannot be used together.

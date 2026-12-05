@@ -23,6 +23,11 @@
         help: A folder of a Filesystem or a key prefix of a Bucket, registered or not
         sends: 'Selects the folder or key prefix to summarize. [Rules](spec/cli/commands/summary-formats.md#the-target-argument).'
     flags:
+      - name: s3-region
+        value: REGION
+        needs: anonymous
+        sends: s3_region
+        help: Use this AWS region for an unrecorded public S3 Bucket.
       - name: anonymous
         sends: 'source: live, anonymous: true'
         help: Read this public Bucket live without credentials.

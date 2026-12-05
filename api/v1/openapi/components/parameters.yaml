@@ -415,3 +415,16 @@ AnonymousParam:
     type: boolean
     default: false
   example: true
+PublicBucketURIParam:
+  name: uri
+  in: query
+  required: true
+  description: Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+  schema: {type: string}
+  example: s3://example-public/atlas/
+PublicBucketRegionParam:
+  name: s3_region
+  in: query
+  description: AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
+  schema: {type: string}
+  example: eu-west-1

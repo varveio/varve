@@ -90,6 +90,22 @@ func TestInventoryTips(t *testing.T) {
 		return status, stderr.String()
 	}
 
+	for _, cmd := range []string{"du", "summary", "ls"} {
+		t.Run("public "+cmd, func(t *testing.T) {
+			const want = "note: an inventory makes exploring s3://example-public faster\n  to add the Bucket: varve storage add s3://example-public --anonymous --s3-region eu-west-1\n  then take an inventory: varve inventory create example-public\n"
+			for _, test := range []struct {
+				duration           time.Duration
+				dest, format, want string
+			}{{2 * time.Second, "same terminal", "table", want}, {2*time.Second - time.Nanosecond, "same terminal", "table", ""}, {2 * time.Second, "pipe", "table", ""}, {2 * time.Second, "same terminal", "tsv", ""}, {2 * time.Second, "same terminal", "json", ""}} {
+				connect := inventoryTipStandIn(t, false, true, "[]", test.duration)
+				status, stderr := run(t, connect, test.dest, cmd, "s3://example-public/private/", "--anonymous", "-o", test.format)
+				if status != 0 || stderr != test.want {
+					t.Errorf("%s/%s after %v: exit %d, stderr %q, want %q", test.dest, test.format, test.duration, status, stderr, test.want)
+				}
+			}
+		})
+	}
+
 	for _, args := range [][]string{
 		{"du", "archive:private/"},
 		{"summary", "archive:private/"},
@@ -144,6 +160,19 @@ func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, duration 
 	client, err := apiclient.Local(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/api/v1/storage":
+			io.WriteString(w, `{"items":[],"next_cursor":null,"total":0}`)
+		case "/api/v1/public-bucket/usage", "/api/v1/public-bucket/file-patterns", "/api/v1/public-bucket/entries":
+			time.Sleep(duration)
+			const common = `"uri":"s3://example-public/private/","s3_region":"eu-west-1"`
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/usage"):
+				io.WriteString(w, `{`+common+`,"kind":"prefix","path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)
+			case strings.HasSuffix(r.URL.Path, "/entries"):
+				io.WriteString(w, `{`+common+`,"items":[],"listing":{"source":"live","coverage":"full"},"warnings":[]}`)
+			default:
+				io.WriteString(w, `{`+common+`,"path":"private/","coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0}}`)
+			}
 		case storagePath + "archive", storagePath + id:
 			io.WriteString(w, storage)
 		case "/api/v1/paths/query":

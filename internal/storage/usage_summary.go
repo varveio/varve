@@ -310,6 +310,10 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		if err := cost.addSummary(&summary, result); err != nil {
 			return Summary{}, err
 		}
+	} else if !filesystem && selected.anonymous {
+		if err := (&storageCost{}).addClasses(&summary, result.Classes); err != nil {
+			return Summary{}, err
+		}
 	}
 	if err := panels.addTags(cost, filesystem); err != nil {
 		return Summary{}, err
@@ -566,19 +570,27 @@ func (cost *storageCost) addSummary(summary *Summary, result usage.Result) error
 	summary.Cost, summary.ObjectsAtMinimum = estimate(result.Classes)
 	summary.DirectCost, summary.DirectObjectsAtMinimum = estimate(result.DirectClasses)
 	addSummaryChildCosts(summary.Children, result.Children, estimate)
-	for _, class := range result.Classes {
-		value, minimum := estimate([]usage.ClassGroup{class})
-		summary.Classes = append(summary.Classes, SummaryClass{
-			Class:            class.Label,
-			Subtree:          SummaryMeasure{Files: class.Objects, SizeBytes: class.Bytes, UnsizedFiles: class.Unsized},
-			Cost:             *value,
-			ObjectsAtMinimum: minimum,
-		})
-	}
 	if overflow {
 		return apierr.New(apierr.CodeUnavailable, "storage usage report cost estimate overflowed", nil)
 	}
 
+	return cost.addClasses(summary, result.Classes)
+}
+
+// addClasses preserves the classes a live listing reports even when it has no
+// price card. The class counts and sizes then carry an unpriced estimate.
+func (cost *storageCost) addClasses(summary *Summary, classes []usage.ClassGroup) error {
+	for _, class := range classes {
+		value, minimum := cost.sumClasses([]usage.ClassGroup{class})
+		if value.Overflow {
+			return apierr.New(apierr.CodeUnavailable, "storage usage report cost estimate overflowed", nil)
+		}
+		summary.Classes = append(summary.Classes, SummaryClass{
+			Class:   class.Label,
+			Subtree: SummaryMeasure{Files: class.Objects, SizeBytes: class.Bytes, UnsizedFiles: class.Unsized},
+			Cost:    value, ObjectsAtMinimum: minimum,
+		})
+	}
 	return nil
 }
 

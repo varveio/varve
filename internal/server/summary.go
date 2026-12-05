@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/pathsummary"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // Keep the experimental route and its allowed query together.
@@ -98,8 +99,14 @@ func (ops *operations) getLiveFilePatterns(ctx context.Context, request apiv1.Ge
 		return nil, domainErrorWithContext(ctx, err, request.Storage)
 	}
 
+	report := liveLayoutReport(summary, facts, path)
+	report.StorageID = id.String()
+	return liveFilePatternsResponse{report, ops.liveInventorySuggestion(ctx, id, true)}, nil
+}
+
+func liveLayoutReport(summary pathsummary.Summary, facts storage.LiveRead, path string) apiv1.FilePatternSummary {
 	report := filePatternReport(summary)
-	report.StorageID, report.Path = id.String(), path
+	report.Path = path
 	report.ObservedAt = timestamp(facts.Finished)
 	report.Coverage = apiv1.CoverageFull
 	if facts.Stopped || facts.Omitted || facts.Unread > 0 {
@@ -109,7 +116,7 @@ func (ops *operations) getLiveFilePatterns(ctx context.Context, request apiv1.Ge
 		}
 	}
 
-	return liveFilePatternsResponse{report, ops.liveInventorySuggestion(ctx, id, true)}, nil
+	return report
 }
 
 type liveFilePatternsResponse struct {

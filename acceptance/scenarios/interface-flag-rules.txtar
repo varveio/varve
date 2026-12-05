@@ -24,6 +24,14 @@ cmp stderr want/needs-flag.txt
 status 2
 empty stdout
 cmp stderr want/anonymous-refresh.txt
+! varve summary lab/a --anonymous --refresh
+status 2
+empty stdout
+cmp stderr want/anonymous-refresh-summary.txt
+! varve du lab/a --anonymous --refresh
+status 2
+empty stdout
+cmp stderr want/anonymous-refresh-du.txt
 ! varve register lab/a --dry-run
 status 2
 empty stdout
@@ -82,6 +90,12 @@ error: --sort needs path, registered, refreshed, size, on-disk, file-size, files
 -- want/anonymous-refresh.txt --
 error: --anonymous and --refresh cannot be used together
   see: varve ls --help
+-- want/anonymous-refresh-summary.txt --
+error: --anonymous and --refresh cannot be used together
+  see: varve summary --help
+-- want/anonymous-refresh-du.txt --
+error: --anonymous and --refresh cannot be used together
+  see: varve du --help
 -- want/needs-file.txt --
 error: --dry-run needs --file
   see: varve register --help

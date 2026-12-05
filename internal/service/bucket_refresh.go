@@ -408,10 +408,6 @@ func bucketUnreachable(provider storage.BucketProvider, err error) *storage.Buck
 	case provider == storage.BucketProviderS3 && errors.Is(err, listing.ErrInvalidRequest):
 		// Swath also uses ErrInvalidRequest for invalid caller input.
 		// Only a provider response in this class denotes a redirect.
-		var response interface {
-			error
-			Library() string
-		}
 		if !errors.As(err, &response) {
 			return nil
 		}

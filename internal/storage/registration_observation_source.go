@@ -6,13 +6,20 @@ package storage
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 )
+
+type unsignedInventoryKey struct{}
+
+// UnsignedInventoryRead reports that a registration must read even a remote
+// inventory without provider credentials. Local inventory reads are unaffected.
+func UnsignedInventoryRead(ctx context.Context) bool {
+	return ctx.Value(unsignedInventoryKey{}) == true
+}
 
 // RegistrationRead controls source selection and publication for one registration.
 type RegistrationRead struct {
@@ -142,8 +149,8 @@ func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObserva
 	if err != nil || !ok || inUse.Handle == nil {
 		return ObservationRecord{}, false, err
 	}
-	if reader.anonymous && strings.Contains(inUse.Handle.Location, "://") {
-		return ObservationRecord{}, false, nil
+	if reader.anonymous {
+		ctx = context.WithValue(ctx, unsignedInventoryKey{}, true)
 	}
 	if !sameHandle(*inUse.Handle, claim.Handle) {
 		return ObservationRecord{}, false, ErrInventoryHandleChanged

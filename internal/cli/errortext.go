@@ -27,6 +27,9 @@ func (s *session) describe(ctx context.Context, failure *apierr.Error) failureTe
 func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error, details failureDetails) failureText {
 	message := failureText{sentence: failure.Message()}
 
+	if s.target != nil && s.target.public != nil && details.text("uri") != "" {
+		return message
+	}
 	switch failure.Code() {
 	case apierr.CodeInvalidRequest:
 		return s.describeInvalidRequest(details, message)
