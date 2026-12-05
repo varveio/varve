@@ -16,8 +16,9 @@ release_id() {
 }
 
 check_draft() {
-    gh api "$releases/$id" | jq -e --arg tag "$tag" --arg kind "$KIND" \
-        '.tag_name == $tag and .draft == true and .prerelease == ($kind == "rc")' >/dev/null ||
+    release=$(gh api "$releases/$id")
+    jq -e --arg tag "$tag" --arg kind "$KIND" \
+        '.tag_name == $tag and .draft == true and .prerelease == ($kind == "rc")' >/dev/null <<< "$release" ||
         fail "release $id must still be the $KIND draft for $tag (already published or changed)"
 }
 
@@ -101,8 +102,26 @@ publish)
     check_draft
     current=$(snapshot | fingerprint)
     [[ $current == "$3" ]] || fail "draft assets changed after verification"
-    gh api --method PATCH "$releases/$id" -F draft=false -F prerelease=true -f make_latest=false \
-        --jq .html_url
+    case $WINDOWS_SIGNING in
+        success) windows=signed ;;
+        skipped) windows=unsigned ;;
+        *) fail "unexpected Windows signing result: $WINDOWS_SIGNING" ;;
+    esac
+    [[ -n $SWATH_VERSION ]] || fail "missing Swath build version"
+    preface="Varve reports disk and cloud bucket usage and estimates storage costs.
+
+This release candidate was built against Swath $SWATH_VERSION. The Windows executables are $windows.
+See the [install guide](https://varve.io/docs/guide/install)."
+    # Apply the preface when publishing so a resumed draft keeps its notes.
+    payload="$RUNNER_TEMP/publish.json"
+    jq --arg title "Varve $tag" --arg preface "$preface" \
+        '{name:$title, body:($preface + "\n\n" + .body), draft:false, prerelease:true, make_latest:"false"}' \
+        <<< "$release" > "$payload"
+    # The commits endpoint peels annotated tags. Qualify the ref to exclude
+    # a same-named branch, and read it from GitHub immediately before PATCH.
+    commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$tag" --jq .sha)
+    [[ $commit == "$GITHUB_SHA" ]] || fail "$tag now points to $commit, built $GITHUB_SHA"
+    gh api --method PATCH "$releases/$id" --input "$payload" --jq .html_url
     ;;
 *) fail "usage: $0 prepare DIST NEW_DIRECTORY | publish ID SNAPSHOT" ;;
 esac

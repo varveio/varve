@@ -5,6 +5,10 @@ A verified `vX.Y.Z-rc.N` publishes automatically as a GitHub pre-release.
 A verified `vX.Y.Z` stays in draft for the owner to review and publish.
 Each number is decimal, with no leading zeros.
 
+Before the first tag using the macOS verification job, set the repository
+Actions variable `APPLE_TEAM_ID` to the ten-character Team ID from the
+company's Apple Developer account.
+
 ## Prepare the dependencies
 
 A Varve candidate may use a published Swath candidate. A Varve final requires a
@@ -35,15 +39,15 @@ For a final, confirm that the resolved Swath version has the form `vX.Y.Z`.
    tag=v0.1.0-rc.2
    git fetch origin main
    release_commit=$(git rev-parse 'origin/main^{commit}')
-   git merge-base --is-ancestor "$release_commit" origin/main
-   gh run list --repo "$repo" --workflow ci.yml --branch main --event push \
-     --commit "$release_commit" --limit 1 --json headSha,conclusion,url
+   scripts/release/main-ci.sh "$repo" "$release_commit"
    ```
 
-   Proceed only when the ancestry check succeeds and the run shows the exact SHA
-   with `conclusion` equal to `success`. Push CI includes the race tests, macOS
-   acceptance and release build. Verify the same commit builds from a clean
-   anonymous checkout and passes `make check`.
+   Proceed when the check prints the full SHA and a successful CI run URL.
+   The commit must be on main. A push or a manual **CI** run on main for that
+   exact SHA qualifies. Both run the race tests, macOS acceptance and release
+   build. If a push started no CI, run **Actions → CI → Run workflow** on main
+   while it still points to that commit. Verify the same commit builds from a
+   clean anonymous checkout and passes `make check`.
 
    ```bash
    scripts/release/after-dependency-tags.sh --cold-check \
@@ -60,55 +64,75 @@ For a final, confirm that the resolved Swath version has the form `vX.Y.Z`.
    git push origin "refs/tags/$tag"
    ```
 
-3. Open **Actions → Release** and select the run for the tag. Check its tag
-   and commit, choose **Review deployments**, and approve `public-release`.
-   Only the signing job uses this environment.
+3. Open **Actions → Release** and select the run for the tag. Once the build
+   finishes, check the tag and commit, choose **Review deployments**, and
+   approve `public-release` within a day of the build. Only the signing job
+   uses this environment.
 
-   The workflow qualifies the tag, checks push CI, and builds six executables
-   stamped with the tag. After approval it signs and timestamps both Windows
-   executables with Azure Artifact Signing and has Apple notarize both signed
-   Darwin executables. It packs the archives, checks their contents and attests
-   the archives and `SHA256SUMS`.
+   The workflow qualifies the tag, checks full CI on main, and builds six
+   executables stamped with the tag. After approval it signs and timestamps
+   both Windows executables with Azure Artifact Signing and has Apple notarize
+   both signed Darwin executables. It packs the archives, checks their contents
+   and attests the archives and `SHA256SUMS`.
 
-   A secret-free Mac verifies both Darwin signatures and checks notarization
-   before the workflow creates a draft.
+   Before drafting, two secret-free runners check the executables from the
+   packed archives. On macOS, `codesign` strictly verifies each signature,
+   requires Apple's `notarized` result with online ticket lookup enabled, and
+   reports a TeamIdentifier that must match `APPLE_TEAM_ID`. The quarantined
+   first launch is a separate check under **Cut a final**.
+
+   On Windows, both architectures must have an embedded Authenticode signature
+   with status `Valid` under the runner's trust policy, the full signer subject
+   `CN=Varve Systems Ltd, O=Varve Systems Ltd, L=Tel Aviv, C=IL` and a
+   timestamp certificate. Signing requests an RFC 3161 timestamp. If the Azure
+   profile's chain is untrusted on the runner, verification fails before draft.
+   Microsoft documents how Windows obtains the root in the
+   [Artifact Signing FAQ](https://learn.microsoft.com/en-us/azure/artifact-signing/faq).
 
 4. Wait for **publish-rc** to succeed. The workflow generates notes from the
    greatest lower published version. It downloads the draft assets, checks the
    exact seven files against the build, and verifies every attestation against
-   this workflow, tag and commit. It publishes the verified draft as a pre-release.
+   this workflow, tag and commit. Immediately before publication it resolves the
+   remote tag to the built SHA again. The pre-release is titled `Varve <tag>`.
+   Its install link, Swath build version and Windows signing status precede the
+   generated notes.
 
 ## Check the public download
 
-Use a fresh directory on Linux and a version-specific download URL. These
-`curl` commands send no GitHub credentials. The owner had to publish
-`v0.1.0-rc.1` manually on 5 December 2026 before a tester could download it.
+On Linux, use the `repo`, `tag` and `release_commit` from the qualification
+step. The downloads use a version-specific public URL and send no GitHub
+credentials. Attestation lookup uses a GitHub CLI login with public read access.
+The owner published `v0.1.0-rc.1` manually on 5 December 2026 before a tester
+could download it. This subshell stops at the first failure and returns to
+your original directory.
 
 ```bash
-download=$(mktemp -d) && cd "$download"
-base="https://github.com/$repo/releases/download/$tag"
-for file in SHA256SUMS varve_{linux,darwin}_{amd64,arm64}.tar.gz varve_windows_{amd64,arm64}.zip; do
-  curl -q -fLSs "$base/$file" -o "$file" || exit 1
-done
-sha256sum -c SHA256SUMS
+(
+  set -e
+  download=$(mktemp -d)
+  cd "$download"
+  base="https://github.com/$repo/releases/download/$tag"
+  for file in SHA256SUMS varve_{linux,darwin}_{amd64,arm64}.tar.gz varve_windows_{amd64,arm64}.zip; do
+    curl -q -fLSs "$base/$file" -o "$file"
+  done
+  sha256sum -c SHA256SUMS
+  for file in SHA256SUMS varve_*.tar.gz varve_*.zip; do
+    gh attestation verify "$file" --repo "$repo" \
+      --signer-workflow "$repo/.github/workflows/release.yml" \
+      --source-ref "refs/tags/$tag" --source-digest "$release_commit"
+  done
+  case $(uname -m) in
+    x86_64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo "No Varve Linux archive for $(uname -m)" >&2; exit 2 ;;
+  esac
+  tar -xzf "varve_linux_${arch}.tar.gz" varve
+  ./varve version
+)
 ```
 
-Expect six `OK` lines. Use a GitHub CLI login with public read access for
-attestation lookup. Each of the seven verifications must succeed.
-
-```bash
-for file in SHA256SUMS varve_*.tar.gz varve_*.zip; do
-  gh attestation verify "$file" --repo "$repo" \
-    --signer-workflow "$repo/.github/workflows/release.yml" \
-    --source-ref "refs/tags/$tag" --source-digest "$release_commit" || exit 1
-done
-arch=$(go env GOHOSTARCH)
-tar -xzf "varve_linux_${arch}.tar.gz" varve
-./varve version
-```
-
-Check the reported version and short commit against the pushed tag and SHA.
-Return to the repository root before cutting another release.
+Expect six checksum `OK` lines and seven successful attestations. Check the
+reported version and short commit against the pushed tag and SHA.
 
 ## Cut a final
 
@@ -117,8 +141,11 @@ Return to the repository root before cutting another release.
    RC and final tags can name the same qualified commit.
 2. Wait for **verify** to succeed. Open the draft in **Releases**. Its
    pre-release box is clear. GitHub generates notes from the previous lower
-   published stable release. With no eligible predecessor the starting point
-   is the full history, including for the first final after several candidates.
+   published stable release. For the first final after published candidates,
+   the draft starts with the full tagged commit history, followed by GitHub's
+   generated notes. GitHub chooses the base for that generated section and
+   may link the changelog from the latest candidate. If there are no published
+   releases yet, the draft contains GitHub's generated notes alone.
 3. Check Gatekeeper on a real Mac. Sign in as the owner, download the matching
    Darwin archive from the draft **in a browser**, and extract it **in Finder**.
    Terminal extraction can drop quarantine. Keep the Mac online for first launch
@@ -158,17 +185,33 @@ release. Until the first stable release, those URLs have no stable target.
 
 ## Recover a failed release
 
-- **Failed job.** Read the first failing step. For a transient failure, choose
-  **Re-run failed jobs** on the original run while its artifacts are retained.
-  This reuses successful signing and packaging. The draft job compares every
-  existing asset and uploads only missing files. Different bytes, unexpected
-  assets, an incomplete asset or a published release stop the retry. Re-signing
-  can change the Darwin bytes.
-- **Wrong tag or wrong bytes.** Leave every pushed tag in place. Never delete
-  and re-push a published tag. Fix and qualify a new commit, then cut the next
-  candidate number. For a bad final, choose a new patch version.
-- **Abandoned draft.** Stop active release runs for the tag. Open the draft
-  under **Releases**, confirm the tag and draft status, then discard the draft
-  and its assets. Keep the Git tag. A disposable rehearsal can use **Actions →
-  Release → Run workflow** with a full commit SHA. That path builds unsigned
-  archives and leaves the results in the run artifacts.
+- **Failed run.** In **Actions → Release**, open the original tag run and read
+  the first failing step. If publication timed out and the release is already
+  public, follow **Check the public download**. If the release is still a draft
+  or absent and the failure was transient, choose **Re-run failed jobs** while
+  the inputs to that job are available. This reuses successful jobs and resumes
+  a partial draft when its existing uploads are complete and byte-identical.
+- **Expired artifacts or late approval.** Unsigned and signed package artifacts
+  are retained for **one day** each. Approving signing more than about 24 hours
+  after the build fails when signing tries to download the expired packages.
+  The packed archives and downloaded draft-asset copies are retained for
+  **seven days** each. If a required artifact has expired, discard any draft
+  as described below, choose **Re-run all jobs** on the original run, and
+  approve signing again after the new build. A full rerun re-signs and
+  timestamps both Darwin and Windows executables, changing the signed bytes,
+  their archives and `SHA256SUMS`.
+- **Incomplete or mismatched upload.** A missing file can be uploaded on retry.
+  An asset stuck in `starter`, a different digest or an unexpected filename
+  stops the draft job. Discard the draft and its assets, select **Re-run all
+  jobs** on the original run, and approve the fresh build for signing.
+- **Wrong tag or wrong bytes.** Stop the run and discard any draft for the tag.
+  Leave the Git tag in place. Never delete and re-push a published tag.
+  Qualify the correct commit and cut the next RC number. For a bad final,
+  use a new patch version. If the release is already public, leave it in place
+  and use the new version for the correction.
+- **Discard a draft.** Cancel any active Release run for this tag and wait for
+  it to stop. Under **Releases**, open the matching draft, verify its tag and
+  **Draft** status, choose the trash icon, and confirm deletion of the draft
+  and its assets. Keep the Git tag. To rehearse on a commit, use **Actions →
+  Release → Run workflow** with its full SHA. The unsigned archives are in the
+  run artifacts.

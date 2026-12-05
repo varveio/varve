@@ -8,6 +8,7 @@ trap 'rm -rf -- "$RUNNER_TEMP"' EXIT
 export GH_TOKEN=fixture GITHUB_REPOSITORY=example/varve KIND=rc
 export GITHUB_REF_NAME=v1.2.0-rc.2 GITHUB_REF=refs/tags/v1.2.0-rc.2
 export GITHUB_SHA GIT_DIR GITHUB_OUTPUT="$RUNNER_TEMP/output"
+export SWATH_VERSION=v9.8.7-rc.6 WINDOWS_SIGNING=success
 GIT_DIR=$(git rev-parse --absolute-git-dir)
 GITHUB_SHA=$(git rev-parse HEAD)
 cd "$RUNNER_TEMP"
@@ -29,7 +30,7 @@ gh() {
             diff <(git log --format='- %s (%h)' "$GITHUB_SHA") <(tail -n +3 full-history.md) || return 1
         fi
         jq --arg tag "$GITHUB_REF_NAME" --arg kind "$KIND" \
-            '. + [{id:42,tag_name:$tag,draft:true,prerelease:($kind == "rc")}]' releases > new
+            '. + [{id:42,tag_name:$tag,draft:true,prerelease:($kind == "rc"),body:"Generated PR notes"}]' releases > new
         mv new releases
         ;;
     "api --paginate")
@@ -39,13 +40,15 @@ gh() {
         *) return 1 ;;
         esac ;;
     "api repos/example/varve/releases/42") jq '.[] | select(.id == 42)' releases ;;
+    "api repos/example/varve/commits/refs%2Ftags%2F$GITHUB_REF_NAME")
+        [[ $3 == --jq && $4 == .sha ]] || return 1
+        cat remote-tag ;;
     "api -H")
         [[ $3 == 'Accept: application/octet-stream' ]] || return 1
         cat "remote/${4##*/}" ;;
     "api --method")
-        [[ $3 == PATCH && $4 == repos/example/varve/releases/42 &&
-           $* == *"-F draft=false -F prerelease=true -f make_latest=false"* ]] || return 1
-        jq 'map(if .id == 42 then .draft = false else . end)' releases > new
+        [[ $3 == PATCH && $4 == repos/example/varve/releases/42 && $5 == --input ]] || return 1
+        jq --slurpfile update "$6" 'map(if .id == 42 then . + $update[0] else . end)' releases > new
         mv new releases ;;
     "attestation verify")
         [[ $* == *"--repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml --source-ref $GITHUB_REF --source-digest $GITHUB_SHA" ]] || return 1
@@ -85,6 +88,9 @@ reject "$scripts/draft.sh" prepare dist stored
 [[ $(jq length assets) == 1 ]]
 jq '. + [.[0] + {name:"unexpected"}]' partial > assets
 reject "$scripts/draft.sh" prepare dist stored
+jq '.[0].state = "starter"' partial > assets
+reject "$scripts/draft.sh" prepare dist stored
+[[ $(jq length assets) == 1 ]]
 cp partial assets
 "$scripts/draft.sh" prepare dist stored
 [[ $(jq length releases) == 2 && $(jq length assets) == 7 ]]
@@ -104,8 +110,23 @@ cp assets complete
 jq '.[0].id += 7' complete > assets
 reject "$scripts/draft.sh" publish "$id" "$snapshot"
 cp complete assets
+echo 1111111111111111111111111111111111111111 > remote-tag
+reject "$scripts/draft.sh" publish "$id" "$snapshot"
+rm remote-tag
+reject "$scripts/draft.sh" publish "$id" "$snapshot"
+jq -e 'any(.[]; .id == 42 and .draft)' releases >/dev/null
+echo "$GITHUB_SHA" > remote-tag
+cp releases drafts
+WINDOWS_SIGNING=failure reject "$scripts/draft.sh" publish "$id" "$snapshot"
+SWATH_VERSION= reject "$scripts/draft.sh" publish "$id" "$snapshot"
+WINDOWS_SIGNING=skipped "$scripts/draft.sh" publish "$id" "$snapshot"
+jq -e 'any(.[]; .id == 42 and (.body | contains("Windows executables are unsigned.")))' releases >/dev/null
+cp drafts releases
 "$scripts/draft.sh" publish "$id" "$snapshot"
-jq -e 'any(.[]; .id == 42 and .draft == false and .prerelease)' releases >/dev/null
+jq -e --arg title "Varve $GITHUB_REF_NAME" --arg swath "$SWATH_VERSION" 'any(.[];
+    .id == 42 and .draft == false and .prerelease and .make_latest == "false" and .name == $title and
+    (.body | contains("release candidate") and contains("https://varve.io/docs/guide/install") and
+    contains($swath) and contains("Windows executables are signed.") and endswith("\n\nGenerated PR notes")))' releases >/dev/null
 reject "$scripts/draft.sh" prepare dist another
 reject "$scripts/draft.sh" publish "$id" "$snapshot"
 

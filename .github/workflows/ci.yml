@@ -39,11 +39,14 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - name: Go formatting
         run: |
-          unformatted=$(gofmt -l cmd internal acceptance .github/markdown)
+          unformatted=$(gofmt -l cmd internal acceptance .github)
           if [[ -n "$unformatted" ]]; then
             printf '%s\n' "$unformatted"
             exit 1
           fi
+      - name: Release signature verification fixtures
+        run: go test -count=1 ./.github/workflows
+      - run: ./scripts/release/main-ci-test.sh
       - run: ./scripts/release/tag-test.sh
       - run: ./scripts/release/draft-test.sh
       - run: go mod tidy -diff

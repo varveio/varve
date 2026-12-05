@@ -39,7 +39,7 @@ jobs:
       - id: tag
         run: ./scripts/release/tag.sh classify "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
-  # Pull requests skip the race job and macOS acceptance. Require full push CI.
+  # A push or a manual CI run on main exercises the full suite.
   main-ci:
     needs: qualify
     if: github.event_name == 'push'
@@ -47,17 +47,17 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     steps:
-      - name: The tagged commit passed CI on main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          sparse-checkout: scripts/release
+      - name: The tagged commit passed full CI on main
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
-        run: |
-          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&event=push&per_page=1" --jq '.workflow_runs[0].conclusion // "pending or missing"')
-          if [[ "$conclusion" != success ]]; then
-            echo "::error::Push CI on main for $SHA is $conclusion. Wait for it, or rerun this job once it passes."
-            exit 1
-          fi
+        run: ./scripts/release/main-ci.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"
 
   # The executables and their notices, one directory a platform. This job runs
   # the npm and Go builds and holds no secret and no write permission.
@@ -69,6 +69,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      swath: ${{ steps.swath.outputs.version }}
       packages: ${{ steps.digest.outputs.packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,6 +94,13 @@ jobs:
             exit 1
           fi
           ./scripts/release/build.sh --packages "$RUNNER_TEMP/packages" "$RELEASE_COMMIT"
+      - id: swath
+        name: Read the release commit's Swath module version
+        if: github.event_name == 'push'
+        run: |
+          version=$(GOWORK=off go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' github.com/varveio/swath)
+          [[ -n $version ]] || { echo "::error::Expected a versioned Swath module"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - id: digest
         name: Record the digest of the packages
         run: printf 'packages=%s\n' "$(./scripts/release/packages-digest.sh "$RUNNER_TEMP/packages")" >> "$GITHUB_OUTPUT"
@@ -121,6 +129,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
+      windows-signing: ${{ steps.windows.outcome }}
       packages: ${{ steps.digest.outputs.packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -167,7 +176,8 @@ jobs:
       # this step's shell only: curl reads it from standard input and jsign
       # from the environment, never from a command line. A refusal prints
       # Entra's error codes, never its answer.
-      - name: Sign the Windows executables
+      - id: windows
+        name: Sign the Windows executables
         env:
           JSIGN: ${{ runner.temp }}/jsign/jsign
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -315,15 +325,52 @@ jobs:
           path: ${{ runner.temp }}/archives
       - name: Check both Developer ID signatures and online notarization tickets
         working-directory: ${{ runner.temp }}/archives
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
+          [[ $APPLE_TEAM_ID =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::Set the APPLE_TEAM_ID repository variable"; exit 1; }
           for arch in amd64 arm64; do
             mkdir "$arch"
             tar -xzf "varve_darwin_${arch}.tar.gz" -C "$arch" varve
-            codesign --verify --strict --check-notarization --verbose=2 "$arch/varve"
+            codesign --verify --strict --check-notarization -R="notarized" --verbose=2 "$arch/varve"
+            details=$(codesign -dv --verbose=4 "$arch/varve" 2>&1)
+            team=$(sed -n 's/^TeamIdentifier=//p' <<< "$details")
+            [[ $team == "$APPLE_TEAM_ID" ]] || { echo "::error::$arch TeamIdentifier '$team', expected $APPLE_TEAM_ID"; exit 1; }
+            echo "$arch passed notarization and signature verification for TeamIdentifier=$team"
           done
 
+  check-windows:
+    if: github.event_name == 'push'
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: varve-release-${{ github.sha }}
+          path: ${{ runner.temp }}/archives
+      - name: Verify both Authenticode signatures, signer subjects and timestamps
+        working-directory: ${{ runner.temp }}/archives
+        shell: pwsh
+        run: |
+          $expected = 'CN=Varve Systems Ltd, O=Varve Systems Ltd, L=Tel Aviv, C=IL'
+          foreach ($arch in 'amd64', 'arm64') {
+            Expand-Archive -LiteralPath "varve_windows_${arch}.zip" -DestinationPath $arch
+            $sig = Get-AuthenticodeSignature -LiteralPath "$arch/varve.exe"
+            if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode') {
+              throw "$arch Authenticode verification failed. $($sig.Status): $($sig.StatusMessage)"
+            }
+            $subject = $sig.SignerCertificate.Subject
+            if (Compare-Object ($expected -split ', ') ($subject -split ', ') -CaseSensitive) {
+              throw "$arch signer '$subject' differs from '$expected'"
+            }
+            if ($null -eq $sig.TimeStamperCertificate) { throw "$arch signature has no timestamp" }
+            Write-Output "$arch Valid. Signer: $subject. Timestamp signer: $($sig.TimeStamperCertificate.Subject)"
+          }
+
   draft:
-    needs: [qualify, check-mac]
+    needs: [qualify, check-mac, check-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -384,7 +431,7 @@ jobs:
           echo "Verified final draft for $GITHUB_REF_NAME. Check Gatekeeper on a real Mac and Authenticode on Windows, edit the notes and publish as described in RELEASING.md." >> "$GITHUB_STEP_SUMMARY"
 
   publish-rc:
-    needs: [qualify, draft, verify]
+    needs: [qualify, build, codesign, draft, verify]
     if: needs.qualify.outputs.kind == 'rc'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -399,6 +446,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           KIND: ${{ needs.qualify.outputs.kind }}
+          SWATH_VERSION: ${{ needs.build.outputs.swath }}
+          WINDOWS_SIGNING: ${{ needs.codesign.outputs.windows-signing }}
           RELEASE_ID: ${{ needs.draft.outputs.id }}
           SNAPSHOT: ${{ needs.draft.outputs.snapshot }}
         run: ./scripts/release/draft.sh publish "$RELEASE_ID" "$SNAPSHOT" >> "$GITHUB_STEP_SUMMARY"
