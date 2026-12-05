@@ -6,7 +6,6 @@ To measure your first folder, start with [First time here](guide/README.md#first
 
 - [User guide](guide/README.md) — Install Varve, get started, and do each
   task step by step.
-- [Inventory your storage](guide/inventory-your-storage.md) — Create a bucket inventory and track prefix reviews with tags in your record.
 - [Concepts](concepts/README.md) — Understand what Varve records and where its figures come from.
 - [Troubleshooting](guide/troubleshooting.md) — Find the message you saw and the steps to take.
 - [Reference](reference/README.md) — Commands, flags, output, errors and HTTP operations,

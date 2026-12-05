@@ -146,7 +146,6 @@ home:.codex/sessions  30 files · … on disk
 
 - [Read a file name layout](docs/guide/browse-a-folder.md#find-patterns-in-file-names)
 - [Group sizes by tag on your own disk](docs/guide/total-by-owner.md#group-sizes-by-tag-on-your-own-disk)
-- [Inventory your storage](docs/guide/inventory-your-storage.md)
 - [Serve the record](docs/guide/serve-a-record.md) so connected clients write to the server’s record.
 - [Permissions for your own buckets](docs/guide/add-a-bucket.md#before-you-begin)
 - [What a listing costs](docs/concepts/inventories.md#what-a-listing-costs)
