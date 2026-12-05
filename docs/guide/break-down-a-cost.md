@@ -11,9 +11,12 @@ Each live read sends LIST requests that the provider may charge to the Bucket ow
 For the cost and storage-class breakdown below, use a saved listing covering your prefix.
 It also gives you fast repeat and offline reads. Have `jq` ready for the JSON check.
 
-Skip the example setup if you already listed `1000genomes`. The listing saved
-object keys and sizes in 5.1 s on a 16-vCPU Arm VM. The Bucket owner pays for LIST
-requests. See [List a whole storage](list-a-storage.md).
+Skip the example setup if you already listed `1000genomes`.
+
+Varve saves object keys and sizes. The Bucket owner pays for LIST requests.
+Listing this bucket took 5.1 s on a 16-vCPU Arm VM in the [measured run](../../README.md#try-it-on-a-public-bucket).
+
+See [List a whole storage](list-a-storage.md).
 
 <!-- example: seed=empty bucket=1000genomes -->
 ```sh

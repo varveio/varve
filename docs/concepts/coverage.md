@@ -1,17 +1,14 @@
-# Reading coverage
+# Coverage
 
-Coverage tells you how much of the requested scope Varve read. Look for
-`COVERAGE` in `varve du TARGET -o wide` or `Coverage:` in `varve show TARGET`.
+Coverage tells you whether Varve can account for every entry in the scope of a read.
+It helps you judge whether a file count or size could be too low.
+Wide `du` output shows `COVERAGE`, and `varve show TARGET` reports it on the `Coverage:` line.
 
 ## How it works
 
 - `full` means the read reached every entry in scope. A listing of names alone can have full coverage and unknown sizes.
-- `truncated` means the read stopped early or left something out. A measured count or size covers only what Varve could read.
-- `≥` means “at least”. For example, `≥1` in a grouped inventory result means the listing counted one file. An unread folder could hold more.
-
-A whole-disk inventory gives the same unread count for every folder.
-For the difference between a bare figure with a note and a grouped total
-marked `≥`, see [Lower bounds and unknown figures](sizes.md#lower-bounds-and-unknown-figures).
+- `truncated` means a figure may be missing entries. Varve cannot certify it complete, even when the folder itself is readable.
+- `≥` means “at least”. A grouped inventory count of `≥1` means Varve counted one file and there could be more.
 
 An inventory bound applies at the time of the listing. Without an inventory,
 grouped `find` adds saved path measurements. If paths overlap, that sum can
@@ -19,17 +16,24 @@ count a file twice.
 
 ## Example
 
-If a readable folder shows `truncated` from inventory, run
-`varve du TARGET --live -o wide` to check its coverage now.
-To locate current traversal errors on a local disk, run
-`find ./folder -xdev -print >/dev/null` as the user who made the listing.
-The operating system's `find` names the paths it cannot visit on standard error.
+A whole-disk inventory encountered one unread entry. For a readable folder on that disk,
+`varve du TARGET -o wide` shows `truncated` under `COVERAGE` and prints the inventory’s unread count.
 
-To update a registered path below the root only with a complete read,
-use `varve refresh TARGET --require-full`. An incomplete read exits with
-status 1 and saves nothing.
+```text
+note: 1 entry could not be read in this inventory
+```
+
+A live read of the same folder with `varve du TARGET --live -o wide` shows `full` when it reaches every entry.
+For a registered path below the root, `varve refresh TARGET --require-full` saves a new measurement only after a complete read.
+An incomplete read exits with status 1 and saves nothing.
+
+## What it does not do
+
+A whole-disk inventory keeps one unread count for the disk. It cannot tell you which folder contains an unread entry.
+On a local disk, `find ./folder -xdev -print >/dev/null` reports the paths the current user cannot visit.
 
 ## Related
 
+- [Lower bounds and unknown figures](sizes.md#lower-bounds-and-unknown-figures)
 - [Coverage and missing figures](../../api/v1/spec/cli/output-coverage.md)
 - [The signs beside a cost estimate](cost-estimates.md#the-signs-beside-an-amount)

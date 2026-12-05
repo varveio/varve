@@ -6,12 +6,14 @@ Thank you for helping with Varve. Use the [contributor index](docs/internals/REA
 
 Use Go 1.27.4 or newer in the 1.27 line. With automatic toolchain selection,
 an older Go installation may need network access to download Go 1.27.4.
-Builds are CGO-free. For the browser UI, use Node 24.19.0 and npm 11.17.0 as specified in `ui/package.json`.
+Release builds and `make build` set `CGO_ENABLED=0`. For the browser UI, use Node 24.19.0 and npm 11.17.0 as specified in `ui/package.json`.
 Git obtains the checkout and supplies the version's commit and date.
 Without Git metadata, `varve version` reports `unknown` for the commit and uses the executable's modification time for the date.
 
 `go install github.com/varveio/varve/cmd/varve@latest` reports the Go module
 version (a pseudo-version for an untagged revision) and `commit: unknown`.
+A plain `go install` can enable cgo by default for a native build.
+Set `CGO_ENABLED=0` for a CGO-free install.
 Use a release archive or `make build` for the embedded browser UI and commit stamp.
 
 On Linux or macOS, build the CLI with the browser UI and check its version:

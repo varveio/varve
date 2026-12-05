@@ -31,7 +31,7 @@ measured figures without a mark and give the count in one note.
 
 A lower bound can equal the exact total. A dash (`—`) means the figure
 is unknown. To measure one folder as it is now, run `varve du TARGET --live -o wide`.
-See [Reading coverage](coverage.md).
+See [Coverage](coverage.md).
 
 ### Hard links
 

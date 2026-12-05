@@ -68,7 +68,8 @@ data/                         8,084   63.3 TiB   $1,491
 note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
 ```
 
-The folder rows account for 477,695 files, and the bucket total includes 19 more objects directly at the root.
+The folder rows, including those omitted here, account for 477,695 files.
+The bucket total includes 19 more objects directly at the root.
 
 The $16,411 monthly estimate uses the first list-price tier for every byte.
 Tiered S3 pricing would be lower at this size. The estimate leaves out
@@ -258,10 +259,10 @@ the browser UI or commit stamp. For both, use a release archive or `make build`.
 
 - **Built for large buckets.** Listing is powered by
   [Swath](https://github.com/varveio/swath), which splits key ranges dynamically
-  across parallel workers
-  ([field guide](https://swath.varve.io/field-guide/)): 37M S3 objects in 60.9 s
-  on a shared 4-vCPU VM, and 1.09B objects (`sentinel-cogs`) in 238 s on a
-  64-vCPU GCP `n4-highcpu-64` VM.
+  across parallel workers. Its [field guide](https://swath.varve.io/field-guide/)
+  follows a run that listed 37M NOAA objects in 60.9 s on a 4-vCPU cloud VM.
+  Swath listed 1.09B objects in 238 s on a 64-vCPU GCP `n4-highcpu-64` VM
+  in the [`sentinel-cogs` run](https://github.com/varveio/swath/blob/v0.5.0-rc.4/docs/measurements/listing-runs.md#sentinel-cogs-2026-11-17).
 - **Direct prefix reads over plain Parquet.** Listings use the draft
   [SeekParquet](https://github.com/varveio/seekparquet) profile we built to store
   only names and metadata in sorted, key-disjoint Parquet parts. Varve uses

@@ -36,12 +36,14 @@ Here `out.dat` was created and registered after the listing. The table from
 `varve find fx:lab/runs/42 --group-by owner` uses that listing and prints:
 
 ```text
-note: 1 registered path here was measured after this inventory (fx:lab/runs/42/out.dat); it does not have its newer figure
+note: 1 registered path here was measured after this inventory (out.dat); it does not have its newer figure
   for the newer figure: varve show fx:lab/runs/42/out.dat
   to list fx again: varve inventory create fx
 ```
 
-`varve ls fx:lab/runs/42` shows the same note with `out.dat` in parentheses.
+For that folder address, grouped `find`, `ls` and `du` all name the file relative to the folder.
+Grouped `find` prints the full address with no target or with `.` as the target in that folder.
+
 Use the suggested `show` command for the file's newer measurement. To update
 the table, [list the storage again](list-a-storage.md).
 

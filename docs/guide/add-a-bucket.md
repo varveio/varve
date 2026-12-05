@@ -74,6 +74,14 @@ gcloud storage buckets add-iam-policy-binding "gs://$bucket" \
   --member="$member" --role="projects/$project/roles/varveBucketLister"
 ```
 
+**Optional for exact keys.** For live `du` and `summary`, use this permissions line when creating the role.
+Varve needs `storage.objects.get` to look up the object.
+After a `404 notFound`, it needs `storage.buckets.get` to confirm the bucket exists before reporting the key as absent.
+
+```bash
+permissions=storage.objects.list,storage.objects.get,storage.buckets.get
+```
+
 ### Azure Blob Storage
 
 For live `ls`, assign Storage Blob Data Reader on the container to the
@@ -110,7 +118,8 @@ az role assignment create --assignee-object-id "$principal" --assignee-principal
   --role "Varve Get Account Information" --scope "$account_scope"
 ```
 
-With SAS authorization, List Blobs needs list permission (`l`), and Get Account Information needs an account SAS.
+For SAS authorization, Varve reads one token from `AZURE_STORAGE_SAS_TOKEN`.
+For walks, use an account SAS that also grants list permission (`l`).
 If the account check is inconclusive, Varve can walk if Data Lake Filesystem Get Properties confirms a flat namespace.
 See [Get Account Information permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/get-account-information#permissions) and [namespace troubleshooting](troubleshooting.md#varve-cannot-list-).
 
