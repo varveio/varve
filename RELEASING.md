@@ -12,7 +12,9 @@ the public HTTPS clone URL and the full commit SHA as it appears there.
 Proceed to the Varve tag after the anonymous embedded build and `make check`
 pass.
 
-1. Choose the release commit on `main` after the release checks pass. Create
+1. Choose the release commit on `main` after its CI run on `main` passes.
+   Pull requests skip the race job and macOS acceptance, and the Release
+   workflow drafts nothing for a commit without a successful run there. Create
    an annotated tag on that commit and push it to `origin`. Set
    `release_commit` to the full SHA. Use `v0.1.0` for the first release.
 
@@ -21,10 +23,12 @@ pass.
    git push origin refs/tags/v0.1.0
    ```
 
-2. In Actions, run [Release dry run](.github/workflows/release.yml) with the
-   full SHA of the tagged commit. The workflow calls
-   [build.sh](scripts/release/build.sh) and uploads
-   `varve-release-<commit-sha>`. Download and unpack that workflow artifact.
+2. The pushed tag starts the [Release](.github/workflows/release.yml)
+   workflow. It calls [build.sh](scripts/release/build.sh), verifies and
+   attests the archives, uploads them as the workflow artifact
+   `varve-release-<commit-sha>`, and attaches them to a draft GitHub release
+   for the tag. To build a commit without a tag or a draft, run the workflow
+   by hand in Actions with the commit's full SHA.
 3. Check `SHA256SUMS` against all six archives: `varve_linux_<arch>.tar.gz`,
    `varve_darwin_<arch>.tar.gz`, and `varve_windows_<arch>.zip`, each for
    `amd64` and `arm64`. Use
@@ -32,13 +36,12 @@ pass.
    Verify an archive's build provenance with
    `gh attestation verify ARCHIVE --repo OWNER/REPO`,
    replacing the placeholders with the archive's filename and the GitHub
-   repository that built it. A private-repository dry run carries no
+   repository that built it. A private-repository build carries no
    attestation.
    Check that the archives contain the executable, `README.md`, `LICENSE`,
    and `THIRD_PARTY_NOTICES`, and `NOTICE` when the repository has one. The
    [notices script](scripts/release/notices.sh) reads each binary's Go build
    metadata and includes the npm package licenses for its embedded browser
    bundle.
-4. Draft a GitHub release for the existing tag and write its release notes
-   in the draft by hand; no file is read for them. Attach the archives
-   and `SHA256SUMS` as individual assets, then publish the draft.
+4. Open the draft release, write its release notes by hand (no file is read
+   for them), then publish the draft.

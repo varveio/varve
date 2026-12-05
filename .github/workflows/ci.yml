@@ -16,6 +16,9 @@ concurrency:
 env:
   CGO_ENABLED: '0'
   GOWORK: 'off'
+  # Tests remove their own containers and the runner is discarded after each job.
+  # Testcontainers' shared reaper races when several test packages start at once.
+  TESTCONTAINERS_RYUK_DISABLED: 'true'
 
 jobs:
   # Checks whose result does not depend on the operating system.
@@ -70,8 +73,10 @@ jobs:
       # Unix-only internal runtime tests are selected by Go build constraints.
       - run: go test -count=1 -timeout=20m ./...
 
-  # The race detector needs cgo; the released binaries stay cgo-free.
+  # The race detector needs cgo; the released binaries stay cgo-free. It takes
+  # about 14 minutes, so it runs on main, and Release requires main's run.
   race:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -84,11 +89,12 @@ jobs:
       - run: make race
 
   # The scenarios exercise Unix sockets, signals and filesystem permissions.
+  # macOS takes about 9 minutes, so pull requests run Linux alone.
   acceptance:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -115,3 +121,19 @@ jobs:
           set -o pipefail
           VARVE_BIN="$RUNNER_TEMP/varve" go test -count=1 -timeout=30m -v ./... | tee "$RUNNER_TEMP/acceptance.log"
           grep -F -- '--- SKIP' "$RUNNER_TEMP/acceptance.log" || true
+
+  # The one required check: every job passed, and race ran unless this is a pull request.
+  ci-gate:
+    if: always()
+    needs: [checks, test, race, acceptance]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          EVENT: ${{ github.event_name }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e --arg event "$EVENT" 'to_entries | all(.value.result == "success"
+            or (.key == "race" and $event == "pull_request" and .value.result == "skipped"))' <<< "$NEEDS" > /dev/null
