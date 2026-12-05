@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/varveio/varve/internal/apiclient"
@@ -55,7 +56,10 @@ func TestLiveDuProgressOnTerminal(t *testing.T) {
 		ctx := storage.WithLiveProgress(original, func(update storage.LiveProgress) {
 			storage.ReportLiveProgress(original, update)
 			if update.Entries > 0 {
-				first.Do(func() { close(held) })
+				first.Do(func() {
+					close(held)
+					time.Sleep(2 * time.Second) // Advance the listing clock before releasing the walk.
+				})
 				<-release
 			}
 		})
@@ -74,7 +78,11 @@ func TestLiveDuProgressOnTerminal(t *testing.T) {
 	terminal := openTerminal(t)
 	root = New(connect, connect, terminal.tty, terminal.tty, BuildInfo{}, Runners{})
 	ended := make(chan int, 1)
-	go func() { ended <- Run(t.Context(), root, []string{"du", "work:", "-d", "0"}) }()
+	go func() {
+		var exit int
+		synctest.Test(t, func(t *testing.T) { exit = Run(t.Context(), root, []string{"du", "work:", "-d", "0"}) })
+		ended <- exit
+	}()
 
 	select {
 	case <-held:
