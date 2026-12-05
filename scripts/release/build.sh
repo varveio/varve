@@ -17,9 +17,9 @@ usage() {
 
 # With no option the script builds the packages and writes the archives. The
 # Release workflow runs the two halves in separate jobs, with the job that
-# code-signs the darwin executables between them: --packages DIR stops after
-# the packages and leaves them in DIR; --archives DIR writes the archives from
-# such a directory and needs no checkout of the release commit.
+# code-signs the darwin and Windows executables between them: --packages DIR
+# stops after the packages and leaves them in DIR; --archives DIR writes the
+# archives from such a directory and needs no checkout of the release commit.
 mode=all
 staged=
 case ${1:-} in
