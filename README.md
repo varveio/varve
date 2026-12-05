@@ -15,13 +15,13 @@ showing estimated monthly costs and registered paths. [Try it on a public bucket
 
 ## Install
 
-Download the archive for your platform from [the release](https://github.com/varveio/varve/releases).
-Check it against `SHA256SUMS` and put `varve` on your `PATH`.
+```sh
+brew install varveio/tap/varve
+```
+
+Or download the archive for your platform from [the release](https://github.com/varveio/varve/releases), check it against `SHA256SUMS`, and put `varve` on your `PATH`.
 [Install Varve](docs/guide/install.md) has the steps for Linux, macOS, and Windows on amd64 and arm64.
 We’ve tested Varve on Linux and macOS. Windows is the least tested. [Tested platforms](docs/guide/known-limits.md#windows-arm64-lacks-a-native-ci-run).
-
-`go install github.com/varveio/varve/cmd/varve@latest` installs the CLI without the browser UI or commit stamp.
-For both, use a release archive or [build from source with `make build`](CONTRIBUTING.md#build).
 
 ## Your own disk
 
