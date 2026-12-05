@@ -6,6 +6,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/swath/source"
@@ -41,6 +43,7 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 		message      string
 	}{
 		{"redirect", "eu-west-1", 301, []string{"us-east-1", "eu-west-1"}, ""},
+		{"other partition", "cn-north-1", 301, []string{"us-east-1", "cn-north-1"}, ""},
 		{"missing", "", 301, []string{"us-east-1"}, "S3 region discovery failed for s3://fixture-bucket. Retry with --s3-region REGION."},
 		{"invalid", "not-a-region", 301, []string{"us-east-1"}, "S3 region discovery failed for s3://fixture-bucket. Retry with --s3-region REGION."},
 		{"temporary redirect", "", 307, []string{"us-east-1"}, "s3://fixture-bucket could not be reached over the network. Check the connection and retry."},
@@ -67,7 +70,7 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 					}
 					return
 				}
-				fmt.Fprint(w, `<ListBucketResult><Contents><Key>prefix/file</Key><Size>9</Size><StorageClass>STANDARD</StorageClass><LastModified>2025-01-01T00:00:00Z</LastModified></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`)
+				fmt.Fprint(w, `<ListBucketResult><Contents><Key>prefix/a</Key><Size>4</Size><StorageClass>STANDARD</StorageClass></Contents><Contents><Key>prefix/b</Key><Size>5</Size><StorageClass>STANDARD</StorageClass></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`)
 			}))
 			defer provider.Close()
 			h.source.openLive = func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
@@ -93,11 +96,118 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 				if !errors.As(err, &failure) || failure.Message() != tc.message || failure.Details()["storage_id"] != nil {
 					t.Fatalf("error = %v, want %s", err, tc.message)
 				}
-			} else if err != nil || usage.Subtree.Files != 1 || usage.Subtree.SizeBytes != 9 || usage.Pricing == nil || usage.Pricing.Region != tc.region || usage.Pricing.Assumed || usage.Cost == nil || usage.Cost.BillableBytes != 9 {
+			} else if err != nil || usage.Subtree.Files != 2 || usage.Subtree.SizeBytes != 9 {
 				t.Fatalf("usage = %+v, %v", usage, err)
+			} else if tc.region == "cn-north-1" {
+				if usage.Pricing != nil || usage.Cost == nil || usage.Cost.MonthlyUSD != nil || usage.Cost.UnpricedObjects != 2 || usage.Cost.UnpricedBytes != 9 {
+					t.Fatalf("other partition: pricing %+v, cost %+v", usage.Pricing, usage.Cost)
+				}
+			} else if usage.Pricing == nil || usage.Pricing.Region != tc.region || usage.Pricing.Assumed || usage.Cost == nil || usage.Cost.BillableBytes != 9 {
+				t.Fatalf("usage = %+v, %v", usage, err)
+			}
+			if tc.name == "redirect" {
+				opened = nil
+				checkPublicEntryPages(t, h, "s3://fixture-bucket/prefix/", tc.region)
+				if !reflect.DeepEqual(opened, []string{"us-east-1", tc.region, tc.region}) {
+					t.Fatalf("paged regions %v", opened)
+				}
 			}
 			if !reflect.DeepEqual(before, recordBytes(t, h.database)) {
 				t.Fatal("database or journal bytes changed")
+			}
+		})
+	}
+}
+
+// Each page is a separate URI request with no explicit S3 region.
+func checkPublicEntryPages(t *testing.T, h browseHarness, uri, region string) {
+	t.Helper()
+	request := storage.EntriesRequest{Limit: 1, Sort: storage.EntrySortName}
+	var firstCursor string
+	for _, name := range []string{"a", "b"} {
+		read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := read.Entries(t.Context(), request)
+		if err != nil || len(page.Items) != 1 || string(page.Items[0].Name) != name ||
+			page.Pricing == nil || page.Pricing.Region != region || page.Items[0].Cost == nil || page.Items[0].Cost.MonthlyUSD == nil {
+			t.Fatalf("page for %s: %+v, %v", name, page, err)
+		}
+		if (page.NextCursor == nil) != (name == "b") {
+			t.Fatalf("unexpected next cursor for %s", name)
+		}
+		if got := read.Region(); strings.HasPrefix(uri, "s3://") && (got == nil || *got != region) {
+			t.Fatalf("page for %s: region %v", name, got)
+		}
+		if page.NextCursor != nil {
+			firstCursor = *page.NextCursor
+		}
+		request.Cursor = page.NextCursor
+	}
+
+	// Editing both the placement and its price identity must not select a new
+	// endpoint or price line.
+	payload, err := base64.RawURLEncoding.DecodeString(firstCursor)
+	if err != nil || !bytes.Contains(payload, []byte(region)) {
+		t.Fatalf("cursor lacks placement %q: %v", region, err)
+	}
+	edited := bytes.ReplaceAll(payload, []byte(region), []byte("us-east-1"))
+	request.Cursor = new(base64.RawURLEncoding.EncodeToString(edited))
+	read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = read.Entries(t.Context(), request)
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidCursor {
+		t.Fatalf("edited placement: %v", err)
+	}
+}
+
+func TestPublicGCSPlacement(t *testing.T) {
+	const uri = "gs://fixture-data/"
+	for _, test := range []string{"paging", "metadata deadline"} {
+		t.Run(test, func(t *testing.T) {
+			h := newBrowseHarness(t)
+			var lookups atomic.Int32
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/storage/v1/b/fixture-data":
+					n := lookups.Add(1)
+					if test == "metadata deadline" {
+						<-r.Context().Done()
+					} else if n == 1 {
+						fmt.Fprint(w, `{"location":"US-EAST4","locationType":"REGION"}`)
+					} else {
+						w.WriteHeader(http.StatusForbidden)
+					}
+				case "/storage/v1/b/fixture-data/o":
+					fmt.Fprint(w, `{"kind":"storage#objects","items":[{"name":"a","bucket":"fixture-data","generation":"1","etag":"a","size":"4","updated":"2025-01-01T00:00:00Z","storageClass":"STANDARD"},{"name":"b","bucket":"fixture-data","generation":"2","etag":"b","size":"5","updated":"2025-01-01T00:00:00Z","storageClass":"STANDARD"}]}`)
+				default:
+					t.Errorf("unexpected GCS path %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer provider.Close()
+			h.source.openLive = func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+				return source.Open(ctx, storage.BucketURI(b), source.Options{Endpoint: provider.URL + "/storage/v1/", Anonymous: anon})
+			}
+			if test == "paging" {
+				checkPublicEntryPages(t, h, uri, "us-east4")
+			} else {
+				read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				usage, err := read.Usage(t.Context(), storage.UsageQuery{}, time.Second)
+				if err != nil || usage.Truncated || usage.Subtree.Files != 2 || usage.Pricing != nil || usage.Cost == nil || usage.Cost.UnpricedObjects != 2 {
+					t.Fatalf("usage = %+v, %v", usage, err)
+				}
+			}
+			if got := lookups.Load(); got != 1 {
+				t.Fatalf("metadata lookups = %d, want 1", got)
 			}
 		})
 	}

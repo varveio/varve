@@ -6,6 +6,8 @@ package storage
 import (
 	"bytes"
 	"cmp"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"maps"
@@ -265,11 +267,14 @@ type entryCursor struct {
 	Inventory   string        `json:"i,omitempty"`
 	Version     string        `json:"v,omitempty"`
 	After       entrySortKey  `json:"a"`
+
+	Placement *BucketLocation `json:"placement,omitempty"`
 }
 
 type entryContinuation struct {
-	after   *entrySortKey
-	pricing string
+	placement *BucketLocation
+	after     *entrySortKey
+	pricing   string
 }
 
 func (position *entryContinuation) usePricing(cost *storageCost) error {
@@ -289,7 +294,7 @@ func entryPosition(id extid.StorageID, path string, request EntriesRequest, hand
 		return entryContinuation{}, source, err
 	}
 
-	cursor, err := decodeEntryCursor(*request.Cursor)
+	cursor, err := decodeEntryCursor(*request.Cursor, request.publicCursorKey)
 	if err != nil {
 		return entryContinuation{}, "", err
 	}
@@ -307,7 +312,7 @@ func entryPosition(id extid.StorageID, path string, request EntriesRequest, hand
 		return entryContinuation{}, "", invalidEntryCursor()
 	}
 
-	return entryContinuation{after: &cursor.After, pricing: cursor.Pricing}, cursor.Source, nil
+	return entryContinuation{after: &cursor.After, pricing: cursor.Pricing, placement: cursor.Placement}, cursor.Source, nil
 }
 
 // validPosition reports whether a cursor's position holds what a key of the
@@ -347,6 +352,7 @@ func cutPage(entries []orderedEntry, position entryContinuation, request Entries
 	}
 
 	cursor := entryCursor{
+		Placement:   position.placement,
 		Pricing:     position.pricing,
 		Storage:     cmp.Or(request.cursorURI, id.String()),
 		Path:        path,
@@ -364,18 +370,36 @@ func cutPage(entries []orderedEntry, position entryContinuation, request Entries
 	if err != nil {
 		return nil, nil, err
 	}
+	if request.publicCursorKey != nil {
+		encoded = append(encoded, publicCursorMAC(request.publicCursorKey, encoded)...)
+	}
 	next := base64.RawURLEncoding.EncodeToString(encoded)
 
 	return items, &next, nil
 }
 
-func decodeEntryCursor(raw string) (entryCursor, error) {
+// A transient placement selects a provider endpoint or rate card. Authenticate it
+// together with the request identity and position before using it again.
+func publicCursorMAC(key, payload []byte) []byte {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(payload)
+	return mac.Sum(nil)
+}
+
+func decodeEntryCursor(raw string, publicKey []byte) (entryCursor, error) {
 	decoded, err := base64.RawURLEncoding.DecodeString(raw)
 	if err != nil {
 		return entryCursor{}, invalidEntryCursor()
 	}
+	if publicKey != nil {
+		n := len(decoded) - sha256.Size
+		if n < 0 || !hmac.Equal(decoded[n:], publicCursorMAC(publicKey, decoded[:n])) {
+			return entryCursor{}, invalidEntryCursor()
+		}
+		decoded = decoded[:n]
+	}
 	var cursor entryCursor
-	if err := json.Unmarshal(decoded, &cursor); err != nil {
+	if err := json.Unmarshal(decoded, &cursor); err != nil || (cursor.Placement != nil) != (publicKey != nil) {
 		return entryCursor{}, invalidEntryCursor()
 	}
 

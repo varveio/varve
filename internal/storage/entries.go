@@ -70,7 +70,9 @@ const (
 // without credentials, for this request alone. A nil Source chooses as
 // ListEntries says.
 type EntriesRequest struct {
-	cursorURI   string
+	publicCursorKey []byte
+	cursorURI       string
+
 	Source      *EntrySource
 	Sort        EntrySort
 	Descending  bool

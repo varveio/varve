@@ -17,9 +17,12 @@ For a live answer, `inventory_id` is null and `observed_at` dates the end of the
 
 `getPublicBucketUsage`, `getPublicBucketLayouts` and `listPublicBucketEntries` accept the provider URI with its literal prefix. Each returns the requested `uri` and includes `storage_id` only for a recorded match. Ambiguous matches fail before contacting a provider. A single match must permit live listing. All provider requests, including retries, are unsigned.
 
-An unrecorded S3 read starts in `us-east-1`, or the requested `s3_region`. With automatic selection it retries one region redirect using the validated AWS region supplied by S3. The response includes the region used. A failed discovery returns `STORAGE_UNREACHABLE` with the message `S3 region discovery failed for URI. Retry with --s3-region REGION.` Transient provider errors identify the Bucket in `details.uri`. GCS takes the bucket name. Azure takes the storage account and container and preserves `STORAGE_NOT_LISTABLE` for unsupported walks. These reads use provider endpoints and save nothing.
+The first request for an unrecorded S3 read starts in `us-east-1`, or the requested `s3_region`. With automatic selection it retries one region redirect using the validated AWS region supplied by S3. The response includes the region used. A failed discovery returns `STORAGE_UNREACHABLE` with the message `S3 region discovery failed for URI. Retry with --s3-region REGION.` Transient provider errors identify the Bucket in `details.uri`. GCS takes the bucket name. Azure takes the storage account and container and preserves `STORAGE_NOT_LISTABLE` for unsupported walks. These reads use provider endpoints and save nothing.
 
-For an unrecorded Bucket, usage and entry estimates use the S3 region of the successful read or the GCS location, location type and dual-region members available from an unsigned bucket metadata request. If GCS metadata is unavailable, the listing can still succeed. Azure's public container listing does not establish the account region required for pricing. Missing placement or an unknown price line leaves objects unpriced under the existing [price-line rules](schemas/StoragePricing.md).
+For an unrecorded Bucket, usage and entry estimates use the S3 region of the successful read or the GCS location, location type and dual-region members available from an unsigned bucket metadata request.
+The lookup timeout is two seconds or one tenth of the supplied read budget, whichever is shorter. If GCS metadata is unavailable, the listing can still succeed.
+Entry pages reuse the first page's placement, including an unknown GCS location.
+Azure's public container listing does not establish the account region required for pricing. Missing placement or an unknown price line leaves objects unpriced under the existing [price-line rules](schemas/StoragePricing.md).
 
 ## How long a live read takes
 

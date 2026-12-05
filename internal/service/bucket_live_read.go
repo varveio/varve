@@ -12,7 +12,7 @@ import (
 
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader/listing"
-	"github.com/varveio/swath/source"
+	swath "github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
@@ -50,14 +50,14 @@ func (source *listingSource) openBucketRead(ctx context.Context, bucket storage.
 
 // PublicGCSLocation describes a transient GCS Bucket through the same unsigned
 // provider binding used to list it. Public bindings ignore emulator endpoints.
-func (s *listingSource) PublicGCSLocation(ctx context.Context, bucket storage.BucketRecord) (storage.BucketLocation, error) {
-	lister, err := s.openLive(ctx, bucket, true)
+func (source *listingSource) PublicGCSLocation(ctx context.Context, bucket storage.BucketRecord) (storage.BucketLocation, error) {
+	lister, err := source.openLive(ctx, bucket, true)
 	if err != nil {
 		return storage.BucketLocation{}, err
 	}
 	defer lister.Close()
 	reader, ok := lister.(interface {
-		Describe(context.Context) (source.Description, error)
+		Describe(context.Context) (swath.Description, error)
 	})
 	if !ok {
 		return storage.BucketLocation{}, nil

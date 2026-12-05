@@ -38,6 +38,18 @@ exec jq -e '.coverage == "truncated" and .subtree.file_count == 2 and .subtree.s
 exists asked-next
 rm asked-next
 
+varve du shared: --live --max-duration 2s -d 1
+stdout '^a/ +≥2 +≥30 B +≥\$0\*$'
+stderr '^warning: the listing is not complete$'
+exists asked-next
+rm asked-next
+
+varve du shared:a/ --live --max-duration 2s --by class
+stdout '^STANDARD +≥2 +≥30 B +≥\$0\*$'
+stderr '^warning: the listing is not complete$'
+exists asked-next
+rm asked-next
+
 varve ls shared:a/ --live --max-duration 2s
 stdout '\AListed live at [0-9]{2}:[0-9]{2} UTC · one level\n\z'
 stderr '^warning: the listing is not complete$'

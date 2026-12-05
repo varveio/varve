@@ -5,10 +5,11 @@ contribute to one prefix's estimate.
 
 ## Before you begin
 
-With live listing on and no inventory in use, plain `du` reports sizes and estimated costs on a [supported Bucket](see-sizes.md#buckets-you-can-read-live).
-Each live read sends LIST requests that the provider may charge to the Bucket owner.
+With live listing on and no inventory in use, plain `du` gives a one-off size check on a [supported Bucket](see-sizes.md#buckets-you-can-read-live).
+Live reads also show estimated costs. Each live read sends LIST requests that the provider may charge to the Bucket owner.
 
-The example saves one listing so you can rank prefixes and compare classes offline. Have `jq` ready for the JSON check.
+For the cost and storage-class breakdown below, use a saved listing covering your prefix.
+It also gives you fast repeat and offline reads. Have `jq` ready for the JSON check.
 
 Skip the example setup if you already listed `1000genomes`.
 
