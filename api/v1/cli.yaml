@@ -394,7 +394,7 @@ commands:
       record as it is.
 
       For coverage and lower bounds, see
-      https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
+      https://varve.io/docs/spec/cli/output-coverage/
     columns:
       row: 'TSV shows the registered path in the same columns as the nearest-path list. [Rules](spec/cli/commands/show.md#the-tsv-row).'
     arguments:
@@ -441,7 +441,7 @@ commands:
       measurements can leave totals incomplete.
 
       For coverage and lower bounds, see
-      https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
+      https://varve.io/docs/spec/cli/output-coverage/
     arguments:
       - name: TARGET
         optional: true
@@ -646,7 +646,7 @@ commands:
       classes.
 
       For coverage and lower bounds, see
-      https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
+      https://varve.io/docs/spec/cli/output-coverage/
     arguments:
       - name: TARGET
         help: A folder or key prefix, registered or not
@@ -2579,8 +2579,8 @@ topics:
 
     A live ls lists one level and saves nothing. A saved listing supplies
     folder totals in ls. For live totals on supported storage, use
-    varve du TARGET --live. For Bucket support, see
-    https://github.com/varveio/varve/blob/main/docs/guide/see-sizes.md#buckets-you-can-read-live
+    varve du TARGET --live. For examples of reading sizes, see
+    https://varve.io/docs/guide/see-sizes/
 
     Use --max-duration to bound a live du or summary.
     A live refresh below the root can stop at a requested limit,

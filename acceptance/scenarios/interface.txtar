@@ -163,8 +163,8 @@ Reading limits.
 
 A live ls lists one level and saves nothing. A saved listing supplies
 folder totals in ls. For live totals on supported storage, use
-varve du TARGET --live. For Bucket support, see
-https://github.com/varveio/varve/blob/main/docs/guide/see-sizes.md#buckets-you-can-read-live
+varve du TARGET --live. For examples of reading sizes, see
+https://varve.io/docs/guide/see-sizes/
 
 Use --max-duration to bound a live du or summary.
 A live refresh below the root can stop at a requested limit,
