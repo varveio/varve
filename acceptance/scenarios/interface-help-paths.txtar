@@ -95,8 +95,8 @@ See also: varve help targets
 -- help/version.txt --
 Print the Varve version and build details.
 
-Varve prints its version, build commit and build time without opening
-a record. Use varve --version to print only the first line.
+Varve prints its version, build commit, build time and home address
+without opening a record. Use varve --version to print only the first line.
 
 Usage:
   varve version

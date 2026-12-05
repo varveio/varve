@@ -1,6 +1,6 @@
 # interface-version: --version prints one line, `varve version` that line
-# and then the commit and the time of the build, and -o json the three as
-# the members version, commit and built_at.
+# followed by the commit, build time and home address. JSON gives the
+# three build fields: version, commit and built_at.
 
 varve --version
 stdout '\Avarve \S+\n\z'
@@ -8,7 +8,7 @@ empty stderr
 capture VERSION stdout '\Avarve (\S+)\n\z'
 
 varve version
-stdout '\Avarve '${VERSION@R}'\ncommit: +\S+\nbuilt: +[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z\n\z'
+stdout '\Avarve '${VERSION@R}'\ncommit: +\S+\nbuilt: +[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z\nhttps://varve\.io\n\z'
 
 varve version -o json
 stdin stdout
