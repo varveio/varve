@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Reruns the full main suite on a branch by hand, for a push that started no run.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -76,7 +78,7 @@ jobs:
   # The race detector needs cgo; the released binaries stay cgo-free. It takes
   # about 14 minutes, so it runs on main, and Release requires main's run.
   race:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -94,7 +96,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
+        os: ${{ github.event_name != 'pull_request' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -122,7 +124,7 @@ jobs:
   # The release archives, built as the Release workflow builds them, so that a
   # packaging break shows on main before a tag. Nothing is kept.
   release-build:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
