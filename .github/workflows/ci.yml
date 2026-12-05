@@ -16,6 +16,9 @@ concurrency:
 env:
   CGO_ENABLED: '0'
   GOWORK: 'off'
+  # Tests remove their own containers and the runner is discarded after each job.
+  # Testcontainers' shared reaper races when several test packages start at once.
+  TESTCONTAINERS_RYUK_DISABLED: 'true'
 
 jobs:
   # Checks whose result does not depend on the operating system.
