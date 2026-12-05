@@ -187,7 +187,16 @@ func TestQueryValueSortAcrossMoreStoragesThanVariableLimit(t *testing.T) {
 	store := testStore(t)
 	base := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
+	// Inline PRAGMA, which sqlc does not take: this checks a query, not the
+	// durability of 16,382 commits, each of which flushes the file to disk
+	// on Windows. The store's one connection keeps the setting.
+	if _, err := store.db.ExecContext(ctx, "PRAGMA synchronous=OFF"); err != nil {
+		t.Fatal(err)
+	}
+
 	const count = 16382
+	// The store reads no folder, so the locators name folders below one.
+	disk := testtemp.NewDisk(t)
 	ids := make([]extid.StorageID, count)
 	for index := range count {
 		createdAt := base
@@ -195,8 +204,8 @@ func TestQueryValueSortAcrossMoreStoragesThanVariableLimit(t *testing.T) {
 			createdAt = base.Add(-time.Hour)
 		}
 		slug := fmt.Sprintf("wide-%05d", index)
-		disk := testtemp.NewDisk(t)
-		locator := disk.Address.String()
+		address := testtemp.DiskAddress(filepath.Join(disk.Path, slug))
+		locator := address.String()
 		record := storage.FilesystemRecord{
 			ID:              extid.Payload{byte(index>>8) + 1, byte(index)},
 			Slug:            new(slug),
