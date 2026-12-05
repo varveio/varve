@@ -1,7 +1,6 @@
-# A pushed v* tag builds the executables, code-signs the darwin and Windows
-# ones, writes, verifies and attests the archives, and attaches them to a
-# draft GitHub release, which a maintainer reviews and publishes. A manual
-# run builds any commit as a dry run: it signs nothing and drafts nothing.
+# A tag builds six archives and signs the Darwin and Windows executables.
+# Verify the stored draft before publishing an RC or handing a final to the owner.
+# Dispatch builds unsigned archives.
 name: Release
 
 on:
@@ -40,8 +39,7 @@ jobs:
       - id: tag
         run: ./scripts/release/tag.sh classify "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
-  # CI on pull requests skips the race job, so a tag must name a commit whose
-  # full CI run on main (a push) passed.
+  # Pull requests skip the race job and macOS acceptance. Require full push CI.
   main-ci:
     needs: qualify
     if: github.event_name == 'push'
@@ -101,6 +99,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: varve-packages-${{ inputs.commit || github.sha }}
+          overwrite: true
           path: ${{ runner.temp }}/packages
           if-no-files-found: error
           retention-days: 1
@@ -225,6 +224,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: varve-packages-codesigned-${{ github.sha }}
+          overwrite: true
           path: ${{ runner.temp }}/packages
           if-no-files-found: error
           retention-days: 1
@@ -295,31 +295,110 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: varve-release-${{ inputs.commit || github.sha }}
+          overwrite: true
           path: dist/
           if-no-files-found: error
           # The draft release keeps the archives; this copy is for checking the run.
           retention-days: 7
           compression-level: 0
 
-  # Only this job may write to the repository, and only for a pushed tag.
-  draft:
-    if: ${{ github.event_name == 'push' }}
-    needs: [main-ci, pack]
-    runs-on: ubuntu-24.04
+  check-mac:
+    if: github.event_name == 'push'
+    needs: pack
+    runs-on: macos-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
+    permissions: {}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: varve-release-${{ github.sha }}
+          path: ${{ runner.temp }}/archives
+      - name: Check both Developer ID signatures and online notarization tickets
+        working-directory: ${{ runner.temp }}/archives
+        run: |
+          for arch in amd64 arm64; do
+            mkdir "$arch"
+            tar -xzf "varve_darwin_${arch}.tar.gz" -C "$arch" varve
+            codesign --verify --strict --check-notarization --verbose=2 "$arch/varve"
+          done
+
+  draft:
+    needs: [qualify, check-mac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+      snapshot: ${{ steps.draft.outputs.snapshot }}
+      stored: ${{ steps.stored.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          sparse-checkout: scripts/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: varve-release-${{ github.sha }}
           path: dist
-      - name: Draft the release
-        working-directory: dist
+      - id: draft
+        name: Prepare the draft and download GitHub's stored bytes
         env:
           GH_TOKEN: ${{ github.token }}
+          KIND: ${{ needs.qualify.outputs.kind }}
+        run: ./scripts/release/draft.sh prepare dist "$RUNNER_TEMP/stored"
+      - id: stored
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: stored-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stored
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  verify:
+    needs: [qualify, draft]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.draft.outputs.stored }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/stored
+      - name: Verify every downloaded asset and its release provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/release/assets.sh "$RUNNER_TEMP/stored" --attest
+      - name: Final review
+        if: needs.qualify.outputs.kind == 'final'
         run: |
-          sha256sum --check --strict SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "" \
-            varve_*.tar.gz varve_*.zip SHA256SUMS
+          echo "Verified final draft for $GITHUB_REF_NAME. Check Gatekeeper on a real Mac and Authenticode on Windows, edit the notes and publish as described in RELEASING.md." >> "$GITHUB_STEP_SUMMARY"
+
+  publish-rc:
+    needs: [qualify, draft, verify]
+    if: needs.qualify.outputs.kind == 'rc'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+      - name: Publish the verified pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ needs.qualify.outputs.kind }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+          SNAPSHOT: ${{ needs.draft.outputs.snapshot }}
+        run: ./scripts/release/draft.sh publish "$RELEASE_ID" "$SNAPSHOT" >> "$GITHUB_STEP_SUMMARY"

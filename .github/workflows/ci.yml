@@ -45,6 +45,7 @@ jobs:
             exit 1
           fi
       - run: ./scripts/release/tag-test.sh
+      - run: ./scripts/release/draft-test.sh
       - run: go mod tidy -diff
       - name: Markdown links
         run: go test -count=1 ./.github/markdown
