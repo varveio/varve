@@ -3,10 +3,12 @@
 Use the steps with your own storage, or try each page’s example in a new folder
 and a separate record. See [The record](../concepts/record.md).
 
-## Start
+## First time here
 
-- [Install Varve](install.md)
-- [Getting started](getting-started.md)
+1. [Install Varve](install.md).
+2. [Get your first size and cost table](getting-started.md) from a public Bucket.
+3. [See sizes by folder](see-sizes.md) on your own storage.
+4. [Open the browser](open-the-browser.md) to explore your record.
 
 ## Add storage and list it
 

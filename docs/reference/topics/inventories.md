@@ -11,7 +11,7 @@ An inventory is a saved listing. varve inventory create STORAGE starts
 a listing, and varve inventory show INVENTORY shows its status.
 varve inventory use INVENTORY chooses the completed whole-storage
 listing for ls, du and summary. With no inventory in use, these
-commands read a local disk live if live listing is on.
+commands read a local disk or supported Bucket live if live listing is on.
 varve show TARGET gives the registered path's stored observation,
 which can describe another date.
 
@@ -21,6 +21,8 @@ which can describe another date.
 
 When du reads an inventory, its table begins with the date:
   Inventory as of 2026-11-29 11:00 UTC · 3d ago.
+
+See also: varve help limits
 ```
 
 ---

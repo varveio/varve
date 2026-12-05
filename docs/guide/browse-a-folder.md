@@ -8,7 +8,8 @@ On your own disk with live listing on, plain `ls` reads the folder when no inven
 With an inventory in use, plain `ls` reads the saved listing and can show folder totals.
 
 For a Bucket with no inventory in use, plain `ls` lists the prefix live when live listing is on.
-The Bucket owner pays for live LIST requests. See [Change a storage's settings](change-storage-settings.md).
+Use this for a one-off look. The Bucket owner pays for live LIST requests.
+For fast repeat or offline reads, put a saved listing covering your prefix in use. See [Change a storage's settings](change-storage-settings.md).
 
 To try the disk example, start in an empty folder on a disk you can add.
 

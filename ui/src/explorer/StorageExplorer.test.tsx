@@ -3156,7 +3156,7 @@ it("shows no retained folder figures in a live listing", async () => {
   mockReads(pathRow(), [child("reports", { registered: true, type: "directory", kind: "directory", coverage: "full", observed_at: "2026-09-18T10:00:00Z", stats: { count: 8, bytes: 2048, modified_at: "2026-09-18T09:00:00Z" } })]);
   renderExplorer();
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
-  expect(await screen.findByText("Folder totals require an inventory.")).toBeTruthy();
+  expect(await screen.findByText("To see folder totals here, use a saved listing.")).toBeTruthy();
   const row = await screen.findByRole("row", { name: /reports/ });
   expect(within(row).getAllByRole("cell").slice(2, -1).map((cell) => cell.textContent)).toEqual(["—", "—", "—"]);
 });

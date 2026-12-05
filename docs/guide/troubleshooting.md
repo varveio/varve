@@ -22,8 +22,10 @@ For a saved listing, check `Coverage` in `varve inventory show ID`. Get read acc
 
 > `TARGET is not covered by the inventory in use (scope: SLUG:PREFIX)`
 
-The listing covers another part of the storage. The error does not
-mean the path is missing. On your own disk with live listing on, rerun `ls`, `du` or `summary` with `--live` to read that path.
+The listing covers another part of the storage. The error does not mean the path is missing.
+
+With live listing on, rerun `ls`, `du` or `summary` with `--live` on your own disk or a [supported Bucket](see-sizes.md#buckets-you-can-read-live).
+The Bucket owner may pay for the LIST requests.
 
 To stay within the listing, browse the folder or prefix named in the error. For wider offline coverage, [switch to a whole-storage inventory](switch-inventories.md).
 See [INVENTORY_NOT_USABLE](../reference/errors.md#inventory_not_usable).
@@ -87,6 +89,19 @@ If the Bucket permits public listing, retry with `--anonymous`.
 If it requires credentials, use the provider setup in [Add a bucket](add-a-bucket.md).
 The verbose trace covers Varve's API calls and leaves out the provider's response.
 
+## bucket children producer is unavailable
+
+> `bucket children producer is unavailable`
+
+One cause is an S3 redirect to another region during live `ls`, `du` or `summary`.
+For the same redirect, `inventory create` reports `the listing failed because of its configuration`.
+
+An ordinary add records the region you supply. To check for a region mismatch, repeat the add with `--lookup-location`.
+If the regions differ, Varve reports `archive is recorded already, and its --s3-region is not the one this add would record`.
+
+Compare `varve storage show archive` with the region in the S3 bucket properties.
+If S3 shows `eu-west-1`, run `varve storage edit archive --s3-region eu-west-1` and retry the listing.
+
 ## Not in use because:
 
 > `Not in use because:  the inventory could not be put in use`
@@ -133,14 +148,29 @@ that its address is in the form the reference accepts. See
 [Add a bucket at an S3-compatible store](add-an-s3-compatible-bucket.md)
 and the [storage add reference](../reference/cli/storage-add.md).
 
+## no such path in this inventory
+
+> `no such path in this inventory: archive:runs`
+
+Bucket paths match keys exactly. On a live S3 read, `varve du archive:runs` looks up the object key `runs`
+and reports this error if that key is absent. For the prefix total, add the trailing slash and run `varve du archive:runs/`.
+
+If an object with the exact key exists, a `HeadObject` 403 due to missing `s3:GetObject` produces the same error.
+With permission, `du` reports that the target is a file. See [Add a bucket](add-a-bucket.md).
+
 ## Varve cannot list …
 
 > `Varve cannot list SLUG: its storage account has a hierarchical namespace, or does not say which it has`
 
-Check that the Azure storage account uses a flat namespace. If it does,
-ask the account administrator whether the credentials can read that
-setting. If the container has a hierarchical namespace, use a flat
-container for Varve listings.
+Live `ls` can list blobs with Storage Blob Data Reader or a SAS with list permission (`l`).
+Live `du`, live `summary` and `inventory create` also need to establish that the account uses a flat namespace.
+
+For a flat account, authorize Get Account Information. With Entra ID, ask for a custom role with `Microsoft.Storage/storageAccounts/blobServices/getInfo/action` in addition to Storage Blob Data Reader.
+With SAS, use an account SAS that permits the call.
+
+Varve can also establish the namespace through Data Lake Filesystem Get Properties.
+We have not verified the permissions for that fallback against a real account.
+For a hierarchical account, use a container in a flat account for Varve listings.
 
 If you already have a usable listing, see [Import a listing](import-a-listing.md).
 See [STORAGE_NOT_LISTABLE](../reference/errors.md#storage_not_listable).
@@ -253,7 +283,8 @@ restored record can still point at the old location. Put the original
 listing there with all its parts. Check that the server's account can
 read them. Alternatively, [switch to another completed listing](switch-inventories.md).
 
-For a current answer on a reachable local disk with live listing on, use `--live` with `ls`, `du` or `summary`.
+With live listing on, use `--live` with `ls`, `du` or `summary` on a reachable local disk or [supported Bucket](see-sizes.md#buckets-you-can-read-live).
+The provider may charge the Bucket owner for LIST requests.
 
 ## The storage has no inventory in use
 

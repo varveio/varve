@@ -13,6 +13,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -21,6 +22,11 @@ type storageSettings struct {
 	s3         *apiv1.S3Settings
 	gcs        *apiv1.GCSSettings
 	azure      *apiv1.AzureBlobSettings
+}
+
+// r2Endpoint reports whether Swath refuses a live prefix walk at this S3 endpoint.
+func (settings storageSettings) r2Endpoint() bool {
+	return settings.s3 != nil && swathsource.WalkRefused(storage.BucketRecord{Provider: storage.BucketProviderS3, EndpointURL: settings.s3.EndpointURL})
 }
 
 // readStorageSettings selects the typed settings by the storage kind and

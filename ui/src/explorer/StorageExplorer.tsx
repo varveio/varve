@@ -1189,7 +1189,7 @@ function ContentsList({ canRegister, capabilities, controls, here, kind, live, n
     {ancestorScope && ancestorTotal && <p className="meta">Storage total: {filesLabel(ancestorTotal.file_count, true)} · {sizeLabel(ancestorTotal.size_bytes, true)}</p>}
     <div className="browse-source"><p><span title={first?.listing ? `${readNote} Listed ${exactTime(first.listing.observed_at) ?? first.listing.observed_at}.` : undefined}>{sourceLine ?? readNote}</span>{unreadPart && <>{unread === 1 && " · "}<span className="contents-unread" tabIndex={0} title={unreadPart.title}>{unreadPart.text}</span></>}</p><div className="contents-source-end">{controls}{entries > 0 && <>{!ancestorScope && <span>{count}</span>}<span className="contents-columns"><ListColumnsMenu columns={kind === "filesystem" ? ["showTags", "apparentSize"] : ["showTags"]} display={display} onChange={setDisplay} /></span></>}</div></div>
     {diskNote && <p className="meta">{diskNote}</p>}
-    {live && <p className="meta"><span>Folder totals require an inventory.</span>{" "}This listing saves nothing.</p>}
+    {live && <p className="meta"><span>To see folder totals here, use a saved listing.</span>{" "}This listing saves nothing.</p>}
     {!ancestorScope && !live && first?.listing.source === "inventory" && newerMeasurement(relativePath, first.listing.observed_at)}
     {pinnedRows.length === 0 && items.length === 0 && recordOnly.length === 0 ? <div className="panel empty-region"><h2>{listing?.coverage === "truncated" ? "No contents listed" : "No contents at this level"}</h2></div> : <div className="contents-region"><Table aria-label="Contents" className="contents-table">{header}<TableBody>
       {pinnedRows}

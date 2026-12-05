@@ -276,11 +276,7 @@ func (s *session) describeInventoryRequired(ctx context.Context, details failure
 	slug := s.storageLabel(ctx, details.text("storage_id"))
 	switch details.text("reason") {
 	case "no_inventory":
-		sentence := slug + " has no inventory in use"
-		if cmd, ok := inventoryOnlyCommand(s.command); ok {
-			sentence += " (" + cmd + " reads a saved listing, not live storage)"
-		}
-		text := failureText{sentence: sentence}
+		text := failureText{sentence: slug + " has no inventory in use"}
 		st, err := s.getStorage(ctx, details.text("storage_id"))
 		if err != nil {
 			return text

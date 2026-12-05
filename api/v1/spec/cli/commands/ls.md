@@ -14,7 +14,6 @@ or a refresh that leaves something out or cannot update the inventory,
 refuse and offer the same read with `--live` where that read is supported.
 With live listing off, offer `varve storage edit STORAGE --live-listing`.
 For a disk on another machine, direct the live read to that machine.
-Where a Bucket read needs an inventory, offer `varve inventory create STORAGE`.
 
 ## Choose the source
 
@@ -73,7 +72,10 @@ REGISTERED is no such figure.
 | Rows shown in a live `table` or `wide` answer | Line to print once after the source line |
 |---|---|
 | Filesystem with at least one `directory` row | `For folder totals: varve du TARGET` |
-| Bucket with at least one `prefix` or `object_and_prefix` row | `Folder totals require an inventory.` |
+| S3 (except Cloudflare R2) or GCS with a prefix row, no inventory in use and no change from the Bucket's recorded access mode | `For folder totals: varve du TARGET` |
+| Any other Bucket with a prefix row | `Folder totals in ls come from a saved listing.` |
+
+A Bucket prefix row has kind `prefix` or `object_and_prefix`.
 
 ## Report warnings
 

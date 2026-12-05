@@ -18,8 +18,9 @@ Refreshing a folder measures it and eligible registered paths
 underneath it, so its parent can still have an older size, and a batch
 registration may have no size until a refresh.
 
-Contents, du and summary describe the dated inventory in use,
-and grouped find divides that listing among owners; without one,
+Plain ls, du and summary use the selected inventory. Without one,
+they read a local disk or supported Bucket live if live listing is on.
+Grouped find divides the selected listing among owners. Without one,
 grouped values use stored path observations and can overlap.
 
 To check a discrepancy, use varve show PATH for the recorded

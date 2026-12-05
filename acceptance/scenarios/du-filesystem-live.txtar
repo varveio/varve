@@ -41,7 +41,7 @@ stdout '^small +directory +≥?2 +≥?(—|[0-9.]+ (B|KiB|MiB)) +'
 stdout '^many +directory +≥?1,200 +≥?(—|[0-9.]+ (B|KiB|MiB)) +'
 stdout '^top\.txt +file +1 +(—|[0-9.]+ (B|KiB|MiB)) +'
 ! stdout 'late\.txt'
-! stdout 'Folder totals require an inventory'
+! stdout 'Folder totals in ls come from a saved listing'
 ! stdout 'Listed live'
 capture ASOF stdout '^Inventory as of (.+ UTC) · [0-9]+[smhd] ago$'
 

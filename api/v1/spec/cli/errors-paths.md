@@ -52,7 +52,7 @@ With `-o json`, print only the error object.
 
 ## Steps for a disk outside the record
 
-For a path on the record’s own machine, print one step. Only `du` and `summary` can add the second step below.
+For a path on the record’s own machine, choose the first step from the table.
 
 | Condition on that machine path | First step |
 |---|---|
@@ -60,12 +60,16 @@ For a path on the record’s own machine, print one step. Only `du` and `summary
 | Such a folder, but the mount cannot be looked up | `storage add cannot add its disk: the mount it is on cannot be looked up on this machine`. This is an explanation without a command. |
 | Path missing, a file, a symbolic link, reached through a link, or the CLI cannot inspect it through a server | `to see this machine's disks: varve machine mounts`. Omit `storage add`: it would refuse the path. |
 
-For `du` and `summary`, only after the add step, print `then list it once (CMD reads a saved listing, not live storage): varve inventory create SLUG`. Substitute `du` or `summary` for CMD.
+Only after the add step, `ls`, `du` and `summary` print two more lines in order.
+
+1. Print `to read it live: retry your command`. Append ` with --live in place of --refresh` if the command requested a refresh.
+2. Print `optional, for faster repeat or offline reads: varve inventory create SLUG`.
 
 ## Steps for a missing Bucket URI
 
 1. For a URI, print `to add it: varve storage add ` followed by its URI without the key. Only for `s3://`, append ` --s3-region REGION`: only the user knows the required region.
-2. For `du` and `summary`, when the add step printed, follow it with `then list it once (CMD reads a saved listing, not live storage): varve inventory create SLUG`. Use `du` or `summary` for CMD.
+2. After the add step, `ls`, `du` and `summary` print the same [retry and optional inventory steps](#steps-for-a-disk-outside-the-record).
+3. For those commands on an S3 directory bucket, replace the retry and optional inventory steps with `to use a listing made elsewhere: varve inventory import --help`.
 
 ## The bare storage name step
 

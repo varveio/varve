@@ -18,6 +18,26 @@ When you run a command without a server, the command uses its own environment.
 | Google Cloud Storage | Google Application Default Credentials. | Use `--gcs-location` and `--gcs-location-type`. If you chose the two regions for a dual-region bucket, give each with `--gcs-data-location`. |
 | Azure Blob Storage | Varve tries `AZURE_STORAGE_SAS_TOKEN` first, then `AZURE_STORAGE_KEY`, then the Azure SDK's default Entra ID credentials. | Use `--azure-region`, `--azure-account-kind` and `--azure-redundancy`. |
 
+Grant the listing identity the permissions for your bucket or container.
+
+- **S3** — Grant `s3:ListBucket` on the bucket ARN (for example, `arn:aws:s3:::example-archive`). The same action covers the `HeadBucket` region lookup. [S3 listing permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html).
+- **GCS** — Grant `storage.objects.list`, included in Storage Object Viewer (`roles/storage.objectViewer`). Location lookup also needs `storage.buckets.get`. [Cloud Storage IAM roles](https://cloud.google.com/storage/docs/access-control/iam-roles).
+- **Azure** — For the List Blobs call in live `ls`, use the **Storage Blob Data Reader** role on the container, or a SAS with list permission (`l`). [List Blobs permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs#permissions).
+
+Use a trailing slash for an S3 prefix such as `archive:runs/`. Listing that prefix needs `s3:ListBucket`.
+
+When an exact object key exists, `s3:GetObject` on `arn:aws:s3:::example-archive/*`
+lets live `du` and `summary` recognize the object.
+See [Troubleshoot an exact key lookup](troubleshooting.md#no-such-path-in-this-inventory).
+
+On Azure, live `du`, live `summary` and `inventory create` first call Get Account Information to confirm the namespace is flat.
+With Entra ID, grant `Microsoft.Storage/storageAccounts/blobServices/getInfo/action` in addition to Storage Blob Data Reader, which lacks that action.
+For SAS authorization, this call needs an account SAS.
+
+If Get Account Information cannot tell, Varve can try Data Lake Filesystem Get Properties.
+The walk can proceed if that fallback establishes a flat namespace.
+See [Get Account Information permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/get-account-information#permissions) and [namespace troubleshooting](troubleshooting.md#varve-cannot-list-).
+
 To try the sample addresses, use a fresh [practice record](../concepts/record.md#example).
 For a bucket at another S3 endpoint, see
 [Add a bucket at an S3-compatible store](add-an-s3-compatible-bucket.md).
@@ -68,6 +88,21 @@ Redundancy:           LRS
 stderr> …
 ```
 
+## 2. Check the location
+
+Check the location in your provider console.
+
+- **S3** — Find the AWS Region in the bucket properties.
+- **GCS** — Check the bucket location and location type.
+- **Azure** — Check the storage account location. Varve uses the location you supply.
+
+To save the location that S3 or GCS reports, add `--lookup-location` to the add command.
+For example, run `varve storage add s3://example-archive --s3-region eu-west-1 --slug archive --lookup-location`.
+If the lookup is skipped, Varve keeps the location you supplied.
+
+An S3 lookup honors `--anonymous`. A GCS lookup uses credentials even with `--anonymous`.
+For a recorded S3 region, see [Troubleshoot an S3 redirect](troubleshooting.md#bucket-children-producer-is-unavailable).
+
 ## Check it worked
 
 Check the saved address for your provider. Here is the Azure example.
@@ -81,8 +116,8 @@ URI:                  az://examplemedia/example-archive
 …
 ```
 
-Match the saved address to your bucket. These commands check the record
-only. Your first listing uses your credentials for a private bucket.
+Match the saved address to your bucket. `storage show` reads only the record.
+Your first listing uses your credentials for a private bucket.
 
 ## Next
 

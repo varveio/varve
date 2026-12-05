@@ -5,7 +5,11 @@ contribute to one prefix's estimate.
 
 ## Before you begin
 
-Use a Bucket with an inventory in use and have `jq` ready for the JSON check.
+With live listing on and no inventory in use, plain `du` gives a one-off size check on a [supported Bucket](see-sizes.md#buckets-you-can-read-live).
+Each live read sends LIST requests that the provider may charge to the Bucket owner.
+
+For the cost and storage-class breakdown below, use a saved listing covering your prefix.
+It also gives you fast repeat and offline reads. Have `jq` ready for the JSON check.
 
 Skip the example setup if you already listed `1000genomes`. The listing saved
 object keys and sizes in about five seconds. The Bucket owner pays for LIST
@@ -35,6 +39,7 @@ stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may
 ```
 
 `technical/` leads the prefix rows. The row above it is the Bucket total.
+The $16,411 monthly estimate uses the first list-price tier for every byte. Tiered S3 pricing would be lower at this size.
 
 ## 2. Split a prefix by storage class
 

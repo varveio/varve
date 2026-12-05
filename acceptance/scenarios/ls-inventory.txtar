@@ -7,6 +7,9 @@ exec python3 provider.py $S3 &
 waitfor tcp 127.0.0.1:$S3
 varve storage add s3://example-kept --slug plain --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
 
+varve ls plain:atlas/
+stdout '^For folder totals: varve du plain:atlas/$'
+
 varve ls plain:atlas/ -o json
 empty stderr
 stdin stdout
@@ -32,7 +35,8 @@ stdout '^atlas/? +prefix +2 +50\.8 TiB +'
 stdout '^logs/? +prefix +1,500 +1\.5 MiB +'
 stdout '^README +object +1 +100 B +'
 ! stdout 'Listed live'
-! stdout 'Folder totals require an inventory'
+! stdout 'For folder totals:'
+! stdout 'Folder totals in ls come from a saved listing'
 
 varve ls plain:atlas/ -o json
 stdin stdout

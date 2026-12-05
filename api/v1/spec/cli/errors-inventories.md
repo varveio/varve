@@ -115,8 +115,7 @@ Omit the three steps for an unreadable inventory in use.
 
 | Reason | Command | Sentence |
 |---|---|---|
-| `no_inventory` | `du` or `summary` | `SLUG has no inventory in use (CMD reads a saved listing, not live storage)`. CMD is `du` or `summary`. |
-| Same reason | Other commands | `SLUG has no inventory in use` |
+| `no_inventory` | Any command returning this reason | `SLUG has no inventory in use` |
 | `live_listing_off` | Any command returning this reason | `SLUG is not read live` |
 
 ## The registered paths step
