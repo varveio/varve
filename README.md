@@ -2,7 +2,7 @@
 
 **du for S3, GCS, Azure, and local disks, with prefix costs and tag rollups. Read-only, one Go binary.**
 
-Check folder or bucket sizes live. For offline reads, create an inventory: a dated listing of the whole disk or bucket, saved on your machine. Descriptions and tags stay in your record.
+Check sizes live, or save an inventory: a dated listing of a whole disk or bucket, kept on your machine. Explore it offline, see what each bucket prefix costs per month, and record who owns what.
 Varve never modifies your storage or reads file contents.
 
 ![varve du 1000genomes: adaptive prefix tree with sizes, share bars, newest dates, monthly cost estimates, and registered paths for the 697 TiB public 1000 Genomes bucket](docs/guide/images/du-1000genomes.png)
