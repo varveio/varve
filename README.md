@@ -260,7 +260,8 @@ the browser UI or commit stamp. For both, use a release archive or `make build`.
   [Swath](https://github.com/varveio/swath), which splits key ranges dynamically
   across parallel workers
   ([field guide](https://swath.varve.io/field-guide/)): 37M S3 objects in 60.9 s
-  on a 4-vCPU VM, and 1.09B objects (`sentinel-cogs`) in 238 s on 64 vCPUs.
+  on a shared 4-vCPU VM, and 1.09B objects (`sentinel-cogs`) in 238 s on a
+  64-vCPU GCP `n4-highcpu-64` VM.
 - **Direct prefix reads over plain Parquet.** Listings use the draft
   [SeekParquet](https://github.com/varveio/seekparquet) profile we built to store
   only names and metadata in sorted, key-disjoint Parquet parts. Varve uses
