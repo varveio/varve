@@ -10,7 +10,7 @@ When this page and a contract disagree, the contract is right.
 
 | Term | One line | In the contract |
 |---|---|---|
-| **the record** | The machines, storage, cloud accounts and inventories you add, plus the paths you register, what you write about them and their latest observations. | `Record`, `getRecord` |
+| **the record** | What Varve keeps: the machines, storage, cloud accounts and inventories added to it, and the paths registered in that storage with what was written about them and what the last refresh of each found. | `Record`, `getRecord` |
 | **machine** | An environment in which the paths of its Filesystems are valid, possibly a container; not a host name and not hardware. It is not storage: it has no paths, and its description and tags are its own. | `Machine`, `varve machine` |
 | **storage** | A Filesystem or a Bucket: a place whose paths can be registered. A machine and a cloud account are not storage. | [`Storage`](../api/v1/spec/api/schemas/Storage.md), `StorageKind`, `varve storage` |
 | **Filesystem** | One mounted filesystem of a machine, added as storage. | `StorageKind` (`filesystem`) |
@@ -50,7 +50,7 @@ When this page and a contract disagree, the contract is right.
 | **coverage** | `full` when everything was read; `truncated` when the read stopped early or left something out, and its figures are then a lower bound. | `Coverage` |
 | **exclusions** | How many entries a walk left out of a subtree's figures, by reason. | `Exclusions` |
 | **live** | Read from storage now. With live listing on and no inventory in use, plain `ls`, `du` and `summary` read directly from a reachable local disk or [supported Bucket](guide/see-sizes.md#buckets-you-can-read-live). Their `--live` flag also requests one live answer. These reads record nothing. | `Source` (`live`), `api/v1/spec/cli/the-inventory-first-and-live-by-name.md` |
-| **inventory** | One dated, saved listing with an `inv_` ID. Creating an inventory saves a listing of the whole disk or Bucket on your machine. Imported listings can cover one folder or key prefix. A live refresh of a folder or key prefix can write it into the inventory in use, when Varve listed it, which keeps its ID. | `Inventory`, `varve inventory`, `refreshPath` |
+| **inventory** | One listing of what a storage holds, kept as files, with an `inv_` ID: listed by Varve, or made elsewhere and imported. A live refresh of a folder or key prefix can write it into the inventory in use, when Varve listed it, which keeps its ID. | `Inventory`, `varve inventory`, `refreshPath` |
 | **inventory in use** | The selected listing for inventory reads of a storage. It can cover the whole storage or, for an imported listing, one folder or key prefix. | [`Storage.inventory_id`](../api/v1/spec/api/schemas/Storage.md#inventory_id), `varve inventory use` |
 | **find** | Query registered paths across storage. Plain `find` reads their recorded metadata and observations. Grouped totals can also read the inventory in use. | `queryPaths`, `varve find` |
 | **search** | `find` with words: each word must be in the path, the description, a tag value, or an attribute's key or string value. | `queryPaths`, `varve search` |

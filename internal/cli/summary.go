@@ -29,7 +29,7 @@ const summaryWait = 35 * time.Second
 
 func (a *app) newSummary() *cobra.Command {
 	var live liveReadFlags
-	command := &cobra.Command{Use: summaryCommand + " TARGET", Short: "Summarize repeating file name layouts under a folder or Bucket prefix", Args: operands([]string{"TARGET"}, 0, false)}
+	command := &cobra.Command{Use: summaryCommand + " TARGET", Short: "Show the repeating layouts of the keys under a prefix of a Bucket", Args: operands([]string{"TARGET"}, 0, false)}
 	command.Flags().Bool("fields", false, "Show the observed fields under each layout")
 	command.Flags().Bool("all", false, "Show every layout, and cut no line to fit the terminal")
 	command.Flags().Bool("layouts", false, "Show the layouts even where they sum up little")

@@ -2505,9 +2505,8 @@ topics:
   model: |
     Registration and measurement.
 
-    A registration tells Varve which path matters. To record who is
-    responsible, choose a tag such as owner=research. Tagging a new
-    path registers it too.
+    A registration tells Varve which path matters and who owns it, and
+    tagging a new path registers it too.
 
     Before work, use plain find, paths or show to read registered paths and
     their last measurements; after work, register or tag the path, refresh
@@ -2519,8 +2518,8 @@ topics:
 
     Plain ls, du and summary use the selected inventory. Without one,
     they read a local disk or supported Bucket live if live listing is on.
-    Grouped find totals the selected listing by the tag keys you choose.
-    Without a listing, it uses stored path observations and can overlap.
+    Grouped find divides the selected listing among owners. Without one,
+    grouped values use stored path observations and can overlap.
 
     To check a discrepancy, use varve show PATH for the recorded
     measurement or varve ls PATH --live for names visible now, and use
@@ -2533,7 +2532,7 @@ topics:
 
     An inventory is a saved listing. varve inventory create STORAGE starts
     a listing, and varve inventory show INVENTORY shows its status.
-    varve inventory use INVENTORY chooses the completed
+    varve inventory use INVENTORY chooses the completed whole-storage
     listing for ls, du and summary. With no inventory in use, these
     commands read a local disk or supported Bucket live if live listing is on.
     varve show TARGET gives the registered path's stored observation,

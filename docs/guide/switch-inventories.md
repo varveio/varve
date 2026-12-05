@@ -71,7 +71,7 @@ Inventory:            inv_dc8qorenedqre8idt10g
 ### Clear the selection if you no longer need it
 
 Clearing keeps the listing files. On your own disk with live listing on,
-`ls`, `du` and `summary` then read the disk. A supported Bucket with live listing on also answers these commands live.
+`ls`, `du` and `summary` then read the disk. A Bucket with live listing on also answers these commands live.
 
 Grouped `find` falls back to registered path measurements,
 which can overlap.

@@ -5,7 +5,7 @@ and a separate record. See [The record](../concepts/record.md).
 
 ## First time here
 
-1. [Measure one folder on your disk](../../README.md#your-own-disk) without an inventory. [Install Varve](install.md) if you need it.
+1. [Install Varve](install.md).
 2. [Get your first size and cost table](getting-started.md) from a public Bucket.
 3. [See sizes by folder](see-sizes.md) on your own storage.
 4. [Open the browser](open-the-browser.md) to explore your record.

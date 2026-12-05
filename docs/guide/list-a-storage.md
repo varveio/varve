@@ -8,7 +8,7 @@ for its sizes.
 Start at step 1 with the short name of your disk or Bucket in place of `work`.
 For new storage, see [Add a bucket](add-a-bucket.md) or [Add a disk](add-a-disk.md).
 
-For a one-off look at a local folder or supported Bucket prefix, `du` reads it live with live listing on and no inventory in use.
+For a one-off look at a local folder or Bucket prefix, `du` reads it live with live listing on and no inventory in use.
 A live Bucket read sends LIST requests that the provider may charge to the owner.
 Save a listing for fast repeat or offline reads. See [See sizes by folder](see-sizes.md).
 
@@ -41,7 +41,7 @@ address on the `URI` line. To save just one folder, [import a listing](import-a-
 
 - Varve reads every file name on the whole disk, including folders outside
   `lab`. This can take minutes. Run it only if you want those names and
-  sizes saved in local Parquet files.
+  sizes saved in the record.
 - On a Bucket, each run sends billable LIST requests. On your own bucket
   you pay for them. See [What a listing costs](../concepts/inventories.md#what-a-listing-costs).
 - The new listing supplies the figures everyone sees in plain `du`. When it

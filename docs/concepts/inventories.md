@@ -1,8 +1,8 @@
 # Inventories
 
-When you create an inventory, Varve saves one dated listing of the whole disk or Bucket on your machine.
-Varve reads its names and metadata to answer size questions offline.
-Your descriptions and tags belong to registered paths in [the record](record.md).
+An inventory is a dated listing of a disk or Bucket. It holds the file
+names or object keys that Varve can use to answer questions about
+size without measuring the storage again.
 
 ## How it works
 
