@@ -530,7 +530,7 @@ func TestTheListingStaysInTheFolderItsInventoryWasHeldIn(t *testing.T) {
 	record := newListerRecord(t)
 	elsewhere := t.TempDir()
 	backend := record.backend
-	own, valid := ownHome(t.Context(), record.home)
+	own, valid := ownHome(record.home)
 	runner := swappingRunner{
 		swathLister: swathLister{home: record.home, bindings: record.backend.Store},
 		elsewhere:   elsewhere,
@@ -589,7 +589,7 @@ func (runner unloggableRunner) Hold(storageID extid.StorageID, id extid.Payload)
 func TestCreateInventoryWhoseListerCannotStartFails(t *testing.T) {
 	record := newListerRecord(t)
 	backend := record.backend
-	own, valid := ownHome(t.Context(), record.home)
+	own, valid := ownHome(record.home)
 	runner := unloggableRunner{swathLister{home: record.home, bindings: record.backend.Store}}
 	backend.Lister = storage.NewInventoryLister(backend.Store, backend.Service, runner, own, valid)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })

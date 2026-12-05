@@ -24,13 +24,11 @@ var beforeOwnFolderWrite func()
 
 // ownHome is home as Varve's own rows are written from it, or false when
 // home's path has a symlink component: its real directory could then
-// change while the process runs, so that process writes no own rows. The
-// home is opened as realFolder opens it, not compared with its resolved
-// spelling, since Windows also gives one folder a short name and a long
-// one.
-func ownHome(ctx context.Context, home Home) (storage.OwnHome, bool) {
+// change while the process runs, so that process writes no own rows.
+func ownHome(home Home) (storage.OwnHome, bool) {
 	directory := filepath.Clean(string(home))
-	if !realFolder(ctx, directory, "") {
+	real, err := resolveHomeDirectory(directory)
+	if err != nil || real != directory {
 		return storage.OwnHome{}, false
 	}
 	folder := func(ctx context.Context, relative string) bool {
@@ -74,7 +72,7 @@ type ownFolders struct {
 
 func newOwnFolders(home Home, paths *storage.Service, logger *slog.Logger) ownFolders {
 	folders := ownFolders{paths: paths, logger: logger}
-	own, ok := ownHome(context.Background(), home)
+	own, ok := ownHome(home)
 	if !ok {
 		folders.warn(context.Background(), "varve's own folders will not be registered: the home's path has a symlink in it")
 		return folders
