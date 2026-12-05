@@ -10,11 +10,19 @@ Varve never modifies your storage or reads file contents.
 *`varve du 1000genomes:` reads a saved inventory of the 697 TiB public 1000 Genomes bucket offline,
 showing monthly cost estimates and registered paths. [Try it on a public bucket](#try-it-on-a-public-bucket).*
 
+## Install
+
+Download the archive for your platform from [the release](https://github.com/varveio/varve/releases).
+Check it against `SHA256SUMS` and put `varve` on your `PATH`.
+[Install Varve](docs/guide/install.md) has the steps for Linux, macOS, and Windows on amd64 and arm64.
+
+`go install github.com/varveio/varve/cmd/varve@latest` installs the CLI without the browser UI or commit stamp.
+
 ## Your own disk
 
-[Install Varve](#install), then replace `./code` with a folder on your disk. Here `home` names the disk. `du` walks that folder live.
+Replace `./code` with a folder on your disk. Here `home` names the disk. `du` walks that folder live.
 
-<!-- example: seed=empty -->
+<!-- example: seed=disk -->
 ```console
 $ varve storage add ./code --slug home
 Added Filesystem home
@@ -32,18 +40,10 @@ express        2         …   6.0 KiB  full
 
 `SIZE` totals the file lengths. `ON DISK` measures the space the folder occupies on your filesystem.
 
-| Try next | What you’ll see |
-| --- | --- |
-| [Try the public S3 demo](#try-it-on-a-public-bucket) | Prefix sizes and estimated monthly costs from a saved inventory. The bucket owner pays for LIST requests. |
-| [Open the folder in a browser](docs/guide/open-the-browser.md) | Run `varve ui` to browse the path you just added. |
-
-Varve writes a local record and, when you create an inventory, local Parquet files. It runs on Linux, macOS, and Windows with no background daemon, no update checks, and no telemetry. No Varve account needed.
-
-For a walkthrough, see [First time here](docs/guide/README.md#first-time-here) or the [hosted docs](https://varve.io/docs).
+Run `varve ui` to [browse the folder you just added](docs/guide/open-the-browser.md).
 
 ## Try it on a public bucket
 
-Create an inventory for fast offline reads, prefix cost estimates, and non-overlapping totals by any tag you choose, such as `owner`.
 The public [1000 Genomes bucket](https://registry.opendata.aws/1000-genomes/) on S3 allows anonymous listing.
 `storage add` names the bucket `1000genomes` in your local record. The trailing colon in `1000genomes:` addresses its root.
 
@@ -55,7 +55,7 @@ Added Bucket 1000genomes
 …
 ```
 
-Creating an inventory can delete older local listings under the [inventory retention rules](docs/guide/list-a-storage.md#2-start-the-listing-and-wait).
+Creating an inventory can [delete older local listings](docs/guide/list-a-storage.md#2-start-the-listing-and-wait).
 
 <!-- example: continue real-run -->
 ```console
@@ -82,27 +82,14 @@ data/                         8,084   63.3 TiB   $1,491
 note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
 ```
 
-The table ranks top-level prefixes of `1000genomes:` by estimated monthly storage cost.
-The bucket total includes 19 objects directly at the root as well as the 477,695 under prefixes.
+The $16,411 monthly estimate uses the first list-price tier for every byte. [What a cost figure means](docs/concepts/cost-estimates.md).
 
-The $16,411 monthly estimate uses the first list-price tier for every byte.
-Tiered S3 pricing would be lower at this size. The estimate leaves out
-requests, retrieval, egress, and discounts
-([what a cost figure means](docs/concepts/cost-estimates.md)).
+Tag the `phase3/` prefix in your local record, then group the bucket by `owner`.
 
-### Describe and tag any prefix
-
-Add a description and an inheritable `owner` tag to `phase3/` in your local record, then total the bucket by `owner`.
-
-<!-- The output shown is from the real bucket, read on 2026-12-03; TestExamples runs these commands against a stand-in for it. -->
-<!-- example: continue -->
+<!-- example: continue bucket-away -->
 ```console
-$ varve edit 1000genomes:phase3/ --description "Phase 3 of the 1000 Genomes Project"
-Registered 1000genomes:phase3/ (280,114 files, 235.6 TiB, from inventory inv_dc8imb8t7bg2btqjtgkg of 2026-12-03 08:41 UTC)
-…
-
 $ varve tag 1000genomes:phase3/ owner=me
-Updated 1000genomes:phase3/
+Registered 1000genomes:phase3/ (280,114 files, 235.6 TiB, from inventory inv_dc8imb8t7bg2btqjtgkg of 2026-12-03 08:41 UTC)
 …
 
 $ varve find 1000genomes: --group-by owner
@@ -115,190 +102,47 @@ note: 2 rows
 note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
 ```
 
-Tags inherit down the tree unless a nested prefix overrides the same key. Every
-object is counted once, so the rows sum cleanly to the bucket total ($5,549 +
-$10,862 = $16,411). The `—` row shows that 461.2 TiB has no `owner` tag
-([how grouped figures assign ownership](docs/internals/grouped-figures.md)).
+The `—` row accounts for 461.2 TiB with no `owner` tag. Tags apply below a prefix unless a nested prefix overrides the same key. Each object counts once.
 
-You or your scripts supply the descriptions and tags. They stay on their paths in your local record when you create another inventory.
-Use `varve search` to find a description, or `varve find --group-by project` to total sizes and estimated bucket costs across your disks and buckets.
-For a worked review of a private bucket, see
-[Inventory your storage](docs/guide/inventory-your-storage.md).
-
-### What a listing costs
-
-Queries against this saved inventory send no requests to S3. This anonymous demo
-needs no AWS account. Its 1,039 LIST requests would cost about half a cent at
-the US East (N. Virginia) list price. Once saved,
-you can explore the local listing and find registered paths offline
-([what a listing costs](docs/concepts/inventories.md#what-a-listing-costs)). For the permissions to list your own buckets on AWS, GCS, Azure, or S3-compatible stores, see
-[Bucket permissions](docs/guide/add-a-bucket.md#before-you-begin).
-
-## Find patterns in file names
-
-Back on the `home` disk, `summary` groups file names that follow a pattern. Here one layout
-accounts for all 30 session logs. The day in the folder name
-(`{A=01..30}`) appears again in the file name (`{=A}`).
-
-<!-- example: continue bucket-away disk=~/.codex/sessions -->
-```console
-$ varve summary ~/.codex/sessions
-Listed live at … UTC
-home:.codex/sessions  30 files · … on disk
-  1 layout holds 30 files (100%) · … (100%) · from 30 sampled names
-      FILES     ON DISK  LAYOUT
-         30           …  2026/05/{A=01..30}/rollout-2026-05-{=A}T09-14-13-{id}.jsonl
-  Outside the layout: 0 files · 0 B
-  e.g. 2026/05/01/rollout-2026-05-01T09-14-13-019e4ef6-bbfa-7340-aad5-000000000001.jsonl
-```
-
-Templates describe the names that were sampled; they are not selection globs
-([how layouts are chosen](docs/internals/file-patterns.md)).
-
-## Group sizes by tag
-
-Tags inherit down the tree and child tags override parent ones, so you can tag a
-root once and let standard shell tools override specific folders underneath.
-For totals that count each file once across tags, create an inventory first.
-It saves names and sizes from the whole disk and can take minutes.
-[What a whole-disk listing changes](docs/guide/list-a-storage.md).
-
-By default, Varve keeps the new listing and the one it replaces. It deletes
-the other ended whole-disk listings it made. To keep every listing, run
-`varve storage edit home --inventory-retention all` before creating one.
-
-Here `./code` is tagged `kind=source`, then `find` overrides the outermost
-`node_modules` directories with `kind=node_modules`:
-
-<!-- example: continue -->
-```console
-$ varve inventory create home
-inv_dc8impltlhtb7tcjsvag completed (… files, … on disk), in use
-…
-
-$ varve tag ./code kind=source
-Updated home:code
-…
-
-$ find ./code -type d -name node_modules -prune -exec varve tag {} kind=node_modules \;
-Registered home:code/…/node_modules (1 file, … on disk, from inventory inv_dc8impltlhtb7tcjsvag of 2026-12-03 08:42 UTC)
-…
-
-$ varve find ./code --group-by kind
-Inventory as of 2026-12-03 08:42 UTC · 0s ago
-KEY   VALUE         PATHS  FILES      SIZE
-kind  node_modules      3      3  28.0 KiB
-kind  source            1      3  14.0 KiB
-
-note: 2 rows
-```
-
-The nested `node_modules` tags override `kind=source` for those directories, so
-each file is counted once. Here 28 KiB belongs to `node_modules` and 14 KiB
-to `source`. The groups show file sizes, which sum to the 42.0 KiB in the first table’s `SIZE` column. You can also
-populate tags from other tools, such as each checkout's Git remote:
-[Set tags from another tool](docs/guide/tag-from-another-tool.md).
-
-## Open the record in a browser, or serve it
-
-Run `varve ui` to browse your local record in a browser. You can also run Varve
-as a server and connect from another terminal or a dev container; when pointed
-at a server, writes go to the server's record
-([The server](docs/concepts/server.md)).
+## Browser UI
 
 <img src="docs/guide/images/ui-overview-1000genomes.png" width="836" alt="Varve's 1000 Genomes bucket Overview in Cost mode, with a ranked Folders table and cost totals by project, kind, and team.">
 
-*Prefixes in the public 1000 Genomes bucket are ranked by estimated monthly cost, with descriptions and tag totals beside them. We added the descriptions and tags in our local record.*
+*The browser ranks prefixes by estimated monthly cost and shows the descriptions and tags you add to your record.*
 
-## Install
+## What else it does
 
-Download the archive for your platform from [the release](https://github.com/varveio/varve/releases).
-Check it against `SHA256SUMS` and put `varve` on your `PATH`.
-[Install Varve](docs/guide/install.md) has the steps for Linux, macOS, and Windows on amd64 and arm64.
-See [tested platforms](docs/guide/known-limits.md#windows-arm64-lacks-a-native-ci-run)
-or [build from source](CONTRIBUTING.md#build).
-
-`go install github.com/varveio/varve/cmd/varve@latest` installs the CLI without
-the browser UI or commit stamp. For both, use a release archive or `make build`.
+- [Find patterns in file names](docs/guide/browse-a-folder.md#find-patterns-in-file-names)
+- [Group sizes by tag on your own disk](docs/guide/total-by-owner.md#group-sizes-by-tag-on-your-own-disk)
+- [Inventory your storage](docs/guide/inventory-your-storage.md)
+- [Serve the record](docs/guide/serve-a-record.md)
+- [Permissions for your own buckets](docs/guide/add-a-bucket.md#before-you-begin)
+- [What a listing costs](docs/concepts/inventories.md#what-a-listing-costs)
 
 ## Beside what you already use
 
-- **`du`, `ncdu`, `s5cmd du`, `rclone ncdu`:** Fast ways to inspect a tree right
-  now, and `ncdu -o` can save a local export to revisit later. Varve uses one
-  workflow across local disks and S3/GCS/Azure buckets, adds monthly storage
-  cost estimates per prefix, and keeps descriptions and inheritable tags that
-  survive re-listing.
-- [Amazon S3 Inventory](https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-inventory.html) delivers scheduled object reports. Varve lists a bucket on demand and saves the metadata on your machine as Parquet.
-- **Provider dashboards and prefix cost reports:** Show storage usage and cost
-  within one cloud provider, often with extra setup or depth limits. Varve reads names and metadata across
-  providers and local disks. It groups sizes and costs by the tags
-  you set at any depth.
-- **Native bucket and object tags:** Mutate the storage itself and do not
-  inherit across prefixes. Varve keeps tags in your local record, touches
-  nothing in storage, and propagates tags down the tree.
-- **Spreadsheets and wikis:** Separate ownership notes from live sizes and
-  costs. Varve keeps the notes in your record and updates measurements when you create another inventory.
+- `du`, `ncdu`, `s5cmd du` and `rclone ncdu` show sizes. Varve adds prefix cost estimates and keeps descriptions and tags across listings.
+- [Amazon S3 Inventory](https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-inventory.html) delivers scheduled reports. Varve lists on demand and saves Parquet files on your machine.
+- Provider dashboards show usage and costs within one cloud. Varve groups sizes by tag across disks and buckets, with cost estimates for buckets.
+- Native object tags live on the objects. Varve stores tags in your record and applies them down the tree.
+- Spreadsheets and wikis keep ownership notes. Varve keeps those notes alongside sizes and costs from your latest inventory.
 
 ## How it works
 
-- **Built for large buckets.** Listing is powered by
-  [Swath](https://github.com/varveio/swath), which splits key ranges dynamically
-  across parallel workers. Its [field guide](https://swath.varve.io/field-guide/)
-  follows a run that listed 37M NOAA objects in 60.9 s on a 4-vCPU cloud VM.
-  Swath listed 1.09B objects in 238 s on a 64-vCPU GCP `n4-highcpu-64` VM
-  in the [`sentinel-cogs` run](https://github.com/varveio/swath/blob/v0.5.0-rc.4/docs/measurements/listing-runs.md#sentinel-cogs-2026-11-17).
-- **Direct prefix reads over plain Parquet.** Listings use the draft
-  [SeekParquet](https://github.com/varveio/seekparquet) profile we built to store
-  only names and metadata in sorted, key-disjoint Parquet parts. Varve uses
-  exact key bounds in a manifest to skip unrelated parts and Parquet page
-  indexes to narrow reads. Whole-bucket queries still read the whole listing.
-  Counting objects skips size values, and summing bytes reads only the relevant
-  size pages. Varve queries the files directly without a database import.
-  DuckDB or pyarrow can read the same files.
-  [How readers select and check a listing](docs/internals/inventory-selection.md).
-- **Record + inventory.** The record tracks registered paths, descriptions, and
-  tags. Creating an inventory saves names and metadata from the whole disk or bucket in local Parquet files for offline reads. On a local
-  disk or [supported bucket](docs/guide/see-sizes.md#buckets-you-can-read-live) with live listing on, you can also read sizes directly
-  ([the record and the inventory](docs/internals/model.md)).
-- **Notes stay separate from measurements.** Refreshing an inventory updates
-  sizes and costs without ever modifying a description or tag.
-- **One typed API.** The CLI, browser UI, and server all talk through the same
-  contract ([`api/v1/`](api/v1/)).
-- **Tested examples.** `TestExamples` runs the marked CLI examples in this
-  README and the user guide. A stand-in serves the public bucket example.
-  For a provider read marked `real-run`, the test compares output forms
-  ([how Varve is tested](docs/internals/testing.md)).
+The record holds registered paths, descriptions and tags. An inventory saves names and metadata as local Parquet files that Varve reads directly by prefix.
+[Swath](https://github.com/varveio/swath) lists buckets in parallel. It listed [37M NOAA objects in 60.9 s on a 4-vCPU cloud VM](https://swath.varve.io/field-guide/) and [1.09B objects in 238 s on a 64-vCPU GCP `n4-highcpu-64` VM](https://github.com/varveio/swath/blob/v0.5.0-rc.4/docs/measurements/listing-runs.md#sentinel-cogs-2026-11-17).
 
-By default, your local record and the listings Varve makes live in `~/.varveio`
-([back up](docs/guide/backup.md) · [restore](docs/guide/restore.md) ·
-[known limits](docs/guide/known-limits.md) ·
-[internals](docs/internals/README.md)).
+[The record and the inventory](docs/internals/model.md) · [How readers select a listing](docs/internals/inventory-selection.md).
 
 ## Roadmap and Varve Cloud
 
-Varve is Apache-2.0 and will stay open-source. We are building **Varve Cloud**
-on the same data model and API for teams managing shared storage. Planned
-features include:
-
-- **Multi-account history:** Connect cloud accounts, identify meaningful prefixes
-  automatically, and track growth across inventories over time.
-- **Access visibility and tag-scoped access:** Roll up access logs by prefix
-  to see who reads what (and what is untouched), and scope least-privilege
-  access for teams and agents by prefix tags rather than whole buckets.
-- **Tag-driven lifecycle plans:** Write retention and tiering rules against
-  prefix tags, with simulation and owner approval before anything changes.
-
-Dealing with a messy storage estate or want to compare notes? Email
-[hello@varve.io](mailto:hello@varve.io).
+Varve is Apache-2.0 and will stay open-source. We are building Varve Cloud on the same data model and API for teams managing shared storage.
+Plans include multi-account history, access reports by prefix, access scoped by tag, and retention and tiering plans with simulation and owner approval.
+Get in touch at [hello@varve.io](mailto:hello@varve.io).
 
 ## Release status
 
-Varve 0.1 is the first release. Stable commands keep their behavior across patch
-releases. In 0.1, `du`, `find --group-by`, and `summary` are experimental, so
-their flags and output may change between releases.
+Varve 0.1 is the first release. Stable commands keep their behavior across patch releases.
+`du`, `find --group-by` and `summary` are experimental. Their flags and output may change between releases.
 
-Read the [user guide](docs/guide/README.md) or
-[report a problem](https://github.com/varveio/varve/issues). For security
-reports, see [SECURITY.md](SECURITY.md); for conduct, the
-[Code of Conduct](CODE_OF_CONDUCT.md). Licensed under
-[Apache-2.0](LICENSE).
+[Hosted docs](https://varve.io/docs) · [User guide](docs/guide/README.md) · [Report a problem](https://github.com/varveio/varve/issues) · [Security](SECURITY.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [License](LICENSE).

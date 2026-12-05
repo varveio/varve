@@ -52,6 +52,35 @@ out.dat  file      1
 
 `Listed live at` gives the time Varve read the folder. Here it found one file, `out.dat`.
 
+## Find patterns in file names
+
+Run `summary` on a folder of logs to see which names follow the same layout.
+This example uses `~/.codex/sessions` on a disk named `home`. If you have
+already added the disk, skip the first command.
+
+<!-- example: seed=disk disk=~/.codex/sessions -->
+```sh
+varve storage add ~/.codex/sessions --slug home
+```
+
+<!-- example: continue disk=~/.codex/sessions -->
+```console
+$ varve summary ~/.codex/sessions
+Listed live at … UTC
+home:…/.codex/sessions  30 files · … on disk
+  1 layout holds 30 files (100%) · … (100%) · from 30 sampled names
+      FILES     ON DISK  LAYOUT
+         30           …  2026/05/{A=01..30}/rollout-2026-05-{=A}T09-14-13-{id}.jsonl
+  Outside the layout: 0 files · 0 B
+  e.g. 2026/05/01/rollout-2026-05-01T09-14-13-019e4ef6-bbfa-7340-aad5-000000000001.jsonl
+```
+
+The layout covers all 30 session logs. The day in the folder name
+(`{A=01..30}`) appears again in the file name (`{=A}`).
+
+Templates describe the sampled names. They cannot be used as selection globs.
+[How Varve chooses layouts](../internals/file-patterns.md).
+
 ## Next
 
 - [Register a path](register-a-path.md)

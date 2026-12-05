@@ -67,6 +67,50 @@ marks under `FILES` and `SIZE`, see [Size and space on disk](../concepts/sizes.m
 
 For the overlap warning and how Varve divides a total, see [Tags](../concepts/tags.md).
 
+## Group sizes by tag on your own disk
+
+To separate dependencies from source files, use your checkouts folder in
+place of `./code`. This example uses the [disk from the README](../../README.md#your-own-disk).
+If you already added the disk, skip this command and use its name in place of `home`.
+
+<!-- example: seed=disk -->
+```sh
+varve storage add ./code --slug home
+```
+
+Create an inventory to count each file once. It saves names and sizes
+from the whole disk and can take minutes. To keep every listing, run
+`varve storage edit home --inventory-retention all` before creating one.
+See [what the default retention setting deletes](list-a-storage.md#2-start-the-listing-and-wait).
+
+<!-- example: continue -->
+```sh
+varve inventory create home
+```
+
+Tag the folder as source. The shell's `find` stops at each outermost
+`node_modules` directory and sets its `kind` tag. Files underneath
+inherit that value.
+
+<!-- example: continue -->
+```sh
+varve tag ./code kind=source
+find ./code -type d -name node_modules -prune -exec varve tag {} kind=node_modules \;
+```
+
+<!-- example: continue -->
+```console
+$ varve find ./code --group-by kind
+Inventory as of 2026-12-03 08:42 UTC · 0s ago
+KEY   VALUE         PATHS  FILES      SIZE
+kind  node_modules      3      3  28.0 KiB
+kind  source            1      3  14.0 KiB
+```
+
+Here dependencies account for 28 KiB and source files for 14 KiB.
+Together they match the 42.0 KiB in the README's `SIZE` column.
+To tag checkouts by Git remote, see [Set tags from another tool](tag-from-another-tool.md).
+
 ## Next
 
 - [Refresh a path](refresh-a-path.md)

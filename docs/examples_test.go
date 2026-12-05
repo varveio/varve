@@ -11,6 +11,7 @@
 // example it runs with an HTML comment on the line before the fence:
 //
 //	<!-- example: seed=empty -->     start a fresh work directory and record
+//	<!-- example: seed=disk -->      start with synthetic checkouts and session logs
 //	<!-- example: continue -->       resume the current seed's shell
 //	<!-- example: continue exit=1 -->
 //	<!-- example: second-terminal -->  run in a new shell in the same work
@@ -23,7 +24,7 @@
 //	                bucket on this machine (bucket_test.go).
 //	bucket-away     the stand-in is stopped before the fence runs, so a
 //	                command that would read the bucket fails
-//	disk=PATH       substitute the corresponding folder in the README fixture
+//	disk=PATH       substitute the corresponding folder in the disk fixture
 //	                for the example disk path beginning with / or ~/
 //	real-run        a provider read in a seed with a bucket stand-in. Its
 //	                counts, paths and sizes can differ. Compare their forms,
@@ -403,7 +404,7 @@ func parseExample(marker string, console bool, fenceLine int, body []string) (ex
 		key, value, _ := strings.Cut(word, "=")
 		switch {
 		case key == "continue" && value == "":
-		case key == "seed" && value == "empty":
+		case key == "seed" && (value == "empty" || value == "disk"):
 			ex.seed = value
 		case key == "second-terminal" && value == "":
 			ex.secondTerminal = true
@@ -510,8 +511,8 @@ func runExamples(t *testing.T, page, bin, base string, examples []example) {
 				sh.close(t)
 			}
 			sh = startShell(t, bin, base)
-			if page == readme {
-				seedReadme(t, filepath.Join(sh.root, "work"))
+			if ex.seed == "disk" {
+				seedDisk(t, filepath.Join(sh.root, "work"))
 			}
 		}
 
@@ -536,8 +537,8 @@ func runExamples(t *testing.T, page, bin, base string, examples []example) {
 	}
 }
 
-// seedReadme builds three synthetic checkouts and a session log layout.
-func seedReadme(t *testing.T, work string) {
+// seedDisk builds three synthetic checkouts and a session log layout.
+func seedDisk(t *testing.T, work string) {
 	t.Helper()
 
 	files := map[string]int{
