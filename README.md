@@ -1,10 +1,8 @@
 # Varve
 
-**du for S3, GCS, Azure, and local disks, with prefix costs and tag rollups. Read-only, one Go binary.**
+**du for S3, GCS, Azure, and local disks, with estimated prefix costs and a local record of what each prefix is for. Read-only, one Go binary.**
 
-Check sizes live, or save an inventory: a dated listing of a whole disk or bucket, kept on your machine, to explore offline with estimated monthly costs per bucket prefix.
-
-Record what each folder or bucket prefix is for and who owns it, as free-text descriptions and inheritable tags. That record stays when you list again; sizes and estimated costs total by any tag, and untagged bytes get their own row.
+Check sizes live, or save a dated listing as an inventory for offline reads and estimated costs. Write descriptions and tags to a separate record of what folders and prefixes are for and who owns them; it survives the next listing and groups totals by tag.
 
 Varve never modifies your storage or reads file contents.
 
