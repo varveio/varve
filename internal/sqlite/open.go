@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"sync"
 
 	"github.com/varveio/varve/internal/sqlite/childsqlc"
@@ -31,7 +30,7 @@ type Store struct {
 // is refused.
 func Open(ctx context.Context, path string) (*Store, error) {
 	store, err := openWritable(ctx, path)
-	return store, classifyRecordError(err, filepath.Dir(path))
+	return store, classifyRecordError(err, path)
 }
 
 func openWritable(ctx context.Context, path string) (*Store, error) {
@@ -162,7 +161,7 @@ func enableWAL(ctx context.Context, db *sql.DB) error {
 // none before serving reads. A missing database is not created.
 func OpenRead(ctx context.Context, path string) (*Store, bool, error) {
 	store, exists, err := openRead(ctx, path)
-	return store, exists, classifyRecordError(err, filepath.Dir(path))
+	return store, exists, classifyRecordError(err, path)
 }
 
 func openRead(ctx context.Context, path string) (*Store, bool, error) {

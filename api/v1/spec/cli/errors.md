@@ -194,6 +194,8 @@ For a URI that names several Buckets, the CLI prints `URI names N Buckets (SLUG,
 | Source of the error | Sentence |
 |---|---|
 | The server answered | Use its message, with or without an endpoint. For an unwritable record, print `the record cannot be written: ` and the reason, through `--endpoint` as on the record’s own machine. |
+| Without an endpoint, the user home is unset and no `VARVE_HOME` was given | Report the missing home and ask the user to set `VARVE_HOME`. |
+| The local record file is corrupt or belongs to another application | Name the file and explain how to choose another record folder. |
 | An endpoint was given and no answer came because the connection failed or the socket is absent | The CLI prints `the server at ENDPOINT cannot be reached`. Example: `the server at http://127.0.0.1:1 cannot be reached`. |
 
 ## The registered path step

@@ -88,7 +88,7 @@ func TestOpenRefusesADatabaseItCannotRecover(t *testing.T) {
 		namesFile bool
 		sidecar   string
 	}{
-		{name: "not a SQLite database", leave: leaveTextFile, refusal: "ping database for schema validation: file is not a database"},
+		{name: "not a SQLite database", leave: leaveTextFile, refusal: "is not a readable Varve record; set VARVE_HOME to another record folder", namesFile: true},
 		{name: "tables without a version table", leave: leaveTablesWithoutVersion, refusal: "is not a record this binary can open", namesFile: true},
 		{name: "version 0 beside tables", leave: leaveTablesAtVersionZero, refusal: "is not a record this binary can open", namesFile: true},
 		{name: "empty version table", leave: leaveEmptyVersionTable, refusal: "is not a record this binary can open", namesFile: true},

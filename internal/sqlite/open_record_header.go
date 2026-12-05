@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/varveio/varve/internal/apierr"
 )
 
 // refuseForeignStamp refuses the database at path when the application ID it
@@ -236,5 +238,6 @@ func walChecksumMatches(sum [2]uint32, stored []byte) bool {
 }
 
 func foreignApplicationIDError(path string, id int64) error {
-	return fmt.Errorf("database %s carries application ID %d, not varve's, so it is not a record this binary can open; move it aside or choose another home", path, id)
+	message := fmt.Sprintf("database %s carries application ID %d, not varve's, so it is not a record this binary can open; move it aside or choose another home", path, id)
+	return apierr.New(apierr.CodeUnavailable, message, nil)
 }
