@@ -39,6 +39,7 @@ Steps:
 - After a leading `/` following a Filesystem slug, show how to name the path on the machine that owns the Filesystem. [Rules](../../api/v1/spec/cli/errors-paths.md#the-machine-path-step).
 - for a relative path after a machine slug or the machine alone where a path is required: `a path on MACHINE looks like: MACHINE:/…`
 - For a `..` after a link or an uninspectable component, ask for a path that names the intended folder directly. [Rules](../../api/v1/spec/cli/errors-paths.md#the-parent-component-step).
+- For a missing path on disk, show its parent folder. [Rules](../../api/v1/spec/cli/errors-paths.md#a-missing-path-on-disk).
 - For `ls` with `not_in_inventory`, where live listing applies, show how to list the path live. [Rules](../../api/v1/spec/cli/errors-paths.md#the-live-read-after-a-missing-inventory-entry).
 
 Made by the command line: For `HEAD:REST`, with `details.path` the `REST`. For a `..` after a symbolic link or after a component that cannot be inspected, with `details.path` the word as it was typed and `details.reason` `dotdot_across_link`, the same for both.

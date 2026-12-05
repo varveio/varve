@@ -168,6 +168,9 @@ func (source *listingSource) LiveLayouts(ctx context.Context, root *os.File, dis
 		return pathsummary.Summary{}, facts, err
 	}
 	target, err := openLiveFolder(ctx, root, rootFacts.Device, path)
+	if ctx.Err() == nil && errors.Is(err, os.ErrNotExist) {
+		return pathsummary.Summary{}, facts, apierr.New(apierr.CodeInvalidPath, localfs.ListingMissingPathMessage, nil)
+	}
 	if err != nil {
 		return pathsummary.Summary{}, facts, liveReadError(ctx, err)
 	}
