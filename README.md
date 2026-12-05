@@ -15,7 +15,8 @@ readable templates.
 *After one `inventory create`, `varve du 1000genomes:` draws the 697 TiB bucket
 offline with monthly cost estimates and registered paths.*
 
-For a step-by-step introduction, see [First time here in the user guide](docs/guide/README.md#first-time-here).
+The quickest start is to measure one folder on your disk, with no inventory.
+For a walkthrough, see [First time here in the user guide](docs/guide/README.md#first-time-here).
 You can also read the [hosted docs](https://varve.io/docs).
 [Install Varve](#install), then choose an example below. Replace `./code` with an existing folder below its mount point.
 
@@ -25,8 +26,34 @@ You can also read the [hosted docs](https://varve.io/docs).
 | [Try the public S3 demo](#try-it-on-a-public-bucket). The bucket owner pays for the LIST requests. | `varve storage add s3://1000genomes --s3-region us-east-1 --anonymous` <br> `varve inventory create 1000genomes` <br> `varve du 1000genomes: -d 1 --sort cost` |
 | [Open one folder in the browser](docs/guide/open-the-browser.md). Adding it measures only that folder. | `varve storage add ./code` <br> `varve ui` |
 
+## Your own disk
+
+Add a folder such as `~/code` to record its filesystem as `home`. With live listing on
+and no inventory in use, `du` walks just that folder. Here it contains three projects.
+
+<!-- example: seed=empty disk=~/code -->
+```console
+$ varve storage add ~/code --slug home
+Added Filesystem home
+…
+Registered home:code (6 files, … on disk)
+
+$ varve du ~/code -d 1
+Listed live at … UTC
+PATH       FILES   ON DISK
+home:code      6         …
+axios          2         …
+chalk          2         …
+express        2         …
+```
+
+This live read saved nothing and took no inventory, though you can take one for faster repeat or offline reads.
+On a local disk, `du` reports space on disk and omits cost. Varve offers to take an inventory
+when output and errors go to the same terminal.
+
 ## Try it on a public bucket
 
+Save a bucket listing once to read it offline, see estimated costs per prefix, and total them by tag.
 The [1000 Genomes](https://registry.opendata.aws/1000-genomes/) bucket on S3 is public, so you can try this without
 credentials ([install](#install) Varve first to run along). `storage add` gives
 the bucket the short name `1000genomes`; a trailing colon (`1000genomes:`)
@@ -34,7 +61,7 @@ refers to the bucket root rather than a local folder. Listing all 477,714
 objects took 5.1 s on a 16-vCPU Arm VM; `du` reads that saved listing offline.
 
 <!-- The output shown is from the real bucket, read on 2026-12-03 in a terminal 100 columns wide; TestExamples runs these commands against a stand-in for it. -->
-<!-- example: seed=empty bucket=1000genomes -->
+<!-- example: continue bucket=1000genomes -->
 ```console
 $ varve storage add s3://1000genomes --s3-region us-east-1 --anonymous
 Added Bucket 1000genomes
@@ -124,39 +151,13 @@ you can explore the local listing and find registered paths offline
 own private buckets on AWS, GCS, Azure, or S3-compatible stores, see
 [Add a bucket](docs/guide/add-a-bucket.md).
 
-## Your own disk
+## Find patterns in file names
 
-The same commands work on local filesystems. This small example uses three
-project folders under `~/code`. Adding that folder under the name `home`
-records its whole filesystem. With live listing on and no inventory in use,
-`du` walks the folder you ask about and saves nothing.
-
-<!-- example: seed=empty disk=~/code -->
-```console
-$ varve storage add ~/code --slug home
-Added Filesystem home
-…
-Registered home:code (6 files, … on disk)
-
-$ varve du ~/code -d 1
-Listed live at … UTC
-PATH       FILES   ON DISK
-home:code      6         …
-axios          2         …
-chalk          2         …
-express        2         …
-```
-
-For a local disk, `du` reports space on disk and omits cost. When output and errors go to the
-same terminal, Varve also offers to take an inventory for faster repeat reads.
-
-### Find patterns in file names
-
-`summary` groups file names that follow a pattern. Here one layout
+Back on the `home` disk, `summary` groups file names that follow a pattern. Here one layout
 accounts for all 30 session logs. The day in the folder name
 (`{A=01..30}`) appears again in the file name (`{=A}`).
 
-<!-- example: continue disk=~/.codex/sessions -->
+<!-- example: continue bucket-away disk=~/.codex/sessions -->
 ```console
 $ varve summary ~/.codex/sessions
 Listed live at … UTC
@@ -171,7 +172,7 @@ home:.codex/sessions  30 files · … on disk
 Templates describe the names that were sampled; they are not selection globs
 ([how layouts are chosen](docs/internals/file-patterns.md)).
 
-### Group sizes by tag
+## Group sizes by tag
 
 Tags inherit down the tree and child tags override parent ones, so you can tag a
 root once and let standard shell tools override specific folders underneath.
@@ -211,7 +212,7 @@ note: 2 rows
 
 The nested `node_modules` tags override `kind=source` for those directories, so
 each file is counted once. Here 28 KiB belongs to `node_modules` and 14 KiB
-to `source`. The groups show file sizes. The `du` table above shows space
+to `source`. The groups show file sizes. The `du` table for `~/code` shows space
 on disk, which depends on the filesystem. You can also
 populate tags from other tools, such as each checkout's Git remote:
 [Set tags from another tool](docs/guide/tag-from-another-tool.md).
