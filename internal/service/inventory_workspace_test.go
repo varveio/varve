@@ -77,9 +77,9 @@ func runListingChild() int {
 
 	switch {
 	case os.Getenv(progressListerVariable) != "":
-		reportProgressAndHang(listing)
+		reportProgressAndHang(ctx, listing)
 	case os.Getenv(hangingListerVariable) != "":
-		hangUntilTerminated()
+		hangUntilTerminated(ctx)
 	case os.Getenv(deafListerVariable) != "":
 		ignoreTermination()
 	case os.Getenv(listThenHangVariable) != "":

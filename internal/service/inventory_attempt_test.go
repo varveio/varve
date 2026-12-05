@@ -54,7 +54,7 @@ func listThenHang(ctx context.Context, listing swathlist.Listing) {
 	if code := swathlist.RunListing(ctx, listing, os.Stdout, os.Stderr); code != 0 {
 		os.Exit(code)
 	}
-	hangUntilTerminated()
+	hangUntilTerminated(ctx)
 }
 
 // heldS3 is an S3 endpoint that keeps every request waiting until it is
