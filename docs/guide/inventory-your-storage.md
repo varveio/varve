@@ -1,14 +1,12 @@
 # Inventory your storage
 
-Create an inventory of a bucket, then record who is responsible for each prefix and what still needs review.
+List a bucket to measure its prefixes, then record what the team says each prefix holds, who owns it, and what still needs review.
 
 ## Before you begin
 
 Choose one bucket you have permission to list. This example uses a hypothetical private S3 bucket with survey exports under `surveys/`. Substitute your bucket name for `example-archive` throughout and its region for `eu-west-1`.
 
 For a private bucket, use credentials with the permissions for your provider. No Varve account needed. See [Bucket permissions](add-a-bucket.md#before-you-begin).
-
-The UK NCSC describes one part of migration planning as “forming a record of the data you hold (including its expected lifetime and its value to an adversary)”. See the [NCSC migration guidance](https://www.ncsc.gov.uk/guidance/pqc-migration-timelines).
 
 ## 1. Create an inventory and check its coverage
 
@@ -19,7 +17,8 @@ Add the bucket to your local record. This command saves its address and region w
 varve storage add s3://example-archive --s3-region eu-west-1
 ```
 
-Creating the inventory saves object names and metadata in local Parquet files. Listing a large bucket can take minutes, and the bucket owner pays for LIST requests. When the new inventory goes into use, Varve can silently delete older local listings under the [retention rules](list-a-storage.md#2-start-the-listing-and-wait).
+Creating the inventory saves object names and metadata in local Parquet files. Listing a large bucket can take minutes, and the bucket owner pays for LIST requests.
+When the new inventory goes into use, Varve can delete older local listings and prints a note explaining the [retention rules](list-a-storage.md#2-start-the-listing-and-wait).
 
 Use the ID printed by `create` in the `show` command. The output below illustrates a run against a local stand-in for the example bucket.
 
@@ -27,7 +26,7 @@ Use the ID printed by `create` in the `show` command. The output below illustrat
 ```console
 $ varve inventory create example-archive
 inv_dca678d3snnff0c4eahg completed (3 files, 36.0 MiB), in use
-stderr> …
+stderr> note: example-archive keeps this listing and the one it replaced, and deletes the other whole-storage listings Varve made that have ended. To keep every listing: varve storage edit example-archive --inventory-retention all
 $ varve inventory show inv_dca678d3snnff0c4eahg
 …
 Coverage:   full
@@ -36,7 +35,7 @@ Coverage:   full
 
 With `full` coverage, the listing reached all entries in scope. With `truncated` coverage, treat the size as a lower bound.
 
-## 2. Compare prefixes by cost
+## 2. Compare prefixes by estimated cost
 
 Read the inventory offline. The table ranks top-level prefixes by estimated monthly storage cost.
 
@@ -46,6 +45,9 @@ varve du example-archive: -d 1 --sort cost
 ```
 
 ## 3. Record the team's handling decisions
+
+The UK NCSC’s post-quantum migration guidance describes “forming a record of the data you hold (including its expected lifetime and its value to an adversary)”.
+Its aim is to understand the estate. It calls for neither a formal asset register nor a detailed inventory of individual items. [NCSC migration guidance](https://www.ncsc.gov.uk/guidance/pqc-migration-timelines).
 
 Ask the team responsible for `surveys/` what the exports contain, who owns them, and how long to keep them. Ask “What could someone learn or do with these exports if they obtained a copy?”
 
@@ -61,7 +63,7 @@ The description applies to this prefix alone. The tags apply below it unless a n
 
 ## 4. Track the review
 
-Mark the prefix reviewed in the record. Change its tag to `status=migrated` when the team finishes migration.
+Mark the prefix reviewed in the record. If the team later moves these survey exports to a new storage location, it can change the tag to `status=migrated`.
 
 <!-- example: continue -->
 ```sh
