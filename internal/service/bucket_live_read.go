@@ -12,6 +12,7 @@ import (
 
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader/listing"
+	swath "github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
@@ -45,6 +46,24 @@ func (source *listingSource) openBucketRead(ctx context.Context, bucket storage.
 		return nil, liveChildrenError(ctx, id, bucket, unloadableCredentials(bucket.Provider, err))
 	}
 	return lister, nil
+}
+
+// PublicGCSLocation describes a transient GCS Bucket through the same unsigned
+// provider binding used to list it. Public bindings ignore emulator endpoints.
+func (source *listingSource) PublicGCSLocation(ctx context.Context, bucket storage.BucketRecord) (storage.BucketLocation, error) {
+	lister, err := source.openLive(ctx, bucket, true)
+	if err != nil {
+		return storage.BucketLocation{}, err
+	}
+	defer lister.Close()
+	reader, ok := lister.(interface {
+		Describe(context.Context) (swath.Description, error)
+	})
+	if !ok {
+		return storage.BucketLocation{}, nil
+	}
+	description, err := reader.Describe(ctx)
+	return storage.BucketLocation{Region: &description.Location, LocationType: &description.LocationKind, DualRegions: description.ExtraLocations}, err
 }
 
 type liveBucketWalk struct {
@@ -109,6 +128,7 @@ func (source *listingSource) LiveBucketUsage(ctx context.Context, bucket storage
 		}
 		if exactBucketObject(found, path) {
 			facts.Kind = new(storage.EntryKindObject)
+			facts.ObjectClass = storageClass(found.Entry.StorageClass)
 			facts.Entry = &storage.EntryExact{SizeBytes: found.Entry.Size, ModifiedAt: found.Entry.LastModified}
 		}
 		return usage.Result{}, facts, nil

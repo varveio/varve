@@ -149,20 +149,23 @@ func (p *pricedPageInventory) GetBucketByID(context.Context, extid.Payload) (Buc
 func (p *pricedPageInventory) ListBucketChildren(_ context.Context, _ BucketRecord, req BucketChildrenRequest) (BucketChildrenResult, error) {
 	p.split = req.Classes
 	source := EntrySourceInventory
-	if req.Live {
-		source = EntrySourceLive
-	}
-	return BucketChildrenResult{Source: source, Items: []BucketChild{
+	items := []BucketChild{
 		{Path: "a/", Type: EntryKindPrefix, ListingStats: &ListingStats{Count: 1, Bytes: new(int64(10))},
 			Classes: []ClassBand{{Class: "STANDARD_IA", Below: 131072, Objects: 1, Bytes: 10}}},
 		{Path: "b/", Type: EntryKindPrefix},
 		{Path: "c/", Type: EntryKindPrefix, Classes: []ClassBand{{Class: "STANDARD_IA", Below: 131072, Objects: 1 << 62, Bytes: 10}}},
 		{Path: "d", Type: EntryKindObject, ExactBytes: new(int64(2)),
 			Classes: []ClassBand{{Class: "STANDARD", Below: 131072, Objects: 1, Bytes: 2}}},
-	}}, nil
+	}
+	if req.Live {
+		source = EntrySourceLive
+		// The provider's one-level listing has no totals below a prefix.
+		items = []BucketChild{{Path: "a/", Type: EntryKindPrefix}, items[3]}
+	}
+	return BucketChildrenResult{Source: source, Items: items}, nil
 }
 
-func TestContentsPricesOnlyAnInventoryPage(t *testing.T) {
+func TestContentsPagePricing(t *testing.T) {
 	p := &pricedPageInventory{pageInventory: pageInventory{manifest: "first"}, region: "us-east-1"}
 	s := New(p, Machine{}, Readers{Buckets: p}, nil, nil)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
@@ -209,8 +212,10 @@ func TestContentsPricesOnlyAnInventoryPage(t *testing.T) {
 
 	request.Cursor = nil
 	request.Source = new(EntrySourceLive)
+	request.Limit = 4
 	live, err := s.ListEntries(t.Context(), id, "", request)
-	if err != nil || live.Pricing != nil || p.split != nil || len(live.Items) != 1 || live.Items[0].Cost != nil {
-		t.Fatalf("live page = %+v, %v, want no pricing or estimate", live, err)
+	if err != nil || live.Pricing == nil || live.Pricing.Region != p.region || p.split == nil || len(live.Items) != 2 ||
+		live.Items[0].Cost != nil || live.Items[1].Cost == nil || live.Items[1].Cost.BillableBytes != 2 {
+		t.Fatalf("live page = %+v, %v, want current pricing on the object alone", live, err)
 	}
 }

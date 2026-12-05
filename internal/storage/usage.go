@@ -41,27 +41,6 @@ type StorageUsageSource interface {
 	FilesystemUsage(context.Context, FilesystemRecord, StorageUsageRequest) (usage.Result, usage.Run, error)
 }
 
-// bucketUsage reads a Bucket's usage report and how to price it: cost is nil for
-// a provider whose list price is not estimated.
-func (s *Service) bucketUsage(ctx context.Context, request StorageUsageRequest) (usage.Result, usage.Run, *storageCost, error) {
-	bucket, err := s.entriesBucket(ctx, request.ID)
-	if err != nil {
-		return usage.Result{}, usage.Run{}, nil, err
-	}
-
-	cost, err := bucketStorageCost(bucket)
-	if err != nil {
-		return usage.Result{}, usage.Run{}, nil, apierr.Wrap(apierr.CodeUnavailable, "storage usage report could not read its rate card", nil, err)
-	}
-	if cost != nil {
-		request.Usage.ClassMinimums = cost.prices.ClassMinimums()
-	}
-
-	result, run, err := s.usages.BucketUsage(ctx, bucket, request)
-
-	return result, run, cost, err
-}
-
 func (s *Service) filesystemUsage(ctx context.Context, request StorageUsageRequest) (usage.Result, usage.Run, error) {
 	filesystem, err := s.entriesFilesystem(ctx, request.ID)
 	if err != nil {

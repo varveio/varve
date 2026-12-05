@@ -33,6 +33,9 @@ type LiveRead struct {
 	Kind     *EntryKind
 	Entry    *EntryExact
 	Issue    *EntryIssue
+
+	// ObjectClass is the storage class returned by an exact Bucket lookup.
+	ObjectClass string
 }
 
 func (s *Service) localFilesystem(ctx context.Context, id extid.StorageID) (FilesystemRecord, error) {

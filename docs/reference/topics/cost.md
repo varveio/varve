@@ -12,9 +12,10 @@ Monthly storage cost.
       the priced objects for one month at the starting tier of the list
       prices used, without volume discounts.
 
-du gives it for a Bucket; a Filesystem has none. The inventory date
-tells you when the listing ended. The price date tells you when Varve
-fetched the rates. Deleting these objects may save less.
+du prices the objects in a live or saved Bucket listing at the same
+rates. A stopped listing gives a lower bound. A Filesystem has no
+storage estimate. The listing time dates the read. The price date
+tells you when Varve fetched the rates. Deleting objects may save less.
 
 To see which storage classes make up a prefix estimate:
 

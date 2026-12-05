@@ -6,9 +6,10 @@ get:
   summary: Get usage for a folder or key prefix
   description: >-
     Varve counts files and bytes and estimates monthly Bucket storage
-    costs from the inventory in use, even for unregistered paths. Reading
-    a remote inventory can incur charges for the account that hosts it.
-    Use source live to read a local Filesystem or Bucket directly. Neither source writes to the record.
+    costs, even for unregistered paths. It reads the inventory in use by
+    default. Use source live to read a local Filesystem or Bucket directly.
+    Both sources use the same Bucket pricing rules and write nothing to the
+    record. Reading a remote listing can incur charges for its host.
 
     Incomplete inventories can yield lower bounds or unknown figures. A
     scoped import covers its prefix and descendants, gives partial figures

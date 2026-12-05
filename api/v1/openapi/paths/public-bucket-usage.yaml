@@ -6,7 +6,8 @@ get:
   description: >-
     Read the prefix unsigned and save nothing. Apply recorded settings and
     live-listing restrictions when the URI matches one Bucket. Refuse an
-    ambiguous URI. For an unrecorded Bucket use only its provider's service.
+    ambiguous URI. An unrecorded Bucket uses its provider's service and
+    prices the listed classes when the read establishes a known price line.
   parameters:
     - $ref: '../components/parameters.yaml#/PublicBucketURIParam'
     - $ref: '../components/parameters.yaml#/PublicBucketRegionParam'
