@@ -1,5 +1,6 @@
 # Compute the optional Volume ID row from the fixture mount's own metadata.
-# Linux uses mount information and device UUID links; macOS uses diskutil.
+# Linux uses mount information and device UUID links; macOS uses diskutil;
+# Windows asks the mount manager for the volume's GUID path.
 
 import json
 import os
@@ -47,14 +48,32 @@ def macos_volume_id(mount):
     return None
 
 
+def windows_volume_id(mount):
+    import ctypes
+
+    name = ctypes.create_unicode_buffer(64)
+    root = mount if mount.endswith("\\") else mount + "\\"
+    if not ctypes.windll.kernel32.GetVolumeNameForVolumeMountPointW(root, name, len(name)):
+        return None
+    match = re.fullmatch(r"\\\\\?\\Volume\{([0-9a-fA-F-]{36})\}\\", name.value)
+    if match is None:
+        return None
+    return "windows_volume_guid " + match.group(1).lower()
+
+
 mount = sys.argv[1]
 volume_id = None
 if sys.platform.startswith("linux"):
     volume_id = linux_volume_id(mount)
 elif sys.platform == "darwin":
     volume_id = macos_volume_id(mount)
+elif sys.platform == "win32":
+    volume_id = windows_volume_id(mount)
 
-# Keep the Path row's newline in the capture even when there is no Volume ID.
+# The scenario compares LF-terminated rows, which Python on Windows would
+# otherwise end with CRLF. Keep the Path row's newline in the capture even
+# when there is no Volume ID.
+sys.stdout.reconfigure(newline="\n")
 print()
 if volume_id is not None:
     print(f"Volume ID:            {volume_id}")

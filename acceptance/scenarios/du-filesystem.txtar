@@ -1,7 +1,8 @@
 # du on a folder of a Filesystem adds it up from the inventory in use, as
 # du does for a Bucket, with no COST/MO column. A folder's ON DISK is its
-# space on disk, folders included, as the system's du counts it. It never
-# reads the disk: late.txt, put there after the inventory, is in no figure.
+# space on disk, folders included, as the system counts it: du, or
+# Windows where there is no du. It never reads the disk: late.txt, put
+# there after the inventory, is in no figure.
 #
 # The Filesystem is the whole mount that holds the work directory, so the
 # first row prints after the way to it inside the mount, and where some folder
@@ -10,11 +11,8 @@
 # compared from the PATH column alone.
 
 cp $SCENARIO_HELPERS/cost-summary-fs-tree.sh tree.sh
-cp $SCENARIO_HELPERS/cost-summary-disk-size.sh disk-size.sh
 cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
 cp $SCENARIO_HELPERS/where.sh where.sh
-
-[windows] skip 'a small NTFS file kept in the file table counts a few bytes on disk'
 
 # A disk already marked for another record, or a mount too large to list.
 exec sh where.sh marker on-a-marked-disk
@@ -28,17 +26,24 @@ env PATH=$WORK/bin
 env PATH=$HOSTPATH
 
 exec sh tree.sh
-exec sh disk-size.sh lab/data
+# Random data, which no disk keeps in less space, puts big and then small
+# ahead of many, whatever space a disk gives the folder that names 1,200
+# files: on NTFS that can be more than a few small files take.
+fill random 3145728 lab/data/big/b.bin
+fill random 1048576 lab/data/big/deep/d.bin
+fill random 2097152 lab/data/small/a.txt
+sync
+allocated -pattern lab/data
 capture TOTAL stdout
-exec sh disk-size.sh lab/data/big
+allocated -pattern lab/data/big
 capture BIG stdout
-exec sh disk-size.sh lab/data/big/deep
+allocated -pattern lab/data/big/deep
 capture DEEP stdout
-exec sh disk-size.sh lab/data/small
+allocated -pattern lab/data/small
 capture SMALL stdout
-exec sh disk-size.sh lab/data/many
+allocated -pattern lab/data/many
 capture MANY stdout
-exec sh disk-size.sh lab/hollow
+allocated -pattern lab/hollow
 capture HOLLOW stdout
 varve machine edit --slug devbox
 varve storage add lab --slug work

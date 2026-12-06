@@ -3,9 +3,15 @@
 
 cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
 
-[windows] skip 'the tree needs sh, ln and du'
+fill zeros 5000 lab/data/sub/zeros.bin
+fill hole 1048576 lab/data/sparse.bin
+hardlink lab/data/plain.txt lab/data/hard.txt
+symlink lab/data/link -> plain.txt
+symlink lab/data/dangling -> nowhere
+# A disk may put off giving a new file its space until it writes the file
+# out; sync has that done now.
+sync
 
-exec sh build.sh
 exec sh lab-path.sh
 capture LAB stdout
 
@@ -28,17 +34,6 @@ empty stdout
 stdin stderr
 exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_PATH"'
 
--- build.sh --
-# Builds the parts of the tree that a file in this archive cannot hold.
-set -eu
-head -c 5000 /dev/zero >lab/data/sub/zeros.bin
-dd if=/dev/zero of=lab/data/sparse.bin bs=1 count=0 seek=1048576 2>/dev/null
-ln lab/data/plain.txt lab/data/hard.txt
-ln -s plain.txt lab/data/link
-ln -s nowhere lab/data/dangling
-# Space on disk is compared with du. A disk may put off giving a new file
-# its blocks until it writes the file out; this has it done now.
-sync
 -- lab/data/plain.txt --
 hello
 -- lab/data/with space.txt --

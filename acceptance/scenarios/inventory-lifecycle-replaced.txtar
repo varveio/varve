@@ -4,14 +4,11 @@
 # before, so the oldest goes with its folder.
 
 cp $SCENARIO_HELPERS/build.sh build.sh
-cp $SCENARIO_HELPERS/du-total.sh du-total.sh
 cp $SCENARIO_HELPERS/folders.sh folders.sh
 cp $SCENARIO_HELPERS/members.jq members.jq
 cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
 cp $SCENARIO_HELPERS/place-inventory.jq place.jq
 cp $SCENARIO_HELPERS/where.sh where.sh
-
-[windows] skip 'a small NTFS file kept in the file table counts a few bytes on disk'
 
 exec sh where.sh mount
 cp stdout mount.txt
@@ -90,7 +87,7 @@ exec sh listed.sh list2.json
 cp stdout listed.json
 exec jq -e --slurpfile listed listed.json '($listed[0].io_error == 0) or (.items[0].result.coverage == "truncated")' list2.json
 exec jq -n -e --slurpfile path got.json --slurpfile list list2.json --slurpfile one list1.json --slurpfile listed listed.json '$path[0].observation | .source == "inventory" and .inventory_id == $list[0].items[0].id and .observed_at == $list[0].items[0].result.listing_finished_at and .observed_at > $one[0].items[0].result.listing_finished_at and {coverage, io_error: .exclusions.io_error} == $listed[0] and .subtree.file_count == 4 and .subtree.size_bytes == 5018'
-exec sh du-total.sh lab/data
+allocated lab/data
 cp stdout du-total.txt
 exec jq -r '.observation.subtree.allocated_bytes' got.json
 cmp stdout du-total.txt
