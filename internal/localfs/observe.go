@@ -165,7 +165,7 @@ func (bound *BoundSource) ObserveMany(ctx context.Context, target observation.Ta
 		refresh.cascadeAbsence()
 		var walked treeLister = lister
 		if capture != nil {
-			walked = capture.begin(lister, refresh.plans[0])
+			walked = capture.begin(lister, refresh.plans)
 		}
 		err = refresh.sum(budgetCtx, walked, limits.MaxEntries)
 		if capture != nil {
@@ -181,7 +181,9 @@ func (bound *BoundSource) ObserveMany(ctx context.Context, target observation.Ta
 		return nil, err
 	}
 
-	return refresh.results(started.UTC(), time.Now().UTC(), bound.source.producerVersion), nil
+	results := refresh.results(started.UTC(), time.Now().UTC(), bound.source.producerVersion)
+	capture.markLeftOut(refresh.plans, results)
+	return results, nil
 }
 
 // disarm takes the capture this refresh feeds, so that no later one feeds

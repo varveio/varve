@@ -48,6 +48,56 @@ A missed path beneath it stays blocked against an absence finding. An unlocated 
 count qualifies every found path. A tally that hits its hard-link limit can truncate
 directory figures too.
 
+A whole-Filesystem listing that reached the end of its scope records where each unread
+entry lies, other-device places included, unless they passed Swath's bound
+(`reader.Coverage.Located`). When the inventory's only shortfall is those entries
+(`UnreadEntriesOnly`), readers answer per path: `folderUnread` counts the places at or
+under an `ls` page or `du` scope, `markPlaces` gives a place's own row its issue,
+and `localfs.Inventory.Gaps` counts them per found path (`withUnread`, gated the same
+way). Group totals stay inventory-wide: a file a group counts may have another name in
+an unread place, where a deeper registration would own it. `versionUnread` counts a
+located listing with refreshed ranges by its places, former mounts included, that the
+ranges do not hold whole (`coversSubtree`): a refresh below a place restates its row
+alone. `swathsource.HeldMounts` adds the listing's other-device places that no range
+touches. A listing that is not located, or a scoped one, keeps the inventory-wide rule.
+[TestLocatedListingIsTruncatedOnlyWhereAPlaceLies](../../internal/service/inventory_located_unix_test.go)
+
+A refresh of a folder that holds the listing's own output folder (`ownOutputFolders`) is
+admitted by Swath, which skips that folder in its walk and records the walked range in
+pieces around it. `replacedIn` takes those pieces as the walked folder's, `versionUnread`
+and `rangePrepare.recordsLeftOut` count a read's places, and its count past the bound,
+once, and `listedPlaces` treats the folder as read again. `FolderCapture.LeftOut` marks a
+registered path in it as not reached by design (`markLeftOut`,
+`PathRead.LeftOutByDesign`): it keeps what it had and never makes `require_full` refuse.
+[TestUnregisteredFolderHoldingVarvesHome](../../internal/service/refresh_own_folder_unix_test.go)
+
+A partial refresh of an unregistered folder records where its unread entries lie, or,
+past Swath's bound, how many. For a listing that is not located, `versionUnread` counts
+them with the listing's own count, which locates nothing. The count is not exact when a range's count is gone, when a
+range records a count alone, or when the listing counted entries and a range records
+places, nested mounts included: that read may have met entries the listing counted.
+Then no figure carries `unread_entries_only`. For a version with a range that records
+places, nested mounts included (`reader.RefreshedRange.Partial`),
+`localfs.Inventory.Gaps` asks Swath's range-aware `view.Inventory.Gaps` for each found
+path. A version with no such range truncates every path for the listing's count, as a
+fresh listing does. A path is truncated, with the version's count as its `io_error`, when a recorded
+place bears on it within the range that records it, or when it reads keys known only by a
+count. A later read that restated the keys under a place proves them. Readers that do
+not ask where, and scoped reads, see the version's count through `unreadEntries` and
+truncate everywhere. A Bucket listing with any unread entry is refused at admission.
+
+Swath also records a nested mount that a partial refresh met among a range's places, as
+`other_device`. It is no gap. `versionUnread` and `rangePrepare.recordsLeftOut` skip it.
+`swathsource.OpenInventory` returns a view whose `Walk` and `Gaps` leave such places out.
+The mount's own row, with its device, stops a reader there, as in an initial listing.
+A range that records its places by count alone is a gap even when the count is 0,
+places that were all nested mounts: it records no mount key, so after a later read
+clips it nothing shows that a mount still stands where it was. A
+live walk hands the place on before the mount's entry. `refreshPlans.walk` counts it only
+when no entry came, so the mount counts once, in `nested_mount`.
+[TestOpenedInventoryKeepsNestedMountsOutOfItsGaps](../../internal/swathsource/nested_mount_test.go)
+[TestObserveInventoryLocatedUnreadTruncatesOnlyThePathsTheyBearOn](../../internal/localfs/observe_inventory_test.go)
+
 If an external listing has incomplete coverage, the reader conservatively truncates
 every found path. Apply the same distinction to named reads and paths added during
 activation. [Inventory observer](../../internal/localfs/observe_inventory.go) ·

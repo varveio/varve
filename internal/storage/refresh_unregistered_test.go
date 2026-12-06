@@ -50,14 +50,17 @@ func (observer *heldFolderRead) ObserveMany(ctx context.Context, target observat
 
 func TestUnregisteredFolderPublication(t *testing.T) {
 	for _, test := range []struct {
-		name       string
-		move       string
-		incomplete bool
-		blocked    bool
-		require    bool
-		want       apierr.Code
+		name        string
+		move        string
+		incomplete  bool
+		recordsGaps bool
+		blocked     bool
+		require     bool
+		want        apierr.Code
 	}{
-		{name: "incomplete", incomplete: true, want: apierr.CodeIncompleteCoverage},
+		{name: "incomplete where the version cannot record it", incomplete: true, want: apierr.CodeIncompleteCoverage},
+		{name: "incomplete where the version records it", incomplete: true, recordsGaps: true},
+		{name: "incomplete with require full", incomplete: true, recordsGaps: true, require: true, want: apierr.CodeIncompleteCoverage},
 		{name: "advanced", move: "advance", want: apierr.CodeInventoryConflict},
 		{name: "replaced", move: "replace", want: apierr.CodeInventoryConflict},
 		{name: "require full precedes conflict", move: "advance", blocked: true, require: true, want: apierr.CodeIncompleteCoverage},
@@ -77,7 +80,7 @@ func TestUnregisteredFolderPublication(t *testing.T) {
 			}
 
 			observer := &heldFolderRead{
-				liveVersionObserver: liveVersionObserver{at: fixture.now, manifest: strings.Repeat("c", 64)},
+				liveVersionObserver: liveVersionObserver{at: fixture.now, manifest: strings.Repeat("c", 64), recordsGaps: test.recordsGaps},
 				ready:               make(chan struct{}), resume: make(chan struct{}),
 				incomplete: test.incomplete, blocked: test.blocked,
 			}
@@ -121,10 +124,26 @@ func TestUnregisteredFolderPublication(t *testing.T) {
 			if observer.reads != 1 {
 				t.Fatalf("made %d live reads, want one", observer.reads)
 			}
-			if test.want == "" {
+			// With require_full the capture is strict, so that a refused
+			// read leaves nothing written.
+			if want := storage.CaptureFolderWithGaps; test.require {
+				if observer.mode != storage.CaptureFolder {
+					t.Errorf("capture mode = %d with require_full, want CaptureFolder", observer.mode)
+				}
+			} else if observer.mode != want {
+				t.Errorf("capture mode = %d, want CaptureFolderWithGaps", observer.mode)
+			}
+			if test.want == "" && test.blocked {
 				if readErr != nil || result.UpdatedCount != 0 || result.UnchangedCount != 1 ||
 					result.Unchanged[0].Reason != storage.UnchangedNotReached {
 					t.Fatalf("refresh = (%+v, %v), want one child kept and no refusal", result, readErr)
+				}
+				manifest = observer.manifest
+			} else if test.want == "" {
+				folder := result.FolderRead
+				if readErr != nil || result.UpdatedCount != 1 || result.UnchangedCount != 0 || result.Subtree == nil ||
+					folder == nil || folder.Coverage != observation.CoverageTruncated {
+					t.Fatalf("refresh = (%+v, %v), want the child updated and the folder's truncated read in the answer", result, readErr)
 				}
 				manifest = observer.manifest
 			} else {
@@ -137,6 +156,11 @@ func TestUnregisteredFolderPublication(t *testing.T) {
 					details["expected_inventory_id"] != extid.NewInventoryID(initial).String() ||
 					details["inventory_id"] != extid.NewInventoryID(current).String()) {
 					t.Fatalf("conflict details = %v", details)
+				}
+				if test.require && observer.prepared != 0 {
+					// A strict read that will be refused asks for no
+					// version: nothing is written for it.
+					t.Errorf("asked for %d versions of a refused strict read, want none", observer.prepared)
 				}
 				if test.want == apierr.CodeIncompleteCoverage {
 					if details["reason"] != "not_registered" {
@@ -158,7 +182,8 @@ func TestUnregisteredFolderPublication(t *testing.T) {
 			}
 			for _, path := range []string{"parent", "parent/folder/child"} {
 				row, err := store.GetRegisteredPath(ctx, id.Owner(), path)
-				if err != nil || (row.Observation != nil) != (test.want == "" && path == "parent") {
+				published := test.want == "" && (path == "parent" || !test.blocked)
+				if err != nil || (row.Observation != nil) != published {
 					t.Fatalf("%s after refresh = (%+v, %v)", path, row.Observation, err)
 				}
 			}

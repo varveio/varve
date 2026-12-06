@@ -33,6 +33,9 @@ The paths the read serves keep `live` observations that name the inventory in `i
 Each registered path above the folder or prefix takes the new version's figure from the inventory, observed when the read ended.
 A read that cannot be written into it publishes as any live read.
 
+A read of a registered path that left something out is not written into the inventory.
+A read of [a folder that is not registered](refreshPath-unregistered-folder.md#publish-a-read-that-left-something-out) that left something out can be. The new version then records each omission: where it lies, or, past what a version can hold, how many there are.
+
 ## Decide what the read found
 
 A read *found something* at a path when it observed an entry there itself.
@@ -82,11 +85,11 @@ It names up to twenty paths that kept theirs, with the rule that kept each.
 
 ## Check coverage before publishing
 
-1. For [a folder that is not registered](refreshPath-unregistered-folder.md#a-folder-that-is-not-registered), first check whether the read left out anything at or under that folder. If it did, publish nothing and refuse with `INCOMPLETE_COVERAGE`, with `require_full` or without it.
-2. Only when the request gave `require_full`, check the registered paths the read serves. If any would get a `truncated` observation or be kept as `not_reached`, publish nothing and refuse with `INCOMPLETE_COVERAGE`. A path kept as `superseded` or `registered_later` does not refuse the request.
+1. For [a folder that is not registered](refreshPath-unregistered-folder.md#a-folder-that-is-not-registered), first check whether the read left out anything at or under that folder. If it did, publish nothing and refuse with `INCOMPLETE_COVERAGE` when the request gave `require_full`, or when the inventory cannot record the omission.
+2. Only when the request gave `require_full`, check the registered paths the read serves. If any would get a `truncated` observation or be kept as `not_reached`, publish nothing and refuse with `INCOMPLETE_COVERAGE`. A path kept as `superseded` or `registered_later` does not refuse the request, nor does one kept as `not_reached` in [the inventory's own folder](refreshPath-unregistered-folder.md#the-inventorys-own-folder).
 
-For an unregistered folder read without omissions, apply the `require_full` check only when requested.
-Without it, a registered path below the folder may be kept as `not_reached`, as one below a verified mount boundary is.
+Without `require_full`, an unregistered folder read with omissions the inventory records publishes ([*Publish a read that left something out*](refreshPath-unregistered-folder.md#publish-a-read-that-left-something-out)).
+A registered path below the folder may then get a `truncated` observation or be kept as `not_reached`, as one below a verified mount boundary is.
 
 If no path gets a new observation because each was kept as `superseded` or `registered_later`, answer 200 with `updated_count` 0.
 This applies with `require_full` and without it.

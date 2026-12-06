@@ -32,7 +32,14 @@ the path, which may be in what the listing left out.
 
 ## coverage
 
-Two answers have
+A Filesystem's usage read from an inventory whose only
+shortfall is unread entries it records the place of
+(`InventoryResult`, *coverage*) has the coverage its own scope
+gives it: `truncated` only when one of those entries lies at or
+under the path, or the path under one, and `full` otherwise. A
+machine's usage keeps the coverage of its inputs.
+
+Two other answers have
 another coverage than their inventory. One is that of a path above
 the prefix of an imported listing of one prefix, which is
 `truncated` without `unread_entries_only` whatever that

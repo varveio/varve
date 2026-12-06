@@ -61,6 +61,9 @@ func (source *listingSource) inventoryUsage(ctx context.Context, inventory inven
 		return usage.Result{}, usage.Run{}, usageFailure(ctx, usage.ErrLengthUnknown)
 	}
 
+	if listing.recorded == "" && request.ID.Type == extid.Filesystem {
+		listing.run.ScopeUnreadEntries = folderUnread(listing.lister, listing.metadata, []byte(request.Usage.Scope))
+	}
 	result, err := source.computeUsage(operationCtx, listing.run, request.Usage, []usageListing{listing})
 	if err == nil && len(listing.metadata.RefreshedRanges) > 0 {
 		err = listing.readRowEvidence(operationCtx, request.Usage, &result)

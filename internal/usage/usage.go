@@ -390,6 +390,12 @@ type Run struct {
 	// and anything under them are in no count.
 	UnreadEntries int64
 
+	// ScopeUnreadEntries is how many of them bear on the scope a report
+	// asked for, when the listing records the place of each; nil when it
+	// does not, and then any of UnreadEntries may. Compute does not read
+	// it.
+	ScopeUnreadEntries *int64
+
 	// Space is the space of the filesystem holding the listed root, as the
 	// listing measured it, or nil when the listing did not record it. It is
 	// reported beside the summary and never enters a count.

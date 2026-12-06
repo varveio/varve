@@ -38,6 +38,11 @@ type EntryIssue string
 const (
 	EntryIssueError       EntryIssue = "entry_error"
 	EntryIssueNestedMount EntryIssue = "nested_mount"
+
+	// EntryIssuePermissionDenied and EntryIssueIOError mark a folder the
+	// listing recorded it could not read for that class of reason.
+	EntryIssuePermissionDenied EntryIssue = "permission_denied"
+	EntryIssueIOError          EntryIssue = "io_error"
 )
 
 // ListingStats holds the recursive totals a reader observed for a directory or prefix.
@@ -195,7 +200,10 @@ type level struct {
 	observedAt       time.Time
 	truncated        bool
 	unreadEntries    int64
-	excludedBelow    bool
+	// folderUnread is how many unread entries bear on the level, when the
+	// inventory records each one's place (FolderUnreadEntries).
+	folderUnread  *int64
+	excludedBelow bool
 }
 
 // ListEntries lists one level of a storage: the files and folders directly
@@ -281,8 +289,17 @@ func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path stri
 		page.NestedMountCount = &read.liveMountCount
 	}
 	page.UnreadEntries = unreadOfPage(read)
-	if source == EntrySourceInventory && !page.Truncated && !page.ExcludedBelow &&
-		handle.UnreadEntriesOnly != nil && *handle.UnreadEntriesOnly == page.UnreadEntries {
+	switch {
+	case source == EntrySourceInventory && handle.UnreadEntriesOnly != nil && read.folderUnread != nil:
+		// The inventory's only shortfall is its unread entries, and it
+		// records where each lies: the page counts those that bear on
+		// the folder, and is complete when none does.
+		page.UnreadEntries = *read.folderUnread
+		if !page.Truncated && !page.ExcludedBelow && page.UnreadEntries > 0 {
+			page.UnreadEntriesOnly = read.folderUnread
+		}
+	case source == EntrySourceInventory && !page.Truncated && !page.ExcludedBelow &&
+		handle.UnreadEntriesOnly != nil && *handle.UnreadEntriesOnly == page.UnreadEntries:
 		page.UnreadEntriesOnly = handle.UnreadEntriesOnly
 	}
 	if cost != nil {
@@ -353,9 +370,10 @@ func listingFinishedAt(handle *InventoryHandleRecord) time.Time {
 }
 
 // unreadOfPage is the one place the unread_entries warning is counted. The
-// inventory readers report only how many entries the whole listing could
-// not read, so that is the count every page of it carries; whether the
-// warning counts the page's or the level's is open (correction 2).
+// inventory readers report how many entries the whole listing could not
+// read, which a page carries unless the inventory records where each lies
+// (folderUnread); whether the warning counts the page's or the level's is
+// open (correction 2).
 func unreadOfPage(read level) int64 {
 	return read.unreadEntries
 }
@@ -705,6 +723,7 @@ func filesystemLevel(ctx, levelCtx context.Context, id extid.StorageID, path str
 		}
 		result.observedAt = listed.ObservedAt
 		result.unreadEntries = listed.UnreadEntries
+		result.folderUnread = listed.FolderUnreadEntries
 		result.excludedBelow = result.excludedBelow || listed.ExcludedBelow
 		if cursor == nil {
 			result.nestedMountCount = listed.NestedMountCount

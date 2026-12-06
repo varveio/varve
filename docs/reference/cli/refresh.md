@@ -14,8 +14,9 @@ waits unless you pass --no-wait. Putting the new inventory in use
 can change shared figures and delete older managed listings.
 
 For an unregistered folder or key prefix, Varve needs an unlimited
-live read and a managed inventory it can update. It saves changes
-only after a complete read and leaves the path unregistered.
+live read and a managed inventory it can update. It saves what it
+could read, as a lower bound, and leaves the path unregistered.
+With --require-full it saves nothing unless the read is complete.
 
 Live Bucket reads can incur request charges for the owner.
 
@@ -69,7 +70,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 - When a partial reading replaces a complete one, print a note with the date of the replaced reading.
 - For a root refresh, report the inventory and confirm when it was put in use.
 - For a registered path, the details follow the receipt.
-- For an unregistered folder or key prefix, the receipt shows its measured figures and how many registered paths below it were updated.
+- For an unregistered folder or key prefix, show its figures, the registered paths below it that were updated, and any entries left unread.
 
 Columns of `row`: TSV shows the registered path, the counts for an unregistered folder, or the inventory for a root refresh.
 

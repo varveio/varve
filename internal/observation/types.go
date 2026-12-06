@@ -98,6 +98,15 @@ type TargetResult struct {
 	Meaningful bool
 	// Blocked reports that the read cannot determine absence at this target.
 	Blocked bool
+	// Unwalked reports that a walk of the folder above the target, which
+	// started, never handed on the target's entry, which its lookup found:
+	// the result is the lookup's alone, as for a target inside a folder
+	// that can be searched but not listed.
+	Unwalked bool
+	// LeftOutByDesign reports that the target lies at or under a folder
+	// the walk leaves out by design, the inventory's own folder: the read
+	// did not reach it (Blocked), and that is no shortfall of the read.
+	LeftOutByDesign bool
 }
 
 // Exclusions contains the fixed diagnostic counters retained with an aggregate.

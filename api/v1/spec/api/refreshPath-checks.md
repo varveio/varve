@@ -25,6 +25,6 @@ The first check that fails decides the answer.
    A listing that cannot be opened as recorded gives `INVENTORY_NOT_USABLE`.
    For an unregistered path where the read found no folder, return `PATH_NOT_REGISTERED`.
    After checking the read itself, check what it left out (`INCOMPLETE_COVERAGE`) in this order.
-   1. For an unregistered path, check whether the read left anything out at or under it, with `require_full` or without it.
-   2. Only when the request gave `require_full`, check whether any registered path served would get a `truncated` observation or stay `not_reached`.
+   1. For an unregistered path, check whether the read left anything out at or under it. Refuse it with `require_full`, or without it when the inventory cannot record the omission.
+   2. Only when the request gave `require_full`, check whether any registered path served would get a `truncated` observation or stay `not_reached`. A path in the inventory's own folder, kept by design ([*The inventory's own folder*](refreshPath-unregistered-folder.md#the-inventorys-own-folder)), does not count.
 8. **Publication.** For an unregistered path, check the inventory the read was made for as it publishes (`INVENTORY_CONFLICT`).

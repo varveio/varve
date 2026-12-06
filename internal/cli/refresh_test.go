@@ -47,6 +47,21 @@ func refused(status int, code, details string) refreshAnswer {
 
 const folderRefreshBody = `{"source":"live","path":null,"inventory_id":"inv_d6jd41gfctc5g3p2m7j0","subtree":{"file_count":18,"size_bytes":40960,"allocated_bytes":40960},"unchanged":[],"unchanged_count":0,"updated_count":1}`
 
+// partialFolderBody is a refresh of a folder that is not registered whose
+// read left something out, with the coverage members given.
+func partialFolderBody(members string) string {
+	return `{"source":"live","registration":null,"inventory_id":"inv_d6jd41gfctc5g3p2m7j0","subtree":{"file_count":18,"size_bytes":40960,"allocated_bytes":40960},"unchanged":[],"unchanged_count":0,"updated_count":0,` + members + `}`
+}
+
+// indentedJSON is body as -o json prints it.
+func indentedJSON(body string) string {
+	var out strings.Builder
+	if err := writeJSON(&out, []byte(body)); err != nil {
+		panic(err)
+	}
+	return out.String()
+}
+
 const atlasReceiptPath = "Path:           work:atlas\nRegistered:     0001-01-01 00:00 UTC\n"
 
 const atlasFullLive = atlasReceiptPath +
@@ -99,6 +114,61 @@ func TestRefresh(t *testing.T) {
 			sent:   `{}`,
 			stdout: "storage_id\tpath\tinventory_id\tupdated_count\tunchanged_count\n" +
 				"fs_d6jc2s8fctc5g3p2m7g0\tatlas\tinv_d6jd41gfctc5g3p2m7j0\t1\t0\n",
+		},
+		{
+			name:   "unregistered folder read in full",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"full","exclusions":{"permission_denied":0,"nested_mount":0,"symlink":3,"over_budget":0,"io_error":0}`)},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB on disk)\nno registered path under it\n",
+		},
+		{
+			name:   "unregistered folder with entries denied",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"truncated","unread_entries_only":58,"exclusions":{"permission_denied":58,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":0}`)},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB on disk)\nno registered path under it\n",
+			stderr: "note: 58 entries could not be read (permission denied)\n",
+		},
+		{
+			name:   "unregistered folder with one entry that failed to read",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"truncated","unread_entries_only":1,"exclusions":{"permission_denied":0,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":1}`)},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB on disk)\nno registered path under it\n",
+			stderr: "note: 1 entry could not be read (read errors)\n",
+		},
+		{
+			name:   "unregistered folder with both reasons, paths kept and another disk",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source":"live","registration":null,"inventory_id":"inv_d6jd41gfctc5g3p2m7j0","subtree":{"file_count":18,"size_bytes":40960,"allocated_bytes":40960},"unchanged":[{"path":"atlas/x","reason":"not_reached"}],"unchanged_count":1,"updated_count":2,"coverage":"truncated","unread_entries_only":1203,"exclusions":{"permission_denied":1200,"nested_mount":1,"symlink":0,"over_budget":0,"io_error":3}}`},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB on disk)\n2 registered paths under it updated\n",
+			stderr: "note: 1 registered path under it kept what they had\n" +
+				"note: 1,203 entries could not be read (1,200 permission denied, 3 read errors)\n" +
+				"note: 1 folder here is on another disk and is not counted\n",
+		},
+		{
+			name:   "unregistered folder whose exclusions do not account for the count",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"truncated","unread_entries_only":4,"exclusions":{"permission_denied":2,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":0}`)},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB on disk)\nno registered path under it\n",
+			stderr: "note: 4 entries could not be read\n",
+		},
+		{
+			name:   "unregistered folder truncated for another reason",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"truncated","exclusions":{"permission_denied":1,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":2}`)},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (at least 18 files, 40.0 KiB on disk)\nno registered path under it\n",
+		},
+		{
+			name:   "unregistered folder, -o json prints the answer and no note",
+			args:   []string{"work:atlas", "-o", "json"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"truncated","unread_entries_only":58,"exclusions":{"permission_denied":58,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":0}`)},
+			sent:   `{}`,
+			stdout: indentedJSON(partialFolderBody(`"coverage":"truncated","unread_entries_only":58,"exclusions":{"permission_denied":58,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":0}`)),
 		},
 		{
 			name:   "unread entries only",
@@ -166,7 +236,7 @@ func TestRefresh(t *testing.T) {
 			args:   []string{"work:atlas", "--require-full"},
 			answer: refused(422, "INCOMPLETE_COVERAGE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "path": "atlas", "reason": "not_registered"}`),
 			sent:   `{"require_full": true}`,
-			stderr: "error: work:atlas could not be read in full; nothing was written\n  if the folder itself was read in full: leave out --require-full\n",
+			stderr: "error: work:atlas could not be read in full; nothing was written\n  to keep what can be read, as a lower bound: leave out --require-full\n",
 			exit:   1,
 		},
 		{

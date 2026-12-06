@@ -16,7 +16,8 @@ post:
     incomplete reads can produce truncated observations.
 
     Register the path first unless the refresh can write a folder or key
-    prefix into the managed inventory in use.
+    prefix into the managed inventory in use. Such a refresh saves what it
+    could read, as a lower bound, unless `require_full` is given.
 
     The full rules are in spec/api/refreshPath.md, beside this file.
   requestBody:
@@ -44,6 +45,8 @@ post:
               $ref: '../components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFromInventory'
             a_folder_not_registered:
               $ref: '../components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFolderNotRegistered'
+            a_folder_read_in_part:
+              $ref: '../components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFolderPartial'
     '202':
       description: >-
         The root is being listed anew, by a listing this call started

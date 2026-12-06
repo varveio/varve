@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/swath/source"
@@ -56,6 +58,19 @@ type FolderCapture struct {
 	// VolumeID is the inventory root identity required of a known live root.
 	VolumeID *storage.VolumeID
 
+	// Strict hands no walk to Walk when the lookups already found a
+	// registered path in the captured directory that the walk cannot
+	// reach, such as one below a nested mount: a strict refresh refuses
+	// such a read, so the walk is a plain one and nothing is written for
+	// it (ErrUnreachedPath).
+	Strict bool
+
+	// LeftOut are the keys of folders, "a/b/", that Walk leaves out by
+	// design: the listing's own output folders, which swath's walk skips.
+	// A captured path at or under one that the walk did not hand on is not
+	// reached, and that is no shortfall (markLeftOut).
+	LeftOut []string
+
 	live   *source.Source
 	prefix string
 	walked bool
@@ -92,10 +107,14 @@ func (capture *FolderCapture) Err() error {
 // begin prepares the capture once the refresh has looked up the addressed
 // path, and returns the lister the refresh's walk reads through: one that
 // hands the walk of the captured directory to Walk.
-func (capture *FolderCapture) begin(lister swathsource.Lister, addressed refreshPlan) treeLister {
-	prefix, err := capture.scope(addressed)
+func (capture *FolderCapture) begin(lister swathsource.Lister, plans []refreshPlan) treeLister {
+	prefix, err := capture.scope(plans[0])
 	if err != nil {
 		capture.err = err
+		return lister
+	}
+	if capture.Strict && unreachedUnder(plans, prefix, capture.LeftOut) {
+		capture.err = ErrUnreachedPath
 		return lister
 	}
 
@@ -107,6 +126,53 @@ func (capture *FolderCapture) begin(lister swathsource.Lister, addressed refresh
 	capture.live = live
 	capture.prefix = prefix
 	return &capturingLister{Lister: lister, capture: capture}
+}
+
+// markLeftOut marks each result of plans, but the addressed path's, that
+// lies at or under a folder of LeftOut and that the capture's walk did
+// not hand on, as not reached by design: its lookup found it, but what
+// the walk read holds nothing of it, so it keeps what it had.
+func (capture *FolderCapture) markLeftOut(plans []refreshPlan, results []observation.TargetResult) {
+	if capture == nil || !capture.walked || capture.err != nil || len(capture.LeftOut) == 0 {
+		return
+	}
+	for index := 1; index < len(plans); index++ {
+		plan := plans[index]
+		if plan.walked || !slices.ContainsFunc(capture.LeftOut, func(folder string) bool { return strings.HasPrefix(plan.key, folder) }) {
+			continue
+		}
+		results[index].Meaningful, results[index].Blocked, results[index].Unwalked = false, true, false
+		results[index].LeftOutByDesign = true
+	}
+}
+
+// ErrUnreachedPath is a strict capture's refusal to walk a directory in
+// which the lookups found a registered path the walk cannot reach
+// (FolderCapture.Strict). It wraps ErrNotCaptured.
+var ErrUnreachedPath = fmt.Errorf("%w: a registered path in it cannot be reached", ErrNotCaptured)
+
+// unreachedUnder reports whether a plan below prefix, a directory key, is
+// one its lookup could not reach or resolve, a denied one included
+// (refreshPlan.blocked, refreshPlan.unresolved), or lies below a directory
+// on another device, where no walk goes. A plan in a folder of leftOut,
+// which the walk leaves out by design (FolderCapture.LeftOut), is none:
+// it is not reached whatever its lookup found (markLeftOut).
+func unreachedUnder(plans []refreshPlan, prefix string, leftOut []string) bool {
+	for _, plan := range plans[1:] {
+		if !strings.HasPrefix(plan.key, prefix) || plan.key == prefix ||
+			slices.ContainsFunc(leftOut, func(folder string) bool { return strings.HasPrefix(plan.key, folder) }) {
+			continue
+		}
+		if plan.blocked || plan.unresolved {
+			return true
+		}
+		for _, above := range plans {
+			if above.otherDevice && above.kind == observation.KindDirectory && above.path != plan.path && containsPath(above.path, plan.path) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // scope is the key of the directory to capture for the addressed path as

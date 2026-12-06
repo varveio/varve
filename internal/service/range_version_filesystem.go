@@ -5,10 +5,12 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
@@ -42,10 +44,23 @@ func (ranges *filesystemRanges) arm(ctx context.Context, path string, listed swa
 	}
 
 	capture := &localfs.FolderCapture{
-		Walk:        prepare.walk,
 		VolumeID:    prepare.volumeID,
 		FolderOnly:  prepare.required,
+		Strict:      prepare.allowOtherDevice,
 		ListsFolder: folder.State == listing.LookupPresent && folder.Entry != nil && folder.Entry.Kind == listing.KindDir,
+		LeftOut:     prepare.ownOutput,
+	}
+	// Swath's read leaves the listing's own output folder out, whether or
+	// not it wrote a version of it; a plain walk, after swath declined the
+	// read or for the observer to read the folder again (ErrWalkAgain),
+	// reads that folder like any other, and no path there is left out by
+	// design.
+	capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+		summary, err := prepare.walk(ctx, live, request, emit)
+		if prepare.plain || errors.Is(err, localfs.ErrWalkAgain) {
+			capture.LeftOut = nil
+		}
+		return summary, err
 	}
 	ranges.Capture(capture)
 	return capture, nil
@@ -66,7 +81,7 @@ func (ranges *filesystemRanges) key(path string) string {
 // listing's root for the guard on devices. The folder's key, prefix, is
 // among them.
 func (ranges *filesystemRanges) replaced(ctx context.Context, measure versionMeasure, _ string, keys []string) (hidden, patch replacedRows, err error) {
-	replaced, err := replacedIn(measure.replaced)
+	replaced, err := replacedIn(measure.replaced, ownOutputFolders(measure.metadata))
 	if err != nil {
 		return replacedRows{}, replacedRows{}, err
 	}
@@ -152,14 +167,13 @@ func (ranges *filesystemRanges) measured(ctx context.Context, measure versionMea
 // listing is a version of the inventory, read through rows, as a refresh
 // from it reads it.
 func (ranges *filesystemRanges) listing(measure versionMeasure, rows swathsource.Lister, metadata reader.Metadata) localfs.Inventory {
-	listed := localfs.Inventory{
+	listed := withUnread(localfs.Inventory{
 		Lister:             rows,
 		RootAllocatedBytes: manifestRootAllocatedBytes(metadata),
 		MaxLinkedFiles:     maxLinkedFiles,
-		Unreadable:         unreadEntries(metadata),
 		ListedAt:           measure.readAt,
 		OpenRootDevice:     rootDeviceOpener(ranges.binding, measure.capture.source.root),
-	}
+	}, metadata, inventoryGaps(rows), measure.capture.handle.UnreadEntriesOnly != nil)
 	if metadata.Coverage != nil {
 		listed.Excluded = metadata.Coverage.Exclusions
 	}

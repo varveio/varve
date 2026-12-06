@@ -16,7 +16,9 @@ When `--inventory` is among those flags, the operation names `inventory_id` firs
 For a folder or key prefix that is not registered, the command sends what was typed.
 Before reading anything, the operation refuses --inventory, --max-entries and --max-duration with `INVALID_REQUEST`, exit 1, each with its own field.
 It reads the folder live, and refuses it as it refuses a live read when the Filesystem is on another machine (`ON_OTHER_MACHINE`) or live listing is off (`INVENTORY_REQUIRED`).
-A read that left something out is `INCOMPLETE_COVERAGE`, exit 1, with --require-full or without it, and nothing is written.
+Without --require-full, a read that left something out publishes what it read: the answer is 200 and the exit code 0 ([the unregistered folder receipt](#the-unregistered-folder-receipt)).
+With --require-full, such a read is `INCOMPLETE_COVERAGE`, exit 1, and nothing is written.
+A read that left out something the inventory cannot record is `INCOMPLETE_COVERAGE`, exit 1, with the flag or without it.
 
 With no inventory in use, with an imported one or one a live read cannot be written into, and for a file, a key that does not end in `/`, or a folder that is not there, the answer is `PATH_NOT_REGISTERED` with its steps, as for any path that is not registered.
 See [*A folder that is not registered* in `refreshPath`](../../api/refreshPath-unregistered-folder.md#a-folder-that-is-not-registered) for the operation’s checks.
@@ -122,13 +124,29 @@ After `Kept slug:path as it was`, the lines show the observation the path kept.
 Apply these rules when [`refreshPath`](../../api/refreshPath-unregistered-folder.md#a-folder-that-is-not-registered) answers 200 with `registration` null.
 
 1. Print `Refreshed slug:path` and ` (N files, SIZE)` from `subtree`, as for a registered folder.
+   Read the answer's `coverage` and `unread_entries_only` as those of an observation: put `at least` before N when `coverage` is `truncated` and `unread_entries_only` is absent ([*Unread entries*](../output-coverage.md#unread-entries)).
 2. On the next line of standard output, print `N registered path(s) under it updated` using `updated_count`.
    When `updated_count` and `unchanged_count` are both 0, print `no registered path under it` instead.
 3. Follow with the note for any paths below it that kept what they had.
-   Print no `show` lines because the folder has no registration.
+4. When the answer has `unread_entries_only`, print the [unread note](../output-coverage.md#unread-entries) in its general form, once, with the reason below after it.
+5. When `exclusions.nested_mount` is above 0, print the [note of other disks](../output-coverage.md#other-disks).
+
+Print no `show` lines because the folder has no registration.
+An answer without `coverage`, from an earlier server, prints as `full` did.
+
+| `exclusions` beside `unread_entries_only` N | Reason after the unread note |
+|---|---|
+| `permission_denied` is N | ` (permission denied)` |
+| `io_error` is N | ` (read errors)` |
+| `permission_denied` and `io_error` are both above 0 and add up to N | ` (P permission denied, E read errors)`, with the two counts |
+| Any other | Nothing. |
 
 For example, `varve refresh work:notes/drafts` prints `Refreshed work:notes/drafts (3,933 files, 274.3 MiB on disk)` and then `1 registered path under it updated`.
-The exit code is 0, even with no registered paths below the folder.
+A read that could not open two folders prints `Refreshed work:notes (5,120 files, 387.0 MiB on disk)` and `no registered path under it`.
+On standard error it prints `note: 2 entries could not be read (permission denied)`.
+The answer and the note name no path the read could not read.
+The exit code is 0, even with no registered paths below the folder and with entries left unread.
+With `-o json`, print the answer as returned and no note.
 
 ## The unchanged descendants note
 

@@ -58,6 +58,12 @@ Check `Coverage` before using a stored measurement. If you need a full
 read, use `--require-full` and check the exit status.
 [Troubleshoot an incomplete refresh](troubleshooting.md#the-scheduled-refresh-could-not-read-the-path-in-full).
 
+## macOS keeps some folders private
+
+Privacy protection can close folders such as `~/Library/Mail` to a
+terminal. Varve counts them as unread.
+[Troubleshooting](troubleshooting.md#note--entries-could-not-be-read-permission-denied).
+
 ## Online-only files can show zero space on disk
 
 A synced file can retain its length after the sync tool removes its local
@@ -191,7 +197,6 @@ For S3 directory buckets and Azure accounts whose namespace is hierarchical or c
 Varve also refuses `inventory create`. For folder totals from a listing that covers the prefix, see [Import a listing](import-a-listing.md).
 
 For provider support, see [Buckets you can read live](see-sizes.md#buckets-you-can-read-live).
-Azure listing has had less use than S3. If its figures look wrong, compare them with a Swath listing.
 For an Azure namespace refusal, see [Troubleshoot Azure listing](troubleshooting.md#varve-cannot-list-).
 
 ## An R2 listing is missing keys

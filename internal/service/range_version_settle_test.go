@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/du"
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/swath/reader/view"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
@@ -112,7 +113,7 @@ func replacedFolder(t *testing.T, restated bool) replacedKeys {
 	}
 	ranges = append(ranges, exact("p/f"), reader.RefreshedRange{StartKey: []byte("p/f/"), EndKey: []byte("p/f0")})
 
-	keys, err := replacedIn(ranges)
+	keys, err := replacedIn(ranges, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,13 +352,114 @@ func TestUnreadGaps(t *testing.T) {
 		{carries: true},
 		{before: 1, after: 1, saved: new(int64(1)), want: unreadGaps{entries: 1, unreadOnly: true}, carries: true},
 		{before: 1, after: 1, want: unreadGaps{entries: 1}},
-		{before: 2, after: 1, saved: new(int64(1)), want: unreadGaps{entries: 1}},
+		{before: 2, after: 1, saved: new(int64(1)), want: unreadGaps{entries: 1, changed: true}},
 		{before: 1, after: 1, saved: new(int64(2)), want: unreadGaps{entries: 1}},
 	} {
 		got := gapsOf(metadata(test.before), metadata(test.after), test.saved)
 		if got != test.want || got.carriesFigures() != test.carries {
 			t.Errorf("gapsOf with %d previous and %d new unread entries = %+v, carries %v, want %+v, carries %v", test.before, test.after, got, got.carriesFigures(), test.want, test.carries)
 		}
+	}
+}
+
+// TestUnreadGapsOfPartialRanges compares versions whose refreshed ranges
+// record places they could not read: a version that records one where the
+// one replaced recorded none, or records the same count otherwise located,
+// changed its unread entries, and no figure is carried across; one that
+// records the same places carries a figure that counts them.
+func TestUnreadGapsOfPartialRanges(t *testing.T) {
+	zero := int64(0)
+	listing := reader.Coverage{Unreadable: &zero}
+	located := reader.RefreshedRange{StartKey: []byte("a/"), EndKey: []byte("a0"), Unread: []reader.Unread{{Key: []byte("a/locked/"), Reason: reader.UnreadPermissionDenied}}}
+	counted := reader.RefreshedRange{StartKey: []byte("a/"), EndKey: []byte("a0"), UnreadTruncated: true, Unreadable: new(int64(1))}
+	version := func(ranges ...reader.RefreshedRange) reader.Metadata {
+		return reader.Metadata{Coverage: &listing, RefreshedRanges: ranges}
+	}
+
+	for _, test := range []struct {
+		name          string
+		before, after reader.Metadata
+		saved         *int64
+		want          unreadGaps
+	}{
+		{name: "a place recorded", before: version(), after: version(located), want: unreadGaps{entries: 1, changed: true}},
+		{name: "the place read again", before: version(located), after: version(), saved: new(int64(1)), want: unreadGaps{changed: true}},
+		{name: "the same place", before: version(located), after: version(located), saved: new(int64(1)), want: unreadGaps{entries: 1, unreadOnly: true}},
+		{name: "as many places, no longer located", before: version(located), after: version(counted), saved: new(int64(1)), want: unreadGaps{entries: 1, changed: true}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := gapsOf(test.before, test.after, test.saved); got != test.want {
+				t.Fatalf("gapsOf = %+v, want %+v", got, test.want)
+			}
+		})
+	}
+}
+
+// TestVersionUnread counts what a version records of the entries it could
+// not read: the listing's count, each recorded place once though a later
+// refresh split its range, and a range of places too many to record by
+// its count, or by one when that is no longer known; the places locate
+// every entry only when nothing is counted otherwise.
+func TestVersionUnread(t *testing.T) {
+	place := func(key string) reader.Unread {
+		return reader.Unread{Key: []byte(key), Reason: reader.UnreadPermissionDenied}
+	}
+	mount := func(key string) reader.Unread {
+		return reader.Unread{Key: []byte(key), Reason: reader.UnreadOtherDevice}
+	}
+	split := []reader.RefreshedRange{
+		{StartKey: []byte("a"), EndKey: []byte("a/b/"), Unread: []reader.Unread{place("a/")}},
+		{StartKey: []byte("a/b/"), EndKey: []byte("a/b0"), Unread: []reader.Unread{place("a/b/x/"), place("a/b/y")}},
+		{StartKey: []byte("a/b0"), EndKey: []byte("a0"), Unread: []reader.Unread{place("a/")}},
+	}
+	for _, test := range []struct {
+		name     string
+		listing  int64
+		ranges   []reader.RefreshedRange
+		count    int64
+		counted  bool
+		located  bool
+		places   []string
+		coverage bool
+	}{
+		{name: "a listing that read everything", counted: true, located: true},
+		{name: "a listing's count", listing: 3, count: 3, counted: true},
+		{name: "places in split ranges", ranges: split, count: 3, counted: true, located: true, places: []string{"a", "a/b/x", "a/b/y"}, coverage: true},
+		{name: "places beside the listing's count", listing: 2, ranges: split, count: 3, places: []string{"a", "a/b/x", "a/b/y"}, coverage: true},
+		{name: "places by their count", ranges: []reader.RefreshedRange{{UnreadTruncated: true, Unreadable: new(int64(1200))}}, count: 1200, coverage: true},
+		{name: "a count no longer known", ranges: []reader.RefreshedRange{{UnreadTruncated: true}}, count: 1, coverage: true},
+		{name: "a listing's count beside fewer places", listing: 4, ranges: split, count: 4, places: []string{"a", "a/b/x", "a/b/y"}, coverage: true},
+		{name: "a nested mount alone", ranges: []reader.RefreshedRange{{StartKey: []byte("a"), EndKey: []byte("a0"), Unread: []reader.Unread{mount("a/mnt/")}}}, counted: true, located: true},
+		{name: "a nested mount beside a place", ranges: []reader.RefreshedRange{{StartKey: []byte("a"), EndKey: []byte("a0"), Unread: []reader.Unread{place("a/locked/"), mount("a/mnt/")}}}, count: 1, counted: true, located: true, places: []string{"a/locked"}, coverage: true},
+		{name: "a former mount whose row a later read restated", ranges: []reader.RefreshedRange{
+			{StartKey: []byte("a"), EndKey: []byte("a/mnt/"), Unread: []reader.Unread{mount("a/mnt/")}},
+			{StartKey: []byte("a/mnt/x0"), EndKey: []byte("a0"), Unread: []reader.Unread{mount("a/mnt/")}},
+		}, count: 1, counted: true, located: true, places: []string{"a/mnt"}, coverage: true},
+		{name: "nested mounts too many to record", ranges: []reader.RefreshedRange{{UnreadTruncated: true, Unreadable: new(int64(0))}}, count: 1, coverage: true},
+		{name: "a listing's count beside a nested mount alone", listing: 10, ranges: []reader.RefreshedRange{{StartKey: []byte("a"), EndKey: []byte("a0"), Unread: []reader.Unread{mount("a/mnt/")}}}, count: 10},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			complete := test.listing == 0
+			metadata := reader.Metadata{Coverage: &reader.Coverage{Unreadable: &test.listing, Complete: &complete}, RefreshedRanges: test.ranges}
+			got := versionUnread(metadata)
+			if got.count != test.count || got.counted != test.counted || got.located != test.located || !slices.Equal(got.places, test.places) {
+				t.Fatalf("versionUnread = %+v, want %d entries (exact %t, located %t) at %q", got, test.count, test.counted, test.located, test.places)
+			}
+			if unreadEntries(metadata) != test.count {
+				t.Fatalf("unreadEntries = %d, want %d", unreadEntries(metadata), test.count)
+			}
+
+			coverage := versionCoverage(metadata)
+			if !test.coverage {
+				if coverage != metadata.Coverage {
+					t.Fatalf("coverage of a version with no partial range = %+v, want the listing's", coverage)
+				}
+				return
+			}
+			if *coverage.Unreadable != test.count || *coverage.Complete || *metadata.Coverage.Unreadable != test.listing {
+				t.Fatalf("coverage = %d unreadable, complete %t; listing's now %d; want %d, incomplete, listing's kept", *coverage.Unreadable, *coverage.Complete, *metadata.Coverage.Unreadable, test.count)
+			}
+		})
 	}
 }
 
@@ -486,7 +588,7 @@ func TestReplacedInRefusesARangeOfNoFolder(t *testing.T) {
 		{name: "two folders", ranges: []reader.RefreshedRange{{StartKey: []byte("p/"), EndKey: []byte("p0")}, {StartKey: []byte("q/"), EndKey: []byte("q0")}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if keys, err := replacedIn(test.ranges); err == nil {
+			if keys, err := replacedIn(test.ranges, nil); err == nil {
 				t.Fatalf("replacedIn = %+v, want an error", keys)
 			}
 		})
@@ -722,4 +824,129 @@ func TestFilesystemSettlementTallyLimits(t *testing.T) {
 			t.Fatalf("contents page tally returned %v; want %v", err, du.ErrInodeLimit)
 		}
 	})
+}
+
+// TestWithUnreadAsksWhereForARangeOfNestedMountsAlone hands on the
+// inventory's gaps for a version whose listing counts unread entries
+// without their places and that holds a range a refresh of a folder that
+// is not registered wrote with a nested mount as its one place: the
+// version says where its read's entries lie, so a path in that range is
+// not truncated for the listing's count. A version whose ranges record no
+// place truncates every path, as a fresh listing does.
+func TestWithUnreadAsksWhereForARangeOfNestedMountsAlone(t *testing.T) {
+	unread, complete := int64(428), false
+	stop := "end_of_scope"
+	coverage := &reader.Coverage{Unreadable: &unread, Complete: &complete, StopReason: &stop}
+	mount := reader.RefreshedRange{StartKey: []byte("a/"), EndKey: []byte("a0"), Unread: []reader.Unread{{Key: []byte("a/m/"), Reason: reader.UnreadOtherDevice}}}
+	read := reader.RefreshedRange{StartKey: []byte("b/"), EndKey: []byte("b0")}
+	gaps := placedGapReader{}
+
+	for _, test := range []struct {
+		name   string
+		ranges []reader.RefreshedRange
+		asks   bool
+	}{
+		{name: "a range of a nested mount alone", ranges: []reader.RefreshedRange{mount}, asks: true},
+		{name: "a range read in full", ranges: []reader.RefreshedRange{read}},
+		{name: "no range"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			metadata := reader.Metadata{Coverage: coverage, RefreshedRanges: test.ranges}
+			listed := withUnread(localfs.Inventory{}, metadata, gaps, true)
+			if (listed.Gaps != nil) != test.asks || listed.Unreadable != unread {
+				t.Fatalf("gaps handed on %t, unreadable %d; want %t, %d", listed.Gaps != nil, listed.Unreadable, test.asks, unread)
+			}
+		})
+	}
+}
+
+// placedGapReader is a gap reader that reports no gap.
+type placedGapReader struct{}
+
+func (placedGapReader) Gaps([]byte, bool) (view.Gaps, error) { return view.Gaps{}, nil }
+
+// TestGapsOfAReadBackThatNowAsksOtherwise: the listing counts one unread
+// entry, and a refresh of a recorded a nested mount at a/m as its one
+// place, so a reader asked where the entry lies and found a/clean full.
+// A refresh of a/m removed that place, so a reader now truncates every
+// path: the two versions read the same rows otherwise, so no figure is
+// carried, though both count the same one entry.
+func TestGapsOfAReadBackThatNowAsksOtherwise(t *testing.T) {
+	unread, complete := int64(1), false
+	coverage := &reader.Coverage{Unreadable: &unread, Complete: &complete}
+	mount := reader.RefreshedRange{StartKey: []byte("a/"), EndKey: []byte("a0"), Unread: []reader.Unread{{Key: []byte("a/m/"), Reason: reader.UnreadOtherDevice}}}
+	read := reader.RefreshedRange{StartKey: []byte("a/"), EndKey: []byte("a0")}
+	replaced := reader.Metadata{Coverage: coverage, RefreshedRanges: []reader.RefreshedRange{mount}}
+	next := reader.Metadata{Coverage: coverage, RefreshedRanges: []reader.RefreshedRange{read}}
+
+	gaps := gapsOf(replaced, next, &unread)
+	if !gaps.changed || gaps.unreadOnly || gaps.carriesFigures() {
+		t.Fatalf("gaps = %+v, want changed and carrying no figure", gaps)
+	}
+}
+
+// TestVersionUnreadOfALocatedListing counts a listing that records where
+// each entry it could not read lies (reader.Coverage.Located) by those
+// places, but for nested mounts and those a refreshed range read again:
+// the count stays exact and located.
+func TestVersionUnreadOfALocatedListing(t *testing.T) {
+	one, complete, stop := int64(1), false, "end_of_scope"
+	coverage := &reader.Coverage{Unreadable: &one, Complete: &complete, StopReason: &stop, UnreadRecorded: true, Filters: []reader.Filter{}, Exclusions: []string{}, Unread: []reader.Unread{
+		{Key: []byte("a/l/"), Reason: reader.UnreadPermissionDenied},
+		{Key: []byte("b/m/"), Reason: reader.UnreadOtherDevice},
+	}}
+	for _, test := range []struct {
+		name   string
+		ranges []reader.RefreshedRange
+		count  int64
+	}{
+		{name: "a range elsewhere", ranges: []reader.RefreshedRange{{StartKey: []byte("c/"), EndKey: []byte("c0")}}, count: 1},
+		{name: "a range that read the place again", ranges: []reader.RefreshedRange{{StartKey: []byte("a/"), EndKey: []byte("a0")}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := versionUnread(reader.Metadata{Coverage: coverage, RefreshedRanges: test.ranges})
+			if got.count != test.count || !got.counted || !got.located {
+				t.Fatalf("versionUnread = %+v, want %d entries, exact and located", got, test.count)
+			}
+		})
+	}
+}
+
+// TestVersionUnreadKeepsAListedPlaceARefreshBelowItLeaves: a refresh of
+// a folder below a place the listing recorded restates the place's own
+// row and reads no other part of it, so the place stays; ranges that
+// together hold all of it read it again. A nested mount the listing met,
+// whose count is 0, is a gap once a refresh below it releases it.
+func TestVersionUnreadKeepsAListedPlaceARefreshBelowItLeaves(t *testing.T) {
+	one, zero, incomplete, complete, stop := int64(1), int64(0), false, true, "end_of_scope"
+	locked := &reader.Coverage{Unreadable: &one, Complete: &incomplete, StopReason: &stop, UnreadRecorded: true, Filters: []reader.Filter{}, Exclusions: []string{}, Unread: []reader.Unread{
+		{Key: []byte("a/b/"), Reason: reader.UnreadPermissionDenied},
+	}}
+	mounted := &reader.Coverage{Unreadable: &zero, Complete: &complete, StopReason: &stop, UnreadRecorded: true, Filters: []reader.Filter{}, Exclusions: []string{}, Unread: []reader.Unread{
+		{Key: []byte("m/"), Reason: reader.UnreadOtherDevice},
+	}}
+	row := func(key string) reader.RefreshedRange {
+		return reader.RefreshedRange{StartKey: []byte(key), EndKey: append([]byte(key), 0)}
+	}
+	span := func(start, end string) reader.RefreshedRange {
+		return reader.RefreshedRange{StartKey: []byte(start), EndKey: []byte(end)}
+	}
+	for _, test := range []struct {
+		name     string
+		coverage *reader.Coverage
+		ranges   []reader.RefreshedRange
+		places   []string
+	}{
+		{name: "a refresh below the place", coverage: locked, ranges: []reader.RefreshedRange{row("a/b/"), span("a/b/d/", "a/b/d0")}, places: []string{"a/b"}},
+		{name: "ranges that hold all of the place", coverage: locked, ranges: []reader.RefreshedRange{span("a/b/", "a/b/d/"), span("a/b/d/", "a/b0")}},
+		{name: "a refresh below a former mount", coverage: mounted, ranges: []reader.RefreshedRange{row("m/"), span("m/child/", "m/child0")}, places: []string{"m"}},
+		{name: "a refresh beside a mount still held", coverage: mounted, ranges: []reader.RefreshedRange{span("n/", "n0")}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := versionUnread(reader.Metadata{Coverage: test.coverage, RefreshedRanges: test.ranges})
+			if !slices.Equal(got.places, test.places) || got.count != int64(len(test.places)) || !got.counted {
+				t.Fatalf("versionUnread = %+v, want the places %q, counted exactly", got, test.places)
+			}
+		})
+	}
 }
