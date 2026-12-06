@@ -28,14 +28,14 @@ jobs:
         run: |
           set -euo pipefail
           # A diff that cannot run fails the job instead of reading as no change.
-          changed=$(git diff --no-renames --name-status "$BASE...$HEAD" -- acceptance/ api/v1/ .github/workflows/ .github/actions/)
+          changed=$(git diff --no-renames --name-status "$BASE...$HEAD" -- acceptance/ api/v1/ .github/workflows/ .github/actions/ scripts/ci/)
           if [[ -z "$changed" ]]; then
             echo "No protected file changed."
           elif [[ "$LABELED" == true ]]; then
             echo "Protected files changed, with the label acceptance-change:"
             echo "$changed"
           else
-            echo "::error::This pull request changes files under acceptance/, api/v1/, .github/workflows/ or .github/actions/ without the label acceptance-change, which the owner applies."
+            echo "::error::This pull request changes files under acceptance/, api/v1/, .github/workflows/, .github/actions/ or scripts/ci/ without the label acceptance-change, which the owner applies."
             echo "$changed"
             exit 1
           fi

@@ -49,6 +49,7 @@ jobs:
       - run: ./scripts/release/main-ci-test.sh
       - run: ./scripts/release/tag-test.sh
       - run: ./scripts/release/draft-test.sh
+      - run: ./scripts/ci/acceptance-systems-test.sh
       - run: go mod tidy -diff
       - name: Markdown links
         run: go test -count=1 ./.github/markdown
@@ -95,13 +96,35 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: ./.github/actions/save-go-cache
 
+  # Linux, macOS and Windows on main. A pull request runs Linux alone, unless
+  # it changes something that differs between them: acceptance-systems.sh.
+  acceptance-systems:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      os: ${{ steps.systems.outputs.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: systems
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          os=$(./scripts/ci/acceptance-systems.sh "$EVENT" "$BASE" "$HEAD")
+          echo "Acceptance runs on $os"
+          echo "os=$os" >> "$GITHUB_OUTPUT"
+
   # The scenarios exercise Unix sockets, signals and filesystem permissions.
-  # macOS takes about 9 minutes, so pull requests run Linux alone.
   acceptance:
+    needs: acceptance-systems
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name != 'pull_request' && fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+        os: ${{ fromJSON(needs.acceptance-systems.outputs.os) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -109,34 +132,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go
-      # The scenarios that list a whole mount need a small one that every
-      # entry of can be read: C: is too big, and D: has an entry it cannot read.
       - name: A small drive for the scenarios
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $vhd = Join-Path $env:RUNNER_TEMP 'acceptance.vhdx'
-          $script = Join-Path $env:RUNNER_TEMP 'acceptance-disk.txt'
-          @(
-            "create vdisk file=`"$vhd`" maximum=4096 type=expandable"
-            'attach vdisk'
-            'create partition primary'
-            'format fs=ntfs quick label=acceptance'
-            'assign letter=V'
-          ) | Set-Content -Encoding ascii $script
-          # The storage service writes WPSettings.dat, which only SYSTEM can
-          # read, into each drive it sees mounted.
-          Stop-Service StorSvc -Force -ErrorAction SilentlyContinue
-          diskpart /s $script
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Windows makes System Volume Information on every NTFS drive and
-          # lets only SYSTEM read it. This drive is the job's own.
-          $svi = 'V:\System Volume Information'
-          takeown /f $svi /a /r /d y | Out-Null
-          icacls $svi /grant 'Administrators:(OI)(CI)F' /t /q
-          Get-ChildItem -Force -Recurse $svi | Where-Object { -not $_.PSIsContainer } |
-            ForEach-Object { [IO.File]::ReadAllBytes($_.FullName).Length | Out-Null; $_.FullName }
-          New-Item -ItemType Directory 'V:\tmp' | Out-Null
+        run: ./scripts/ci/windows-acceptance-drive.ps1
       - name: Acceptance
         shell: bash
         run: |
@@ -149,7 +148,7 @@ jobs:
             export GOTMPDIR="$TMPDIR"
           fi
           if [[ "$RUNNER_OS" == Windows ]]; then
-            # The drive made in the step above.
+            # The drive windows-acceptance-drive.ps1 made.
             export TMP='V:\tmp' TEMP='V:\tmp'
           fi
           cd acceptance
@@ -187,7 +186,7 @@ jobs:
   # The one required check: every job passed. Pull requests skip the jobs that run on main alone.
   ci-gate:
     if: always()
-    needs: [checks, test, race, acceptance, release-build]
+    needs: [checks, test, race, acceptance-systems, acceptance, release-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
