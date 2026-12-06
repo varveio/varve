@@ -132,6 +132,27 @@ jobs:
           icacls 'V:\System Volume Information' /grant 'Administrators:(OI)(CI)F' /t /q
           New-Item -ItemType Directory 'V:\tmp' | Out-Null
           Get-ChildItem -Force V:\
+      # Temporary: where a whole listing of the drive finds entries it
+      # cannot read.
+      - name: Diagnose the drive's listing
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: bash
+        run: |
+          go build -o "$RUNNER_TEMP/diag-varve.exe" ./cmd/varve
+          v="$RUNNER_TEMP/diag-varve.exe"
+          mkdir -p /v/diag/lab && cd /v/diag
+          export VARVE_HOME='V:\diag\home'
+          "$v" machine edit --slug devbox
+          "$v" storage add lab --slug work
+          "$v" inventory create work -o json > inv.json || true
+          "$v" inventory list work -o json > list.json || true
+          cat list.json
+          loc=$(jq -er '.items[0].location' list.json)
+          jq '.extensions.swath.coverage' "$loc/manifest.json"
+          jq -r '.extensions.swath.coverage.unread[]?.key_base64' "$loc/manifest.json" | while read -r k; do printf '%s\n' "$k" | base64 -d; echo; done
+          cmd //c dir //a //s V:\\ | head -60 || true
+          cd / && rm -rf /v/diag
       - name: Acceptance
         shell: bash
         run: |
