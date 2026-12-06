@@ -1,43 +1,60 @@
 #!/usr/bin/env bash
+# Tests acceptance-systems.sh against pull requests made in a scratch Git
+# repository: one commit on top of main for each case.
 set -euo pipefail
-cd -- "$(dirname -- "$0")"
+script=$(cd -- "$(dirname -- "$0")" && pwd)/acceptance-systems.sh
 all='["ubuntu-latest", "macos-latest", "windows-latest"]'
-git() {
-    [[ $* == "diff --no-renames --name-only base...head" ]] || return 1
-    printf '%s\n' "$CHANGED"
-}
-export -f git
+linux='["ubuntu-latest"]'
+repo=$(mktemp -d)
+trap 'rm -rf -- "$repo"' EXIT
+cd "$repo"
+git init -q -b main
+git config user.name test
+git config user.email test@example.org
+mkdir -p internal/service internal/cli docs
+printf 'package service\n' > internal/service/range.go
+printf '//go:build !linux && !windows\n\npackage service\n' > internal/service/socket_other.go
+printf 'package service\n\nimport "runtime"\n\nvar windows = runtime.GOOS == "windows"\n' > internal/service/links.go
+printf 'package cli\n' > internal/cli/gone.go
+git add -A
+git commit -q -m main
 
 for event in push workflow_dispatch; do
-    [[ $(./acceptance-systems.sh "$event") == "$all" ]]
+    [[ $("$script" "$event") == "$all" ]]
 done
 
-export CHANGED
-[[ $(CHANGED='docs/guide/install.md' ./acceptance-systems.sh pull_request base head) == '["ubuntu-latest"]' ]]
-for path in \
-    acceptance/scenarios/du-filesystem.txtar \
-    .github/workflows/ci.yml \
-    .github/actions/setup-go/action.yml \
-    scripts/ci/windows-acceptance-drive.ps1 \
-    go.mod \
-    go.sum \
-    internal/localfs/walk.go \
-    internal/mounts/mounts.go \
-    internal/service/refresh_windows.go \
-    internal/cli/signal_unix_test.go \
-    cmd/varve/main_darwin.go; do
-    [[ $(CHANGED="$path" ./acceptance-systems.sh pull_request base head) == "$all" ]] || {
-        echo "expected every system for $path" >&2
+# expect SYSTEMS CHANGE...: a pull request that runs CHANGE, a shell command.
+expect() {
+    local want=$1 change=$2 got
+    git checkout -q -B pr main
+    eval "$change"
+    git add -A
+    git commit -q --allow-empty -m pr
+    got=$("$script" pull_request main pr)
+    [[ $got == "$want" ]] || {
+        echo "acceptance-systems: $change gave $got, want $want" >&2
         exit 1
     }
+}
+
+expect "$linux" 'mkdir -p docs && echo x > docs/install.md'
+expect "$linux" 'echo "// more" >> internal/service/range.go'
+expect "$linux" 'mkdir -p internal/cli && echo x > internal/cli/windows.md'
+expect "$linux" 'echo x > go.mod.md'
+for path in acceptance/scenarios/du.txtar .github/workflows/ci.yml .github/actions/setup-go/action.yml \
+    scripts/ci/drive.ps1 go.mod go.sum internal/localfs/walk.go internal/mounts/mounts.go \
+    internal/service/refresh_windows.go internal/cli/signal_unix_test.go cmd/varve/main_darwin.go; do
+    expect "$all" "mkdir -p '$(dirname "$path")' && echo x > '$path'"
 done
-for path in internal/service/range_version.go internal/cli/windows.md docs/go.mod.md README.md; do
-    [[ $(CHANGED="$path" ./acceptance-systems.sh pull_request base head) == '["ubuntu-latest"]' ]] || {
-        echo "expected Linux alone for $path" >&2
-        exit 1
-    }
-done
+# Git quotes such a name unless asked not to.
+expect "$all" "mkdir -p acceptance/testdata && echo x > 'acceptance/testdata/café.txt'"
+# A build constraint or a runtime.GOOS test, in the change or before it.
+expect "$all" 'echo "// more" >> internal/service/socket_other.go'
+expect "$all" 'echo "// more" >> internal/service/links.go'
+expect "$all" 'printf "//go:build windows\n\npackage service\n" > internal/service/range.go'
+expect "$all" 'git rm -q internal/service/socket_other.go'
+expect "$linux" 'git rm -q internal/cli/gone.go'
 
 # A diff that cannot run is no answer.
-if ./acceptance-systems.sh pull_request other head 2>/dev/null; then exit 1; fi
+if "$script" pull_request main no-such-branch 2>/dev/null; then exit 1; fi
 echo "acceptance-systems: ok"

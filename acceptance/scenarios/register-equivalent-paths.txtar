@@ -58,11 +58,13 @@ cmpvars stdout $WORK/want/already.txt LAB REGISTERED
 cd $WORK
 
 # lab/link resolves to lab/atlas/runs, so from there 42 is the same path,
-# and .. leaves lab/atlas/runs, not lab/link. Python follows the link on
-# every system: Git's pwd -P on Windows does not.
+# and .. leaves lab/atlas/runs, not lab/link. Git's pwd -P on Windows does
+# not follow a native link, so there Python resolves it.
 cd lab/link
-exec python3 -c 'import os; print(os.path.realpath("."))'
-stdout '[/\\]lab[/\\]atlas[/\\]runs\r?\n$'
+[!windows] exec pwd -P
+[!windows] stdout '/lab/atlas/runs\n$'
+[windows] exec python3 -c 'import os; print(os.path.realpath("."))'
+[windows] stdout '\\lab\\atlas\\runs\r?\n$'
 varve register 42 --no-refresh -o json
 stdin stdout
 exec jq -e -s -f $WORK/again.jq
