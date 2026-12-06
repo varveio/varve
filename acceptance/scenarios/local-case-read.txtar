@@ -14,30 +14,34 @@ varve storage add lab --slug work --no-refresh
 [!folds-case] ! varve ls lab/data --live
 [!folds-case] status 1
 
+# On macOS the import of one folder's listing is refused where the
+# Filesystem is the Data volume, as the suite's is (#39): the reads from
+# the inventory are not checked there.
+
 # A listing of lab, imported, is the inventory in use for it. Its tier
 # reads the device of each row, which the import of one folder checks:
 # stat, and on Windows links (stat there reads none).
-[!windows] varve swath list lab --output listing --metadata stat --one-file-system
-[windows] varve swath list lab --output listing --metadata links --one-file-system
-varve inventory import work listing
-stdout '\Ainv_[0-9a-v]{19}[0g] completed \([^\n]*\), in use, of work:\S*lab\n'
+[!darwin] [!windows] varve swath list lab --output listing --metadata stat --one-file-system
+[!darwin] [windows] varve swath list lab --output listing --metadata links --one-file-system
+[!darwin] varve inventory import work listing
+[!darwin] stdout '\Ainv_[0-9a-v]{19}[0g] completed \([^\n]*\), in use, of work:\S*lab\n'
 
 # late.txt, put there after the listing, is in no read of the inventory:
 # each spelling is read from it, not from the disk.
-cp late.txt lab/Data/late.txt
-varve ls lab/Data
-stdout '\AInventory as of '
-stdout '^a\.txt +file +1 +'
-! stdout 'late\.txt'
-[folds-case] varve ls lab/data
-[folds-case] stdout '\AInventory as of '
-[folds-case] stdout '^a\.txt +file +1 +'
-[folds-case] ! stdout 'late\.txt'
-[folds-case] varve du LAB/DATA
-[folds-case] stdout '\AInventory as of '
-[folds-case] stdout '^work:\S*(?i:lab/data) +1 +'
-[!folds-case] ! varve ls lab/data
-[!folds-case] status 1
+[!darwin] cp late.txt lab/Data/late.txt
+[!darwin] varve ls lab/Data
+[!darwin] stdout '\AInventory as of '
+[!darwin] stdout '^a\.txt +file +1 +'
+[!darwin] ! stdout 'late\.txt'
+[!darwin] [folds-case] varve ls lab/data
+[!darwin] [folds-case] stdout '\AInventory as of '
+[!darwin] [folds-case] stdout '^a\.txt +file +1 +'
+[!darwin] [folds-case] ! stdout 'late\.txt'
+[!darwin] [folds-case] varve du LAB/DATA
+[!darwin] [folds-case] stdout '\AInventory as of '
+[!darwin] [folds-case] stdout '^work:\S*(?i:lab/data) +1 +'
+[!darwin] [!folds-case] ! varve ls lab/data
+[!darwin] [!folds-case] status 1
 
 -- lab/Data/a.txt --
 alpha

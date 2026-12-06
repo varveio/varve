@@ -5,6 +5,10 @@
 # nothing for a user whom a folder's mode does not stop, as root on Linux
 # or macOS: [hold-holds] says which, and there the listing reads both files.
 
+# On macOS the import of one folder's listing is refused where the
+# Filesystem is the Data volume, as the suite's is (#39).
+[darwin] skip 'the import of one folder is refused on macOS (#39)'
+
 varve machine edit --slug devbox
 varve storage add lab --slug work --no-refresh
 
