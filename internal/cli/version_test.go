@@ -34,6 +34,22 @@ func TestVersionFromBuildInfo(t *testing.T) {
 	}
 }
 
+// --version prints the version line and then the website, as the last line
+// of varve version does, and nothing else.
+func TestVersionFlagPrintsWebsite(t *testing.T) {
+	original := readBuildInfo
+	t.Cleanup(func() { readBuildInfo = original })
+	readBuildInfo = func() (*debug.BuildInfo, bool) {
+		return &debug.BuildInfo{Main: debug.Module{Version: "v0.1.0"}}, true
+	}
+
+	var stdout, stderr bytes.Buffer
+	root := New(nil, nil, &stdout, &stderr, BuildInfo{Version: "0.1.0-dev"}, Runners{})
+	exit := Run(t.Context(), root, []string{"--version"})
+	got := commandRun{stdout: stdout.String(), stderr: stderr.String(), exit: exit}
+	got.check(t, commandRun{stdout: "varve v0.1.0\nhttps://varve.io\n"})
+}
+
 // A development build stamped with its commit, as the release target makes
 // in an untagged checkout, keeps its stamped version over Go's.
 func TestStampedVersionWins(t *testing.T) {
