@@ -2,7 +2,9 @@
 
 Install the `varve` binary and check that it opens your record.
 
-## Homebrew
+## 1. Install Varve
+
+### Homebrew (macOS and Linux)
 
 On macOS and Linux, install `varve` and its shell completions with Homebrew:
 
@@ -10,9 +12,10 @@ On macOS and Linux, install `varve` and its shell completions with Homebrew:
 brew install varveio/tap/varve
 ```
 
-## Release archives
+### Release archive (without Homebrew, or on Windows)
 
 Download the archive for your operating system and CPU from [Varve releases](https://github.com/varveio/varve/releases).
+To build with the embedded browser UI from source instead, see [Contributing](../../CONTRIBUTING.md#build).
 
 | Operating system | amd64 (x86-64) | arm64 |
 | --- | --- | --- |
@@ -20,29 +23,64 @@ Download the archive for your operating system and CPU from [Varve releases](htt
 | macOS | `varve_darwin_amd64.tar.gz` | `varve_darwin_arm64.tar.gz` |
 | Windows | `varve_windows_amd64.zip` | `varve_windows_arm64.zip` |
 
-On Linux or macOS, download the latest release and extract `varve` into `~/.local/bin`:
+On Linux or macOS, this downloads the latest release and installs `varve` into `~/.local/bin`.
+It replaces any existing `~/.local/bin/varve` and skips checksum verification.
 
 ```bash
-OS=$(uname -s | tr '[:upper:]' '[:lower:]')
-ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-mkdir -p "$HOME/.local/bin" &&
-curl -fL "https://github.com/varveio/varve/releases/latest/download/varve_${OS}_${ARCH}.tar.gz" |
-  tar -xz -C "$HOME/.local/bin" varve &&
-export PATH="$HOME/.local/bin:$PATH"
+(
+  set -euo pipefail
+  os=$(uname -s | tr '[:upper:]' '[:lower:]')
+  arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fL "https://github.com/varveio/varve/releases/latest/download/varve_${os}_${arch}.tar.gz" -o "$tmp/varve.tar.gz"
+  tar -xzf "$tmp/varve.tar.gz" -C "$tmp" varve
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 "$tmp/varve" "$HOME/.local/bin/varve"
+) && export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Add that `export` line to your shell startup file (`~/.zshrc` or `~/.bashrc`) for future sessions.
+Add `export PATH="$HOME/.local/bin:$PATH"` to your shell startup file (`~/.zshrc` or `~/.bashrc`) for future sessions.
 
-On Windows, run this in PowerShell (replace `amd64` with `arm64` for Windows on Arm):
+On Windows (PowerShell), this downloads the latest release and extracts it into `%USERPROFILE%\varve`.
+It overwrites existing files in that folder and skips checksum verification.
 
 ```powershell
+$arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+$zip = Join-Path $env:TEMP "varve_windows_$arch.zip"
 $folder = Join-Path $HOME 'varve'
-curl.exe -fLO https://github.com/varveio/varve/releases/latest/download/varve_windows_amd64.zip
-Expand-Archive -Path varve_windows_amd64.zip -DestinationPath $folder -Force
+curl.exe -fL "https://github.com/varveio/varve/releases/latest/download/varve_windows_$arch.zip" -o $zip
+if ($LASTEXITCODE -ne 0) { throw "Download failed" }
+Expand-Archive -LiteralPath $zip -DestinationPath $folder -Force
+Remove-Item -LiteralPath $zip
 $env:Path = "$folder;$env:Path"
 ```
 
-Add `%USERPROFILE%\varve` to your user `Path` environment variable for future sessions.
+For future sessions, add `%USERPROFILE%\varve` to your user `Path` in Windows Settings (*Edit environment variables for your account*).
+
+### Verify a download (optional)
+
+To verify an archive before extracting it, download both the archive and `SHA256SUMS` from the same tagged release.
+
+On Linux:
+
+```bash
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+On macOS:
+
+```bash
+shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
+On Windows (PowerShell, substitute `arm64` on Windows on Arm):
+
+```powershell
+$archive = 'varve_windows_amd64.zip'
+$want = (Select-String -LiteralPath SHA256SUMS -Pattern " $archive$").Line.Split()[0]
+if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $want) { throw "Checksum mismatch" }
+```
 
 ## Check it worked
 
@@ -63,35 +101,9 @@ Record contains 0 Filesystems, 0 Buckets, 0 registered paths
 To see this machine's disks, run varve machine mounts.
 ```
 
-The version should match your download. A new record shows zero counts.
+Compare the version with the latest tag on the releases page. A new record shows zero counts.
 See the [version reference](../reference/cli/version.md)
 and the [status reference](../reference/cli/status.md).
-
-## Verify a download
-
-To verify an archive before running it, download both the archive and `SHA256SUMS` from the same release.
-
-On Linux:
-
-```bash
-sha256sum -c --ignore-missing SHA256SUMS
-```
-
-On macOS:
-
-```bash
-shasum -a 256 -c --ignore-missing SHA256SUMS
-```
-
-On Windows (PowerShell), compare this hash with the matching line in `SHA256SUMS`:
-
-```powershell
-Get-FileHash varve_windows_amd64.zip -Algorithm SHA256
-```
-
-## Build from source
-
-To build `varve` with the embedded browser UI from source, see [Contributing](../../CONTRIBUTING.md#build).
 
 ## Next
 
