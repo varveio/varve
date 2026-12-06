@@ -46,20 +46,34 @@ func (refresh *refreshPlans) sum(ctx context.Context, lister treeLister, maxEntr
 // directory plans that contain them. It reports whether the walk entered
 // the addressed directory: one it could not open truncates the addressed
 // path and the paths below it.
+//
+// A directory on another device than the root's is handed on twice: as an
+// entry, which stops the walk there (a nested mount, counted in
+// exclusions.nested_mount), and as a place the walk did not enter, which
+// may come first. Such a place counts as a place the walk could not read
+// only when the walk never handed on its entry.
 func (refresh *refreshPlans) walk(ctx context.Context, lister treeLister, maxEntries int64) (bool, error) {
 	request := listing.WalkRequest{Prefix: []byte(refresh.plans[0].key)}
+	var otherDevice []listing.Unread
 	_, err := lister.Walk(ctx, request, func(batch listing.WalkBatch) error {
 		if err := refresh.add(batch.Entries, maxEntries); err != nil {
 			return err
 		}
 		for _, unread := range batch.Unread {
-			if !errors.Is(unread.Reason, listing.ErrOtherDevice) || !refresh.boundaries[string(unread.Key)] {
-				refresh.unread(string(unread.Key), unread.Reason)
+			if errors.Is(unread.Reason, listing.ErrOtherDevice) {
+				otherDevice = append(otherDevice, unread)
+				continue
 			}
+			refresh.unread(string(unread.Key), unread.Reason)
 		}
 
 		return nil
 	})
+	for _, unread := range otherDevice {
+		if !refresh.boundaries[string(unread.Key)] {
+			refresh.unread(string(unread.Key), unread.Reason)
+		}
+	}
 	if errors.Is(err, errBudgetReached) && ctx.Err() == nil {
 		refresh.settleEmpty(ctx, lister)
 	}

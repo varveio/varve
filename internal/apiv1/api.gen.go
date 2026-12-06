@@ -2137,7 +2137,7 @@ type EntryListing struct {
 	// Example: live
 	Source Source `json:"source"`
 
-	// UnreadEntriesOnly The entries the read counted and could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. On a page read from an inventory it is the inventory's count, the one the page's warning `unread_entries` gives, and the same on every page.
+	// UnreadEntriesOnly The entries the read counted and could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. On a page read from an inventory it is the count the page's warning `unread_entries` gives: where the inventory records where its unread entries lie (`InventoryResult`), those at or under the page's folder, or above it; otherwise the inventory's, the same on every page.
 	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 }
 
@@ -2173,7 +2173,7 @@ type EntryPage struct {
 // Example: name
 type EntrySort string
 
-// EntryWarning A count of entries a page may be missing, or shows without a figure. `unread_entries`: the inventory could not read some entries, which are missing with everything under them. The count is the inventory's, of all it lists and not of this page or path alone, and is the one `PathUsage.unread_entries` gives; any of them may lie under this path, so the page's `listing.coverage` is then `truncated`. `unknown_lengths`: the listing records no length for some files; `count` is the entries of this page, and of no other, whose `entry` or `subtree` is set with a null `size_bytes`. Those entries are listed, with every other fact the listing records. `multi_name_limit`: `count` is the entries of this page, and of no other, whose `subtree` is null because the page held more distinct files with several names than a read remembers. Each such entry is still listed, with every other fact. A name that is not UTF-8 is no warning: its entry is listed, with `raw_key`. A client must accept a code it does not know.
+// EntryWarning A count of entries a page may be missing, or shows without a figure. `unread_entries`: the inventory could not read some entries, which are missing with everything under them. Where the inventory records where they lie (`InventoryResult`), the count is of those at or under this page's folder, or of those it lies under, and the warning is absent when there are none. Otherwise the count is the inventory's, of all it lists and not of this page or path alone, and is the one `PathUsage.unread_entries` gives, not exact where that says so; any of them may lie under this path. With the warning the page's `listing.coverage` is `truncated`. `unknown_lengths`: the listing records no length for some files; `count` is the entries of this page, and of no other, whose `entry` or `subtree` is set with a null `size_bytes`. Those entries are listed, with every other fact the listing records. `multi_name_limit`: `count` is the entries of this page, and of no other, whose `subtree` is null because the page held more distinct files with several names than a read remembers. Each such entry is still listed, with every other fact. A name that is not UTF-8 is no warning: its entry is listed, with `raw_key`. A client must accept a code it does not know.
 //
 // Example: {"code":"unread_entries","count":3}
 type EntryWarning struct {
@@ -2236,7 +2236,7 @@ type ErrorBody struct {
 	// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
 	// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
 	// | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
-	// | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full`, or a refresh of a folder that is not registered (`refreshPath`, *A folder that is not registered*), could not read everything; it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
+	// | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
 	// | `FILE_PATTERNS_TIME_LIMIT` | 422 | The experimental `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
 	// | `FILE_PATTERNS_ROW_LIMIT` | 422 | The experimental `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
 	// | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
@@ -2297,7 +2297,7 @@ type ErrorBody struct {
 // | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
 // | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
 // | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
-// | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full`, or a refresh of a folder that is not registered (`refreshPath`, *A folder that is not registered*), could not read everything; it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
+// | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
 // | `FILE_PATTERNS_TIME_LIMIT` | 422 | The experimental `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
 // | `FILE_PATTERNS_ROW_LIMIT` | 422 | The experimental `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
 // | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
@@ -2350,7 +2350,7 @@ type EstimatedStorageCost struct {
 //
 // Example: {"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":1,"symlink":2}
 type Exclusions struct {
-	// IoError Entries that failed to read for another reason. In an observation read from an inventory, also the entries its listing could not read, wherever in what it lists they are and for whatever reason (`InventoryResult.coverage`).
+	// IoError Entries that failed to read for another reason. In a `truncated` observation read from an inventory, also the entries its listing could not read, wherever in what it lists they are and for whatever reason (`InventoryResult.coverage`).
 	IoError int64 `json:"io_error"`
 
 	// NestedMount Folders that are the top of another mounted filesystem.
@@ -3258,10 +3258,14 @@ type MachineUsage struct {
 
 	// Coverage The coverage of the inventory read, its `result.coverage`:
 	// `truncated` when its listing left out anything, wherever in
-	// the storage that was. It is also `truncated`, whatever that
-	// coverage, when this usage leaves out an entry under the path
-	// that the listing cannot identify. Every count and every known
-	// size of this usage is then a lower bound.
+	// the storage that was, except in a Filesystem's usage read
+	// from an inventory whose only shortfall is unread entries it
+	// records the place of (`InventoryResult`): then `truncated`
+	// only when one of them lies at or under the path, or the path
+	// under one. It is also `truncated`, whatever that coverage,
+	// when this usage leaves out an entry under the path that the
+	// listing cannot identify. Every count and every known size of
+	// this usage is then a lower bound.
 	//
 	// The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`
@@ -3388,7 +3392,7 @@ type MachineUsage struct {
 	// Unfiltered Every file at or under the request's path, whatever the filters keep.
 	Unfiltered *Measure `json:"unfiltered,omitempty"`
 
-	// UnreadEntries How many entries the inventory could not read. Each is missing from this usage with everything under it. The count is the inventory's, of all it lists and not of this path alone, and is the one a page of `listEntries` gives in its warning `unread_entries`. `coverage` is `truncated` whenever it is above 0, and may be for another reason when it is 0. In a machine's usage it is the sum over `inputs`, the count of each inventory added once however many of the paths answered are read from it.
+	// UnreadEntries How many entries the inventory could not read. Each is missing from this usage with everything under it. Where the inventory records where they lie (`InventoryResult`), the count is of those at or under this path, or of those it lies under, exact. Otherwise the count is the inventory's, of all it lists and not of this path alone, and is the one a page of `listEntries` gives in its warning `unread_entries`. Where the listing counted entries it could not read and a later refresh of a folder recorded places it could not read or did not enter, it is the larger of the two counts and is not exact: the refresh may have read some of the entries the listing counted, or failed on the same ones. `unread_entries_only` is then absent. `coverage` is `truncated` whenever it is above 0, and may be for another reason when it is 0. In a machine's usage it is the sum over `inputs`, the count of each inventory added once however many of the paths answered are read from it.
 	UnreadEntries int64 `json:"unread_entries"`
 
 	// UnreadEntriesOnly `unread_entries`, when those entries are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. A machine's usage gives it only when every contributing listing that is `truncated` is so for this reason alone, and then counts each inventory once.
@@ -3671,7 +3675,7 @@ type Observation struct {
 	Source  Source        `json:"source"`
 	Subtree *SubtreeFacts `json:"subtree"`
 
-	// UnreadEntriesOnly The entries this observation's read counted and could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. For a read from an inventory it is the inventory's count, as its `InventoryResult.unread_entries_only` gives it.
+	// UnreadEntriesOnly The entries this observation's read counted and could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. For a read from an inventory it is the inventory's count, as its `InventoryResult.unread_entries_only` gives it, or, where the inventory records where its unread entries lie, the count of those at or under this path.
 	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 }
 
@@ -4118,10 +4122,14 @@ type PathUsage struct {
 
 	// Coverage The coverage of the inventory read, its `result.coverage`:
 	// `truncated` when its listing left out anything, wherever in
-	// the storage that was. It is also `truncated`, whatever that
-	// coverage, when this usage leaves out an entry under the path
-	// that the listing cannot identify. Every count and every known
-	// size of this usage is then a lower bound.
+	// the storage that was, except in a Filesystem's usage read
+	// from an inventory whose only shortfall is unread entries it
+	// records the place of (`InventoryResult`): then `truncated`
+	// only when one of them lies at or under the path, or the path
+	// under one. It is also `truncated`, whatever that coverage,
+	// when this usage leaves out an entry under the path that the
+	// listing cannot identify. Every count and every known size of
+	// this usage is then a lower bound.
 	//
 	// The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`
@@ -4248,7 +4256,7 @@ type PathUsage struct {
 	// Unfiltered Every file at or under the request's path, whatever the filters keep.
 	Unfiltered *Measure `json:"unfiltered,omitempty"`
 
-	// UnreadEntries How many entries the inventory could not read. Each is missing from this usage with everything under it. The count is the inventory's, of all it lists and not of this path alone, and is the one a page of `listEntries` gives in its warning `unread_entries`. `coverage` is `truncated` whenever it is above 0, and may be for another reason when it is 0. In a machine's usage it is the sum over `inputs`, the count of each inventory added once however many of the paths answered are read from it.
+	// UnreadEntries How many entries the inventory could not read. Each is missing from this usage with everything under it. Where the inventory records where they lie (`InventoryResult`), the count is of those at or under this path, or of those it lies under, exact. Otherwise the count is the inventory's, of all it lists and not of this path alone, and is the one a page of `listEntries` gives in its warning `unread_entries`. Where the listing counted entries it could not read and a later refresh of a folder recorded places it could not read or did not enter, it is the larger of the two counts and is not exact: the refresh may have read some of the entries the listing counted, or failed on the same ones. `unread_entries_only` is then absent. `coverage` is `truncated` whenever it is above 0, and may be for another reason when it is 0. In a machine's usage it is the sum over `inputs`, the count of each inventory added once however many of the paths answered are read from it.
 	UnreadEntries int64 `json:"unread_entries"`
 
 	// UnreadEntriesOnly `unread_entries`, when those entries are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. A machine's usage gives it only when every contributing listing that is `truncated` is so for this reason alone, and then counts each inventory once.
@@ -4271,10 +4279,14 @@ type PathUsageFields struct {
 
 	// Coverage The coverage of the inventory read, its `result.coverage`:
 	// `truncated` when its listing left out anything, wherever in
-	// the storage that was. It is also `truncated`, whatever that
-	// coverage, when this usage leaves out an entry under the path
-	// that the listing cannot identify. Every count and every known
-	// size of this usage is then a lower bound.
+	// the storage that was, except in a Filesystem's usage read
+	// from an inventory whose only shortfall is unread entries it
+	// records the place of (`InventoryResult`): then `truncated`
+	// only when one of them lies at or under the path, or the path
+	// under one. It is also `truncated`, whatever that coverage,
+	// when this usage leaves out an entry under the path that the
+	// listing cannot identify. Every count and every known size of
+	// this usage is then a lower bound.
 	//
 	// The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`
@@ -4396,7 +4408,7 @@ type PathUsageFields struct {
 	// Unfiltered Every file at or under the request's path, whatever the filters keep.
 	Unfiltered *Measure `json:"unfiltered,omitempty"`
 
-	// UnreadEntries How many entries the inventory could not read. Each is missing from this usage with everything under it. The count is the inventory's, of all it lists and not of this path alone, and is the one a page of `listEntries` gives in its warning `unread_entries`. `coverage` is `truncated` whenever it is above 0, and may be for another reason when it is 0. In a machine's usage it is the sum over `inputs`, the count of each inventory added once however many of the paths answered are read from it.
+	// UnreadEntries How many entries the inventory could not read. Each is missing from this usage with everything under it. Where the inventory records where they lie (`InventoryResult`), the count is of those at or under this path, or of those it lies under, exact. Otherwise the count is the inventory's, of all it lists and not of this path alone, and is the one a page of `listEntries` gives in its warning `unread_entries`. Where the listing counted entries it could not read and a later refresh of a folder recorded places it could not read or did not enter, it is the larger of the two counts and is not exact: the refresh may have read some of the entries the listing counted, or failed on the same ones. `unread_entries_only` is then absent. `coverage` is `truncated` whenever it is above 0, and may be for another reason when it is 0. In a machine's usage it is the sum over `inputs`, the count of each inventory added once however many of the paths answered are read from it.
 	UnreadEntries int64 `json:"unread_entries"`
 
 	// UnreadEntriesOnly `unread_entries`, when those entries are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. A machine's usage gives it only when every contributing listing that is `truncated` is so for this reason alone, and then counts each inventory once.
@@ -4646,7 +4658,7 @@ type RefreshRequest struct {
 	// MaxEntryCount The most entries a live read may list below the path named: files and folders of a Filesystem, objects of a Bucket. The path named is not one of them. The read is stopped when it meets one entry more, which is no failure: what the entries it listed give is published, the path named as `truncated`. A path with exactly this many entries below it, and no more, is read to its end: reaching the limit does not itself stop the read or make it `truncated`, and its coverage is what the read would have with no limit.
 	MaxEntryCount *int64 `json:"max_entry_count,omitempty"`
 
-	// RequireFull Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when any path the read serves would get a `truncated` observation or be kept as `not_reached`. A path kept as `superseded` or `registered_later` does not refuse the request, and a read after which no path gets a new observation for those two reasons alone is answered 200.
+	// RequireFull Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when any path the read serves would get a `truncated` observation or be kept as `not_reached`, or when the read of a folder that is not registered left anything out at or under it. A path kept as `superseded` or `registered_later` does not refuse the request, and a read after which no path gets a new observation for those two reasons alone is answered 200.
 	RequireFull *bool `json:"require_full,omitempty"`
 
 	// Source Experimental override of where to read from. Without it `refreshPath` chooses. For the root of a storage `inventory` is refused, with `INVALID_REQUEST` and the field `source`: a root is always listed anew. Which field a request names that is refused for more than one member, `inventory_id` among them, is settled by `refreshPath` alone, in its one order of these checks (check 4 of *The order of the checks*, and *A listing named* in spec/api/refreshPath-named-listing.md); this description defers to it.
@@ -4657,6 +4669,12 @@ type RefreshRequest struct {
 //
 // Example: {"inventory_id":null,"observed_at":"2026-11-26T09:02:31.550012873Z","registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"truncated","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":1,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-26T09:02:31.550012873Z","source":"live","subtree":{"allocated_bytes":73728,"file_count":18,"last_modified_at":"2026-11-25T18:20:00.000000000Z","size_bytes":40960,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481772Z","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481772Z"},"source":"live","target":{"path":"atlas/tmp","storage_id":"fs_d6jc2s8fctc5g3p2m7g0"},"unchanged":[],"unchanged_count":0,"updated_count":1}
 type RefreshResult struct {
+	// Coverage Whether this live read left anything out at or under the path named, when `registration` is null: `truncated` makes the `subtree` figures lower bounds. Otherwise the member is left out (`refreshPath`, *What the answer says of the folder* in spec/api/refreshPath-unregistered-folder.md).
+	Coverage *Coverage `json:"coverage,omitempty"`
+
+	// Exclusions What this read left out of the `subtree` figures, by reason, when `registration` is null. Otherwise the member is left out. It counts entries and names none.
+	Exclusions *Exclusions `json:"exclusions,omitempty"`
+
 	// InventoryID The inventory the figure is in: the inventory read, when `source` is `inventory`; the inventory in use a live refresh of a folder or prefix wrote the path into, when it did (`refreshPath`), which it always did when `registration` is null; otherwise null.
 	InventoryID *InventoryID `json:"inventory_id"`
 
@@ -4683,6 +4701,9 @@ type RefreshResult struct {
 
 	// UnchangedCount The paths that kept the observation they had, or their lack of one.
 	UnchangedCount int64 `json:"unchanged_count"`
+
+	// UnreadEntriesOnly The entries this read counted at or under the path named and could not read, when `registration` is null, `coverage` is `truncated` and they are its only known reason (`UnreadEntriesOnly`); absent otherwise.
+	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 
 	// UpdatedCount The paths that got a new observation.
 	UpdatedCount int64 `json:"updated_count"`
@@ -5359,10 +5380,14 @@ type UsageFigures struct {
 
 	// Coverage The coverage of the inventory read, its `result.coverage`:
 	// `truncated` when its listing left out anything, wherever in
-	// the storage that was. It is also `truncated`, whatever that
-	// coverage, when this usage leaves out an entry under the path
-	// that the listing cannot identify. Every count and every known
-	// size of this usage is then a lower bound.
+	// the storage that was, except in a Filesystem's usage read
+	// from an inventory whose only shortfall is unread entries it
+	// records the place of (`InventoryResult`): then `truncated`
+	// only when one of them lies at or under the path, or the path
+	// under one. It is also `truncated`, whatever that coverage,
+	// when this usage leaves out an entry under the path that the
+	// listing cannot identify. Every count and every known size of
+	// this usage is then a lower bound.
 	//
 	// The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`
@@ -5424,7 +5449,7 @@ type UsageFigures struct {
 	// The full rules are in spec/api/schemas/UsageFigures.md#subtree, beside this file.
 	Subtree Measure `json:"subtree"`
 
-	// UnreadEntries How many entries the inventory could not read. Each is missing from this usage with everything under it. The count is the inventory's, of all it lists and not of this path alone, and is the one a page of `listEntries` gives in its warning `unread_entries`. `coverage` is `truncated` whenever it is above 0, and may be for another reason when it is 0. In a machine's usage it is the sum over `inputs`, the count of each inventory added once however many of the paths answered are read from it.
+	// UnreadEntries How many entries the inventory could not read. Each is missing from this usage with everything under it. Where the inventory records where they lie (`InventoryResult`), the count is of those at or under this path, or of those it lies under, exact. Otherwise the count is the inventory's, of all it lists and not of this path alone, and is the one a page of `listEntries` gives in its warning `unread_entries`. Where the listing counted entries it could not read and a later refresh of a folder recorded places it could not read or did not enter, it is the larger of the two counts and is not exact: the refresh may have read some of the entries the listing counted, or failed on the same ones. `unread_entries_only` is then absent. `coverage` is `truncated` whenever it is above 0, and may be for another reason when it is 0. In a machine's usage it is the sum over `inputs`, the count of each inventory added once however many of the paths answered are read from it.
 	UnreadEntries int64 `json:"unread_entries"`
 
 	// UnreadEntriesOnly `unread_entries`, when those entries are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. A machine's usage gives it only when every contributing listing that is `truncated` is so for this reason alone, and then counts each inventory once.
@@ -7524,7 +7549,8 @@ type ClientInterface interface {
 	// incomplete reads can produce truncated observations.
 	//
 	// Register the path first unless the refresh can write a folder or key
-	// prefix into the managed inventory in use.
+	// prefix into the managed inventory in use. Such a refresh saves what it
+	// could read, as a lower bound, unless `require_full` is given.
 	//
 	// The full rules are in spec/api/refreshPath.md, beside this file.
 	//
@@ -7545,7 +7571,8 @@ type ClientInterface interface {
 	// incomplete reads can produce truncated observations.
 	//
 	// Register the path first unless the refresh can write a folder or key
-	// prefix into the managed inventory in use.
+	// prefix into the managed inventory in use. Such a refresh saves what it
+	// could read, as a lower bound, unless `require_full` is given.
 	//
 	// The full rules are in spec/api/refreshPath.md, beside this file.
 	//
@@ -8701,7 +8728,8 @@ func (c *Client) UpdatePathWithApplicationMergePatchPlusJSONBody(ctx context.Con
 // incomplete reads can produce truncated observations.
 //
 // Register the path first unless the refresh can write a folder or key
-// prefix into the managed inventory in use.
+// prefix into the managed inventory in use. Such a refresh saves what it
+// could read, as a lower bound, unless `require_full` is given.
 //
 // The full rules are in spec/api/refreshPath.md, beside this file.
 //
@@ -8732,7 +8760,8 @@ func (c *Client) RefreshPathWithBody(ctx context.Context, storage StorageParam, 
 // incomplete reads can produce truncated observations.
 //
 // Register the path first unless the refresh can write a folder or key
-// prefix into the managed inventory in use.
+// prefix into the managed inventory in use. Such a refresh saves what it
+// could read, as a lower bound, unless `require_full` is given.
 //
 // The full rules are in spec/api/refreshPath.md, beside this file.
 //
@@ -12646,7 +12675,8 @@ type ClientWithResponsesInterface interface {
 	// incomplete reads can produce truncated observations.
 	//
 	// Register the path first unless the refresh can write a folder or key
-	// prefix into the managed inventory in use.
+	// prefix into the managed inventory in use. Such a refresh saves what it
+	// could read, as a lower bound, unless `require_full` is given.
 	//
 	// The full rules are in spec/api/refreshPath.md, beside this file.
 	//
@@ -12667,7 +12697,8 @@ type ClientWithResponsesInterface interface {
 	// incomplete reads can produce truncated observations.
 	//
 	// Register the path first unless the refresh can write a folder or key
-	// prefix into the managed inventory in use.
+	// prefix into the managed inventory in use. Such a refresh saves what it
+	// could read, as a lower bound, unless `require_full` is given.
 	//
 	// The full rules are in spec/api/refreshPath.md, beside this file.
 	//
@@ -15847,7 +15878,8 @@ func (c *ClientWithResponses) UpdatePathWithApplicationMergePatchPlusJSONBodyWit
 // incomplete reads can produce truncated observations.
 //
 // Register the path first unless the refresh can write a folder or key
-// prefix into the managed inventory in use.
+// prefix into the managed inventory in use. Such a refresh saves what it
+// could read, as a lower bound, unless `require_full` is given.
 //
 // The full rules are in spec/api/refreshPath.md, beside this file.
 //
@@ -15874,7 +15906,8 @@ func (c *ClientWithResponses) RefreshPathWithBodyWithResponse(ctx context.Contex
 // incomplete reads can produce truncated observations.
 //
 // Register the path first unless the refresh can write a folder or key
-// prefix into the managed inventory in use.
+// prefix into the managed inventory in use. Such a refresh saves what it
+// could read, as a lower bound, unless `require_full` is given.
 //
 // The full rules are in spec/api/refreshPath.md, beside this file.
 //

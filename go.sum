@@ -375,8 +375,8 @@ github.com/twpayne/go-geom v1.7.0 h1:zMHTHNlenoHAc2ZSiHFh7SMoG0Wdw8gF0orBnrBhfjE
 github.com/twpayne/go-geom v1.7.0/go.mod h1:y9Q2YcKKaC2PHXwtRvwEunOPx5Oa+U8aAxPmFvscROk=
 github.com/varveio/seekparquet/go v0.4.0 h1:EGRn4SqB5tQ658c3B76FTLjs1yxiE8Pfu6378oe3Rv0=
 github.com/varveio/seekparquet/go v0.4.0/go.mod h1:Glyac5E3ucgiRW0/eSMIv487Ztl3h5TMxcSOuMXGA08=
-github.com/varveio/swath v0.5.0-rc.4 h1:qdy9Wgp8KngKgeNrWh96pTdyqoQqDU2EyzmHp2CSFrk=
-github.com/varveio/swath v0.5.0-rc.4/go.mod h1:t0Wj6X/zgz//N6ETGpiU4dHgndT9Jwaq3q5HT3jE78c=
+github.com/varveio/swath v0.5.0-rc.5.0.20261206113543-8840e90b414b h1:EhEBCsX43EWCFtAx5g2RGhEDtztyTvb6yWVifEX9Atw=
+github.com/varveio/swath v0.5.0-rc.5.0.20261206113543-8840e90b414b/go.mod h1:t0Wj6X/zgz//N6ETGpiU4dHgndT9Jwaq3q5HT3jE78c=
 github.com/wasilibs/go-pgquery v0.0.0-20261201015026-6cf36888cb11 h1:AUz1aQeqjWePRxujRsxaIDVN608LFPsxBfbr2Dl2rEU=
 github.com/wasilibs/go-pgquery v0.0.0-20261201015026-6cf36888cb11/go.mod h1:qsL+i7YEWvAeqOvbo1ARwbB6bdgdZKyravVkGOC8BYk=
 github.com/wasilibs/wazero-helpers v0.0.0-20250123031827-cd30c44769bb h1:gQ+ZV4wJke/EBKYciZ2MshEouEHFuinB85dY3f5s1q8=

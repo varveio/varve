@@ -1,0 +1,72 @@
+# Once the folder that could not be opened can be, the next refresh of the
+# folder that is not registered around it reads every path there in full,
+# and the registered folder above it has the coverage it had before the
+# folder was closed.
+
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'a mode of 000 does not keep a folder from being opened on Windows'
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped, and so is a user whom a mode of 000 does not stop, as root.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+chmod 000 lab/sub/locked
+exec sh mode-ignored.sh lab/sub/locked
+chmod 755 lab/sub/locked
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+[exec:mode-ignored] skip 'a mode of 000 does not stop this user from opening a folder'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab --no-refresh
+varve register lab/sub/open --no-refresh
+varve register lab/sub/locked/inner --no-refresh
+varve inventory create work
+varve show lab -o json
+stdin stdout
+exec jq -r '.observation.coverage'
+cp stdout lab-coverage-before.txt
+
+chmod 000 lab/sub/locked
+varve refresh lab/sub
+chmod 755 lab/sub/locked
+varve show lab -o json
+stdin stdout
+exec jq -e '.observation.coverage == "truncated"'
+
+varve refresh lab/sub -o json
+empty stderr
+stdin stdout
+exec jq -e '.coverage == "full" and (has("unread_entries_only") | not) and .updated_count == 2 and .unchanged_count == 0'
+varve show lab/sub/locked/inner -o json
+stdin stdout
+exec jq -e '.observation | .source == "live" and .coverage == "full" and .subtree.file_count == 1'
+varve show lab/sub/open -o json
+stdin stdout
+exec jq -e '.observation | .source == "live" and .coverage == "full" and .subtree.file_count == 1'
+varve show lab -o json
+stdin stdout
+exec jq -r '.observation.coverage'
+cmp stdout lab-coverage-before.txt
+
+-- lab/sub/a.txt --
+alpha
+-- lab/sub/open/b.txt --
+beta
+-- lab/sub/locked/inner/hidden.txt --
+hidden
+-- mode-ignored.sh --
+# Makes the program bin/mode-ignored when this user can open the folder
+# $1 although its mode is 000, as root can.
+set -eu
+if ls "$1" >/dev/null 2>&1; then
+	mkdir -p bin
+	printf '#!/bin/sh\n' >bin/mode-ignored
+	chmod +x bin/mode-ignored
+fi

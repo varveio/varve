@@ -31,8 +31,11 @@ properties:
       The entries the read counted and could not read, when they are
       the only known reason `coverage` is `truncated`
       (`UnreadEntriesOnly`); absent otherwise. On a page read from an
-      inventory it is the inventory's count, the one the page's
-      warning `unread_entries` gives, and the same on every page.
+      inventory it is the count the page's warning `unread_entries`
+      gives: where the inventory records where its unread entries
+      lie (`InventoryResult`), those at or under the page's folder,
+      or above it; otherwise the inventory's, the same on every
+      page.
   nested_mount_count:
     type: integer
     format: int64

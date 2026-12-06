@@ -44,3 +44,42 @@ func TestImportKeptToOneFilesystemThroughTheBackendIsTruncated(t *testing.T) {
 		}
 	}
 }
+
+// TestImportOfARangeWithAnUnknownCountGivesNoExactCount imports a listing
+// whose refreshed range a later refresh clipped after it recorded its
+// unread places by their count alone, so the count is gone: the import is
+// truncated and gives no exact count of unread entries.
+func TestImportOfARangeWithAnUnknownCountGivesNoExactCount(t *testing.T) {
+	record := newWiredRecord(t)
+	root := t.TempDir()
+	body, err := json.Marshal(map[string]any{"kind": "filesystem", "settings": map[string]any{"path": root}, "slug": "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, created := record.call(t, http.MethodPost, "/api/v1/storage", string(body)); status != http.StatusCreated {
+		t.Fatalf("add the Filesystem = %d %v", status, created)
+	}
+
+	dataset := localDatasetAt(t, localFixture, root)
+	editManifest(t, dataset, func(manifest map[string]any) {
+		extension := swathExtension(manifest)
+		finished := extension["coverage"].(map[string]any)["listing_finished_at"]
+		extension["version"] = 2
+		extension["refreshed_ranges"] = []any{map[string]any{
+			"start_key_base64":    "YS8=",
+			"end_key_base64":      "YTA=",
+			"listing_started_at":  finished,
+			"listing_finished_at": finished,
+			"unread_truncated":    true,
+		}}
+	})
+
+	status, imported := record.importing(t, "work", map[string]any{"location": dataset, "use": false})
+	if status != http.StatusCreated {
+		t.Fatalf("importInventory = %d %v", status, imported)
+	}
+	result, _ := imported["inventory"].(map[string]any)["result"].(map[string]any)
+	if result["coverage"] != "truncated" || result["unread_entries_only"] != nil {
+		t.Fatalf("result = %v, want truncated with no exact count of unread entries", result)
+	}
+}

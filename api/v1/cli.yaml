@@ -1073,8 +1073,9 @@ commands:
       can change shared figures and delete older managed listings.
 
       For an unregistered folder or key prefix, Varve needs an unlimited
-      live read and a managed inventory it can update. It saves changes
-      only after a complete read and leaves the path unregistered.
+      live read and a managed inventory it can update. It saves what it
+      could read, as a lower bound, and leaves the path unregistered.
+      With --require-full it saves nothing unless the read is complete.
 
       Live Bucket reads can incur request charges for the owner.
     arguments:
@@ -1108,7 +1109,7 @@ commands:
       - 'When a partial reading replaces a complete one, print a note with the date of the replaced reading. [Rules](spec/cli/commands/refresh.md#the-replaced-reading-note).'
       - 'For a root refresh, report the inventory and confirm when it was put in use. [Rules](spec/cli/commands/refresh.md#the-root-receipt).'
       - 'For a registered path, the details follow the receipt. [Rules](spec/cli/commands/refresh.md#the-registration-details).'
-      - 'For an unregistered folder or key prefix, the receipt shows its measured figures and how many registered paths below it were updated. [Rules](spec/cli/commands/refresh.md#the-unregistered-folder-receipt).'
+      - 'For an unregistered folder or key prefix, show its figures, the registered paths below it that were updated, and any entries left unread. [Rules](spec/cli/commands/refresh.md#the-unregistered-folder-receipt).'
     exit_1_when: 'answered 202 and waited for: the inventory did not end `completed`, or was not put in use'
     examples:
       - varve refresh ./runs/42
@@ -2874,7 +2875,7 @@ environment:
 exit_codes:
   - code: 0
     help: Done.
-    detail: 'Also: a repeat that changed nothing; a list with no row; a refresh that a limit stopped and published as `truncated`; a refresh after which the path named kept what it had; `untag` on a path that is not registered'
+    detail: 'Also: a repeat that changed nothing; a list with no row; a refresh that a limit stopped and published as `truncated`; a refresh of an unregistered folder that published what it could read as `truncated`; a refresh after which the path named kept what it had; `untag` on a path that is not registered'
   - code: 1
     help: The command was understood and could not do what was asked.
     detail: 'Its operation, or a read before it, answered with an `ErrorCode`; or `storage edit` settings flags select different kinds or protocols in one command; or the record does not hold what a target named (*Targets*); or the operation answered and what was asked for is reported inside the answer as not done (the entry''s `exit_1_when`)'
@@ -3084,10 +3085,9 @@ errors:
     steps:
       - 'For `ls --live`, show how to read the saved listing after a live listing fails. [Rules](spec/cli/errors-storage.md#the-unlistable-storage-step).'
   - code: INCOMPLETE_COVERAGE
-    sentence: 'For a refused refresh with --require-full or of an unregistered folder, print `PATH could not be read in full; nothing was written`. [Rules](spec/cli/errors.md#the-incomplete-read-sentence).'
+    sentence: 'For a refused refresh, print `PATH could not be read in full; nothing was written`. [Rules](spec/cli/errors.md#the-incomplete-read-sentence).'
     steps:
-      - 'With --require-full, for a registered path, show how to keep the part of a registered path that Varve could read. [Rules](spec/cli/errors.md#the-registered-path-step).'
-      - 'With --require-full, for an unregistered folder, explain how to retry the folder measurement. [Rules](spec/cli/errors.md#the-incomplete-folder-step).'
+      - 'With --require-full, show how to keep the part of the path that Varve could read. [Rules](spec/cli/errors.md#the-lower-bound-step).'
   - code: FILE_PATTERNS_TIME_LIMIT
     sentence: 'Show the time limit and how many entries Varve read. [Rules](spec/cli/errors-inventories.md#the-summary-time-limit-sentence).'
     steps:

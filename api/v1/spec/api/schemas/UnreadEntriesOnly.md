@@ -5,8 +5,12 @@ then. It is absent in every other case: a read that stopped
 early, at a time limit, at an entry budget or otherwise; one that
 could not establish a folder's device; an external
 inventory whose maker filtered what it lists; a reason that is not
-known; a read that had unread entries and another reason too; and
-`full` coverage. A client never infers it from
+known; a read that had unread entries and another reason too;
+an inventory whose count of unread entries is not exact, such as
+one whose listing counted unread entries by their count alone before a refresh recorded
+places, nested mounts included, whose read may have met the same
+entries, or one that records places too many to record by their
+count alone; and `full` coverage. A client never infers it from
 `exclusions.permission_denied`, `exclusions.io_error`,
 `exclusions.over_budget` or `unread_entries`: a read that also
 stopped early may have any of them.
@@ -18,10 +22,14 @@ storage. A client may show the measured figures without a lower
 bound mark and say once how many entries could not be read; where
 the member is absent, it keeps the mark.
 
-Where the answer is read from an inventory, the count is the
+Where the answer is read from an inventory that records where
+its unread entries lie (`InventoryResult`), the count is of those
+at or under the path or page, or of those it lies under. Where
+the answer is read from any other inventory, the count is the
 inventory's, of everything it lists and not of one path or page
 alone: every page of the inventory and every path read from it
-gives the same count, which is never added up over them. A result
+gives the same count. A count is never added up over paths or
+pages. A result
 made from several reads, such as a group of paths, pages joined
 into one body, or a machine's usage of several Filesystems,
 keeps its bounds unless the result itself carries this member.

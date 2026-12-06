@@ -445,6 +445,7 @@ components:
     RefreshResultRun42: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultRun42}
     RefreshResultFromInventory: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFromInventory}
     RefreshResultFolderNotRegistered: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFolderNotRegistered}
+    RefreshResultFolderPartial: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFolderPartial}
     CreateInventoryRequestPlain: {$ref: components/examples/inventories.yaml#/CreateInventoryRequestPlain}
     RefreshRequestNamed: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshRequestNamed}
     CreateInventoryResultStarted: {$ref: components/examples/inventories.yaml#/CreateInventoryResultStarted}

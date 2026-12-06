@@ -101,6 +101,11 @@ type refreshPlan struct {
 	meaningful  bool
 	otherDevice bool
 	blocked     bool
+	// unresolved is whether the plan's lookup could not say what is at
+	// its path, for any reason (listing.LookupUnknown), or found an entry
+	// of unknown kind: a strict capture walks nothing above it
+	// (unreachedUnder).
+	unresolved bool
 	// walked is whether the walk handed on the plan's own entry.
 	walked bool
 	// allocated is a directory's own blocks from its lookup, or the root's
@@ -115,6 +120,11 @@ type planCoverage struct {
 	otherShortfall bool
 	truncated      bool
 	exclusions     observation.Exclusions
+
+	// placed is how many places the inventory records at, under or above
+	// the plan's path, when it records each that bears on it
+	// (refreshPlans.located); nil otherwise.
+	placed *int64
 }
 
 func newRefreshPlans(target observation.Target, paths []string) (*refreshPlans, error) {
@@ -196,7 +206,11 @@ func (plan *refreshPlan) observe(found listing.LookupResult, rootDevice *uint64)
 		plan.setAbsent()
 		return
 	case listing.LookupUnknown:
-		plan.blocked = errors.Is(found.Reason, listing.ErrOtherDevice) || errors.Is(found.Reason, errInventoryUnresolved)
+		plan.unresolved = true
+		// A path the listing left out by design, as its own output, is not
+		// reached either: the inventory proves nothing there.
+		plan.blocked = errors.Is(found.Reason, listing.ErrOtherDevice) || errors.Is(found.Reason, errInventoryUnresolved) ||
+			errors.Is(found.Reason, errInventoryExcluded)
 		plan.coverage.exclude(found.Reason, true)
 		return
 	}
@@ -224,6 +238,7 @@ func (plan *refreshPlan) observe(found listing.LookupResult, rootDevice *uint64)
 	default:
 		plan.meaningful = false
 		plan.blocked = entry.Kind == listing.KindUnknown
+		plan.unresolved = true
 		plan.coverage.exclusions.IOError = 1
 	}
 }

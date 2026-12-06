@@ -129,11 +129,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	case apierr.Code(apiv1.ErrorCodeINCOMPLETECOVERAGE):
 		text := failureText{sentence: printableTarget(s.pathTarget(ctx, details)) + " could not be read in full; nothing was written"}
 		if full, _ := s.command.Flags().GetBool("require-full"); full {
-			hint := "to keep what can be read, as a lower bound"
-			if details["reason"] == "not_registered" {
-				hint = "if the folder itself was read in full"
-			}
-			text.steps = []step{{hint, "leave out --require-full"}}
+			text.steps = []step{{"to keep what can be read, as a lower bound", "leave out --require-full"}}
 		}
 		return text
 	case apierr.CodeCancelled:

@@ -140,11 +140,11 @@ type versionCapture struct {
 // range, and one that cannot be opened as recorded. A recorded version
 // that is gone while the record names a later one is
 // storage.ErrInventoryVersionChanged.
-func (observer *versionObserver) CaptureRange(ctx context.Context, id extid.StorageID, path string, inventory storage.InventoryInUse, required bool) (bool, error) {
+func (observer *versionObserver) CaptureRange(ctx context.Context, id extid.StorageID, path string, inventory storage.InventoryInUse, mode storage.CaptureMode) (bool, error) {
 	observer.disarm()
 	observer.declined = nil
 
-	capture, err := observer.openCapture(ctx, id, path, inventory, required)
+	capture, err := observer.openCapture(ctx, id, path, inventory, mode)
 	switch {
 	case ctx.Err() != nil:
 		if capture != nil {
@@ -169,7 +169,7 @@ func (observer *versionObserver) CaptureRange(ctx context.Context, id extid.Stor
 // the version of inventory its handle records, and arms the capture of
 // path against it. An inventory whose files are being removed, or are
 // gone, takes no version.
-func (observer *versionObserver) openCapture(ctx context.Context, id extid.StorageID, path string, inventory storage.InventoryInUse, required bool) (*versionCapture, error) {
+func (observer *versionObserver) openCapture(ctx context.Context, id extid.StorageID, path string, inventory storage.InventoryInUse, mode storage.CaptureMode) (*versionCapture, error) {
 	if observer.inventories == nil || inventory.Handle == nil || !inventory.Handle.Managed || remoteLocation(inventory.Handle.Location) {
 		return nil, errNotVersioned
 	}
@@ -188,7 +188,7 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 		return nil, errors.Join(err, versions.Close())
 	}
 	capture := &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, versions: versions}
-	if err := capture.open(ctx, observer.versionRanges, required); err != nil {
+	if err := capture.open(ctx, observer.versionRanges, mode); err != nil {
 		capture.release()
 		observer.versionRanges.disarm()
 		return nil, err
@@ -197,12 +197,17 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 }
 
 // open checks the leased version and arms the read's capture, whose walk
-// is written into a version built on it.
-func (capture *versionCapture) open(ctx context.Context, ranges versionRanges, required bool) error {
+// is written into a version built on it, as mode asks.
+func (capture *versionCapture) open(ctx context.Context, ranges versionRanges, mode storage.CaptureMode) error {
 	if capture.lease.handle.ManifestSHA256 != capture.handle.ManifestSHA256 {
 		return storage.ErrInventoryVersionChanged
 	}
 	if err := ranges.refusal(capture.lease.listing.Metadata()); err != nil {
+		return err
+	}
+
+	ownOutput, err := capturedOwnOutput(capture.lease.listing.Metadata(), capture.source.root, capture.handle.Location, capture.path)
+	if err != nil {
 		return err
 	}
 
@@ -212,9 +217,45 @@ func (capture *versionCapture) open(ctx context.Context, ranges versionRanges, r
 	}
 	capture.listed = listed
 
-	capture.version = &rangePrepare{location: capture.handle.Location, base: strings.ToLower(capture.handle.ManifestSHA256), volumeID: capture.handle.VolumeID, unlock: capture.unlockVersions, required: required}
+	capture.version = &rangePrepare{
+		location:  capture.handle.Location,
+		base:      strings.ToLower(capture.handle.ManifestSHA256),
+		volumeID:  capture.handle.VolumeID,
+		unlock:    capture.unlockVersions,
+		required:  mode != storage.CaptureWhole,
+		ownOutput: ownOutput,
+	}
+	capture.version.allowUnread, capture.version.allowOtherDevice = recordedPlaces(mode, capture.source.kind == "local")
 	capture.captured, err = ranges.arm(ctx, capture.path, listed, capture.version)
 	return err
+}
+
+// errOwnOutputMoved declines a capture of a folder that holds a folder the
+// listing left out as its own output, which is not this inventory's folder
+// under the storage's root now, as when Varve's home moved: swath's walk
+// would skip whatever is there now by its key.
+var errOwnOutputMoved = errors.New("the listing's own output folder in the folder is not the inventory's folder now")
+
+// capturedOwnOutput are the listing's own output folders (ownOutputFolders)
+// that a refresh of path walks around: those at or under its folder. Each
+// must be the inventory's folder, location, under root, as a managed
+// listing's coverage verifies it (swathlist.CoverageExclusions); one that
+// is not declines the capture (errOwnOutputMoved).
+func capturedOwnOutput(metadata reader.Metadata, root, location, path string) ([]string, error) {
+	key := directoryKey(path)
+	var held []string
+	for _, folder := range ownOutputFolders(metadata) {
+		if strings.HasPrefix(folder, key) && folder != key {
+			held = append(held, folder)
+		}
+	}
+	if len(held) == 0 {
+		return nil, nil
+	}
+	if unverified := swathlist.CoverageExclusions(held, held, root, location); len(unverified) > 0 {
+		return nil, errOwnOutputMoved
+	}
+	return held, nil
 }
 
 // PrepareVersion prepares what the version the armed read was written
@@ -250,12 +291,13 @@ func (observer *versionObserver) PrepareVersion(ctx context.Context, read storag
 
 // prepare is the phases of one version, which swath wrote during the
 // read's walk and no record names yet: the read is checked to be the whole
-// read of the captured range, and the figures are prepared for the
+// read of the captured range, or one whose omissions the version records
+// (rangePrepare.recordsLeftOut), and the figures are prepared for the
 // transaction that makes the version current. A version left unpublished
 // stays while the inventory does: its files are swath's, and another
 // version may share them.
 func (capture *versionCapture) prepare(ctx context.Context, read storage.PathRead, ancestors []storage.SavedAncestor, ranges versionRanges) (*storage.InventoryVersionUpdate, error) {
-	if read.LeftOut || read.Path != capture.path || read.StorageID != capture.id {
+	if read.Path != capture.path || read.StorageID != capture.id {
 		return nil, errReadNotWhole
 	}
 	if err := capture.captured.Err(); err != nil {
@@ -266,6 +308,9 @@ func (capture *versionCapture) prepare(ctx context.Context, read storage.PathRea
 	version, err := capture.version.version()
 	if err != nil {
 		return nil, err
+	}
+	if read.LeftOut && !capture.version.recordsLeftOut(read, version) {
+		return nil, errReadNotWhole
 	}
 
 	figures, err := capture.figures(ctx, read, ancestors, version, ranges)
@@ -325,3 +370,14 @@ func (observer *versionObserver) Close() error {
 }
 
 var _ storage.RangeVersionWriter = (*versionObserver)(nil)
+
+// recordedPlaces are the places a capture in mode of a source, local or
+// not, asks swath to record in place of refusing its walk: with
+// allowUnread every place the walk could not read, for a folder's capture
+// that keeps what it read (storage.CaptureFolderWithGaps); with
+// allowOtherDevice only nested mounts, which are no shortfall, for a
+// folder's strict capture (storage.CaptureFolder). Only a Filesystem's
+// walk meets either, and a registered folder's capture records neither.
+func recordedPlaces(mode storage.CaptureMode, local bool) (allowUnread, allowOtherDevice bool) {
+	return local && mode == storage.CaptureFolderWithGaps, local && mode == storage.CaptureFolder
+}

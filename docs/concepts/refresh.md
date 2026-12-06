@@ -31,6 +31,15 @@ inventory then sees the updated entries under the same inventory ID.
 On eligible storage, a refresh can update the listing for a folder you have
 yet to register. The folder stays unregistered.
 
+Such a refresh also saves a read that could not open some entries, such as
+folders the operating system keeps private. The listing records where each
+unread entry lies, so only the folders that hold one become lower bounds
+when they are read from the inventory. When there are too many to record,
+it records only how many, and every folder in that range is a lower bound.
+The command prints one note with the count and the reason, and exits 0.
+It never names the unread folders. Add `--require-full` to save nothing
+unless the read is complete.
+
 A cap on the read leaves the inventory alone, even when the read finishes
 before the cap. The rules for what Varve can write into a listing are in
 the [refresh operation rules](../../api/v1/spec/api/refreshPath-publication.md#what-a-read-publishes).

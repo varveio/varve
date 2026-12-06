@@ -149,7 +149,10 @@ func refreshRequest(body *apiv1.RefreshRequest) (storage.PathRefreshRequest, err
 
 // refreshResult is the answer of a refresh of path in storage id: the
 // path named, its registration as it is stored now, nil for a folder that
-// is not registered, and what the read published.
+// is not registered, and what the read published. For a folder that is
+// not registered it gives, beside the new version's figures, the read's
+// coverage, unread entries and exclusions of it, and names no path the
+// read could not read.
 func refreshResult(id extid.StorageID, path string, registration *apiv1.Path, result storage.PathRefreshResult) apiv1.RefreshResult {
 	body := apiv1.RefreshResult{
 		Target:         apiv1.StoragePath{StorageID: id.String(), Path: path},
@@ -170,6 +173,20 @@ func refreshResult(id extid.StorageID, path string, registration *apiv1.Path, re
 	}
 	if stats := result.Subtree; stats != nil {
 		body.Subtree = subtreeFacts(stats)
+	}
+	if folder := result.FolderRead; folder != nil && registration == nil {
+		coverage := apiv1.Coverage(folder.Coverage)
+		body.Coverage = &coverage
+		if coverage == apiv1.CoverageTruncated {
+			body.UnreadEntriesOnly = folder.UnreadEntriesOnly
+		}
+		body.Exclusions = &apiv1.Exclusions{
+			PermissionDenied: folder.PermissionDeniedCount,
+			NestedMount:      folder.NestedMountCount,
+			Symlink:          folder.SymlinkCount,
+			OverBudget:       folder.BudgetCount,
+			IoError:          folder.IOErrorCount,
+		}
 	}
 	for _, unchanged := range result.Unchanged {
 		body.Unchanged = append(body.Unchanged, apiv1.UnchangedPath{Path: unchanged.Path, Reason: apiv1.UnchangedReason(unchanged.Reason)})

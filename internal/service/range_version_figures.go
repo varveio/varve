@@ -144,20 +144,45 @@ type versionMeasure struct {
 // the new version: the read looked each registered path up before the
 // walk, so an entry that changed in between would have one figure in the
 // version and another in its observation (errEntryChanged).
+//
+// Each Filesystem entry found is also checked for its kind: a registered
+// folder that became a file between its lookup and the walk would
+// otherwise be published as a folder beside a row of a file.
 func (measure versionMeasure) sameEntries(ctx context.Context, read storage.PathRead) error {
 	for path, found := range read.Found {
-		if found.Exact == nil {
+		kind, local := listedKind(found.Kind)
+		if found.Exact == nil && (!local || path == "") {
 			continue
 		}
 		row, err := measure.rows.Lookup(ctx, []byte(path))
 		if err != nil {
 			return err
 		}
-		if row.State != listing.LookupPresent || row.Entry == nil || !sameEntry(*found.Exact, *row.Entry) {
+		if row.State != listing.LookupPresent || row.Entry == nil {
+			return errEntryChanged
+		}
+		if local && row.Entry.Kind != kind || found.Exact != nil && !sameEntry(*found.Exact, *row.Entry) {
 			return errEntryChanged
 		}
 	}
 	return nil
+}
+
+// listedKind is the kind a Filesystem listing's row of an entry of kind
+// has; local is false for a kind no Filesystem entry has, such as a
+// Bucket's or an absent one.
+func listedKind(kind observation.Kind) (listed listing.Kind, local bool) {
+	switch kind {
+	case observation.KindDirectory:
+		return listing.KindDir, true
+	case observation.KindFile:
+		return listing.KindFile, true
+	case observation.KindSymlink:
+		return listing.KindSymlink, true
+	case observation.KindOther:
+		return listing.KindOther, true
+	}
+	return 0, false
 }
 
 // sameEntry reports whether the figure exact, at the listing's time
@@ -227,15 +252,18 @@ func measuredAncestors(results []observation.TargetResult) []storage.AncestorObs
 // new version. Where the guards hold (settleTotals), the totals are
 // settled from those its record holds, and the coverage, with the unread
 // entries that alone truncate it, stays as the record has it. A full
-// inventory stays full: the replaced rows held no gap, and the read that
-// replaced them met none, or it would have been written into no version.
-// A truncated one whose totals settle stays truncated: its listing counts
-// entries it could not read, in every version alike. Otherwise all are
-// judged again from every row, as when a listing is first read
-// (walkFigures, listingCoverage), so that a gap the refresh removed, such
-// as a nested mount since unmounted, leaves the inventory full;
-// totalsSummed reports that. The dataset's size is always the new
-// manifest's.
+// inventory stays full when the new version counts no unread entry: the
+// replaced rows held no gap, and the read that replaced them met none. A
+// truncated one whose totals settle stays truncated: the new version
+// counts the same unread entries as the one replaced (unreadGaps). When
+// the new version counts its unread entries otherwise, as when a refresh
+// of a folder that is not registered recorded places it could not read
+// or read again places an earlier one could not (unreadGaps.changed), or
+// a guard fails, all are judged again from every row, as when a listing
+// is first read (walkFigures, listingCoverage with versionCoverage), so
+// that a gap the refresh removed, such as a nested mount since unmounted,
+// leaves the inventory full; totalsSummed reports that. The dataset's size
+// is always the new manifest's.
 func (measure versionMeasure) totals(ctx context.Context, hidden, patch replacedRows, figures *versionFigures) error {
 	inventory := measure.capture.inventory
 
@@ -246,7 +274,7 @@ func (measure versionMeasure) totals(ctx context.Context, hidden, patch replaced
 		figures.coverage = storage.InventoryCoverageTruncated
 		figures.unreadOnly = measure.capture.handle.UnreadEntriesOnly
 	}
-	if err != nil || (inventory.Totals.AllocatedBytes == nil && measure.hasRootAllocation()) {
+	if err != nil || measure.gaps.changed || (inventory.Totals.AllocatedBytes == nil && measure.hasRootAllocation()) {
 		figures.totalsSummed = true
 		if err := measure.walkTotals(ctx, figures); err != nil {
 			return err
@@ -286,7 +314,7 @@ func (measure versionMeasure) walkTotals(ctx context.Context, figures *versionFi
 	if handle.Managed && source.kind == "local" && wholeScope(metadata.Scope) {
 		metadata = managedRunCoverage(metadata, source.root, handle.Location)
 	}
-	full, unreadOnly, err := listingCoverage(ctx, *metadata.Coverage, walked, source, true, false, handle.VolumeID)
+	full, unreadOnly, err := versionListingCoverage(ctx, metadata, walked, source, true, false, handle.VolumeID)
 	if err != nil {
 		return err
 	}

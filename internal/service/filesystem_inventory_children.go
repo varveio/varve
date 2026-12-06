@@ -106,6 +106,9 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 		}
 		level := translateInventoryKey(handle.ScopePrefix, manifest, scope)
 		result.ExcludedBelow = excludesBelow(metadata, level)
+		if handle.ScopePrefix == "" {
+			result.FolderUnreadEntries = folderUnread(inventory, metadata, level)
+		}
 		page, err = inventory.Page(limited, listing.PageRequest{Prefix: level, Token: cursor.Token, Limit: request.Limit})
 		switch {
 		case err != nil && timeLimitEnded(ctx, limited):
@@ -155,6 +158,9 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 			result.Items, err = filesystemEntries(ctx, inventory, page.Entries, nil, mounts, root)
 		} else {
 			result.Items, err = measuredFilesystemEntries(ctx, limited, inventory, level, page.Entries, metadata, root)
+		}
+		if err == nil && result.FolderUnreadEntries != nil && *result.FolderUnreadEntries > 0 {
+			markPlaces(inventory, level, result.Items)
 		}
 		restoreFilesystemEntryKeys(result.Items, manifest, handle.ScopePrefix)
 		return false, err

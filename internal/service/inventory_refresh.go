@@ -258,14 +258,13 @@ func (resolver *refreshObserverResolver) ResolveInventory(ctx context.Context, i
 			}
 			manifestPrefix = source.filesystemScope(metadata).manifestPrefix()
 		}
-		listed := localfs.Inventory{
+		listed := withUnread(localfs.Inventory{
 			Lister:            lister,
 			Excluded:          metadata.Coverage.Exclusions,
-			Unreadable:        unreadEntries(metadata),
 			UnreadEntriesOnly: handle.UnreadEntriesOnly,
 			ListedAt:          handle.PublishedAt,
 			OpenRootDevice:    rootDeviceOpener(binding, source.root),
-		}
+		}, metadata, scopedGaps(inventory, handle.ScopePrefix != ""), handle.UnreadEntriesOnly != nil)
 		if handle.ScopePrefix == "" {
 			listed.RootAllocatedBytes = manifestRootAllocatedBytes(metadata)
 		}

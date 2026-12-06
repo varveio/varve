@@ -557,8 +557,9 @@ waits unless you pass --no-wait. Putting the new inventory in use
 can change shared figures and delete older managed listings.
 
 For an unregistered folder or key prefix, Varve needs an unlimited
-live read and a managed inventory it can update. It saves changes
-only after a complete read and leaves the path unregistered.
+live read and a managed inventory it can update. It saves what it
+could read, as a lower bound, and leaves the path unregistered.
+With --require-full it saves nothing unless the read is complete.
 
 Live Bucket reads can incur request charges for the owner.
 
