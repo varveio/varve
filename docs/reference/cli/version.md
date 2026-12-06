@@ -5,7 +5,8 @@
 Print the Varve version and build details.
 
 Varve prints its version, build commit, build time and the Varve website
-without opening a record. Use varve --version to print only the first line.
+without opening a record. Use varve --version to print only the first line
+and the website.
 
 ## Usage
 

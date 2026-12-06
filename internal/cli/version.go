@@ -64,11 +64,12 @@ func (a *app) newVersionCommand(build BuildInfo) *cobra.Command {
 	return command
 }
 
-// versionLine is what varve --version prints: version's first line.
-func versionLine(build BuildInfo) string {
+// versionLines is what varve --version prints: version's first line,
+// then the website.
+func versionLines(build BuildInfo) string {
 	if info, ok := readBuildInfo(); ok {
 		build.Version = build.ModuleVersion(info)
 	}
 
-	return "varve " + printable(build.Version) + "\n"
+	return "varve " + printable(build.Version) + "\n" + homeURL + "\n"
 }

@@ -62,7 +62,7 @@ type app struct {
 // does not exist.
 func New(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
 	a := &app{read: read, write: write, now: time.Now, format: formatTable, screen: screenOf(stdout, stderr)}
-	version := versionLine(build)
+	version := versionLines(build)
 
 	root := &cobra.Command{
 		Use:           programName,
