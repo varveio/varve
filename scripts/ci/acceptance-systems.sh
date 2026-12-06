@@ -6,10 +6,12 @@
 # Every event but pull_request gets Linux, macOS and Windows. A pull request
 # gets Linux, and macOS and Windows as well when it changes something that
 # differs between them: the scenarios or their harness, CI, the dependencies,
-# a package that wraps the system, or a Go file whose name, build constraint
-# or runtime.GOOS test picks systems, before or after the change. The changes
-# are the diff from the merge base of BASE and HEAD to HEAD. Any failure on
-# the way fails the script instead of reading as no change.
+# a package that wraps the system, or a Go file that picks systems, before or
+# after the change. A Go file picks systems by its name (_windows.go,
+# _darwin_arm64_test.go), by a build constraint, or by testing runtime.GOOS
+# or storagepath.NativeWindows. The changes are the diff from the merge base
+# of BASE and HEAD to HEAD. Any failure on the way fails the script instead
+# of reading as no change.
 set -euo pipefail
 all='["ubuntu-latest", "macos-latest", "windows-latest"]'
 event=$1
@@ -23,24 +25,24 @@ head=$(git rev-parse --verify "$3^{commit}")
 merge_base=$(git merge-base "$base" "$head")
 list=$(mktemp)
 trap 'rm -f -- "$list"' EXIT
-git diff -z --no-renames --name-only "$merge_base" "$head" > "$list"
+# Each change is ":MODE MODE OLD NEW STATUS" and its path, NUL after each.
+git diff -z --raw --no-abbrev --no-renames "$merge_base" "$head" > "$list"
 
-platform='^(acceptance/|\.github/(workflows|actions)/|scripts/ci/|go\.(mod|sum)$|internal/(localfs|mounts|swathlist|fileuri|winhandle|npipe)/)|_(windows|darwin|linux|unix)(_test)?\.go$'
+platform='^(acceptance/|\.github/(workflows|actions)/|scripts/ci/|go\.(mod|sum)$|internal/(localfs|mounts|swathlist|fileuri|winhandle|npipe)/)|_(windows|darwin|linux|unix)(_[a-z0-9]+)?(_test)?\.go$'
+absent=0000000000000000000000000000000000000000
 
-# Whether a Go file at REV picks systems. A file absent at REV picks none.
+# Whether the Go source in blob ID picks systems. An absent side picks none;
+# a blob that cannot be read fails the script.
 picks() {
-    local rev=$1 path=$2 text
-    git cat-file -e "$rev:$path" 2>/dev/null || return 1
-    text=$(git show "$rev:$path") || exit 1
-    [[ $text =~ (^|$'\n')//go:build || $text == *runtime.GOOS* ]]
+    local id=$1 text
+    [[ $id != "$absent" ]] || return 1
+    text=$(git cat-file blob "$id") || exit 1
+    [[ $text =~ (^|$'\n')//go:build || $text == *runtime.GOOS* || $text == *NativeWindows* ]]
 }
 
-while IFS= read -r -d '' path; do
-    if [[ $path =~ $platform ]]; then
-        echo "$all"
-        exit 0
-    fi
-    if [[ $path == *.go ]] && { picks "$merge_base" "$path" || picks "$head" "$path"; }; then
+while IFS= read -r -d '' change && IFS= read -r -d '' path; do
+    read -r _ _ old new _ <<< "$change"
+    if [[ $path =~ $platform ]] || { [[ $path == *.go ]] && { picks "$old" || picks "$new"; }; }; then
         echo "$all"
         exit 0
     fi
