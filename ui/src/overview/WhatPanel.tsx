@@ -2,9 +2,9 @@ import { type ReactNode, useState } from "react";
 import { vocabulary } from "../api/vocabulary.gen";
 import type { Measure, PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
-import { APPARENT_SIZE, formatBytes } from "../paths/metrics";
-import { Bar, bytesOf, exactCount, measureText, PairedBands, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, Tabs, wholeOf } from "./charts";
-import { bounded, type Cost, descending, micros, type OverviewMeasure, UsdText } from "./cost";
+import { APPARENT_SIZE, formatBytes, savedSizeBound } from "../paths/metrics";
+import { Bar, boundCount, bytesOf, exactCount, measureText, PairedBands, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, Tabs, wholeOf } from "./charts";
+import { bounded, type Cost, descending, filesLabel, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
 import { type FilterLinks, type FilterName, NO_EXTENSION, readableLabel } from "./filters";
 
 type UsageRollup = NonNullable<PathUsage["types"]>;
@@ -23,20 +23,23 @@ function amountOf(part: Row, measure: OverviewMeasure) {
   return measure === "bytes" ? part.subtree.size_bytes : part.subtree.file_count;
 }
 
-/** amountText writes a part's figure in the measure, a dash for an unknown size or a count past the safe integer range. */
-function amountText(part: Measure, measure: "bytes" | "objects") {
-  if (measure === "objects") return exactCount(part.file_count) ?? "—";
+/**
+ * amountText writes a part's figure in the measure, a dash for an unknown size or a count past the
+ * safe integer range, "≥" before a lower bound (`bound`).
+ */
+function amountText(part: Measure, measure: "bytes" | "objects", bound: boolean) {
+  if (measure === "objects") return boundCount(part.file_count, bound) ?? "—";
 
-  return part.size_bytes === null ? "—" : formatBytes(part.size_bytes);
+  return part.size_bytes === null ? "—" : sizeLabel(part.size_bytes, bound);
 }
 
 /** hoverOf is a class's figures in the measures not shown: its files under Size, its size under Files, and both under Cost. */
-function hoverOf(part: Measure, measure: OverviewMeasure) {
-  const files = exactCount(part.file_count);
-  if (measure === "bytes") return files && `${files} files`;
-  if (measure === "objects") return amountText(part, "bytes");
+function hoverOf(part: Measure, measure: OverviewMeasure, bound: boolean) {
+  const files = exactCount(part.file_count) && filesLabel(part.file_count, bound);
+  if (measure === "bytes") return files;
+  if (measure === "objects") return amountText(part, "bytes", bound);
 
-  return [amountText(part, "bytes"), files && `${files} files`].filter(Boolean).join(" · ");
+  return [amountText(part, "bytes", bound), files].filter(Boolean).join(" · ");
 }
 
 /**
@@ -64,6 +67,7 @@ function ClassRows({ measure, overview }: { measure: OverviewMeasure; overview: 
   const cost = overview.estimated_storage_cost;
   const unpriced = (cost?.unpriced_objects ?? 0) > 0;
   const minimum = minimumLabel(cost);
+  const bound = savedSizeBound(overview);
 
   return <>
     <table className="overview-table">
@@ -79,10 +83,10 @@ function ClassRows({ measure, overview }: { measure: OverviewMeasure; overview: 
         {rows.map((row) => {
           const text = row.storage_class ?? "No value";
 
-          return <tr key={text} title={hoverOf(row.subtree, measure) || undefined}>
+          return <tr key={text} title={hoverOf(row.subtree, measure, bound) || undefined}>
             <td className="overview-name"><span className="overview-path" title={text}>{text}</span></td>
             <td className="overview-bar-cell"><Bar tone={measure === "objects" ? "files" : undefined} value={amountOf(row, measure)} whole={largest} /></td>
-            <td className="overview-number">{measure === "cost" ? <UsdText bounded={bounded(row.estimated_storage_cost, overview.coverage === "truncated" && overview.unread_entries_only == null)} cost={row.estimated_storage_cost} /> : amountText(row.subtree, measure)}</td>
+            <td className="overview-number">{measure === "cost" ? <UsdText bounded={bounded(row.estimated_storage_cost, bound)} cost={row.estimated_storage_cost} /> : amountText(row.subtree, measure, bound)}</td>
             <td className="overview-number overview-dim">{shareLabel(amountOf(row, measure), amountOf(overview, measure))}</td>
           </tr>;
         })}
@@ -98,9 +102,10 @@ function ClassRows({ measure, overview }: { measure: OverviewMeasure; overview: 
 /**
  * RollupRows lists a breakdown's leading labels by size, each a filter where `filter` names one;
  * `emptyLabel` names the empty label. A Filesystem's bars and shares are of its space on disk where
- * every row and the whole have one, else of the length.
+ * every row and the whole have one, else of the length. Under a truncated listing (`bound`) each
+ * count and size is a lower bound.
  */
-function RollupRows({ emptyLabel, filter, kind, links, rollup, total }: { emptyLabel: string; filter: FilterName; kind?: StorageKind; links: FilterLinks; rollup: UsageRollup; total: Measure }) {
+function RollupRows({ bound, emptyLabel, filter, kind, links, rollup, total }: { bound: boolean; emptyLabel: string; filter: FilterName; kind?: StorageKind; links: FilterLinks; rollup: UsageRollup; total: Measure }) {
   const rows = rollup.top.slice(0, 6);
   const whole = wholeOf(total, [...rollup.top.map((group) => group.subtree), rollup.other]);
   const basis = sizeBasis(kind, [...rows.map((group) => group.subtree), whole]);
@@ -111,13 +116,13 @@ function RollupRows({ emptyLabel, filter, kind, links, rollup, total }: { emptyL
       {rows.map((group) => {
         const text = group.label === "" ? emptyLabel : group.label;
 
-        return <tr key={group.label} title={measureText(group.subtree, kind)}>
+        return <tr key={group.label} title={measureText(group.subtree, kind, bound)}>
           <td className="overview-name">
             <LocationLink className="overview-path font-mono" href={links.filter(filter, group.label)} title={text}>{text}</LocationLink>
           </td>
           <td className="overview-bar-cell"><Bar value={bytesOf(group.subtree, basis)} whole={largest} /></td>
           <td className="overview-number">{shareLabel(bytesOf(group.subtree, basis), bytesOf(whole, basis))}</td>
-          <td className="overview-number overview-dim">{exactCount(group.subtree.file_count) ?? "—"}</td>
+          <td className="overview-number overview-dim">{boundCount(group.subtree.file_count, bound) ?? "—"}</td>
         </tr>;
       })}
     </tbody>
@@ -156,7 +161,7 @@ export function WhatPanel({ kind, links, measure, overview, readTypes, types, ty
 
   return <Panel control={<Tabs<WhatTab> label="What the files are" names={tabs} onChange={choose} oneLine selected={tab} />} id="overview-what" span={tabs.length === 1 && tab === "classes" ? 12 : undefined} title="What the files are">
     {tab === "types" && readTypes && !types && typesStatus}
-    {tab === "types" && types && <RollupRows emptyLabel={NO_EXTENSION} filter="o.type" kind={kind} links={links} rollup={types} total={total} />}
+    {tab === "types" && types && <RollupRows bound={savedSizeBound(overview)} emptyLabel={NO_EXTENSION} filter="o.type" kind={kind} links={links} rollup={types} total={total} />}
     {tab === "classes" && <ClassRows measure={measure} overview={overview} />}
     {rollup && <p className="overview-note">
       {tab === "types" && vocabulary["types"].sentence}
@@ -169,9 +174,10 @@ export function WhatPanel({ kind, links, measure, overview, readTypes, types, ty
 /**
  * SizesPanel is File size: the typical file, then each size band's share of files and of bytes,
  * each band a filter. The bands are classed by the length of their files; a Filesystem's bytes are
- * its space on disk where every band has one, else the length, as the legend names them.
+ * its space on disk where every band has one, else the length, as the legend names them. Under a
+ * truncated listing (`bound`) the figures behind the shares are lower bounds.
  */
-export function SizesPanel({ bands, combined, kind, links, median, status, toggle, total }: { combined?: boolean; bands: UsageGroup[] | undefined; kind?: StorageKind; links: FilterLinks; median: number | null | undefined; status?: ReactNode; toggle?: PanelToggle; total: Measure }) {
+export function SizesPanel({ bands, bound = false, combined, kind, links, median, status, toggle, total }: { combined?: boolean; bands: UsageGroup[] | undefined; bound?: boolean; kind?: StorageKind; links: FilterLinks; median: number | null | undefined; status?: ReactNode; toggle?: PanelToggle; total: Measure }) {
   if (!bands) return <Panel id="overview-size" title="File size" toggle={toggle}>{status}</Panel>;
 
   const shown = bands.filter((band) => band.subtree.file_count !== 0);
@@ -184,6 +190,7 @@ export function SizesPanel({ bands, combined, kind, links, median, status, toggl
     <PairedBands
       bands={shown.map((band) => ({ href: links.filter("o.size", band.label), key: band.label, label: readableLabel(band.label), subtree: band.subtree }))}
       basis={basis}
+      bound={bound}
       kind={kind}
       label="Files and bytes by size"
       total={whole}

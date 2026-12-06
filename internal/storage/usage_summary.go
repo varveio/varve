@@ -301,7 +301,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	} else {
 		summary.setCoverage(handle, run.UnreadEntries, coverage)
 	}
-	if result.UncertainBoundary {
+	if result.UncertainBoundary || result.UncountedEntries > 0 {
 		summary.Truncated, summary.UnreadEntriesOnly = true, nil
 	}
 	if child != "" || filesystem && path == handle.ScopePrefix && path != "" {

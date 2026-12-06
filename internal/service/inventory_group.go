@@ -284,7 +284,11 @@ func groupListing(ctx context.Context, id extid.StorageID, selection storage.Gro
 				}
 			}
 			measuredFile := entry.Kind == listing.KindFile && !namesOnly
-			if measuredFile && !hasGroupFileIdentity(entry) {
+			if id.Type == extid.Filesystem && !namesOnly && !usage.Identified(entry) {
+				// As the usage report and a refresh: an entry the listing
+				// cannot identify, a symbolic link without its link count
+				// as a file, is in no figure and leaves its owner a lower
+				// bound.
 				if figure != nil {
 					figure.Truncated = true
 				}
@@ -388,12 +392,6 @@ func markListed(id extid.StorageID, own map[string]*storage.GroupOwn, entry list
 		}
 	}
 	return owner, registered
-}
-
-// hasGroupFileIdentity applies the refresh tally's identity requirement
-// independently of whether the entry has an allocation.
-func hasGroupFileIdentity(entry listing.Entry) bool {
-	return entry.Links != nil && (*entry.Links == 1 || (*entry.Links > 1 && entry.Device != nil && entry.Inode != nil))
 }
 
 type groupLinkClaim struct {

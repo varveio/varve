@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { RESOLUTIONS, type Resolution } from "../navigation";
 import { formatBytes } from "../paths/metrics";
 import { type Band, basisName, bytesOf, Columns, type MeasureKey, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, wholeOf } from "./charts";
-import { filesLabel } from "./cost";
+import { filesLabel, sizeLabel } from "./cost";
 import { type FilterLinks, instantLabel, periodLabel } from "./filters";
 
 const RESOLUTION_NAMES: Record<Resolution, string> = { hour: "Hour", day: "Day", week: "Week", month: "Month", quarter: "Quarter", year: "Year" };
@@ -92,9 +92,9 @@ function ResolutionControl({ chosen, links, used }: { chosen: Resolution | undef
  * ModifiedPanel is Last modified: what was modified in the last 30 days, then the files by the
  * timeline's unit, each bar zooming into its period, and a link to the files older than the first.
  * A Filesystem's bars and amounts are its space on disk where every bin has one, else the length,
- * named so under the bars.
+ * named so under the bars. Under a truncated listing (`bound`) its amounts are lower bounds.
  */
-export function ModifiedPanel({ ages, chosen, kind, links, measure, status, subtree, timeline, toggle }: { ages: PathUsage["ages"]; chosen: Resolution | undefined; kind?: StorageKind; links: FilterLinks; measure: MeasureKey; status?: ReactNode; subtree: Measure; timeline: PathUsage["timeline"]; toggle?: PanelToggle }) {
+export function ModifiedPanel({ ages, bound = false, chosen, kind, links, measure, status, subtree, timeline, toggle }: { ages: PathUsage["ages"]; bound?: boolean; chosen: Resolution | undefined; kind?: StorageKind; links: FilterLinks; measure: MeasureKey; status?: ReactNode; subtree: Measure; timeline: PathUsage["timeline"]; toggle?: PanelToggle }) {
   if (!timeline) return <Panel id="overview-modified" title="Last modified" toggle={toggle}>{status}</Panel>;
 
   const { bins, older, resolution } = timeline;
@@ -110,13 +110,13 @@ export function ModifiedPanel({ ages, chosen, kind, links, measure, status, subt
   return <Panel control={<ResolutionControl chosen={chosen} links={links} used={resolution} />} id="overview-modified" title="Last modified" toggle={toggle}>
     {recent && subtree.file_count !== null && subtree.file_count > 0 && <p className="overview-takeaway">{recent.unknown ? "No known recent changes" : recent.files === 0 ? "Nothing modified in the past 30 days" : `${recent.text} (${recent.share}) last modified in the past 30 days`}</p>}
     {bands.length > 0 && <>
-      <Columns axis={[bands[0].label, bands[bands.length - 1].label]} bands={bands} basis={basis} kind={kind} label={`Files by ${resolution} of last modification`} measure={measure} />
+      <Columns axis={[bands[0].label, bands[bands.length - 1].label]} bands={bands} basis={basis} bound={bound} kind={kind} label={`Files by ${resolution} of last modification`} measure={measure} />
       <p className="overview-note">
         {measure === "bytes" ? basisName(kind, basis) : "Files"} by {resolution}{chosen === undefined && " (auto)"}, in UTC. Click a bar to zoom into it.
       </p>
     </>}
     {older.file_count !== null && older.file_count > 0 && bins.length > 0 && <LocationLink className="overview-more" href={links.filters({ "o.before": bins[0].start, "o.from": undefined })}>
-      {older.file_count.toLocaleString()} older {older.file_count === 1 ? "file" : "files"} ({formatBytes(bytesOf(older, basis))}) before {instantLabel(bins[0].start)}
+      {bound ? "≥" : ""}{older.file_count.toLocaleString()} older {older.file_count === 1 ? "file" : "files"} ({sizeLabel(bytesOf(older, basis), bound)}) before {instantLabel(bins[0].start)}
     </LocationLink>}
     <p className="overview-note">
       Files in the inventory, by write date. {vocabulary["inventory-date"].sentence}

@@ -32,13 +32,24 @@ the path, which may be in what the listing left out.
 
 ## coverage
 
-One answer has
-another coverage than its inventory: that of a path above
+Two answers have
+another coverage than their inventory. One is that of a path above
 the prefix of an imported listing of one prefix, which is
 `truncated` without `unread_entries_only` whatever that
 listing's own coverage, since the listing has only a part
 of what is under the path (`importInventory`, *Read usage above the
-prefix* in spec/api/importInventory-reads.md). A
+prefix* in spec/api/importInventory-reads.md). The other is
+an answer that leaves out an entry at or under the path
+because the listing cannot identify it: an entry whose kind
+the listing did not read, or a file without the link count,
+or with several links without the device and inode, that
+tell its names apart. Such an entry is in no `Measure` and no
+part but `kinds`, which counts it by its kind, one whose kind
+was not read as `other`, and the answer
+is `truncated` without `unread_entries_only` whatever the
+inventory's coverage, as a refresh truncates for it. A
+machine's usage does the same for such an entry of any of
+its `inputs`. A
 machine's usage
 reads several inventories, those of its `inputs`, and its
 coverage is of them all: `truncated` when the listing of any

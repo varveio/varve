@@ -6,6 +6,7 @@ package usage
 import (
 	"bytes"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -348,5 +349,66 @@ func TestFilesystemMeasurePartitionsHardLinks(t *testing.T) {
 				t.Fatalf("leaf children = %+v, want none", children)
 			}
 		})
+	}
+}
+
+// TestWalkedLinksLengthsLeavesOutWhatTheListingCannotIdentify reads a
+// links-tier listing of a Windows system drive: a locked file whose own
+// handle swath could not open, with no link count and no device, and an
+// entry of kind unknown. The report is not refused: both are left out of
+// every figure but Kinds, as a refresh leaves them out, and counted in
+// UncountedEntries whatever the filter keeps, so a caller can mark the
+// figures a lower bound. A listing of another tier, whose files have no
+// link count because the tier reads none, is refused.
+func TestWalkedLinksLengthsLeavesOutWhatTheListingCannotIdentify(t *testing.T) {
+	device := uint64(1)
+	sized := func(entry listing.Entry, length int64) listing.Entry {
+		entry.Size = &length
+		return entry
+	}
+	locked := sized(localEntry("Windows/DumpStack.log.tmp", 4096, nil), 5)
+	locked.Links = nil
+	entries := entryWalker{
+		localEntry("Windows/", 0, &device),
+		locked,
+		sized(localEntry("Windows/ok.dll", 4096, &device), 10),
+		{Key: []byte("Windows/unknown"), Kind: listing.KindUnknown},
+	}
+	slices.SortFunc(entries, func(left, right listing.Entry) int { return bytes.Compare(left.Key, right.Key) })
+
+	for _, filter := range []Filter{{}, {Type: pointer("tmp")}} {
+		run := Run{Objects: WalkedLinksLengths(entries, NewBounds(entries, &device)), ID: "run", PublishedAt: published, RootAllocatedBytes: pointer(int64(0))}
+		request := Request{Parts: AllParts, FilesystemMeasures: true, Components: true, Ranking: RankByAllocation, Filter: filter}
+		result, err := Compute(t.Context(), run, request)
+		if err != nil {
+			t.Fatalf("filter %+v: %v, want figures without the entries the listing cannot identify", filter, err)
+		}
+		if result.UncountedEntries != 2 {
+			t.Errorf("filter %+v: uncounted entries = %d, want the locked file and the unknown entry", filter, result.UncountedEntries)
+		}
+		if filter.Type != nil {
+			if result.Total != (Measure{}) {
+				t.Errorf("total of the .tmp files = %+v, want none counted", result.Total)
+			}
+			continue
+		}
+		// ok.dll, with the root's and Windows/'s own blocks, both 0.
+		want := Measure{Objects: 1, Bytes: 10, Allocation: Allocation{Bytes: 4096, Known: 3}}
+		if result.Total != want || result.Scoped != want {
+			t.Errorf("total = %+v, scoped = %+v, want %+v", result.Total, result.Scoped, want)
+		}
+	}
+
+	stat := Run{Objects: WalkedLengths(entries, NewBounds(entries, &device)), ID: "run", PublishedAt: published}
+	if _, err := Compute(t.Context(), stat, Request{FilesystemMeasures: true, Components: true}); !errors.Is(err, ErrIdentityUnknown) {
+		t.Fatalf("stat-tier read = %v, want %v", err, ErrIdentityUnknown)
+	}
+	unknownOnly := entryWalker{entries[0], entries[2], entries[3]}
+	if name := string(entries[2].Key); name != "Windows/ok.dll" {
+		t.Fatalf("entries in order = %q, want ok.dll third", name)
+	}
+	result, err := Compute(t.Context(), Run{Objects: WalkedLengths(unknownOnly, nil), ID: "run", PublishedAt: published}, Request{FilesystemMeasures: true, Components: true})
+	if err != nil || result.UncountedEntries != 1 {
+		t.Fatalf("stat-tier read of an unknown entry = (%d uncounted, %v), want it left out", result.UncountedEntries, err)
 	}
 }

@@ -4,6 +4,7 @@
 package server
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -260,22 +261,30 @@ func analysisHints(result usage.Result, address func(string) string) map[string]
 	return hints
 }
 
+// analysisKinds is the kinds part in the order of EntryKind. An entry of
+// a kind the listing did not read is `other`, as listEntries lists it.
 func analysisKinds(groups []usage.Group) []apiv1.UsageKind {
 	order := [...]struct {
-		label string
-		kind  apiv1.EntryKind
+		labels []string
+		kind   apiv1.EntryKind
 	}{
-		{"file", apiv1.EntryKindFile},
-		{"dir", apiv1.EntryKindDirectory},
-		{"symlink", apiv1.EntryKindSymlink},
-		{"other", apiv1.EntryKindOther},
+		{[]string{"file"}, apiv1.EntryKindFile},
+		{[]string{"dir"}, apiv1.EntryKindDirectory},
+		{[]string{"symlink"}, apiv1.EntryKindSymlink},
+		{[]string{"other", "unknown"}, apiv1.EntryKindOther},
 	}
 	rows := make([]apiv1.UsageKind, 0, len(groups))
 	for _, entry := range order {
+		var count int64
+		found := false
 		for _, group := range groups {
-			if group.Label == entry.label {
-				rows = append(rows, apiv1.UsageKind{Kind: entry.kind, EntryCount: group.Objects})
+			if slices.Contains(entry.labels, group.Label) {
+				count += group.Objects
+				found = true
 			}
+		}
+		if found {
+			rows = append(rows, apiv1.UsageKind{Kind: entry.kind, EntryCount: count})
 		}
 	}
 

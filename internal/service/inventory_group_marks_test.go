@@ -128,3 +128,41 @@ func TestGroupListedPaths(t *testing.T) {
 		}
 	}
 }
+
+// A group counts no entry the listing cannot identify, as the usage report
+// of the same path does: two names of one symbolic link without a link
+// count, and an entry of kind unknown, add no space on disk, and leave the
+// figure a lower bound. A listing of names alone, which records no link
+// count for anything, still counts its entries.
+func TestGroupLeavesOutWhatTheListingCannotIdentify(t *testing.T) {
+	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
+	selection := storage.GroupInventory{Paths: []string{"data"}, Matches: []string{"data"}}
+	device := uint64(7)
+	symlink := func(key string) listing.Entry {
+		return listing.Entry{Key: []byte(key), Kind: listing.KindSymlink, AllocatedBytes: new(int64(4096)), Device: &device, Inode: new(uint64(9))}
+	}
+	entries := []listing.Entry{
+		measuredEntry("data/", 0, &device, 1, 1, false),
+		measuredEntry("data/a", 4096, &device, 1, 2, false),
+		symlink("data/link"),
+		symlink("data/link-again"),
+		{Key: []byte("data/odd"), Kind: listing.KindUnknown, AllocatedBytes: new(int64(4096))},
+	}
+
+	own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries}, nil, "", nil, 0, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	figure := own["data"]
+	if figure.Files != 1 || figure.AllocatedBytes == nil || *figure.AllocatedBytes != 4096 || figure.KnownAllocatedBytes != 4096 || !figure.Truncated {
+		t.Fatalf("figure = %+v (%v bytes on disk), want data/a alone, 4096 bytes on disk, truncated", figure, deref(figure.AllocatedBytes))
+	}
+
+	names, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries[:3]}, nil, "", nil, 0, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names["data"].Files != 1 || names["data"].Truncated {
+		t.Fatalf("names-only figure = %+v, want data/a counted and no mark", names["data"])
+	}
+}
