@@ -84,6 +84,7 @@ func (s *session) waitListing(ctx context.Context, inventory apiv1.Inventory, sl
 			}
 			inventory = *answer.response.JSON200
 			body = answer.response.Body
+			progress.observe(inventory)
 
 			pause = min(2*pause, lastPoll)
 			poll.Reset(pause)
@@ -251,9 +252,55 @@ type listingProgress struct {
 	began time.Time
 	shown bool
 
-	// The entries and the time of the last frame, from which the rate.
+	// The attempt, the entries and the time of the listing's last new
+	// progress report, and the rate between the last two, which a frame
+	// repeats until the next report: frames are drawn more often than the
+	// listing reports. rated is false until an attempt has two reports
+	// whose times follow each other; reported is whether the last answer
+	// carried progress at all.
+	attempt     int
+	started     time.Time
 	lastEntries int64
-	lastAt      time.Time
+	lastReport  time.Time
+	rate        float64
+	rated       bool
+	reported    bool
+}
+
+// observe takes inventory, an answer of the listing, into the rate. A
+// wait gives it every answer, so that a report no frame drew still counts;
+// the same report again changes nothing. Another attempt, fewer entries,
+// or a report whose time does not follow the last one's begins the rate
+// again from that report.
+func (p *listingProgress) observe(inventory apiv1.Inventory) {
+	attempt, started := 0, time.Time{}
+	if inventory.Attempt != nil {
+		attempt = *inventory.Attempt
+	}
+	if inventory.AttemptStartedAt != nil {
+		started = inventory.AttemptStartedAt.Time
+	}
+	if attempt != p.attempt || !started.Equal(p.started) {
+		p.attempt, p.started = attempt, started
+		p.lastEntries, p.lastReport, p.rated = 0, time.Time{}, false
+	}
+
+	progress := inventory.Progress
+	p.reported = progress != nil
+	if progress == nil {
+		return
+	}
+
+	entries, report := progress.EntryCount, progress.UpdatedAt.Time
+	switch {
+	case entries == p.lastEntries && report.Equal(p.lastReport):
+		return
+	case p.lastReport.IsZero() || entries < p.lastEntries || !report.After(p.lastReport):
+		p.rated = false
+	default:
+		p.rate, p.rated = float64(entries-p.lastEntries)/report.Sub(p.lastReport).Seconds(), true
+	}
+	p.lastEntries, p.lastReport = entries, report
 }
 
 // listingProgress is the waiting line of a wait for the listing of the
@@ -306,10 +353,18 @@ func eraseFrame(writer io.Writer) {
 
 // fields are a frame's fields at now, most important first, as swath
 // list's: the phase and the storage, the entries listed, their figure
-// (frameFigure), the time waited, and the rate since the last frame with
-// the listing's average. Like swath's, no percentage and no time left: a
-// listing has no denominator.
+// (frameFigure), the time waited, and the rate between the listing's last
+// two progress reports (observe) with the listing's average. The rate is
+// measured over the reports' own times, never the frames': a frame drawn
+// between two reports repeats the last rate, where the entries of a whole
+// report counted over one frame would show a rate too high, and the
+// frames before the next report a rate of 0. Without two such reports of
+// this attempt, and when the answer has no progress, the rate is the
+// average. Like swath's, no percentage and no time left: a listing has no
+// denominator.
 func (p *listingProgress) fields(inventory apiv1.Inventory, now time.Time) []string {
+	p.observe(inventory)
+
 	var entries int64
 	figure := frameFigure(inventory.StorageID, inventory.Progress)
 	average := 0.0
@@ -322,10 +377,9 @@ func (p *listingProgress) fields(inventory apiv1.Inventory, now time.Time) []str
 		}
 	}
 	rate := average
-	if !p.lastAt.IsZero() && now.After(p.lastAt) {
-		rate = float64(entries-p.lastEntries) / now.Sub(p.lastAt).Seconds()
+	if p.rated && p.reported {
+		rate = p.rate
 	}
-	p.lastEntries, p.lastAt = entries, now
 
 	noun := "entries"
 	if entries == 1 {

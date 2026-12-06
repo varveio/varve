@@ -69,9 +69,10 @@ For a Bucket, show their size, leaving it out while it is zero.
 For a Filesystem, show their space on disk with `on disk` after it.
 Show `0 B on disk` when it is nothing and `— on disk` while it is unknown, including before the first progress.
 
-The line shows the time the command has waited and the entries a second since the last line.
+The line shows the time the command has waited and the entries a second between the listing's last two progress reports, by the reports' own times.
+A line drawn before the next report repeats that rate.
 It also shows the listing's average, its entries over the time it had run at its last progress.
-The first line has no line before it and shows the average for both.
+The line shows the average for both until the attempt has two reports, when the last report's time does not follow the one before, and when the listing has no progress to show.
 
 A line leaves out whole parts at its end rather than pass the width of the terminal.
 `NO_COLOR`, `--no-color` and `TERM=dumb` stop its color.
