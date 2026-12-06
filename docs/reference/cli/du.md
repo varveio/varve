@@ -20,9 +20,6 @@ On a terminal, Varve can show a tree of the largest items. Use
 --depth for folder totals or --by class for Bucket storage
 classes.
 
-For coverage and lower bounds, see
-https://varve.io/docs/concepts/coverage
-
 ## Usage
 
 ```text

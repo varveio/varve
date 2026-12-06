@@ -9,9 +9,6 @@
       measurement. In the default output, Varve can also estimate Bucket
       storage cost from the inventory in use. The command leaves the
       record as it is.
-
-      For coverage and lower bounds, see
-      https://varve.io/docs/concepts/coverage
     columns:
       row: 'TSV shows the registered path in the same columns as the nearest-path list. [Rules](spec/cli/commands/show.md#the-tsv-row).'
     arguments:
