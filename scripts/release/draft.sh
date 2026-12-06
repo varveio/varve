@@ -54,7 +54,12 @@ prepare)
             flags+=(--notes-file "$notes")
         fi
         gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${flags[@]}"
-        id=$(list | release_id)
+        # The list can lag the creation: ask again before giving up.
+        for _ in 1 2 3 4 5 6; do
+            id=$(list | release_id)
+            [[ -z $id ]] || break
+            sleep "${DRAFT_LIST_WAIT:-5}"
+        done
     fi
     [[ $id =~ ^[0-9]+$ ]] || fail "no release ID for $tag"
     check_draft
