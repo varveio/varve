@@ -1,6 +1,6 @@
 # Varve
 
-**`du` for S3, GCS, Azure, and local disks, with estimated prefix costs and a local record of what each path is for. Read-only, one Go binary.**
+**Storage inventory and metadata record for S3, GCS, Azure, and filesystems — `du`, estimated prefix costs, filename templates, and inheritable tags over Parquet and SQLite. Read-only, one Go binary.**
 
 Varve can read a folder or bucket prefix live, or save a listing as an inventory
 (sorted Parquet files on your machine) so repeat queries run offline. You can see
@@ -29,9 +29,7 @@ check it against `SHA256SUMS` and put `varve` on your `PATH`.
 See [tested platforms](docs/guide/known-limits.md#windows-arm64-lacks-a-native-ci-run)
 or [build from source](CONTRIBUTING.md#build).
 
-For a step-by-step introduction, see [First time here in the user guide](docs/guide/README.md#first-time-here).
-You can also read the [hosted docs](https://varve.io/docs).
-Then choose an example below. Replace `./code` with an existing folder below its mount point.
+Once installed, pick an example below (replace `./code` with an existing folder below its mount point), or read [First time here](docs/guide/README.md#first-time-here) and the [hosted docs](https://varve.io/docs).
 
 | Start here | Run in order |
 | --- | --- |
@@ -169,7 +167,7 @@ own private buckets on AWS, GCS, Azure, or S3-compatible stores, see
 
 ## Your own disk
 
-The same commands work on local filesystems. This small example uses three
+The same commands work on filesystems (local disks, external drives, and mounted network shares). This small example uses three
 project folders under `~/code`. Adding that folder under the name `home`
 records its whole filesystem. With live listing on and no inventory in use,
 `du` walks the folder you ask about and saves nothing.
@@ -253,12 +251,12 @@ at a server, writes go to the server's record
 
 - **`du`, `ncdu`, `s5cmd du`, `rclone ncdu`:** Fast ways to inspect a tree right
   now, and `ncdu -o` can save a local export to revisit later. Varve uses one
-  workflow across local disks and S3/GCS/Azure buckets, adds monthly storage
+  workflow across filesystems and S3/GCS/Azure buckets, adds monthly storage
   cost estimates per prefix, and keeps descriptions and inheritable tags that
   survive re-listing.
 - **Provider dashboards and prefix cost reports:** Show storage usage and cost
   within one cloud provider, often with extra setup or depth limits. Varve reads names and metadata across
-  providers and local disks. It groups sizes and costs by the owners or tags
+  providers and filesystems. It groups sizes and costs by the owners or tags
   you define at any depth.
 - **Native bucket and object tags:** Mutate the storage itself and do not
   inherit across prefixes. Varve keeps tags in your local record, touches
@@ -288,8 +286,8 @@ at a server, writes go to the server's record
   listing works offline. Apache-2.0, no sign-up, no telemetry, everything stays on your
   machine (v0.1, tested on Linux and macOS; builds for Linux, macOS, and Windows).
 - **Record + inventory.** The record tracks registered paths, descriptions, and
-  tags. An inventory saves a listing for repeated or offline reads. On a local
-  disk or [supported bucket](docs/guide/see-sizes.md#buckets-you-can-read-live) with live listing on, you can also read sizes and estimated bucket costs directly
+  tags. An inventory saves a listing for repeated or offline reads. On a
+  filesystem or [supported bucket](docs/guide/see-sizes.md#buckets-you-can-read-live) with live listing on, you can also read sizes and estimated bucket costs directly
   ([the record and the inventory](docs/internals/model.md)).
 - **Notes stay separate from measurements.** Refreshing an inventory updates
   sizes and costs without ever modifying a description or tag.
