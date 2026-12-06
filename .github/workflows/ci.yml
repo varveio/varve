@@ -124,12 +124,18 @@ jobs:
             'format fs=ntfs quick label=acceptance'
             'assign letter=V'
           ) | Set-Content -Encoding ascii $script
+          # The storage service writes WPSettings.dat, which only SYSTEM can
+          # read, into each drive it sees mounted.
+          Stop-Service StorSvc -Force -ErrorAction SilentlyContinue
           diskpart /s $script
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Windows makes System Volume Information on every NTFS drive and
           # lets only SYSTEM read it. This drive is the job's own.
-          takeown /f 'V:\System Volume Information' /a /r /d y | Out-Null
-          icacls 'V:\System Volume Information' /grant 'Administrators:(OI)(CI)F' /t /q
+          $svi = 'V:\System Volume Information'
+          takeown /f $svi /a /r /d y | Out-Null
+          icacls $svi /grant 'Administrators:(OI)(CI)F' /t /q
+          Get-ChildItem -Force -Recurse $svi | Where-Object { -not $_.PSIsContainer } |
+            ForEach-Object { [IO.File]::ReadAllBytes($_.FullName).Length | Out-Null; $_.FullName }
           New-Item -ItemType Directory 'V:\tmp' | Out-Null
           Get-ChildItem -Force V:\
       # Temporary: where a whole listing of the drive finds entries it
@@ -150,7 +156,7 @@ jobs:
           cat list.json
           loc=$(jq -er '.items[0].location' list.json)
           jq '.extensions.swath.coverage' "$loc/manifest.json"
-          jq -r '.extensions.swath.coverage.unread[]?.key_base64' "$loc/manifest.json" | while read -r k; do printf '%s\n' "$k" | base64 -d; echo; done
+          jq -r '.extensions.swath.coverage.unread[]?.key_base64' "$loc/manifest.json" | while read -r k; do printf '%s' "$k" | base64 -d; echo; done
           cmd //c dir //a //s V:\\ | head -60 || true
           cd / && rm -rf /v/diag
       - name: Acceptance
