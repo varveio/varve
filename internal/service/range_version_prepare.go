@@ -198,7 +198,9 @@ func (prepare *rangePrepare) prepareWalk(ctx context.Context, live *source.Sourc
 // read's figure of its folder is truncated only for entries it could not
 // count (ObservationRecord.UnreadEntriesOnly), and the ranges the version
 // replaced record exactly that many, by their places or, past swath's
-// bound, by their count (reader.RefreshedRange.Unreadable). A nested mount
+// bound, by their count (reader.RefreshedRange.Unreadable), or, for a
+// read split around the listing's own output folder, as an unknown count
+// in every piece. A nested mount
 // swath records among the places (reader.UnreadOtherDevice) is none of
 // them: the tally counts it as a nested mount. The tally counts a file it
 // could not size or identify among those entries, and swath records no
@@ -213,9 +215,12 @@ func (prepare *rangePrepare) recordsLeftOut(read storage.PathRead, version refre
 	// Swath splits the read's range around the listing's own output
 	// folder, and gives each piece the places that bear on it, or, past its
 	// bound, the read's whole count: a place, and that count, are counted
-	// once.
+	// once. A piece of a split read past the bound records no count, the
+	// count of the read being unknown in it: every piece then says so,
+	// and records that the read left something out, which the read counts.
 	places := map[string]bool{}
 	var counted *int64
+	unknown := false
 	for _, replaced := range version.Replaced {
 		switch {
 		case !replaced.UnreadTruncated:
@@ -225,12 +230,15 @@ func (prepare *rangePrepare) recordsLeftOut(read storage.PathRead, version refre
 				}
 			}
 		case replaced.Unreadable == nil:
-			return false
+			unknown = true
 		case counted != nil && *counted != *replaced.Unreadable:
 			return false
 		default:
 			counted = replaced.Unreadable
 		}
+	}
+	if unknown {
+		return counted == nil && len(places) == 0 && len(version.Replaced) > 1 && *folder.UnreadEntriesOnly > 0
 	}
 	recorded := int64(len(places))
 	if counted != nil {

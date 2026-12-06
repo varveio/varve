@@ -62,8 +62,12 @@ func OwnOutputFolders(metadata reader.Metadata) []string {
 // ReadAgain reports whether the refreshed ranges of metadata, with every
 // key under the listing's own output folders (OwnOutputFolders) and each
 // folder's name without its "/", which a refresh around them leaves out by
-// design and never restates, together
-// hold key and, for a folder's key ("a/b/"), every key below it.
+// design and never restates, together hold key and every key below it:
+// for a folder's key ("a/b/") the keys that begin with it, and for a key
+// without "/" ("a/b"), which a listing records for an entry it could not
+// tell the kind of, that key and, as it may be a folder, every key that
+// begins with "a/b/" too. A refresh below such an entry restates its key
+// alone, which proves nothing beside the folder it read.
 func ReadAgain(metadata reader.Metadata, key []byte) bool {
 	ranges := slices.Clone(metadata.RefreshedRanges)
 	for _, folder := range OwnOutputFolders(metadata) {
@@ -72,12 +76,19 @@ func ReadAgain(metadata reader.Metadata, key []byte) bool {
 			reader.RefreshedRange{StartKey: []byte(name), EndKey: append([]byte(name), 0)},
 			reader.RefreshedRange{StartKey: []byte(folder), EndKey: append([]byte(name), '/'+1)})
 	}
-	end := append(bytes.Clone(key), 0)
-	if bytes.HasSuffix(key, []byte("/")) {
-		end = append(bytes.Clone(key[:len(key)-1]), '/'+1)
-	}
 	slices.SortFunc(ranges, func(left, right reader.RefreshedRange) int { return bytes.Compare(left.StartKey, right.StartKey) })
-	at := key
+
+	if bytes.HasSuffix(key, []byte("/")) {
+		return coversKeys(ranges, key, append(bytes.Clone(key[:len(key)-1]), '/'+1))
+	}
+	return coversKeys(ranges, key, append(bytes.Clone(key), 0)) &&
+		coversKeys(ranges, append(bytes.Clone(key), '/'), append(bytes.Clone(key), '/'+1))
+}
+
+// coversKeys reports whether ranges, sorted by their start, together hold
+// every key from start up to end.
+func coversKeys(ranges []reader.RefreshedRange, start, end []byte) bool {
+	at := start
 	for _, refreshed := range ranges {
 		if bytes.Compare(refreshed.StartKey, at) > 0 {
 			break

@@ -238,7 +238,9 @@ func recordsPlaces(metadata reader.Metadata) bool {
 // It is nil unless the listing records the place of each entry it could
 // not read (reader.Coverage.Located) and every place bearing on the
 // folder is recorded: then any of the version's unread entries may lie
-// there, as for a listing that records them by their count alone.
+// there, as for a listing that records them by their count alone. It is
+// nil too for a folder at or under a key the listing left out by design
+// (view.Gaps.Excluded), where the listing proves nothing.
 func folderUnread(inventory swathsource.Lister, metadata reader.Metadata, key []byte) *int64 {
 	gaps := inventoryGaps(inventory)
 	if gaps == nil || !metadata.Coverage.Located() || len(scopeKey(metadata)) > 0 {
@@ -246,6 +248,13 @@ func folderUnread(inventory swathsource.Lister, metadata reader.Metadata, key []
 	}
 	found, err := gaps.Gaps(key, true)
 	if err != nil || found.Unlocated || found.UnlocatedOtherDevice {
+		return nil
+	}
+	// The listing proves nothing at or under a key it left out by design,
+	// its own output folder among them: a folder there is not full, whatever
+	// its count. A folder that holds one is, as the listing's own figures
+	// leave it out.
+	if slices.ContainsFunc(found.Excluded, func(excluded []byte) bool { return bytes.HasPrefix(key, excluded) }) {
 		return nil
 	}
 	count := int64(len(found.Unread))

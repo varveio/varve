@@ -6,6 +6,7 @@
 package service
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -223,5 +224,33 @@ func TestInventoryReadInTheInventorysFolderKeepsWhatItHad(t *testing.T) {
 	}
 	if got := folder.observation(t, inside); got != nil {
 		t.Fatalf("%s = %v, want no figure, as before", inside, got)
+	}
+}
+
+// TestUnregisteredFolderHoldingVarvesHomeWithManyUnreadFolders refreshes
+// top, which is not registered and holds Varve's home, with more folders
+// it cannot open than swath records by their places: swath splits the
+// read around the inventory's own folder and records it in each piece by
+// an unknown count. The read still publishes, truncated, as without the
+// split.
+func TestUnregisteredFolderHoldingVarvesHomeWithManyUnreadFolders(t *testing.T) {
+	folder := newOwnFolder(t)
+	const many = 1001
+	for index := range many {
+		locked := filepath.Join(folder.work, "top", "many", fmt.Sprintf("d%04d", index))
+		if err := os.MkdirAll(filepath.Join(locked, "inside"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		denyCoverageRead(t, locked)
+	}
+	before := folder.result(t)["manifest_digest"]
+
+	status, raw, answer := folder.refresh(t, "top", `{}`)
+	if status != http.StatusOK {
+		t.Fatalf("refresh = %d %s, want it written into the inventory", status, raw)
+	}
+	assertUnreadCoverage(t, answer, "truncated", many)
+	if result := folder.result(t); result["coverage"] != "truncated" || result["manifest_digest"] == before {
+		t.Fatalf("inventory = %v, want a new truncated version", result)
 	}
 }

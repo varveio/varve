@@ -4,6 +4,7 @@
 package service
 
 import (
+	"bytes"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -11,8 +12,11 @@ import (
 	"time"
 
 	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/swath/reader/view"
 	"github.com/varveio/swath/refresh"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
 )
 
 // ownPieces are the ranges swath records for one read of top/ split
@@ -73,7 +77,8 @@ func TestVersionUnreadCountsAReadSplitAroundTheOwnFolderOnce(t *testing.T) {
 // TestRecordsLeftOutCountsAPlaceInBothPiecesOnce: a version split around
 // the own folder records the read's one place in each piece, and records
 // exactly the one entry the read left out. Pieces of a read past swath's
-// bound keep no count, and record no exact count.
+// bound each record an unknown count, which records what the read left
+// out; one range with no count does not.
 func TestRecordsLeftOutCountsAPlaceInBothPiecesOnce(t *testing.T) {
 	prepare := &rangePrepare{allowUnread: true}
 	one := int64(1)
@@ -82,8 +87,11 @@ func TestRecordsLeftOutCountsAPlaceInBothPiecesOnce(t *testing.T) {
 	if !prepare.recordsLeftOut(read, refresh.Result{Replaced: ownPieces([]reader.Unread{locked}, false, nil)}) {
 		t.Fatal("recordsLeftOut refused a version that records the one place, in both pieces")
 	}
-	if prepare.recordsLeftOut(read, refresh.Result{Replaced: ownPieces(nil, true, nil)}) {
-		t.Fatal("recordsLeftOut took pieces of a read past the bound, which keep no count")
+	if !prepare.recordsLeftOut(read, refresh.Result{Replaced: ownPieces(nil, true, nil)}) {
+		t.Fatal("recordsLeftOut refused pieces of a read past the bound, each with an unknown count")
+	}
+	if prepare.recordsLeftOut(read, refresh.Result{Replaced: ownPieces(nil, true, nil)[:1]}) {
+		t.Fatal("recordsLeftOut took a read that is not split, with no count")
 	}
 }
 
@@ -115,5 +123,49 @@ func TestVersionUnreadOfARepairedAncestorAfterCoverageDropsTheOwnFolder(t *testi
 	coverage.Exclusions = []string{}
 	if got := versionUnread(reader.Metadata{Coverage: coverage, RefreshedRanges: ownPieces(nil, false, nil)}); got.count != 0 {
 		t.Fatalf("versionUnread = %+v, want the repaired place gone", got)
+	}
+}
+
+// excludingInventory is an inventory whose listing left out "top/home/inv/"
+// by design and could not read "other/": its Gaps reports the exclusion
+// for every key at, under or above that folder, as swath's does.
+type excludingInventory struct {
+	swathsource.Lister
+}
+
+func (excludingInventory) Gaps(key []byte, subtree bool) (view.Gaps, error) {
+	var gaps view.Gaps
+	if own := []byte("top/home/inv/"); bytes.HasPrefix(key, own) || subtree && bytes.HasPrefix(own, key) {
+		gaps.Excluded = [][]byte{own}
+	}
+	if other := []byte("other/"); bytes.HasPrefix(key, other) || subtree && bytes.HasPrefix(other, key) {
+		gaps.Unread = []listing.Unread{{Key: other, Reason: listing.ErrAuth}}
+	}
+	return gaps, nil
+}
+
+// TestFolderUnreadAtOrInTheOwnFolderIsUnknown: a folder at or inside the
+// folder the listing left out by design has no count, so it is never
+// full; a folder that holds it, or one beside it, has its count.
+func TestFolderUnreadAtOrInTheOwnFolderIsUnknown(t *testing.T) {
+	metadata := reader.Metadata{Coverage: ownOutputListing(reader.Unread{Key: []byte("other/"), Reason: reader.UnreadPermissionDenied})}
+	for _, test := range []struct {
+		key  string
+		want int64
+	}{
+		{key: "top/home/inv/", want: -1},
+		{key: "top/home/inv/parts/", want: -1},
+		{key: "top/home/", want: 0},
+		{key: "top/", want: 0},
+		{key: "", want: 1},
+		{key: "other/", want: 1},
+	} {
+		got := folderUnread(excludingInventory{}, metadata, []byte(test.key))
+		switch {
+		case test.want < 0 && got != nil:
+			t.Errorf("folderUnread(%q) = %d, want no count", test.key, *got)
+		case test.want >= 0 && (got == nil || *got != test.want):
+			t.Errorf("folderUnread(%q) = %v, want %d", test.key, got, test.want)
+		}
 	}
 }

@@ -189,3 +189,25 @@ func TestReadAgainPlacesAreNoGaps(t *testing.T) {
 		t.Fatalf("rereadPlaces of a place read in part = %q, want none", got)
 	}
 }
+
+// TestReadAgainOfAnEntryOfUnknownKind: an entry the listing could not
+// tell the kind of is recorded by its bare key ("a"). A refresh of a/b
+// restates that key alone: a is not read again, as a/other was not read.
+// Ranges that hold the key and every key under "a/" read it again.
+func TestReadAgainOfAnEntryOfUnknownKind(t *testing.T) {
+	coverage := &reader.Coverage{}
+	below := []reader.RefreshedRange{
+		{StartKey: []byte("a"), EndKey: []byte("a\x00")},
+		{StartKey: []byte("a/b/"), EndKey: []byte("a/b0")},
+	}
+	if ReadAgain(reader.Metadata{Coverage: coverage, RefreshedRanges: below}, []byte("a")) {
+		t.Fatal("ReadAgain(a) after a refresh of a/b = true, want false")
+	}
+	whole := []reader.RefreshedRange{
+		{StartKey: []byte("a"), EndKey: []byte("a\x00")},
+		{StartKey: []byte("a/"), EndKey: []byte("a0")},
+	}
+	if !ReadAgain(reader.Metadata{Coverage: coverage, RefreshedRanges: whole}, []byte("a")) {
+		t.Fatal("ReadAgain(a) after a refresh of all of a = false, want true")
+	}
+}
