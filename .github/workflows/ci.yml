@@ -112,7 +112,9 @@ jobs:
       - name: Acceptance
         shell: bash
         run: |
-          go build -o "$RUNNER_TEMP/varve" ./cmd/varve
+          bin="$RUNNER_TEMP/varve"
+          [[ "$RUNNER_OS" != Windows ]] || bin+=.exe
+          go build -o "$bin" ./cmd/varve
           if [[ "$RUNNER_OS" == Linux ]]; then
             export TMPDIR="$(mktemp -d /dev/shm/varve-ci.XXXXXXXX)"
             trap 'chmod -R u+rwX "$TMPDIR"; rm -rf -- "$TMPDIR"' EXIT
@@ -121,7 +123,7 @@ jobs:
           cd acceptance
           # -v names every skipped scenario in the log of a green job.
           set -o pipefail
-          VARVE_BIN="$RUNNER_TEMP/varve" go test -count=1 -timeout=30m -v ./... | tee "$RUNNER_TEMP/acceptance.log"
+          VARVE_BIN="$bin" go test -count=1 -timeout=30m -v ./... | tee "$RUNNER_TEMP/acceptance.log"
           grep -F -- '--- SKIP' "$RUNNER_TEMP/acceptance.log" || true
       - if: ${{ !cancelled() }}
         uses: ./.github/actions/save-go-cache
