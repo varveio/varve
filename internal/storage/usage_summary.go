@@ -300,8 +300,9 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		}
 	} else {
 		summary.setCoverage(handle, run.UnreadEntries, coverage)
+		summary.setScopeCoverage(handle, run.ScopeUnreadEntries, coverage)
 	}
-	if result.UncertainBoundary {
+	if result.UncertainBoundary || result.UncountedEntries > 0 {
 		summary.Truncated, summary.UnreadEntriesOnly = true, nil
 	}
 	if child != "" || filesystem && path == handle.ScopePrefix && path != "" {
@@ -400,6 +401,23 @@ func (summary *Summary) setCoverage(handle *InventoryHandleRecord, unread int64,
 		summary.UnreadEntriesOnly = handle.UnreadEntriesOnly
 	}
 	summary.Truncated = unread > 0 || coverage != InventoryCoverageFull
+}
+
+// setScopeCoverage narrows the coverage setCoverage gave to the scope
+// asked for when the inventory's only shortfall is its unread entries
+// (InventoryHandleRecord.UnreadEntriesOnly) and it records the place of
+// each that bears on the scope (scoped): the summary counts those, and is
+// complete when none does.
+func (summary *Summary) setScopeCoverage(handle *InventoryHandleRecord, scoped *int64, coverage InventoryCoverage) {
+	if scoped == nil || handle.UnreadEntriesOnly == nil || coverage == InventoryCoverageFull {
+		return
+	}
+	summary.UnreadEntries = *scoped
+	summary.Truncated = *scoped > 0
+	summary.UnreadEntriesOnly = nil
+	if *scoped > 0 {
+		summary.UnreadEntriesOnly = scoped
+	}
 }
 
 func summaryTree(result usage.Result, depth int, filesystem bool) usage.Result {

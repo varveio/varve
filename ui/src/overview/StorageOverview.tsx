@@ -690,7 +690,7 @@ function FolderTable({ bound, empty, folders, kind, links, scope, sizeOrder = tr
           {basis === "allocated" && <PhoneFacts facts={[apparentSizeFact(sizeLabel(folder.subtree.size_bytes, bound))]} />}
         </td>
         <td className="overview-number" title={sizeFacts(kind, sizeLabel(folder.subtree.size_bytes, bound), sizeLabel(folder.subtree.allocated_bytes, bound))}>{sizeLabel(bytesOf(folder.subtree, basis), bound)}</td>
-        <td className="overview-number">{countLabel(folder.subtree.file_count, false)}</td>
+        <td className="overview-number">{countLabel(folder.subtree.file_count, bound)}</td>
         <td className="overview-number"><WrittenAt value={folder.last_modified_at} /></td>
       </tr>)}
     </tbody>
@@ -1102,7 +1102,11 @@ export function StorageOverview({ kind, machine, noInventory, relativePath, reso
     : <PageTags filtering={filtering} kind={kind} loading={parts.isLoading} measure={measure} overview={result} path={asked} resource={resource} search={search} tags={pagePanels?.tags} />;
   // With no file here, the volumes, the folders holding one, the folders listed and those left uncounted stay in the Folders panel.
   const hasFolders = [placed.holders, placed.pinned, result.children, uncounted].some((found) => found.length > 0);
-  const empty = filtered ? "No files here match these filters." : result.coverage === "truncated" ? "No files listed here." : "No files here.";
+  // Under a truncated listing the files here may be among those it left out.
+  const empty = result.coverage === "truncated"
+    ? filtered ? "No files listed here match these filters." : "No files listed here."
+    : filtered ? "No files here match these filters." : "No files here.";
+  const bound = savedSizeBound(result);
 
   const deferredKey = JSON.stringify([resource.id, relativePath, result.inventory_id, overviewParameters([], filters).toString()]);
   const deferred = (part: UsagePart, children: DeferredPartProps["children"]) => {
@@ -1136,11 +1140,11 @@ export function StorageOverview({ kind, machine, noInventory, relativePath, reso
           {where}
           {tags}
           {big ? deferred("timeline", (data, toggle, status) =>
-            <ModifiedPanel ages={panels?.ages} chosen={filters.resolution} kind={kind} links={filtering} measure={sizedMeasure(measure)} status={status} subtree={data?.subtree ?? result.subtree} timeline={data?.timeline} toggle={toggle} />)
-            : panels?.timeline && <ModifiedPanel ages={panels.ages} chosen={filters.resolution} kind={kind} links={filtering} measure={sizedMeasure(measure)} subtree={result.subtree} timeline={panels.timeline} />}
+            <ModifiedPanel ages={panels?.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} measure={sizedMeasure(measure)} status={status} subtree={data?.subtree ?? result.subtree} timeline={data?.timeline} toggle={toggle} />)
+            : panels?.timeline && <ModifiedPanel ages={panels.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} measure={sizedMeasure(measure)} subtree={result.subtree} timeline={panels.timeline} />}
           {big ? deferred("size_bands", (data, toggle, status) =>
-            <SizesPanel bands={data?.size_bands} kind={kind} links={filtering} median={panels?.median_bytes} status={status} total={data?.subtree ?? result.subtree} toggle={toggle} />)
-            : panels?.size_bands && <SizesPanel combined={combined !== undefined} bands={panels.size_bands} kind={kind} links={filtering} median={panels.median_bytes} total={result.subtree} />}
+            <SizesPanel bands={data?.size_bands} bound={bound} kind={kind} links={filtering} median={panels?.median_bytes} status={status} total={data?.subtree ?? result.subtree} toggle={toggle} />)
+            : panels?.size_bands && <SizesPanel bands={panels.size_bands} bound={bound} combined={combined !== undefined} kind={kind} links={filtering} median={panels.median_bytes} total={result.subtree} />}
           {big ? deferred("types", (data, toggle, status) => <WhatPanel kind={kind} links={filtering} measure={measure} overview={result} readTypes={toggle.load} types={data?.types} typesTotal={data?.subtree} typesStatus={status} />)
             : <WhatPanel kind={kind} links={filtering} measure={measure} overview={result} types={panels?.types} />}
           <LookPanel filtered={filtered} inspectionScope={big && filtered ? inspectionScope.data ?? null : undefined} kind={kind} links={links} machine={combined !== undefined} measure={sizedMeasure(measure)} overview={result} panels={panels} storageID={resource.id} />

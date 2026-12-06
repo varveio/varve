@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/swath/refresh"
 	"github.com/varveio/swath/source"
@@ -187,7 +188,7 @@ func driveVersion(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 	if err != nil || !ok {
 		t.Fatalf("inventory in use = %v, %v", ok, err)
 	}
-	if captured, err := observer.CaptureRange(ctx, id, path, inUse, false); err != nil || !captured {
+	if captured, err := observer.CaptureRange(ctx, id, path, inUse, storage.CaptureWhole); err != nil || !captured {
 		t.Fatalf("CaptureRange = %v, %v (declined: %v)", captured, err, observer.declined)
 	}
 	if armed != nil {
@@ -708,7 +709,7 @@ func TestReplacedInReadsSwathsRanges(t *testing.T) {
 	handle := record.handle(t)
 	version := writeInventoryVersion(t, handle.Location, handle.ManifestSHA256, record.work, "data/sub/")
 
-	keys, err := replacedIn(version.Replaced)
+	keys, err := replacedIn(version.Replaced, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1056,10 +1057,10 @@ func (record versionedRecord) lockFolder(t *testing.T, name string) {
 }
 
 // TestFolderRefreshOfAnInventoryWithUnreadEntries: in an inventory whose
-// listing could not read an entry and does not say where it is, a reader
-// truncates every path it measures. A parent whose saved figure is a full
-// live one written into the version replaced is then measured again, not
-// settled as full, and reads as truncated, as a fresh listing gives it.
+// listing could not read an entry and records where it is, outside data, a
+// parent whose saved figure is a full live one written into the version
+// replaced is measured again, not settled as full, and reads as full, as
+// a fresh listing gives it.
 func TestFolderRefreshOfAnInventoryWithUnreadEntries(t *testing.T) {
 	record := newVersionedRecord(t)
 	record.lockFolder(t, "other/locked")
@@ -1079,8 +1080,8 @@ func TestFolderRefreshOfAnInventoryWithUnreadEntries(t *testing.T) {
 		t.Fatalf("settled from their saved figures = %v, want data measured again", settled)
 	}
 	record.publish(t, prepared)
-	if figure := record.savedFigure(t, "data"); !strings.HasPrefix(figure, "directory truncated ") {
-		t.Fatalf("data after the refresh of data/sub = %s, want a truncated directory", figure)
+	if figure := record.savedFigure(t, "data"); !strings.HasPrefix(figure, "directory full ") {
+		t.Fatalf("data after the refresh of data/sub = %s, want a full directory", figure)
 	}
 	record.sameAsFreshListing(t, "data", "")
 }
@@ -1104,7 +1105,7 @@ func TestFolderRefreshSettlesAFigureTruncatedByUnplacedEntriesPastTheRowCount(t 
 	maxLinkedFiles = 3
 	t.Cleanup(func() { maxLinkedFiles = limit })
 
-	record.lockFolder(t, "other/locked")
+	record.lockFolder(t, "data/locked")
 	record.current = record.list(t)
 	record.register(t, "data/sub", false)
 	if figure := record.savedFigure(t, "data"); !strings.HasPrefix(figure, "directory truncated ") || record.unread(t, "data") != 1 {
@@ -1150,7 +1151,7 @@ func TestFolderRefreshSettlesAFigureTruncatedByUnplacedEntriesPastTheRowCount(t 
 // saves says the same, as a read of the inventory in use does.
 func TestFolderRefreshMeasuresAParentAgainWithItsUnreadEntries(t *testing.T) {
 	record := newVersionedRecord(t)
-	record.lockFolder(t, "other/locked")
+	record.lockFolder(t, "data/locked")
 	if err := os.Link(filepath.Join(record.work, "data", "sub", "b.bin"), filepath.Join(record.work, "data", "sub", "b-again.bin")); err != nil {
 		t.Skipf("no hard links here: %v", err)
 	}
@@ -1190,7 +1191,7 @@ func TestFolderRefreshMeasuresAParentAgainWithItsUnreadEntries(t *testing.T) {
 // when the inventory tally stopped and did not save an unread-only count.
 func TestFolderRefreshPastTheLimitOnLinkedFilesMeasuresAgain(t *testing.T) {
 	record := newVersionedRecord(t)
-	record.lockFolder(t, "other/locked")
+	record.lockFolder(t, "data/locked")
 	for _, name := range []string{"README", "other/c.txt"} {
 		path := filepath.Join(record.work, name)
 		if err := os.Link(path, path+".link"); err != nil {
@@ -1246,10 +1247,10 @@ func TestFolderRefreshPastTheLimitOnLinkedFilesMeasuresAgain(t *testing.T) {
 }
 
 // TestFolderRefreshOverAnEntryTheListingCouldNotRead: the entry a listing
-// could not read lies in the folder refreshed, which the refresh reads
-// whole. The listing still counts it without saying where it was, so a
-// read of the new version truncates every path as before, and the root,
-// settled from its saved figure, is what that read gives.
+// could not read, whose place it records, lies in the folder refreshed,
+// which the refresh reads whole. The new version then records no unread
+// entry: the root is measured again, not settled from its saved figure,
+// and the inventory and the root are full.
 func TestFolderRefreshOverAnEntryTheListingCouldNotRead(t *testing.T) {
 	record := newVersionedRecord(t)
 	record.lockFolder(t, "other/locked")
@@ -1263,17 +1264,18 @@ func TestFolderRefreshOverAnEntryTheListingCouldNotRead(t *testing.T) {
 	if prepared == nil {
 		t.Fatalf("the read was written into no version: %v", observer.declined)
 	}
-	if settled := settledFromSaved(*prepared); !settled[""] || len(settled) != 1 {
-		t.Fatalf("settled from their saved figures = %v, want the root", settled)
+	if settled := settledFromSaved(*prepared); settled[""] {
+		t.Fatalf("settled from their saved figures = %v, want the root measured again", settled)
 	}
 	record.publish(t, prepared)
 
-	if naming := record.namingCurrentVersion(t, ""); !naming[""] {
-		t.Fatalf("figures that name the current version = %v, want the root", naming)
+	if figure := record.savedFigure(t, ""); !strings.HasPrefix(figure, "directory full ") || record.unread(t, "") != 0 {
+		t.Fatalf("the root = %s with %d unread, want it full", figure, record.unread(t, ""))
 	}
-	if figure := record.savedFigure(t, ""); !strings.HasPrefix(figure, "directory truncated ") || record.unread(t, "") != 1 {
-		t.Fatalf("the root = %s with %d unread, want it truncated by the entry the listing counts", figure, record.unread(t, ""))
+	if coverage := record.inventoryCoverage(t); coverage != "full" {
+		t.Fatalf("the inventory = %s, want full", coverage)
 	}
+	record.sameAsFreshListing(t, "")
 }
 
 // TestFolderRefreshDeclinesAnEntryThatChangedBeforeTheWalk: a registered
@@ -1297,6 +1299,38 @@ func TestFolderRefreshDeclinesAnEntryThatChangedBeforeTheWalk(t *testing.T) {
 	if prepared != nil {
 		file := prepared.Read.Found["data/a.txt"]
 		t.Fatalf("the read was written into a version, with data/a.txt of %s bytes", known(file.Exact.SizeBytes))
+	}
+	if !errors.Is(observer.declined, errEntryChanged) {
+		t.Fatalf("declined = %v, want errEntryChanged", observer.declined)
+	}
+}
+
+// TestFolderRefreshDeclinesAFolderThatBecameAFileBeforeTheWalk: a
+// registered folder replaced by a file after the refresh looked it up and
+// before its walk reached it would be published as a folder beside a row
+// of a file, so the read is written into no version.
+func TestFolderRefreshDeclinesAFolderThatBecameAFileBeforeTheWalk(t *testing.T) {
+	record := newVersionedRecord(t)
+	record.write(t, "data/sub/inner.txt", 4)
+	record.register(t, "data/sub", false)
+
+	replace := func(observer *versionObserver) {
+		capture := observer.armed.captured.(*localfs.FolderCapture)
+		walk := capture.Walk
+		capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+			folder := filepath.Join(record.work, "data", "sub")
+			if err := os.RemoveAll(folder); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(folder, []byte("now a file"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return walk(ctx, live, request, emit)
+		}
+	}
+	prepared, observer := driveVersion(t, record.lister, record.id, "data", replace, nil)
+	if prepared != nil {
+		t.Fatalf("the read was written into a version, with data/sub a %s", prepared.Read.Found["data/sub"].Kind)
 	}
 	if !errors.Is(observer.declined, errEntryChanged) {
 		t.Fatalf("declined = %v, want errEntryChanged", observer.declined)
@@ -1507,4 +1541,87 @@ func TestFolderRefreshFallsBackWithoutTheVersionsLock(t *testing.T) {
 	if len(free) == 0 || slices.Contains(free, false) {
 		t.Fatalf("the owner lock could be held exclusive at the plain walk's batches: %v, want at every one", free)
 	}
+}
+
+// TestFolderReadFromALocatedListingWithAnotherShortfallIsTruncated: the
+// listing records where its one unread entry lies, but the inventory's
+// tally also stopped at its hard-link limit, so its unread entries are not
+// its only shortfall. A folder read from it that holds no unread place is
+// then truncated for that entry, as a page or a usage report of it is.
+func TestFolderReadFromALocatedListingWithAnotherShortfallIsTruncated(t *testing.T) {
+	record := newVersionedRecord(t)
+	record.lockFolder(t, "other/locked")
+	for _, name := range []string{"README", "other/c.txt"} {
+		path := filepath.Join(record.work, name)
+		if err := os.Link(path, path+".link"); err != nil {
+			t.Skipf("no hard links here: %v", err)
+		}
+	}
+	limit := maxLinkedFiles
+	maxLinkedFiles = 1
+	t.Cleanup(func() { maxLinkedFiles = limit })
+
+	record.current = record.list(t)
+	if handle := record.handle(t); handle.UnreadEntriesOnly != nil {
+		t.Fatalf("inventory unread-only count = %v, want none", *handle.UnreadEntriesOnly)
+	}
+	record.register(t, "data/sub", false)
+	fromInventory := storage.EntrySourceInventory
+	record.refresh(t, "data/sub", storage.PathRefreshRequest{Source: &fromInventory})
+	if figure := record.savedFigure(t, "data/sub"); !strings.HasPrefix(figure, "directory truncated ") || record.unread(t, "data/sub") != 1 {
+		t.Fatalf("data/sub read from the inventory = %s with %d unread, want truncated by the one unread entry", figure, record.unread(t, "data/sub"))
+	}
+}
+
+// TestFolderReadFromALocatedListingWithAPartialRangeAndAnotherShortfall:
+// as TestFolderReadFromALocatedListingWithAnotherShortfallIsTruncated,
+// once a refresh of a folder that is not registered wrote a range that
+// records the place it could not read: the inventory's other shortfall
+// still truncates a folder read from it.
+func TestFolderReadFromALocatedListingWithAPartialRangeAndAnotherShortfall(t *testing.T) {
+	record := newVersionedRecord(t)
+	record.lockFolder(t, "other/locked")
+	for _, name := range []string{"README", "other/c.txt"} {
+		path := filepath.Join(record.work, name)
+		if err := os.Link(path, path+".link"); err != nil {
+			t.Skipf("no hard links here: %v", err)
+		}
+	}
+	limit := maxLinkedFiles
+	maxLinkedFiles = 1
+	t.Cleanup(func() { maxLinkedFiles = limit })
+
+	record.current = record.list(t)
+	record.refresh(t, "other", storage.PathRefreshRequest{})
+	if !recordsPlaces(record.metadata(t)) {
+		t.Fatal("the refresh of other wrote no range that records its place")
+	}
+	if handle := record.handle(t); handle.UnreadEntriesOnly != nil {
+		t.Fatalf("inventory unread-only count = %v, want none", *handle.UnreadEntriesOnly)
+	}
+	record.register(t, "data/sub", false)
+	fromInventory := storage.EntrySourceInventory
+	record.refresh(t, "data/sub", storage.PathRefreshRequest{Source: &fromInventory})
+	if figure := record.savedFigure(t, "data/sub"); !strings.HasPrefix(figure, "directory truncated ") {
+		t.Fatalf("data/sub read from the inventory = %s, want truncated", figure)
+	}
+}
+
+// metadata is the metadata of the inventory in use of record.
+func (record versionedRecord) metadata(t *testing.T) reader.Metadata {
+	t.Helper()
+	binding, err := record.lister.backend.Store.InventoryAttachmentBinding(t.Context(), record.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := bindingInventorySource(binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing, err := reopenSwathListing(t.Context(), record.handle(t), source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listing.Close() }()
+	return listing.Metadata()
 }

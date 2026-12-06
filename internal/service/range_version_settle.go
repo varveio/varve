@@ -74,27 +74,41 @@ func savedAtVersion(saved *storage.ObservationRecord, version storage.InventoryV
 }
 
 // unreadGaps is what settling by a listing's rows needs to know of the
-// entries the listing could not read and does not place: swath's local
-// lister records how many there are and not where (unreadEntries).
+// entries the listing could not read: swath's local lister records how
+// many there are and not where (unreadEntries), and a partial refreshed
+// range records where (listingUnread).
 type unreadGaps struct {
-	// entries is how many there are. A reader of the listing truncates
-	// every path it measures and counts them as its I/O errors, wherever
-	// they are (localfs.Inventory.Unreadable), in every version alike.
+	// entries is how many there are in the new version. A reader of the
+	// listing truncates each path it measures that they may bear on, and
+	// counts them as its I/O errors (localfs.Inventory.Unreadable).
 	entries int64
 
 	// unreadOnly is whether the saved inventory totals counted every row
-	// and the new version reports the same unread count.
+	// and the new version reports the same unread count, as exactly and
+	// as located as the version replaced: a figure that counts them is
+	// then the same in both versions.
 	unreadOnly bool
+
+	// changed is whether the new version records its unread entries
+	// otherwise than the version replaced: another count, one located
+	// where the other is not, or one whose reader asks where they lie
+	// where the other's does not (recordsPlaces), which reads the same
+	// rows with other coverage. The inventory's own coverage is then
+	// judged again (versionMeasure.totals), and no figure is carried.
+	changed bool
 }
 
-// gapsOf compares the listing's unread count across versions with the
+// gapsOf compares the listing's unread entries across versions with the
 // record's unread-only count. The latter is set only when the inventory
 // tally finished and the unplaced entries alone truncated coverage.
 func gapsOf(replaced, next reader.Metadata, savedUnreadOnly *int64) unreadGaps {
-	entries := unreadEntries(next)
+	was, is := versionUnread(replaced), versionUnread(next)
+	same := was.count == is.count && was.counted && is.counted && was.located == is.located &&
+		recordsPlaces(replaced) == recordsPlaces(next)
 	return unreadGaps{
-		entries:    entries,
-		unreadOnly: entries > 0 && savedUnreadOnly != nil && *savedUnreadOnly == entries && unreadEntries(replaced) == entries,
+		entries:    is.count,
+		unreadOnly: is.count > 0 && savedUnreadOnly != nil && *savedUnreadOnly == is.count && same,
+		changed:    !same,
 	}
 }
 

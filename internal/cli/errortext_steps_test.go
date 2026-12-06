@@ -116,7 +116,7 @@ func TestContractSteps(t *testing.T) {
 			name:    "a fault in varve",
 			command: commandAt(t, "ls", nil),
 			failure: apierr.New(apierr.CodeInternal, "something broke", nil),
-			want:    "error: something broke\n  this is a fault in varve; --verbose shows the request\n",
+			want:    "error: something broke\n  this is a fault in varve; --verbose shows the request\n  report it with varve version output at https://github.com/varveio/varve/issues\n",
 		},
 	}
 

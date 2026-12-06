@@ -606,6 +606,22 @@ func TestObserveManyKeepsADirectoryOnAnotherDeviceWithoutCountingIt(t *testing.T
 		limited[0].Result.Stats.Count != 0 || limited[1].Result.Coverage != observation.CoverageFull {
 		t.Fatalf("boundary must charge the entry budget without truncating itself: root %+v, mount %+v", limited[0].Result, limited[1].Result)
 	}
+
+	// A live walk hands the place it did not enter on before the entry.
+	lister.walked = false
+	lister.walk = []listing.WalkBatch{
+		{Unread: []listing.Unread{{Key: []byte("mnt/"), Reason: listing.ErrOtherDevice}}},
+		{Entries: []listing.Entry{mount}},
+		{Unread: []listing.Unread{{Key: []byte("unread/"), Reason: listing.ErrAuth}}},
+	}
+	first := observeFake(t, lister, []string{"", "mnt"}, fileMetadata{Device: 1})
+	if root := first[0].Result; root.Coverage != observation.CoverageTruncated || root.UnreadEntriesOnly == nil || *root.UnreadEntriesOnly != 1 ||
+		root.Exclusions != (observation.Exclusions{PermissionDenied: 1, NestedMount: 1}) {
+		t.Fatalf("mount handed on before its entry, beside an unread entry = %+v, want one mount and one unread as the only shortfall", root)
+	}
+	if mnt := first[1].Result; mnt.Coverage != observation.CoverageFull || mnt.Exclusions != (observation.Exclusions{NestedMount: 1}) {
+		t.Fatalf("mount handed on before its entry = %+v, want full", mnt)
+	}
 }
 
 // TestObserveManyCountsAnAddressedDirectoryOnceWhenItsWalkFails hands on

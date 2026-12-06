@@ -1,0 +1,53 @@
+# du-inventory-unread-entry: an inventory that holds an entry its listing
+# could not look at still answers du, ls and summary with what it read.
+# lab/data/held/busy.txt is held while lab is listed: its folder lists it,
+# and no program can open it, not even to read its attributes. hold holds
+# nothing for a user whom a folder's mode does not stop, as root on Linux
+# or macOS: [hold-holds] says which, and there the listing reads both files.
+
+varve machine edit --slug devbox
+varve storage add lab --slug work --no-refresh
+
+# The tier of the listing reads the device of each row, which the import
+# of one folder checks: stat, and on Windows links (stat there reads none).
+# A listing that could not read an entry is partial and exits 3.
+hold lab/data/held/busy.txt
+[hold-holds] [!windows] ! varve swath list lab --output listing --metadata stat --one-file-system
+[hold-holds] [!windows] status 3
+[windows] ! varve swath list lab --output listing --metadata links --one-file-system
+[windows] status 3
+[!hold-holds] varve swath list lab --output listing --metadata stat --one-file-system
+varve inventory import work listing
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \([^\n]*\), in use, of work:\S*lab\n'
+
+# Held, busy.txt is counted in no figure. The listing read to its end and
+# missed that entry alone, so the figures print bare, with no ≥ or at
+# least, and each answer says once that one entry could not be read.
+[hold-holds] varve du lab/data
+[hold-holds] stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\nPATH +FILES +ON DISK\n'
+[hold-holds] stdout '^work:\S*lab/data +1 +[0-9]'
+[hold-holds] ! stdout '≥'
+[hold-holds] cmp stderr want/unread.txt
+[hold-holds] varve ls lab/data
+[hold-holds] stdout '^a\.txt +file +1 +[0-9]'
+[hold-holds] ! stdout '≥'
+[hold-holds] cmp stderr want/unread.txt
+[hold-holds] varve summary lab/data
+[hold-holds] stdout '^work:\S*lab/data +1 file · [0-9]'
+[hold-holds] ! stdout 'at least'
+[hold-holds] cmp stderr want/unread.txt
+
+# Not held, both files count, and nothing was left unread.
+[!hold-holds] varve du lab/data
+[!hold-holds] stdout '^work:\S*lab/data +2 +[0-9]'
+[!hold-holds] empty stderr
+[!hold-holds] varve summary lab/data
+[!hold-holds] stdout '^work:\S*lab/data +2 files · [0-9]'
+[!hold-holds] empty stderr
+
+-- lab/data/a.txt --
+alpha
+-- lab/data/held/busy.txt --
+busy
+-- want/unread.txt --
+note: 1 entry could not be read in this inventory

@@ -3,10 +3,9 @@
 # met and not followed, which leaves the coverage full. Space on disk is
 # what du -s reports for the folder.
 
-cp $SCENARIO_HELPERS/du-total.sh du-total.sh
 cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
 
-# The tree, from this archive and build.sh:
+# The tree, from this archive and the lines that build it:
 #
 #   lab/data/plain.txt          6 bytes
 #   lab/data/hard.txt           a second name for plain.txt
@@ -21,9 +20,15 @@ cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
 # Six files, plain.txt once: 6 + 10 + 6 + 1048576 + 5 + 5000 = 1053603
 # bytes long.
 
-[windows] skip 'the tree needs sh, ln and du'
+fill zeros 5000 lab/data/sub/zeros.bin
+fill hole 1048576 lab/data/sparse.bin
+hardlink lab/data/plain.txt lab/data/hard.txt
+symlink lab/data/link -> plain.txt
+symlink lab/data/dangling -> nowhere
+# A disk may put off giving a new file its space until it writes the file
+# out; sync has that done now.
+sync
 
-exec sh build.sh
 exec sh lab-path.sh
 capture LAB stdout
 
@@ -41,7 +46,7 @@ varve show lab/data
 stdout '^Kind: +directory\nCoverage: +full\nFiles: +6\nOn disk: +(—|[0-9.]+ (B|KiB|MiB))\nSize: +1\.0 MiB\n'
 stdout '^Exclusions: +symlink=2$'
 
-exec sh du-total.sh lab/data
+allocated lab/data
 capture ALLOCATED stdout '^([0-9]+)$'
 varve show lab/data -o json
 cp stdout got.json
@@ -50,17 +55,6 @@ capture MODIFIED got.json '"last_modified_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9
 exec jq -S .observation got.json
 cmpvars stdout want/data-observation.json OBSERVED MODIFIED ALLOCATED
 
--- build.sh --
-# Builds the parts of the tree that a file in this archive cannot hold.
-set -eu
-head -c 5000 /dev/zero >lab/data/sub/zeros.bin
-dd if=/dev/zero of=lab/data/sparse.bin bs=1 count=0 seek=1048576 2>/dev/null
-ln lab/data/plain.txt lab/data/hard.txt
-ln -s plain.txt lab/data/link
-ln -s nowhere lab/data/dangling
-# Space on disk is compared with du. A disk may put off giving a new file
-# its blocks until it writes the file out; this has it done now.
-sync
 -- lab/data/plain.txt --
 hello
 -- lab/data/with space.txt --

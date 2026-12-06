@@ -129,6 +129,42 @@ RefreshResultFolderNotRegistered:
       unsized_files: 0
       unmeasured_entries: 0
       last_modified_at: '2026-12-02T15:18:40.000000000Z'
+    coverage: full
+    exclusions:
+      permission_denied: 0
+      nested_mount: 0
+      symlink: 0
+      over_budget: 0
+      io_error: 0
+RefreshResultFolderPartial:
+  summary: A live refresh of a folder that is not registered, with folders it could not open
+  description: '`notes` is not registered. The read could not open two folders under it for lack of permission and read everything else. It was written into the inventory in use, which records where the two folders are. The `subtree` figures are lower bounds, and the answer names neither folder.'
+  value:
+    target:
+      storage_id: fs_d6jc2s8fctc5g3p2m7g0
+      path: notes
+    registration: null
+    source: live
+    inventory_id: inv_d6jd41gfctc5g3p2m7j0
+    observed_at: '2026-12-02T15:24:10.418220931Z'
+    updated_count: 0
+    unchanged_count: 0
+    unchanged: []
+    subtree:
+      file_count: 5120
+      size_bytes: 401653760
+      allocated_bytes: 405798912
+      unsized_files: 0
+      unmeasured_entries: 0
+      last_modified_at: '2026-12-02T15:18:40.000000000Z'
+    coverage: truncated
+    unread_entries_only: 2
+    exclusions:
+      permission_denied: 2
+      nested_mount: 0
+      symlink: 0
+      over_budget: 0
+      io_error: 0
 RefreshRequestNamed:
   summary: Refresh `atlas/runs/42` from an imported listing of `atlas/runs`
   description: The source is `inventory` without being given.

@@ -29,6 +29,9 @@ type run struct {
 	exited     bool             // exit is a code that varve chose itself
 	background *backgroundVarve // the varve started with "&" and not yet interrupted
 	tee        string           // the address the next varve line's standard output is also sent to
+	undo       []undoStep       // what deny and hold changed and the end still reverses, in order
+	undoing    bool             // the end of the scenario is to reverse undo
+	t          testscript.T     // the scenario's test, which a failed undo fails
 }
 
 // runKey is the key of a scenario's run among its testscript values.

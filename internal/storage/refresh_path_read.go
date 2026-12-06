@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -693,7 +694,41 @@ func (read *PathRead) captureResults(results []observation.TargetResult) {
 			}
 			read.Blocked[result.Path] = true
 		}
+		if result.LeftOutByDesign {
+			if read.LeftOutByDesign == nil {
+				read.LeftOutByDesign = make(map[string]bool)
+			}
+			read.LeftOutByDesign[result.Path] = true
+		}
+		if result.Unwalked && result.Path != read.Path {
+			if read.Unwalked == nil {
+				read.Unwalked = make(map[string]bool)
+			}
+			read.Unwalked[result.Path] = true
+		}
 	}
+}
+
+// walkedOnly is read with each path its walk never handed on
+// (PathRead.Unwalked) kept as it is (not_reached), when the read left
+// something out: such a path lies where the walk could not list, as
+// inside a folder that can be searched but not listed, and what its
+// lookup found is no part of what the walk read, nor of a version of the
+// inventory written from the walk.
+func (read PathRead) walkedOnly() PathRead {
+	if !read.LeftOut || len(read.Unwalked) == 0 {
+		return read
+	}
+
+	read.Found, read.Blocked = maps.Clone(read.Found), maps.Clone(read.Blocked)
+	if read.Blocked == nil {
+		read.Blocked = make(map[string]bool, len(read.Unwalked))
+	}
+	for path := range read.Unwalked {
+		delete(read.Found, path)
+		read.Blocked[path] = true
+	}
+	return read
 }
 
 // foundAt is the observation of each path at which a read found

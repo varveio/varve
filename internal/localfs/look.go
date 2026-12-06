@@ -7,11 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // LookAtPath looks at path, relative to the Filesystem root that locator
@@ -47,7 +49,7 @@ func (Inspector) CheckRefreshFolder(ctx context.Context, root, path string) (str
 		return "", err
 	}
 
-	blocked, err := inspectPath(ctx, liveLook{}, root, path, false)
+	blocked, err := inspectPath(ctx, liveLook{}, root, path, checkFolder)
 	if err != nil {
 		return blocked, err
 	}
@@ -76,24 +78,149 @@ func (nativeLook) openSearch(parent directory, name string) (directory, error) {
 	return openSearchAt(int(parent.Fd()), name)
 }
 
-func lookAtPath(ctx context.Context, operations lookOperations, root, path string) (string, error) {
-	return inspectPath(ctx, operations, root, path, true)
+// SpellPath returns path, a path inside the Filesystem whose top is the
+// folder root on this machine, with each component that exists in the
+// spelling the disk holds for it. On a disk that ignores case, lab/data
+// then names lab/Data as the disk does; a disk that minds case leaves
+// every component as given. It walks as LookAtPath does, one component at
+// a time from root with folders opened for search only, and reads no
+// contents. It never refuses: a symbolic link or junction is spelled as
+// the folder holding it spells the link itself, never by its target, and
+// is not entered. The walk also stops where a component is missing,
+// cannot be searched or is on another device than root, and what follows
+// is kept as given.
+//
+// With filesystemID, root is read only when it is the top of its mount
+// and holds the marker naming that Filesystem, the rule a read of a
+// Filesystem that requires its marker follows, and the walk starts from
+// the handle the marker was read on. The whole look, the open of root
+// included, takes at most spellingBudget and ends with ctx; past either
+// it gives path as given and leaves a blocked open behind. A path that is
+// not canonical, such as one with "..", and a root it cannot open or
+// identify, are returned as given.
+func SpellPath(ctx context.Context, root, filesystemID, path string) string {
+	if path == "" || validateCanonicalPath(path) != nil {
+		return path
+	}
+	ctx, cancel := context.WithTimeout(ctx, spellingBudget)
+	defer cancel()
+
+	return spellWithin(ctx, path, func(ctx context.Context) (string, error) {
+		top, err := openSpellingRoot(ctx, root, filesystemID)
+		if err != nil {
+			return path, nil
+		}
+		defer top.Close()
+
+		return inspectFrom(ctx, nativeLook{}, top, path, spellForRead)
+	})
 }
 
-func inspectPath(ctx context.Context, operations lookOperations, root, path string, findSpelling bool) (string, error) {
-	current, err := operations.openSearchRoot(ctx, root)
+// spellingBudget bounds SpellPath, which runs before the command's own
+// time limit applies: a mount that stops answering costs a target this
+// long, and the target then keeps its spelling.
+const spellingBudget = 2 * time.Second
+
+// spellWithin runs spell and gives its answer, or path when spell fails or
+// ctx ends first. A spell still blocked in the system then finishes alone
+// and its answer is dropped.
+func spellWithin(ctx context.Context, path string, spell func(context.Context) (string, error)) string {
+	answer := make(chan string, 1)
+	go func() {
+		spelled, err := spell(ctx)
+		if err != nil || ctx.Err() != nil {
+			spelled = path
+		}
+		answer <- spelled
+	}()
+
+	select {
+	case spelled := <-answer:
+		return spelled
+	case <-ctx.Done():
+		return path
+	}
+}
+
+// openSpellingRoot opens root for search. With filesystemID it also
+// requires root to be the top of its mount holding the marker that names
+// that Filesystem, read on the opened handle, unless this platform cannot
+// find a mount, where a read of the Filesystem checks no marker either.
+func openSpellingRoot(ctx context.Context, root, filesystemID string) (directory, error) {
+	if filesystemID == "" {
+		return OpenSearchDirectory(ctx, root)
+	}
+
+	disk := MarkerDisk{Locate: OpenedMountLocator()}
+	opened, top, err := disk.open(ctx, root)
+	if errors.Is(err, mounts.ErrNoLookup) {
+		return OpenSearchDirectory(ctx, root)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if top.Top() {
+		top = readMarkerAt(opened, top)
+	}
+	if !top.Top() || top.State != storage.MarkerNamed || top.ID != filesystemID {
+		opened.Close()
+		return nil, errNotTheFilesystem
+	}
+
+	return opened, nil
+}
+
+// errNotTheFilesystem is a root whose marker does not name the Filesystem
+// being spelled.
+var errNotTheFilesystem = errors.New("localfs: the folder is not the top of that Filesystem")
+
+// inspection is what inspectPath does with each component it reaches.
+type inspection int
+
+const (
+	// lookBeforeWrite spells each component as the disk does and refuses
+	// a symbolic link (LookAtPath).
+	lookBeforeWrite inspection = iota + 1
+	// checkFolder refuses a component that is not a folder on the root's
+	// device (CheckRefreshFolder).
+	checkFolder
+	// spellForRead spells each component as the disk does and stops at a
+	// symbolic link after spelling it (SpellPath).
+	spellForRead
+)
+
+func lookAtPath(ctx context.Context, operations lookOperations, root, path string) (string, error) {
+	return inspectPath(ctx, operations, root, path, lookBeforeWrite)
+}
+
+func inspectPath(ctx context.Context, operations lookOperations, root, path string, kind inspection) (string, error) {
+	opened, err := operations.openSearchRoot(ctx, root)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
 		return path, nil
 	}
-	defer func() { current.Close() }()
+	defer opened.Close()
+
+	return inspectFrom(ctx, operations, opened, path, kind)
+}
+
+// inspectFrom is inspectPath from root, a folder already open for search,
+// which the caller keeps and closes.
+func inspectFrom(ctx context.Context, operations lookOperations, root directory, path string, kind inspection) (string, error) {
+	current := root
+	defer func() {
+		if current != root {
+			current.Close()
+		}
+	}()
 	rootInfo, err := operations.stat(current)
 	if err != nil {
 		return path, nil
 	}
 
+	findSpelling := kind != checkFolder
 	parts := strings.Split(path, "/")
 	for index, part := range parts {
 		if err := ctx.Err(); err != nil {
@@ -103,10 +230,10 @@ func inspectPath(ctx context.Context, operations lookOperations, root, path stri
 		if err != nil {
 			break
 		}
-		if info.Mode == modeSymlink {
+		if info.Mode == modeSymlink && kind != spellForRead {
 			return "", symbolicLinkInPath(path, strings.Join(parts[:index+1], "/"))
 		}
-		if !findSpelling && (info.Mode != modeDirectory || info.Device != rootInfo.Device) {
+		if kind == checkFolder && (info.Mode != modeDirectory || info.Device != rootInfo.Device) {
 			return strings.Join(parts[:index+1], "/"), apierr.New(apierr.CodeInvalidRequest, "--refresh needs a folder on this Filesystem", nil)
 		}
 		if info.Device != rootInfo.Device {
@@ -123,7 +250,9 @@ func inspectPath(ctx context.Context, operations lookOperations, root, path stri
 		if err != nil {
 			break
 		}
-		current.Close()
+		if current != root {
+			current.Close()
+		}
 		current = next
 	}
 
@@ -154,15 +283,21 @@ func openOnDevice(operations lookOperations, folder directory, name string, devi
 // by listing the parent folder.
 type spellingOperations interface {
 	statAt(directory, string) (fileMetadata, error)
-	names(directory) ([]string, error)
+	// eachName gives the folder's names to yield, a few at a time, until
+	// yield returns false or the names end.
+	eachName(ctx context.Context, folder directory, yield func(string) bool) error
 }
+
+// maxSpellingNames bounds how many names of one folder diskSpelling reads;
+// a folder with more keeps the spelling as given.
+const maxSpellingNames = 100_000
 
 // diskSpelling is the name the folder holds for part, whose stat is info.
 // Only a disk that answers part with its case swapped with the same entry
 // ignores case, and only there are the folder's names read. A name exactly
 // part is kept, and an entry whose identity the platform does not report
 // keeps the spelling as given.
-func diskSpelling(operations spellingOperations, folder directory, part string, info fileMetadata) string {
+func diskSpelling(ctx context.Context, operations spellingOperations, folder directory, part string, info fileMetadata) string {
 	swapped := swapCase(part)
 	if swapped == part {
 		return part
@@ -172,51 +307,58 @@ func diskSpelling(operations spellingOperations, folder directory, part string, 
 		return part
 	}
 
-	names, err := operations.names(folder)
-	if err != nil || slices.Contains(names, part) {
-		return part
-	}
-
-	return entryName(operations, folder, part, info, names)
+	return entryName(ctx, operations, folder, part, info)
 }
 
-// entryName is the name among names that the folder resolves to the entry
-// info is, which is the disk's answer and not Go's case rules. Names Go
-// equates with part are tried first, and the first that is the entry is
-// its name. Another name, such as Straße for STRASSE on a disk that folds
-// case fully, is the entry's name only when no other name is that entry:
-// two names of one entry are hard links, and part is kept as given. It is
-// also kept when part no longer resolves to the entry once the names are
+// entryName is the name the folder resolves to the entry info is, which is
+// the disk's answer and not Go's case rules. The names are read as a
+// stream, which ends early at a name exactly part, kept as given. Names Go
+// equates with part come first, and the first that is the entry is its
+// name. Another name, such as Straße for STRASSE on a disk that folds case
+// fully, is the entry's name only when no other name is that entry: two
+// names of one entry are hard links, and part is kept as given. Whichever
+// name is found, part must still resolve to the entry once the names are
 // read, so that a hard link left behind by a removed entry is never taken
-// for its name.
-func entryName(operations spellingOperations, folder directory, part string, info fileMetadata, names []string) string {
+// for its name. A folder that cannot be read in full within
+// maxSpellingNames, or before ctx ends, keeps part as given.
+func entryName(ctx context.Context, operations spellingOperations, folder directory, part string, info fileMetadata) string {
 	isEntry := func(name string) bool {
 		found, err := operations.statAt(folder, name)
 		return err == nil && sameEntry(info, found)
 	}
 
-	var others []string
-	for _, name := range names {
-		if !strings.EqualFold(name, part) {
-			others = append(others, name)
-			continue
+	var exact, tooMany bool
+	var folded, other string
+	others := 0
+	read := 0
+	err := operations.eachName(ctx, folder, func(name string) bool {
+		read++
+		switch {
+		case read > maxSpellingNames || ctx.Err() != nil:
+			tooMany = true
+			return false
+		case name == part:
+			exact = true
+			return false
+		case strings.EqualFold(name, part):
+			if folded == "" && isEntry(name) {
+				folded = name
+			}
+		case folded == "" && others < 2 && isEntry(name):
+			other = name
+			others++
 		}
-		if isEntry(name) {
-			return name
-		}
+		return true
+	})
+	if err != nil || exact || tooMany {
+		return part
 	}
 
-	spelling := ""
-	for _, name := range others {
-		if !isEntry(name) {
-			continue
-		}
-		if spelling != "" {
-			return part
-		}
-		spelling = name
+	spelling := folded
+	if spelling == "" && others == 1 {
+		spelling = other
 	}
-	if spelling == "" || !isEntry(part) {
+	if spelling == "" || !isEntry(part) || !isEntry(spelling) {
 		return part
 	}
 

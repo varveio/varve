@@ -1,7 +1,7 @@
 exit_codes:
   - code: 0
     help: Done.
-    detail: 'Also: a repeat that changed nothing; a list with no row; a refresh that a limit stopped and published as `truncated`; a refresh after which the path named kept what it had; `untag` on a path that is not registered'
+    detail: 'Also: a repeat that changed nothing; a list with no row; a refresh that a limit stopped and published as `truncated`; a refresh of an unregistered folder that published what it could read as `truncated`; a refresh after which the path named kept what it had; `untag` on a path that is not registered'
   - code: 1
     help: The command was understood and could not do what was asked.
     detail: 'Its operation, or a read before it, answered with an `ErrorCode`; or `storage edit` settings flags select different kinds or protocols in one command; or the record does not hold what a target named (*Targets*); or the operation answered and what was asked for is reported inside the answer as not done (the entry''s `exit_1_when`)'

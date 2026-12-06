@@ -154,8 +154,22 @@ func WalkedFilesystem(walker Walker, bounds *Bounds) Scanner {
 
 // WalkedLengths scans a Filesystem inventory for a usage report with both sizes.
 // Its ranking counts file lengths. Each place also counts its blocks.
+// The listing must record each entry's identity where it records the
+// entry at all, as one read with stat does: an entry of a known kind
+// other than a directory without it refuses the read (ErrIdentityUnknown),
+// as a listing that records no link counts would. An entry of kind
+// unknown is left out (Result.UncountedEntries).
 func WalkedLengths(walker Walker, bounds *Bounds) Scanner {
 	return walkedObjects{walker: walker, bounds: bounds, lengths: true}
+}
+
+// WalkedLinksLengths is WalkedLengths over a listing that reads each
+// entry's identity through a handle of its own, which can fail for one
+// entry, as swath's links tier on Windows does: an entry without its
+// identity is left out of every figure and counted in
+// Result.UncountedEntries rather than refusing the read.
+func WalkedLinksLengths(walker Walker, bounds *Bounds) Scanner {
+	return walkedObjects{walker: walker, bounds: bounds, lengths: true, partialIdentity: true}
 }
 
 // WalkedLiveFilesystem counts a rooted live walk that already excludes
@@ -164,18 +178,25 @@ func WalkedLiveFilesystem(walker Walker, device *uint64) Scanner {
 	return walkedObjects{walker: walker, bounds: NewBounds(nil, device), lengths: true, live: true}
 }
 
-// ErrLengthUnknown reports a Filesystem measure whose length cannot be supplied.
+// ErrLengthUnknown reports a Filesystem listing that records no lengths at
+// all, a listing of names alone.
 var ErrLengthUnknown = errors.New("usage: file lengths are unknown")
+
+// ErrIdentityUnknown reports a Filesystem listing that records lengths but
+// not the link counts that tell a file with several names, as swath's stat
+// tier on Windows does for every file (WalkedLengths).
+var ErrIdentityUnknown = errors.New("usage: link counts are unknown")
 
 // walkFailureKey carries the pool's first-cause recorder through scanner wrappers.
 type walkFailureKey struct{}
 
 type walkedObjects struct {
-	requireBucket bool
-	lengths       bool
-	live          bool
-	walker        Walker
-	bounds        *Bounds
+	requireBucket   bool
+	lengths         bool
+	live            bool
+	partialIdentity bool
+	walker          Walker
+	bounds          *Bounds
 }
 
 func (objects walkedObjects) ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(Batch) error) error {
@@ -197,7 +218,7 @@ func (objects walkedObjects) ScanBatches(ctx context.Context, prefix []byte, wor
 			kept = objects.bounds.Keep(entries, kept[:0])
 			entries = kept
 		}
-		batch := entryBatch{lengths: objects.lengths, entries: entries, classes: classes, bounds: objects.bounds, live: objects.live}
+		batch := entryBatch{lengths: objects.lengths, entries: entries, classes: classes, bounds: objects.bounds, live: objects.live, partialIdentity: objects.partialIdentity}
 		if err := batch.check(); err != nil {
 			// Record the failure before the walker can release any held counts.
 			if fail, ok := ctx.Value(walkFailureKey{}).(context.CancelCauseFunc); ok {
@@ -239,23 +260,28 @@ var entryKinds = [...][]byte{
 // entryBatch is a walk's batch as a Batch. classes holds one copy of each
 // storage class met.
 type entryBatch struct {
-	lengths bool
-	live    bool
-	entries []listing.Entry
-	classes map[string][]byte
-	bounds  *Bounds
+	lengths         bool
+	live            bool
+	partialIdentity bool
+	entries         []listing.Entry
+	classes         map[string][]byte
+	bounds          *Bounds
 }
 
-// check refuses an entry of no kind a usage report counts. A Filesystem entry
-// with no space on disk counts in no figure (Identity), as in a refresh,
-// and an object or a Filesystem file with no length counts in
-// Measure.Unsized (Size). swath refuses a negative size.
+// check refuses an entry of no kind a usage report counts, and in an
+// inventory read for lengths an entry of a known kind without its identity
+// unless the listing can lose one entry's identity (WalkedLinksLengths). A
+// Filesystem entry the listing does not identify, or with no space on disk
+// outside lengths, otherwise counts in no figure (Identity) but
+// Result.UncountedEntries, as a refresh leaves it out and truncates; an
+// object or a Filesystem file with no length counts in Measure.Unsized
+// (Size). swath refuses a negative size.
 func (batch entryBatch) check() error {
 	for i := range batch.entries {
 		entry := &batch.entries[i]
 		switch {
-		case batch.lengths && !batch.live && !identifiedEntry(entry).Counted:
-			return ErrLengthUnknown
+		case batch.lengths && !batch.live && !batch.partialIdentity && entry.Kind != listing.KindUnknown && !identifiedEntry(entry).Counted:
+			return ErrIdentityUnknown
 		case entry.Kind == listing.KindObject:
 		case int(entry.Kind) >= len(entryKinds) || entryKinds[entry.Kind] == nil:
 			return fmt.Errorf("%w: an entry of kind %s", ErrInvalidObject, entry.Kind)
@@ -363,6 +389,12 @@ type Run struct {
 	// UnreadEntries is how many entries the listing could not read; they
 	// and anything under them are in no count.
 	UnreadEntries int64
+
+	// ScopeUnreadEntries is how many of them bear on the scope a report
+	// asked for, when the listing records the place of each; nil when it
+	// does not, and then any of UnreadEntries may. Compute does not read
+	// it.
+	ScopeUnreadEntries *int64
 
 	// Space is the space of the filesystem holding the listed root, as the
 	// listing measured it, or nil when the listing did not record it. It is
@@ -741,6 +773,14 @@ type Result struct {
 	// NestedMountCount counts verified mount boundaries in the requested scope.
 	NestedMountCount int64
 
+	// UncountedEntries counts the Filesystem entries in the requested scope
+	// that no figure but Kinds counts (Identity), whatever the filter keeps:
+	// of kind unknown, a file without its link count, or with several links
+	// and no device and inode, and outside FilesystemMeasures an entry with
+	// no space on disk. A refresh leaves such an entry out the same way and
+	// truncates its coverage; above 0, every figure is a lower bound.
+	UncountedEntries int64
+
 	Scope string
 
 	// RowObservedAt is the finish of the oldest read that answers the requested scope.
@@ -819,7 +859,7 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 	records := newRegistry(request.Registrations, request.Components, request.DescribeRoot)
 	scope := request.Scope
 	var scoped, unregistered Measure
-	var nestedMountCount int64
+	var nestedMountCount, uncountedEntries int64
 	var uncertainBoundary bool
 	var requestedTree *ScopeTree
 	var registered []RegisteredPath
@@ -838,6 +878,7 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 			}
 			scoped = merged.scoped
 			nestedMountCount = merged.nestedMountCount
+			uncountedEntries = merged.uncountedEntries
 			uncertainBoundary = merged.uncertainBoundary
 			described, tags = merged.owned()
 		}
@@ -865,6 +906,7 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 		result := merged.result(request, scope)
 		result.Scoped = scoped
 		result.NestedMountCount = nestedMountCount
+		result.UncountedEntries = uncountedEntries
 		result.UncertainBoundary = uncertainBoundary
 		if level > 0 {
 			result.RequestedTree = requestedTree

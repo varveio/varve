@@ -215,12 +215,13 @@ commands:
     operation: '-'
     formats: [table, tsv, json]
     description: |
-      Varve prints its version, build commit and build time without opening
-      a record. Use varve --version to print only the first line.
+      Varve prints its version, build commit, build time and the Varve website
+      without opening a record. Use varve --version to print only the first line.
     lines:
       - 'first line: `varve VERSION`'
       - 'commit: the commit it was built from'
       - 'built: when, as a wire timestamp'
+      - 'fourth line: `https://varve.io`'
     columns:
       version:
         - [VERSION, version, 'tsv only']
@@ -399,9 +400,6 @@ commands:
       measurement. In the default output, Varve can also estimate Bucket
       storage cost from the inventory in use. The command leaves the
       record as it is.
-
-      For coverage and lower bounds, see
-      https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
     columns:
       row: 'TSV shows the registered path in the same columns as the nearest-path list. [Rules](spec/cli/commands/show.md#the-tsv-row).'
     arguments:
@@ -446,9 +444,6 @@ commands:
       Without an inventory, Varve adds saved path measurements.
       Overlapping paths can count a file more than once, and missing
       measurements can leave totals incomplete.
-
-      For coverage and lower bounds, see
-      https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
     arguments:
       - name: TARGET
         optional: true
@@ -654,9 +649,6 @@ commands:
       On a terminal, Varve can show a tree of the largest items. Use
       --depth for folder totals or --by class for Bucket storage
       classes.
-
-      For coverage and lower bounds, see
-      https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
     arguments:
       - name: TARGET
         help: A folder or key prefix, registered or not
@@ -1073,8 +1065,9 @@ commands:
       can change shared figures and delete older managed listings.
 
       For an unregistered folder or key prefix, Varve needs an unlimited
-      live read and a managed inventory it can update. It saves changes
-      only after a complete read and leaves the path unregistered.
+      live read and a managed inventory it can update. It saves what it
+      could read, as a lower bound, and leaves the path unregistered.
+      With --require-full it saves nothing unless the read is complete.
 
       Live Bucket reads can incur request charges for the owner.
     arguments:
@@ -1108,7 +1101,7 @@ commands:
       - 'When a partial reading replaces a complete one, print a note with the date of the replaced reading. [Rules](spec/cli/commands/refresh.md#the-replaced-reading-note).'
       - 'For a root refresh, report the inventory and confirm when it was put in use. [Rules](spec/cli/commands/refresh.md#the-root-receipt).'
       - 'For a registered path, the details follow the receipt. [Rules](spec/cli/commands/refresh.md#the-registration-details).'
-      - 'For an unregistered folder or key prefix, the receipt shows its measured figures and how many registered paths below it were updated. [Rules](spec/cli/commands/refresh.md#the-unregistered-folder-receipt).'
+      - 'For an unregistered folder or key prefix, show its figures, the registered paths below it that were updated, and any entries left unread. [Rules](spec/cli/commands/refresh.md#the-unregistered-folder-receipt).'
     exit_1_when: 'answered 202 and waited for: the inventory did not end `completed`, or was not put in use'
     examples:
       - varve refresh ./runs/42
@@ -2427,8 +2420,8 @@ root_help: |
 
   Run "varve help COMMAND" for a command, and "varve help targets" for the
   ways to name a path. Start with "varve help model"; the other topics are
-  inventories, cost, limits, output and environment. The guide is at
-  https://github.com/varveio/varve/tree/main/docs/guide
+  inventories, cost, limits, output and environment. The docs are at
+  https://varve.io/docs
 
 # ── Topics of `varve help` ─────────────────────────────────────────────────
 #
@@ -2630,7 +2623,7 @@ topics:
     A live ls lists one level and saves nothing. A saved listing supplies
     folder totals in ls. For live totals on supported storage, use
     varve du TARGET --live. For Bucket support, see
-    https://github.com/varveio/varve/blob/main/docs/guide/see-sizes.md#buckets-you-can-read-live
+    https://varve.io/docs/guide/see-sizes#buckets-you-can-read-live
 
     On a public Bucket, du, summary and ls accept --anonymous for a live
     read without credentials. A provider URI can name an unrecorded Bucket.
@@ -2874,7 +2867,7 @@ environment:
 exit_codes:
   - code: 0
     help: Done.
-    detail: 'Also: a repeat that changed nothing; a list with no row; a refresh that a limit stopped and published as `truncated`; a refresh after which the path named kept what it had; `untag` on a path that is not registered'
+    detail: 'Also: a repeat that changed nothing; a list with no row; a refresh that a limit stopped and published as `truncated`; a refresh of an unregistered folder that published what it could read as `truncated`; a refresh after which the path named kept what it had; `untag` on a path that is not registered'
   - code: 1
     help: The command was understood and could not do what was asked.
     detail: 'Its operation, or a read before it, answered with an `ErrorCode`; or `storage edit` settings flags select different kinds or protocols in one command; or the record does not hold what a target named (*Targets*); or the operation answered and what was asked for is reported inside the answer as not done (the entry''s `exit_1_when`)'
@@ -3084,10 +3077,9 @@ errors:
     steps:
       - 'For `ls --live`, show how to read the saved listing after a live listing fails. [Rules](spec/cli/errors-storage.md#the-unlistable-storage-step).'
   - code: INCOMPLETE_COVERAGE
-    sentence: 'For a refused refresh with --require-full or of an unregistered folder, print `PATH could not be read in full; nothing was written`. [Rules](spec/cli/errors.md#the-incomplete-read-sentence).'
+    sentence: 'For a refused refresh, print `PATH could not be read in full; nothing was written`. [Rules](spec/cli/errors.md#the-incomplete-read-sentence).'
     steps:
-      - 'With --require-full, for a registered path, show how to keep the part of a registered path that Varve could read. [Rules](spec/cli/errors.md#the-registered-path-step).'
-      - 'With --require-full, for an unregistered folder, explain how to retry the folder measurement. [Rules](spec/cli/errors.md#the-incomplete-folder-step).'
+      - 'With --require-full, show how to keep the part of the path that Varve could read. [Rules](spec/cli/errors.md#the-lower-bound-step).'
   - code: FILE_PATTERNS_TIME_LIMIT
     sentence: 'Show the time limit and how many entries Varve read. [Rules](spec/cli/errors-inventories.md#the-summary-time-limit-sentence).'
     steps:
@@ -3105,6 +3097,7 @@ errors:
     sentence: the message
     steps:
       - '`this is a fault in varve; --verbose shows the request`'
+      - '`report it with varve version output at https://github.com/varveio/varve/issues`'
   - code: NOT_IMPLEMENTED
     sentence: the message
   - code: UNAVAILABLE

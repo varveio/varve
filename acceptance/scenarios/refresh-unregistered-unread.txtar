@@ -1,0 +1,55 @@
+# Refreshing a folder that is not registered, with a folder inside it that
+# cannot be opened, saves what it could read: it exits 0, notes the one
+# entry it could not read and why, marks its figures as a lower bound in
+# JSON, and names nothing it could not read.
+
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+[windows] skip 'a mode of 000 does not keep a folder from being opened on Windows'
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped, and so is a user whom a mode of 000 does not stop, as root.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+chmod 000 lab/sub/locked
+exec sh mode-ignored.sh lab/sub/locked
+chmod 755 lab/sub/locked
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+[exec:mode-ignored] skip 'a mode of 000 does not stop this user from opening a folder'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve inventory create work
+
+chmod 000 lab/sub/locked
+varve refresh lab/sub
+stdout '\ARefreshed work:.*lab/sub \(2 files, (—|[0-9.]+ (B|KiB|MiB)) on disk\)\nno registered path under it\n\z'
+stderr '\Anote: 1 entry could not be read \(permission denied\)\n\z'
+! stdout locked
+varve refresh lab/sub -o json
+empty stderr
+! stdout locked
+stdin stdout
+exec jq -e '.registration == null and .coverage == "truncated" and .unread_entries_only == 1 and .exclusions.permission_denied == 1 and .exclusions.io_error == 0 and .subtree.file_count == 2'
+chmod 755 lab/sub/locked
+
+-- lab/sub/a.txt --
+alpha
+-- lab/sub/open/b.txt --
+beta
+-- lab/sub/locked/hidden.txt --
+hidden
+-- mode-ignored.sh --
+# Makes the program bin/mode-ignored when this user can open the folder
+# $1 although its mode is 000, as root can.
+set -eu
+if ls "$1" >/dev/null 2>&1; then
+	mkdir -p bin
+	printf '#!/bin/sh\n' >bin/mode-ignored
+	chmod +x bin/mode-ignored
+fi

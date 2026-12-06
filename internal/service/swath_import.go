@@ -144,7 +144,7 @@ func readOpenedListing(ctx context.Context, opened *swathListing, source invento
 	if coverage := metadata.Coverage; coverage != nil {
 		read.ListingStartedAt = recordableTime(coverage.ListingStartedAt)
 		read.ListingFinishedAt = recordableTime(coverage.ListingFinishedAt)
-		read.Full, read.UnreadEntriesOnly, err = listingCoverage(ctx, *coverage, figures, source, madeHere, fsScope.prefix != "", volumeID)
+		read.Full, read.UnreadEntriesOnly, err = versionListingCoverage(ctx, metadata, figures, source, madeHere, fsScope.prefix != "", volumeID)
 		if err != nil {
 			return storage.ImportedListing{}, unreadPart(ctx, err, madeHere)
 		}
@@ -199,6 +199,19 @@ func listingCoverage(ctx context.Context, coverage reader.Coverage, figures list
 		return false, &unread, nil
 	}
 	return filtered || scopedFilesystem || figures.complete, nil, nil
+}
+
+// versionListingCoverage is listingCoverage of metadata, a version of a
+// listing, with its partial ranges counted (versionCoverage). When the
+// version's count of unread entries is not exact (listingUnread.counted)
+// it is a lower bound: no figure may say they are the only reason, and
+// how many, so the count is nil.
+func versionListingCoverage(ctx context.Context, metadata reader.Metadata, figures listingFigures, source inventorySource, madeHere bool, scopedFilesystem bool, volumeID *storage.VolumeID) (bool, *int64, error) {
+	full, unreadOnly, err := listingCoverage(ctx, *versionCoverage(metadata), figures, source, madeHere, scopedFilesystem, volumeID)
+	if !versionUnread(metadata).counted {
+		unreadOnly = nil
+	}
+	return full, unreadOnly, err
 }
 
 // openedRootDevice is the device of the directory at the absolute path
@@ -434,7 +447,7 @@ func countNames(ctx context.Context, inventory swathsource.Lister, committed int
 	figures := listingFigures{
 		files:    files,
 		leftOut:  storage.LeftOut{UnsizedFiles: files, UnmeasuredEntries: entries},
-		whole:    walked.Unread == 0 && entries == committed && !unknown,
+		whole:    entries == committed && !unknown,
 		complete: walked.Complete,
 	}
 	figures.size = observation.Known(0, 0, files)
@@ -444,12 +457,14 @@ func countNames(ctx context.Context, inventory swathsource.Lister, committed int
 // tallyListing walks every entry of inventory once and sums it
 // (walkFigures). An entry other than a file or object is fed without its
 // length, which du would add to the files' (pageMeasure.add). The figures
-// are not whole when the walk handed on an entry it could not read, when
-// it handed on another number of entries than the listing's parts commit
-// (committed), when an entry is of a kind the listing did not read, or
-// when a Filesystem's file lacks its space on disk, which the tally then
-// leaves out of every figure. Whether the listing holds every entry of its source is its
-// coverage's to say (listingCoverage), not the walk's: swath's reader
+// are not whole when the walk handed on another number of entries than
+// the listing's parts commit (committed), when an entry is of a kind the
+// listing did not read, or when a Filesystem's file lacks its space on
+// disk, which the tally then leaves out of every figure. Whether the
+// listing holds every entry of its source is its coverage's to say
+// (listingCoverage, versionCoverage), not the walk's: a place a partial
+// refreshed range records, which the walk hands on as an Unread, is
+// counted there, and swath's reader
 // does not call a walk of a filtered listing complete. A listing with more
 // hard-linked files than a refresh remembers (maxLinkedFiles) is tallied
 // again in key order, as a refresh of its root reads it, and its figures
@@ -514,7 +529,7 @@ func tallyWalk(ctx context.Context, inventory swathsource.Lister, filesystem boo
 	figures := listingFigures{
 		entries:  entries,
 		files:    totals.Files,
-		whole:    !linksLeftOut && walked.Unread == 0 && entries == committed && !uncounted && totals.Unidentified == 0,
+		whole:    !linksLeftOut && entries == committed && !uncounted && totals.Unidentified == 0,
 		complete: walked.Complete,
 	}
 	figures.leftOut.UnsizedFiles = min(totals.SizeMissing, totals.Files)

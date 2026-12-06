@@ -79,6 +79,8 @@ marker)
 		mkdir -p bin
 		printf '#!/bin/sh\n' >"bin/$2"
 		chmod +x "bin/$2"
+		# Windows finds a program only by an extension such as .cmd.
+		: >"bin/$2.cmd"
 	fi
 	;;
 *)

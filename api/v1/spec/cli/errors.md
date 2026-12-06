@@ -164,17 +164,10 @@ Both give exit code 2, as for every command-line mistake.
 
 ## The incomplete read sentence
 
-Only two refresh refusals use this sentence: one with --require-full, and one for [an unregistered folder](../api/refreshPath-unregistered-folder.md#refuse-a-read-that-cannot-publish) (`refreshPath`).
+Two refresh refusals use this sentence: one with --require-full, and one for [an unregistered folder](../api/refreshPath-unregistered-folder.md#refuse-a-read-that-cannot-publish) with an omission the inventory cannot record (`refreshPath`).
 Print a step only if the command sent --require-full.
 
 Inside a registration receipt (`refresh.error`), `register` prints the error message in its warning. Omit both the sentence and the step.
-
-## The incomplete folder step
-
-When a refresh of an unregistered folder sent --require-full and failed for incomplete coverage, print `if the folder itself was read in full: leave out --require-full`.
-
-The [publication checks](../api/refreshPath-unregistered-folder.md#refuse-a-read-that-cannot-publish) require a full folder reading with or without the flag.
-The folder never keeps a lower bound. Omitting the flag lets a registered path below the folder keep its earlier reading if the read missed it.
 
 ## The invalid request sentence
 
@@ -201,10 +194,11 @@ For a URI that names several Buckets, the CLI prints `URI names N Buckets (SLUG,
 | A newer Varve wrote the local record | Name the file and advise using that version or setting `VARVE_HOME` to another record folder. |
 | An endpoint was given and no answer came because the connection failed or the socket is absent | The CLI prints `the server at ENDPOINT cannot be reached`. Example: `the server at http://127.0.0.1:1 cannot be reached`. |
 
-## The registered path step
+## The lower bound step
 
-For a registered path, follow [the incomplete read sentence](#the-incomplete-read-sentence).
+Follow [the incomplete read sentence](#the-incomplete-read-sentence), for a registered path and for an unregistered folder alike.
 Print `to keep what can be read, as a lower bound: leave out --require-full`.
+Without the flag, a folder that is not registered keeps what the read found as a lower bound, as a registered path does.
 
 ## The folder selection step
 

@@ -39,7 +39,8 @@ func (refresh *refreshPlans) results(startedAt, observedAt time.Time, version st
 				result.UnreadEntriesOnly = &plan.coverage.unread
 			}
 		}
-		results[index] = observation.TargetResult{Path: plan.path, Result: result, Meaningful: plan.meaningful, Blocked: plan.blocked}
+		unwalked := index > 0 && refresh.tally != nil && plan.meaningful && plan.kind != observation.KindAbsent && !plan.walked
+		results[index] = observation.TargetResult{Path: plan.path, Result: result, Meaningful: plan.meaningful, Blocked: plan.blocked, Unwalked: unwalked}
 	}
 
 	return results

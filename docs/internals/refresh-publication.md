@@ -80,10 +80,36 @@ Two interleaving tests exercise those different outcomes.
 | Activation | Publish the selection, handle, in-use marks and observations in scope together. Keep a newer observation even when changing the selection. Clearing the selection preserves observations. If that inventory is still selected at the transaction check, the writer makes no selection change. [Activation](../../internal/sqlite/inventory_use.go) · [TestUseInventoryKeepsANewerObservation](../../internal/sqlite/inventory_use_tx_test.go) |
 | Managed folder version | Compare the expected inventory and version. Publish the new version, the observations under the target and the registered ancestors, including the root, together. Keep newer ancestor observations. Discard an unpublished version before retrying. [Version writer](../../internal/sqlite/inventory_version.go) · [Version tests](../../internal/service/inventory_version_test.go) |
 
-An eligible unregistered folder needs a complete range and a successful version
-publication. A partial walk cannot become an observation-only success.
+An eligible unregistered folder publishes only through a version of the inventory in use.
+It never becomes an observation-only success. A walk that went on past places it could
+not read publishes when the version accounts for every entry the tally left out
+(`refresh.Request.AllowUnread`). Each must be a recorded place or, past Swath's bound,
+part of an exact count. `rangePrepare.recordsLeftOut` decides this. A file the tally
+could not size or identify counts among unread entries but is recorded nowhere, so
+such a read is refused. `require_full` asks for no such version
+(`storage.CaptureFolder`): Swath records only nested mounts
+(`refresh.Request.AllowOtherDevice`), which are no shortfall, so a folder whose only
+extra is a nested mount still publishes. Past any other place it refuses the walk
+before it writes a file, and `Settle` then refuses the read. A registered path the
+walk cannot reach, such as one below a nested mount, also refuses a strict read. When
+the lookups find one, the capture hands Swath no walk (`localfs.ErrUnreachedPath`), and
+`refreshUnregistered` settles the read before it asks for a version. A path registered
+there while the walk runs is found only by that settlement, after Swath has written
+the version's parts and manifest. They stay unnamed, so the inventory in use does not
+change, and they are removed with the inventory. So does a read that left out anything else, such as a
+figure the hard-link limit stopped. A Bucket prefix never takes a partial version.
 
-The anchor gains no registration and contributes to neither settlement count. See the
+A registered path inside a folder that can be searched but not listed is found by its
+lookup, though the walk cannot reach it (`observation.TargetResult.Unwalked`). When the
+read of an unregistered folder left something out, `PathRead.walkedOnly` drops such a
+path from the read, before the `require_full` refusal and before the version. The path
+then keeps its observation, `not_reached`, and the refusal counts it so.
+[TestUnregisteredFolderKeepsAPathItCouldLookUpButNotList](../../internal/service/unregistered_partial_unix_test.go)
+[TestUnregisteredFolderPublishesWhatItCouldRead](../../internal/service/unregistered_partial_unix_test.go)
+
+The anchor gains no registration and contributes to neither settlement count. The
+answer carries the read's own coverage, unread count and exclusions of it
+(`PathRefreshResult.FolderRead`) and names none of the places. See the
 [unregistered-folder checks](../../api/v1/spec/api/refreshPath-unregistered-folder.md).
 
 The response's counts and `observed_at` describe settlement. The server reads the

@@ -21,18 +21,24 @@ program's database occupies `db/varve.db`. When Varve checks its write-ahead
 log, SQLite can create `varve.db-shm` beside the database before Varve
 refuses it. Keep other databases outside the record home. [Security policy](../../SECURITY.md#known-limits).
 
+## Letter case counts for a path not on this disk
+
+Varve takes letter case from the disk. A missing part, or a `slug:path`
+through a server, keeps yours.
+
 ## A live read waits on a mount
 
-A mount that stops answering can hold up a live disk read. Set
-`--max-duration` on `ls --live` or a live refresh of a registered folder.
-It stops a wait for the mount to open. A mount that stalls partway through
-the read can still hold it. On live `du` and `summary`, `--max-duration` limits the listing once the walk starts.
+A mount that stops answering can hold up a live disk read. On `ls --live`
+or a live refresh of a registered folder, `--max-duration` stops a wait for
+the mount to open, not a stall partway through. On live `du` and `summary`,
+it limits the listing once the walk starts.
+
 For browsing, you can also use a saved listing.
 
 ## A mount changes while a listing starts
 
-When taking a whole-disk inventory, Varve checks the disk before the lister opens it. If the mount changes
-between those two operations, the lister can read the replacement.
+For a whole-disk inventory, Varve checks the disk before the lister opens it.
+A mount changed in between can be read in its place.
 List disks whose mount points and parent folders you trust.
 
 ## A client runs out of memory reading a response
@@ -51,6 +57,12 @@ To connect from elsewhere, forward its loopback port through SSH.
 Check `Coverage` before using a stored measurement. If you need a full
 read, use `--require-full` and check the exit status.
 [Troubleshoot an incomplete refresh](troubleshooting.md#the-scheduled-refresh-could-not-read-the-path-in-full).
+
+## macOS keeps some folders private
+
+Privacy protection can close folders such as `~/Library/Mail` to a
+terminal. Varve counts them as unread.
+[Troubleshooting](troubleshooting.md#note--entries-could-not-be-read-permission-denied).
 
 ## Online-only files can show zero space on disk
 
@@ -138,7 +150,6 @@ Check its source against the address from `varve storage show SLUG`.
 
 CI runs native Go checks on Linux, macOS and Windows amd64. For a
 Windows build that has native checks, use the amd64 archive on an amd64 PC.
-Case handling on macOS remains unverified.
 [Install Varve](install.md).
 
 ## Browser setup on a Mac can preselect an SD card
@@ -186,7 +197,6 @@ For S3 directory buckets and Azure accounts whose namespace is hierarchical or c
 Varve also refuses `inventory create`. For folder totals from a listing that covers the prefix, see [Import a listing](import-a-listing.md).
 
 For provider support, see [Buckets you can read live](see-sizes.md#buckets-you-can-read-live).
-Azure listing has had less use than S3. If its figures look wrong, compare them with a Swath listing.
 For an Azure namespace refusal, see [Troubleshoot Azure listing](troubleshooting.md#varve-cannot-list-).
 
 ## An R2 listing is missing keys

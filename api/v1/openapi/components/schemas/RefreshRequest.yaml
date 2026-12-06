@@ -51,7 +51,9 @@ properties:
     description: >-
       Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when
       any path the read serves would get a `truncated`
-      observation or be kept as `not_reached`. A path kept as
+      observation or be kept as `not_reached`, or when the read
+      of a folder that is not registered left anything out at or
+      under it. A path kept as
       `superseded` or `registered_later` does not refuse the
       request, and a read after which no path gets a new
       observation for those two reasons alone is answered 200.

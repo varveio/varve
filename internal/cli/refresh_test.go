@@ -47,6 +47,21 @@ func refused(status int, code, details string) refreshAnswer {
 
 const folderRefreshBody = `{"source":"live","path":null,"inventory_id":"inv_d6jd41gfctc5g3p2m7j0","subtree":{"file_count":18,"size_bytes":40960,"allocated_bytes":40960},"unchanged":[],"unchanged_count":0,"updated_count":1}`
 
+// partialFolderBody is a refresh of a folder that is not registered whose
+// read left something out, with the coverage members given.
+func partialFolderBody(members string) string {
+	return `{"source":"live","registration":null,"inventory_id":"inv_d6jd41gfctc5g3p2m7j0","subtree":{"file_count":18,"size_bytes":40960,"allocated_bytes":40960},"unchanged":[],"unchanged_count":0,"updated_count":0,` + members + `}`
+}
+
+// indentedJSON is body as -o json prints it.
+func indentedJSON(body string) string {
+	var out strings.Builder
+	if err := writeJSON(&out, []byte(body)); err != nil {
+		panic(err)
+	}
+	return out.String()
+}
+
 const atlasReceiptPath = "Path:           work:atlas\nRegistered:     0001-01-01 00:00 UTC\n"
 
 const atlasFullLive = atlasReceiptPath +
@@ -99,6 +114,61 @@ func TestRefresh(t *testing.T) {
 			sent:   `{}`,
 			stdout: "storage_id\tpath\tinventory_id\tupdated_count\tunchanged_count\n" +
 				"fs_d6jc2s8fctc5g3p2m7g0\tatlas\tinv_d6jd41gfctc5g3p2m7j0\t1\t0\n",
+		},
+		{
+			name:   "unregistered folder read in full",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"full","exclusions":{"permission_denied":0,"nested_mount":0,"symlink":3,"over_budget":0,"io_error":0}`)},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB on disk)\nno registered path under it\n",
+		},
+		{
+			name:   "unregistered folder with entries denied",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"truncated","unread_entries_only":58,"exclusions":{"permission_denied":58,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":0}`)},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB on disk)\nno registered path under it\n",
+			stderr: "note: 58 entries could not be read (permission denied)\n",
+		},
+		{
+			name:   "unregistered folder with one entry that failed to read",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"truncated","unread_entries_only":1,"exclusions":{"permission_denied":0,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":1}`)},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB on disk)\nno registered path under it\n",
+			stderr: "note: 1 entry could not be read (read errors)\n",
+		},
+		{
+			name:   "unregistered folder with both reasons, paths kept and another disk",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, `{"source":"live","registration":null,"inventory_id":"inv_d6jd41gfctc5g3p2m7j0","subtree":{"file_count":18,"size_bytes":40960,"allocated_bytes":40960},"unchanged":[{"path":"atlas/x","reason":"not_reached"}],"unchanged_count":1,"updated_count":2,"coverage":"truncated","unread_entries_only":1203,"exclusions":{"permission_denied":1200,"nested_mount":1,"symlink":0,"over_budget":0,"io_error":3}}`},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB on disk)\n2 registered paths under it updated\n",
+			stderr: "note: 1 registered path under it kept what they had\n" +
+				"note: 1,203 entries could not be read (1,200 permission denied, 3 read errors)\n" +
+				"note: 1 folder here is on another disk and is not counted\n",
+		},
+		{
+			name:   "unregistered folder whose exclusions do not account for the count",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"truncated","unread_entries_only":4,"exclusions":{"permission_denied":2,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":0}`)},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (18 files, 40.0 KiB on disk)\nno registered path under it\n",
+			stderr: "note: 4 entries could not be read\n",
+		},
+		{
+			name:   "unregistered folder truncated for another reason",
+			args:   []string{"work:atlas"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"truncated","exclusions":{"permission_denied":1,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":2}`)},
+			sent:   `{}`,
+			stdout: "Refreshed work:atlas (at least 18 files, 40.0 KiB on disk)\nno registered path under it\n",
+		},
+		{
+			name:   "unregistered folder, -o json prints the answer and no note",
+			args:   []string{"work:atlas", "-o", "json"},
+			answer: refreshAnswer{200, partialFolderBody(`"coverage":"truncated","unread_entries_only":58,"exclusions":{"permission_denied":58,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":0}`)},
+			sent:   `{}`,
+			stdout: indentedJSON(partialFolderBody(`"coverage":"truncated","unread_entries_only":58,"exclusions":{"permission_denied":58,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":0}`)),
 		},
 		{
 			name:   "unread entries only",
@@ -166,7 +236,7 @@ func TestRefresh(t *testing.T) {
 			args:   []string{"work:atlas", "--require-full"},
 			answer: refused(422, "INCOMPLETE_COVERAGE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "path": "atlas", "reason": "not_registered"}`),
 			sent:   `{"require_full": true}`,
-			stderr: "error: work:atlas could not be read in full; nothing was written\n  if the folder itself was read in full: leave out --require-full\n",
+			stderr: "error: work:atlas could not be read in full; nothing was written\n  to keep what can be read, as a lower bound: leave out --require-full\n",
 			exit:   1,
 		},
 		{
@@ -474,7 +544,7 @@ func TestListingProgress(t *testing.T) {
 	progress.clear()
 
 	want := "\r\x1b[2K  starting work · 0 entries · 1.0s elapsed · 0 entries/s (avg 0)" +
-		"\r\x1b[2K  listing work · 31,200 entries · 786 GiB · 2.0s elapsed · 31,200 entries/s (avg 3,120)" +
+		"\r\x1b[2K  listing work · 31,200 entries · 786 GiB · 2.0s elapsed · 3,120 entries/s (avg 3,120)" +
 		"\r\x1b[2K"
 	if out.String() != want {
 		t.Errorf("progress wrote %q, want %q", out.String(), want)
@@ -483,6 +553,63 @@ func TestListingProgress(t *testing.T) {
 	var none listingProgress
 	none.show(apiv1.Inventory{Status: apiv1.InventoryStatusPending}, began)
 	none.clear()
+}
+
+// TestListingProgressRateIsBetweenReports checks that the rate a frame
+// shows is that of the listing's last two progress reports, over their
+// own times: a frame drawn before the next report repeats it, where the
+// rate since the last frame would be 0 and then, at the report, many times
+// too high. It is the average instead when the attempt has no two reports
+// to measure between: at its first, after another attempt begins, after a
+// report whose time does not follow the last one's, and with no progress.
+func TestListingProgressRateIsBetweenReports(t *testing.T) {
+	began := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	report := func(attempt int, startedAfter time.Duration, entries int64, after time.Duration) apiv1.Inventory {
+		return apiv1.Inventory{
+			Status:           apiv1.InventoryStatusRunning,
+			Attempt:          &attempt,
+			AttemptStartedAt: &apiv1.Timestamp{Time: began.Add(startedAfter)},
+			Progress:         &apiv1.InventoryProgress{EntryCount: entries, UpdatedAt: apiv1.Timestamp{Time: began.Add(after)}},
+		}
+	}
+	silent := report(1, 0, 0, 0)
+	silent.Progress = nil
+	rate := func(fields []string) string { return fields[len(fields)-1] }
+
+	progress := listingProgress{slug: "work", began: began}
+	second := time.Second
+	frames := []struct {
+		name      string
+		inventory apiv1.Inventory
+		want      string
+	}{
+		{"first report", report(1, 0, 10000, 5*second), "2,000 entries/s (avg 2,000)"},
+		{"same report", report(1, 0, 10000, 5*second), "2,000 entries/s (avg 2,000)"},
+		{"second report", report(1, 0, 40000, 10*second), "6,000 entries/s (avg 4,000)"},
+		{"same report", report(1, 0, 40000, 10*second), "6,000 entries/s (avg 4,000)"},
+		{"no progress", silent, "0 entries/s (avg 0)"},
+		{"same report", report(1, 0, 40000, 10*second), "6,000 entries/s (avg 4,000)"},
+		{"third report", report(1, 0, 45000, 15*second), "1,000 entries/s (avg 3,000)"},
+		{"earlier time", report(1, 0, 48000, 12*second), "4,000 entries/s (avg 4,000)"},
+		{"after earlier time", report(1, 0, 54000, 14*second), "3,000 entries/s (avg 3,857)"},
+		{"fewer entries", report(1, 0, 500, 16*second), "31 entries/s (avg 31)"},
+		{"next attempt, more entries", report(2, 20*second, 600, 22*second), "300 entries/s (avg 300)"},
+		{"its second report", report(2, 20*second, 1000, 24*second), "200 entries/s (avg 250)"},
+	}
+	for _, frame := range frames {
+		if got := rate(progress.fields(frame.inventory, began)); got != frame.want {
+			t.Errorf("%s: rate %q, want %q", frame.name, got, frame.want)
+		}
+	}
+
+	// A report no frame drew still counts: the rate is between the last
+	// two the wait received.
+	missed := listingProgress{slug: "work", began: began}
+	missed.fields(report(1, 0, 100, 5*second), began)
+	missed.observe(report(1, 0, 400, 10*second))
+	if got, want := rate(missed.fields(report(1, 0, 450, 15*second), began)), "10 entries/s (avg 30)"; got != want {
+		t.Errorf("after a report no frame drew: rate %q, want %q", got, want)
+	}
 }
 
 // TestFrameLine checks that a frame leaves out the whole fields that

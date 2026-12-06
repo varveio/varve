@@ -157,7 +157,8 @@ paths:
         incomplete reads can produce truncated observations.
 
         Register the path first unless the refresh can write a folder or key
-        prefix into the managed inventory in use.
+        prefix into the managed inventory in use. Such a refresh saves what it
+        could read, as a lower bound, unless `require_full` is given.
 
         The full rules are in spec/api/refreshPath.md, beside this file.
       requestBody:
@@ -185,6 +186,8 @@ paths:
                   $ref: '#/components/examples/RefreshResultFromInventory'
                 a_folder_not_registered:
                   $ref: '#/components/examples/RefreshResultFolderNotRegistered'
+                a_folder_read_in_part:
+                  $ref: '#/components/examples/RefreshResultFolderPartial'
         '202':
           description: >-
             The root is being listed anew, by a listing this call started
@@ -2184,7 +2187,7 @@ components:
         | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
         | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
         | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
-        | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full`, or a refresh of a folder that is not registered (`refreshPath`, *A folder that is not registered*), could not read everything; it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
+        | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
         | `FILE_PATTERNS_TIME_LIMIT` | 422 | The experimental `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
         | `FILE_PATTERNS_ROW_LIMIT` | 422 | The experimental `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
         | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
@@ -2828,7 +2831,9 @@ components:
             when they are the only known reason `coverage` is `truncated`
             (`UnreadEntriesOnly`); absent otherwise. For a read from an
             inventory it is the inventory's count, as its
-            `InventoryResult.unread_entries_only` gives it.
+            `InventoryResult.unread_entries_only` gives it, or, where the
+            inventory records where its unread entries lie, the count of
+            those at or under this path.
         entry:
           oneOf:
             - $ref: '#/components/schemas/EntryFacts'
@@ -2909,10 +2914,11 @@ components:
           format: int64
           minimum: 0
           description: >-
-            Entries that failed to read for another reason. In an
-            observation read from an inventory, also the entries its
-            listing could not read, wherever in what it lists they
-            are and for whatever reason (`InventoryResult.coverage`).
+            Entries that failed to read for another reason. In a
+            `truncated` observation read from an inventory, also the
+            entries its listing could not read, wherever in what it
+            lists they are and for whatever reason
+            (`InventoryResult.coverage`).
       example:
         permission_denied: 1
         nested_mount: 0
@@ -4472,8 +4478,11 @@ components:
             The entries the read counted and could not read, when they are
             the only known reason `coverage` is `truncated`
             (`UnreadEntriesOnly`); absent otherwise. On a page read from an
-            inventory it is the inventory's count, the one the page's
-            warning `unread_entries` gives, and the same on every page.
+            inventory it is the count the page's warning `unread_entries`
+            gives: where the inventory records where its unread entries
+            lie (`InventoryResult`), those at or under the page's folder,
+            or above it; otherwise the inventory's, the same on every
+            page.
         nested_mount_count:
           type: integer
           format: int64
@@ -4492,11 +4501,15 @@ components:
       description: >-
         A count of entries a page may be missing, or shows without a
         figure. `unread_entries`: the inventory could not read some
-        entries, which are missing with everything under them. The count
-        is the inventory's, of all it lists and not of this page or
-        path alone, and is the one `PathUsage.unread_entries` gives; any
-        of them may lie under this path, so the page's
-        `listing.coverage` is then `truncated`.
+        entries, which are missing with everything under them. Where the
+        inventory records where they lie (`InventoryResult`), the count is
+        of those at or under this page's folder, or of those it lies
+        under, and the warning is absent when there are none. Otherwise
+        the count is the inventory's, of all it lists and not of this
+        page or path alone, and is the one `PathUsage.unread_entries`
+        gives, not exact where that says so; any of them may lie under
+        this path. With the warning the page's `listing.coverage` is
+        `truncated`.
         `unknown_lengths`: the listing records no length for some files;
         `count` is the entries of this page, and of no other, whose
         `entry` or `subtree` is set with a null `size_bytes`. Those
@@ -4741,7 +4754,13 @@ components:
           description: |
             The coverage of the inventory read, its `result.coverage`:
             `truncated` when its listing left out anything, wherever in
-            the storage that was. Every count and every known size of
+            the storage that was, except in a Filesystem's usage read
+            from an inventory whose only shortfall is unread entries it
+            records the place of (`InventoryResult`): then `truncated`
+            only when one of them lies at or under the path, or the path
+            under one. It is also `truncated`, whatever that coverage,
+            when this usage leaves out an entry under the path that the
+            listing cannot identify. Every count and every known size of
             this usage is then a lower bound.
 
             The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
@@ -4751,10 +4770,18 @@ components:
           minimum: 0
           description: >-
             How many entries the inventory could not read. Each is
-            missing from this usage with everything under it. The
+            missing from this usage with everything under it. Where the
+            inventory records where they lie (`InventoryResult`), the
+            count is of those at or under this path, or of those it lies
+            under, exact. Otherwise the
             count is the inventory's, of all it lists and not of
             this path alone, and is the one a page of `listEntries` gives
-            in its warning `unread_entries`. `coverage` is `truncated`
+            in its warning `unread_entries`. Where the listing counted
+            entries it could not read and a later refresh of a folder
+            recorded places it could not read or did not enter, it is the
+            larger of the two counts and is not exact: the refresh may
+            have read some of the entries the listing counted, or failed
+            on the same ones. `unread_entries_only` is then absent. `coverage` is `truncated`
             whenever it is above 0, and may be for another reason when it
             is 0. In a machine's usage it is the sum over `inputs`,
             the count of each inventory added once however many of the
@@ -10051,7 +10078,9 @@ components:
           description: >-
             Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when
             any path the read serves would get a `truncated`
-            observation or be kept as `not_reached`. A path kept as
+            observation or be kept as `not_reached`, or when the read
+            of a folder that is not registered left anything out at or
+            under it. A path kept as
             `superseded` or `registered_later` does not refuse the
             request, and a read after which no path gets a new
             observation for those two reasons alone is answered 200.
@@ -10236,6 +10265,30 @@ components:
             version holds it, when `registration` is null. Otherwise the member
             is left out: the figures of a registered path are in its
             `observation`.
+        coverage:
+          allOf:
+            - $ref: '#/components/schemas/Coverage'
+          description: >-
+            Whether this live read left anything out at or under the path
+            named, when `registration` is null: `truncated` makes the
+            `subtree` figures lower bounds. Otherwise the member is left
+            out (`refreshPath`, *What the answer says of the folder* in
+            spec/api/refreshPath-unregistered-folder.md).
+        unread_entries_only:
+          allOf:
+            - $ref: '#/components/schemas/UnreadEntriesOnly'
+          description: >-
+            The entries this read counted at or under the path named and
+            could not read, when `registration` is null, `coverage` is
+            `truncated` and they are its only known reason
+            (`UnreadEntriesOnly`); absent otherwise.
+        exclusions:
+          allOf:
+            - $ref: '#/components/schemas/Exclusions'
+          description: >-
+            What this read left out of the `subtree` figures, by reason,
+            when `registration` is null. Otherwise the member is left out.
+            It counts entries and names none.
       example:
         target:
           storage_id: fs_d6jc2s8fctc5g3p2m7g0
@@ -12332,6 +12385,42 @@ components:
           unsized_files: 0
           unmeasured_entries: 0
           last_modified_at: '2026-12-02T15:18:40.000000000Z'
+        coverage: full
+        exclusions:
+          permission_denied: 0
+          nested_mount: 0
+          symlink: 0
+          over_budget: 0
+          io_error: 0
+    RefreshResultFolderPartial:
+      summary: A live refresh of a folder that is not registered, with folders it could not open
+      description: '`notes` is not registered. The read could not open two folders under it for lack of permission and read everything else. It was written into the inventory in use, which records where the two folders are. The `subtree` figures are lower bounds, and the answer names neither folder.'
+      value:
+        target:
+          storage_id: fs_d6jc2s8fctc5g3p2m7g0
+          path: notes
+        registration: null
+        source: live
+        inventory_id: inv_d6jd41gfctc5g3p2m7j0
+        observed_at: '2026-12-02T15:24:10.418220931Z'
+        updated_count: 0
+        unchanged_count: 0
+        unchanged: []
+        subtree:
+          file_count: 5120
+          size_bytes: 401653760
+          allocated_bytes: 405798912
+          unsized_files: 0
+          unmeasured_entries: 0
+          last_modified_at: '2026-12-02T15:18:40.000000000Z'
+        coverage: truncated
+        unread_entries_only: 2
+        exclusions:
+          permission_denied: 2
+          nested_mount: 0
+          symlink: 0
+          over_budget: 0
+          io_error: 0
     CreateInventoryRequestPlain:
       summary: List the storage with the credentials found on the server
       value: {}

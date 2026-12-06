@@ -603,7 +603,7 @@ func TestBucketPrefixRefreshLeavesAStoreThatRefusesWalksAlone(t *testing.T) {
 		if err != nil || !ok {
 			t.Fatalf("inventory in use = %v, %v", ok, err)
 		}
-		captured, err := observer.CaptureRange(ctx, record.id, "a/b/", inUse, false)
+		captured, err := observer.CaptureRange(ctx, record.id, "a/b/", inUse, storage.CaptureWhole)
 		if captured || err != nil || !errors.Is(observer.declined, errWalkRefused) || ranges.capture != nil {
 			t.Fatalf("CaptureRange = %v, %v (declined: %v, capture %v), want it declined for %v with nothing armed", captured, err, observer.declined, ranges.capture, errWalkRefused)
 		}

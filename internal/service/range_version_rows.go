@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/du"
@@ -30,27 +31,66 @@ type replacedKeys struct {
 // replacedIn reads the keys a version of a Filesystem's folder replaced
 // from the key ranges swath names: a range of one key is an exact key,
 // and a range of every key that begins with a directory's key is the
-// walked directory's. Any other range, or a second directory's, is an
-// error: the figures would not know which rows it holds.
-func replacedIn(ranges []reader.RefreshedRange) (replacedKeys, error) {
+// walked directory's. Swath splits the walked directory's range around
+// the listing's own output folder (ownOutput), which the walk leaves out
+// and no version restates: pieces whose only gaps are such folders are
+// the walked directory's too. Any other range, or a second directory's,
+// is an error: the figures would not know which rows it holds.
+func replacedIn(ranges []reader.RefreshedRange, ownOutput []string) (replacedKeys, error) {
 	keys := replacedKeys{}
-	walked := false
+	var pieces []reader.RefreshedRange
 	for _, replaced := range ranges {
 		start := string(replaced.StartKey)
-		switch {
-		case bytes.Equal(replaced.EndKey, append([]byte(start), 0)):
+		if bytes.Equal(replaced.EndKey, append([]byte(start), 0)) {
 			keys.exact = append(keys.exact, start)
-		case !walked && isDirectoryRange(replaced):
-			keys.scope, walked = start, true
-		default:
-			return replacedKeys{}, fmt.Errorf("local: a replaced key range from %q to %q is no folder's", replaced.StartKey, replaced.EndKey)
+			continue
 		}
+		pieces = append(pieces, replaced)
 	}
 
-	if !walked {
+	scope, ok := walkedDirectory(pieces, ownOutput)
+	if !ok {
+		for _, piece := range pieces {
+			return replacedKeys{}, fmt.Errorf("local: a replaced key range from %q to %q is no folder's", piece.StartKey, piece.EndKey)
+		}
 		return replacedKeys{}, errors.New("local: no replaced key range is the walked folder's")
 	}
+	keys.scope = scope
 	return keys, nil
+}
+
+// walkedDirectory is the key of the directory pieces together replace:
+// one range of every key that begins with it (isDirectoryRange), or that
+// range split around folders of ownOutput, each gap between two pieces
+// being every key that begins with one of them, or the folder's name alone
+// without its "/", which swath leaves out too.
+func walkedDirectory(pieces []reader.RefreshedRange, ownOutput []string) (string, bool) {
+	if len(pieces) == 0 {
+		return "", false
+	}
+	sorted := slices.Clone(pieces)
+	slices.SortFunc(sorted, func(left, right reader.RefreshedRange) int { return bytes.Compare(left.StartKey, right.StartKey) })
+	whole := reader.RefreshedRange{StartKey: sorted[0].StartKey, EndKey: sorted[len(sorted)-1].EndKey}
+	if !isDirectoryRange(whole) {
+		return "", false
+	}
+	for index := 1; index < len(sorted); index++ {
+		gap := reader.RefreshedRange{StartKey: sorted[index-1].EndKey, EndKey: sorted[index].StartKey}
+		if !bytes.HasPrefix(gap.StartKey, whole.StartKey) || !slices.ContainsFunc(ownOutput, func(folder string) bool {
+			name := folder[:len(folder)-1]
+			return isDirectoryRange(gap) && string(gap.StartKey) == folder ||
+				string(gap.StartKey) == name && bytes.Equal(gap.EndKey, append([]byte(name), 0))
+		}) {
+			return "", false
+		}
+	}
+	return string(whole.StartKey), true
+}
+
+// ownOutputFolders are the listing's own output folders, which swath's
+// refresh walks around (swathsource.OwnOutputFolders).
+func ownOutputFolders(metadata reader.Metadata) []string {
+	return swathsource.OwnOutputFolders(metadata)
 }
 
 // isDirectoryRange reports whether replaced is every key that begins with

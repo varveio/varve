@@ -208,10 +208,19 @@ func (s *session) writeRefreshed(writer io.Writer, at resolved, result apiv1.Ref
 	return s.writeReceiptPathFields(writer, at, *result.Registration)
 }
 
-// writeRefreshedSubtree prints the receipt for a range with no target row.
+// writeRefreshedSubtree prints the receipt for a folder that is not
+// registered: its figures, read as an observation's with the answer's
+// coverage, the count of registered paths under it that were updated,
+// then the notes of paths kept, of entries left unread with their reason,
+// and of other disks. An answer without coverage, from an earlier server,
+// prints as a full one.
 func (s *session) writeRefreshedSubtree(writer io.Writer, at resolved, result apiv1.RefreshResult) error {
 	observation := &apiv1.Observation{
 		Kind: apiv1.ObservedKindDirectory, Coverage: apiv1.CoverageFull, Subtree: result.Subtree,
+		UnreadEntriesOnly: result.UnreadEntriesOnly, Exclusions: result.Exclusions,
+	}
+	if result.Coverage != nil {
+		observation.Coverage = *result.Coverage
 	}
 	updated := plural(result.UpdatedCount, "registered path") + " under it updated"
 	if result.UpdatedCount == 0 && result.UnchangedCount == 0 {
@@ -227,7 +236,35 @@ func (s *session) writeRefreshedSubtree(writer io.Writer, at resolved, result ap
 	if result.UnchangedCount > 0 {
 		s.app.note(s.command, plural(result.UnchangedCount, "registered path")+" under it kept what they had")
 	}
+	if observation.Coverage == apiv1.CoverageTruncated && result.UnreadEntriesOnly != nil {
+		count := *result.UnreadEntriesOnly
+		s.app.note(s.command, unreadEntriesText(count)+unreadReason(count, result.Exclusions))
+	}
+	if result.Exclusions != nil {
+		s.app.noteOtherDisks(s.command, result.Exclusions.NestedMount)
+	}
 	return nil
+}
+
+// unreadReason is why a refresh of a folder that is not registered could
+// not read its count of entries, from the answer's exclusions:
+// " (permission denied)", " (read errors)", both with their counts, or
+// nothing when the exclusions do not account for exactly that count.
+func unreadReason(count int64, exclusions *apiv1.Exclusions) string {
+	if exclusions == nil {
+		return ""
+	}
+	denied, failed := exclusions.PermissionDenied, exclusions.IoError
+	switch {
+	case denied == count:
+		return " (permission denied)"
+	case failed == count:
+		return " (read errors)"
+	case denied > 0 && failed > 0 && denied+failed == count:
+		return " (" + FormatCount(denied) + " permission denied, " + FormatCount(failed) + " read errors)"
+	default:
+		return ""
+	}
 }
 
 func (s *session) writeRefreshedSubtreeTSV(writer io.Writer, at resolved, result apiv1.RefreshResult) error {

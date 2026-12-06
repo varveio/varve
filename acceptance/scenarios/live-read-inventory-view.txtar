@@ -1,11 +1,8 @@
 # Explicit live reads see a file added after the inventory was taken.
 # A later plain du still reads the saved figures.
 
-cp $SCENARIO_HELPERS/cost-summary-disk-size.sh disk-size.sh
 cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
 cp $SCENARIO_HELPERS/where.sh where.sh
-
-[windows] skip 'the mount guards need sh, df and find'
 
 # A disk already marked for another record, or a mount too large to list.
 exec sh where.sh marker live-read-inventory-view-marked-disk
@@ -21,13 +18,13 @@ env PATH=$HOSTPATH
 varve machine edit --slug devbox
 varve storage add lab --slug work --no-refresh
 
-exec sync
-exec sh disk-size.sh lab/data
+sync
+allocated -pattern lab/data
 capture SAVED_SIZE stdout
 varve inventory create work
 cp new.txt lab/data/new.txt
-exec sync
-exec sh disk-size.sh lab/data
+sync
+allocated -pattern lab/data
 capture LIVE_SIZE stdout
 
 varve du lab/data --depth 0

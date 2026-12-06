@@ -409,9 +409,9 @@ func (s *session) scopeQuery(ctx context.Context, typed typedTarget, filter *api
 	if at.storage != nil {
 		ids := []apiv1.StorageID{at.storage.ID}
 		filter.StorageIds = &ids
-		path := at.path
+		path := s.diskSpelling(ctx, at)
 		filter.UnderPath = &path
-		target := s.addressed(ctx, *at.storage, at.path)
+		target := s.addressed(ctx, *at.storage, path)
 		s.target = &target
 		s.traceTarget(typed.word, s.target.address())
 		return nil

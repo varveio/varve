@@ -10,4 +10,6 @@ if [ "$((count + 0))" -gt 200000 ]; then
 	mkdir -p bin
 	printf '#!/bin/sh\n' >"bin/$1"
 	chmod +x "bin/$1"
+	# Windows finds a program only by an extension such as .cmd.
+	: >"bin/$1.cmd"
 fi

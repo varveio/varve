@@ -3,9 +3,9 @@ import type { PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
 import { useAddTag } from "../paths/addTag";
-import { formatBytes } from "../paths/metrics";
+import { savedSizeBound } from "../paths/metrics";
 import { measureText, Panel, shareLabel, Strip, type StripPart } from "./charts";
-import { filesLabel, descending, bounded, costFact, micros, type OverviewMeasure, UsdText } from "./cost";
+import { filesLabel, descending, bounded, costFact, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
 import { type FilterLinks, NO_VALUE } from "./filters";
 
 const TAG_KEYS = 3;
@@ -33,10 +33,10 @@ function amount(part: Amount, measure: OverviewMeasure, kind: Kind) {
   return measure === "bytes" ? bytesOf(part, kind) : part.subtree.file_count;
 }
 
-/** AmountText is a part's figure in the measure, a dash where it has none. */
+/** AmountText is a part's figure in the measure, a dash where it has none, "≥" before a lower bound under a truncated listing. */
 function AmountText({ kind, measure, part, truncated }: { kind: Kind; measure: OverviewMeasure; part: Amount; truncated: boolean }) {
-  if (measure === "bytes") return <>{formatBytes(bytesOf(part, kind))}</>;
-  if (measure === "objects") return <>{part.subtree.file_count?.toLocaleString() ?? "—"}</>;
+  if (measure === "bytes") return <>{sizeLabel(bytesOf(part, kind), truncated)}</>;
+  if (measure === "objects") return <>{part.subtree.file_count === null ? "—" : `${truncated ? "≥" : ""}${part.subtree.file_count.toLocaleString()}`}</>;
 
   return <UsdText bounded={bounded(part.estimated_storage_cost, truncated)} cost={part.estimated_storage_cost} />;
 }
@@ -44,8 +44,8 @@ function AmountText({ kind, measure, part, truncated }: { kind: Kind; measure: O
 /** otherTitle is a part's figures in the measures other than the one shown, as its hover. */
 function otherTitle(part: Amount, measure: OverviewMeasure, truncated: boolean, kind: Kind) {
   return [
-    measure === "bytes" ? undefined : formatBytes(bytesOf(part, kind)),
-    measure === "objects" ? undefined : filesLabel(part.subtree.file_count),
+    measure === "bytes" ? undefined : sizeLabel(bytesOf(part, kind), truncated),
+    measure === "objects" ? undefined : filesLabel(part.subtree.file_count, truncated),
     measure === "cost" ? undefined : costFact(part.estimated_storage_cost, bounded(part.estimated_storage_cost, truncated)),
   ].filter((fact) => fact !== undefined).join(" · ");
 }
@@ -63,17 +63,17 @@ function shareText(part: Amount, overview: PathUsage, measure: OverviewMeasure, 
  */
 function TagBlock({ kind, links, measure, overview, tag }: { kind: Kind; links: FilterLinks; measure: OverviewMeasure; overview: PathUsage; tag: FileTag }) {
   const values = [...tag.values].sort((left, right) => descending(amount(left, measure, kind) ?? undefined, amount(right, measure, kind) ?? undefined));
-  const truncated = overview.coverage === "truncated" && overview.unread_entries_only == null;
+  const truncated = savedSizeBound(overview);
   const parts: StripPart[] = values.slice(0, 4).flatMap((value, step) => {
     const figure = amount(value, measure, kind);
-    return figure === null ? [] : [{ key: value.value, label: `${value.value}: ${measureText(value.subtree, kind)}`, step, value: figure }];
+    return figure === null ? [] : [{ key: value.value, label: `${value.value}: ${measureText(value.subtree, kind, truncated)}`, step, value: figure }];
   });
   const remaining = [...values.slice(4), tag.other].map((value) => amount(value, measure, kind));
   const unlisted = remaining.every((value) => value !== null) ? remaining.reduce((sum, value) => sum + value, 0) : null;
   const withoutTag = amount(tag.none, measure, kind);
 
   if (unlisted !== null && unlisted > 0) parts.push({ key: "other", label: "Other values", muted: true, step: 3, value: unlisted });
-  if (withoutTag !== null && withoutTag > 0) parts.push({ key: "none", label: `${NO_VALUE}: ${measureText(tag.none.subtree, kind)}`, muted: true, step: 0, value: withoutTag });
+  if (withoutTag !== null && withoutTag > 0) parts.push({ key: "none", label: `${NO_VALUE}: ${measureText(tag.none.subtree, kind, truncated)}`, muted: true, step: 0, value: withoutTag });
   const more = tag.distinct - TAG_ROWS;
   const shortlist = measure !== "bytes" && tag.distinct > tag.values.length;
   const untagged = tag.none.subtree.file_count !== null && tag.none.subtree.file_count > 0;

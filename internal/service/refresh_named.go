@@ -60,13 +60,12 @@ func (resolver *refreshObserverResolver) ResolveNamedListing(ctx context.Context
 		return nil, errors.Join(err, inventory.Close(), listing.Close())
 	}
 
-	listed := localfs.Inventory{
+	listed := withUnread(localfs.Inventory{
 		Lister:            lister,
 		Excluded:          metadata.Coverage.Exclusions,
-		Unreadable:        unreadEntries(metadata),
 		UnreadEntriesOnly: handle.UnreadEntriesOnly,
 		ListedAt:          handle.PublishedAt,
-	}
+	}, metadata, scopedGaps(inventory, len(scopeKey(metadata)) > 0), handle.UnreadEntriesOnly != nil)
 	release := func() { _ = listing.Close() }
 	manifestPrefix := handle.ScopePrefix
 	if handle.ScopePrefix != "" {

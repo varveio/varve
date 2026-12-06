@@ -346,7 +346,7 @@ func (s *Service) summarizeMachine(ctx context.Context, source machineUsageSourc
 		return MachineUsageSummary{}, err
 	}
 
-	if result.UncertainBoundary {
+	if result.UncertainBoundary || result.UncountedEntries > 0 {
 		summary.Truncated, summary.UnreadEntriesOnly = true, nil
 	}
 	summary.Kind, summary.Entry, err = s.machineUsageTarget(ctx, path, scoped, mounts, read.Reached)

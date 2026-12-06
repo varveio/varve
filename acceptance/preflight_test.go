@@ -289,6 +289,31 @@ func (p *preflight) line(text string) string {
 			return "usage: empty file"
 		}
 
+	case "allocated":
+		if line.negated || len(line.args) != 1 && (len(line.args) != 2 || line.args[0] != "-pattern") {
+			return "usage: allocated [-pattern] PATH"
+		}
+
+	case "hardlink":
+		if line.negated || len(line.args) != 2 {
+			return "usage: hardlink OLD NEW"
+		}
+
+	case "fill":
+		if line.negated || len(line.args) != 3 || !slices.Contains([]string{"zeros", "random", "hole"}, line.args[0]) || !writtenCode.MatchString(line.args[1]) {
+			return "usage: fill zeros|random|hole N PATH, with N written out as a number of bytes"
+		}
+
+	case "sync":
+		if line.negated || len(line.args) != 0 {
+			return "usage: sync"
+		}
+
+	case "deny", "allow", "hold":
+		if line.negated || len(line.args) != 1 {
+			return "usage: " + line.name + " " + map[string]string{"deny": "FOLDER", "allow": "FOLDER", "hold": "FILE"}[line.name]
+		}
+
 	case "cmpvars":
 		if line.negated || len(line.args) < 3 {
 			return "usage: cmpvars file want NAME..."
@@ -306,7 +331,8 @@ func (p *preflight) line(text string) string {
 	return ""
 }
 
-// keepRequiredTool records direct calls before a definite platform skip.
+// keepRequiredTool records direct calls before a definite platform skip,
+// and the program that allocated calls on this system.
 // Preflight still validates the rest of the script. Testscript evaluates
 // dynamic conditions and missing-tool guards.
 func (p *preflight) keepRequiredTool(line scriptLine) {
@@ -331,11 +357,13 @@ func (p *preflight) keepRequiredTool(line scriptLine) {
 	if line.name == "skip" && !line.negated && len(line.args) <= 1 && platformOnly {
 		p.skips = true
 	}
-	if line.name != "exec" || len(line.args) == 0 {
-		return
+	var tool string
+	switch {
+	case line.name == "exec" && len(line.args) > 0:
+		tool = line.args[0]
+	case line.name == "allocated":
+		tool = allocationTool
 	}
-
-	tool := line.args[0]
 	switch tool {
 	case "jq", "python3", "sh":
 		if !slices.Contains(p.kept.tools, tool) {

@@ -3,13 +3,15 @@
 # prefix's figures as a lower bound and summary refuses. A path outside it
 # is refused by du, ls, refresh and summary.
 
-[windows] skip 'the Windows import is refused as "not of this storage"; the cause is unknown'
-
 # seed.py adds the Filesystem work at $WORK/tree, not the mount that holds it.
 varve machine edit --slug devbox
 exec python3 seed.py $VARVE_HOME/db/varve.db $WORK/tree
 varve show work:
-varve swath list $WORK/tree/lab --output filesystem-listing --metadata stat --one-file-system
+# The tier reads the device of each row, which the import of one folder
+# checks: stat, and on Windows links, as the Windows stat tier records no
+# link count and Varve counts no file without one.
+[!windows] varve swath list $WORK/tree/lab --output filesystem-listing --metadata stat --one-file-system
+[windows] varve swath list $WORK/tree/lab --output filesystem-listing --metadata links --one-file-system
 varve inventory import work filesystem-listing
 stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1 file, (—|[0-9.]+ (B|KiB|MiB)) on disk\), in use, of work:lab\n'
 varve register work:lab-old --no-refresh
@@ -30,9 +32,11 @@ varve ls archive:lab/
 stdout '^a\.txt +object +1 +4 B +'
 
 # Above it, du gives the prefix's figures as a lower bound. ON DISK is the
-# space a.txt takes on this runner's disk, as stat gives it: — where it
-# takes none.
-exec python3 size-cell.py tree/lab/a.txt
+# space a.txt takes on this runner's disk, as allocated gives it: — where
+# it takes none.
+allocated tree/lab/a.txt
+capture ALLOCATED stdout '\A([0-9]+)\n\z'
+exec python3 size-cell.py $ALLOCATED
 capture HEAD stdout '\A( *ON DISK)\n'
 capture SIZE stdout '\n( *(—|≥[0-9]+(\.[0-9])? (B|[KMGTPE]iB)))\n\z'
 varve du work:
@@ -148,12 +152,13 @@ error: archive: is not covered by the inventory in use (scope: archive:lab/)
   to see what it covers: varve ls archive:lab/
   to see the listings of archive: varve inventory list archive
 -- size-cell.py --
-# Print du's ON DISK header and the cell of a file's space on disk as a lower
-# bound, both as wide as the wider of the two: — for none.
-import os
+# Print du's ON DISK header and the cell of a file's space on disk, given in
+# bytes, as a lower bound, both as wide as the wider of the two: — for none.
+# Each line ends with LF, also on Windows.
 import sys
 
-size = os.stat(sys.argv[1]).st_blocks * 512
+sys.stdout.reconfigure(newline="\n")
+size = int(sys.argv[1])
 cell = "—"
 if 0 < size < 1024:
     cell = f"≥{size} B"

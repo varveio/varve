@@ -520,6 +520,54 @@ it("ranks a Filesystem's types by their share on disk, and by length without it"
   expect(screen.getByRole("region", { name: "What the files are" }).textContent).toContain("Shares are of the apparent size: the analysis does not give space on disk for all of these files.");
 });
 
+it.each([undefined, 1])("marks the types, sizes, timeline and tag amounts of a truncated Overview as lower bounds, and keeps them bare for unread entries alone (%s)", async (unread) => {
+  const overview = { ...spacedOverview, coverage: "truncated", unread_entries: 1, unread_entries_only: unread } satisfies PathUsage;
+  const onDisk = (files: number, bytes: number, allocated: number) => ({ subtree: measure(files, bytes, allocated), estimated_storage_cost: null });
+  renderOverview({
+    [`/api/v1/storage/${work.id}/usage`]: analysisOf(overview, {
+      types: { top: [band("a.bin", 2, 3000, 512), band("b.log", 8, 1000, 1536)], other: measure(0, 0, 0), distinct: 2, capped: false },
+      size_bands: [band("<4 KiB", 8, 1000, 1536), band(">=64 MiB", 2, 3000, 512)],
+      ages: [band("0-7 days", 4, 1000, 1536), band("7-30 days", 0, 0, 0)],
+      timeline: {
+        resolution: "day",
+        bins: [{ start: "2026-11-02T00:00:00Z", end: "2026-11-03T00:00:00Z", subtree: measure(6, 3000, 512) }],
+        older: measure(2, 7000, 4096),
+        undated_count: 0,
+      },
+      tags: [{ key: "kind", distinct: 2, values: [{ value: "dataset", ...onDisk(9, 900, 1536) }, { value: "scratch", ...onDisk(1, 100, 512) }], other: onDisk(0, 0, 0), none: onDisk(0, 0, 0) }],
+    }),
+  }, { kind: "filesystem", resource: workResource });
+  const mark = unread ? "" : "≥";
+
+  const what = within(await screen.findByRole("region", { name: "What the files are" }));
+  const log = what.getByText("b.log").closest("tr")!;
+  expect(log.querySelectorAll("td")[3].textContent).toBe(`${mark}8`);
+  expect(log.getAttribute("title")).toBe(`On disk: ${mark}1.5 KiB · Apparent size: ${mark}1,000 B · ${mark}8 files`);
+
+  const sizes = within(await screen.findByRole("region", { name: "File size" }));
+  expect(sizes.getByLabelText(`${mark}1.5 KiB on disk`).textContent).toBe("75%");
+  expect(sizes.getByLabelText(`${mark}8 files`).textContent).toBe("80%");
+
+  const modified = within(await screen.findByRole("region", { name: "Last modified" }));
+  expect(modified.getByRole("link", { name: /older files/ }).textContent).toMatch(new RegExp(`^${mark}2 older files \\(${mark}4\\.0 KiB\\) before `));
+  const column = modified.getAllByRole("link").find((link) => link.classList.contains("overview-column"))!;
+  expect(column.getAttribute("aria-label")).toMatch(new RegExp(`: On disk: ${mark}512 B · Apparent size: ${mark}2\\.9 KiB · ${mark}6 files$`));
+  expect([...modified.getByRole("table", { hidden: true }).querySelectorAll("td")].map((cell) => cell.textContent)).toEqual([`${mark}512 B`, `${mark}6 files`]);
+
+  const tag = within(await screen.findByRole("region", { name: "Tag kind" }));
+  const dataset = tag.getByText("dataset").closest("li")!;
+  expect(dataset.querySelectorAll(".overview-number")[1].textContent).toBe(`${mark}1.5 KiB`);
+  expect(dataset.getAttribute("title")).toBe(`${mark}9 files`);
+});
+
+it("says a filtered truncated Overview with no file found lists none, not that none is here", async () => {
+  const none = { ...workUsage, coverage: "truncated", unread_entries: 0, subtree: measure(0, 0, 0), children: [] } satisfies PathUsage;
+  renderOverview({ [`/api/v1/storage/${work.id}/usage`]: analysisOf(none, {}) }, { kind: "filesystem", resource: workResource, search: { "o.type": "tmp" } });
+
+  expect(await screen.findByText("No files listed here match these filters.")).toBeTruthy();
+  expect(screen.queryByText("No files here match these filters.")).toBeNull();
+});
+
 it("shows a folder's tag value from the analysis as one whole chip after its name", async () => {
   const long = "softwareheritage-archive-of-every-public-repository-mirrored-nightly-and-kept-for-ten-years";
   renderOverview({
@@ -2570,8 +2618,8 @@ it.each([undefined, 1])("uses allocation and coverage in Filesystem inspection r
   expect.soft(panel.querySelector("tbody tr")?.querySelectorAll("td")[1].getAttribute("title")).toBe("On disk: unavailable · Apparent size: 800 B");
   await userEvent.click(within(panel).getByRole("button", { name: "No recent writes" }));
   const mark = unread ? "" : "≥";
-  expect.soft(rows("Worth a look").map((row) => row.slice(0, 2))).toEqual([
-    ["large", `${mark}8.0 KiB`], ["small", `${mark}4.0 KiB`], ["unknown", "—"],
+  expect.soft(rows("Worth a look").map((row) => row.slice(0, 3))).toEqual([
+    ["large", `${mark}8.0 KiB`, `${mark}3`], ["small", `${mark}4.0 KiB`, `${mark}3`], ["unknown", "—", `${mark}3`],
   ]);
   const hovers = [...panel.querySelectorAll("tbody tr")].map((row) => row.querySelectorAll("td")[1].getAttribute("title"));
   expect(hovers).toEqual([

@@ -7,16 +7,21 @@ import "github.com/spf13/cobra"
 
 // noteUnreadEntries reports counted unread entries where they alone qualify the figures.
 func (a *app) noteUnreadEntries(command *cobra.Command, count int64, inInventory bool) {
-	unit := "entries"
-	if count == 1 {
-		unit = "entry"
-	}
-
-	note := FormatCount(count) + " " + unit + " could not be read"
+	note := unreadEntriesText(count)
 	if inInventory {
 		note += " in this inventory"
 	}
 	a.note(command, note)
+}
+
+// unreadEntriesText is the general form of the unread note without its
+// "note: ": "N entries could not be read", "entry" for one.
+func unreadEntriesText(count int64) string {
+	unit := "entries"
+	if count == 1 {
+		unit = "entry"
+	}
+	return FormatCount(count) + " " + unit + " could not be read"
 }
 
 // noteOtherDisks reports verified mount boundaries in the answer's scope.

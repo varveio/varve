@@ -67,7 +67,7 @@ func TestCaptureRangeCancellationLetsRemovalProceed(t *testing.T) {
 	}
 	answered := make(chan answer, 1)
 	go func() {
-		captured, err := observer.CaptureRange(ctx, id, "bulk/", storage.InventoryInUse{Handle: &handle}, false)
+		captured, err := observer.CaptureRange(ctx, id, "bulk/", storage.InventoryInUse{Handle: &handle}, storage.CaptureWhole)
 		answered <- answer{captured, err}
 	}()
 	select {

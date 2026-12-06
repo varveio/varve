@@ -19,12 +19,11 @@ import (
 type RangeVersionWriter interface {
 	// CaptureRange arms the observer's next read, of path, to keep what
 	// its walk reads, for a version of inventory, the inventory in use as
-	// the record holds it now. It reports false, and arms nothing, when the
-	// inventory cannot take a version written here. An inventory whose
-	// recorded version is gone is ErrInventoryVersionChanged. Required
-	// capture takes only the addressed folder or prefix and never falls
-	// back to a second live read.
-	CaptureRange(ctx context.Context, id extid.StorageID, path string, inventory InventoryInUse, required bool) (bool, error)
+	// the record holds it now, as mode asks. It reports false, and arms
+	// nothing, when the inventory cannot take a version written here. An
+	// inventory whose recorded version is gone is
+	// ErrInventoryVersionChanged.
+	CaptureRange(ctx context.Context, id extid.StorageID, path string, inventory InventoryInUse, mode CaptureMode) (bool, error)
 
 	// PrepareVersion prepares what the version in which read, the armed
 	// read as it ended, replaces what the inventory lists at its path
@@ -32,10 +31,40 @@ type RangeVersionWriter interface {
 	// inventory's totals. The version's files are written and no record
 	// names it yet; one left unpublished stays, named by nothing, until the
 	// inventory is removed. It answers nil when the read is not written
-	// into the inventory, as one that left something out is not; the read
-	// then publishes as any live read.
+	// into the inventory, as one that left something out is not unless
+	// CaptureFolderWithGaps armed it and the version records where; the
+	// read then publishes as any live read.
 	PrepareVersion(ctx context.Context, read PathRead, ancestors []SavedAncestor) (*InventoryVersionUpdate, error)
 }
+
+// CaptureMode is what a refresh asks of the capture of its read
+// (RangeVersionWriter.CaptureRange).
+type CaptureMode int
+
+const (
+	// CaptureWhole writes the read into a version only when it read its
+	// range whole, and may capture the folder holding the path. A read
+	// that cannot be captured is made plainly.
+	CaptureWhole CaptureMode = iota
+
+	// CaptureFolder takes only the addressed folder or prefix, and never
+	// falls back to a second live read: the refresh of a folder that is
+	// not registered, which writes its read into a version or publishes
+	// nothing. A Filesystem's version records each nested mount the walk
+	// listed and did not enter, and swath refuses, before it writes
+	// anything, a walk that went on past any other place it could not
+	// read.
+	CaptureFolder
+
+	// CaptureFolderWithGaps is CaptureFolder, and also writes a read of a
+	// Filesystem's folder that went on past places it could not read, and
+	// located each, into a version that records those places
+	// (refreshPath-unregistered-folder.md, "Publish a read that left
+	// something out"). Varve reads such a version knowing where its gaps
+	// lie. The version also records each nested mount the walk met and did
+	// not enter among its places, which is no shortfall.
+	CaptureFolderWithGaps
+)
 
 // SavedAncestor is a registered path above the path read, with the
 // observation its row holds, nil for none.
@@ -82,7 +111,7 @@ func (service *Refresher) captureRange(ctx context.Context, id extid.StorageID, 
 	if !inUse.Completed || handle == nil || handle.InventoryID == nil || *handle.InventoryID != inUse.ID {
 		return false, nil
 	}
-	return writer.CaptureRange(ctx, id, path, inUse, false)
+	return writer.CaptureRange(ctx, id, path, inUse, CaptureWhole)
 }
 
 // prepareVersion asks writer for the version read is written into, with
