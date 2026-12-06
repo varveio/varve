@@ -11,6 +11,9 @@ These reads change nothing.
 
 Before its operation, a command may use these reads to turn a target, slug, name or ID into what the operation takes.
 
+Before its operation, a command may also call `getPath` once for a target whose spelling on this machine's disk differs from the typed one. The call decides which spelling the command sends ([step 5](targets-local.md#follow-the-disks-spelling)).
+To know whether such a target is on the record's own machine, `status`, whose one `getRecord` is its status view, calls `listMachineMounts` with `-` instead.
+
 After its operation, a command may use these reads to print any of the following.
 
 - A slug where the answer holds an ID.

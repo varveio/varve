@@ -197,6 +197,11 @@ type location struct {
 	// machine, as a plain path or a file:// URI. Placement keeps that
 	// grammar whatever a mount's shape: a \ is then part of a name.
 	posix bool
+
+	// diskRoot is the folder on this machine that is the top of storage,
+	// where a marker on this machine's disk placed the path through a
+	// server; empty otherwise.
+	diskRoot string
 }
 
 // resolve places a target in one storage (api/v1/spec/cli/targets.md).
@@ -222,7 +227,7 @@ func (s *session) resolve(ctx context.Context, typed typedTarget) (resolved, err
 		}
 	}
 
-	target := s.addressed(ctx, *at.storage, at.path)
+	target := s.addressed(ctx, *at.storage, s.diskSpelling(ctx, at))
 	s.target = &target
 	if at.storage.Kind == apiv1.StorageKindFilesystem && !slices.Contains(s.typedWords, typed.word) {
 		s.typedWords = append(s.typedWords, typed.word)
@@ -430,7 +435,86 @@ func (s *session) pathByMarker(ctx context.Context, path string) (location, erro
 		return location{}, unmappedPath(path)
 	}
 
-	return location{storage: named, path: relative}, nil
+	return location{storage: named, path: relative, diskRoot: place.Point}, nil
+}
+
+// spellPath spells a path inside a Filesystem whose top is the folder root
+// on this machine as its disk does (localfs.SpellPath). Tests replace it to
+// stand for a disk that ignores case.
+var spellPath = localfs.SpellPath
+
+// diskSpelling is the path at names inside its Filesystem, in the spelling
+// this machine's disk holds for each component that exists
+// (api/v1/spec/cli/targets-local.md#follow-the-disks-spelling). Only a
+// Filesystem whose disk this machine reads is looked at: without a server,
+// one of the record's own machine at its path, and only while its top
+// holds its marker when it requires one; through a server, one that a
+// marker on this machine's disk placed, whose marker is read again on the
+// folder the look starts from. A server's disk is never looked at from
+// here, and a Bucket, the root and a path on another machine keep their
+// spelling. A registration of the path as typed wins over the disk's
+// spelling, so a command never acts on another registration than the one
+// typed; where that cannot be read, the path keeps its spelling.
+func (s *session) diskSpelling(ctx context.Context, at location) string {
+	if at.storage.Kind != apiv1.StorageKindFilesystem || at.path == "" {
+		return at.path
+	}
+
+	root, marked := at.diskRoot, at.diskRoot != ""
+	if root == "" && s.endpoint == "" {
+		settings := readStorageSettings(*at.storage).filesystem
+		own, ok := s.recordMachine(ctx)
+		if settings != nil && ok && settings.MachineID == own {
+			root, marked = settings.Path, settings.MarkerRequired
+		}
+	}
+	if root == "" || !filepath.IsAbs(root) {
+		return at.path
+	}
+	filesystemID := ""
+	if marked {
+		filesystemID = string(at.storage.ID)
+	}
+
+	spelled := spellPath(ctx, root, filesystemID, at.path)
+	if spelled == at.path {
+		return at.path
+	}
+	_, err := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path})
+	if !isCode(err, apierr.CodePathNotRegistered) {
+		return at.path
+	}
+
+	return spelled
+}
+
+// recordMachine is the ID of the record's own machine: the one status
+// learned (learnOwnMachine), or the record's; ok is false for a record
+// that has no machine or cannot be read.
+func (s *session) recordMachine(ctx context.Context) (apiv1.MachineID, bool) {
+	if s.ownMachine != nil {
+		return *s.ownMachine, true
+	}
+	record, err := s.getRecord(ctx)
+	if err != nil || record.OwnMachine == nil {
+		return "", false
+	}
+
+	return record.OwnMachine.ID, true
+}
+
+// learnOwnMachine learns the record's own machine from listMachineMounts,
+// for status, whose one getRecord is the status view itself. A record that
+// has no machine, or a report that cannot be read, teaches nothing.
+func (s *session) learnOwnMachine(ctx context.Context) {
+	if s.ownMachine != nil || s.endpoint != "" {
+		return
+	}
+	response, err := s.client.ListMachineMountsWithResponse(ctx, "-", nil)
+	if err == nil && response.JSON200 != nil && response.JSON200.MachineID != nil {
+		own := *response.JSON200.MachineID
+		s.ownMachine = &own
+	}
 }
 
 func unmappedPath(path string) error {

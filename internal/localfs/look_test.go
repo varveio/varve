@@ -6,13 +6,16 @@ package localfs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/mounts"
 )
 
 // diskEntry is one entry of a disk held in memory. Its device is the
@@ -51,6 +54,9 @@ func (diskFolder) Fd() uintptr { return 0 }
 type memoryDisk struct {
 	root *diskEntry
 	fold func(string) string
+	// entersLinks opens a link that has entries as the folder it leads
+	// to, as an open that follows links would.
+	entersLinks bool
 }
 
 // fullFold folds case as a disk that also equates ß with ss does.
@@ -80,7 +86,8 @@ func (disk memoryDisk) openSearch(parent directory, name string) (directory, err
 	if err != nil {
 		return nil, err
 	}
-	if entry.mode != modeDirectory || entry.unsearch {
+	enters := entry.mode == modeDirectory || (disk.entersLinks && entry.mode == modeSymlink && entry.entries != nil)
+	if !enters || entry.unsearch {
 		return nil, errors.New("not a folder it may search")
 	}
 	return diskFolder{entry}, nil
@@ -119,8 +126,21 @@ func (disk memoryDisk) names(folder directory) ([]string, error) {
 	return names, nil
 }
 
-func (look memoryDisk) diskSpelling(_ context.Context, folder directory, part string, info fileMetadata) string {
-	return diskSpelling(look, folder, part, info)
+func (disk memoryDisk) eachName(_ context.Context, folder directory, yield func(string) bool) error {
+	names, err := disk.names(folder)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if !yield(name) {
+			return nil
+		}
+	}
+	return nil
+}
+
+func (look memoryDisk) diskSpelling(ctx context.Context, folder directory, part string, info fileMetadata) string {
+	return diskSpelling(ctx, look, folder, part, info)
 }
 
 // newMemoryDisk holds Atlas/Runs/42, Atlas/notes.txt, a link Atlas/latest,
@@ -245,5 +265,214 @@ func TestLookAtPathKeepsARemovedEntryAsGiven(t *testing.T) {
 	got, err := lookAtPath(t.Context(), memoryDisk{root: root, fold: fullFold}, "/disk", "notes")
 	if err != nil || got != "notes" {
 		t.Fatalf("look at %q = %q, %v; want %q", "notes", got, err, "notes")
+	}
+}
+
+func TestSpellPathForARead(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		ignoresCase bool
+		path, want  string
+	}{
+		{"each existing component as the disk spells it", true, "atlas/runs/42", "Atlas/Runs/42"},
+		{"a parent typed in another case", true, "ATLAS/Runs", "Atlas/Runs"},
+		{"a missing tail as given", true, "atlas/RUNS/43/More", "Atlas/Runs/43/More"},
+		{"a link spelled as its folder holds it and not entered", true, "atlas/LATEST/below", "Atlas/latest/below"},
+		{"a link as the last component", true, "ATLAS/Latest", "Atlas/latest"},
+		{"a link in a folder it may not list as given", true, "atlas/private/link/x", "Atlas/Private/link/x"},
+		{"another device is neither spelled nor entered", true, "MOUNTED/latest", "MOUNTED/latest"},
+		{"a disk that minds case keeps every component", false, "atlas/runs/42", "atlas/runs/42"},
+		{"a disk that minds case keeps a link as given", false, "Atlas/LATEST", "Atlas/LATEST"},
+		{"two folders that differ in case are two folders", false, "data", "data"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			disk := newMemoryDisk(test.ignoresCase)
+			disk.entersLinks = true
+			latest := disk.root.entries["Atlas"].entries["latest"]
+			latest.entries = map[string]*diskEntry{"Below": {mode: modeDirectory, inode: 19}}
+
+			got, err := inspectPath(t.Context(), disk, "/disk", test.path, spellForRead)
+			if err != nil || got != test.want {
+				t.Fatalf("spell %q = %q, %v; want %q", test.path, got, err, test.want)
+			}
+		})
+	}
+}
+
+// TestSpellPathKeepsWhatItCannotSpell checks the paths SpellPath returns
+// as given on this machine's disk: one that is not canonical, with ".." or
+// a leading "/", is no way out of the root, and on a disk that minds case
+// another spelling of an existing folder names nothing. A link leading out
+// of the root is never followed.
+func TestSpellPathKeepsWhatItCannotSpell(t *testing.T) {
+	requireLocatorSyntax(t)
+	outside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(outside, "Secret"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(t.TempDir(), "root")
+	if err := os.MkdirAll(filepath.Join(root, "Lab", "Data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "Lab", "out")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"", "Lab/Data", "Lab/Data/missing/More", "Lab/out/Secret", "Lab/out/secret", "../root/Lab", "Lab/../../x", "/Lab", "Lab//Data", "Lab/./Data"} {
+		if got := SpellPath(t.Context(), root, "", path); got != path {
+			t.Errorf("SpellPath(%q) = %q; want it as given", path, got)
+		}
+	}
+	if got := SpellPath(t.Context(), filepath.Join(root, "missing"), "", "Lab"); got != "Lab" {
+		t.Errorf("SpellPath under a missing root = %q; want it as given", got)
+	}
+}
+
+// TestSpellPathFollowsThisDisk asks the disk of a temporary folder, not Go,
+// whether it ignores case: where it does, as on Windows and a default Mac
+// volume, a path typed in another case takes the names the folders hold,
+// a parent included, and a missing tail stays as typed; where it minds
+// case, as on Linux, the path is returned as typed.
+func TestSpellPathFollowsThisDisk(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "Lab", "Data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := os.Lstat(filepath.Join(root, "lAB"))
+	ignoresCase := err == nil
+
+	for _, test := range []struct{ path, folding string }{
+		{"lab/data", "Lab/Data"},
+		{"LAB/Data", "Lab/Data"},
+		{"Lab/DATA/missing/More", "Lab/Data/missing/More"},
+		{"Lab/Data", "Lab/Data"},
+	} {
+		want := test.path
+		if ignoresCase {
+			want = test.folding
+		}
+		if got := SpellPath(t.Context(), root, "", test.path); got != want {
+			t.Errorf("SpellPath(%q) = %q; want %q (disk ignores case: %t)", test.path, got, want, ignoresCase)
+		}
+	}
+}
+
+// TestLookAtPathKeepsAHardLinkLeftByARemovedName removes notes after the
+// look has found it as notes and, its case swapped, as NOTES, a hard link
+// to it on a disk that minds case, and before it lists the folder. NOTES is
+// then the only name Go equates with notes, and is the entry; the look
+// keeps notes, which no longer resolves, and does not take NOTES for it.
+func TestLookAtPathKeepsAHardLinkLeftByARemovedName(t *testing.T) {
+	notes := &diskEntry{mode: modeRegular, inode: 2}
+	root := &diskEntry{
+		mode:    modeDirectory,
+		inode:   1,
+		entries: map[string]*diskEntry{"notes": notes, "NOTES": notes},
+	}
+	root.onList = func() { delete(root.entries, "notes") }
+
+	for _, kind := range []inspection{lookBeforeWrite, spellForRead} {
+		got, err := inspectPath(t.Context(), memoryDisk{root: root}, "/disk", "notes", kind)
+		if err != nil || got != "notes" {
+			t.Fatalf("look at %q = %q, %v; want %q", "notes", got, err, "notes")
+		}
+		root.entries["notes"] = notes
+	}
+}
+
+// TestSpellingAFolderStopsAtItsBound reads a folder of more names than the
+// look reads, every one another name of the entry, so that only reading
+// them all could choose one; the look keeps the spelling as given.
+func TestSpellingAFolderStopsAtItsBound(t *testing.T) {
+	data := &diskEntry{mode: modeDirectory, inode: 2}
+	entries := map[string]*diskEntry{"Data": data}
+	for i := range maxSpellingNames {
+		entries[fmt.Sprintf("x%06d", i)] = &diskEntry{mode: modeRegular, inode: uint64(3 + i)}
+	}
+	disk := memoryDisk{root: &diskEntry{mode: modeDirectory, inode: 1, entries: entries}, fold: fullFold}
+
+	if got, err := inspectPath(t.Context(), disk, "/disk", "data", spellForRead); err != nil || got != "data" {
+		t.Fatalf("spell %q = %q, %v; want it as given", "data", got, err)
+	}
+	delete(entries, "x000000")
+	if got, err := inspectPath(t.Context(), disk, "/disk", "data", spellForRead); err != nil || got != "Data" {
+		t.Fatalf("spell %q within the bound = %q, %v; want %q", "data", got, err, "Data")
+	}
+}
+
+// TestSpellingGivesUpOnAStalledDisk spells a path whose root never opens,
+// as on a mount that stopped answering: the look gives the path as given
+// once its time is up, and does not wait for the open.
+func TestSpellingGivesUpOnAStalledDisk(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+
+	done := make(chan string, 1)
+	go func() {
+		done <- spellWithin(ctx, "lab/data", func(context.Context) (string, error) {
+			<-release
+			return "Lab/Data", nil
+		})
+	}()
+	select {
+	case got := <-done:
+		if got != "lab/data" {
+			t.Fatalf("spelled a stalled disk as %q; want the path as given", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the look waited on a stalled disk")
+	}
+}
+
+// TestSpellingReadsOnlyTheMarkedFilesystem opens the root a Filesystem that
+// requires its marker is spelled from: only the top of its mount holding
+// the marker that names it, as a read of that Filesystem requires. A disk
+// put in its place, with no marker or another's, and a folder below the
+// top are not it.
+func TestSpellingReadsOnlyTheMarkedFilesystem(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	below := filepath.Join(root, "below")
+	if err := os.Mkdir(below, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+		relative, err := filepath.Rel(root, directory)
+		if relative == "." {
+			relative = ""
+		}
+		return mounts.Location{Point: root, Path: filepath.ToSlash(relative), Mount: "test"}, err
+	}))
+	const id, other = "fs_d6jc2s8fctc5g3p2m7g0", "fs_d6jc2s8fctc5g3p2m7k0"
+	opens := func(directory, filesystemID string) bool {
+		opened, err := openSpellingRoot(t.Context(), directory, filesystemID)
+		if err == nil {
+			opened.Close()
+		}
+		return err == nil
+	}
+
+	if opens(root, id) {
+		t.Error("a top with no marker was taken for the Filesystem")
+	}
+	for _, marker := range []struct {
+		folder, id string
+	}{{root, other}, {below, id}} {
+		if err := os.WriteFile(filepath.Join(marker.folder, MarkerName), []byte(marker.id+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if opens(root, id) || opens(below, id) {
+		t.Error("another Filesystem's top, or a folder below a top, was taken for the Filesystem")
+	}
+	if err := os.WriteFile(filepath.Join(root, MarkerName), []byte(id+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !opens(root, id) || !opens(root, "") {
+		t.Error("the Filesystem's own top, or a root with no marker asked for, did not open")
 	}
 }

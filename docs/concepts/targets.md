@@ -41,6 +41,21 @@ For a Filesystem path, adding a final slash leaves the target the same.
 For the rules on spelling and choosing a Filesystem, see the
 [target rules](../../api/v1/spec/cli/targets-forms.md#read-the-rest-of-a-qualified-target).
 
+### Letter case
+
+Varve follows the disk on letter case. Windows and a default Mac disk ignore
+case, so `lab/data` names the folder `lab/Data`. Varve asks this machine's disk
+for each name's spelling and uses it for the inventory, the registration and the printed path.
+
+Varve asks only a disk this machine reads, and only if the disk's marker
+matches when the Filesystem requires one. A registration spelled exactly as you
+typed wins, so an old spelling still names its own registration after a rename.
+The part of a path that is not on the disk keeps your case.
+
+Varve stops at a symbolic link and never follows one. A disk that minds case, as
+on Linux, keeps `lab/data` and `lab/Data` apart. For other paths, see
+[known limits](../guide/known-limits.md#letter-case-counts-for-a-path-not-on-this-disk).
+
 ### The path map
 
 A dev container can see the checkout at a different address from the

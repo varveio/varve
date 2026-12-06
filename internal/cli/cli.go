@@ -337,6 +337,10 @@ type session struct {
 	// filesystems are the record's Filesystems once read
 	// (recordFilesystems).
 	filesystems *[]apiv1.Storage
+
+	// ownMachine is the record's own machine as status learns it without a
+	// second getRecord (recordMachine); nil where it was not learned so.
+	ownMachine *apiv1.MachineID
 }
 
 // run connects, calls do with a session under its own time limit, and
