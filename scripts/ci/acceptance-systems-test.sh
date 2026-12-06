@@ -59,6 +59,8 @@ expect "$all" 'echo "// more" >> internal/service/links.go'
 expect "$all" 'printf "//go:build windows\n\npackage service\n" > internal/service/range.go'
 expect "$all" 'git rm -q internal/service/socket_other.go'
 expect "$all" 'echo "// more" >> internal/cli/help.go'
+expect "$all" 'printf "package main\n\nimport rt \"runtime\"\n\nvar w = rt.GOOS == \"windows\"\n" > internal/cli/alias.go'
+expect "$all" 'printf "    //go:build windows\n\npackage cli\n" > internal/cli/console.go'
 expect "$linux" 'git rm -q internal/cli/gone.go'
 
 # A diff that cannot run, or a change that cannot be read, is no answer.

@@ -8,8 +8,8 @@
 # differs between them: the scenarios or their harness, CI, the dependencies,
 # a package that wraps the system, or a Go file that picks systems, before or
 # after the change. A Go file picks systems by its name (_windows.go,
-# _darwin_arm64_test.go), by a build constraint, or by testing runtime.GOOS
-# or storagepath.NativeWindows. The changes are the diff from the merge base
+# _darwin_arm64_test.go), by a build constraint, or by naming GOOS or
+# storagepath.NativeWindows. The changes are the diff from the merge base
 # of BASE and HEAD to HEAD. Any failure on the way fails the script instead
 # of reading as no change.
 set -euo pipefail
@@ -37,14 +37,23 @@ picks() {
     local id=$1 text
     [[ $id != "$absent" ]] || return 1
     text=$(git cat-file blob "$id") || exit 1
-    [[ $text =~ (^|$'\n')//go:build || $text == *runtime.GOOS* || $text == *NativeWindows* ]]
+    [[ $text =~ (^|$'\n')[[:space:]]*//go:build || $text == *GOOS* || $text == *NativeWindows* ]]
 }
 
+# The loop ends at the end of the list or at a read that fails: it must
+# have read every field the list holds, two to a change.
+fields=$(tr -cd '\0' < "$list" | wc -c)
+read_fields=0
 while IFS= read -r -d '' change && IFS= read -r -d '' path; do
+    read_fields=$((read_fields + 2))
     read -r _ _ old new _ <<< "$change"
     if [[ $path =~ $platform ]] || { [[ $path == *.go ]] && { picks "$old" || picks "$new"; }; }; then
         echo "$all"
         exit 0
     fi
 done < "$list"
+if (( read_fields != fields )) || [[ -n $(tail -c 1 "$list" | tr -d '\0') ]]; then
+    echo "acceptance-systems: the list of changes was not read whole" >&2
+    exit 1
+fi
 echo '["ubuntu-latest"]'
