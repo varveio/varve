@@ -1,14 +1,16 @@
 # Varve
 
-**du for S3, GCS, Azure, and local disks, with estimated prefix costs and a local record of what each prefix is for. Read-only, one Go binary.**
+**`du` for S3, GCS, Azure, and local disks, with estimated prefix costs and a local record of what each path is for. Read-only, one Go binary.**
 
-Varve can read a folder or bucket prefix live, or save a disk or bucket listing as an inventory, in sorted
-Parquet files on your machine, so repeat queries run offline. You can see folder sizes,
-estimated monthly storage cost per bucket prefix, and totals grouped by any `key=value` tags you set
-(`owner`, `team`, `project`, `retention`, `kind`). Attach free-text descriptions
-and inheritable tags to any path to record what it is for and who owns it, see everything untagged in its own row, or run
-`varve summary` to collapse tens of thousands of repetitive file names into
-readable templates. Varve never modifies your storage or reads file contents.
+Varve can read a folder or bucket prefix live, or save a listing as an inventory
+(sorted Parquet files on your machine) so repeat queries run offline. You can see
+folder sizes, estimated monthly storage cost per bucket prefix, and totals grouped
+by any `key=value` tags you set (`owner`, `team`, `project`, `retention`, `kind`).
+Attach free-text descriptions and inheritable tags to any path to record what it is
+for and who owns it; they live in a separate local SQLite record and survive
+re-listing. See everything untagged in its own row, or run `varve summary` to
+collapse tens of thousands of repetitive file names into readable templates. Varve
+never modifies your storage or reads file contents.
 
 ![varve du 1000genomes: adaptive prefix tree with sizes, share bars, newest dates, monthly cost estimates, and registered paths for the 697 TiB public 1000 Genomes bucket](docs/guide/images/du-1000genomes.png)
 
@@ -276,7 +278,7 @@ at a server, writes go to the server's record
   [How readers select and check a listing](docs/internals/inventory-selection.md).
 - **Read-only, offline, one Go binary.** Varve lists names and metadata
   without reading file contents or moving or deleting files. A locally saved
-  listing works offline. Apache-2.0, no sign-up, everything stays on your
+  listing works offline. Apache-2.0, no sign-up, no telemetry, everything stays on your
   machine (v0.1, tested on Linux and macOS; builds for Linux, macOS, and Windows).
 - **Record + inventory.** The record tracks registered paths, descriptions, and
   tags. An inventory saves a listing for repeated or offline reads. On a local
