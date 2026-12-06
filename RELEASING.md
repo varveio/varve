@@ -11,8 +11,9 @@ company's Apple Developer account.
 
 ## Prepare the dependencies
 
-A Varve candidate may use a published Swath candidate. A Varve final requires a
-published stable Swath tag. Choose the published Swath and SeekParquet tags,
+A Varve release uses published Swath and SeekParquet tags. Prefer a stable
+Swath tag for a final. `v0.1.0` uses the candidate `v0.5.0-rc.6`, since Swath
+0.5 has no stable tag yet. Choose the published Swath and SeekParquet tags,
 then run the [dependency update](scripts/release/after-dependency-tags.sh) in a
 clean checkout before selecting the Varve commit.
 
@@ -26,7 +27,8 @@ git diff -- go.mod go.sum THIRD_PARTY_NOTICES docs/internals/hard-links.md
 
 Review the resolved versions, sums, notices and hard-link documentation.
 Commit any changes with a sign-off and merge them to the public repository.
-For a final, confirm that the resolved Swath version has the form `vX.Y.Z`.
+For a final, check whether the resolved Swath version has the form `vX.Y.Z`.
+If it names a candidate, say so in the release notes.
 
 ## Cut a release candidate
 
@@ -136,7 +138,7 @@ reported version and short commit against the pushed tag and SHA.
 
 ## Cut a final
 
-1. Prepare the stable dependencies. Follow steps 1–3 under **Cut a release
+1. Prepare the dependencies. Follow steps 1–3 under **Cut a release
    candidate**, setting `tag=v0.1.0` (or the intended final) before tagging.
    RC and final tags can name the same qualified commit.
 2. Wait for **verify** to succeed. Open the draft in **Releases**. Its
