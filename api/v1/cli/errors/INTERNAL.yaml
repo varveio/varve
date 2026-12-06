@@ -2,3 +2,4 @@
     sentence: the message
     steps:
       - '`this is a fault in varve; --verbose shows the request`'
+      - '`report it with varve version output at https://github.com/varveio/varve/issues`'

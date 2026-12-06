@@ -41,6 +41,15 @@ it.each(["/?view=browse", "/"])("closes resource navigation after selecting Reco
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
+it.each([false, true])("links to the hosted docs in a new tab with rail=%s", async (rail) => {
+  renderNavigation("/", false, rail);
+  const docs = await screen.findByRole("link", { name: "Docs" });
+  expect(docs.closest('[data-slot="sidebar-footer"]')).not.toBeNull();
+  expect(docs.getAttribute("href")).toBe("https://varve.io/docs");
+  expect(docs.getAttribute("target")).toBe("_blank");
+  expect(docs.getAttribute("rel")).toBe("noopener noreferrer");
+});
+
 it("keeps resource navigation open for a modified click and restores focus on Escape", async () => {
   renderNavigation("/?view=browse");
   const trigger = await screen.findByRole("button", { name: "Toggle Sidebar" });

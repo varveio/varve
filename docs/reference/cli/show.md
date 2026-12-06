@@ -9,9 +9,6 @@ measurement. In the default output, Varve can also estimate Bucket
 storage cost from the inventory in use. The command leaves the
 record as it is.
 
-For coverage and lower bounds, see
-https://github.com/varveio/varve/blob/main/docs/concepts/coverage.md
-
 ## Usage
 
 ```text

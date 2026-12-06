@@ -231,7 +231,7 @@ at a server, writes go to the server's record
 
 Download the archive for your platform from [the release](https://github.com/varveio/varve/releases).
 Check it against `SHA256SUMS` and put `varve` on your `PATH`.
-[Install Varve](docs/guide/install.md) has the steps for Linux, macOS, and Windows on amd64 and arm64.
+[Install Varve](https://varve.io/docs/guide/install) covers Linux, macOS, and Windows (amd64 and arm64).
 See [tested platforms](docs/guide/known-limits.md#windows-arm64-lacks-a-native-ci-run)
 or [build from source](CONTRIBUTING.md#build).
 
@@ -318,7 +318,7 @@ Varve 0.1 is the first release. Stable commands keep their behavior across patch
 releases. In 0.1, `du`, `find --group-by`, and `summary` are experimental, so
 their flags and output may change between releases.
 
-Read the [user guide](docs/guide/README.md) or
+Read the [docs](https://varve.io/docs) or
 [report a problem](https://github.com/varveio/varve/issues). For security
 reports, see [SECURITY.md](SECURITY.md); for conduct, the
 [Code of Conduct](CODE_OF_CONDUCT.md). Licensed under

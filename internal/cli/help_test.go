@@ -157,8 +157,8 @@ func TestHelpTopics(t *testing.T) {
 			t.Errorf("root help does not name the topic %s", tt.topic)
 		}
 	}
-	if !strings.Contains(rootHelp, "https://github.com/varveio/varve/tree/main/docs/guide") {
-		t.Error("root help does not name the guide")
+	if !strings.HasSuffix(rootHelp, "The docs are at\nhttps://varve.io/docs\n") {
+		t.Error("root help does not end with the docs address")
 	}
 
 	_, line, _ := strings.Cut(help, "\nTopics: ")

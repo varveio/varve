@@ -4,8 +4,8 @@
 
 Print the Varve version and build details.
 
-Varve prints its version, build commit and build time without opening
-a record. Use varve --version to print only the first line.
+Varve prints its version, build commit, build time and the Varve website
+without opening a record. Use varve --version to print only the first line.
 
 ## Usage
 
@@ -32,6 +32,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 | first line | `varve VERSION` |
 | commit | the commit it was built from |
 | built | when, as a wire timestamp |
+| fourth line | `https://varve.io` |
 
 Columns of `version`:
 

@@ -1,8 +1,8 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-// Package markdown checks the local link destinations in the exported
-// Markdown against the published documents list.
+// Package markdown checks link destinations against the published documents
+// list.
 package markdown
 
 import (
@@ -116,8 +116,9 @@ type link struct {
 }
 
 type document struct {
-	links   []link
-	anchors map[string]bool
+	links    []link
+	anchors  map[string]bool
+	headings map[string]bool
 }
 
 // documents parses each Markdown file in the tree at most once.
@@ -192,7 +193,7 @@ func (d documents) check(published publishedSet, source, target string) error {
 // or an inline link's destination may be on the line after its label. Fenced
 // code is ignored, and a fence marker inside an HTML comment opens none.
 func parse(body string) *document {
-	doc := &document{anchors: map[string]bool{}}
+	doc := &document{anchors: map[string]bool{}, headings: map[string]bool{}}
 	var fence string
 	var bareLabel, openLink, inComment bool
 	for index, line := range strings.Split(body, "\n") {
@@ -250,6 +251,7 @@ func (d *document) addHeading(text string) {
 		id = fmt.Sprintf("%s-%d", base, n)
 	}
 	d.anchors[id] = true
+	d.headings[id] = true
 }
 
 // uncommented returns the parts of line outside HTML comments, given whether

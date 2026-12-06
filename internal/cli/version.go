@@ -19,6 +19,8 @@ var readBuildInfo = debug.ReadBuildInfo
 
 const developmentVersion = buildinfo.DevelopmentVersion
 
+const homeURL = "https://varve.io"
+
 // versionJSON is version's JSON (api/v1/spec/cli/output-formats.md#json-is-the-wire-shape): it has no
 // operation.
 type versionJSON struct {
@@ -53,7 +55,7 @@ func (a *app) newVersionCommand(build BuildInfo) *cobra.Command {
 				return writeOneTSV(a, out, versionColumns, item)
 			}
 
-			_, err := fmt.Fprintf(out, "varve %s\ncommit: %s\nbuilt: %s\n", printable(build.Version), printable(build.Commit), printable(build.Date))
+			_, err := fmt.Fprintf(out, "varve %s\ncommit: %s\nbuilt: %s\n%s\n", printable(build.Version), printable(build.Commit), printable(build.Date), homeURL)
 			return err
 		},
 	}

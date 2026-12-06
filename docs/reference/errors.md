@@ -415,6 +415,7 @@ Sentence: the message
 Steps:
 
 - `this is a fault in varve; --verbose shows the request`
+- `report it with varve version output at https://github.com/varveio/varve/issues`
 
 ## [NOT_IMPLEMENTED](../../api/v1/cli/errors/NOT_IMPLEMENTED.yaml)
 
