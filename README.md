@@ -19,7 +19,7 @@ offline with monthly cost estimates and registered paths.*
 
 ## Install
 
-```sh
+```bash
 brew install varveio/tap/varve
 ```
 
@@ -129,6 +129,34 @@ Descriptions and tags live in your local record, keyed by path, searchable with
 `varve search`, and untouched when you re-list. You or your scripts supply them;
 Varve does not guess them.
 
+### Find patterns in file names
+
+`summary` groups repetitive file names into templates and pairs companion suffixes
+like `.cram` and `.cram.crai`. Here 6,659 files (49.3 TiB) under
+`1000G_2504_high_coverage/` collapse into 9 layouts, leaving 35 files outside:
+
+<!-- The output shown is from the real bucket, read on 2026-12-04; TestExamples runs this command against a stand-in for it. -->
+<!-- example: continue -->
+```console
+$ varve summary 1000genomes:1000G_2504_high_coverage/
+Inventory as of 2026-12-04 21:23 UTC · 1d ago
+1000genomes:1000G_2504_high_coverage/  6,659 files · 49.3 TiB
+  9 layouts hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names
+      FILES        SIZE  LAYOUT
+      5,008    37.6 TiB  per suffix: data/ERR{3239276..3243163 · >256 values}/{HG,NA}{00096..21144 · >256 values}.final{.cram,.cram.crai}
+                .cram 2,504 files · 37.6 TiB | .cram.crai 2,504 files · 3.2 GiB
+      1,396    10.1 TiB  per suffix: additional_698_related/data/ERR{3988761..3989458}/{HG,NA}{00405..20358 · >256 values}.final{.cram,.cram.crai}
+                .cram 698 files · 10.1 TiB | .cram.crai 698 files · 916.5 MiB
+         44     1.5 TiB  per suffix: working/20201028_3202_raw_GT_with_annot/20201028_CCDG_14151_B01_GRM_WGS_2020-08-05_chr{1..22}.recalibrated_variants.vcf{.gz,.gz.tbi}
+                .gz 22 files · 1.5 TiB | .gz.tbi 22 files · 2.9 MiB
+  + 6 smaller layouts · 176 files · 76.1 GiB · --all shows them
+  Outside all 9 layouts: 35 files · 80.3 GiB
+  e.g. data/ERR3239276/NA06985.final.cram
+```
+
+Templates describe the names that were sampled; they are not selection globs
+([how layouts are chosen](docs/internals/file-patterns.md)).
+
 ### What a listing costs
 
 Creating the inventory is the only step that talks to S3. This anonymous demo
@@ -164,27 +192,6 @@ express        2         …
 
 For a local disk, `du` reports space on disk and omits cost. After a live read of two seconds
 or more on a terminal, Varve also offers to take an inventory for faster repeat reads.
-
-### Find patterns in file names
-
-`summary` groups file names that follow a pattern. Here one layout
-accounts for all 30 session logs. The day in the folder name
-(`{A=01..30}`) appears again in the file name (`{=A}`).
-
-<!-- example: continue disk=~/.codex/sessions -->
-```console
-$ varve summary ~/.codex/sessions
-Listed live at … UTC
-home:.codex/sessions  30 files · … on disk
-  1 layout holds 30 files (100%) · … (100%) · from 30 sampled names
-      FILES     ON DISK  LAYOUT
-         30           …  2026/05/{A=01..30}/rollout-2026-05-{=A}T09-14-13-{id}.jsonl
-  Outside the layout: 0 files · 0 B
-  e.g. 2026/05/01/rollout-2026-05-01T09-14-13-019e4ef6-bbfa-7340-aad5-000000000001.jsonl
-```
-
-Templates describe the names that were sampled; they are not selection globs
-([how layouts are chosen](docs/internals/file-patterns.md)).
 
 ### Group sizes by tag
 

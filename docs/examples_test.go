@@ -536,7 +536,7 @@ func runExamples(t *testing.T, page, bin, base string, examples []example) {
 	}
 }
 
-// seedReadme builds three synthetic checkouts and a session log layout.
+// seedReadme builds three synthetic checkouts.
 func seedReadme(t *testing.T, work string) {
 	t.Helper()
 
@@ -544,11 +544,6 @@ func seedReadme(t *testing.T, work string) {
 		"code/axios/.git/HEAD": 8, "code/axios/node_modules/package.js": 16,
 		"code/chalk/.git/HEAD": 4, "code/chalk/node_modules/package.js": 8,
 		"code/express/.git/HEAD": 2, "code/express/node_modules/package.js": 4,
-	}
-	for n := 1; n <= 30; n++ {
-		date := fmt.Sprintf("2026-05-%02d", n)
-		name := fmt.Sprintf("rollout-%sT09-14-13-019e4ef6-bbfa-7340-aad5-%012d.jsonl", date, n)
-		files[filepath.Join(".codex", "sessions", "2026", "05", date[8:], name)] = 1
 	}
 
 	for name, kib := range files {
@@ -737,9 +732,6 @@ func compareReadmeDuHeader(t *testing.T, where, shown, header, firstRow string) 
 func (ex example) standIns(text string, sh *shell, stand *bucketStandIn) string {
 	if ex.disk != "" {
 		dir := filepath.Join(sh.root, "work", "code")
-		if strings.HasSuffix(ex.disk, "/sessions") {
-			dir = filepath.Join(sh.root, "work", ".codex", "sessions")
-		}
 		text = strings.ReplaceAll(text, ex.disk, dir)
 	}
 	if ex.bucket != "" {
