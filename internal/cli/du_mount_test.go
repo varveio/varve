@@ -80,6 +80,9 @@ func TestOtherDiskOutput(t *testing.T) {
 						}
 					case "/api/v1/storage/" + id + "/entries":
 						fmt.Fprintf(w, `{"items":[{"path":"mount","display_name":"mount","kind":"directory","issue":"nested_mount"}],"next_cursor":null,"total":1,"listing":{"source":"inventory","coverage":"full","observed_at":%q,"nested_mount_count":%d},"warnings":[]}`, observed, fixture.mounts)
+					case "/api/v1/record":
+						// The record's own machine is not work's, whose path is not read on this disk.
+						io.WriteString(w, `{"own_machine":null}`)
 					case "/api/v1/paths/query":
 						io.WriteString(w, `{"items":[],"total":0,"next_cursor":null,"groups":{"owner":{"basis":"own","values":[{"value":"dana","path_count":1,"file_count":1}]}}}`)
 					default:

@@ -129,7 +129,8 @@ func (s *session) statusLocation(ctx context.Context, typed typedTarget) (apiv1.
 		return answer, err
 	}
 	if place.storage != nil {
-		err = answer.FromStoragePath(apiv1.StoragePath{StorageID: place.storage.ID, Path: place.path})
+		s.learnOwnMachine(ctx)
+		err = answer.FromStoragePath(apiv1.StoragePath{StorageID: place.storage.ID, Path: s.diskSpelling(ctx, place)})
 		return answer, err
 	}
 	if place.machinePath == "" {
@@ -170,7 +171,8 @@ func (s *session) recordScope(ctx context.Context, typed typedTarget) (apiv1.Rec
 		return scope, err
 	}
 	if at.storage != nil {
-		err = scope.FromStoragePath(apiv1.StoragePath{StorageID: at.storage.ID, Path: at.path})
+		s.learnOwnMachine(ctx)
+		err = scope.FromStoragePath(apiv1.StoragePath{StorageID: at.storage.ID, Path: s.diskSpelling(ctx, at)})
 		return scope, err
 	}
 

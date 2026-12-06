@@ -21,18 +21,24 @@ program's database occupies `db/varve.db`. When Varve checks its write-ahead
 log, SQLite can create `varve.db-shm` beside the database before Varve
 refuses it. Keep other databases outside the record home. [Security policy](../../SECURITY.md#known-limits).
 
+## Letter case counts for a path not on this disk
+
+Varve takes letter case from the disk. A missing part, or a `slug:path`
+through a server, keeps yours.
+
 ## A live read waits on a mount
 
-A mount that stops answering can hold up a live disk read. Set
-`--max-duration` on `ls --live` or a live refresh of a registered folder.
-It stops a wait for the mount to open. A mount that stalls partway through
-the read can still hold it. On live `du` and `summary`, `--max-duration` limits the listing once the walk starts.
+A mount that stops answering can hold up a live disk read. On `ls --live`
+or a live refresh of a registered folder, `--max-duration` stops a wait for
+the mount to open, not a stall partway through. On live `du` and `summary`,
+it limits the listing once the walk starts.
+
 For browsing, you can also use a saved listing.
 
 ## A mount changes while a listing starts
 
-When taking a whole-disk inventory, Varve checks the disk before the lister opens it. If the mount changes
-between those two operations, the lister can read the replacement.
+For a whole-disk inventory, Varve checks the disk before the lister opens it.
+A mount changed in between can be read in its place.
 List disks whose mount points and parent folders you trust.
 
 ## A client runs out of memory reading a response
@@ -138,7 +144,6 @@ Check its source against the address from `varve storage show SLUG`.
 
 CI runs native Go checks on Linux, macOS and Windows amd64. For a
 Windows build that has native checks, use the amd64 archive on an amd64 PC.
-Case handling on macOS remains unverified.
 [Install Varve](install.md).
 
 ## Browser setup on a Mac can preselect an SD card
