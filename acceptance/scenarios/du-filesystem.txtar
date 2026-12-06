@@ -65,33 +65,33 @@ stdout '^small +≥?2 +≥?'$SMALL'$'
 stdout '^many +≥?1,200 +≥?'$MANY'$'
 ! stderr estimate
 stdin stdout
-exec sed -E -e 1,2d -e 's/ .*//' -e 's/^work.(.*\/)?lab\//lab\//'
+exec sed -E -f paths.sed
 cmp stdout want/depth-1.txt
 
 varve du lab/data -d 0
 stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\nPATH +FILES +ON DISK\n'
 stdout '^work:(\S+/)?lab/data +≥?1,205 +≥?'$TOTAL'$'
 stdin stdout
-exec sed -E -e 1,2d -e 's/ .*//' -e 's/^work.(.*\/)?lab\//lab\//'
+exec sed -E -f paths.sed
 cmp stdout want/depth-0.txt
 
 varve du lab/data -d 2
 stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
 stdout '^big/deep +≥?1 +≥?'$DEEP'$'
 stdin stdout
-exec sed -E -e 1,2d -e 's/ .*//' -e 's/^work.(.*\/)?lab\//lab\//'
+exec sed -E -f paths.sed
 cmp stdout want/depth-2.txt
 
 varve du lab/data --sort files
 stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
 stdin stdout
-exec sed -E -e 1,2d -e 's/ .*//' -e 's/^work.(.*\/)?lab\//lab\//'
+exec sed -E -f paths.sed
 cmp stdout want/by-files.txt
 
 varve du lab/data --sort name
 stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
 stdin stdout
-exec sed -E -e 1,2d -e 's/ .*//' -e 's/^work.(.*\/)?lab\//lab\//'
+exec sed -E -f paths.sed
 cmp stdout want/by-name.txt
 
 # An empty folder is one row with zero files and the folder's own space
@@ -107,6 +107,10 @@ exec jq -e 'has("kind") and .kind == "directory" and has("entry") and .entry == 
 varve du work:
 ! stdout 'COST/MO'
 
+-- paths.sed --
+1,2d
+s/ .*//
+s/^work:(.*\/)?lab\//lab\//
 -- late.txt --
 late
 -- want/depth-0.txt --

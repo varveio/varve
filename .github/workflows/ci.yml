@@ -126,7 +126,12 @@ jobs:
           ) | Set-Content -Encoding ascii $script
           diskpart /s $script
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Windows makes System Volume Information on every NTFS drive and
+          # lets only SYSTEM read it. This drive is the job's own.
+          takeown /f 'V:\System Volume Information' /a /r /d y | Out-Null
+          icacls 'V:\System Volume Information' /grant 'Administrators:(OI)(CI)F' /t /q
           New-Item -ItemType Directory 'V:\tmp' | Out-Null
+          Get-ChildItem -Force V:\
       - name: Acceptance
         shell: bash
         run: |
