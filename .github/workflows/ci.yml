@@ -120,6 +120,12 @@ jobs:
             trap 'chmod -R u+rwX "$TMPDIR"; rm -rf -- "$TMPDIR"' EXIT
             export GOTMPDIR="$TMPDIR"
           fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            # C: holds too many entries for the scenarios that list a whole
+            # mount, and Python writes cp1252 to a pipe unless told otherwise.
+            TMP="$(cygpath -w "$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/varve-ci.XXXXXXXX")")"
+            export TMP TEMP="$TMP" PYTHONUTF8=1
+          fi
           cd acceptance
           # -v names every skipped scenario in the log of a green job.
           set -o pipefail
