@@ -58,10 +58,11 @@ cmpvars stdout $WORK/want/already.txt LAB REGISTERED
 cd $WORK
 
 # lab/link resolves to lab/atlas/runs, so from there 42 is the same path,
-# and .. leaves lab/atlas/runs, not lab/link.
+# and .. leaves lab/atlas/runs, not lab/link. Git's pwd on Windows does not
+# follow a native link, so the check of the fixture is left to other systems.
 cd lab/link
-exec pwd -P
-stdout '/lab/atlas/runs\n$'
+[!windows] exec pwd -P
+[!windows] stdout '/lab/atlas/runs\n$'
 varve register 42 --no-refresh -o json
 stdin stdout
 exec jq -e -s -f $WORK/again.jq
