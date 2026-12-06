@@ -21,8 +21,8 @@ varve storage add lab --slug work --no-refresh
 exec sh where.sh inside
 capture INSIDE stdout
 # The tier reads the device of each row, which the import of one folder
-# checks: stat, and on Windows links. inventory-import-stat-folder holds
-# the Windows stat tier to the same import.
+# checks: stat, and on Windows links, as the Windows stat tier records no
+# link count and Varve counts no file without one.
 [!windows] varve swath list $WORK/lab/covered --output listing --metadata stat --one-file-system
 [windows] varve swath list $WORK/lab/covered --output listing --metadata links --one-file-system
 varve inventory import work listing
