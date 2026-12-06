@@ -1,19 +1,19 @@
 # find-file-size: on a Filesystem, find --sort size and --min-size go by
 # space on disk, the figure its rows show, and --sort file-size and
-# --min-file-size by the size of the files. Space on disk is what du
-# reports for each file.
+# --min-file-size by the size of the files. Space on disk is what the
+# system reports for each file: du, or Windows where there is no du.
 #
 # lab/data/sparse.bin is 1 MiB long and holds no data; dense.bin holds
 # 64 KiB of data.
 
-cp $SCENARIO_HELPERS/du-total.sh du-total.sh
-
-[windows] skip 'the tree needs sh and du'
-
-exec sh build.sh
-exec sh du-total.sh lab/data/sparse.bin
+fill hole 1048576 lab/data/sparse.bin
+fill random 65536 lab/data/dense.bin
+# A disk may put off giving a new file its space until it writes the file
+# out; sync has that done now.
+sync
+allocated lab/data/sparse.bin
 capture SPARSE stdout '^([0-9]+)$'
-exec sh du-total.sh lab/data/dense.bin
+allocated lab/data/dense.bin
 capture DENSE stdout '^([0-9]+)$'
 
 varve machine edit --slug devbox
@@ -45,12 +45,4 @@ varve find lab/data --group-by set --group-sort file-size -o json
 stdin stdout
 exec jq -e '[.groups.set.values[].value] == ["sparse", "dense"]'
 
--- build.sh --
-# Builds the files that this archive cannot hold.
-set -eu
-dd if=/dev/zero of=lab/data/sparse.bin bs=1 count=0 seek=1048576 2>/dev/null
-head -c 65536 /dev/urandom >lab/data/dense.bin
-# Space on disk is compared with du. A disk may put off giving a new file
-# its blocks until it writes the file out; this has it done now.
-sync
 -- lab/data/.keep --

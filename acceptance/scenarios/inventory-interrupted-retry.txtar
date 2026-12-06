@@ -10,8 +10,6 @@
 
 cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
 
-[windows] skip 'Windows cannot interrupt a process, and every check here follows an interrupt'
-
 env AWS_EC2_METADATA_DISABLED=true
 
 cp flag hold

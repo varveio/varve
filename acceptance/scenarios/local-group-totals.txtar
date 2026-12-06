@@ -4,10 +4,9 @@
 # says when two values may overlap. Each value's space on disk is du's for
 # its outermost path.
 
-cp $SCENARIO_HELPERS/du-total.sh du-total.sh
 cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
 
-# The tree, from this archive and build.sh:
+# The tree, from this archive and the lines that build it:
 #
 #   lab/data/plain.txt          6 bytes
 #   lab/data/hard.txt           a second name for plain.txt
@@ -22,9 +21,15 @@ cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
 # Six files, plain.txt once: 6 + 10 + 6 + 1048576 + 5 + 5000 = 1053603
 # bytes long.
 
-[windows] skip 'the tree needs sh, ln and du'
+fill zeros 5000 lab/data/sub/zeros.bin
+fill hole 1048576 lab/data/sparse.bin
+hardlink lab/data/plain.txt lab/data/hard.txt
+symlink lab/data/link -> plain.txt
+symlink lab/data/dangling -> nowhere
+# A disk may put off giving a new file its space until it writes the file
+# out; sync has that done now.
+sync
 
-exec sh build.sh
 exec sh lab-path.sh
 capture LAB stdout
 
@@ -43,7 +48,7 @@ cp stdout got.json
 exec jq -S '.groups.set | {basis, storages, overlaps, total_values, values: [.values[] | {value, path_count, file_count, size_bytes, unobserved_count, truncated_count}]}' got.json
 cmpvars stdout want/one-value.json FS
 exec jq -e -f members.jq got.json
-exec sh du-total.sh lab/data
+allocated lab/data
 cp stdout du-data.txt
 exec jq '.groups.set.values[] | select(.value == "a") | .allocated_bytes' got.json
 cmp stdout du-data.txt
@@ -57,22 +62,11 @@ cmpvars stdout want/two-values.json FS
 exec jq -e -f members.jq got.json
 exec jq '.groups.set.values[] | select(.value == "a") | .allocated_bytes' got.json
 cmp stdout du-data.txt
-exec sh du-total.sh lab/data/sub
+allocated lab/data/sub
 cp stdout du-sub.txt
 exec jq '.groups.set.values[] | select(.value == "b") | .allocated_bytes' got.json
 cmp stdout du-sub.txt
 
--- build.sh --
-# Builds the parts of the tree that a file in this archive cannot hold.
-set -eu
-head -c 5000 /dev/zero >lab/data/sub/zeros.bin
-dd if=/dev/zero of=lab/data/sparse.bin bs=1 count=0 seek=1048576 2>/dev/null
-ln lab/data/plain.txt lab/data/hard.txt
-ln -s plain.txt lab/data/link
-ln -s nowhere lab/data/dangling
-# Space on disk is compared with du. A disk may put off giving a new file
-# its blocks until it writes the file out; this has it done now.
-sync
 -- lab/data/plain.txt --
 hello
 -- lab/data/with space.txt --

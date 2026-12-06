@@ -13,7 +13,15 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func measureAllocation(ts *testscript.TestScript, path string) error {
+// allocationTool is empty: allocated needs no program on Windows.
+const allocationTool = ""
+
+// measureAllocation sums the allocation size that Windows reports for each
+// entry. For a small file that NTFS keeps in its file table, and that takes
+// no cluster of its own, that size is a few bytes, which Varve counts too:
+// see "Small files can differ from Windows' space figures" in the guide's
+// known limits.
+func measureAllocation(ts *testscript.TestScript, path string) (int64, error) {
 	type fileID struct {
 		volume uint32
 		index  uint64
@@ -38,12 +46,7 @@ func measureAllocation(ts *testscript.TestScript, path string) error {
 		total += allocated
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-
-	_, err = fmt.Fprintln(ts.Stdout(), total)
-	return err
+	return total, err
 }
 
 func windowsAllocation(path string) (int64, windows.ByHandleFileInformation, error) {

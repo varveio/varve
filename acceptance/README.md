@@ -293,12 +293,77 @@ status 0
 The `varve` in the background does not count as the line that runs the
 binary to its end, so the scenario has another, here `varve version`.
 
+### `hardlink`, `fill`, `sync`, `deny`, `allow`, `hold`: a tree that an archive cannot hold
+
+These build a fixture the same way on Linux, macOS and Windows, so that a
+scenario needs no shell to build its tree. testscript's own `symlink NEW ->
+TARGET` makes a symbolic link; on Windows that needs Developer Mode, or a
+user allowed to make links.
+
+- `hardlink OLD NEW` gives the file OLD a second name.
+- `fill zeros N PATH`, `fill random N PATH` and `fill hole N PATH` make a
+  file N bytes long of zero bytes, of random bytes, which no disk can keep
+  in less space, or of a hole that holds no data and that a disk that keeps
+  sparse files gives no space. The file is written out before the line
+  ends.
+- `sync` has the system write out what it holds for the disks, as `sync`
+  does. A disk may put off giving a new file its space until then.
+- `deny FOLDER` closes the folder to the user that runs the suite, as mode
+  000 does; on Windows, an entry of its access list denies that user
+  listing it. It prints `closed`, or `open` where that user can still list
+  it, as root can. `allow FOLDER` opens it again, and so does the end of
+  the scenario.
+- `hold FILE` leaves the file listed in its folder while no program can
+  look at it, until the scenario ends. On Windows the file is marked for
+  deletion while the harness keeps it open, and so is gone at the end.
+  Elsewhere its folder can be listed and not searched, which holds every
+  name in it: give FILE a folder of its own. Root looks past the mode.
+
+The end of the scenario undoes what `deny` and `hold` still hold, the
+latest first, also after a failed line. A change it cannot undo fails the
+scenario.
+
+```
+fill hole 1048576 lab/data/sparse.bin
+hardlink lab/data/plain.txt lab/data/hard.txt
+symlink lab/data/link -> plain.txt
+sync
+deny lab/locked
+stdout '\Aclosed\n\z'
+varve storage add lab --slug work
+allow lab/locked
+```
+
+The condition `[deny-closes]` holds where `deny` closes a folder to the
+user that runs the suite, `[hold-holds]` where `hold` keeps a file from
+being looked at, and `[folds-case]` where the disk of the scenarios' work
+directories finds a name spelled in another case. The harness asks the
+system, not Varve, in the folder where the work directories are made.
+
+### `allocated`: space on disk without Varve
+
+`allocated PATH` prints the space on disk of PATH and everything under
+it, folders included and a hard-linked file once: what `du` reports on
+Linux and macOS, and on Windows the allocation size of each entry.
+`allocated -pattern PATH` prints it as `varve du` prints a size, escaped
+to stand in a pattern, as in `8\.0 KiB`.
+
+```
+allocated lab/data
+capture ALLOCATED stdout '\A([0-9]+)\n\z'
+allocated -pattern lab/data
+capture SIZE stdout
+varve du lab/data
+stdout ' +'$SIZE'$'
+```
+
 ## Change the harness
 
 A new script command or oracle is added by the scenario that first needs
 it. The harness is `scenarios_test.go` (the suite and what a scenario gets),
-`preflight_test.go` (what is refused before any scenario runs) and
-`commands_test.go` (the script commands). `testdata/scenario-helpers`
+`preflight_test.go` (what is refused before any scenario runs),
+`commands_test.go` (the script commands), `fixtures_test.go` (the commands
+that build a fixture) and `allocation_test.go` (`allocated`). `testdata/scenario-helpers`
 holds the helpers scenarios share. `harness_test.go` tests them
 against `testdata/standin`, a stand-in for `varve` that the tests build, so
 that they hold whatever the real binary does; `scenarios/harness.txtar` uses

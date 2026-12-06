@@ -4,11 +4,10 @@
 # followed, each name of a hard-linked file is an entry, entries come in
 # the order of their names' bytes, and a folder has no total in one level.
 
-cp $SCENARIO_HELPERS/du-total.sh du-total.sh
 cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
 cp $SCENARIO_HELPERS/targets-local-entries.jq entries.jq
 
-# The tree, from this archive and build.sh:
+# The tree, from this archive and the lines that build it:
 #
 #   lab/data/plain.txt          6 bytes
 #   lab/data/hard.txt           a second name for plain.txt
@@ -23,9 +22,15 @@ cp $SCENARIO_HELPERS/targets-local-entries.jq entries.jq
 # Six files, plain.txt once: 6 + 10 + 6 + 1048576 + 5 + 5000 = 1053603
 # bytes long.
 
-[windows] skip 'the tree needs sh, ln and du'
+fill zeros 5000 lab/data/sub/zeros.bin
+fill hole 1048576 lab/data/sparse.bin
+hardlink lab/data/plain.txt lab/data/hard.txt
+symlink lab/data/link -> plain.txt
+symlink lab/data/dangling -> nowhere
+# A disk may put off giving a new file its space until it writes the file
+# out; sync has that done now.
+sync
 
-exec sh build.sh
 exec sh lab-path.sh
 capture LAB stdout
 
@@ -51,23 +56,21 @@ capture LISTED got.json '"observed_at": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0
 exec jq -S -f entries.jq got.json
 cmpvars stdout want/entries.json LAB LISTED
 
-# Each file's space on disk is what du reports for it.
-exec sh du-files.sh lab/data
-cp stdout du-files.txt
+# Each file's space on disk is what the system reports for it: du, or
+# Windows where there is no du.
+allocated lab/data/hard.txt
+capture HARD stdout '\A([0-9]+)\n\z'
+allocated 'lab/data/naïve café.txt'
+capture NAIVE stdout '\A([0-9]+)\n\z'
+allocated lab/data/plain.txt
+capture PLAIN stdout '\A([0-9]+)\n\z'
+allocated lab/data/sparse.bin
+capture SPARSE stdout '\A([0-9]+)\n\z'
+allocated 'lab/data/with space.txt'
+capture SPACE stdout '\A([0-9]+)\n\z'
 exec jq -r '.items[] | select(.kind == "file") | "\(.display_name)\t\(.entry.allocated_bytes)"' got.json
-cmp stdout du-files.txt
+cmpvars stdout want/allocated.txt HARD NAIVE PLAIN SPARSE SPACE
 
--- build.sh --
-# Builds the parts of the tree that a file in this archive cannot hold.
-set -eu
-head -c 5000 /dev/zero >lab/data/sub/zeros.bin
-dd if=/dev/zero of=lab/data/sparse.bin bs=1 count=0 seek=1048576 2>/dev/null
-ln lab/data/plain.txt lab/data/hard.txt
-ln -s plain.txt lab/data/link
-ln -s nowhere lab/data/dangling
-# Space on disk is compared with du. A disk may put off giving a new file
-# its blocks until it writes the file out; this has it done now.
-sync
 -- lab/data/plain.txt --
 hello
 -- lab/data/with space.txt --
@@ -76,17 +79,12 @@ two words
 été
 -- lab/data/sub/deep.txt --
 deep
--- du-files.sh --
-# Prints "name<TAB>bytes on disk" for each regular file directly in $1, in
-# byte order of the names, from du.
-set -eu
-LC_ALL=C
-export LC_ALL
-for file in "$1"/*; do
-	if [ -f "$file" ] && [ ! -L "$file" ]; then
-		printf '%s\t%s\n' "$(basename "$file")" "$(sh du-total.sh "$file")"
-	fi
-done
+-- want/allocated.txt --
+hard.txt	@HARD@
+naïve café.txt	@NAIVE@
+plain.txt	@PLAIN@
+sparse.bin	@SPARSE@
+with space.txt	@SPACE@
 -- want/entries.json --
 {
   "entries": [

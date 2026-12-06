@@ -4,8 +4,6 @@
 cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
 cp $SCENARIO_HELPERS/where.sh where.sh
 
-[windows] skip 'the mount guards need sh, df and find'
-
 # A disk already marked for another record, or a mount too large to list.
 exec sh where.sh marker live-read-outside-prefix-marked-disk
 env HOSTPATH=$PATH
@@ -22,7 +20,11 @@ varve storage add lab --slug work --no-refresh
 
 exec sh where.sh inside
 capture INSIDE stdout
-varve swath list $WORK/lab/covered --output listing --metadata stat --one-file-system
+# The tier reads the device of each row, which the import of one folder
+# checks: stat, and on Windows links, as the Windows stat tier records no
+# link count and Varve counts no file without one.
+[!windows] varve swath list $WORK/lab/covered --output listing --metadata stat --one-file-system
+[windows] varve swath list $WORK/lab/covered --output listing --metadata links --one-file-system
 varve inventory import work listing
 stdout 'in use, of work:.*lab/covered'
 

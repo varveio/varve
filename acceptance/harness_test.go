@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -291,6 +292,13 @@ func TestPreflightRefuses(t *testing.T) {
 		{"waitfor something else", "varve version\nwaitfor http localhost\n", "usage: waitfor"},
 		{"waitfor without a target", "varve version\nwaitfor file\n", "usage: waitfor"},
 		{"waitfor negated", "varve version\n! waitfor file gone\n", "usage: waitfor"},
+		{"fill of another kind", "varve version\nfill ones 10 a.bin\n", "usage: fill"},
+		{"fill of a length from a variable", "varve version\nfill zeros $N a.bin\n", "usage: fill"},
+		{"hardlink of one name", "varve version\nhardlink a.txt\n", "usage: hardlink"},
+		{"sync of a path", "varve version\nsync lab\n", "usage: sync"},
+		{"deny negated", "varve version\n! deny lab\n", "usage: deny FOLDER"},
+		{"hold of two files", "varve version\nhold a.txt b.txt\n", "usage: hold FILE"},
+		{"allocated with another flag", "varve version\nallocated -human lab\n", "usage: allocated"},
 		{"freeport without a name", "varve version\nfreeport\n", "usage: freeport"},
 		{"tee without an address", "varve version\ntee\n", "usage: tee"},
 		{"tee negated", "varve version\n! tee 127.0.0.1:1\n", "usage: tee"},
@@ -367,6 +375,24 @@ func TestPreflightAccepts(t *testing.T) {
 		"# A scenario.\n\ncp $SCENARIO_HELPERS/du-total.sh du-total.sh\ncp $SCENARIO_HELPERS/lab-path.sh path.sh\n\nvarve version\n-- lab/plain.txt --\n",
 	} {
 		accepted(t, script)
+	}
+}
+
+// TestPreflightKeepsAllocationTool shows that a scenario that uses
+// allocated requires the program allocated calls, so that a missing one
+// skips the scenario as an exec of it would.
+func TestPreflightKeepsAllocationTool(t *testing.T) {
+	scenarios, err := checkScenarioFiles(writeScenario(t, "scenario.txtar", "varve version\nallocated lab\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var want []string
+	if allocationTool != "" {
+		want = []string{allocationTool}
+	}
+	if got := scenarios["scenario"].tools; !slices.Equal(got, want) {
+		t.Errorf("the scenario requires %q, not %q", got, want)
 	}
 }
 

@@ -90,7 +90,7 @@ var (
 	}
 )
 
-// wholeMountScenarios names the exclusive scenarios and any fixture they chmod to 000.
+// wholeMountScenarios names the exclusive scenarios and any folder they deny.
 var wholeMountScenarios = map[string]string{
 	"du-filesystem":                            "",
 	"du-filesystem-file":                       "",
@@ -312,6 +312,7 @@ func (h *harness) runScenarios(t *testing.T, temp string, params testscript.Para
 	quiet := params
 	quiet.Dir = ""
 	quiet.WorkdirRoot = quietDir
+	quiet.Condition = scenarioCondition(quietDir)
 	params.Dir = ""
 	for _, name := range slices.Sorted(maps.Keys(h.scenarios)) {
 		file := filepath.Join(h.dir, name+".txtar")
@@ -416,6 +417,24 @@ func newHarness(ctx context.Context, bin, dir string) (*harness, error) {
 	}, nil
 }
 
+// scenarioCondition answers the harness's own conditions for scenarios
+// whose work directories are made in root, or in the temporary folder
+// where root is "".
+func scenarioCondition(root string) func(cond string) (bool, error) {
+	fixtures := fixtureConditions(root)
+
+	return func(cond string) (bool, error) {
+		if cond == otherVolumeCondition {
+			// On Windows, setup has already provided the fixture or skipped.
+			return runtime.GOOS == "windows", nil
+		}
+		if handled, ok, err := fixtures(cond); handled {
+			return ok, err
+		}
+		return false, fmt.Errorf("unknown condition %q", cond)
+	}
+}
+
 // params returns what testscript needs to run the harness's scenarios: the
 // isolation of each, and the script commands the harness adds.
 func (h *harness) params() testscript.Params {
@@ -423,22 +442,22 @@ func (h *harness) params() testscript.Params {
 		Dir:                 h.dir,
 		Setup:               h.setup,
 		RequireExplicitExec: true,
-		Condition: func(cond string) (bool, error) {
-			if cond == otherVolumeCondition {
-				// On Windows, setup has already provided the fixture or skipped.
-				return runtime.GOOS == "windows", nil
-			}
-			return false, fmt.Errorf("unknown condition %q", cond)
-		},
+		Condition:           scenarioCondition(""),
 		Cmds: map[string]func(ts *testscript.TestScript, neg bool, args []string){
 			"absent":    absent,
 			"allocated": allocatedSize,
+			"allow":     allow,
 			"capture":   capture,
 			"cmpvars":   cmpvars,
+			"deny":      deny,
 			"empty":     empty,
+			"fill":      fill,
 			"freeport":  freeport,
+			"hardlink":  hardlink,
+			"hold":      hold,
 			"interrupt": h.interrupt,
 			"status":    status,
+			"sync":      syncDisks,
 			"tee":       tee,
 			"varve":     h.varve,
 			"waitfor":   h.waitfor,
@@ -667,7 +686,7 @@ func isolate(env *testscript.Env) error {
 	if jqPath != "" {
 		env.Setenv(jqPathVariable, jqPath)
 	}
-	env.Values[runKey{}] = &run{}
+	env.Values[runKey{}] = &run{t: env.T()}
 
 	return nil
 }

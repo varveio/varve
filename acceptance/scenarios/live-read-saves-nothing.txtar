@@ -4,8 +4,6 @@
 cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
 cp $SCENARIO_HELPERS/where.sh where.sh
 
-[windows] skip 'the mount guards need sh, df and find'
-
 # A disk already marked for another record, or a mount too large to list.
 exec sh where.sh marker live-read-saves-nothing-marked-disk
 env HOSTPATH=$PATH
