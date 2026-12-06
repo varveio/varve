@@ -49,6 +49,7 @@ jobs:
       - run: ./scripts/release/main-ci-test.sh
       - run: ./scripts/release/tag-test.sh
       - run: ./scripts/release/draft-test.sh
+      - run: ./scripts/ci/acceptance-systems-test.sh
       - run: go mod tidy -diff
       - name: Markdown links
         run: go test -count=1 ./.github/markdown
@@ -95,13 +96,35 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: ./.github/actions/save-go-cache
 
+  # Linux, macOS and Windows on main. A pull request runs Linux alone, unless
+  # it changes something that differs between them: acceptance-systems.sh.
+  acceptance-systems:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      os: ${{ steps.systems.outputs.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: systems
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          os=$(./scripts/ci/acceptance-systems.sh "$EVENT" "$BASE" "$HEAD")
+          echo "Acceptance runs on $os"
+          echo "os=$os" >> "$GITHUB_OUTPUT"
+
   # The scenarios exercise Unix sockets, signals and filesystem permissions.
-  # macOS takes about 9 minutes, so pull requests run Linux alone.
   acceptance:
+    needs: acceptance-systems
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name != 'pull_request' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
+        os: ${{ fromJSON(needs.acceptance-systems.outputs.os) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -109,19 +132,29 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go
+      - name: A small drive for the scenarios
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/ci/windows-acceptance-drive.ps1
       - name: Acceptance
         shell: bash
         run: |
-          go build -o "$RUNNER_TEMP/varve" ./cmd/varve
+          bin="$RUNNER_TEMP/varve"
+          [[ "$RUNNER_OS" != Windows ]] || bin+=.exe
+          go build -o "$bin" ./cmd/varve
           if [[ "$RUNNER_OS" == Linux ]]; then
             export TMPDIR="$(mktemp -d /dev/shm/varve-ci.XXXXXXXX)"
             trap 'chmod -R u+rwX "$TMPDIR"; rm -rf -- "$TMPDIR"' EXIT
             export GOTMPDIR="$TMPDIR"
           fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            # The drive windows-acceptance-drive.ps1 made.
+            export TMP='V:\tmp' TEMP='V:\tmp'
+          fi
           cd acceptance
           # -v names every skipped scenario in the log of a green job.
           set -o pipefail
-          VARVE_BIN="$RUNNER_TEMP/varve" go test -count=1 -timeout=30m -v ./... | tee "$RUNNER_TEMP/acceptance.log"
+          VARVE_BIN="$bin" go test -count=1 -timeout=30m -v ./... | tee "$RUNNER_TEMP/acceptance.log"
           grep -F -- '--- SKIP' "$RUNNER_TEMP/acceptance.log" || true
       - if: ${{ !cancelled() }}
         uses: ./.github/actions/save-go-cache
@@ -153,7 +186,7 @@ jobs:
   # The one required check: every job passed. Pull requests skip the jobs that run on main alone.
   ci-gate:
     if: always()
-    needs: [checks, test, race, acceptance, release-build]
+    needs: [checks, test, race, acceptance-systems, acceptance, release-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
