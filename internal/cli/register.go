@@ -18,6 +18,8 @@ import (
 	"github.com/varveio/varve/internal/wire"
 )
 
+const anonymousRegistrationHelp = "Use no credentials if registration reads the Bucket live"
+
 // registerLimit bounds one registration, its short reading included.
 const registerLimit = time.Minute
 
@@ -28,6 +30,7 @@ type metadataFlags struct {
 	tags        []string
 	attributes  []string
 	attrJSON    []string
+	anonymous   bool
 	noRefresh   bool
 }
 
@@ -49,6 +52,7 @@ func (m *metadataFlags) addDescriptionAndTag(command *cobra.Command) {
 func (m *metadataFlags) addPathSetters(command *cobra.Command) {
 	arrayFlag(command, &m.attributes, "attr", "", formKeyValue, "Set an attribute to a string")
 	arrayFlag(command, &m.attrJSON, "attr-json", "", formKeyJSON, "Set an attribute to a JSON string, number or boolean")
+	command.Flags().BoolVar(&m.anonymous, "anonymous", false, anonymousRegistrationHelp)
 	command.Flags().BoolVar(&m.noRefresh, "no-refresh", false, "Do not read storage for a first size when this registers a path")
 }
 
@@ -147,7 +151,7 @@ func (a *app) newRegister() *cobra.Command {
 				return err
 			}
 			if command.Flags().Changed("file") {
-				return s.applyBatch(ctx, at, batch, dryRun, atomic)
+				return s.applyBatch(ctx, at, batch, dryRun, atomic, metadata.anonymous)
 			}
 
 			body := apiv1.CreatePathRequest{Path: at.path}
@@ -159,6 +163,9 @@ func (a *app) newRegister() *cobra.Command {
 			}
 			if len(metadata.attributes)+len(metadata.attrJSON) > 0 {
 				body.Attributes = wire.Of(metadata.attributeValues())
+			}
+			if metadata.anonymous {
+				body.Anonymous = new(true)
 			}
 			if metadata.noRefresh {
 				refresh := false

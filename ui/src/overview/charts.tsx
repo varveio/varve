@@ -1,8 +1,8 @@
 import { useId, type ReactNode } from "react";
 import type { Measure as Counted } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
-import { APPARENT_SIZE, formatBytes, ON_DISK, sizeFacts } from "../paths/metrics";
-import { filesLabel } from "./cost";
+import { APPARENT_SIZE, ON_DISK, sizeFacts } from "../paths/metrics";
+import { filesLabel, sizeLabel } from "./cost";
 
 export type Measure = { bytes: number; objects: number };
 export type MeasureKey = keyof Measure;
@@ -71,17 +71,25 @@ export function basisName(kind: StorageKind | undefined, basis: SizeBasis) {
 
 /**
  * measureText is a part's size and files in words, for its hover: a Filesystem's two sizes, on
- * disk first, each labelled; a Bucket's one size.
+ * disk first, each labelled; a Bucket's one size. Under a truncated listing (`bound`) each is a
+ * lower bound, "≥" before it.
  */
-export function measureText(part: Counted, kind?: StorageKind) {
-  if (kind === "filesystem") return `${sizeFacts(kind, formatBytes(part.size_bytes), formatBytes(part.allocated_bytes))} · ${filesLabel(part.file_count)}`;
+export function measureText(part: Counted, kind?: StorageKind, bound = false) {
+  if (kind === "filesystem") return `${sizeFacts(kind, sizeLabel(part.size_bytes, bound), sizeLabel(part.allocated_bytes, bound))} · ${filesLabel(part.file_count, bound)}`;
 
-  return `${formatBytes(part.size_bytes)}, ${filesLabel(part.file_count)}`;
+  return `${sizeLabel(part.size_bytes, bound)}, ${filesLabel(part.file_count, bound)}`;
 }
 
 /** exactCount writes a count in full, or nothing past the safe integer range, where its digits would be wrong. */
 export function exactCount(count: number | null) {
   return count !== null && Number.isSafeInteger(count) ? count.toLocaleString() : undefined;
+}
+
+/** boundCount is exactCount with "≥" before a lower bound (`bound`), as a cell shows it. */
+export function boundCount(count: number | null, bound: boolean) {
+  const exact = exactCount(count);
+
+  return exact === undefined ? undefined : `${bound ? "≥" : ""}${exact}`;
 }
 
 /** Bar is one value against the largest shown; the number beside it stays the truth. */
@@ -113,21 +121,22 @@ export type Band = { href: string; key: string; label: string; subtree: Counted 
 
 /**
  * PairedBands compares each band's share of files with its share of bytes on one scale, a
- * Filesystem's bytes being its space on disk where every band has one (`basis`).
+ * Filesystem's bytes being its space on disk where every band has one (`basis`). Under a
+ * truncated listing (`bound`) the figures in hovers and accessible names are lower bounds.
  */
-export function PairedBands({ bands, basis, kind, label, total }: { bands: Band[]; basis: SizeBasis; kind?: StorageKind; label: string; total: Counted }) {
+export function PairedBands({ bands, basis, bound = false, kind, label, total }: { bands: Band[]; basis: SizeBasis; bound?: boolean; kind?: StorageKind; label: string; total: Counted }) {
   const name = basis === "allocated" ? "on disk" : kind === "filesystem" ? APPARENT_SIZE.toLowerCase() : "of size";
 
   return <ul aria-label={label} className="overview-pairs">
-    {bands.map((band) => <li className="overview-pair" key={band.key} title={measureText(band.subtree, kind)}>
+    {bands.map((band) => <li className="overview-pair" key={band.key} title={measureText(band.subtree, kind, bound)}>
       <LocationLink className="overview-link" href={band.href}>{band.label}</LocationLink>
       <div className="overview-pair-bars">
         <Bar tone="files" value={band.subtree.file_count} whole={total.file_count} />
         <Bar value={bytesOf(band.subtree, basis)} whole={bytesOf(total, basis)} />
       </div>
       <span className="overview-pair-values">
-        <span aria-label={filesLabel(band.subtree.file_count)}>{shareLabel(band.subtree.file_count, total.file_count)}</span><br />
-        <span aria-label={`${formatBytes(bytesOf(band.subtree, basis))} ${name}`}>{shareLabel(bytesOf(band.subtree, basis), bytesOf(total, basis))}</span>
+        <span aria-label={filesLabel(band.subtree.file_count, bound)}>{shareLabel(band.subtree.file_count, total.file_count)}</span><br />
+        <span aria-label={`${sizeLabel(bytesOf(band.subtree, basis), bound)} ${name}`}>{shareLabel(bytesOf(band.subtree, basis), bytesOf(total, basis))}</span>
       </span>
     </li>)}
   </ul>;
@@ -140,9 +149,10 @@ function amountOf(band: Band, measure: MeasureKey, basis: SizeBasis) {
 
 /**
  * Columns plots ordered bands on one baseline, sized against the tallest. Each column filters. Its
- * bytes are on the basis, a Filesystem's space on disk where every band has one.
+ * bytes are on the basis, a Filesystem's space on disk where every band has one. Under a truncated
+ * listing (`bound`) its values are lower bounds, "≥" before each.
  */
-export function Columns({ axis, bands, basis, kind, label, measure }: { axis: [string, string]; bands: Band[]; basis: SizeBasis; kind?: StorageKind; label: string; measure: MeasureKey }) {
+export function Columns({ axis, bands, basis, bound = false, kind, label, measure }: { axis: [string, string]; bands: Band[]; basis: SizeBasis; bound?: boolean; kind?: StorageKind; label: string; measure: MeasureKey }) {
   const tableID = useId();
   const tallest = Math.max(...bands.map((band) => amountOf(band, measure, basis)).filter((amount) => amount !== null), 0);
 
@@ -151,7 +161,7 @@ export function Columns({ axis, bands, basis, kind, label, measure }: { axis: [s
       {bands.map((band) => {
         const amount = amountOf(band, measure, basis);
 
-        return <LocationLink aria-label={`${band.label}: ${measureText(band.subtree, kind)}`} className="overview-column" href={band.href} key={band.key} title={`${band.label}: ${measureText(band.subtree, kind)}`}>
+        return <LocationLink aria-label={`${band.label}: ${measureText(band.subtree, kind, bound)}`} className="overview-column" href={band.href} key={band.key} title={`${band.label}: ${measureText(band.subtree, kind, bound)}`}>
           {amount !== null && <span style={{ height: tallest === 0 ? 0 : `${Math.max((amount / tallest) * 100, 1)}%` }} />}
         </LocationLink>;
       })}
@@ -163,8 +173,8 @@ export function Columns({ axis, bands, basis, kind, label, measure }: { axis: [s
         <tbody>
           {bands.map((band) => <tr key={band.key}>
             <th scope="row">{band.label}</th>
-            <td>{formatBytes(bytesOf(band.subtree, basis))}</td>
-            <td>{filesLabel(band.subtree.file_count)}</td>
+            <td>{sizeLabel(bytesOf(band.subtree, basis), bound)}</td>
+            <td>{filesLabel(band.subtree.file_count, bound)}</td>
           </tr>)}
         </tbody>
       </table>

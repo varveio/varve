@@ -48,7 +48,9 @@ properties:
       when they are the only known reason `coverage` is `truncated`
       (`UnreadEntriesOnly`); absent otherwise. For a read from an
       inventory it is the inventory's count, as its
-      `InventoryResult.unread_entries_only` gives it.
+      `InventoryResult.unread_entries_only` gives it, or, where the
+      inventory records where its unread entries lie, the count of
+      those at or under this path.
   entry:
     oneOf:
       - $ref: 'EntryFacts.yaml'

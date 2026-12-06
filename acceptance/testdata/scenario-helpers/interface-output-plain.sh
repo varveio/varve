@@ -9,5 +9,7 @@ case $(pwd -P) in
 	mkdir -p bin
 	printf '#!/bin/sh\n' >"bin/$1"
 	chmod +x "bin/$1"
+	# Windows finds a program only by an extension such as .cmd.
+	: >"bin/$1.cmd"
 	;;
 esac

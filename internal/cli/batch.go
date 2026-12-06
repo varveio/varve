@@ -142,7 +142,7 @@ func repeatedIn(decoder *json.Decoder, at string, root bool) (field string, ok b
 // Only a path written as a JSON string is joined; null or another value,
 // and an item that is null, is sent as written, for the operation to
 // refuse.
-func (f pathFile) body(at resolved, dryRun, atomic bool) ([]byte, error) {
+func (f pathFile) body(at resolved, dryRun, atomic, anonymous bool) ([]byte, error) {
 	items := slices.Clone(f.items)
 	for i, item := range f.items {
 		if item == nil {
@@ -166,6 +166,9 @@ func (f pathFile) body(at resolved, dryRun, atomic bool) ([]byte, error) {
 	}
 
 	request := map[string]any{"items": items}
+	if anonymous {
+		request["anonymous"] = true
+	}
 	if dryRun {
 		request["dry_run"] = true
 	}
@@ -189,8 +192,8 @@ func joinItemPath(at resolved, path string) string {
 
 // applyBatch sends the file to applyPathBatch and prints one line for
 // each item. Any item invalid, failed or skipped is exit 1.
-func (s *session) applyBatch(ctx context.Context, at resolved, file pathFile, dryRun, atomic bool) error {
-	body, err := file.body(at, dryRun, atomic)
+func (s *session) applyBatch(ctx context.Context, at resolved, file pathFile, dryRun, atomic, anonymous bool) error {
+	body, err := file.body(at, dryRun, atomic, anonymous)
 	if err != nil {
 		return err
 	}

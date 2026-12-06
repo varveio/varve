@@ -42,7 +42,8 @@ func TestHostedDocLinks(t *testing.T) {
 		ext := path.Ext(name)
 		contract := strings.HasPrefix(name, "api/v1/") && (ext == ".yaml" || ext == ".md")
 		manual := strings.HasPrefix(name, "docs/") && ext == ".md"
-		if name != "README.md" && ext != ".go" && !contract && !manual {
+		ui := strings.HasPrefix(name, "ui/src/") && (ext == ".ts" || ext == ".tsx")
+		if name != "README.md" && ext != ".go" && !contract && !manual && !ui {
 			return nil
 		}
 

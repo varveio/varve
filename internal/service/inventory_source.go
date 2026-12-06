@@ -201,8 +201,10 @@ func (source inventorySource) acceptCoverage(metadata reader.Metadata) error {
 		return missingMember("coverage.unreadable")
 	case *coverage.Unreadable < 0:
 		return refuseInventory("coverage.unreadable %d is not a count", *coverage.Unreadable)
-	case *coverage.Unreadable != 0 && source.kind != "local":
-		return refuseInventory("coverage.unreadable: %d entries could not be read", *coverage.Unreadable)
+	case unreadEntries(metadata) != 0 && source.kind != "local":
+		// A partial refreshed range counts too: Varve reads a Bucket's
+		// listing as one that could read every key.
+		return refuseInventory("coverage.unreadable: %d entries could not be read", unreadEntries(metadata))
 	case !*coverage.Complete && *coverage.Unreadable == 0:
 		return refuseInventory("coverage.complete false: the listing did not reach the end of its scope")
 	case coverage.Filters == nil:
@@ -233,16 +235,6 @@ func (source inventorySource) bucketScope(metadata reader.Metadata) string {
 		return prefix
 	}
 	return ""
-}
-
-// unreadEntries is how many entries an admitted listing could not read:
-// they, and anything under them, are missing from it. Only a Filesystem
-// listing has any.
-func unreadEntries(metadata reader.Metadata) int64 {
-	if metadata.Coverage == nil || metadata.Coverage.Unreadable == nil {
-		return 0
-	}
-	return *metadata.Coverage.Unreadable
 }
 
 // filesystemSpace is the space of the filesystem holding a Filesystem

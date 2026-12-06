@@ -45,7 +45,7 @@ properties:
       - $ref: 'PriceBasis.yaml'
     description: >-
       `provider` when this is the list of the Bucket's own
-      provider, at the location recorded for it; the lists of
+      provider, at the location used for the estimate; the lists of
       Cloudflare R2 and of Backblaze B2 are so. `assumed` when
       the Bucket is at an endpoint the server does not recognise:
       the list is then

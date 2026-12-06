@@ -7,8 +7,6 @@ cp $SCENARIO_HELPERS/targets-local-file-uri.jq file-uri.jq
 cp $SCENARIO_HELPERS/volume-id-line.py volume-id-line.py
 cp $SCENARIO_HELPERS/where.sh where.sh
 
-[windows] skip 'the volume ID oracle reports no Windows volume GUID'
-
 # A disk whose top already carries a .varveio-fs belongs to some record,
 # and varve rightly refuses to add it to this one. where.sh then makes the
 # program storage-on-a-marked-disk. A condition names a program bare, so

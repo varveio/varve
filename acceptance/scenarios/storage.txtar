@@ -8,8 +8,6 @@ cp $SCENARIO_HELPERS/targets-local-view.jq view.jq
 cp $SCENARIO_HELPERS/volume-id-line.py volume-id-line.py
 cp $SCENARIO_HELPERS/where.sh where.sh
 
-[windows] skip 'the volume ID oracle reports no Windows volume GUID'
-
 # A marked mount belongs to another record. Search only bin for the skip probe.
 exec sh where.sh marker storage-on-a-marked-disk
 env HOSTPATH=$PATH

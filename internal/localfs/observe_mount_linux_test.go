@@ -30,14 +30,15 @@ func TestObserveManyStopsAtANestedMountWhenPermitted(t *testing.T) {
 	results := observeMany(t, root, "", []string{"", "mount", "mount/1"}, observation.Limits{})
 
 	// The mount point is listed and not entered: the root and the mount
-	// point's own path each count its own blocks, never what it holds.
-	assertStats(t, results[0], 0, onDisk(t, root, mountPoint), observation.CoverageTruncated)
-	assertStats(t, results[1], 0, onDisk(t, mountPoint), observation.CoverageTruncated)
+	// point's own path each count its own blocks, never what it holds, and
+	// the mount, a nested mount, is no shortfall.
+	assertStats(t, results[0], 0, onDisk(t, root, mountPoint), observation.CoverageFull)
+	assertStats(t, results[1], 0, onDisk(t, mountPoint), observation.CoverageFull)
 	if results[0].Result.Exclusions.NestedMount != 1 || results[1].Result.Exclusions.NestedMount != 1 || results[2].Meaningful {
 		t.Fatalf("results = %#v", results)
 	}
 	addressed := observeMany(t, root, "mount", []string{"mount"}, observation.Limits{})
-	assertStats(t, addressed[0], 0, onDisk(t, mountPoint), observation.CoverageTruncated)
+	assertStats(t, addressed[0], 0, onDisk(t, mountPoint), observation.CoverageFull)
 	if addressed[0].Result.Exclusions.NestedMount != 1 {
 		t.Fatalf("addressed mount = %#v", addressed[0])
 	}
@@ -51,11 +52,14 @@ func TestObserveManyStopsAtTheHostsDevShmMount(t *testing.T) {
 
 	results := observeMany(t, "/dev", "", []string{"", "shm", "shm/below"}, observation.Limits{})
 
-	if results[0].Result.Coverage != observation.CoverageTruncated || results[0].Result.Exclusions.NestedMount < 1 {
+	// The walk hands each mount on as a place it did not enter before its
+	// entry: the mount is counted once, as a nested mount, and is no place
+	// the walk could not read.
+	if exclusions := results[0].Result.Exclusions; exclusions.NestedMount < 1 || exclusions.IOError != 0 || exclusions.PermissionDenied != 0 {
 		t.Fatalf("/dev = %#v", results[0])
 	}
-	assertStats(t, results[1], 0, onDisk(t, "/dev/shm"), observation.CoverageTruncated)
-	if results[1].Result.Exclusions.NestedMount != 1 || results[2].Meaningful {
+	assertStats(t, results[1], 0, onDisk(t, "/dev/shm"), observation.CoverageFull)
+	if results[1].Result.Exclusions != (observation.Exclusions{NestedMount: 1}) || results[2].Meaningful {
 		t.Fatalf("results = %#v", results)
 	}
 }

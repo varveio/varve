@@ -27,6 +27,9 @@ func (s *session) describe(ctx context.Context, failure *apierr.Error) failureTe
 func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error, details failureDetails) failureText {
 	message := failureText{sentence: failure.Message()}
 
+	if s.target != nil && s.target.public != nil && details.text("uri") != "" {
+		return message
+	}
 	switch failure.Code() {
 	case apierr.CodeInvalidRequest:
 		return s.describeInvalidRequest(details, message)
@@ -126,11 +129,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	case apierr.Code(apiv1.ErrorCodeINCOMPLETECOVERAGE):
 		text := failureText{sentence: printableTarget(s.pathTarget(ctx, details)) + " could not be read in full; nothing was written"}
 		if full, _ := s.command.Flags().GetBool("require-full"); full {
-			hint := "to keep what can be read, as a lower bound"
-			if details["reason"] == "not_registered" {
-				hint = "if the folder itself was read in full"
-			}
-			text.steps = []step{{hint, "leave out --require-full"}}
+			text.steps = []step{{"to keep what can be read, as a lower bound", "leave out --require-full"}}
 		}
 		return text
 	case apierr.CodeCancelled:
@@ -546,10 +545,9 @@ func (s *session) describeUnreachable(ctx context.Context, details failureDetail
 
 	id := details.text("storage_id")
 	if cause == "access_denied" && commandName(s.command) == "storage add" && typedFlags(s.command.Flags())("lookup-location") {
-		// The lookup runs before the Bucket is recorded. GCS metadata
-		// always uses credentials, even when listing is anonymous.
+		// The lookup runs before the Bucket is recorded.
 		anonymous, _ := s.command.Flags().GetBool("anonymous")
-		reason = bucketAccessDeniedReason(s.storageProvider == apiv1.StorageProtocolS3 && anonymous)
+		reason = bucketAccessDeniedReason(anonymous)
 		return failureText{sentence: id + " cannot be reached: " + reason}
 	}
 

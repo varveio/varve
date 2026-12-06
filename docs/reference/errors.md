@@ -371,12 +371,11 @@ Steps:
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: For a refused refresh with --require-full or of an unregistered folder, print `PATH could not be read in full; nothing was written`. [Rules](../../api/v1/spec/cli/errors.md#the-incomplete-read-sentence).
+Sentence: For a refused refresh, print `PATH could not be read in full; nothing was written`. [Rules](../../api/v1/spec/cli/errors.md#the-incomplete-read-sentence).
 
 Steps:
 
-- With --require-full, for a registered path, show how to keep the part of a registered path that Varve could read. [Rules](../../api/v1/spec/cli/errors.md#the-registered-path-step).
-- With --require-full, for an unregistered folder, explain how to retry the folder measurement. [Rules](../../api/v1/spec/cli/errors.md#the-incomplete-folder-step).
+- With --require-full, show how to keep the part of the path that Varve could read. [Rules](../../api/v1/spec/cli/errors.md#the-lower-bound-step).
 
 ## [FILE_PATTERNS_TIME_LIMIT](../../api/v1/cli/errors/FILE_PATTERNS_TIME_LIMIT.yaml)
 

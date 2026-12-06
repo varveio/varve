@@ -58,6 +58,9 @@ func (ops *operations) UpdatePath(ctx context.Context, request apiv1.UpdatePathR
 	if err != nil {
 		return nil, err
 	}
+	if request.Params.Anonymous != nil && id.Type == extid.Filesystem {
+		return nil, invalidParameter("anonymous", "only a Bucket is read with or without credentials")
+	}
 	path := request.Params.Path
 	if !storagepath.Valid(id, path) {
 		return nil, invalidPath(path)
@@ -69,7 +72,7 @@ func (ops *operations) UpdatePath(ctx context.Context, request apiv1.UpdatePathR
 		return nil, domainError(err, request.Storage)
 	}
 	wantsRefresh := request.Params.Refresh == nil || *request.Params.Refresh
-	result, err := ops.writeResult(ctx, request.Storage, id, write, wantsRefresh)
+	result, err := ops.writeResult(ctx, request.Storage, id, write, wantsRefresh, request.Params.Anonymous != nil && *request.Params.Anonymous)
 	if err != nil {
 		return nil, err
 	}
@@ -92,6 +95,9 @@ func (ops *operations) RegisterPath(ctx context.Context, request apiv1.RegisterP
 	if err != nil {
 		return nil, err
 	}
+	if body.Anonymous != nil && id.Type == extid.Filesystem {
+		return nil, invalidParameter("anonymous", "only a Bucket is read with or without credentials")
+	}
 	if !storagepath.Valid(id, body.Path) {
 		return nil, invalidPath(body.Path)
 	}
@@ -103,7 +109,7 @@ func (ops *operations) RegisterPath(ctx context.Context, request apiv1.RegisterP
 	explicitRefresh := body.Refresh != nil && *body.Refresh
 	wantsRefresh := explicitRefresh || (write.Created && body.Refresh == nil)
 	replace := !write.Created && explicitRefresh
-	result, err := ops.pathWriteResult(ctx, request.Storage, id, write, wantsRefresh, replace)
+	result, err := ops.pathWriteResult(ctx, request.Storage, id, write, wantsRefresh, replace, body.Anonymous != nil && *body.Anonymous)
 	if err != nil {
 		return nil, err
 	}
@@ -208,12 +214,12 @@ func pathPatch(description wire.Field[string], tags wire.Field[map[string]*strin
 // wanted, and the registration answered has the observation that call
 // published, whatever another call has written or removed since. A null
 // registration is a path the write did not register.
-func (ops *operations) writeResult(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite, wantsRefresh bool) (apiv1.PathWriteResult, error) {
-	return ops.pathWriteResult(ctx, storageParam, id, write, write.Created && wantsRefresh, false)
+func (ops *operations) writeResult(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite, wantsRefresh, anonymous bool) (apiv1.PathWriteResult, error) {
+	return ops.pathWriteResult(ctx, storageParam, id, write, write.Created && wantsRefresh, false, anonymous)
 }
 
-func (ops *operations) pathWriteResult(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite, wanted, replace bool) (apiv1.PathWriteResult, error) {
-	observation, observeErr := ops.observeRegistration(ctx, storageParam, id, write, wanted, true, replace)
+func (ops *operations) pathWriteResult(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite, wanted, replace, anonymous bool) (apiv1.PathWriteResult, error) {
+	observation, observeErr := ops.observeRegistration(ctx, storageParam, id, write, wanted, storage.RegistrationRead{Live: true, Replace: replace, Anonymous: anonymous})
 	if err := ctx.Err(); err != nil {
 		return apiv1.PathWriteResult{}, domainError(err, storageParam)
 	}
@@ -257,12 +263,12 @@ func (ops *operations) writtenPath(ctx context.Context, storageParam string, id 
 // observeRegistration reads a path after its registration write commits and
 // returns the observation it published, if any. Only inventory activation
 // supplies a root observation.
-func (ops *operations) observeRegistration(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite, wanted, live, replace bool) (*apiv1.Observation, error) {
+func (ops *operations) observeRegistration(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite, wanted bool, read storage.RegistrationRead) (*apiv1.Observation, error) {
 	if !wanted || ops.backend.Observer == nil || write.Path == "" {
 		return nil, nil
 	}
 
-	record, err := ops.backend.Observer.ObserveRegistration(ctx, id, write.Path, registeredAt(write.State), live, replace)
+	record, err := ops.backend.Observer.ObserveRegistration(ctx, id, write.Path, registeredAt(write.State), read)
 	return ops.publishedObservation(ctx, storageParam, id, write.Path, record, err)
 }
 

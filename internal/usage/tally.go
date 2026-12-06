@@ -188,6 +188,7 @@ type tally struct {
 
 	uncertainBoundary bool
 	nestedMountCount  int64
+	uncountedEntries  int64
 
 	total    Measure
 	nonFiles Measure
@@ -344,6 +345,7 @@ func (counts *tally) add(item object) {
 			groupBytes(counts.kinds, item.kind).add(0)
 		}
 		if !item.identity.Counted {
+			counts.uncountedEntries++
 			return
 		}
 		if !bytes.Equal(item.kind, fileKind) {
@@ -588,6 +590,7 @@ func (counts *tally) merge(other *tally) {
 	counts.shape.merge(other.shape)
 	counts.uncertainBoundary = counts.uncertainBoundary || other.uncertainBoundary
 	counts.nestedMountCount += other.nestedMountCount
+	counts.uncountedEntries += other.uncountedEntries
 	counts.scoped.merge(other.scoped)
 	counts.total.merge(other.total)
 	counts.nonFiles.merge(other.nonFiles)
@@ -671,6 +674,7 @@ func (counts *tally) result(request Request, scope string) Result {
 		Heaviest:      heaviest,
 
 		UncertainBoundary: counts.uncertainBoundary,
+		UncountedEntries:  counts.uncountedEntries,
 	}
 
 	parts := counts.plan.parts

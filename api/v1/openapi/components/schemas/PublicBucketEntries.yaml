@@ -1,0 +1,16 @@
+type: object
+x-experimental: true
+x-go-type: URIEntries
+description: An unsigned live result identified by its requested URI.
+allOf:
+  - $ref: 'EntryPage.yaml'
+required: [uri]
+properties:
+  uri:
+    type: string
+    description: The provider URI including the requested prefix.
+  storage_id:
+    $ref: 'StorageID.yaml'
+  s3_region:
+    type: string
+    description: The S3 region used, when applicable.

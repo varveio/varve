@@ -135,18 +135,19 @@ Examples:
   varve ls ./runs --sort size --reverse
   varve ls work: --fields path,size_bytes -o tsv
   varve ls ./runs --live
-  varve ls open-data:main/ --live --anonymous
+  varve ls s3://1000genomes/phase3/ --anonymous
 
 Flags:
       --add-field NAMES        Print these columns as well, after the others (repeatable)
       --all                    Print every row
-      --anonymous              List a public Bucket live without sending credentials
+      --anonymous              Read this public Bucket live without credentials
       --fields NAMES           Print these columns and no others, in this order
   -L, --limit N                Print at most N rows, up to 1000 (default 100)
       --live                   List one level directly from storage without saving the result
-      --max-duration DURATION  Set a time limit for the live listing
+      --max-duration DURATION  Set a time limit for the listing with --live or --anonymous
       --refresh                Refresh TARGET in the managed inventory in use, then read it
       --reverse                Reverse the sort order
+      --s3-region REGION       Use this AWS region for an unrecorded public S3 Bucket
       --sort FIELD             Sort by name, kind, size, on-disk, file-size, files, modified, registered, issue or tags
 
 Global flags:
@@ -332,17 +333,20 @@ Usage:
   varve du TARGET
 
 Examples:
+  varve du s3://1000genomes/phase3/ --anonymous
   varve du archive:
   varve du archive:atlas/ -d 2
   varve du archive: --by class
   varve du ./runs --sort files -o wide
 
 Flags:
+      --anonymous              Read this public Bucket live without credentials
       --by WHAT                Use class to show totals by Bucket storage class. Choose --by or --depth (experimental)
   -d, --depth N                Show N levels below TARGET (default 1). Use 0 for TARGET alone (experimental)
       --live                   Answer from storage now and save nothing
       --max-duration DURATION  Stop a live listing after this long
       --refresh                Refresh TARGET in the managed inventory in use, then read it
+      --s3-region REGION       Use this AWS region for an unrecorded public S3 Bucket
       --sort FIELD             Sort the rows under each folder by size, file-size, cost, files or name (experimental)
 
 Global flags:
@@ -383,6 +387,7 @@ Examples:
   varve register work:atlas -f runs.json --dry-run
 
 Flags:
+      --anonymous             Use no credentials if registration reads the Bucket live
       --atomic                With -f, save every registration or leave the record as it is (experimental)
       --attr KEY=VALUE        Set an attribute to a string (repeatable)
       --attr-json KEY=JSON    Set an attribute to a JSON string, number or boolean (repeatable)
@@ -421,6 +426,7 @@ Examples:
   varve edit work:atlas --remove-tag stage --attr-json seed=7
 
 Flags:
+      --anonymous             Use no credentials if registration reads the Bucket live
       --attr KEY=VALUE        Set an attribute to a string (repeatable)
       --attr-json KEY=JSON    Set an attribute to a JSON string, number or boolean (repeatable)
   -d, --description TEXT      Set the description
@@ -466,6 +472,7 @@ Examples:
 
 Flags:
       --all                   Print every row
+      --anonymous             Use no credentials if registration reads the Bucket live
       --include-varve         Include tags from Varve's own folders when listing
   -L, --limit N               Print at most N rows, up to 1000 (default 100)
       --list                  List tag keys or list the values for KEY
@@ -550,8 +557,9 @@ waits unless you pass --no-wait. Putting the new inventory in use
 can change shared figures and delete older managed listings.
 
 For an unregistered folder or key prefix, Varve needs an unlimited
-live read and a managed inventory it can update. It saves changes
-only after a complete read and leaves the path unregistered.
+live read and a managed inventory it can update. It saves what it
+could read, as a lower bound, and leaves the path unregistered.
+With --require-full it saves nothing unless the read is complete.
 
 Live Bucket reads can incur request charges for the owner.
 

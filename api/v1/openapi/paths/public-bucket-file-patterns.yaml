@@ -1,0 +1,22 @@
+get:
+  operationId: getPublicBucketLayouts
+  tags: [contents]
+  summary: Read live file-patterns by public Bucket URI
+  x-experimental: true
+  description: >-
+    Read the prefix unsigned and save nothing. Apply recorded settings and
+    live-listing restrictions when the URI matches one Bucket. Refuse an
+    ambiguous URI. For an unrecorded Bucket use only its provider's service.
+  parameters:
+    - $ref: '../components/parameters.yaml#/PublicBucketURIParam'
+    - $ref: '../components/parameters.yaml#/PublicBucketRegionParam'
+    - $ref: '../components/parameters.yaml#/MaxDurationSecondsParam'
+  responses:
+    '200':
+      description: The live result. Only a recorded Bucket has a storage_id.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/PublicBucketLayouts.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

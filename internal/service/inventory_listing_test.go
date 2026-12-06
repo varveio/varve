@@ -64,7 +64,7 @@ func newBrowseHarness(t *testing.T) browseHarness {
 	return browseHarness{
 		database:    database,
 		record:      record,
-		inventories: storage.New(store, machine, storage.Readers{Buckets: source}, nil, nil),
+		inventories: storage.New(store, machine, storage.Readers{Buckets: source, Usages: source}, nil, nil),
 		source:      source,
 	}
 }

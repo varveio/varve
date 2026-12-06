@@ -1,0 +1,26 @@
+get:
+  operationId: listPublicBucketEntries
+  tags: [contents]
+  summary: Read live entries by public Bucket URI
+  x-experimental: true
+  description: >-
+    Read the prefix unsigned and save nothing. Apply recorded settings and
+    live-listing restrictions when the URI matches one Bucket. Refuse an
+    ambiguous URI. For an unrecorded Bucket use only its provider's service.
+  parameters:
+    - $ref: '../components/parameters.yaml#/PublicBucketURIParam'
+    - $ref: '../components/parameters.yaml#/PublicBucketRegionParam'
+    - $ref: '../components/parameters.yaml#/MaxDurationSecondsParam'
+    - $ref: '../components/parameters.yaml#/EntrySortParam'
+    - $ref: '../components/parameters.yaml#/DirectionParam'
+    - $ref: '../components/parameters.yaml#/LimitParam'
+    - $ref: '../components/parameters.yaml#/CursorParam'
+  responses:
+    '200':
+      description: The live result. Only a recorded Bucket has a storage_id.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/PublicBucketEntries.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

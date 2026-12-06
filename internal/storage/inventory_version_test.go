@@ -269,6 +269,17 @@ type liveVersionObserver struct {
 	at       time.Time
 	expected storage.InventoryVersion
 	manifest string
+
+	// mode is how the last read was captured. recordsGaps writes a read
+	// that left something out into a version when the capture allows it,
+	// as a version that records where does; without it such a read is
+	// written into none, as the observer answers for one it cannot record.
+	mode        storage.CaptureMode
+	recordsGaps bool
+
+	// prepared counts the reads the refresh asked to be written into a
+	// version.
+	prepared int
 }
 
 // Resolve returns the fixture itself as the observation source.
@@ -287,13 +298,18 @@ func (observer *liveVersionObserver) ObserveMany(_ context.Context, _ observatio
 }
 
 // CaptureRange records the current inventory version and reports success.
-func (observer *liveVersionObserver) CaptureRange(_ context.Context, _ extid.StorageID, _ string, inventory storage.InventoryInUse, _ bool) (bool, error) {
+func (observer *liveVersionObserver) CaptureRange(_ context.Context, _ extid.StorageID, _ string, inventory storage.InventoryInUse, mode storage.CaptureMode) (bool, error) {
 	observer.expected = storage.InventoryVersion{InventoryID: inventory.ID, ManifestSHA256: inventory.Handle.ManifestSHA256}
+	observer.mode = mode
 	return true, nil
 }
 
 // PrepareVersion returns an update for the fixed manifest using the folder read for each ancestor.
 func (observer *liveVersionObserver) PrepareVersion(_ context.Context, read storage.PathRead, ancestors []storage.SavedAncestor) (*storage.InventoryVersionUpdate, error) {
+	observer.prepared++
+	if read.LeftOut && (observer.mode != storage.CaptureFolderWithGaps || !observer.recordsGaps) {
+		return nil, nil
+	}
 	prepared := make([]storage.AncestorObservation, len(ancestors))
 	for index, ancestor := range ancestors {
 		prepared[index] = storage.AncestorObservation{Path: ancestor.Path, Record: read.Found[read.Path]}

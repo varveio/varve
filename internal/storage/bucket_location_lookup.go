@@ -19,11 +19,11 @@ import (
 	_ "github.com/varveio/swath/source/all"
 )
 
-// readBucketLocation reads GCS metadata with server credentials and S3
+// readBucketLocation reads GCS metadata and S3
 // regions with the access mode and profile of the requested Bucket.
 func readBucketLocation(ctx context.Context, record BucketRecord) (BucketLocation, error) {
 	if record.Provider == BucketProviderGCS {
-		return readGCSLocation(ctx, record.Name)
+		return readGCSLocation(ctx, record.Name, record.Anonymous)
 	}
 
 	options := source.Options{Region: *record.Region, PathStyle: *record.UsePathStyle, Anonymous: record.Anonymous}
@@ -55,10 +55,10 @@ func readBucketLocation(ctx context.Context, record BucketRecord) (BucketLocatio
 	return BucketLocation{Region: &description.Location}, nil
 }
 
-// readGCSLocation reads bucket metadata with server-side credentials.
+// readGCSLocation reads bucket metadata with the requested access mode.
 // The request supplies only the bucket name.
-func readGCSLocation(ctx context.Context, bucket string) (BucketLocation, error) {
-	var options source.Options
+func readGCSLocation(ctx context.Context, bucket string, anonymous bool) (BucketLocation, error) {
+	options := source.Options{Anonymous: anonymous}
 	if host := os.Getenv("STORAGE_EMULATOR_HOST"); host != "" {
 		if !strings.Contains(host, "://") {
 			host = "http://" + host

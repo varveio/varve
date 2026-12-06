@@ -80,7 +80,8 @@ export interface paths {
          *     incomplete reads can produce truncated observations.
          *
          *     Register the path first unless the refresh can write a folder or key
-         *     prefix into the managed inventory in use.
+         *     prefix into the managed inventory in use. Such a refresh saves what it
+         *     could read, as a lower bound, unless `require_full` is given.
          *
          *     The full rules are in spec/api/refreshPath.md, beside this file.
          */
@@ -263,6 +264,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public-bucket/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read live usage by public Bucket URI
+         * @description Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
+         */
+        get: operations["getPublicBucketUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public-bucket/file-patterns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read live file-patterns by public Bucket URI
+         * @description Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+         */
+        get: operations["getPublicBucketLayouts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public-bucket/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read live entries by public Bucket URI
+         * @description Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+         */
+        get: operations["listPublicBucketEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/{storage}/entries": {
         parameters: {
             query?: never;
@@ -307,7 +368,7 @@ export interface paths {
         };
         /**
          * Get usage for a folder or key prefix
-         * @description Varve counts files and bytes and estimates monthly Bucket storage costs from the inventory in use, even for unregistered paths. Reading a remote inventory can incur charges for the account that hosts it. Use source live to read a local Filesystem or Bucket directly. Neither source writes to the record.
+         * @description Varve counts files and bytes and estimates monthly Bucket storage costs, even for unregistered paths. It reads the inventory in use by default. Use source live to read a local Filesystem or Bucket directly. Both sources use the same Bucket pricing rules and write nothing to the record. Reading a remote listing can incur charges for its host.
          *     Incomplete inventories can yield lower bounds or unknown figures. A scoped import covers its prefix and descendants, gives partial figures for ancestors and cannot answer for unrelated paths. If the read exceeds the limit on files with several names, Varve returns an error without figures.
          *     This operation is experimental. Only the names of its counts and sizes are settled.
          *     The full rules are in spec/api/getUsage.md, beside this file.
@@ -1027,7 +1088,7 @@ export interface components {
          *     | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
          *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
          *     | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
-         *     | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full`, or a refresh of a folder that is not registered (`refreshPath`, *A folder that is not registered*), could not read everything; it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
+         *     | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
          *     | `FILE_PATTERNS_TIME_LIMIT` | 422 | The experimental `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
          *     | `FILE_PATTERNS_ROW_LIMIT` | 422 | The experimental `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
          *     | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
@@ -1405,7 +1466,7 @@ export interface components {
             inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
             kind: components["schemas"]["ObservedKind"];
             coverage: components["schemas"]["Coverage"];
-            /** @description The entries this observation's read counted and could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. For a read from an inventory it is the inventory's count, as its `InventoryResult.unread_entries_only` gives it. */
+            /** @description The entries this observation's read counted and could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. For a read from an inventory it is the inventory's count, as its `InventoryResult.unread_entries_only` gives it, or, where the inventory records where its unread entries lie, the count of those at or under this path. */
             unread_entries_only?: components["schemas"]["UnreadEntriesOnly"];
             entry: (components["schemas"]["EntryFacts"] | components["schemas"]["NullValue"]) | null;
             subtree: (components["schemas"]["SubtreeFacts"] | components["schemas"]["NullValue"]) | null;
@@ -1450,7 +1511,7 @@ export interface components {
             over_budget: number;
             /**
              * Format: int64
-             * @description Entries that failed to read for another reason. In an observation read from an inventory, also the entries its listing could not read, wherever in what it lists they are and for whatever reason (`InventoryResult.coverage`).
+             * @description Entries that failed to read for another reason. In a `truncated` observation read from an inventory, also the entries its listing could not read, wherever in what it lists they are and for whatever reason (`InventoryResult.coverage`).
              */
             io_error: number;
         };
@@ -1510,6 +1571,8 @@ export interface components {
          *     }
          */
         CreatePathRequest: {
+            /** @description Use no credentials if registration reads the Bucket live. */
+            anonymous?: boolean;
             /** @description The path inside the storage. The root always exists and need not be registered. */
             path: string;
             description?: string | null;
@@ -1613,6 +1676,8 @@ export interface components {
          *     }
          */
         PathBatchRequest: {
+            /** @description Use no credentials if registration reads the Bucket live. */
+            anonymous?: boolean;
             /** @description Each path at most once. */
             items: components["schemas"]["PathBatchItem"][];
             /**
@@ -2376,6 +2441,30 @@ export interface components {
          * @enum {string}
          */
         EntrySort: "name" | "kind" | "size_bytes" | "file_count" | "last_modified_at" | "registered_at" | "issue" | "allocated_bytes" | "shown_bytes" | "tags";
+        /** @description An unsigned live result identified by its requested URI. */
+        PublicBucketUsage: {
+            /** @description The provider URI including the requested prefix. */
+            uri: string;
+            storage_id?: components["schemas"]["StorageID"];
+            /** @description The S3 region used, when applicable. */
+            s3_region?: string;
+        } & components["schemas"]["PathUsageFields"];
+        /** @description An unsigned live result identified by its requested URI. */
+        PublicBucketLayouts: {
+            /** @description The provider URI including the requested prefix. */
+            uri: string;
+            storage_id?: components["schemas"]["StorageID"];
+            /** @description The S3 region used, when applicable. */
+            s3_region?: string;
+        } & components["schemas"]["FilePatternSummaryFields"];
+        /** @description An unsigned live result identified by its requested URI. */
+        PublicBucketEntries: {
+            /** @description The provider URI including the requested prefix. */
+            uri: string;
+            storage_id?: components["schemas"]["StorageID"];
+            /** @description The S3 region used, when applicable. */
+            s3_region?: string;
+        } & components["schemas"]["EntryPage"];
         /**
          * @description One page of the entries directly inside a folder or under a key prefix.
          * @example {
@@ -2403,7 +2492,7 @@ export interface components {
             listing: components["schemas"]["EntryListing"];
             /** @description Why the page may be incomplete, and what it shows without a length, as counts without names; empty when neither. Each code's `EntryWarning` says what its `count` counts. */
             warnings: components["schemas"]["EntryWarning"][];
-            /** @description The prices every `estimated_storage_cost` of the page was worked out with, as `PathUsage.pricing` is. Left out for a Filesystem, which has no price; null for a page of a Bucket that has none: one read live, or of a Bucket with no price line. Experimental. */
+            /** @description The prices every `estimated_storage_cost` of the page was worked out with, as `PathUsage.pricing` is. Left out for a Filesystem, which has no price; null for a page of a Bucket with no price line. A live page prices the objects listed at this level. A child prefix has no subtree estimate on that page. Experimental. */
             pricing?: (components["schemas"]["StoragePricing"] | components["schemas"]["NullValue"]) | null;
         };
         /**
@@ -2422,7 +2511,7 @@ export interface components {
             /** @description When the read ended. For a live listing that is now; for an inventory, the end of its listing. */
             observed_at: components["schemas"]["Timestamp"];
             coverage: components["schemas"]["Coverage"];
-            /** @description The entries the read counted and could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. On a page read from an inventory it is the inventory's count, the one the page's warning `unread_entries` gives, and the same on every page. */
+            /** @description The entries the read counted and could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. On a page read from an inventory it is the count the page's warning `unread_entries` gives: where the inventory records where its unread entries lie (`InventoryResult`), those at or under the page's folder, or above it; otherwise the inventory's, the same on every page. */
             unread_entries_only?: components["schemas"]["UnreadEntriesOnly"];
             /**
              * Format: int64
@@ -2431,7 +2520,7 @@ export interface components {
             nested_mount_count?: number;
         };
         /**
-         * @description A count of entries a page may be missing, or shows without a figure. `unread_entries`: the inventory could not read some entries, which are missing with everything under them. The count is the inventory's, of all it lists and not of this page or path alone, and is the one `PathUsage.unread_entries` gives; any of them may lie under this path, so the page's `listing.coverage` is then `truncated`. `unknown_lengths`: the listing records no length for some files; `count` is the entries of this page, and of no other, whose `entry` or `subtree` is set with a null `size_bytes`. Those entries are listed, with every other fact the listing records. `multi_name_limit`: `count` is the entries of this page, and of no other, whose `subtree` is null because the page held more distinct files with several names than a read remembers. Each such entry is still listed, with every other fact. A name that is not UTF-8 is no warning: its entry is listed, with `raw_key`. A client must accept a code it does not know.
+         * @description A count of entries a page may be missing, or shows without a figure. `unread_entries`: the inventory could not read some entries, which are missing with everything under them. Where the inventory records where they lie (`InventoryResult`), the count is of those at or under this page's folder, or of those it lies under, and the warning is absent when there are none. Otherwise the count is the inventory's, of all it lists and not of this page or path alone, and is the one `PathUsage.unread_entries` gives, not exact where that says so; any of them may lie under this path. With the warning the page's `listing.coverage` is `truncated`. `unknown_lengths`: the listing records no length for some files; `count` is the entries of this page, and of no other, whose `entry` or `subtree` is set with a null `size_bytes`. Those entries are listed, with every other fact the listing records. `multi_name_limit`: `count` is the entries of this page, and of no other, whose `subtree` is null because the page held more distinct files with several names than a read remembers. Each such entry is still listed, with every other fact. A name that is not UTF-8 is no warning: its entry is listed, with `raw_key`. A client must accept a code it does not know.
          * @example {
          *       "code": "unread_entries",
          *       "count": 3
@@ -2443,9 +2532,27 @@ export interface components {
             /** Format: int64 */
             count: number;
         };
+        /** @description Fields shared by recorded and public Bucket reads. */
+        PathUsageFields: {
+            /** @description The folder or key prefix summarised; empty for the root. */
+            path: string;
+            /** @description Present as `nested_mount` when the selected folder is the top of another volume. */
+            issue?: (components["schemas"]["EntryIssue"] | components["schemas"]["NullValue"]) | null;
+            /** @description The inventory read, or null for a live answer. */
+            inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
+            /** @description When the listing ended. */
+            observed_at: components["schemas"]["Timestamp"];
+            /** @description The finish of the oldest read the selected path's figures draw on. */
+            row_observed_at?: components["schemas"]["Timestamp"];
+            /**
+             * Format: int64
+             * @description The same count as `Observation.exclusions.nested_mount` for the scope of this answer. Absent when the count is unknown.
+             */
+            nested_mount_count?: number;
+        } & (components["schemas"]["UsageFigures"] & components["schemas"]["UsageParts"]);
         /**
          * @description Experimental. A summary of one folder or key prefix, read from the
-         *     inventory in use or live from a local Filesystem.
+         *     inventory in use or live from a local Filesystem or Bucket.
          *
          *     The full rules are in spec/api/schemas/PathUsage.md, beside this file.
          * @example {
@@ -2592,22 +2699,7 @@ export interface components {
          */
         PathUsage: {
             storage_id: components["schemas"]["StorageID"];
-            /** @description The folder or key prefix summarised; empty for the root. */
-            path: string;
-            /** @description Present as `nested_mount` when the selected folder is the top of another volume. */
-            issue?: (components["schemas"]["EntryIssue"] | components["schemas"]["NullValue"]) | null;
-            /** @description The inventory read, or null for a live answer. */
-            inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
-            /** @description When the listing ended. */
-            observed_at: components["schemas"]["Timestamp"];
-            /** @description The finish of the oldest read the selected path's figures draw on. */
-            row_observed_at?: components["schemas"]["Timestamp"];
-            /**
-             * Format: int64
-             * @description The same count as `Observation.exclusions.nested_mount` for the scope of this answer. Absent when the count is unknown.
-             */
-            nested_mount_count?: number;
-        } & (components["schemas"]["UsageFigures"] & components["schemas"]["UsageParts"]);
+        } & components["schemas"]["PathUsageFields"];
         /** @description Experimental. The figures shared by storage and machine usage reports. */
         UsageFigures: {
             /**
@@ -2621,7 +2713,13 @@ export interface components {
             /**
              * @description The coverage of the inventory read, its `result.coverage`:
              *     `truncated` when its listing left out anything, wherever in
-             *     the storage that was. Every count and every known size of
+             *     the storage that was, except in a Filesystem's usage read
+             *     from an inventory whose only shortfall is unread entries it
+             *     records the place of (`InventoryResult`): then `truncated`
+             *     only when one of them lies at or under the path, or the path
+             *     under one. It is also `truncated`, whatever that coverage,
+             *     when this usage leaves out an entry under the path that the
+             *     listing cannot identify. Every count and every known size of
              *     this usage is then a lower bound.
              *
              *     The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
@@ -2629,7 +2727,7 @@ export interface components {
             coverage: components["schemas"]["Coverage"];
             /**
              * Format: int64
-             * @description How many entries the inventory could not read. Each is missing from this usage with everything under it. The count is the inventory's, of all it lists and not of this path alone, and is the one a page of `listEntries` gives in its warning `unread_entries`. `coverage` is `truncated` whenever it is above 0, and may be for another reason when it is 0. In a machine's usage it is the sum over `inputs`, the count of each inventory added once however many of the paths answered are read from it.
+             * @description How many entries the inventory could not read. Each is missing from this usage with everything under it. Where the inventory records where they lie (`InventoryResult`), the count is of those at or under this path, or of those it lies under, exact. Otherwise the count is the inventory's, of all it lists and not of this path alone, and is the one a page of `listEntries` gives in its warning `unread_entries`. Where the listing counted entries it could not read and a later refresh of a folder recorded places it could not read or did not enter, it is the larger of the two counts and is not exact: the refresh may have read some of the entries the listing counted, or failed on the same ones. `unread_entries_only` is then absent. `coverage` is `truncated` whenever it is above 0, and may be for another reason when it is 0. In a machine's usage it is the sum over `inputs`, the count of each inventory added once however many of the paths answered are read from it.
              */
             unread_entries: number;
             /** @description `unread_entries`, when those entries are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. A machine's usage gives it only when every contributing listing that is `truncated` is so for this reason alone, and then counts each inventory once. */
@@ -2890,7 +2988,7 @@ export interface components {
              * @description The day the table was fetched from the provider's price list, as `YYYY-MM-DD`. It is a day and not a time, so it is not a `Timestamp`.
              */
             rates_as_of: string;
-            /** @description `provider` when this is the list of the Bucket's own provider, at the location recorded for it; the lists of Cloudflare R2 and of Backblaze B2 are so. `assumed` when the Bucket is at an endpoint the server does not recognise: the list is then Amazon S3's for us-east-1, taken because nobody can tell that service's prices, and what the service charges may differ. `assumed` also at an endpoint of Tigris: the tariff is then Global / Single-Region, taken because the Bucket's placement is not recorded, and its actual placement may cost more. */
+            /** @description `provider` when this is the list of the Bucket's own provider, at the location used for the estimate; the lists of Cloudflare R2 and of Backblaze B2 are so. `assumed` when the Bucket is at an endpoint the server does not recognise: the list is then Amazon S3's for us-east-1, taken because nobody can tell that service's prices, and what the service charges may differ. `assumed` also at an endpoint of Tigris: the tariff is then Global / Single-Region, taken because the Bucket's placement is not recorded, and its actual placement may cost more. */
             price_basis: components["schemas"]["PriceBasis"];
         };
         /**
@@ -3204,6 +3302,74 @@ export interface components {
             /** @enum {string} */
             reason: "no_inventory" | "names_only" | "same_place";
         };
+        /** @description Fields shared by recorded and public Bucket reads. */
+        FilePatternSummaryFields: {
+            /** @description The path summarised; empty for the root. */
+            path: string;
+            /** @description The inventory read, or null for a live answer. */
+            inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
+            /** @description When the inventory's listing ended. */
+            observed_at: components["schemas"]["Timestamp"];
+            /** @description The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getFilePatterns`, *A folder of a Filesystem* in spec/api/getFilePatterns.md). */
+            coverage: components["schemas"]["Coverage"];
+            /** @description The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. */
+            unread_entries_only?: components["schemas"]["UnreadEntriesOnly"];
+            /** @description Every file at or under the path, and on a Filesystem every entry's space on disk (*Which size*). */
+            subtree: components["schemas"]["Measure"];
+            /** @description The files directly in the path and in no folder under it, as `getUsage` counts them (`PathUsage.direct`). */
+            direct: components["schemas"]["Measure"];
+            /** @description A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0. */
+            other_entries?: components["schemas"]["Measure"];
+            /** @description The name of the way the rows were made, `sample-frozen-8` in this version. It is another name wherever a build may give other rows, or another profile of a field, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
+            algorithm_version: string;
+            /**
+             * Format: int64
+             * @description How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of 65,536 of them when it has. A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
+             */
+            sampled_file_count: number;
+            /** @description How many different layouts were found in the names the rows were learned from, before any was left out (`getFilePatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures. */
+            candidate_count: number;
+            /**
+             * @description Each limit that shaped this answer, in the order of their
+             *     names; empty when none did.
+             *
+             *     The full rules are in spec/api/schemas/FilePatternSummary.md#caps, beside this file.
+             * @example []
+             */
+            caps: string[];
+            /** @description True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. */
+            abstained: boolean;
+            /** @description The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getFilePatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`. */
+            rows: components["schemas"]["FilePatternSummaryRow"][];
+            /** @description The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire. */
+            covered: components["schemas"]["Measure"];
+            /** @description The files under the path that are in no row. */
+            outside: components["schemas"]["Measure"];
+            /**
+             * Format: int64
+             * @description How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
+             */
+            outside_unnamed_count: number;
+            /** @description A few of the files that `outside` counts, at most eight and none twice. First up to four that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the four largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first four. */
+            outside_examples: components["schemas"]["FilePatternSummaryFile"][];
+            /** @description Every descriptor under the path (`outside_examples`), whether a row counts it or not: the files a reader looks for first to learn what the path holds. */
+            descriptors: components["schemas"]["Measure"];
+            /** @description The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first. */
+            descriptor_files: components["schemas"]["FilePatternSummaryDescriptor"][];
+            /** @description The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32 are kept track of (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true. */
+            immediate_folders: components["schemas"]["FilePatternSummaryFolder"][];
+            /**
+             * @description The folders directly under the path that the rows say
+             *     little of (`getFilePatterns`): the bytes of each that no
+             *     row holds (`unexplained_bytes`) are a twentieth or more
+             *     of `subtree.size_bytes`.
+             *
+             *     The full rules are in spec/api/schemas/FilePatternSummary.md#uncovered_branches, beside this file.
+             */
+            uncovered_branches: components["schemas"]["FilePatternSummaryBranch"][];
+            /** @description The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true. */
+            largest_files: components["schemas"]["FilePatternSummaryFile"][];
+        };
         /**
          * @description Experimental. The repeating layouts of the names under one
          *     folder of a Filesystem or one path of a Bucket, read from the
@@ -3490,72 +3656,7 @@ export interface components {
          */
         FilePatternSummary: {
             storage_id: components["schemas"]["StorageID"];
-            /** @description The path summarised; empty for the root. */
-            path: string;
-            /** @description The inventory read, or null for a live answer. */
-            inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
-            /** @description When the inventory's listing ended. */
-            observed_at: components["schemas"]["Timestamp"];
-            /** @description The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getFilePatterns`, *A folder of a Filesystem* in spec/api/getFilePatterns.md). */
-            coverage: components["schemas"]["Coverage"];
-            /** @description The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. */
-            unread_entries_only?: components["schemas"]["UnreadEntriesOnly"];
-            /** @description Every file at or under the path, and on a Filesystem every entry's space on disk (*Which size*). */
-            subtree: components["schemas"]["Measure"];
-            /** @description The files directly in the path and in no folder under it, as `getUsage` counts them (`PathUsage.direct`). */
-            direct: components["schemas"]["Measure"];
-            /** @description A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0. */
-            other_entries?: components["schemas"]["Measure"];
-            /** @description The name of the way the rows were made, `sample-frozen-8` in this version. It is another name wherever a build may give other rows, or another profile of a field, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
-            algorithm_version: string;
-            /**
-             * Format: int64
-             * @description How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of 65,536 of them when it has. A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
-             */
-            sampled_file_count: number;
-            /** @description How many different layouts were found in the names the rows were learned from, before any was left out (`getFilePatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures. */
-            candidate_count: number;
-            /**
-             * @description Each limit that shaped this answer, in the order of their
-             *     names; empty when none did.
-             *
-             *     The full rules are in spec/api/schemas/FilePatternSummary.md#caps, beside this file.
-             * @example []
-             */
-            caps: string[];
-            /** @description True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. */
-            abstained: boolean;
-            /** @description The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getFilePatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`. */
-            rows: components["schemas"]["FilePatternSummaryRow"][];
-            /** @description The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire. */
-            covered: components["schemas"]["Measure"];
-            /** @description The files under the path that are in no row. */
-            outside: components["schemas"]["Measure"];
-            /**
-             * Format: int64
-             * @description How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
-             */
-            outside_unnamed_count: number;
-            /** @description A few of the files that `outside` counts, at most eight and none twice. First up to four that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the four largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first four. */
-            outside_examples: components["schemas"]["FilePatternSummaryFile"][];
-            /** @description Every descriptor under the path (`outside_examples`), whether a row counts it or not: the files a reader looks for first to learn what the path holds. */
-            descriptors: components["schemas"]["Measure"];
-            /** @description The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first. */
-            descriptor_files: components["schemas"]["FilePatternSummaryDescriptor"][];
-            /** @description The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32 are kept track of (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true. */
-            immediate_folders: components["schemas"]["FilePatternSummaryFolder"][];
-            /**
-             * @description The folders directly under the path that the rows say
-             *     little of (`getFilePatterns`): the bytes of each that no
-             *     row holds (`unexplained_bytes`) are a twentieth or more
-             *     of `subtree.size_bytes`.
-             *
-             *     The full rules are in spec/api/schemas/FilePatternSummary.md#uncovered_branches, beside this file.
-             */
-            uncovered_branches: components["schemas"]["FilePatternSummaryBranch"][];
-            /** @description The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true. */
-            largest_files: components["schemas"]["FilePatternSummaryFile"][];
-        };
+        } & components["schemas"]["FilePatternSummaryFields"];
         /**
          * @description Experimental. One layout of a summary: a template, and the files whose names have its form.
          * @example {
@@ -5611,7 +5712,7 @@ export interface components {
             /** @description With the source `inventory`: the inventory that must be the one in use, or the request is refused with `INVENTORY_CONFLICT`. It selects nothing; `inventory_id` selects, and the two are not given together: a request with both is refused with `INVALID_REQUEST`. This description fixes no `details.field`: the field such a request names is settled by the one order `refreshPath` gives (check 4 of *The order of the checks*, and *A listing named* in spec/api/refreshPath-named-listing.md). */
             expected_inventory_id?: components["schemas"]["InventoryID"];
             /**
-             * @description Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when any path the read serves would get a `truncated` observation or be kept as `not_reached`. A path kept as `superseded` or `registered_later` does not refuse the request, and a read after which no path gets a new observation for those two reasons alone is answered 200.
+             * @description Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when any path the read serves would get a `truncated` observation or be kept as `not_reached`, or when the read of a folder that is not registered left anything out at or under it. A path kept as `superseded` or `registered_later` does not refuse the request, and a read after which no path gets a new observation for those two reasons alone is answered 200.
              * @default false
              */
             require_full?: boolean;
@@ -5741,6 +5842,12 @@ export interface components {
             replaced_full_observed_at?: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /** @description Everything at or under the path named, as the inventory's new version holds it, when `registration` is null. Otherwise the member is left out: the figures of a registered path are in its `observation`. */
             subtree?: (components["schemas"]["SubtreeFacts"] | components["schemas"]["NullValue"]) | null;
+            /** @description Whether this live read left anything out at or under the path named, when `registration` is null: `truncated` makes the `subtree` figures lower bounds. Otherwise the member is left out (`refreshPath`, *What the answer says of the folder* in spec/api/refreshPath-unregistered-folder.md). */
+            coverage?: components["schemas"]["Coverage"];
+            /** @description The entries this read counted at or under the path named and could not read, when `registration` is null, `coverage` is `truncated` and they are its only known reason (`UnreadEntriesOnly`); absent otherwise. */
+            unread_entries_only?: components["schemas"]["UnreadEntriesOnly"];
+            /** @description What this read left out of the `subtree` figures, by reason, when `registration` is null. Otherwise the member is left out. It counts entries and names none. */
+            exclusions?: components["schemas"]["Exclusions"];
         };
         /**
          * @description A registered path that a refresh served and left as it was.
@@ -5924,6 +6031,21 @@ export interface components {
          */
         MaxDurationSecondsParam: number;
         /**
+         * @description Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+         * @example s3://example-public/atlas/
+         */
+        PublicBucketURIParam: string;
+        /**
+         * @description AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
+         * @example eu-west-1
+         */
+        PublicBucketRegionParam: string;
+        /**
+         * @description Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
+         * @example true
+         */
+        AnonymousParam: boolean;
+        /**
          * @description The most items to return.
          * @example 100
          */
@@ -6081,6 +6203,8 @@ export interface operations {
                  * @example atlas/runs/42
                  */
                 path: components["parameters"]["PathParam"];
+                /** @description Use no credentials if registration reads the Bucket live. */
+                anonymous?: boolean;
                 /**
                  * @description Whether a path this call registers gets a first observation, as `CreatePathRequest.refresh` says. False takes no observation; the look at the path that registering makes (`registerPath`) is not skipped.
                  * @example true
@@ -6428,6 +6552,149 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getPublicBucketUsage: {
+        parameters: {
+            query: {
+                /**
+                 * @description Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+                 * @example s3://example-public/atlas/
+                 */
+                uri: components["parameters"]["PublicBucketURIParam"];
+                /**
+                 * @description AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
+                 * @example eu-west-1
+                 */
+                s3_region?: components["parameters"]["PublicBucketRegionParam"];
+                /**
+                 * @description The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+                 * @example 5
+                 */
+                max_duration_seconds?: components["parameters"]["MaxDurationSecondsParam"];
+                /**
+                 * @description How many levels of folders or key prefixes under the path the usage answers. 0 is the path alone, with empty `children`; 1, the default, is its children; 2 is theirs as well, each child with `children` of its own; and so on. A level the storage does not have answers nothing. Not a whole number of 0 or more is `INVALID_REQUEST` with `details.field` `depth`.
+                 * @example 2
+                 */
+                depth?: components["parameters"]["UsageDepthParam"];
+                /**
+                 * @description What to order `children`, at every level, and `classes` by; `UsageSort` says how each choice orders them.
+                 * @example size_bytes
+                 */
+                sort?: components["parameters"]["UsageSortParam"];
+                /**
+                 * @description What the usage answers besides the members it always has. `largest` adds `PathUsage.largest`. Absent: the answer has no such member. It is apart from `depth` and `sort`, which neither bound nor order that list. A value that `UsageView` does not list is `INVALID_REQUEST` with `details.field` `view`.
+                 * @example largest
+                 */
+                view?: components["parameters"]["UsageViewParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The live result. Only a recorded Bucket has a storage_id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicBucketUsage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPublicBucketLayouts: {
+        parameters: {
+            query: {
+                /**
+                 * @description Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+                 * @example s3://example-public/atlas/
+                 */
+                uri: components["parameters"]["PublicBucketURIParam"];
+                /**
+                 * @description AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
+                 * @example eu-west-1
+                 */
+                s3_region?: components["parameters"]["PublicBucketRegionParam"];
+                /**
+                 * @description The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+                 * @example 5
+                 */
+                max_duration_seconds?: components["parameters"]["MaxDurationSecondsParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The live result. Only a recorded Bucket has a storage_id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicBucketLayouts"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listPublicBucketEntries: {
+        parameters: {
+            query: {
+                /**
+                 * @description Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+                 * @example s3://example-public/atlas/
+                 */
+                uri: components["parameters"]["PublicBucketURIParam"];
+                /**
+                 * @description AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
+                 * @example eu-west-1
+                 */
+                s3_region?: components["parameters"]["PublicBucketRegionParam"];
+                /**
+                 * @description The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+                 * @example 5
+                 */
+                max_duration_seconds?: components["parameters"]["MaxDurationSecondsParam"];
+                /**
+                 * @description What to order the entries by; `EntrySort` says how each choice orders them.
+                 * @example name
+                 */
+                sort?: components["parameters"]["EntrySortParam"];
+                /** @example asc */
+                direction?: components["parameters"]["DirectionParam"];
+                /**
+                 * @description The most items to return.
+                 * @example 100
+                 */
+                limit?: components["parameters"]["LimitParam"];
+                /**
+                 * @description The `next_cursor` of the page before, with the same request otherwise.
+                 * @example eyJhZnRlciI6ImF0bGFzL3J1bnMvNDIifQ
+                 */
+                cursor?: components["parameters"]["CursorParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The live result. Only a recorded Bucket has a storage_id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicBucketEntries"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listEntries: {
         parameters: {
             query?: {
@@ -6457,7 +6724,7 @@ export interface operations {
                  * @description Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
                  * @example true
                  */
-                anonymous?: boolean;
+                anonymous?: components["parameters"]["AnonymousParam"];
                 /**
                  * @description The most items to return.
                  * @example 100
@@ -6506,6 +6773,11 @@ export interface operations {
                  * @example inventory
                  */
                 source?: components["parameters"]["SourceParam"];
+                /**
+                 * @description Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
+                 * @example true
+                 */
+                anonymous?: components["parameters"]["AnonymousParam"];
                 /**
                  * @description The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5
@@ -6595,6 +6867,11 @@ export interface operations {
                  * @example inventory
                  */
                 source?: components["parameters"]["SourceParam"];
+                /**
+                 * @description Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
+                 * @example true
+                 */
+                anonymous?: components["parameters"]["AnonymousParam"];
                 /**
                  * @description The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5

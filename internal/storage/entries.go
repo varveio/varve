@@ -38,6 +38,11 @@ type EntryIssue string
 const (
 	EntryIssueError       EntryIssue = "entry_error"
 	EntryIssueNestedMount EntryIssue = "nested_mount"
+
+	// EntryIssuePermissionDenied and EntryIssueIOError mark a folder the
+	// listing recorded it could not read for that class of reason.
+	EntryIssuePermissionDenied EntryIssue = "permission_denied"
+	EntryIssueIOError          EntryIssue = "io_error"
 )
 
 // ListingStats holds the recursive totals a reader observed for a directory or prefix.
@@ -70,6 +75,9 @@ const (
 // without credentials, for this request alone. A nil Source chooses as
 // ListEntries says.
 type EntriesRequest struct {
+	publicCursorKey []byte
+	cursorURI       string
+
 	Source      *EntrySource
 	Sort        EntrySort
 	Descending  bool
@@ -192,7 +200,10 @@ type level struct {
 	observedAt       time.Time
 	truncated        bool
 	unreadEntries    int64
-	excludedBelow    bool
+	// folderUnread is how many unread entries bear on the level, when the
+	// inventory records each one's place (FolderUnreadEntries).
+	folderUnread  *int64
+	excludedBelow bool
 }
 
 // ListEntries lists one level of a storage: the files and folders directly
@@ -235,27 +246,30 @@ func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path stri
 	var read level
 	var bucket *BucketRecord
 	var cost *storageCost
-	if source == EntrySourceInventory && id.Type == extid.Bucket {
+	if id.Type == extid.Bucket {
 		record, err := s.entriesBucket(ctx, id)
 		if err != nil {
 			return EntryPage{}, err
+		}
+		if source == EntrySourceLive && !record.LiveListing {
+			return EntryPage{}, LiveListingOff(id)
 		}
 		bucket = &record
 		cost, err = bucketContentsCost(record)
 		if err != nil {
 			return EntryPage{}, err
 		}
-		pricing := cost.identity()
-		if position.after != nil && position.pricing != pricing {
-			return EntryPage{}, invalidEntryCursor()
+		if err := position.usePricing(cost); err != nil {
+			return EntryPage{}, err
 		}
-		position.pricing = pricing
 	}
 
 	reader, canTotalPage := s.bucketSource.(filesystemPageTotals)
 	pageTotals := !aboveScope && canTotalPage && source == EntrySourceInventory && id.Type == extid.Filesystem && (request.Sort == EntrySortName || request.Sort == "")
-	if source == EntrySourceLive {
-		read, err = s.liveLevel(ctx, id, path, request.MaxDuration, request.Anonymous)
+	if source == EntrySourceLive && bucket != nil {
+		read, err = s.bucketLevel(ctx, id, *bucket, path, request.MaxDuration, nil, request.Anonymous, cost)
+	} else if source == EntrySourceLive {
+		read, err = s.liveFilesystemLevel(ctx, id, path, request.MaxDuration)
 	} else {
 		read, err = s.inventoryFolderLevel(ctx, id, path, handle, bucket, cost, pageTotals)
 		read.entries = slices.Clone(read.entries)
@@ -275,8 +289,17 @@ func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path stri
 		page.NestedMountCount = &read.liveMountCount
 	}
 	page.UnreadEntries = unreadOfPage(read)
-	if source == EntrySourceInventory && !page.Truncated && !page.ExcludedBelow &&
-		handle.UnreadEntriesOnly != nil && *handle.UnreadEntriesOnly == page.UnreadEntries {
+	switch {
+	case source == EntrySourceInventory && handle.UnreadEntriesOnly != nil && read.folderUnread != nil:
+		// The inventory's only shortfall is its unread entries, and it
+		// records where each lies: the page counts those that bear on
+		// the folder, and is complete when none does.
+		page.UnreadEntries = *read.folderUnread
+		if !page.Truncated && !page.ExcludedBelow && page.UnreadEntries > 0 {
+			page.UnreadEntriesOnly = read.folderUnread
+		}
+	case source == EntrySourceInventory && !page.Truncated && !page.ExcludedBelow &&
+		handle.UnreadEntriesOnly != nil && *handle.UnreadEntriesOnly == page.UnreadEntries:
 		page.UnreadEntriesOnly = handle.UnreadEntriesOnly
 	}
 	if cost != nil {
@@ -347,9 +370,10 @@ func listingFinishedAt(handle *InventoryHandleRecord) time.Time {
 }
 
 // unreadOfPage is the one place the unread_entries warning is counted. The
-// inventory readers report only how many entries the whole listing could
-// not read, so that is the count every page of it carries; whether the
-// warning counts the page's or the level's is open (correction 2).
+// inventory readers report how many entries the whole listing could not
+// read, which a page carries unless the inventory records where each lies
+// (folderUnread); whether the warning counts the page's or the level's is
+// open (correction 2).
 func unreadOfPage(read level) int64 {
 	return read.unreadEntries
 }
@@ -473,21 +497,8 @@ func entrySource(id extid.StorageID, asked *EntrySource, handle *InventoryHandle
 	return source, nil
 }
 
-// liveLevel reads one level of the storage itself, a Bucket without
-// credentials when anonymous. A Filesystem must be on this machine and
-// reachable, and either storage must have live listing on.
-func (s *Service) liveLevel(ctx context.Context, id extid.StorageID, path string, budget time.Duration, anonymous bool) (level, error) {
-	if id.Type == extid.Bucket {
-		bucket, err := s.entriesBucket(ctx, id)
-		if err != nil {
-			return level{}, err
-		}
-		if !bucket.LiveListing {
-			return level{}, LiveListingOff(id)
-		}
-		return s.bucketLevel(ctx, id, bucket, path, budget, nil, anonymous, nil)
-	}
-
+// liveFilesystemLevel reads one level of a reachable local Filesystem.
+func (s *Service) liveFilesystemLevel(ctx context.Context, id extid.StorageID, path string, budget time.Duration) (level, error) {
 	levelCtx, cancel := childrenMaterializationContext(ctx, budget)
 	defer cancel()
 
@@ -712,6 +723,7 @@ func filesystemLevel(ctx, levelCtx context.Context, id extid.StorageID, path str
 		}
 		result.observedAt = listed.ObservedAt
 		result.unreadEntries = listed.UnreadEntries
+		result.folderUnread = listed.FolderUnreadEntries
 		result.excludedBelow = result.excludedBelow || listed.ExcludedBelow
 		if cursor == nil {
 			result.nestedMountCount = listed.NestedMountCount

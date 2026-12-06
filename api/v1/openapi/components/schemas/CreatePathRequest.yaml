@@ -8,6 +8,9 @@ description: >-
 additionalProperties: false
 required: [path]
 properties:
+  anonymous:
+    type: boolean
+    description: Use no credentials if registration reads the Bucket live.
   path:
     type: string
     description: The path inside the storage. The root always exists and need not be registered.

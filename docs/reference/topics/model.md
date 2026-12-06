@@ -23,6 +23,10 @@ they read a local disk or supported Bucket live if live listing is on.
 Grouped find divides the selected listing among owners. Without one,
 grouped values use stored path observations and can overlap.
 
+With register, edit and tag, --anonymous keeps the usual choice of
+first measurement and sends no provider credentials. For a batch,
+only an item with refresh set to true can trigger a live read.
+
 To check a discrepancy, use varve show PATH for the recorded
 measurement or varve ls PATH --live for names visible now, and use
 varve refresh work: or varve inventory create work when you want a new

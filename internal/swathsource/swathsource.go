@@ -43,17 +43,20 @@ type Inventory interface {
 var (
 	_ Lister    = (*source.Source)(nil)
 	_ Inventory = (*view.Inventory)(nil)
+	_ Inventory = mountsKept{}
 )
 
 // OpenInventory returns the lister of dataset, a resource's attached
 // inventory, opened and admitted by the caller, who closes it after the
-// lister's last call. It reads nothing live.
+// lister's last call. It reads nothing live. A nested mount a partial
+// refresh recorded among its places, while held (HeldMounts), is no place
+// it could not read (mountsKept).
 func OpenInventory(dataset *reader.Dataset) (Inventory, error) {
 	inventory, err := view.Open(dataset)
 	if err != nil {
 		return nil, err
 	}
-	return inventory, nil
+	return mountsKept{gapInventory: inventory, mounts: HeldMounts(dataset.Metadata()), reread: rereadPlaces(dataset.Metadata())}, nil
 }
 
 // Request names the resource Open lists live.
@@ -127,7 +130,10 @@ func bucketSource(bucket storage.BucketRecord, anonymous bool) (string, source.O
 		}
 		location = "s3://" + bucket.Name
 	case storage.BucketProviderGCS:
-		location, options = "gs://"+bucket.Name, gcsOptions()
+		location = "gs://" + bucket.Name
+		if !bucket.PublicEndpoint() {
+			options = gcsOptions()
+		}
 	case storage.BucketProviderAzure:
 		location, options = AzureSource(bucket.Namespace, bucket.Name)
 	default:

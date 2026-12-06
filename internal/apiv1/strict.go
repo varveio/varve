@@ -24,11 +24,13 @@ func (request *CreatePathRequest) UnmarshalJSON(data []byte) error {
 	type closed CreatePathRequest
 	body := struct {
 		*closed
-		Path    wire.Field[string] `json:"path"`
-		Refresh optionalMember     `json:"refresh"`
+		Path      wire.Field[string] `json:"path"`
+		Anonymous optionalMember     `json:"anonymous"`
+		Refresh   optionalMember     `json:"refresh"`
 	}{
-		closed:  (*closed)(request),
-		Refresh: optionalMember{"refresh", &request.Refresh},
+		closed:    (*closed)(request),
+		Anonymous: optionalMember{"anonymous", &request.Anonymous},
+		Refresh:   optionalMember{"refresh", &request.Refresh},
 	}
 	if err := refuseNullRoot(data, "path"); err != nil {
 		return err

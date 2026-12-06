@@ -4,6 +4,9 @@
     summary: Summarize repeating file name layouts under a folder or Bucket prefix
     usage: varve summary TARGET
     operation: getFilePatterns
+    operation_when:
+      - 'for recorded storage: `getFilePatterns`'
+      - 'for an unrecorded Bucket URI with --anonymous: `getPublicBucketLayouts`'
     formats: [table, tsv, json]
     description: |
       The summary command is experimental. Varve shows repeating layouts
@@ -23,6 +26,14 @@
         help: A folder of a Filesystem or a key prefix of a Bucket, registered or not
         sends: 'Selects the folder or key prefix to summarize. [Rules](spec/cli/commands/summary-formats.md#the-target-argument).'
     flags:
+      - name: s3-region
+        value: REGION
+        needs: anonymous
+        sends: s3_region
+        help: Use this AWS region for an unrecorded public S3 Bucket
+      - name: anonymous
+        sends: 'source: live, anonymous: true'
+        help: Read this public Bucket live without credentials
       - name: live
         sends: 'source: live'
         help: Answer from storage now and save nothing
@@ -42,6 +53,7 @@
       - name: folders
         help: Show the immediate folders instead of layouts
     excludes:
+      - [anonymous, refresh]
       - [layouts, folders]
     columns:
       rows:
@@ -52,5 +64,6 @@
         - [UNSIZED, unsized_files, 'tsv only; `matched.unsized_files`']
         - [ALLOCATED, allocated_bytes, 'Space on disk used by the matching files; `\N` for a Bucket. TSV only. [Rules](spec/cli/commands/summary-formats.md#the-allocated-column).']
     examples:
+      - varve summary s3://1000genomes/phase3/ --anonymous
       - 'varve summary archive:'
       - varve summary archive:atlas/2026/ -o json

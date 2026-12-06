@@ -47,10 +47,10 @@ func ValidateLocation(location string) error {
 // every range its own GET. The reader's Dataset over the source is closed
 // before the source.
 type ObjectSource struct {
-	pinned *objfile.Pinned
-	files  *spsource.Source
-	store  *remote.Store
-	closed atomic.Bool
+	pinned     *objfile.Pinned
+	files      *spsource.Source
+	closeStore func() error
+	closed     atomic.Bool
 }
 
 var _ seekparquet.Source = (*ObjectSource)(nil)
@@ -73,16 +73,20 @@ func OpenObjects(ctx context.Context, location string, recorded []byte, cache *o
 		return nil, err
 	}
 
-	opener := objfile.Limit(objfile.Cache(store, store.Scope(), cache), maxConcurrentReads)
+	return openPinned(store, store.Scope(), store.Close, recorded, cache)
+}
+
+func openPinned(store objfile.Opener, scope string, closeStore func() error, recorded []byte, cache *objfile.ByteCache) (*ObjectSource, error) {
+	opener := objfile.Limit(objfile.Cache(store, scope, cache), maxConcurrentReads)
 	if recorded == nil {
-		pinned := objfile.Pin(opener, store.Scope())
-		return &ObjectSource{pinned: pinned, files: spsource.New(pinned), store: store}, nil
+		pinned := objfile.Pin(opener, scope)
+		return &ObjectSource{pinned: pinned, files: spsource.New(pinned), closeStore: closeStore}, nil
 	}
-	pinned, err := objfile.Restore(opener, store.Scope(), recorded)
+	pinned, err := objfile.Restore(opener, scope, recorded)
 	if err != nil {
-		return nil, errors.Join(err, store.Close())
+		return nil, errors.Join(err, closeStore())
 	}
-	return &ObjectSource{pinned: pinned, files: spsource.New(pinned), store: store}, nil
+	return &ObjectSource{pinned: pinned, files: spsource.New(pinned), closeStore: closeStore}, nil
 }
 
 // Open opens name through the pins; after Close it fails with fs.ErrClosed.
@@ -121,5 +125,5 @@ func (source *ObjectSource) Close() error {
 	if source.closed.Swap(true) {
 		return nil
 	}
-	return source.store.Close()
+	return source.closeStore()
 }

@@ -30,7 +30,7 @@ func TestGCSLocationRetryStopsAtDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	start := time.Now()
-	_, err := readGCSLocation(ctx, "example-results")
+	_, err := readGCSLocation(ctx, "example-results", false)
 	elapsed := time.Since(start)
 
 	if !errors.Is(err, context.DeadlineExceeded) || requests.Load() == 0 || elapsed > timeout+time.Second {

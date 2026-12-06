@@ -1,11 +1,8 @@
 # Each reader refreshes a different folder before reading the inventory.
 # A plain read of that folder then gives the updated answer.
 
-cp $SCENARIO_HELPERS/cost-summary-disk-size.sh disk-size.sh
 cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
 cp $SCENARIO_HELPERS/where.sh where.sh
-
-[windows] skip 'the mount guards need sh, df and find'
 
 # A disk already marked for another record, or a mount too large to list.
 exec sh where.sh marker live-read-refresh-marked-disk
@@ -25,14 +22,14 @@ varve inventory create work
 cp new.txt lab/usage/new.txt
 cp new.txt lab/report/new.txt
 cp new.txt lab/browse/new.txt
-exec sync
-exec sh disk-size.sh lab/usage
+sync
+allocated -pattern lab/usage
 capture USAGE_SIZE stdout
-exec sh disk-size.sh lab/report
+allocated -pattern lab/report
 capture REPORT_SIZE stdout
-exec sh disk-size.sh lab/browse/new.txt
+allocated -pattern lab/browse/new.txt
 capture NEW_SIZE stdout
-exec sh disk-size.sh lab/browse/old.txt
+allocated -pattern lab/browse/old.txt
 capture OLD_SIZE stdout
 
 varve du lab/usage --depth 0 --refresh

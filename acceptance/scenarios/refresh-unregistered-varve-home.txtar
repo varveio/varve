@@ -1,0 +1,41 @@
+# Refreshing a folder that is not registered and holds Varve's home writes
+# the read into the inventory around the inventory's own folder, which the
+# read leaves out by design: the folder reads full, with require_full too,
+# and the inventory's folder, which Varve registers, keeps its figure.
+
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A mount that already belongs to a record, or that is too big to list, is
+# skipped.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/docs --no-refresh
+varve inventory create work
+cp lab/docs/a.txt lab/docs/b.txt
+
+# The work directory holds lab and Varve's home, .varve-home.
+varve refresh . -o json
+stdin stdout
+exec jq -e '.registration == null and .coverage == "full" and (has("unread_entries_only") | not) and .unchanged_count == 1 and (.unchanged[0] | (.path | test("/[.]varve-home/inventories/[^/]+/inv_[^/]+$")) and .reason == "not_reached")'
+varve refresh . --require-full -o json
+stdin stdout
+exec jq -e '.coverage == "full" and .unchanged_count == 1'
+
+varve show lab/docs -o json
+stdin stdout
+exec jq -e '.observation | .source == "live" and .coverage == "full" and .subtree.file_count == 2 and .inventory_id != null'
+varve inventory list work -o json
+stdin stdout
+exec jq -e '.items[0].result.coverage == "full"'
+
+-- lab/docs/a.txt --
+alpha

@@ -1,0 +1,44 @@
+type: object
+x-experimental: true
+description: Fields shared by recorded and public Bucket reads.
+allOf:
+  - $ref: 'UsageFigures.yaml'
+  - $ref: 'UsageParts.yaml'
+required: [path, inventory_id, observed_at]
+properties:
+  path:
+    type: string
+    description: The folder or key prefix summarised; empty for the root.
+  issue:
+    oneOf:
+      - $ref: 'EntryIssue.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: EntryIssue
+    x-experimental: true
+    x-omitempty: true
+    description: Present as `nested_mount` when the selected folder is the top of another volume.
+  inventory_id:
+    oneOf:
+      - $ref: 'InventoryID.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: InventoryID
+    description: The inventory read, or null for a live answer.
+  observed_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: When the listing ended.
+  row_observed_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    x-experimental: true
+    description: The finish of the oldest read the selected path's figures draw on.
+  nested_mount_count:
+    type: integer
+    format: int64
+    minimum: 0
+    x-experimental: true
+    description: >-
+      The same count as `Observation.exclusions.nested_mount` for
+      the scope of this answer. Absent when the count is unknown.

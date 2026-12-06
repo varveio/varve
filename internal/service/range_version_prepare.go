@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/swath/refresh"
 	"github.com/varveio/swath/source"
@@ -31,12 +32,28 @@ var errWalkAgain = errors.New("local: the walk written into a version ended earl
 // of the folder or prefix that swath writes into the inventory's folder as
 // a version built on base, and what came of it.
 type rangePrepare struct {
+	// ownOutput are the listing's own output folders, which swath's walk
+	// leaves out by design (ownOutputFolders).
+	ownOutput []string
+
 	// location is the inventory's folder, and base the digest of the
 	// version the refresh was armed against.
 	location string
 	base     string
 	volumeID *storage.VolumeID
 	required bool
+
+	// allowUnread asks swath to write a walk that went on past places it
+	// could not read, and located each, as a partial range that records
+	// them (refresh.Request.AllowUnread; storage.CaptureFolderWithGaps).
+	allowUnread bool
+
+	// allowOtherDevice asks swath to write a walk whose only places are
+	// nested mounts, which it records as places, and to refuse any other
+	// place before it writes anything (refresh.Request.AllowOtherDevice):
+	// the strict capture of a Filesystem's folder that is not registered
+	// (storage.CaptureFolder), as require_full asks.
+	allowOtherDevice bool
 
 	// unlock lets go of the inventory's owner lock, which the capture holds
 	// shared while swath may write into the inventory's folder.
@@ -47,6 +64,14 @@ type rangePrepare struct {
 	result   refresh.Result
 	prepared bool
 	err      error
+
+	// plain is whether the walk was a plain one after swath refused the
+	// read before handing anything on, which leaves nothing out by
+	// design. completeButLeftOut is whether swath's refused read read
+	// every entry but the listing's own output folders it leaves out
+	// (refresh.Result.CompleteButLeftOut).
+	plain              bool
+	completeButLeftOut bool
 }
 
 // walk runs the one walk of the Filesystem's folder at request.Prefix in
@@ -65,7 +90,7 @@ func (prepare *rangePrepare) walk(ctx context.Context, live *source.Source, requ
 		return summary, storage.ErrPathRecordNotFound
 	case !refused:
 		return summary, err
-	case summary.Complete:
+	case summary.Complete || prepare.completeButLeftOut:
 		return summary, nil
 	case prepare.required && errors.Is(err, refresh.ErrIncompleteWalk):
 		if summary.Unread > 0 {
@@ -129,6 +154,8 @@ func (prepare *rangePrepare) prepareWalk(ctx context.Context, live *source.Sourc
 		DatasetDir:         prepare.location,
 		BaseManifestSHA256: prepare.base,
 		Prefix:             request.Prefix,
+		AllowUnread:        prepare.allowUnread,
+		AllowOtherDevice:   prepare.allowOtherDevice,
 		Workers:            request.Workers,
 		SortBuffer:         0, // swath's default; rows past it spill to disk
 		Emit: func(batch listing.WalkBatch) error {
@@ -151,15 +178,73 @@ func (prepare *rangePrepare) prepareWalk(ctx context.Context, live *source.Sourc
 	// inventory need not wait for a plain walk, which a Bucket's may make
 	// for as long as its pages keep failing.
 	prepare.err = err
+	prepare.completeButLeftOut = len(result.LeftOut) > 0 && result.CompleteButLeftOut
 	prepare.unlock()
 	switch {
 	case emitErr != nil || ctx.Err() != nil:
 		return result.Summary, false, err
 	case !handed && emit != nil && !prepare.required:
+		prepare.plain = true
 		summary, err := live.Walk(ctx, request, emit)
 		return summary, false, err
 	}
 	return result.Summary, true, err
+}
+
+// recordsLeftOut reports whether version, the version swath wrote of
+// read's walk, records every entry read left out, so that a read of a
+// folder that is not registered that left something out may publish
+// through it: swath was asked to record such places (allowUnread), the
+// read's figure of its folder is truncated only for entries it could not
+// count (ObservationRecord.UnreadEntriesOnly), and the ranges the version
+// replaced record exactly that many, by their places or, past swath's
+// bound, by their count (reader.RefreshedRange.Unreadable), or, for a
+// read split around the listing's own output folder, as an unknown count
+// in every piece. A nested mount
+// swath records among the places (reader.UnreadOtherDevice) is none of
+// them: the tally counts it as a nested mount. The tally counts a file it
+// could not size or identify among those entries, and swath records no
+// such file: a read with one, beside a recorded place or not, is in no
+// version.
+func (prepare *rangePrepare) recordsLeftOut(read storage.PathRead, version refresh.Result) bool {
+	folder, found := read.Found[read.Path]
+	if !prepare.allowUnread || !read.UnregisteredTarget || !found || folder.UnreadEntriesOnly == nil {
+		return false
+	}
+
+	// Swath splits the read's range around the listing's own output
+	// folder, and gives each piece the places that bear on it, or, past its
+	// bound, the read's whole count: a place, and that count, are counted
+	// once. A piece of a split read past the bound records no count, the
+	// count of the read being unknown in it: every piece then says so,
+	// and records that the read left something out, which the read counts.
+	places := map[string]bool{}
+	var counted *int64
+	unknown := false
+	for _, replaced := range version.Replaced {
+		switch {
+		case !replaced.UnreadTruncated:
+			for _, place := range replaced.Unread {
+				if place.Reason != reader.UnreadOtherDevice {
+					places[string(place.Key)] = true
+				}
+			}
+		case replaced.Unreadable == nil:
+			unknown = true
+		case counted != nil && *counted != *replaced.Unreadable:
+			return false
+		default:
+			counted = replaced.Unreadable
+		}
+	}
+	if unknown {
+		return counted == nil && len(places) == 0 && len(version.Replaced) > 1 && *folder.UnreadEntriesOnly > 0
+	}
+	recorded := int64(len(places))
+	if counted != nil {
+		recorded += *counted
+	}
+	return recorded > 0 && recorded == *folder.UnreadEntriesOnly
 }
 
 // version is the version swath wrote, or why it wrote none.

@@ -73,6 +73,8 @@ REGISTERED is no such figure.
 |---|---|
 | Filesystem with at least one `directory` row | `For folder totals: varve du TARGET` |
 | S3 (except Cloudflare R2) or GCS with a prefix row, no inventory in use and no change from the Bucket's recorded access mode | `For folder totals: varve du TARGET` |
+| Unrecorded public S3 or GCS Bucket with a prefix row | `For prefix totals: varve du --anonymous URI` |
+| Unrecorded public Azure container with a prefix row | `For prefix totals in a flat namespace: varve du --anonymous URI` |
 | Any other Bucket with a prefix row | `Folder totals in ls come from a saved listing.` |
 
 A Bucket prefix row has kind `prefix` or `object_and_prefix`.
@@ -102,7 +104,7 @@ Give the steps `for the newer figure: varve show TARGET` (TARGET the first path)
 
 ## Print a listing stopped by its deadline
 
-`--max-duration` belongs to a live listing and needs `--live`.
+`--max-duration` needs `--live` or `--anonymous`. A refresh requires a full read.
 A page that the deadline stopped has no rows ([`listEntries`](../../api/listEntries.md)).
 With `--all`, keep the rows of the pages before it in every format ([*Pages joined*](../output-formats.md#pages-joined)).
 The exit code is 0 in every case of a stopped page.

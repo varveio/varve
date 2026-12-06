@@ -34,15 +34,17 @@ varve ls [TARGET]
 |---|---|
 | `--add-field NAMES` | Print these columns as well, after the others. Repeatable. |
 | `--all` | Print every row. |
-| `--anonymous` | List a public Bucket live without sending credentials. Needs `--live`. |
+| `--anonymous` | Read this public Bucket live without credentials. |
 | `--fields NAMES` | Print these columns and no others, in this order. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--live` | List one level directly from storage without saving the result. |
-| `--max-duration DURATION` | Set a time limit for the live listing. Needs `--live`. |
+| `--max-duration DURATION` | Set a time limit for the listing with --live or --anonymous. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |
 | `--reverse` | Reverse the sort order. |
+| `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |
 | `--sort FIELD` | Sort by name, kind, size, on-disk, file-size, files, modified, registered, issue or tags. One of `name`, `kind`, `size`, `on-disk`, `file-size`, `files`, `modified`, `registered`, `issue` or `tags`. |
 
+- `--anonymous` and `--refresh` cannot be used together.
 - `--limit` and `--all` cannot be used together.
 
 ## Global flags
@@ -61,7 +63,8 @@ varve ls [TARGET]
 
 ## Operation
 
-It calls [`listEntries`](../api.md#listentries).
+- for recorded storage: [`listEntries`](../api.md#listentries)
+- for an unrecorded Bucket URI with --anonymous: [`listPublicBucketEntries`](../api.md#listpublicbucketentries)
 
 - `TARGET`: Selects the folder or key prefix to list.
 - `--sort`: Orders the entries by the chosen field.
@@ -94,7 +97,7 @@ varve ls work:atlas
 varve ls ./runs --sort size --reverse
 varve ls work: --fields path,size_bytes -o tsv
 varve ls ./runs --live
-varve ls open-data:main/ --live --anonymous
+varve ls s3://1000genomes/phase3/ --anonymous
 ```
 
 See also: [`varve help targets`](../topics/targets.md).

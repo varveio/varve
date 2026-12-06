@@ -35,7 +35,7 @@ func (request *PathBatchRequest) UnmarshalJSON(data []byte) error {
 			if err := readBatchItems(members[name]); err != nil {
 				return err
 			}
-		case "atomic", "dry_run":
+		case "atomic", "dry_run", "anonymous":
 		default:
 			return memberError(name, "is not a member")
 		}
@@ -44,13 +44,15 @@ func (request *PathBatchRequest) UnmarshalJSON(data []byte) error {
 	type closed PathBatchRequest
 	body := struct {
 		*closed
-		Items  wire.Field[[]PathBatchItem] `json:"items"`
-		Atomic optionalMember              `json:"atomic"`
-		DryRun optionalMember              `json:"dry_run"`
+		Items     wire.Field[[]PathBatchItem] `json:"items"`
+		Anonymous optionalMember              `json:"anonymous"`
+		Atomic    optionalMember              `json:"atomic"`
+		DryRun    optionalMember              `json:"dry_run"`
 	}{
-		closed: (*closed)(request),
-		Atomic: optionalMember{"atomic", &request.Atomic},
-		DryRun: optionalMember{"dry_run", &request.DryRun},
+		closed:    (*closed)(request),
+		Anonymous: optionalMember{"anonymous", &request.Anonymous},
+		Atomic:    optionalMember{"atomic", &request.Atomic},
+		DryRun:    optionalMember{"dry_run", &request.DryRun},
 	}
 	if err := wire.UnmarshalClosed(data, &body); err != nil {
 		return err

@@ -91,6 +91,30 @@ properties:
       version holds it, when `registration` is null. Otherwise the member
       is left out: the figures of a registered path are in its
       `observation`.
+  coverage:
+    allOf:
+      - $ref: 'Coverage.yaml'
+    description: >-
+      Whether this live read left anything out at or under the path
+      named, when `registration` is null: `truncated` makes the
+      `subtree` figures lower bounds. Otherwise the member is left
+      out (`refreshPath`, *What the answer says of the folder* in
+      spec/api/refreshPath-unregistered-folder.md).
+  unread_entries_only:
+    allOf:
+      - $ref: 'UnreadEntriesOnly.yaml'
+    description: >-
+      The entries this read counted at or under the path named and
+      could not read, when `registration` is null, `coverage` is
+      `truncated` and they are its only known reason
+      (`UnreadEntriesOnly`); absent otherwise.
+  exclusions:
+    allOf:
+      - $ref: 'Exclusions.yaml'
+    description: >-
+      What this read left out of the `subtree` figures, by reason,
+      when `registration` is null. Otherwise the member is left out.
+      It counts entries and names none.
 example:
   target:
     storage_id: fs_d6jc2s8fctc5g3p2m7g0

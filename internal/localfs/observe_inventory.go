@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/swath/reader/view"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/usage"
@@ -40,13 +41,23 @@ type Inventory struct {
 	// is not reached, and nothing that holds one is truncated for it.
 	Excluded []string
 
-	// Unreadable is how many entries the listing could not read. It does not
-	// say which: a directory it could not open keeps its own row, unmarked,
-	// with no rows below it. So when it is not 0, every path the refresh
-	// finds something at, a file as a directory, is truncated with it as its
-	// io_error count, exact for the root and, on any other path, entries
-	// unread somewhere in the listing, not necessarily there.
+	// Unreadable is how many entries the listing could not read. A listing
+	// does not say which: a directory it could not open keeps its own row,
+	// unmarked, with no rows below it. So when it is not 0, every path the
+	// refresh finds something at, a file as a directory, is truncated with
+	// it as its io_error count, exact for the root and, on any other path,
+	// entries unread somewhere in the listing, not necessarily there;
+	// unless Gaps.
 	Unreadable int64
+
+	// Gaps, when not nil, says which of the inventory's Unreadable entries
+	// bear on a path, as a listing that records their places, or a version
+	// holding a refreshed range that records places, records them. Then
+	// only a path it reports a gap for is truncated for them, with the
+	// number of places that bear on it as its io_error count, or
+	// Unreadable where it reads a key whose entries are counted alone;
+	// every other path has the coverage its own entries give it.
+	Gaps GapReader
 
 	// ListedAt is when the listing was published. Every observation is
 	// started and observed then.
@@ -106,6 +117,9 @@ func (inventory Inventory) RootDevice(ctx context.Context) (*uint64, error) {
 //   - Entries the listing could not read have no place in it, so they
 //     truncate every directory it measures (Inventory.Unreadable), where a
 //     live walk truncates only the paths that hold what it could not read.
+//     An inventory that records where each lies truncates only the paths
+//     a recorded place bears on (Inventory.Gaps); the places its walk
+//     hands on are counted that way, never as a live walk's.
 //
 // A read of the inventory that fails is returned as the reader's error and
 // publishes nothing.
@@ -142,7 +156,13 @@ func ObserveInventory(ctx context.Context, inventory Inventory, target observati
 	if err := refresh.stop(ctx, ctx, err); err != nil {
 		return nil, err
 	}
-	refresh.unlocated(inventory.Unreadable)
+	if inventory.Gaps != nil {
+		if err := refresh.located(inventory.Gaps, inventory.Unreadable); err != nil {
+			return nil, err
+		}
+	} else {
+		refresh.unlocated(inventory.Unreadable)
+	}
 
 	// An inventory observation can only qualify with its settled run-wide count.
 	refresh.reachedEnd = false
@@ -150,10 +170,16 @@ func ObserveInventory(ctx context.Context, inventory Inventory, target observati
 	for i := range results {
 		result := &results[i].Result
 		coverage := refresh.plans[i].coverage
-		if err == nil && result.Coverage == observation.CoverageTruncated && !coverage.otherShortfall &&
-			coverage.unread == 0 &&
-			result.Exclusions.IOError == inventory.Unreadable {
+		if err != nil || result.Coverage != observation.CoverageTruncated || coverage.otherShortfall || coverage.unread != 0 {
+			continue
+		}
+		switch {
+		case result.Exclusions.IOError == inventory.Unreadable:
 			result.UnreadEntriesOnly = inventory.UnreadEntriesOnly
+		case inventory.UnreadEntriesOnly != nil && coverage.placed != nil && result.Exclusions.IOError == *coverage.placed:
+			// The inventory's only shortfall is its unread entries, and
+			// it records each that bears on the path.
+			result.UnreadEntriesOnly = coverage.placed
 		}
 	}
 	if root := results[0].Result.Stats; results[0].Path == "" && root != nil && !allocation.Recorded() {
@@ -178,6 +204,57 @@ func (refresh *refreshPlans) unlocated(entries int64) {
 			plan.coverage.exclusions.IOError += entries
 		}
 	}
+}
+
+// GapReader answers which places an inventory's reads could not read
+// bear on a key (view.Inventory.Gaps): with subtree, what is at or under
+// a directory's key, ending in "/", or the whole inventory's for an empty
+// key; without, an entry's key alone.
+type GapReader interface {
+	Gaps(key []byte, subtree bool) (view.Gaps, error)
+}
+
+// located truncates every plan the listing found something at, a file's
+// as a directory's, for which gaps reports a place, or a key it cannot
+// place (view.Gaps.Unlocated). A plan whose places are each recorded
+// counts them as its I/O errors, one entry each; one that reads a key it
+// cannot place counts all of entries, as unlocated does.
+// The answer is range-aware: a place leaves out only keys of the range
+// that records it, so a later read that restated a key below it proves
+// that key. A range that recorded only a count of places truncates what
+// it holds even when they were all nested mounts
+// (view.Gaps.UnlocatedOtherDevice): it records no key of a mount, so a
+// later read that clipped it cannot show the mount still stands. Every
+// other plan keeps the coverage its own entries give it.
+func (refresh *refreshPlans) located(gaps GapReader, entries int64) error {
+	if entries <= 0 {
+		return nil
+	}
+
+	for index := range refresh.plans {
+		plan := &refresh.plans[index]
+		if !plan.meaningful || plan.kind == observation.KindAbsent {
+			continue
+		}
+		key, subtree := []byte(plan.path), false
+		if plan.kind == observation.KindDirectory {
+			key, subtree = []byte(directoryKey(plan.path)), true
+		}
+		found, err := gaps.Gaps(key, subtree)
+		if err != nil {
+			return err
+		}
+		if len(found.Unread) > 0 || found.Unlocated || found.UnlocatedOtherDevice {
+			plan.coverage.truncated = true
+			count := entries
+			if !found.Unlocated && !found.UnlocatedOtherDevice {
+				count = int64(len(found.Unread))
+				plan.coverage.placed = &count
+			}
+			plan.coverage.exclusions.IOError += count
+		}
+	}
+	return nil
 }
 
 // inventoryRootPage is how many entries directly in the root one read of
@@ -333,12 +410,20 @@ func (tree *inventoryTree) crossesDevice(ctx context.Context, key []byte) (reaso
 }
 
 // Walk hands emit the listing's entries at or under the request's prefix in
-// key order, which puts a directory's row before the rows below it.
+// key order, which puts a directory's row before the rows below it. It
+// hands on none of the places a partial refresh recorded that the walk
+// meets: the inventory's count of its unread entries truncates the paths
+// they bear on (Inventory.Gaps), not each place as a live walk's
+// would.
 func (tree *inventoryTree) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
 	request.Workers = 1
 
 	var emitErr error
 	summary, err := tree.inventory.Walk(ctx, request, func(batch listing.WalkBatch) error {
+		if len(batch.Entries) == 0 {
+			return nil
+		}
+		batch.Unread = nil
 		emitErr = emit(batch)
 		return emitErr
 	})

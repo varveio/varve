@@ -7,8 +7,6 @@
 
 cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
 
-[windows] skip 'the tree needs sh'
-
 exec sh lab-path.sh
 capture LAB stdout
 exec sh spelling.sh

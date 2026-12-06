@@ -16,8 +16,8 @@ root_help: |
 
   A write that registers a path can give it a first size, from the
   inventory in use or else a short read of storage; --no-refresh skips
-  it. A batch (register -f) takes it from the inventory only. Nothing
-  else reads storage unless its help says so.
+  it. In a batch (register -f), only items with refresh set to true can
+  read storage live.
 
   Run "varve help COMMAND" for a command, and "varve help targets" for the
   ways to name a path. Start with "varve help model"; the other topics are

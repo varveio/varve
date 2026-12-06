@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/swath/reader/view"
 	"github.com/varveio/varve/internal/observation"
 )
 
@@ -25,6 +26,10 @@ type fakeInventory struct {
 	entries       []listing.Entry
 	provesAbsence bool
 	walkErr       error
+
+	// unread are places a partial refresh recorded, which a walk hands on
+	// after its entries, as swath's view does.
+	unread []listing.Unread
 }
 
 func (inventory *fakeInventory) Page(_ context.Context, request listing.PageRequest) (listing.Page, error) {
@@ -62,7 +67,18 @@ func (inventory *fakeInventory) Walk(_ context.Context, request listing.WalkRequ
 			return listing.WalkSummary{}, err
 		}
 	}
-	return listing.WalkSummary{}, nil
+	var unread []listing.Unread
+	for _, place := range inventory.unread {
+		if bytes.HasPrefix(place.Key, request.Prefix) {
+			unread = append(unread, place)
+		}
+	}
+	if len(unread) > 0 {
+		if err := emit(listing.WalkBatch{Unread: unread}); err != nil {
+			return listing.WalkSummary{}, err
+		}
+	}
+	return listing.WalkSummary{Unread: int64(len(unread))}, nil
 }
 
 func (inventory *fakeInventory) Close() error {
@@ -418,4 +434,90 @@ func TestObserveInventoryUnplacedUnreadEntriesTruncateAFile(t *testing.T) {
 		t.Fatalf("file = %+v, want it found and truncated", file)
 	}
 	assertStats(t, results["sub"], 1, 2*4096, observation.CoverageTruncated)
+}
+
+// TestObserveInventoryLocatedUnreadTruncatesOnlyThePathsTheyBearOn reads a
+// listing whose one unread entry, a folder a partial refresh could not
+// open, has a recorded place: the paths at, above and below it are
+// truncated with the inventory's count as their I/O errors, a sibling has
+// the coverage its own entries give it, and the place the walk hands on is
+// not counted again as a live walk's would be.
+func TestObserveInventoryLocatedUnreadTruncatesOnlyThePathsTheyBearOn(t *testing.T) {
+	entries := []listing.Entry{listed("a/", 1), listed("a/f", 1), listed("a/locked/", 1), listed("b/", 1), listed("b/g", 1)}
+	lister := &fakeInventory{entries: entries, unread: []listing.Unread{{Key: []byte("a/locked/"), Reason: listing.ErrAuth}}}
+	unread := int64(1)
+	inventory := Inventory{Lister: lister, Unreadable: unread, UnreadEntriesOnly: &unread, Gaps: placedGaps{"a/locked/"}}
+
+	results := observeFakeInventory(t, inventory, []string{"", "a", "a/locked", "a/locked/x", "b"})
+
+	counted := observation.Exclusions{IOError: 1}
+	for _, path := range []string{"", "a", "a/locked"} {
+		result := results[path].Result
+		if !results[path].Meaningful || result.Coverage != observation.CoverageTruncated || result.Exclusions != counted ||
+			result.UnreadEntriesOnly == nil || *result.UnreadEntriesOnly != unread {
+			t.Fatalf("%q = %+v, want truncated by the one unread entry alone", path, result)
+		}
+	}
+	if below := results["a/locked/x"]; below.Meaningful {
+		t.Fatalf("path below the unread place = %+v, want it not reached", below)
+	}
+	assertStats(t, results["b"], 1, 2*4096, observation.CoverageFull)
+	if sibling := results["b"].Result; sibling.Exclusions != (observation.Exclusions{}) || sibling.UnreadEntriesOnly != nil {
+		t.Fatalf("sibling = %+v, want nothing left out", sibling)
+	}
+
+	inventory.Gaps = nil
+	if sibling := observeFakeInventory(t, inventory, []string{"b"})["b"].Result; sibling.Coverage != observation.CoverageTruncated || sibling.Exclusions != counted {
+		t.Fatalf("sibling from a listing that does not locate its unread entry = %+v, want truncated", sibling)
+	}
+}
+
+// TestObserveInventoryCountOnlyRangeTruncatesWhatItHolds reads a listing
+// whose one unread entry has a place, beside a refreshed range that
+// recorded only a count of places: a path the range holds is truncated
+// whether the places were all nested mounts
+// (view.Gaps.UnlocatedOtherDevice) or of any class, since the range
+// records no key of a mount and a later read that clipped it cannot show
+// the mount still stands.
+func TestObserveInventoryCountOnlyRangeTruncatesWhatItHolds(t *testing.T) {
+	entries := []listing.Entry{listed("a/", 1), listed("a/locked/", 1), listed("b/", 1), listed("b/g", 1)}
+	lister := &fakeInventory{entries: entries, unread: []listing.Unread{{Key: []byte("a/locked/"), Reason: listing.ErrAuth}}}
+	unread := int64(1)
+	for _, otherDevice := range []bool{true, false} {
+		inventory := Inventory{Lister: lister, Unreadable: unread, UnreadEntriesOnly: &unread, Gaps: countedGaps{placed: placedGaps{"a/locked/"}, under: "b/", otherDevice: otherDevice}}
+		if b := observeFakeInventory(t, inventory, []string{"", "b"})["b"].Result; b.Coverage != observation.CoverageTruncated || b.Exclusions.IOError != unread {
+			t.Fatalf("b in a range of places counted alone, all mounts %t = %+v, want truncated", otherDevice, b)
+		}
+	}
+}
+
+// countedGaps answers Gaps as placed does, but for keys at or under
+// under, a refreshed range that recorded only a count of places: all on
+// another device with otherDevice, else of any class.
+type countedGaps struct {
+	placed      placedGaps
+	under       string
+	otherDevice bool
+}
+
+func (counted countedGaps) Gaps(key []byte, subtree bool) (view.Gaps, error) {
+	gaps, err := counted.placed.Gaps(key, subtree)
+	if strings.HasPrefix(string(key), counted.under) {
+		gaps.Unlocated, gaps.UnlocatedOtherDevice = !counted.otherDevice, counted.otherDevice
+	}
+	return gaps, err
+}
+
+// placedGaps answers Gaps for places no later read restated: a place
+// bears on a key at, above or below it.
+type placedGaps []string
+
+func (places placedGaps) Gaps(key []byte, _ bool) (view.Gaps, error) {
+	var gaps view.Gaps
+	for _, place := range places {
+		if strings.HasPrefix(string(key), place) || strings.HasPrefix(place, string(key)) || string(key) == strings.TrimSuffix(place, "/") {
+			gaps.Unread = append(gaps.Unread, listing.Unread{Key: []byte(place), Reason: listing.ErrAuth})
+		}
+	}
+	return gaps, nil
 }

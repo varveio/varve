@@ -73,7 +73,13 @@ const maxUnchangedNamed = 20
 // a truncated one; otherwise nil.
 type PathRefreshResult struct {
 	// Subtree holds the new version’s figures for an unregistered target only.
-	Subtree                *StatsRecord
+	Subtree *StatsRecord
+
+	// FolderRead is, for an unregistered target only, the read's own
+	// observation of the path named, whose coverage, unread entries and
+	// exclusions the answer gives beside Subtree.
+	FolderRead *ObservationRecord
+
 	Source                 EntrySource
 	InventoryID            *extid.Payload
 	ObservedAt             time.Time
@@ -132,13 +138,26 @@ type PathRead struct {
 	// Blocked identifies captured paths for which the read cannot prove absence.
 	Blocked map[string]bool
 
+	// Unwalked identifies found paths whose entry the read's walk never
+	// handed on: the read found them by their lookup alone
+	// (observation.TargetResult.Unwalked).
+	Unwalked map[string]bool
+
+	// LeftOutByDesign identifies captured paths at or under the
+	// inventory's own folder, which the walk written into it leaves out
+	// (observation.TargetResult.LeftOutByDesign): each is kept as it is
+	// (not_reached), and none makes require_full refuse the read.
+	LeftOutByDesign map[string]bool
+
 	// KeepUncaptured settles a path the read was not asked about, having
 	// been registered after the read captured its paths, as not_reached;
 	// without it such a path refuses the settlement with
 	// errPathRegisteredDuringRead, so that the caller reads again.
 	KeepUncaptured bool
 
-	// UnregisteredTarget requires a complete range and excludes the anchor from settlement.
+	// UnregisteredTarget excludes the anchor from settlement. Such a read
+	// that left something out publishes only when written into a version
+	// (WrittenInto) and without RequireFull.
 	UnregisteredTarget bool
 }
 
@@ -172,7 +191,9 @@ type SettledRead struct {
 // nothing out does not otherwise speak for, refuses the settlement with
 // errPathRegisteredDuringRead, so that the caller reads it too; with
 // KeepUncaptured it is kept (not_reached). With RequireFull, a truncated
-// or a not_reached path refuses the whole read with INCOMPLETE_COVERAGE.
+// or a not_reached path refuses the whole read with INCOMPLETE_COVERAGE,
+// as does a read of an unregistered target that left something out with
+// RequireFull, or without it when the read is written into no version.
 // When the path named had a full observation and gets a truncated one,
 // the answer carries when the full one ended (ReplacedFullObservedAt).
 //
@@ -201,7 +222,7 @@ func (read PathRead) Settle(rows []RegisteredPathState) (SettledRead, error) {
 		}
 		if reason != "" {
 			settled.Result.UnchangedCount++
-			if reason == UnchangedNotReached {
+			if reason == UnchangedNotReached && !read.LeftOutByDesign[row.Path] {
 				notReached++
 			}
 			if len(settled.Result.Unchanged) < maxUnchangedNamed {
@@ -220,10 +241,14 @@ func (read PathRead) Settle(rows []RegisteredPathState) (SettledRead, error) {
 		settled.Publications = append(settled.Publications, PathPublication{Path: row.Path, Record: record})
 	}
 
-	if (read.UnregisteredTarget && read.LeftOut) || (read.RequireFull && truncated+notReached > 0) {
+	// A read of an unregistered folder that left something out publishes
+	// only as written into a version that records where (WrittenInto), and
+	// never with require_full.
+	folderLeftOut := read.UnregisteredTarget && read.LeftOut && (read.RequireFull || read.WrittenInto == nil)
+	if folderLeftOut || (read.RequireFull && truncated+notReached > 0) {
 		message := "the read could not read everything, and require_full publishes nothing then"
 		reason := "require_full"
-		if read.UnregisteredTarget && read.LeftOut {
+		if folderLeftOut {
 			message = "the folder could not be read in full, so nothing was written"
 		}
 		// The unregistered folder rule takes precedence over require_full.

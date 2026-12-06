@@ -33,7 +33,7 @@ func (a *app) newDu() *cobra.Command {
 	wordFlag(command, &by, "by", "WHAT", []string{"class"}, "Print one row for each storage class")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		if err := (rules{excludes: [][2]string{{"by", "depth"}}}).check(command); err != nil {
+		if err := (rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: [][2]string{{"anonymous", "refresh"}, {"by", "depth"}}}).check(command); err != nil {
 			return err
 		}
 		levels := 1
@@ -63,7 +63,7 @@ func (a *app) newDu() *cobra.Command {
 		}
 
 		return a.run(command, refreshReadAccess(live.refresh), 0, func(ctx context.Context, s *session) error {
-			at, err := s.resolve(ctx, typed)
+			at, err := s.resolveBucketRead(ctx, typed, live.anonymous, live.region)
 			if err != nil {
 				return err
 			}
@@ -86,10 +86,13 @@ func (a *app) newDu() *cobra.Command {
 			if view {
 				params.Depth, params.View = new(0), new(apiv1.UsageViewLargest)
 			}
+			if live.anonymous {
+				params.Anonymous = new(true)
+			}
 			readCtx, done := s.liveReadContext(ctx, at, params.Source != nil, readLimit)
 			response, err := s.duUsage(readCtx, at, params)
-			done()
-			if params.Source != nil && (err == nil || liveReadFailed(err)) {
+			readDuration := done()
+			if params.Source != nil && !live.anonymous && (err == nil || liveReadFailed(err)) {
 				s.noteCredentialedUse(at.storage)
 			}
 			if ctx.Err() != nil {
@@ -122,7 +125,7 @@ func (a *app) newDu() *cobra.Command {
 			}
 			after := func() error {
 				if params.Source != nil {
-					s.inventoryTip(at, response.HTTPResponse.Header.Get("Varve-Suggested-Inventory"))
+					s.inventoryTip(at, response.HTTPResponse.Header.Get("Varve-Suggested-Inventory"), readDuration)
 					return nil
 				}
 				if measured == nil {
@@ -150,6 +153,9 @@ func (a *app) newDu() *cobra.Command {
 // duUsage asks getUsage for at, and refuses an answer that is not
 // 200.
 func (s *session) duUsage(ctx context.Context, at resolved, params apiv1.GetUsageParams) (*apiv1.GetUsageResponse, error) {
+	if at.public != nil {
+		return s.publicUsage(ctx, at, params)
+	}
 	response, err := s.client.GetUsageWithResponse(ctx, string(at.storage.ID), &params)
 	if err != nil {
 		return nil, err
@@ -192,6 +198,9 @@ func duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error {
 		source := "in this inventory"
 		if usage.InventoryID == nil && at.storage.Kind == apiv1.StorageKindFilesystem {
 			source = "on disk"
+		}
+		if at.public != nil {
+			source = "in this Bucket"
 		}
 		text := missingPathText(source, target, above)
 		return newFailure(apierr.CodeInvalidPath, nil, text.sentence, text.steps...)
@@ -383,7 +392,7 @@ func (s *session) writeDu(now time.Time, at resolved, usage apiv1.PathUsage, byC
 
 	if refusal != nil {
 		if s.app.format == formatTSV {
-			columns := duColumns(usage, at.storage.Kind, byClass, false, false, s.app.format, now)
+			columns := duColumns(usage, at.storage, byClass, false, false, s.app.format, now)
 			if err := writeTSV(s.command.OutOrStdout(), s.app.listOptions(), columns, nil); err != nil {
 				return err
 			}
@@ -408,7 +417,7 @@ func (s *session) writeDu(now time.Time, at resolved, usage apiv1.PathUsage, byC
 		}
 	}
 	hasCost := slices.ContainsFunc(rows, func(row duRow) bool { return hasAmount(row.cost) })
-	columns := duColumns(usage, at.storage.Kind, byClass, hasCost, aged, s.app.format, now)
+	columns := duColumns(usage, at.storage, byClass, hasCost, aged, s.app.format, now)
 	var marks costMarks
 	if hasCost {
 		marks = markedCells(columnCells(columns, "COST/MO", rows))
@@ -445,10 +454,15 @@ func (s *session) writeDu(now time.Time, at resolved, usage apiv1.PathUsage, byC
 // ON DISK, and table and wide show OBSERVED only when aged, a row's
 // figures drawing on a read other than the listing, and then for every
 // row; tsv has it whatever the times.
-func duColumns(usage apiv1.PathUsage, kind apiv1.StorageKind, byClass, hasCost, aged bool, format outputFormat, now time.Time) []column[duRow] {
+func duColumns(usage apiv1.PathUsage, target apiv1.Storage, byClass, hasCost, aged bool, format outputFormat, now time.Time) []column[duRow] {
+	kind := target.Kind
+	identityColumn, identity := "storage_id", string(usage.StorageID)
+	if target.Kind == apiv1.StorageKindBucket && target.ID == "" && target.URI != "" {
+		identityColumn, identity = "uri", target.URI
+	}
 	first := column[duRow]{
 		header:   "PATH",
-		tsvNames: []string{"storage_id", "path"},
+		tsvNames: []string{identityColumn, "path"},
 		fit:      true,
 		text:     func(row duRow) string { return row.label },
 		tsv: func(row duRow) []string {
@@ -456,7 +470,7 @@ func duColumns(usage apiv1.PathUsage, kind apiv1.StorageKind, byClass, hasCost, 
 			if !row.inexact {
 				path = tsvValue(row.path)
 			}
-			return []string{tsvValue(string(usage.StorageID)), path}
+			return []string{tsvValue(identity), path}
 		},
 	}
 	if byClass {

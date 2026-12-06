@@ -34,6 +34,7 @@ varve register TARGET
 
 | Flag | What it does |
 |---|---|
+| `--anonymous` | Use no credentials if registration reads the Bucket live. |
 | `--atomic` | With -f, save every registration or leave the record as it is. Experimental. Needs `--file`. |
 | `--attr KEY=VALUE` | Set an attribute to a string. Repeatable. |
 | `--attr-json KEY=JSON` | Set an attribute to a JSON string, number or boolean. Repeatable. |

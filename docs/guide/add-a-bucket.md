@@ -129,7 +129,7 @@ Choose your provider below and give the address of the bucket or container.
 These commands save the settings you supply.
 
 For a public bucket that allows listing without credentials, add it with
-`--anonymous`.
+`--anonymous`. For a single read before adding it, give `du`, `summary` or `ls` its provider URI and `--anonymous`. The Bucket owner can incur LIST request charges.
 
 For private S3 storage, give the bucket's region.
 
@@ -181,7 +181,7 @@ To save the location that S3 or GCS reports, add `--lookup-location` to the add 
 For example, run `varve storage add s3://example-archive --s3-region eu-west-1 --slug archive --lookup-location`.
 If the lookup is skipped, Varve keeps the location you supplied.
 
-An S3 lookup honors `--anonymous`. A GCS lookup uses credentials even with `--anonymous`.
+S3 and GCS lookups honor `--anonymous`. A public GCS lookup needs access to the bucket metadata.
 For a recorded S3 region, see [Troubleshoot an S3 redirect](troubleshooting.md#the-bucket-is-in-another-region).
 
 ## Check it worked

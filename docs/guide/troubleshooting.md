@@ -103,7 +103,8 @@ The verbose trace covers Varve's API calls and leaves out the provider's respons
 > `error: archive cannot be reached: the bucket is in another region (eu-west-1)`
 
 S3 reported a different region from the one you recorded. Run `varve storage edit archive --s3-region eu-west-1` and retry the live read or inventory.
-If the message gives no region, repeat your original `storage add` with `--lookup-location` to check the recorded location.
+For a one-shot public read, Varve tries the region S3 reports. If discovery fails, retry the read with `--anonymous --s3-region REGION`.
+If the recorded Bucket’s message gives no region, repeat your original `storage add` with `--lookup-location` to check the recorded location.
 
 ## bucket children producer is unavailable
 
@@ -285,7 +286,7 @@ Check the saved address and region with `varve storage show archive`.
 
 For signed reads, configure credentials where Varve runs. Test one prefix with `varve ls archive:runs/ --live --limit 1`. The Bucket owner pays for LIST requests.
 
-A refused `storage add --lookup-location` names the Bucket ID. S3 honors `--anonymous`. GCS always needs lookup credentials. To supply the location yourself, see [Add a bucket](add-a-bucket.md).
+A refused `storage add --lookup-location` names the Bucket ID. Both S3 and GCS honor `--anonymous`. To supply the location yourself, see [Add a bucket](add-a-bucket.md).
 
 ## The inventory in use cannot be read
 
@@ -328,6 +329,24 @@ loopback address on your own machine. [Connect to a server](connect-to-a-server.
 Another server owns the socket. Use its address if it serves the record
 you need. To replace it, stop it in its original terminal first.
 Connected clients lose access until the new server starts. [Serve a record](serve-a-record.md).
+
+## note: … entries could not be read (permission denied)
+
+> `note: 58 entries could not be read (permission denied)`
+
+A refresh of a folder you have not registered saved what it could read.
+The figures leave out whatever those entries hold, so the folder and the
+folders above it may be larger. Varve does not name the entries.
+
+To find them on a local disk, run `find FOLDER -xdev -print >/dev/null`
+as the same user. It reports each path it cannot visit.
+
+On macOS, privacy protection is a likely cause in a home folder. It keeps
+folders such as `~/Library/Mail` closed to a program without Full Disk
+Access, even for their owner. A permission error alone does not prove it.
+Give Full Disk Access to your terminal, or to the program that runs
+`varve serve`, in System Settings > Privacy & Security. Then refresh
+again. Otherwise check the folder's permissions.
 
 ## The scheduled refresh could not read the path in full
 

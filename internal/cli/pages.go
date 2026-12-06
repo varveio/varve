@@ -277,8 +277,8 @@ func (s *rowStream[R]) page(rows []R, answered pageInfo) error {
 
 // end removes the line of progress. Deferred by the command, it does so
 // before the error of a page that failed is written.
-func (s *rowStream[R]) end() {
-	s.progress.end()
+func (s *rowStream[R]) end() time.Duration {
+	return s.progress.end()
 }
 
 // print writes, once the last page is answered, what page has not: the
@@ -382,16 +382,20 @@ func (p *rowsProgress) answered(rows int, total *int64) {
 	}
 }
 
-// end removes the line, and returns once nothing more is drawn. A page
-// answered after it draws nothing.
-func (p *rowsProgress) end() {
-	p.started = false
-	if p.stop == nil {
-		return
+// end removes the line and returns the time since start, or zero if
+// progress was inactive. A page answered after it draws nothing.
+func (p *rowsProgress) end() time.Duration {
+	if !p.started {
+		return 0
 	}
-	close(p.stop)
-	<-p.done
-	p.stop = nil
+	elapsed := p.now().Sub(p.began)
+	p.started = false
+	if p.stop != nil {
+		close(p.stop)
+		<-p.done
+		p.stop = nil
+	}
+	return elapsed
 }
 
 func (p *rowsProgress) updateLive(update storage.LiveProgress) {

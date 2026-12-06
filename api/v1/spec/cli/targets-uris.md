@@ -47,7 +47,8 @@ On this refusal the CLI never prints the word, including in the sentence, a step
 | `s3://BUCKET/KEY` or `gs://BUCKET/KEY` | The key `KEY` in the recorded Bucket of that provider with that bucket name. |
 | `az://ACCOUNT/CONTAINER/KEY` | The key in the recorded Bucket for that account and container. |
 
-For a Bucket URI, if no recorded Bucket matches, the CLI returns `STORAGE_NOT_FOUND` with the step `varve storage add`.
+With no recorded match, `du`, `summary` and `ls` accept `--anonymous` for a one-shot read at the provider’s own endpoint. They save no Bucket, registered path, observation or inventory. Other requests return `STORAGE_NOT_FOUND` with the step `varve storage add`.
+A single recorded match uses its own settings and must permit live listing.
 If the Bucket URI matches several, the CLI returns `INVALID_REQUEST` and lists their slugs. S3 buckets can share a name at different endpoints or in different partitions.
 
 ## Address a key beginning with two slashes

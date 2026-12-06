@@ -19,7 +19,9 @@ The provider may charge the Bucket owner for each run's LIST requests.
 
 ### The 1000 Genomes example
 
-Substitute your Bucket's address for `1000genomes:`. To try the example, add the public Bucket.
+For a one-time size check, run `varve du s3://1000genomes/phase3/ --anonymous`. Varve lists that prefix without credentials and saves nothing. Use `summary` for file name layouts or `ls` for one level. Live reads also show estimated monthly costs.
+
+To follow the saved-inventory example, add the public Bucket.
 
 <!-- example: seed=empty bucket=1000genomes -->
 ```sh

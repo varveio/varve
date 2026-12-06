@@ -196,7 +196,7 @@ func (source *listingSource) live(ctx context.Context, bucket storage.BucketReco
 	}
 	storage.ReportLiveProgress(ctx, progress)
 
-	result := storage.BucketChildrenResult{Items: liveBucketChildren(page.Entries), ObservedAt: time.Now().UTC(), Source: storage.EntrySourceLive}
+	result := storage.BucketChildrenResult{Items: liveBucketChildren(page.Entries, request.Classes), ObservedAt: time.Now().UTC(), Source: storage.EntrySourceLive}
 	if page.Next != "" {
 		state := cursor
 		state.ProviderCursor = page.Next
@@ -242,7 +242,7 @@ func exactBucketObject(answer listing.LookupResult, key string) bool {
 
 // liveBucketChildren are a live page's rows: an object with its size and
 // modification time, and a navigable prefix.
-func liveBucketChildren(entries []listing.Entry) []storage.BucketChild {
+func liveBucketChildren(entries []listing.Entry, split *storage.ClassSplit) []storage.BucketChild {
 	items := make([]storage.BucketChild, 0, len(entries))
 	for _, entry := range entries {
 		child := storage.BucketChild{Path: string(entry.Key), Type: storage.EntryKindObject}
@@ -250,6 +250,7 @@ func liveBucketChildren(entries []listing.Entry) []storage.BucketChild {
 			child.Type = storage.EntryKindPrefix
 			child.Navigable = true
 		} else {
+			child.Classes = objectClasses(entry, split)
 			child.ExactBytes = entry.Size
 			if entry.LastModified != nil {
 				modified := entry.LastModified.UTC()
@@ -279,7 +280,7 @@ func liveChildrenError(ctx context.Context, id extid.StorageID, bucket storage.B
 	if errors.As(err, &unreachable) {
 		return storage.BucketUnreachable(id, err)
 	}
-	if failure := bucketUnreachable(bucket.Provider, err); failure != nil {
+	if failure := bucketUnreachable(bucket.Provider, bucket.PublicEndpoint(), err); failure != nil {
 		return storage.BucketUnreachable(id, failure)
 	}
 	if bucket.Provider == storage.BucketProviderAzure && azureNotListable(err) {

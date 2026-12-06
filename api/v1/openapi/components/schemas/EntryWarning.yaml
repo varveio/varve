@@ -2,11 +2,15 @@ type: object
 description: >-
   A count of entries a page may be missing, or shows without a
   figure. `unread_entries`: the inventory could not read some
-  entries, which are missing with everything under them. The count
-  is the inventory's, of all it lists and not of this page or
-  path alone, and is the one `PathUsage.unread_entries` gives; any
-  of them may lie under this path, so the page's
-  `listing.coverage` is then `truncated`.
+  entries, which are missing with everything under them. Where the
+  inventory records where they lie (`InventoryResult`), the count is
+  of those at or under this page's folder, or of those it lies
+  under, and the warning is absent when there are none. Otherwise
+  the count is the inventory's, of all it lists and not of this
+  page or path alone, and is the one `PathUsage.unread_entries`
+  gives, not exact where that says so; any of them may lie under
+  this path. With the warning the page's `listing.coverage` is
+  `truncated`.
   `unknown_lengths`: the listing records no length for some files;
   `count` is the entries of this page, and of no other, whose
   `entry` or `subtree` is set with a null `size_bytes`. Those

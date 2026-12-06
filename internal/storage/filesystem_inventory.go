@@ -86,6 +86,11 @@ type FilesystemContentsResult struct {
 	// and anything under them are missing from every page.
 	UnreadEntries int64
 
+	// FolderUnreadEntries is how many of them lie at, under or above the
+	// listed folder, when the inventory records the place of each that
+	// bears on it; nil when it does not, and then any of UnreadEntries may.
+	FolderUnreadEntries *int64
+
 	// ExcludedBelow reports a coverage shortfall under the directory due
 	// to a listing exclusion or an unresolved mount boundary. The rows
 	// are kept and the level's coverage is truncated.

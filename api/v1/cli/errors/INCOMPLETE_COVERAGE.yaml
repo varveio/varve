@@ -1,5 +1,4 @@
   - code: INCOMPLETE_COVERAGE
-    sentence: 'For a refused refresh with --require-full or of an unregistered folder, print `PATH could not be read in full; nothing was written`. [Rules](spec/cli/errors.md#the-incomplete-read-sentence).'
+    sentence: 'For a refused refresh, print `PATH could not be read in full; nothing was written`. [Rules](spec/cli/errors.md#the-incomplete-read-sentence).'
     steps:
-      - 'With --require-full, for a registered path, show how to keep the part of a registered path that Varve could read. [Rules](spec/cli/errors.md#the-registered-path-step).'
-      - 'With --require-full, for an unregistered folder, explain how to retry the folder measurement. [Rules](spec/cli/errors.md#the-incomplete-folder-step).'
+      - 'With --require-full, show how to keep the part of the path that Varve could read. [Rules](spec/cli/errors.md#the-lower-bound-step).'

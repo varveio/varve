@@ -81,8 +81,8 @@ Flags:
 
 A write that registers a path can give it a first size, from the
 inventory in use or else a short read of storage; --no-refresh skips
-it. A batch (register -f) takes it from the inventory only. Nothing
-else reads storage unless its help says so.
+it. In a batch (register -f), only items with refresh set to true can
+read storage live.
 
 Run "varve help COMMAND" for a command, and "varve help targets" for the
 ways to name a path. Start with "varve help model"; the other topics are
@@ -102,7 +102,9 @@ A TARGET names one path. There are four ways to write it.
   devbox:D:\Projects\Atlas (Windows)
       An absolute path on the machine called devbox.
   s3://example-archive/atlas/2026/
-      A key in a recorded Bucket; also gs:// and az://ACCOUNT/CONTAINER/
+      A key in a Bucket. Also gs:// and az://ACCOUNT/CONTAINER/.
+      For one read of an unrecorded public Bucket, give du, summary
+      or ls the URI and --anonymous. Writes require recorded storage.
 
 After a Filesystem's slug the path is inside it and has no leading
 slash. After a Bucket's slug it is the key, whatever the key begins
@@ -165,6 +167,10 @@ A live ls lists one level and saves nothing. A saved listing supplies
 folder totals in ls. For live totals on supported storage, use
 varve du TARGET --live. For Bucket support, see
 https://varve.io/docs/guide/see-sizes#buckets-you-can-read-live
+
+On a public Bucket, du, summary and ls accept --anonymous for a live
+read without credentials. A provider URI can name an unrecorded Bucket.
+Each read makes new provider requests and saves nothing.
 
 Use --max-duration to bound a live du or summary.
 A live refresh below the root can stop at a requested limit,

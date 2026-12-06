@@ -7,8 +7,6 @@
 cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
 cp $SCENARIO_HELPERS/where.sh where.sh
 
-[windows] skip 'Git sh ln -s copies the directory instead of creating a native symbolic link'
-
 # HERE is this folder as the system resolves it, LAB the path of lab in
 # its Filesystem. lab/link is a symbolic link to lab/atlas/runs.
 exec sh where.sh here
@@ -18,7 +16,7 @@ exec sh where.sh here
 [!windows] env SEP='/'
 exec sh lab-path.sh
 capture LAB stdout '^(.*lab)$'
-exec ln -s atlas/runs lab/link
+symlink lab/link -> atlas/runs
 
 varve machine edit --slug devbox
 varve storage add lab --slug work

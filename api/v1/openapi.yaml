@@ -84,6 +84,10 @@ paths:
 
         The full rules are in spec/api/updatePath.md, beside this file.
       parameters:
+        - name: anonymous
+          in: query
+          schema: {type: boolean}
+          description: Use no credentials if registration reads the Bucket live.
         - $ref: '#/components/parameters/RefreshParam'
       requestBody:
         required: true
@@ -153,7 +157,8 @@ paths:
         incomplete reads can produce truncated observations.
 
         Register the path first unless the refresh can write a folder or key
-        prefix into the managed inventory in use.
+        prefix into the managed inventory in use. Such a refresh saves what it
+        could read, as a lower bound, unless `require_full` is given.
 
         The full rules are in spec/api/refreshPath.md, beside this file.
       requestBody:
@@ -181,6 +186,8 @@ paths:
                   $ref: '#/components/examples/RefreshResultFromInventory'
                 a_folder_not_registered:
                   $ref: '#/components/examples/RefreshResultFolderNotRegistered'
+                a_folder_read_in_part:
+                  $ref: '#/components/examples/RefreshResultFolderPartial'
         '202':
           description: >-
             The root is being listed anew, by a listing this call started
@@ -454,6 +461,86 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /public-bucket/usage:
+    get:
+      operationId: getPublicBucketUsage
+      tags: [contents]
+      summary: Read live usage by public Bucket URI
+      x-experimental: true
+      description: >-
+        Read the prefix unsigned and save nothing. Apply recorded settings and
+        live-listing restrictions when the URI matches one Bucket. Refuse an
+        ambiguous URI. An unrecorded Bucket uses its provider's service and
+        prices the listed classes when the read establishes a known price line.
+      parameters:
+        - $ref: '#/components/parameters/PublicBucketURIParam'
+        - $ref: '#/components/parameters/PublicBucketRegionParam'
+        - $ref: '#/components/parameters/MaxDurationSecondsParam'
+        - $ref: '#/components/parameters/UsageDepthParam'
+        - $ref: '#/components/parameters/UsageSortParam'
+        - $ref: '#/components/parameters/UsageViewParam'
+      responses:
+        '200':
+          description: The live result. Only a recorded Bucket has a storage_id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicBucketUsage'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /public-bucket/file-patterns:
+    get:
+      operationId: getPublicBucketLayouts
+      tags: [contents]
+      summary: Read live file-patterns by public Bucket URI
+      x-experimental: true
+      description: >-
+        Read the prefix unsigned and save nothing. Apply recorded settings and
+        live-listing restrictions when the URI matches one Bucket. Refuse an
+        ambiguous URI. For an unrecorded Bucket use only its provider's service.
+      parameters:
+        - $ref: '#/components/parameters/PublicBucketURIParam'
+        - $ref: '#/components/parameters/PublicBucketRegionParam'
+        - $ref: '#/components/parameters/MaxDurationSecondsParam'
+      responses:
+        '200':
+          description: The live result. Only a recorded Bucket has a storage_id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicBucketLayouts'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /public-bucket/entries:
+    get:
+      operationId: listPublicBucketEntries
+      tags: [contents]
+      summary: Read live entries by public Bucket URI
+      x-experimental: true
+      description: >-
+        Read the prefix unsigned and save nothing. Apply recorded settings and
+        live-listing restrictions when the URI matches one Bucket. Refuse an
+        ambiguous URI. For an unrecorded Bucket use only its provider's service.
+      parameters:
+        - $ref: '#/components/parameters/PublicBucketURIParam'
+        - $ref: '#/components/parameters/PublicBucketRegionParam'
+        - $ref: '#/components/parameters/MaxDurationSecondsParam'
+        - $ref: '#/components/parameters/EntrySortParam'
+        - $ref: '#/components/parameters/DirectionParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+      responses:
+        '200':
+          description: The live result. Only a recorded Bucket has a storage_id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicBucketEntries'
+        default:
+          $ref: '#/components/responses/Error'
+
   /storage/{storage}/entries:
     parameters:
       - $ref: '#/components/parameters/StorageParam'
@@ -479,18 +566,7 @@ paths:
         - $ref: '#/components/parameters/EntrySortParam'
         - $ref: '#/components/parameters/DirectionParam'
         - $ref: '#/components/parameters/MaxDurationSecondsParam'
-        - name: anonymous
-          in: query
-          description: >-
-            Read a Bucket live without credentials, as a public bucket
-            allows, for this request alone: nothing is stored. A Bucket
-            whose `Storage.anonymous` is true is read so without it.
-            Refused with `INVALID_REQUEST`, whichever value it has, for
-            a Filesystem and without `source: live`.
-          schema:
-            type: boolean
-            default: false
-          example: true
+        - $ref: '#/components/parameters/AnonymousParam'
         - $ref: '#/components/parameters/LimitParam'
         - $ref: '#/components/parameters/CursorParam'
       responses:
@@ -517,9 +593,10 @@ paths:
       summary: Get usage for a folder or key prefix
       description: >-
         Varve counts files and bytes and estimates monthly Bucket storage
-        costs from the inventory in use, even for unregistered paths. Reading
-        a remote inventory can incur charges for the account that hosts it.
-        Use source live to read a local Filesystem or Bucket directly. Neither source writes to the record.
+        costs, even for unregistered paths. It reads the inventory in use by
+        default. Use source live to read a local Filesystem or Bucket directly.
+        Both sources use the same Bucket pricing rules and write nothing to the
+        record. Reading a remote listing can incur charges for its host.
 
         Incomplete inventories can yield lower bounds or unknown figures. A
         scoped import covers its prefix and descendants, gives partial figures
@@ -535,6 +612,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/OptionalPathParam'
         - $ref: '#/components/parameters/SourceParam'
+        - $ref: '#/components/parameters/AnonymousParam'
         - $ref: '#/components/parameters/MaxDurationSecondsParam'
         - $ref: '#/components/parameters/UsageDepthParam'
         - $ref: '#/components/parameters/UsageSortParam'
@@ -586,6 +664,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/OptionalPathParam'
         - $ref: '#/components/parameters/SourceParam'
+        - $ref: '#/components/parameters/AnonymousParam'
         - $ref: '#/components/parameters/MaxDurationSecondsParam'
       responses:
         '200':
@@ -1831,6 +1910,32 @@ components:
         type: integer
         minimum: 1
       example: 5
+    PublicBucketURIParam:
+      name: uri
+      in: query
+      required: true
+      description: Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+      schema: {type: string}
+      example: s3://example-public/atlas/
+    PublicBucketRegionParam:
+      name: s3_region
+      in: query
+      description: AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
+      schema: {type: string}
+      example: eu-west-1
+    AnonymousParam:
+      name: anonymous
+      in: query
+      description: >-
+        Read a Bucket live without credentials, as a public bucket
+        allows, for this request alone: nothing is stored. A Bucket
+        whose `Storage.anonymous` is true is read so without it.
+        Refused with `INVALID_REQUEST`, whichever value it has, for
+        a Filesystem and without `source: live`.
+      schema:
+        type: boolean
+        default: false
+      example: true
     LimitParam:
       name: limit
       in: query
@@ -2082,7 +2187,7 @@ components:
         | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
         | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
         | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
-        | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full`, or a refresh of a folder that is not registered (`refreshPath`, *A folder that is not registered*), could not read everything; it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
+        | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
         | `FILE_PATTERNS_TIME_LIMIT` | 422 | The experimental `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
         | `FILE_PATTERNS_ROW_LIMIT` | 422 | The experimental `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
         | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
@@ -2726,7 +2831,9 @@ components:
             when they are the only known reason `coverage` is `truncated`
             (`UnreadEntriesOnly`); absent otherwise. For a read from an
             inventory it is the inventory's count, as its
-            `InventoryResult.unread_entries_only` gives it.
+            `InventoryResult.unread_entries_only` gives it, or, where the
+            inventory records where its unread entries lie, the count of
+            those at or under this path.
         entry:
           oneOf:
             - $ref: '#/components/schemas/EntryFacts'
@@ -2807,10 +2914,11 @@ components:
           format: int64
           minimum: 0
           description: >-
-            Entries that failed to read for another reason. In an
-            observation read from an inventory, also the entries its
-            listing could not read, wherever in what it lists they
-            are and for whatever reason (`InventoryResult.coverage`).
+            Entries that failed to read for another reason. In a
+            `truncated` observation read from an inventory, also the
+            entries its listing could not read, wherever in what it
+            lists they are and for whatever reason
+            (`InventoryResult.coverage`).
       example:
         permission_denied: 1
         nested_mount: 0
@@ -2911,6 +3019,9 @@ components:
       additionalProperties: false
       required: [path]
       properties:
+        anonymous:
+          type: boolean
+          description: Use no credentials if registration reads the Bucket live.
         path:
           type: string
           description: The path inside the storage. The root always exists and need not be registered.
@@ -3073,6 +3184,9 @@ components:
       additionalProperties: false
       required: [items]
       properties:
+        anonymous:
+          type: boolean
+          description: Use no credentials if registration reads the Bucket live.
         items:
           type: array
           minItems: 1
@@ -4219,6 +4333,57 @@ components:
       enum: [name, kind, size_bytes, file_count, last_modified_at, registered_at, issue, allocated_bytes, shown_bytes, tags]
       default: name
       example: name
+    PublicBucketUsage:
+      type: object
+      x-experimental: true
+      x-go-type: URIUsage
+      description: An unsigned live result identified by its requested URI.
+      allOf:
+        - $ref: '#/components/schemas/PathUsageFields'
+      required: [uri]
+      properties:
+        uri:
+          type: string
+          description: The provider URI including the requested prefix.
+        storage_id:
+          $ref: '#/components/schemas/StorageID'
+        s3_region:
+          type: string
+          description: The S3 region used, when applicable.
+    PublicBucketLayouts:
+      type: object
+      x-experimental: true
+      x-go-type: URILayouts
+      description: An unsigned live result identified by its requested URI.
+      allOf:
+        - $ref: '#/components/schemas/FilePatternSummaryFields'
+      required: [uri]
+      properties:
+        uri:
+          type: string
+          description: The provider URI including the requested prefix.
+        storage_id:
+          $ref: '#/components/schemas/StorageID'
+        s3_region:
+          type: string
+          description: The S3 region used, when applicable.
+    PublicBucketEntries:
+      type: object
+      x-experimental: true
+      x-go-type: URIEntries
+      description: An unsigned live result identified by its requested URI.
+      allOf:
+        - $ref: '#/components/schemas/EntryPage'
+      required: [uri]
+      properties:
+        uri:
+          type: string
+          description: The provider URI including the requested prefix.
+        storage_id:
+          $ref: '#/components/schemas/StorageID'
+        s3_region:
+          type: string
+          description: The S3 region used, when applicable.
     EntryPage:
       type: object
       description: One page of the entries directly inside a folder or under a key prefix.
@@ -4267,8 +4432,8 @@ components:
             The prices every `estimated_storage_cost` of the page was
             worked out with, as `PathUsage.pricing` is. Left out for a
             Filesystem, which has no price; null for a page of a Bucket
-            that has none: one read live, or of a Bucket with no price
-            line. Experimental.
+            with no price line. A live page prices the objects listed at this
+            level. A child prefix has no subtree estimate on that page. Experimental.
       example:
         items: []
         total: 0
@@ -4313,8 +4478,11 @@ components:
             The entries the read counted and could not read, when they are
             the only known reason `coverage` is `truncated`
             (`UnreadEntriesOnly`); absent otherwise. On a page read from an
-            inventory it is the inventory's count, the one the page's
-            warning `unread_entries` gives, and the same on every page.
+            inventory it is the count the page's warning `unread_entries`
+            gives: where the inventory records where its unread entries
+            lie (`InventoryResult`), those at or under the page's folder,
+            or above it; otherwise the inventory's, the same on every
+            page.
         nested_mount_count:
           type: integer
           format: int64
@@ -4333,11 +4501,15 @@ components:
       description: >-
         A count of entries a page may be missing, or shows without a
         figure. `unread_entries`: the inventory could not read some
-        entries, which are missing with everything under them. The count
-        is the inventory's, of all it lists and not of this page or
-        path alone, and is the one `PathUsage.unread_entries` gives; any
-        of them may lie under this path, so the page's
-        `listing.coverage` is then `truncated`.
+        entries, which are missing with everything under them. Where the
+        inventory records where they lie (`InventoryResult`), the count is
+        of those at or under this page's folder, or of those it lies
+        under, and the warning is absent when there are none. Otherwise
+        the count is the inventory's, of all it lists and not of this
+        page or path alone, and is the one `PathUsage.unread_entries`
+        gives, not exact where that says so; any of them may lie under
+        this path. With the warning the page's `listing.coverage` is
+        `truncated`.
         `unknown_lengths`: the listing records no length for some files;
         `count` is the entries of this page, and of no other, whose
         `entry` or `subtree` is set with a null `size_bytes`. Those
@@ -4360,21 +4532,15 @@ components:
       example:
         code: unread_entries
         count: 3
-    PathUsage:
+    PathUsageFields:
       type: object
       x-experimental: true
-      description: |
-        Experimental. A summary of one folder or key prefix, read from the
-        inventory in use or live from a local Filesystem.
-
-        The full rules are in spec/api/schemas/PathUsage.md, beside this file.
+      description: Fields shared by recorded and public Bucket reads.
       allOf:
         - $ref: '#/components/schemas/UsageFigures'
         - $ref: '#/components/schemas/UsageParts'
-      required: [storage_id, path, inventory_id, observed_at]
+      required: [path, inventory_id, observed_at]
       properties:
-        storage_id:
-          $ref: '#/components/schemas/StorageID'
         path:
           type: string
           description: The folder or key prefix summarised; empty for the root.
@@ -4411,6 +4577,20 @@ components:
           description: >-
             The same count as `Observation.exclusions.nested_mount` for
             the scope of this answer. Absent when the count is unknown.
+    PathUsage:
+      type: object
+      x-experimental: true
+      description: |
+        Experimental. A summary of one folder or key prefix, read from the
+        inventory in use or live from a local Filesystem or Bucket.
+
+        The full rules are in spec/api/schemas/PathUsage.md, beside this file.
+      allOf:
+        - $ref: '#/components/schemas/PathUsageFields'
+      required: [storage_id]
+      properties:
+        storage_id:
+          $ref: '#/components/schemas/StorageID'
       example:
         storage_id: bk_d6jc2u0fctc5g3p2m7hg
         path: atlas/
@@ -4574,7 +4754,13 @@ components:
           description: |
             The coverage of the inventory read, its `result.coverage`:
             `truncated` when its listing left out anything, wherever in
-            the storage that was. Every count and every known size of
+            the storage that was, except in a Filesystem's usage read
+            from an inventory whose only shortfall is unread entries it
+            records the place of (`InventoryResult`): then `truncated`
+            only when one of them lies at or under the path, or the path
+            under one. It is also `truncated`, whatever that coverage,
+            when this usage leaves out an entry under the path that the
+            listing cannot identify. Every count and every known size of
             this usage is then a lower bound.
 
             The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
@@ -4584,10 +4770,18 @@ components:
           minimum: 0
           description: >-
             How many entries the inventory could not read. Each is
-            missing from this usage with everything under it. The
+            missing from this usage with everything under it. Where the
+            inventory records where they lie (`InventoryResult`), the
+            count is of those at or under this path, or of those it lies
+            under, exact. Otherwise the
             count is the inventory's, of all it lists and not of
             this path alone, and is the one a page of `listEntries` gives
-            in its warning `unread_entries`. `coverage` is `truncated`
+            in its warning `unread_entries`. Where the listing counted
+            entries it could not read and a later refresh of a folder
+            recorded places it could not read or did not enter, it is the
+            larger of the two counts and is not exact: the refresh may
+            have read some of the entries the listing counted, or failed
+            on the same ones. `unread_entries_only` is then absent. `coverage` is `truncated`
             whenever it is above 0, and may be for another reason when it
             is 0. In a machine's usage it is the sum over `inputs`,
             the count of each inventory added once however many of the
@@ -5113,7 +5307,7 @@ components:
             - $ref: '#/components/schemas/PriceBasis'
           description: >-
             `provider` when this is the list of the Bucket's own
-            provider, at the location recorded for it; the lists of
+            provider, at the location used for the estimate; the lists of
             Cloudflare R2 and of Backblaze B2 are so. `assumed` when
             the Bucket is at an endpoint the server does not recognise:
             the list is then
@@ -5795,17 +5989,11 @@ components:
         reason:
           type: string
           enum: [no_inventory, names_only, same_place]
-    FilePatternSummary:
+    FilePatternSummaryFields:
       type: object
       x-experimental: true
-      description: |
-        Experimental. The repeating layouts of the names under one
-        folder of a Filesystem or one path of a Bucket, read from the
-        inventory in use or a temporary live inventory (`getFilePatterns`).
-
-        The full rules are in spec/api/schemas/FilePatternSummary.md, beside this file.
+      description: Fields shared by recorded and public Bucket reads.
       required:
-        - storage_id
         - path
         - inventory_id
         - observed_at
@@ -5828,8 +6016,6 @@ components:
         - uncovered_branches
         - largest_files
       properties:
-        storage_id:
-          $ref: '#/components/schemas/StorageID'
         path:
           type: string
           description: The path summarised; empty for the root.
@@ -6043,6 +6229,21 @@ components:
             shows them when `abstained` is true.
           items:
             $ref: '#/components/schemas/FilePatternSummaryFile'
+    FilePatternSummary:
+      type: object
+      x-experimental: true
+      description: |
+        Experimental. The repeating layouts of the names under one
+        folder of a Filesystem or one path of a Bucket, read from the
+        inventory in use or a temporary live inventory (`getFilePatterns`).
+
+        The full rules are in spec/api/schemas/FilePatternSummary.md, beside this file.
+      allOf:
+        - $ref: '#/components/schemas/FilePatternSummaryFields'
+      required: [storage_id]
+      properties:
+        storage_id:
+          $ref: '#/components/schemas/StorageID'
       example:
         storage_id: bk_d6jc2u0fctc5g3p2m7hg
         path: atlas/2026/
@@ -9877,7 +10078,9 @@ components:
           description: >-
             Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when
             any path the read serves would get a `truncated`
-            observation or be kept as `not_reached`. A path kept as
+            observation or be kept as `not_reached`, or when the read
+            of a folder that is not registered left anything out at or
+            under it. A path kept as
             `superseded` or `registered_later` does not refuse the
             request, and a read after which no path gets a new
             observation for those two reasons alone is answered 200.
@@ -10062,6 +10265,30 @@ components:
             version holds it, when `registration` is null. Otherwise the member
             is left out: the figures of a registered path are in its
             `observation`.
+        coverage:
+          allOf:
+            - $ref: '#/components/schemas/Coverage'
+          description: >-
+            Whether this live read left anything out at or under the path
+            named, when `registration` is null: `truncated` makes the
+            `subtree` figures lower bounds. Otherwise the member is left
+            out (`refreshPath`, *What the answer says of the folder* in
+            spec/api/refreshPath-unregistered-folder.md).
+        unread_entries_only:
+          allOf:
+            - $ref: '#/components/schemas/UnreadEntriesOnly'
+          description: >-
+            The entries this read counted at or under the path named and
+            could not read, when `registration` is null, `coverage` is
+            `truncated` and they are its only known reason
+            (`UnreadEntriesOnly`); absent otherwise.
+        exclusions:
+          allOf:
+            - $ref: '#/components/schemas/Exclusions'
+          description: >-
+            What this read left out of the `subtree` figures, by reason,
+            when `registration` is null. Otherwise the member is left out.
+            It counts entries and names none.
       example:
         target:
           storage_id: fs_d6jc2s8fctc5g3p2m7g0
@@ -12158,6 +12385,42 @@ components:
           unsized_files: 0
           unmeasured_entries: 0
           last_modified_at: '2026-12-02T15:18:40.000000000Z'
+        coverage: full
+        exclusions:
+          permission_denied: 0
+          nested_mount: 0
+          symlink: 0
+          over_budget: 0
+          io_error: 0
+    RefreshResultFolderPartial:
+      summary: A live refresh of a folder that is not registered, with folders it could not open
+      description: '`notes` is not registered. The read could not open two folders under it for lack of permission and read everything else. It was written into the inventory in use, which records where the two folders are. The `subtree` figures are lower bounds, and the answer names neither folder.'
+      value:
+        target:
+          storage_id: fs_d6jc2s8fctc5g3p2m7g0
+          path: notes
+        registration: null
+        source: live
+        inventory_id: inv_d6jd41gfctc5g3p2m7j0
+        observed_at: '2026-12-02T15:24:10.418220931Z'
+        updated_count: 0
+        unchanged_count: 0
+        unchanged: []
+        subtree:
+          file_count: 5120
+          size_bytes: 401653760
+          allocated_bytes: 405798912
+          unsized_files: 0
+          unmeasured_entries: 0
+          last_modified_at: '2026-12-02T15:18:40.000000000Z'
+        coverage: truncated
+        unread_entries_only: 2
+        exclusions:
+          permission_denied: 2
+          nested_mount: 0
+          symlink: 0
+          over_budget: 0
+          io_error: 0
     CreateInventoryRequestPlain:
       summary: List the storage with the credentials found on the server
       value: {}

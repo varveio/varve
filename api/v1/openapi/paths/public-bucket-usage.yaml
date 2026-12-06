@@ -1,0 +1,26 @@
+get:
+  operationId: getPublicBucketUsage
+  tags: [contents]
+  summary: Read live usage by public Bucket URI
+  x-experimental: true
+  description: >-
+    Read the prefix unsigned and save nothing. Apply recorded settings and
+    live-listing restrictions when the URI matches one Bucket. Refuse an
+    ambiguous URI. An unrecorded Bucket uses its provider's service and
+    prices the listed classes when the read establishes a known price line.
+  parameters:
+    - $ref: '../components/parameters.yaml#/PublicBucketURIParam'
+    - $ref: '../components/parameters.yaml#/PublicBucketRegionParam'
+    - $ref: '../components/parameters.yaml#/MaxDurationSecondsParam'
+    - $ref: '../components/parameters.yaml#/UsageDepthParam'
+    - $ref: '../components/parameters.yaml#/UsageSortParam'
+    - $ref: '../components/parameters.yaml#/UsageViewParam'
+  responses:
+    '200':
+      description: The live result. Only a recorded Bucket has a storage_id.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/PublicBucketUsage.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

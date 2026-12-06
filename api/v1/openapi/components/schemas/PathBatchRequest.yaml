@@ -4,6 +4,9 @@ description: Experimental, with `applyPathBatch`. Many paths of one storage to r
 additionalProperties: false
 required: [items]
 properties:
+  anonymous:
+    type: boolean
+    description: Use no credentials if registration reads the Bucket live.
   items:
     type: array
     minItems: 1

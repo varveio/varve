@@ -179,7 +179,7 @@ func mountCoverageComplete(metadata reader.Metadata, scope []byte) bool {
 	return coverage != nil &&
 		coverage.Complete != nil && *coverage.Complete &&
 		coverage.StopReason != nil && *coverage.StopReason == "end_of_scope" &&
-		coverage.Unreadable != nil && *coverage.Unreadable == 0 &&
+		coverage.Unreadable != nil && unreadEntries(metadata) == 0 &&
 		stopsAtMounts(metadata) && (inventorySource{kind: "local"}).acceptsFilters(coverage.Filters) &&
 		!excludesBelow(metadata, scope)
 }

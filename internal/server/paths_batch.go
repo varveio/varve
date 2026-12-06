@@ -51,6 +51,9 @@ func (ops *operations) ApplyPathBatch(ctx context.Context, request apiv1.ApplyPa
 		return nil, err
 	}
 
+	if body.Anonymous != nil && id.Type == extid.Filesystem {
+		return nil, invalidParameter("anonymous", "only a Bucket is read with or without credentials")
+	}
 	batch := storage.PathBatch{
 		Items:  make([]storage.PathBatchItem, len(body.Items)),
 		Atomic: body.Atomic != nil && *body.Atomic,
@@ -66,7 +69,7 @@ func (ops *operations) ApplyPathBatch(ctx context.Context, request apiv1.ApplyPa
 
 	observed := make([]firstObservation, len(outcomes))
 	if !batch.DryRun {
-		observed = ops.observeBatch(ctx, request.Storage, id, body.Items, outcomes)
+		observed = ops.observeBatch(ctx, request.Storage, id, body.Items, outcomes, body.Anonymous != nil && *body.Anonymous)
 		if err := ctx.Err(); err != nil {
 			return nil, domainError(err, request.Storage)
 		}
@@ -100,7 +103,7 @@ type firstObservation struct {
 
 // observeBatch reads new registrations and repeats with explicit refresh.
 // Only items with explicit refresh may read live.
-func (ops *operations) observeBatch(ctx context.Context, storageParam string, id extid.StorageID, items []apiv1.PathBatchItem, outcomes []storage.PathBatchOutcome) []firstObservation {
+func (ops *operations) observeBatch(ctx context.Context, storageParam string, id extid.StorageID, items []apiv1.PathBatchItem, outcomes []storage.PathBatchOutcome, anonymous bool) []firstObservation {
 	observed := make([]firstObservation, len(outcomes))
 	for index, outcome := range outcomes {
 		live := items[index].Refresh != nil && *items[index].Refresh
@@ -111,7 +114,7 @@ func (ops *operations) observeBatch(ctx context.Context, storageParam string, id
 
 		write := outcome.Write
 		write.State = outcome.State
-		observed[index].observation, observed[index].err = ops.observeRegistration(ctx, storageParam, id, write, true, live, replace)
+		observed[index].observation, observed[index].err = ops.observeRegistration(ctx, storageParam, id, write, true, storage.RegistrationRead{Live: live, Replace: replace, Anonymous: anonymous})
 	}
 
 	return observed

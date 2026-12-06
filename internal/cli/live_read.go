@@ -18,20 +18,26 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
+const anonymousReadHelp = "Read this public Bucket live without credentials"
+
 type liveReadFlags struct {
-	force    bool
-	refresh  bool
-	duration string
+	region    string
+	force     bool
+	anonymous bool
+	refresh   bool
+	duration  string
 }
 
 func (flags *liveReadFlags) add(command *cobra.Command) {
+	stringFlag(command, &flags.region, "s3-region", "", "REGION", publicRegionHelp)
+	command.Flags().BoolVar(&flags.anonymous, "anonymous", false, anonymousReadHelp)
 	command.Flags().BoolVar(&flags.force, "live", false, "Answer from storage now and save nothing")
 	command.Flags().BoolVar(&flags.refresh, "refresh", false, refreshReadHelp)
 	stringFlag(command, &flags.duration, "max-duration", "", formDuration, "Stop a live listing after this long")
 }
 
 func (flags liveReadFlags) params(at resolved) (*apiv1.Source, *int, error) {
-	live := flags.force || at.storage.InventoryID == nil
+	live := flags.force || flags.anonymous || at.storage.InventoryID == nil
 	if !live {
 		if flags.duration != "" {
 			return nil, nil, mistakef("--max-duration needs a live read")
@@ -49,13 +55,17 @@ func (flags liveReadFlags) params(at resolved) (*apiv1.Source, *int, error) {
 	return new(apiv1.SourceLive), new(int(duration / time.Second)), nil
 }
 
-func (s *session) liveReadContext(ctx context.Context, at resolved, live bool, inventoryLimit time.Duration) (context.Context, func()) {
+func (s *session) liveReadContext(ctx context.Context, at resolved, live bool, inventoryLimit time.Duration) (context.Context, func() time.Duration) {
 	if !live {
-		return callContext(ctx, inventoryLimit)
+		ctx, cancel := callContext(ctx, inventoryLimit)
+		return ctx, func() time.Duration {
+			cancel()
+			return 0
+		}
 	}
 	writer, colour := s.app.progressWriter()
 	if writer == nil || s.app.format == formatTSV {
-		return ctx, func() {}
+		return ctx, func() time.Duration { return 0 }
 	}
 	progress := &rowsProgress{writer: writer, colour: colour, now: s.app.now, line: &s.app.screen.listLine}
 	progress.start(printableTarget(at.address())+" live", true)
@@ -69,7 +79,8 @@ func (s *session) liveReadContext(ctx context.Context, at resolved, live bool, i
 
 func (s *session) readingLive() bool {
 	live, _ := s.command.Flags().GetBool("live")
-	return live || s.target != nil && s.target.storage.InventoryID == nil
+	anonymous, _ := s.command.Flags().GetBool("anonymous")
+	return live || anonymous || s.target != nil && s.target.storage.InventoryID == nil
 }
 
 func (s *session) liveReadRefusal(at resolved, word string, err error) error {

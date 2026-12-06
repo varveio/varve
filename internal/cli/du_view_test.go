@@ -255,7 +255,7 @@ func TestFoldOfNothingCostsNothing(t *testing.T) {
 
 func TestDuUnknownFileCount(t *testing.T) {
 	usage := apiv1.PathUsage{Coverage: apiv1.CoverageTruncated}
-	columns := duColumns(usage, apiv1.StorageKindBucket, false, false, false, formatTable, time.Time{})
+	columns := duColumns(usage, apiv1.Storage{Kind: apiv1.StorageKindBucket}, false, false, false, formatTable, time.Time{})
 	if got := columns[1].text(duRow{}); got != "—" {
 		t.Fatalf("FILES = %q, want — for an unknown count", got)
 	}

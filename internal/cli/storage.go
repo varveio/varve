@@ -362,6 +362,9 @@ func (a *app) notePlainHTTPEndpoint(command *cobra.Command, storage apiv1.Storag
 // endpoint is not marked, so a later command of the run that writes text
 // still prints the note.
 func (s *session) noteCredentialedUse(storage apiv1.Storage) {
+	if anonymous, _ := s.command.Flags().GetBool("anonymous"); anonymous {
+		return
+	}
 	if s.app.format == formatJSON || s.app.format == formatTSV {
 		return
 	}

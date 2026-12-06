@@ -126,15 +126,22 @@ type usageInventoryRecordReader interface {
 // The inventory ID and the end of its listing come from the selected handle.
 // Coverage comes from the inventory record identified by that handle.
 func (s *Service) Summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery) (Summary, error) {
-	return s.summarize(ctx, id, path, query, false, 0)
+	return s.summarize(ctx, id, path, query, usageSource{})
 }
 
-// SummarizeLive reads one local Filesystem without publishing its figures.
-func (s *Service) SummarizeLive(ctx context.Context, id extid.StorageID, path string, query UsageQuery, budget time.Duration) (Summary, error) {
-	return s.summarize(ctx, id, path, query, true, budget)
+// SummarizeLive reads a Filesystem or Bucket without publishing its figures.
+func (s *Service) SummarizeLive(ctx context.Context, id extid.StorageID, path string, query UsageQuery, budget time.Duration, anonymous bool) (Summary, error) {
+	return s.summarize(ctx, id, path, query, usageSource{live: true, budget: budget, anonymous: anonymous})
 }
 
-func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery, live bool, budget time.Duration) (Summary, error) {
+type usageSource struct {
+	live, anonymous bool
+	budget          time.Duration
+	transient       *BucketRecord
+}
+
+func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery, selected usageSource) (Summary, error) {
+	live, budget := selected.live, selected.budget
 	if err := query.validate(); err != nil {
 		return Summary{}, err
 	}
@@ -185,36 +192,59 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		if err != nil {
 			return Summary{}, err
 		}
-		if object {
-			return s.bucketObjectSummary(ctx, id, path, handle, coverage, query.Largest)
-		}
 	}
 
-	input, err := s.usageInput(ctx, id, path)
-	if err != nil {
-		return Summary{}, err
+	filesystem := id.Type == extid.Filesystem
+	var bucket BucketRecord
+	var cost *storageCost
+	if !filesystem {
+		if selected.transient != nil {
+			bucket, budget = s.publicPricingBucket(ctx, *selected.transient, budget)
+		} else {
+			bucket, err = s.entriesBucket(ctx, id)
+			if err != nil {
+				return Summary{}, err
+			}
+		}
+		if live && !bucket.LiveListing {
+			return Summary{}, LiveListingOff(id)
+		}
+		prices, err := BucketPrices(bucket)
+		if err != nil {
+			return Summary{}, apierr.Wrap(apierr.CodeUnavailable, "storage usage report could not read its rate card", nil, err)
+		}
+		cost = &storageCost{prices: prices}
+	}
+
+	input := usage.Request{Scope: path}
+	if selected.transient == nil && !object {
+		input, err = s.usageInput(ctx, id, path)
+		if err != nil {
+			return Summary{}, err
+		}
 	}
 	query.apply(&input, path)
 	if query.panels() {
 		input.Reference = listingFinishedAt(handle)
 	}
 	depth := query.Depth
-	filesystem := id.Type == extid.Filesystem
 	input.FilesystemMeasures = filesystem
 	input.Ranking = usage.RankByBytes
 	if filesystem {
 		input.Ranking = usage.RankByAllocation
+	} else {
+		input.ClassMinimums = cost.prices.ClassMinimums()
 	}
 	request := StorageUsageRequest{ID: id, Usage: input, Handle: handle}
 	var result usage.Result
 	var run usage.Run
-	var cost *storageCost
 	var facts LiveRead
 	if live && !filesystem {
-		source, bucket, readErr := s.liveBucketReader(ctx, id)
+		source, readErr := s.bucketWalkSource()
 		if readErr != nil {
 			return Summary{}, readErr
 		}
+		bucket.Anonymous = bucket.Anonymous || selected.anonymous
 		input.CollapseSingleChild = false
 		result, facts, err = source.LiveBucketUsage(ctx, bucket, id, path, input, budget)
 		handle.ListingFinishedAt = &facts.Finished
@@ -228,11 +258,26 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		handle.ListingFinishedAt = &facts.Finished
 	} else if filesystem {
 		result, run, err = s.filesystemUsage(ctx, request)
+	} else if object {
+		reader, ok := s.usages.(inventoryObjectReader)
+		if !ok {
+			return Summary{}, apierr.New(apierr.CodeUnavailable, "storage usage report producer is unavailable", nil)
+		}
+		var found InventoryObject
+		found, err = reader.InventoryBucketObject(ctx, id, bucket, path, *handle)
+		facts.Entry, facts.ObjectClass = found.Exact, found.Class
+		run.UnreadEntries = found.UnreadEntries
+		if found.Exact != nil {
+			facts.Kind = new(EntryKindObject)
+		}
 	} else {
-		result, run, cost, err = s.bucketUsage(ctx, request)
+		result, run, err = s.usages.BucketUsage(ctx, bucket, request)
 	}
 	if err != nil {
 		return Summary{}, err
+	}
+	if object {
+		result.Classes = objectUsageClasses(facts.Entry, facts.ObjectClass, input.ClassMinimums)
 	}
 	panels := UsagePanels{Result: summaryTree(result, 1, filesystem)}
 	tree, heaviest := result.Children, result.Heaviest
@@ -246,8 +291,8 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	result = summaryTree(result, depth, filesystem)
 
 	summary := inventorySummary(path, handle, result, filesystem)
+	summary.Kind, summary.Entry, summary.Issue = facts.Kind, facts.Entry, facts.Issue
 	if live {
-		summary.Kind, summary.Entry, summary.Issue = facts.Kind, facts.Entry, facts.Issue
 		summary.UnreadEntries = facts.Unread
 		summary.Truncated = facts.Stopped || facts.Omitted || facts.Unread > 0
 		if !facts.Stopped && !facts.Omitted && facts.Unread > 0 {
@@ -255,8 +300,9 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		}
 	} else {
 		summary.setCoverage(handle, run.UnreadEntries, coverage)
+		summary.setScopeCoverage(handle, run.ScopeUnreadEntries, coverage)
 	}
-	if result.UncertainBoundary {
+	if result.UncertainBoundary || result.UncountedEntries > 0 {
 		summary.Truncated, summary.UnreadEntriesOnly = true, nil
 	}
 	if child != "" || filesystem && path == handle.ScopePrefix && path != "" {
@@ -265,7 +311,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 			kind = EntryKindPrefix
 		}
 		summary.Kind = &kind
-	} else if !live {
+	} else if !live && !object {
 		summary.Kind, summary.Entry, summary.Issue, err = s.usageTargetIssue(ctx, id, path, *handle, summary.Subtree)
 		if err != nil {
 			return Summary{}, err
@@ -285,10 +331,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	if filesystem {
 		panels.Space = handle.Space
 	}
-	if !filesystem && !live {
-		if cost == nil {
-			cost = &storageCost{}
-		}
+	if cost != nil {
 		if err := cost.addSummary(&summary, result); err != nil {
 			return Summary{}, err
 		}
@@ -316,64 +359,22 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	return summary, nil
 }
 
-// bucketObjectSummary is the usage report of a Bucket path that names one
-// object, a key that does not end in "/": the inventory in use is looked
-// up at exactly that key and nothing under it is added up. Kind is
-// EntryKindObject and Entry contains the object facts when the inventory
-// has the key. Its class counts and prices that one object. Otherwise Kind is nil.
-func (s *Service) bucketObjectSummary(ctx context.Context, id extid.StorageID, path string, handle *InventoryHandleRecord, coverage InventoryCoverage, largest bool) (Summary, error) {
-	reader, ok := s.usages.(inventoryObjectReader)
-	if !ok {
-		return Summary{}, apierr.New(apierr.CodeUnavailable, "storage usage report producer is unavailable", nil)
+// objectUsageClasses prices an exact-key lookup from its own size and class.
+func objectUsageClasses(entry *EntryExact, class string, minimums map[string]int64) []usage.ClassGroup {
+	if entry == nil {
+		return nil
 	}
-	bucket, err := s.entriesBucket(ctx, id)
-	if err != nil {
-		return Summary{}, err
-	}
-	cost, err := bucketStorageCost(bucket)
-	if err != nil {
-		return Summary{}, apierr.Wrap(apierr.CodeUnavailable, "storage usage report could not read its rate card", nil, err)
-	}
-	object, err := reader.InventoryBucketObject(ctx, id, bucket, path, *handle)
-	if err != nil {
-		return Summary{}, err
-	}
-
-	summary := inventorySummary(path, handle, usage.Result{}, false)
-	summary.setCoverage(handle, object.UnreadEntries, coverage)
-	if cost == nil {
-		cost = &storageCost{}
-	}
-	var result usage.Result
-	if object.Exact != nil {
-		summary.Kind, summary.Entry = new(EntryKindObject), object.Exact
-		if object.Exact.SizeBytes != nil {
-			size := *object.Exact.SizeBytes
-			minimum := cost.prices.ClassMinimums()[object.Class]
-			class := usage.ClassGroup{
-				Group:    usage.Group{Label: object.Class, Measure: usage.Measure{Objects: 1, Bytes: size}},
-				Billable: max(size, minimum),
-			}
-			if size < minimum {
-				class.AtMinimum = 1
-			}
-			result.Classes = []usage.ClassGroup{class}
+	group := usage.ClassGroup{Group: usage.Group{Label: class, Measure: usage.Measure{Objects: 1}}}
+	if entry.SizeBytes == nil {
+		group.Unsized = 1
+	} else {
+		group.Bytes = *entry.SizeBytes
+		group.Billable = max(group.Bytes, minimums[class])
+		if group.Bytes < group.Billable {
+			group.AtMinimum = 1
 		}
 	}
-
-	if err := cost.addSummary(&summary, result); err != nil {
-		return Summary{}, err
-	}
-	if object.Exact != nil && object.Exact.SizeBytes == nil {
-		unpriced := objprice.Unsized(1)
-		summary.Cost = &unpriced
-		summary.Classes = []SummaryClass{{Class: object.Class, Subtree: SummaryMeasure{Files: 1, UnsizedFiles: 1}, Cost: unpriced}}
-	}
-	if largest {
-		summary.Largest = []SummaryLargest{}
-	}
-
-	return summary, nil
+	return []usage.ClassGroup{group}
 }
 
 // inventoryObjectReader looks up one exact key in a Bucket's inventory.
@@ -400,6 +401,23 @@ func (summary *Summary) setCoverage(handle *InventoryHandleRecord, unread int64,
 		summary.UnreadEntriesOnly = handle.UnreadEntriesOnly
 	}
 	summary.Truncated = unread > 0 || coverage != InventoryCoverageFull
+}
+
+// setScopeCoverage narrows the coverage setCoverage gave to the scope
+// asked for when the inventory's only shortfall is its unread entries
+// (InventoryHandleRecord.UnreadEntriesOnly) and it records the place of
+// each that bears on the scope (scoped): the summary counts those, and is
+// complete when none does.
+func (summary *Summary) setScopeCoverage(handle *InventoryHandleRecord, scoped *int64, coverage InventoryCoverage) {
+	if scoped == nil || handle.UnreadEntriesOnly == nil || coverage == InventoryCoverageFull {
+		return
+	}
+	summary.UnreadEntries = *scoped
+	summary.Truncated = *scoped > 0
+	summary.UnreadEntriesOnly = nil
+	if *scoped > 0 {
+		summary.UnreadEntriesOnly = scoped
+	}
 }
 
 func summaryTree(result usage.Result, depth int, filesystem bool) usage.Result {
@@ -548,19 +566,21 @@ func (cost *storageCost) addSummary(summary *Summary, result usage.Result) error
 	summary.Cost, summary.ObjectsAtMinimum = estimate(result.Classes)
 	summary.DirectCost, summary.DirectObjectsAtMinimum = estimate(result.DirectClasses)
 	addSummaryChildCosts(summary.Children, result.Children, estimate)
-	for _, class := range result.Classes {
-		value, minimum := estimate([]usage.ClassGroup{class})
-		summary.Classes = append(summary.Classes, SummaryClass{
-			Class:            class.Label,
-			Subtree:          SummaryMeasure{Files: class.Objects, SizeBytes: class.Bytes, UnsizedFiles: class.Unsized},
-			Cost:             *value,
-			ObjectsAtMinimum: minimum,
-		})
-	}
 	if overflow {
 		return apierr.New(apierr.CodeUnavailable, "storage usage report cost estimate overflowed", nil)
 	}
 
+	for _, class := range result.Classes {
+		value, minimum := cost.sumClasses([]usage.ClassGroup{class})
+		if value.Overflow {
+			return apierr.New(apierr.CodeUnavailable, "storage usage report cost estimate overflowed", nil)
+		}
+		summary.Classes = append(summary.Classes, SummaryClass{
+			Class:   class.Label,
+			Subtree: SummaryMeasure{Files: class.Objects, SizeBytes: class.Bytes, UnsizedFiles: class.Unsized},
+			Cost:    value, ObjectsAtMinimum: minimum,
+		})
+	}
 	return nil
 }
 

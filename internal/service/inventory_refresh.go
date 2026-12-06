@@ -218,7 +218,14 @@ func (resolver *refreshObserverResolver) ResolveInventory(ctx context.Context, i
 		return nil, err
 	}
 
-	lease, err := resolver.inventories.acquire(ctx, source, id, handle)
+	browser := resolver.inventories
+	if storage.UnsignedInventoryRead(ctx) && remoteLocation(handle.Location) {
+		// A shared listing can own an authenticated client. Retire this
+		// private listing after acquisition. Its lease closes the client.
+		browser = newInventoryBrowser(browser.handles)
+		defer browser.Close()
+	}
+	lease, err := browser.acquire(ctx, source, id, handle)
 	if err != nil {
 		return nil, inventoryRefreshError(ctx, err)
 	}
@@ -251,14 +258,13 @@ func (resolver *refreshObserverResolver) ResolveInventory(ctx context.Context, i
 			}
 			manifestPrefix = source.filesystemScope(metadata).manifestPrefix()
 		}
-		listed := localfs.Inventory{
+		listed := withUnread(localfs.Inventory{
 			Lister:            lister,
 			Excluded:          metadata.Coverage.Exclusions,
-			Unreadable:        unreadEntries(metadata),
 			UnreadEntriesOnly: handle.UnreadEntriesOnly,
 			ListedAt:          handle.PublishedAt,
 			OpenRootDevice:    rootDeviceOpener(binding, source.root),
-		}
+		}, metadata, scopedGaps(inventory, handle.ScopePrefix != ""), handle.UnreadEntriesOnly != nil)
 		if handle.ScopePrefix == "" {
 			listed.RootAllocatedBytes = manifestRootAllocatedBytes(metadata)
 		}
@@ -334,6 +340,11 @@ func filesystemRefreshRefusal(metadata reader.Metadata) error {
 // namesTier is the metadata tier of a local listing of names alone, which
 // nothing can measure: browsing counts its names and the usage report refuses it.
 const namesTier = "names"
+
+// linksTier is the metadata tier that opens each local entry for its link
+// count and device, as a Windows listing needs (swathlist); an entry whose
+// open failed has neither.
+const linksTier = "links"
 
 // collectedTier is the metadata tier the manifest says the listing read,
 // or "" when it says none.

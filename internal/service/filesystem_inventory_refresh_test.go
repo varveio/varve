@@ -315,10 +315,11 @@ func TestFilesystemInventoryWithUnreadEntriesTruncatesEveryDirectory(t *testing.
 // the built-in swath, a tree holding a folder the process cannot open, and
 // refreshes from that listing after a live refresh of the same tree. Both
 // truncate the path that holds the folder with the same lower bound, the live walk for a refused folder (permission_denied), the listing
-// for one entry it counted and did not place (io_error). The folder itself
-// is published truncated with its own blocks, never complete and empty; a
+// for the one entry it could not read (io_error). The folder itself is
+// published truncated with its own blocks, never complete and empty; a
 // path below it is reached by neither. A sibling path holding no unread
-// place is complete live and truncated from the listing, by design.
+// place is complete from both: the listing records where its unread entry
+// lies.
 func TestFilesystemInventoryOfAnUnreadableFolderGivesLowerBounds(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads every folder")
@@ -378,8 +379,10 @@ func TestFilesystemInventoryOfAnUnreadableFolderGivesLowerBounds(t *testing.T) {
 		t.Errorf("unreadable folder stats = %+v, want its own blocks alone", stats)
 	}
 
+	// The listing records where its unread entry lies, so the sibling read
+	// from it is full, as the live read gives it.
 	assertObserved(t, "live two", liveObservations["two"], observation.CoverageFull, exclusions{})
-	assertObserved(t, "listed two", listedObservations["two"], observation.CoverageTruncated, unreadListed)
+	assertObserved(t, "listed two", listedObservations["two"], observation.CoverageFull, exclusions{})
 	if asJSON(t, listedObservations["two"].Stats) != asJSON(t, statsToListedPrecision(liveObservations["two"].Stats)) {
 		t.Errorf("sibling stats from the listing = %+v, live = %+v", listedObservations["two"].Stats, liveObservations["two"].Stats)
 	}

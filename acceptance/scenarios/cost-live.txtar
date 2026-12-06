@@ -1,0 +1,185 @@
+# A recorded Bucket has the same monthly estimates, rows and notes from a live
+# listing and its inventory. The GCS fixture has a priced and an unpriced class
+# under mix/. The two reads have independent observation times and IDs.
+
+cp $SCENARIO_HELPERS/cost-summary-kept-gcs.py provider.py
+cp $SCENARIO_HELPERS/s3-bucket.py s3.py
+
+freeport PROVIDER
+exec python3 provider.py $PROVIDER &
+waitfor tcp 127.0.0.1:$PROVIDER
+env STORAGE_EMULATOR_HOST=127.0.0.1:$PROVIDER
+varve storage add gs://example-kept --slug priced --anonymous --gcs-location us-east4 --gcs-location-type region
+
+# The first read selects live automatically. Its known monthly subtotal
+# includes all the priced classes and excludes the one 3 GiB REGIONAL object.
+varve du priced: -o json
+empty stderr
+cp stdout first.json
+exec jq -e '.inventory_id == null and .pricing.region == "us-east4" and (.estimated_storage_cost | .monthly_usd == "1923.530033" and .unpriced_bytes == 3221225472)' first.json
+
+varve inventory create priced
+
+varve du priced: -o table
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced: -o table --live
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py table
+
+varve du priced: -o json
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced: -o json --live
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py json
+
+varve du priced: -d 2 --sort cost -o table
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced: -d 2 --sort cost -o table --live
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py table
+
+varve du priced: -d 2 --sort cost -o json
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced: -d 2 --sort cost -o json --live
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py json
+
+varve du priced: --by class --sort cost -o table
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced: --by class --sort cost -o table --anonymous
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py table
+
+varve du priced: --by class --sort cost -o json
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced: --by class --sort cost -o json --anonymous
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py json
+
+varve du priced: --by class --sort cost -o wide
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced: --by class --sort cost -o wide --anonymous
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py wide
+
+varve du priced: --by class --sort cost -o tsv
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced: --by class --sort cost -o tsv --anonymous
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py tsv
+
+varve du priced:mix/ -o table
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced:mix/ -o table --live
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py table
+
+varve du priced:mix/ -o json
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced:mix/ -o json --live
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py json
+
+varve du priced:mix/ -d 2 --sort cost -o table
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced:mix/ -d 2 --sort cost -o table --live
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py table
+
+varve du priced:mix/ -d 2 --sort cost -o json
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced:mix/ -d 2 --sort cost -o json --live
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py json
+
+varve du priced:mix/ --by class --sort cost -o table
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced:mix/ --by class --sort cost -o table --anonymous
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py table
+
+varve du priced:mix/ --by class --sort cost -o json
+cp stdout inventory.out
+cp stderr inventory.err
+varve du priced:mix/ --by class --sort cost -o json --anonymous
+cmp stderr inventory.err
+cp stdout live.out
+exec python3 compare.py json
+
+# S3 bills each small STANDARD_IA object at 128 KiB, including both objects
+# in the nested child and the class subtotal.
+freeport S3
+exec python3 s3.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve inventory create lake
+
+varve du lake: -d 2 -o json
+cp stdout inventory.out
+varve du lake: -d 2 -o json --live
+cp stdout live.out
+exec python3 compare.py json
+exec jq -e '[.children[0], .children[0].children[0]] | map([.path, .subtree.size_bytes, .estimated_storage_cost.billable_bytes, .estimated_storage_cost.objects_at_minimum]) == [["cold/", 9, 262144, 2], ["cold/sub/", 9, 262144, 2]]' live.out
+
+varve du lake: --by class -o table
+cp stdout inventory.out
+varve du lake: --by class -o table --live
+cp stdout live.out
+exec python3 compare.py table
+
+varve du lake: --by class -o json
+cp stdout inventory.out
+varve du lake: --by class -o json --live
+cp stdout live.out
+exec python3 compare.py json
+exec jq -e '[.classes[] | [.storage_class, .subtree.size_bytes, .estimated_storage_cost.billable_bytes, .estimated_storage_cost.objects_at_minimum]] == [["STANDARD_IA", 9, 262144, 2]]' live.out
+
+-- bucket.json --
+{
+  "cold/sub/a": [4, "STANDARD_IA", "2026-11-20T10:00:00.000Z"],
+  "cold/sub/b": [5, "STANDARD_IA", "2026-11-20T10:00:00.000Z"]
+}
+-- compare.py --
+import json
+import sys
+from pathlib import Path
+
+inventory = Path("inventory.out").read_text()
+live = Path("live.out").read_text()
+if sys.argv[1] == "json":
+    inventory, live = json.loads(inventory), json.loads(live)
+    assert inventory.pop("inventory_id").startswith("inv_") and live.pop("inventory_id") is None
+    for report in (inventory, live):
+        assert report.pop("observed_at")
+elif sys.argv[1] != "tsv":
+    inventory_source, inventory = inventory.split("\n", 1)
+    live_source, live = live.split("\n", 1)
+    assert inventory_source.startswith("Inventory as of ") and live_source.startswith("Listed live at ")
+    assert "COST/MO" in inventory
+assert live == inventory, (live, inventory)

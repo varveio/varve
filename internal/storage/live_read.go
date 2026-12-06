@@ -33,6 +33,9 @@ type LiveRead struct {
 	Kind     *EntryKind
 	Entry    *EntryExact
 	Issue    *EntryIssue
+
+	// ObjectClass is the storage class returned by an exact Bucket lookup.
+	ObjectClass string
 }
 
 func (s *Service) localFilesystem(ctx context.Context, id extid.StorageID) (FilesystemRecord, error) {
@@ -84,12 +87,12 @@ func (s *Service) openLiveFilesystem(ctx context.Context, id extid.StorageID) (*
 }
 
 // LivePathLayouts describes a folder using a temporary listing of the disk.
-func (s *Service) LivePathLayouts(ctx context.Context, id extid.StorageID, path string, budget time.Duration) (pathsummary.Summary, LiveRead, error) {
+func (s *Service) LivePathLayouts(ctx context.Context, id extid.StorageID, path string, budget time.Duration, anonymous bool) (pathsummary.Summary, LiveRead, error) {
 	if err := validateEntriesPath(id, path); err != nil {
 		return pathsummary.Summary{}, LiveRead{}, err
 	}
 	if id.Type == extid.Bucket {
-		source, bucket, err := s.liveBucketReader(ctx, id)
+		source, bucket, err := s.liveBucketReader(ctx, id, anonymous)
 		if err != nil {
 			return pathsummary.Summary{}, LiveRead{}, err
 		}
@@ -109,7 +112,7 @@ func (s *Service) LivePathLayouts(ctx context.Context, id extid.StorageID, path 
 	return source.LiveLayouts(ctx, root, filesystem, id, path, budget)
 }
 
-func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID) (liveBucketReadSource, BucketRecord, error) {
+func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID, anonymous bool) (liveBucketReadSource, BucketRecord, error) {
 	bucket, err := s.entriesBucket(ctx, id)
 	if err != nil {
 		return nil, bucket, err
@@ -117,11 +120,17 @@ func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID) (liv
 	if !bucket.LiveListing {
 		return nil, bucket, LiveListingOff(id)
 	}
+	bucket.Anonymous = bucket.Anonymous || anonymous
+	source, err := s.bucketWalkSource()
+	return source, bucket, err
+}
+
+func (s *Service) bucketWalkSource() (liveBucketReadSource, error) {
 	source, ok := s.usages.(liveBucketReadSource)
 	if !ok {
-		return nil, bucket, apierr.New(apierr.CodeUnavailable, "no live reader of a Bucket is available", nil)
+		return nil, apierr.New(apierr.CodeUnavailable, "no live reader of a Bucket is available", nil)
 	}
-	return source, bucket, nil
+	return source, nil
 }
 
 // LiveProgress reports current counts to an in-process caller during a live read.

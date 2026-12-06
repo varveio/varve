@@ -137,6 +137,16 @@ func TestLsBucketFolderTotalsHint(t *testing.T) {
 	}
 }
 
+func TestLsPublicAzurePrefixHint(t *testing.T) {
+	const uri = "az://acct/cont/runs/"
+	st := apiv1.Storage{Kind: apiv1.StorageKindBucket, URI: "az://acct/cont"}
+	got := entrySourceText(time.Time{}, apiv1.EntryListing{Source: apiv1.SourceLive},
+		[]apiv1.Entry{{Kind: apiv1.EntryKindPrefix}}, st, uri, true)
+	if !strings.HasSuffix(got, "\nFor prefix totals in a flat namespace: varve du --anonymous "+uri) {
+		t.Fatalf("source lines = %q", got)
+	}
+}
+
 // TestRootIsSentAsItsPath checks that a storage's root is sent as the path
 // "", in under_path of listPaths and in the filter of queryPaths, as
 // any other path is.

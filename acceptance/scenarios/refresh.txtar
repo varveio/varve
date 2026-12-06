@@ -4,15 +4,12 @@
 # is refused.
 
 cp $SCENARIO_HELPERS/build.sh build.sh
-cp $SCENARIO_HELPERS/du-total.sh du-total.sh
 cp $SCENARIO_HELPERS/error.jq error.jq
 cp $SCENARIO_HELPERS/members.jq members.jq
 cp $SCENARIO_HELPERS/place-inventory.jq place.jq
 cp $SCENARIO_HELPERS/text.jq text.jq
 cp $SCENARIO_HELPERS/views.jq views.jq
 cp $SCENARIO_HELPERS/where.sh where.sh
-
-[windows] skip 'a small NTFS file kept in the file table counts a few bytes on disk'
 
 # A disk whose top already carries a .varveio-fs belongs to some record,
 # and the scenario cannot add it to this one. where.sh makes bin/NAME when
@@ -56,8 +53,9 @@ varve show lab/data/sub -o json
 stdin stdout
 exec jq -e --slurpfile refresh got.json '$refresh[0].observed_at as $at | $refresh[0].registration.observation.observed_at == $at and (.observation | .observed_at == $at and .source == "live" and .subtree.file_count == 2 and .subtree.size_bytes == 5005)'
 
-# Space on disk is what `du -s` gives the folder.
-exec sh du-total.sh lab/data
+# Space on disk is what the system gives the folder: `du -s`, or Windows
+# where there is no du.
+allocated lab/data
 cp stdout du-total.txt
 exec jq -r '.registration.observation.subtree.allocated_bytes' got.json
 cmp stdout du-total.txt

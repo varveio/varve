@@ -30,10 +30,11 @@ properties:
     format: int64
     minimum: 0
     description: >-
-      Entries that failed to read for another reason. In an
-      observation read from an inventory, also the entries its
-      listing could not read, wherever in what it lists they
-      are and for whatever reason (`InventoryResult.coverage`).
+      Entries that failed to read for another reason. In a
+      `truncated` observation read from an inventory, also the
+      entries its listing could not read, wherever in what it
+      lists they are and for whatever reason
+      (`InventoryResult.coverage`).
 example:
   permission_denied: 1
   nested_mount: 0
