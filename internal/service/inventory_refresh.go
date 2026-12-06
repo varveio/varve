@@ -342,6 +342,11 @@ func filesystemRefreshRefusal(metadata reader.Metadata) error {
 // nothing can measure: browsing counts its names and the usage report refuses it.
 const namesTier = "names"
 
+// linksTier is the metadata tier that opens each local entry for its link
+// count and device, as a Windows listing needs (swathlist); an entry whose
+// open failed has neither.
+const linksTier = "links"
+
 // collectedTier is the metadata tier the manifest says the listing read,
 // or "" when it says none.
 func collectedTier(metadata reader.Metadata) string {

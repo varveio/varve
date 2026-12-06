@@ -497,7 +497,7 @@ func TestFilesystemUsageSpace(t *testing.T) {
 
 // filesystemAnalysisClient serves the analysis of the Filesystem `work` from
 // one listing, and returns the record's inventory in use for a test to change.
-func filesystemAnalysisClient(t *testing.T, listing usageFilesystem) (*apiv1.ClientWithResponses, *inventoryInUse) {
+func filesystemAnalysisClient(t *testing.T, listing storage.StorageUsageSource) (*apiv1.ClientWithResponses, *inventoryInUse) {
 	t.Helper()
 
 	record := newTestRecord(t)
@@ -539,6 +539,48 @@ func (files usageFilesystem) Walk(_ context.Context, request swathlisting.WalkRe
 		}
 	}
 	return swathlisting.WalkSummary{Entries: int64(len(batch.Entries))}, emit(batch)
+}
+
+// linksFilesystem is a usageFilesystem listed at swath's links tier, which
+// can lose one entry's identity (usage.WalkedLinksLengths).
+type linksFilesystem []swathlisting.Entry
+
+func (linksFilesystem) BucketUsage(context.Context, storage.BucketRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+	return usage.Result{}, usage.Run{}, errors.New("no Bucket inventory")
+}
+
+func (files linksFilesystem) FilesystemUsage(ctx context.Context, _ storage.FilesystemRecord, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+	run := usage.Run{Objects: usage.WalkedLinksLengths(usageFilesystem(files), nil)}
+	result, err := usage.Compute(ctx, run, request.Usage)
+	return result, run, err
+}
+
+// TestUsageLeavingOutUnidentifiedEntries answers the usage of a Windows
+// drive's inventory, recorded full, that holds a locked file without its
+// link count and an entry of kind unknown: the figures count the readable
+// file alone, the coverage is truncated with no unread_entries_only, and
+// the kinds part lists the unknown entry as `other`, as listEntries does.
+func TestUsageLeavingOutUnidentifiedEntries(t *testing.T) {
+	client, _ := filesystemAnalysisClient(t, linksFilesystem{
+		{Kind: swathlisting.KindDir, Key: []byte("dir/"), AllocatedBytes: new(int64(0)), Links: new(uint32(1))},
+		{Kind: swathlisting.KindFile, Key: []byte("dir/DumpStack.log.tmp"), Size: new(int64(8192)), AllocatedBytes: new(int64(8192))},
+		{Kind: swathlisting.KindFile, Key: []byte("dir/ok.dll"), Size: new(int64(10)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1))},
+		{Kind: swathlisting.KindOther, Key: []byte("dir/pipe"), AllocatedBytes: new(int64(0)), Links: new(uint32(1))},
+		{Kind: swathlisting.KindUnknown, Key: []byte("dir/unknown")},
+	})
+	response, err := client.GetUsageWithResponse(t.Context(), "work", &apiv1.GetUsageParams{Path: new("dir"), Include: &everyUsagePart})
+	if err != nil || response.JSON200 == nil {
+		t.Fatalf("usage = %v, %v", response, err)
+	}
+	got := response.JSON200
+	if got.Coverage != apiv1.CoverageTruncated || got.UnreadEntriesOnly != nil || got.Subtree.FileCount == nil || *got.Subtree.FileCount != 1 ||
+		got.Subtree.SizeBytes == nil || *got.Subtree.SizeBytes != 10 {
+		t.Fatalf("usage = %s, want ok.dll alone, truncated without unread_entries_only", response.Body)
+	}
+	wantKinds := []apiv1.UsageKind{{Kind: apiv1.EntryKindFile, EntryCount: 2}, {Kind: apiv1.EntryKindOther, EntryCount: 2}}
+	if got.Kinds == nil || !slices.Equal(*got.Kinds, wantKinds) {
+		t.Fatalf("kinds = %+v, want 2 files and 2 others", got.Kinds)
+	}
 }
 
 // TestAnalysisPanelsCarrySpaceOnDisk sends a Filesystem's space on disk in

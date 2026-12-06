@@ -581,7 +581,7 @@ func checkWalkValidationFailureDuringUnwind(t *testing.T, wrap func(Scanner) Sca
 
 	objects := wrap(WalkedLengths(walker, nil))
 	_, err := Compute(t.Context(), Run{Objects: objects, PublishedAt: published}, Request{})
-	if !errors.Is(err, ErrLengthUnknown) {
-		t.Fatalf("err = %v, want %v from walk validation", err, ErrLengthUnknown)
+	if !errors.Is(err, ErrIdentityUnknown) {
+		t.Fatalf("err = %v, want %v from walk validation", err, ErrIdentityUnknown)
 	}
 }

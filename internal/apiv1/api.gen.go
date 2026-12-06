@@ -3258,8 +3258,10 @@ type MachineUsage struct {
 
 	// Coverage The coverage of the inventory read, its `result.coverage`:
 	// `truncated` when its listing left out anything, wherever in
-	// the storage that was. Every count and every known size of
-	// this usage is then a lower bound.
+	// the storage that was. It is also `truncated`, whatever that
+	// coverage, when this usage leaves out an entry under the path
+	// that the listing cannot identify. Every count and every known
+	// size of this usage is then a lower bound.
 	//
 	// The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`
@@ -4116,8 +4118,10 @@ type PathUsage struct {
 
 	// Coverage The coverage of the inventory read, its `result.coverage`:
 	// `truncated` when its listing left out anything, wherever in
-	// the storage that was. Every count and every known size of
-	// this usage is then a lower bound.
+	// the storage that was. It is also `truncated`, whatever that
+	// coverage, when this usage leaves out an entry under the path
+	// that the listing cannot identify. Every count and every known
+	// size of this usage is then a lower bound.
 	//
 	// The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`
@@ -4267,8 +4271,10 @@ type PathUsageFields struct {
 
 	// Coverage The coverage of the inventory read, its `result.coverage`:
 	// `truncated` when its listing left out anything, wherever in
-	// the storage that was. Every count and every known size of
-	// this usage is then a lower bound.
+	// the storage that was. It is also `truncated`, whatever that
+	// coverage, when this usage leaves out an entry under the path
+	// that the listing cannot identify. Every count and every known
+	// size of this usage is then a lower bound.
 	//
 	// The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`
@@ -5353,8 +5359,10 @@ type UsageFigures struct {
 
 	// Coverage The coverage of the inventory read, its `result.coverage`:
 	// `truncated` when its listing left out anything, wherever in
-	// the storage that was. Every count and every known size of
-	// this usage is then a lower bound.
+	// the storage that was. It is also `truncated`, whatever that
+	// coverage, when this usage leaves out an entry under the path
+	// that the listing cannot identify. Every count and every known
+	// size of this usage is then a lower bound.
 	//
 	// The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`

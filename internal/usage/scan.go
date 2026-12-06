@@ -146,7 +146,8 @@ func (counts *Tally) AddObject(key []byte, size int64) error {
 }
 
 // AddEntries counts Filesystem entries as WalkedLengths does, bounds
-// telling the directories on another device. Each must be Identified.
+// telling the directories on another device. Each must be Identified: one
+// that is not refuses the batch (ErrIdentityUnknown).
 func (counts *Tally) AddEntries(entries []listing.Entry, bounds *Bounds) error {
 	batch := entryBatch{lengths: true, entries: entries, classes: counts.classes, bounds: bounds}
 	if err := batch.check(); err != nil {

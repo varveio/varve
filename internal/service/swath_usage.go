@@ -320,11 +320,17 @@ func multiNameLimit(id extid.StorageID, inventory *extid.Payload) error {
 // listing kept to one filesystem stops where a refresh from it stops, at a
 // directory on another device than the root or without a device
 // (localfs.InventoryRootDevice, usage report.Bounds); any other listing is
-// counted whole.
+// counted whole. A listing at the links tier, which opens each entry for
+// its identity, leaves out an entry whose open failed; at any other tier a
+// file without its identity means the tier records none, as stat on
+// Windows, and the read is refused (usage.WalkedLengths).
 func usageObjects(ctx context.Context, lister swathsource.Inventory, metadata reader.Metadata, lengths bool) (usage.Scanner, error) {
 	bounds, err := measureBounds(ctx, lister, metadata, nil, nil)
 	if err != nil {
 		return nil, err
+	}
+	if lengths && collectedTier(metadata) == linksTier {
+		return usage.WalkedLinksLengths(lister, bounds), nil
 	}
 	if lengths {
 		return usage.WalkedLengths(lister, bounds), nil
@@ -351,6 +357,9 @@ func usageCause(cause error) error {
 	}
 	if errors.Is(cause, usage.ErrLengthUnknown) {
 		return apierr.New(apierr.CodeNotImplemented, "the inventory does not record the lengths needed for this usage report", nil)
+	}
+	if errors.Is(cause, usage.ErrIdentityUnknown) {
+		return apierr.New(apierr.CodeNotImplemented, "the inventory does not record the link counts needed for this usage report", nil)
 	}
 	if refusedUsage(cause) {
 		return refusedInventoryHandle(cause)
