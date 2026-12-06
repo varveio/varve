@@ -474,7 +474,7 @@ func TestListingProgress(t *testing.T) {
 	progress.clear()
 
 	want := "\r\x1b[2K  starting work · 0 entries · 1.0s elapsed · 0 entries/s (avg 0)" +
-		"\r\x1b[2K  listing work · 31,200 entries · 786 GiB · 2.0s elapsed · 31,200 entries/s (avg 3,120)" +
+		"\r\x1b[2K  listing work · 31,200 entries · 786 GiB · 2.0s elapsed · 3,120 entries/s (avg 3,120)" +
 		"\r\x1b[2K"
 	if out.String() != want {
 		t.Errorf("progress wrote %q, want %q", out.String(), want)
@@ -483,6 +483,63 @@ func TestListingProgress(t *testing.T) {
 	var none listingProgress
 	none.show(apiv1.Inventory{Status: apiv1.InventoryStatusPending}, began)
 	none.clear()
+}
+
+// TestListingProgressRateIsBetweenReports checks that the rate a frame
+// shows is that of the listing's last two progress reports, over their
+// own times: a frame drawn before the next report repeats it, where the
+// rate since the last frame would be 0 and then, at the report, many times
+// too high. It is the average instead when the attempt has no two reports
+// to measure between: at its first, after another attempt begins, after a
+// report whose time does not follow the last one's, and with no progress.
+func TestListingProgressRateIsBetweenReports(t *testing.T) {
+	began := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	report := func(attempt int, startedAfter time.Duration, entries int64, after time.Duration) apiv1.Inventory {
+		return apiv1.Inventory{
+			Status:           apiv1.InventoryStatusRunning,
+			Attempt:          &attempt,
+			AttemptStartedAt: &apiv1.Timestamp{Time: began.Add(startedAfter)},
+			Progress:         &apiv1.InventoryProgress{EntryCount: entries, UpdatedAt: apiv1.Timestamp{Time: began.Add(after)}},
+		}
+	}
+	silent := report(1, 0, 0, 0)
+	silent.Progress = nil
+	rate := func(fields []string) string { return fields[len(fields)-1] }
+
+	progress := listingProgress{slug: "work", began: began}
+	second := time.Second
+	frames := []struct {
+		name      string
+		inventory apiv1.Inventory
+		want      string
+	}{
+		{"first report", report(1, 0, 10000, 5*second), "2,000 entries/s (avg 2,000)"},
+		{"same report", report(1, 0, 10000, 5*second), "2,000 entries/s (avg 2,000)"},
+		{"second report", report(1, 0, 40000, 10*second), "6,000 entries/s (avg 4,000)"},
+		{"same report", report(1, 0, 40000, 10*second), "6,000 entries/s (avg 4,000)"},
+		{"no progress", silent, "0 entries/s (avg 0)"},
+		{"same report", report(1, 0, 40000, 10*second), "6,000 entries/s (avg 4,000)"},
+		{"third report", report(1, 0, 45000, 15*second), "1,000 entries/s (avg 3,000)"},
+		{"earlier time", report(1, 0, 48000, 12*second), "4,000 entries/s (avg 4,000)"},
+		{"after earlier time", report(1, 0, 54000, 14*second), "3,000 entries/s (avg 3,857)"},
+		{"fewer entries", report(1, 0, 500, 16*second), "31 entries/s (avg 31)"},
+		{"next attempt, more entries", report(2, 20*second, 600, 22*second), "300 entries/s (avg 300)"},
+		{"its second report", report(2, 20*second, 1000, 24*second), "200 entries/s (avg 250)"},
+	}
+	for _, frame := range frames {
+		if got := rate(progress.fields(frame.inventory, began)); got != frame.want {
+			t.Errorf("%s: rate %q, want %q", frame.name, got, frame.want)
+		}
+	}
+
+	// A report no frame drew still counts: the rate is between the last
+	// two the wait received.
+	missed := listingProgress{slug: "work", began: began}
+	missed.fields(report(1, 0, 100, 5*second), began)
+	missed.observe(report(1, 0, 400, 10*second))
+	if got, want := rate(missed.fields(report(1, 0, 450, 15*second), began)), "10 entries/s (avg 30)"; got != want {
+		t.Errorf("after a report no frame drew: rate %q, want %q", got, want)
+	}
 }
 
 // TestFrameLine checks that a frame leaves out the whole fields that
