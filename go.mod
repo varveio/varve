@@ -21,7 +21,7 @@ require (
 	github.com/testcontainers/testcontainers-go/modules/fakegcsserver v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/localstack v0.45.0
 	github.com/varveio/seekparquet/go v0.4.0
-	github.com/varveio/swath v0.5.0-rc.5.0.20261206113543-8840e90b414b
+	github.com/varveio/swath v0.5.0-rc.6
 	go.yaml.in/yaml/v3 v3.0.6
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/net v0.63.0
