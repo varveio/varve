@@ -268,7 +268,7 @@ at a server, writes go to the server's record
 
 - **Built for large buckets.** Listing is powered by
   [Swath](https://github.com/varveio/swath), which splits key ranges dynamically
-  across parallel workers. Its [field guide](https://swath.varve.io/field-guide/)
+  across parallel workers. Its [field guide](https://varve.io/swath/field-guide/)
   follows a run that listed 37M NOAA objects in 60.9 s on a 4-vCPU cloud VM.
   Swath listed 1.09B objects in 238 s on a 64-vCPU GCP `n4-highcpu-64` VM
   in the [`sentinel-cogs` run](https://github.com/varveio/swath/blob/v0.5.0-rc.4/docs/measurements/listing-runs.md#sentinel-cogs-2026-11-17).
