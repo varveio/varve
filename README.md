@@ -1,6 +1,6 @@
 # Varve
 
-**Storage inventory and metadata record for S3, GCS, Azure, and filesystems — `du`, estimated prefix costs, filename templates, and inheritable tags over Parquet and SQLite. Read-only, one Go binary.**
+**Storage inventory and metadata record for S3, GCS, Azure, and filesystems. Read-only, one Go binary.**
 
 Varve can read a folder or bucket prefix live, or save a listing as an inventory
 (sorted Parquet files on your machine) so repeat queries run offline. You can see
