@@ -29,13 +29,21 @@ gh() {
             [[ $* == *"--notes-file $RUNNER_TEMP/full-history.md"* && $* != *--prerelease* ]] || return 1
             diff <(git log --format='- %s (%h)' "$GITHUB_SHA") <(tail -n +3 full-history.md) || return 1
         fi
+        [[ ! -e lag ]] || cp releases stale
         jq --arg tag "$GITHUB_REF_NAME" --arg kind "$KIND" \
             '. + [{id:42,tag_name:$tag,draft:true,prerelease:($kind == "rc"),body:"Generated PR notes"}]' releases > new
         mv new releases
         ;;
     "api --paginate")
         case $3 in
-        */releases\?*) cat releases ;;
+        */releases\?*)
+            # While lag counts down, the list still lacks the new draft.
+            if [[ -e stale && $(cat lag) -gt 0 ]]; then
+                echo $(($(cat lag) - 1)) > lag
+                cat stale
+            else
+                cat releases
+            fi ;;
         */42/assets\?*) cat assets ;;
         *) return 1 ;;
         esac ;;
@@ -135,6 +143,10 @@ jq 'map(select(.id != 42))' releases > new
 mv new releases
 echo '[]' > assets
 export KIND=final GITHUB_REF_NAME=v1.2.0
-"$scripts/draft.sh" prepare dist final
+# The list lacks the new draft the first two times it is asked.
+echo 2 > lag
+DRAFT_LIST_WAIT=0 "$scripts/draft.sh" prepare dist final
+[[ $(cat lag) == 0 ]]
+rm lag stale
 jq -e 'any(.[]; .id == 42 and .draft and .prerelease == false)' releases >/dev/null
 reject "$scripts/draft.sh" publish 42 "$snapshot"
