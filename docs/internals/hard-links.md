@@ -64,7 +64,7 @@ For the corresponding Swath tally and listing columns, use the versions selected
 [go.mod](../../go.mod). The release script updates these references when it changes
 those dependencies.
 
-- `github.com/varveio/swath@v0.5.0-rc.4` supplies the reader and tally.
+- `github.com/varveio/swath@v0.5.0-rc.6` supplies the reader and tally.
 - `github.com/varveio/seekparquet/go@v0.4.0` and `github.com/parquet-go/parquet-go@v0.33.0` supply the listing format and Parquet implementation.
 
 Identity also helps recover the on-disk spelling of a name. That check must distinguish
