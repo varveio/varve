@@ -1,6 +1,7 @@
 # Getting started
 
-Find out which parts of the public 1000 Genomes bucket cost the most to store.
+Find out which parts of the public 1000 Genomes bucket cost the most to store,
+then record who owns one and see how much has no owner.
 
 ## Before you begin
 
@@ -81,11 +82,9 @@ With `--sort cost`, the most expensive prefix comes first. Here
 You can run `du` again offline because it reads the inventory in use.
 See [The source of a figure](../concepts/source-of-a-figure.md).
 
-## Next
+## 5. Describe a prefix
 
-### Track the owner of a prefix
-
-List the children of `phase3/` to choose a prefix to tag.
+List the children of `phase3/` to choose a prefix to describe.
 
 <!-- example: continue -->
 ```console
@@ -98,13 +97,12 @@ integrated_sv_map/  prefix               1,183  588.2 GiB  3907d ago
 
 > **Note** In the `KIND` column, `object_and_prefix` means an object's key is also a prefix for other keys. Here the bucket has an object named `phase3/data/` and other objects whose keys start with `phase3/data/`.
 
-Under `phase3/`, most of the bytes are in `data/`. The rest are in
-`integrated_sv_map/`.
+Most of the bytes under `phase3/` are in `data/`, and the rest are in
+`integrated_sv_map/`. Describe their parent prefix, including the final
+slash in `1000genomes:phase3/`.
 
-Suppose Dana looks after both parts of Phase 3. Use their parent prefix
-for the owner tag, including the final slash in `1000genomes:phase3/`.
-
-Giving this prefix a description registers its address. Varve saves the description and owner in your local record.
+Giving a prefix a description registers its address. Varve saves the
+description in your local record and writes nothing to the bucket.
 
 <!-- example: continue -->
 ```console
@@ -116,7 +114,20 @@ Registered:     2026-12-03 17:09 UTC
 …
 ```
 
-Record Dana as the owner of the prefix.
+Search for words from the description to find the prefix again. `--in`
+keeps the search inside the bucket.
+
+<!-- example: continue -->
+```console
+$ varve search 'Genomes Project' --in 1000genomes:
+PATH                 KIND      FILES       SIZE  REFRESHED
+1000genomes:phase3/  prefix  280,114  235.6 TiB  0s ago
+```
+
+## 6. Record its owner
+
+Suppose Dana looks after Phase 3. Tag the prefix with Dana as its owner.
+Tags apply to everything below the prefix.
 
 <!-- example: continue -->
 ```console
@@ -127,27 +138,7 @@ Tags:           owner=dana
 …
 ```
 
-Find the prefix by its owner tag.
-
-<!-- example: continue -->
-```console
-$ varve find 1000genomes: --tag owner=dana
-PATH                 KIND      FILES       SIZE  REFRESHED
-1000genomes:phase3/  prefix  280,114  235.6 TiB  0s ago
-```
-
-Use `find` when you remember the owner. If you remember words from the
-description, search for those words in the bucket.
-
-<!-- example: continue -->
-```console
-$ varve search 'Genomes Project' --in 1000genomes:
-PATH                 KIND      FILES       SIZE  REFRESHED
-1000genomes:phase3/  prefix  280,114  235.6 TiB  0s ago
-```
-
-Use `--in` to keep the search inside the bucket. For the other fields
-you can search, see the [search reference](../reference/cli/search.md).
+## 7. See owned and unowned space
 
 Total the bucket by owner.
 
@@ -163,10 +154,11 @@ stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may
 
 Dana's row gives the size and monthly cost of the prefix you tagged.
 The `—` under `VALUE` marks the 461.2 TiB that still has no owner
-in your record.
+in your record. The two rows add up to the bucket total.
 
-### More guides
+## Next
 
-- [Add a disk](add-a-disk.md)
-- [Add a bucket](add-a-bucket.md)
 - [Find registered paths](find-paths.md)
+- [Total sizes by owner](total-by-owner.md)
+- [Add a bucket](add-a-bucket.md)
+- [Add a disk](add-a-disk.md)

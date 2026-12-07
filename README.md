@@ -10,7 +10,7 @@ Attach free-text descriptions and inheritable tags to any path to record what it
 for and who owns it; they live in a separate local SQLite record and survive
 re-listing. See everything untagged in its own row, or run `varve summary` to
 collapse tens of thousands of repetitive file names into readable templates. Varve
-never modifies your storage or reads file contents.
+never modifies your buckets or files, and never reads file contents.
 
 ![varve du 1000genomes: adaptive prefix tree with sizes, share bars, newest dates, monthly cost estimates, and registered paths for the 697 TiB public 1000 Genomes bucket](docs/guide/images/du-1000genomes.png)
 
@@ -84,10 +84,13 @@ note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
 The folder rows, including those omitted here, account for 477,695 files.
 The bucket total includes 19 more objects directly at the root.
 
-The $16,411 monthly estimate uses the first list-price tier for every byte.
-Tiered S3 pricing would be lower at this size. The estimate leaves out
-requests, retrieval, egress, and discounts
-([what a cost figure means](docs/concepts/cost-estimates.md)).
+1000 Genomes is an AWS Open Data bucket, shown here at the S3 Standard list
+price. The $16,411 monthly estimate uses the first price tier for every byte.
+Tiered S3 pricing would be lower at this size.
+
+`COST/MO` prices current objects only. It leaves out noncurrent versions,
+incomplete multipart uploads, GCS soft-deleted objects, requests, retrieval,
+egress, and discounts ([what a cost figure means](docs/concepts/cost-estimates.md)).
 
 ### Describe and tag any prefix
 
@@ -271,7 +274,7 @@ at a server, writes go to the server's record
   across parallel workers. Its [field guide](https://varve.io/swath/field-guide/)
   follows a run that listed 37M NOAA objects in 60.9 s on a 4-vCPU cloud VM.
   Swath listed 1.09B objects in 238 s on a 64-vCPU GCP `n4-highcpu-64` VM
-  in the [`sentinel-cogs` run](https://github.com/varveio/swath/blob/v0.5.0-rc.4/docs/measurements/listing-runs.md#sentinel-cogs-2026-11-17).
+  in the [`sentinel-cogs` run](https://github.com/varveio/swath/blob/v0.5.0-rc.6/docs/measurements/listing-runs.md#sentinel-cogs-2026-11-17).
 - **Direct prefix reads over plain Parquet.** Listings use the draft
   [SeekParquet](https://github.com/varveio/seekparquet) profile we built to store
   only names and metadata in sorted, key-disjoint Parquet parts. Varve uses
@@ -284,7 +287,8 @@ at a server, writes go to the server's record
 - **Read-only, offline, one Go binary.** Varve lists names and metadata
   without reading file contents or moving or deleting files. A locally saved
   listing works offline. Apache-2.0, no sign-up, no telemetry, everything stays on your
-  machine (v0.1, tested on Linux and macOS; builds for Linux, macOS, and Windows).
+  machine (v0.1, tested in CI on Linux, macOS, and Windows amd64; released for
+  amd64 and arm64).
 - **Record + inventory.** The record tracks registered paths, descriptions, and
   tags. An inventory saves a listing for repeated or offline reads. On a
   filesystem or [supported bucket](docs/guide/see-sizes.md#buckets-you-can-read-live) with live listing on, you can also read sizes and estimated bucket costs directly
