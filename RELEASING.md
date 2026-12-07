@@ -12,8 +12,7 @@ company's Apple Developer account.
 ## Prepare the dependencies
 
 A Varve release uses published Swath and SeekParquet tags. Prefer a stable
-Swath tag for a final. `v0.1.0` uses the candidate `v0.5.0-rc.6`, since Swath
-0.5 has no stable tag yet. Choose the published Swath and SeekParquet tags,
+Swath tag for a final. Choose the published Swath and SeekParquet tags,
 then run the [dependency update](scripts/release/after-dependency-tags.sh) in a
 clean checkout before selecting the Varve commit.
 
@@ -22,7 +21,7 @@ read -rp 'Swath tag: ' swath_tag
 read -rp 'SeekParquet tag: ' seekparquet_tag
 scripts/release/after-dependency-tags.sh "$swath_tag" "$seekparquet_tag"
 go list -m github.com/varveio/swath github.com/varveio/seekparquet/go
-git diff -- go.mod go.sum THIRD_PARTY_NOTICES docs/internals/hard-links.md
+git diff -- go.mod go.sum THIRD_PARTY_NOTICES
 ```
 
 Review the resolved versions, sums, notices and hard-link documentation.
@@ -38,7 +37,7 @@ If it names a candidate, say so in the release notes.
 
    ```bash
    repo=varveio/varve
-   tag=v0.1.0-rc.2
+   tag=vX.Y.Z-rc.N
    git fetch origin main
    release_commit=$(git rev-parse 'origin/main^{commit}')
    scripts/release/main-ci.sh "$repo" "$release_commit"
@@ -139,7 +138,7 @@ reported version and short commit against the pushed tag and SHA.
 ## Cut a final
 
 1. Prepare the dependencies. Follow steps 1–3 under **Cut a release
-   candidate**, setting `tag=v0.1.0` (or the intended final) before tagging.
+   candidate**, setting `tag=vX.Y.Z` before tagging.
    RC and final tags can name the same qualified commit.
 2. Wait for **verify** to succeed. Open the draft in **Releases**. Its
    pre-release box is clear. GitHub generates notes from the previous lower
@@ -176,14 +175,13 @@ reported version and short commit against the pushed tag and SHA.
 
 ## Update the website
 
-Redeploy the website after publication. The site renders this repository's docs
-at build time. For a final, set `VARVE_DOCS_REF` to the exact final tag in the
-website build environment before redeploying. Open [varve.io/docs](https://varve.io/docs)
-and check a page against the released revision.
+A release needs no website change. The site renders this repository's docs
+from `main` at build time, and its install steps and these docs download from
+`/releases/latest/download/…`, which GitHub points at the newest published
+stable release.
 
-Share the tag-specific release or asset URL for a candidate. GitHub reserves
-`/releases/latest` and `/releases/latest/download/…` for a published stable
-release. Until the first stable release, those URLs have no stable target.
+Share the tag-specific release or asset URL for a candidate: `/releases/latest`
+never points at one.
 
 ## Recover a failed release
 

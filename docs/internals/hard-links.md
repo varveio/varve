@@ -60,12 +60,11 @@ On macOS, firmlink verification checks whether two directory lookups reach the s
 directory on the Data volume. This use of file identity is independent of measurement.
 [Firmlink verification](../../internal/mounts/bootdisk.go)
 
-For the corresponding Swath tally and listing columns, use the versions selected in
-[go.mod](../../go.mod). The release script updates these references when it changes
-those dependencies.
+For the corresponding Swath tally and listing columns, read the versions that
+[go.mod](../../go.mod) selects:
 
-- `github.com/varveio/swath@v0.5.0-rc.6` supplies the reader and tally.
-- `github.com/varveio/seekparquet/go@v0.4.0` and `github.com/parquet-go/parquet-go@v0.33.0` supply the listing format and Parquet implementation.
+- `github.com/varveio/swath` supplies the reader and tally.
+- `github.com/varveio/seekparquet/go` and `github.com/parquet-go/parquet-go` supply the listing format and Parquet implementation.
 
 Identity also helps recover the on-disk spelling of a name. That check must distinguish
 two surviving hard links from two spellings of one name. See
