@@ -84,13 +84,9 @@ note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
 The folder rows, including those omitted here, account for 477,695 files.
 The bucket total includes 19 more objects directly at the root.
 
-1000 Genomes is an AWS Open Data bucket, shown here at the S3 Standard list
-price. The $16,411 monthly estimate uses the first price tier for every byte.
-Tiered S3 pricing would be lower at this size.
-
-`COST/MO` prices current objects only. It leaves out noncurrent versions,
-incomplete multipart uploads, GCS soft-deleted objects, requests, retrieval,
-egress, and discounts ([what a cost figure means](docs/concepts/cost-estimates.md)).
+`COST/MO` estimates monthly storage for current objects at S3 list price,
+excluding older versions, requests, egress, and discounts
+([how costs are estimated](docs/concepts/cost-estimates.md)).
 
 ### Describe and tag any prefix
 
