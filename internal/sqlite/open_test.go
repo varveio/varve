@@ -818,16 +818,12 @@ func TestQueryPathsDirectoryPathRangeUsesCanonicalContainment(t *testing.T) {
 	}
 }
 
-func TestTagKeyChunksSplitAtSQLiteParameterBoundaryAndDeduplicateValues(t *testing.T) {
+func TestEffectiveTagFilterDeduplicatesValues(t *testing.T) {
 	requested := make(map[string][]string, tagKeyQueryChunkSize+1)
 	for index := 0; index <= tagKeyQueryChunkSize; index++ {
 		requested[fmt.Sprintf("key-%04d", index)] = []string{"accepted", "accepted"}
 	}
 	filter := newEffectiveTagFilter(requested)
-	chunks := tagKeyChunks(filter)
-	if len(chunks) != 2 || len(chunks[0]) != tagKeyQueryChunkSize || len(chunks[1]) != 1 {
-		t.Fatalf("tag key chunks = %#v", chunks)
-	}
 	for _, key := range filter {
 		if len(key.Accepted) != 1 {
 			t.Fatalf("accepted values for %q = %#v", key.Key, key.Accepted)
@@ -845,12 +841,14 @@ func TestPageTagPairChunksSplitAtSQLiteParameterBoundary(t *testing.T) {
 
 func TestDrainFilteredCandidatePathsClosesCursorBeforeReturn(t *testing.T) {
 	rows := &fakeCandidatePathRows{paths: []string{"a/", "b/"}}
-	request := storage.PathQuery{Tags: map[string][]string{"team": {"core"}}, Limit: 1}
-	scan := filteredPathScan{Request: request, Filter: newEffectiveTagFilter(request.Tags)}
+	scan := filteredPathScan{Request: storage.PathQuery{Limit: 1}}
 	resource := selectedStorage{StoragePK: 7}
-	direct := directTagIndex{"": {"team": "core"}}
+	consider := func(path string, _ *candidateValues) error {
+		scan.consider(resource, path)
+		return nil
+	}
 
-	if err := drainFilteredCandidatePaths(rows, &scan, resource, direct); err != nil {
+	if err := drainFilteredCandidatePaths(rows, candidateColumns{}, consider); err != nil {
 		t.Fatal(err)
 	}
 	if !rows.closed {

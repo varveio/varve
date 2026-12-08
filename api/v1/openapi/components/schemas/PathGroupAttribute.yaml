@@ -1,0 +1,39 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental, with `group_attributes`. The values one attribute key
+  has on the paths of a group's value. Each path counts once, nested or
+  not, whatever rule its storage uses for sizes.
+required: [count, other_count, sum, min, max]
+properties:
+  count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The paths whose value is a number. Their mean is `sum` divided by this.
+  other_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The paths that carry the key with a string or a boolean, which add nothing.
+  sum:
+    type: number
+    format: double
+    nullable: true
+    description: The number values added up; null when `count` is 0.
+  min:
+    type: number
+    format: double
+    nullable: true
+    description: The least number value; null when `count` is 0.
+  max:
+    type: number
+    format: double
+    nullable: true
+    description: The greatest number value; null when `count` is 0.
+example:
+  count: 12
+  other_count: 0
+  sum: 5400.5
+  min: 12.5
+  max: 1800

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/pathquery"
 )
 
 // measuredAfterNamed is how many of the registered paths measured after an
@@ -84,9 +85,16 @@ func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filt
 		ids := []apiv1.StorageID{id}
 		filter.StorageIds = &ids
 	}
-	filter.ObservedAt = after(filter.ObservedAt, listed)
+	// A Timestamp has nanosecond precision, so the first instant after
+	// listed is a nanosecond later.
+	refreshed := timeTerm("refreshed", ">=", listed.Add(time.Nanosecond))
+	text := refreshed
+	if filter.Query != nil {
+		text = pathquery.And(*filter.Query, refreshed)
+	}
+	filter.Query = &text
 	limit := 1000
-	sort := apiv1.PathSortPath
+	sort := "path"
 	query := apiv1.PathQuery{Filter: &filter, Limit: &limit, Sort: &sort}
 
 	var count int
@@ -120,22 +128,6 @@ func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filt
 // refresh of a folder.
 func ofInventory(observation *apiv1.Observation, inventory *apiv1.InventoryID) bool {
 	return observation != nil && inventory != nil && observation.InventoryID != nil && *observation.InventoryID == *inventory
-}
-
-// after narrows window to the instants after listed. A Timestamp has
-// nanosecond precision, so the first instant after listed is a nanosecond
-// later.
-func after(window *apiv1.TimeRange, listed time.Time) *apiv1.TimeRange {
-	narrowed := apiv1.TimeRange{}
-	if window != nil {
-		narrowed = *window
-	}
-	first := listed.Add(time.Nanosecond)
-	if narrowed.Gte == nil || narrowed.Gte.Time.Before(first) {
-		narrowed.Gte = &apiv1.Timestamp{Time: first}
-	}
-
-	return &narrowed
 }
 
 // measuredAfterName is a path the note names: relative to scope when it is

@@ -76,7 +76,7 @@ as a marked flag is. Marked in this release:
 | the status view of the record (`view=status` of `getRecord`) | `status --include`, `--under`, `--tag`, and the whole `status` member of `status -o json` even without those flags |
 | counting a value's paths by its effective basis (`basis: effective` of `listTagValues`) | `tag --list KEY`, which has no mark: its PATHS counts by that basis. `tag --list` without KEY is stable |
 | the order of registered paths (`sort` and `direction` of `listPaths`) | `paths --sort`, `--reverse` |
-| the newer orders (`EntrySort`: `registered_at`, `issue`, `tags`; `PathListSort`: `kind`, `tags`) | the words `registered`, `issue` and `tags` of `ls --sort`, which has no mark: its words `name`, `kind`, `size`, `on-disk`, `file-size`, `files` and `modified` are stable; and the words `kind` and `tags` of `paths --sort`, which is marked whole (the row above) |
+| the newer orders (`EntrySort`: `registered_at`, `issue`, `tags`; `PathListSort`: `kind`, `tags`) | the words `registered`, `issue` and `tags` of `ls --sort`, which has no mark: its words `name`, `kind`, `size`, `on_disk`, `file_size`, `files` and `modified` are stable; and the words `kind` and `tags` of `paths --sort`, which is marked whole (the row above) |
 | the path map | `VARVE_PATH_MAP` |
 
 Plain `status` has a stable invocation and exit codes. Its table text may change in a patch release.

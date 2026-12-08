@@ -1,0 +1,2423 @@
+{
+ "now": "2026-12-07T12:00:00Z",
+ "rows": [
+  {
+   "query": "sigma chr21",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 5,
+     "kind": "word"
+    },
+    {
+     "start": 6,
+     "end": 11,
+     "kind": "word"
+    }
+   ],
+   "filter": {
+    "terms": [
+     "sigma",
+     "chr21"
+    ]
+   }
+  },
+  {
+   "query": "\"exit code\" done",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "word"
+    },
+    {
+     "start": 12,
+     "end": 16,
+     "kind": "word"
+    }
+   ],
+   "filter": {
+    "terms": [
+     "exit code",
+     "done"
+    ]
+   }
+  },
+  {
+   "query": "env:prod,dev",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 12,
+     "kind": "term",
+     "field": "env"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "env": [
+      "prod",
+      "dev"
+     ]
+    }
+   }
+  },
+  {
+   "query": "env:prod env:dev",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 8,
+     "kind": "term",
+     "field": "env"
+    },
+    {
+     "start": 9,
+     "end": 16,
+     "kind": "term",
+     "field": "env"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "env": [
+      "prod"
+     ]
+    },
+    "matches_nothing": true,
+    "condition": "env in []"
+   }
+  },
+  {
+   "query": "-owner:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 8,
+     "kind": "term",
+     "field": "owner",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "missing_tags": [
+     "owner"
+    ]
+   }
+  },
+  {
+   "query": "\"size\":big",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 10,
+     "kind": "term",
+     "field": "\"size\""
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "size": [
+      "big"
+     ]
+    }
+   }
+  },
+  {
+   "query": "s3://bucket/x",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "s3"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "s3": [
+      "//bucket/x"
+     ]
+    }
+   }
+  },
+  {
+   "query": "env:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 5,
+     "kind": "term",
+     "field": "env"
+    }
+   ],
+   "filter": {
+    "condition": "env exists"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "env": "prod"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "-stage:tmp",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 10,
+     "kind": "term",
+     "field": "stage",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT stage = \"tmp\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "stage": "tmp"
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {
+      "stage": "keep"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "pipeline:my-*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "pipeline"
+    }
+   ],
+   "filter": {
+    "condition": "pipeline = glob \"my-*\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "pipeline": "my-core"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {
+      "pipeline": "snakemake"
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "@task.exit-code:137,143",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 23,
+     "kind": "term",
+     "field": "@task.exit-code"
+    }
+   ],
+   "filter": {
+    "condition": "@task.exit-code in [137, \"137\", 143, \"143\"]"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "task.exit-code": 137
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "task.exit-code": "143"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "task.exit-code": 1
+     },
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "@n:\u003e5",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 5,
+     "kind": "term",
+     "field": "@n"
+    }
+   ],
+   "filter": {
+    "condition": "@n \u003e 5"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "n": 9
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "n": "9"
+     },
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "n": 5
+     },
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "@cpu:10..100",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 12,
+     "kind": "term",
+     "field": "@cpu"
+    }
+   ],
+   "filter": {
+    "condition": "@cpu \u003e= 10 AND @cpu \u003c= 100"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "cpu": 10
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "cpu": 100
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "cpu": 101
+     },
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "@finished:\u003e=2026-11-01",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 22,
+     "kind": "term",
+     "field": "@finished"
+    }
+   ],
+   "filter": {
+    "condition": "@finished \u003e= \"2026-11-01\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "finished": "2026-11-02"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "finished": "2026-10-31"
+     },
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "finished": 5
+     },
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "@cached:true",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 12,
+     "kind": "term",
+     "field": "@cached"
+    }
+   ],
+   "filter": {
+    "condition": "@cached in [true, \"true\"]"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "cached": true
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "cached": "true"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "cached": false
+     },
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "@name:\"137\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "@name"
+    }
+   ],
+   "filter": {
+    "condition": "@name = \"137\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "name": "137"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "name": 137
+     },
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "-@error:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 9,
+     "kind": "term",
+     "field": "@error",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT @error exists"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "error": "oom"
+     },
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "@status:fail*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "@status"
+    }
+   ],
+   "filter": {
+    "condition": "@status = glob \"fail*\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "status": "failed"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "status": 5
+     },
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "path:runs/*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "path"
+    }
+   ],
+   "filter": {
+    "condition": "path = glob \"runs/*\""
+   },
+   "paths": [
+    {
+     "path": "runs/a/b",
+     "tags": {},
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "other/runs/a",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "path:*.log",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 10,
+     "kind": "term",
+     "field": "path"
+    }
+   ],
+   "filter": {
+    "condition": "path = glob \"*.log\""
+   },
+   "paths": [
+    {
+     "path": "a/b.log",
+     "tags": {},
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "a/b.log.gz",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "path:*tmp*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 10,
+     "kind": "term",
+     "field": "path"
+    }
+   ],
+   "filter": {
+    "condition": "path = glob \"*tmp*\""
+   },
+   "paths": [
+    {
+     "path": "a/tmp/b",
+     "tags": {},
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "a/b",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "path:runs/*/work/*.log",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 22,
+     "kind": "term",
+     "field": "path"
+    }
+   ],
+   "filter": {
+    "condition": "path = glob \"runs/*/work/*.log\""
+   },
+   "paths": [
+    {
+     "path": "runs/1/work/x.log",
+     "tags": {},
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "runs/1/x.log",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "path:a\\*b",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 9,
+     "kind": "term",
+     "field": "path"
+    }
+   ],
+   "filter": {
+    "condition": "path = \"a*b\""
+   },
+   "paths": [
+    {
+     "path": "a*b",
+     "tags": {},
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "axb",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "-path:*tmp*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "path",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT path = glob \"*tmp*\""
+   },
+   "paths": [
+    {
+     "path": "a/tmp/b",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "a/b",
+     "tags": {},
+     "attributes": {},
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "(env:prod OR @task.exit-code:137)",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 33,
+     "kind": "group"
+    }
+   ],
+   "filter": {
+    "condition": "env = \"prod\" OR @task.exit-code in [137, \"137\"]"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "env": "prod"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {
+      "task.exit-code": 137
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {
+      "env": "dev"
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "env:prod OR env:dev",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 19,
+     "kind": "group"
+    }
+   ],
+   "filter": {
+    "condition": "env = \"prod\" OR env = \"dev\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "env": "dev"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {
+      "env": "test"
+     },
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "-(env:prod stage:tmp)",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 21,
+     "kind": "group",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT (env = \"prod\" AND stage = \"tmp\")"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "env": "prod",
+      "stage": "tmp"
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {
+      "env": "prod"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "env:prod AND -stage:tmp",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 8,
+     "kind": "term",
+     "field": "env"
+    },
+    {
+     "start": 13,
+     "end": 23,
+     "kind": "term",
+     "field": "stage",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "env": [
+      "prod"
+     ]
+    },
+    "condition": "NOT stage = \"tmp\""
+   }
+  },
+  {
+   "query": "size:\u003e10GiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "size"
+    }
+   ],
+   "filter": {
+    "shown_bytes": {
+     "gte": 10737418241
+    }
+   }
+  },
+  {
+   "query": "size:1GiB..2GiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 15,
+     "kind": "term",
+     "field": "size"
+    }
+   ],
+   "filter": {
+    "shown_bytes": {
+     "gte": 1073741824,
+     "lt": 2147483649
+    }
+   }
+  },
+  {
+   "query": "size:\u003c=1.5K size:\u003e=1K",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "size"
+    },
+    {
+     "start": 12,
+     "end": 21,
+     "kind": "term",
+     "field": "size"
+    }
+   ],
+   "filter": {
+    "shown_bytes": {
+     "gte": 1024,
+     "lt": 1537
+    }
+   }
+  },
+  {
+   "query": "modified:\u003cnow-90d",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 17,
+     "kind": "term",
+     "field": "modified"
+    }
+   ],
+   "filter": {
+    "last_modified_at": {
+     "lt": "2026-09-08T12:00:00Z"
+    }
+   }
+  },
+  {
+   "query": "registered:2026-11-01",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 21,
+     "kind": "term",
+     "field": "registered"
+    }
+   ],
+   "filter": {
+    "registered_at": {
+     "gte": "2026-11-01T00:00:00Z",
+     "lt": "2026-11-02T00:00:00Z"
+    }
+   }
+  },
+  {
+   "query": "refreshed:\u003e=2026-12-01T00:00:00Z",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 32,
+     "kind": "term",
+     "field": "refreshed"
+    }
+   ],
+   "filter": {
+    "observed_at": {
+     "gte": "2026-12-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "query": "10:30",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 5,
+     "kind": "term",
+     "field": "10"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "10": [
+      "30"
+     ]
+    }
+   }
+  },
+  {
+   "query": "a b OR c",
+   "error": {
+    "start": 4,
+    "end": 6
+   }
+  },
+  {
+   "query": "café a OR b",
+   "error": {
+    "start": 7,
+    "end": 9
+   }
+  },
+  {
+   "query": "env:prod OR word",
+   "error": {
+    "start": 12,
+    "end": 16
+   }
+  },
+  {
+   "query": "-tmp",
+   "error": {
+    "start": 0,
+    "end": 4
+   }
+  },
+  {
+   "query": "or",
+   "error": {
+    "start": 0,
+    "end": 2
+   }
+  },
+  {
+   "query": "modified:\u003c90d",
+   "error": {
+    "start": 10,
+    "end": 13
+   }
+  },
+  {
+   "query": "size:90d",
+   "error": {
+    "start": 5,
+    "end": 8
+   }
+  },
+  {
+   "query": "size:large",
+   "error": {
+    "start": 0,
+    "end": 10
+   }
+  },
+  {
+   "query": "-files:many",
+   "error": {
+    "start": 0,
+    "end": 11
+   }
+  },
+  {
+   "query": "modified:yesterday",
+   "error": {
+    "start": 0,
+    "end": 18
+   }
+  },
+  {
+   "query": "refreshed:stale",
+   "error": {
+    "start": 0,
+    "end": 15
+   }
+  },
+  {
+   "query": "is:file",
+   "error": {
+    "start": 0,
+    "end": 3
+   }
+  },
+  {
+   "query": "(a:b",
+   "error": {
+    "start": 0,
+    "end": 1
+   }
+  },
+  {
+   "query": "a:b)",
+   "error": {
+    "start": 3,
+    "end": 4
+   }
+  },
+  {
+   "query": "x:",
+   "error": {
+    "start": 1,
+    "end": 2
+   }
+  },
+  {
+   "query": "env:\u003e",
+   "error": {
+    "start": 4,
+    "end": 5
+   }
+  },
+  {
+   "query": "env:\u003e=",
+   "error": {
+    "start": 4,
+    "end": 6
+   }
+  },
+  {
+   "query": "size:\u003e",
+   "error": {
+    "start": 5,
+    "end": 6
+   }
+  },
+  {
+   "query": "size:\u003e=",
+   "error": {
+    "start": 5,
+    "end": 7
+   }
+  },
+  {
+   "query": "x:a,,b",
+   "error": {
+    "start": 3,
+    "end": 4
+   }
+  },
+  {
+   "query": "\"unclosed",
+   "error": {
+    "start": 0,
+    "end": 9
+   }
+  },
+  {
+   "query": "@n:1..x",
+   "error": {
+    "start": 0,
+    "end": 7
+   }
+  },
+  {
+   "query": "@n:\u003e1,2",
+   "error": {
+    "start": 0,
+    "end": 7
+   }
+  },
+  {
+   "query": "OR a:b",
+   "error": {
+    "start": 0,
+    "end": 2
+   }
+  },
+  {
+   "query": "a:b AND",
+   "error": {
+    "start": 4,
+    "end": 7
+   }
+  },
+  {
+   "query": "((((((a:b))))))",
+   "error": {
+    "start": 5,
+    "end": 6
+   }
+  },
+  {
+   "query": "()",
+   "error": {
+    "start": 0,
+    "end": 2
+   }
+  },
+  {
+   "query": "   ",
+   "error": {
+    "start": -1,
+    "end": -1
+   }
+  },
+  {
+   "query": "@task.exit-code:137,*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 21,
+     "kind": "term",
+     "field": "@task.exit-code"
+    }
+   ],
+   "filter": {
+    "condition": "@task.exit-code exists"
+   },
+   "paths": [
+    {
+     "path": "a",
+     "tags": {},
+     "attributes": {
+      "task.exit-code": 0
+     },
+     "matches": true
+    },
+    {
+     "path": "b",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "size:\u003e9223372036854775807",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 25,
+     "kind": "term",
+     "field": "size"
+    }
+   ],
+   "filter": {
+    "matches_nothing": true,
+    "condition": "size in []"
+   }
+  },
+  {
+   "query": "size:\u003c=9223372036854775807",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 26,
+     "kind": "term",
+     "field": "size"
+    }
+   ],
+   "filter": {
+    "shown_bytes": {
+     "gte": 0
+    }
+   }
+  },
+  {
+   "query": "direct:owner:dana",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 17,
+     "kind": "term",
+     "field": "direct:owner"
+    }
+   ],
+   "filter": {
+    "direct_tags": {
+     "owner": [
+      "dana"
+     ]
+    }
+   }
+  },
+  {
+   "query": "direct:owner:dana,ana direct:owner:ana",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 21,
+     "kind": "term",
+     "field": "direct:owner"
+    },
+    {
+     "start": 22,
+     "end": 38,
+     "kind": "term",
+     "field": "direct:owner"
+    }
+   ],
+   "filter": {
+    "direct_tags": {
+     "owner": [
+      "ana"
+     ]
+    }
+   }
+  },
+  {
+   "query": "-direct:owner:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 15,
+     "kind": "term",
+     "field": "direct:owner",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT direct:owner exists"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "owner": "dana"
+     },
+     "direct": {
+      "owner": "dana"
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {
+      "owner": "dana"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "owner:* -direct:owner:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 7,
+     "kind": "term",
+     "field": "owner"
+    },
+    {
+     "start": 8,
+     "end": 23,
+     "kind": "term",
+     "field": "direct:owner",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "owner exists AND NOT direct:owner exists"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "owner": "dana"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {
+      "owner": "dana"
+     },
+     "direct": {
+      "owner": "dana"
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "direct:pipeline:my-*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 20,
+     "kind": "term",
+     "field": "direct:pipeline"
+    }
+   ],
+   "filter": {
+    "condition": "direct:pipeline = glob \"my-*\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "pipeline": "my-core"
+     },
+     "direct": {
+      "pipeline": "my-core"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {
+      "pipeline": "my-core"
+     },
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "direct:\"size\":big",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 17,
+     "kind": "term",
+     "field": "direct:\"size\""
+    }
+   ],
+   "filter": {
+    "direct_tags": {
+     "size": [
+      "big"
+     ]
+    }
+   }
+  },
+  {
+   "query": "\"direct\":x",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 10,
+     "kind": "term",
+     "field": "\"direct\""
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "direct": [
+      "x"
+     ]
+    }
+   }
+  },
+  {
+   "query": "direct:size:big",
+   "error": {
+    "start": 0,
+    "end": 12
+   }
+  },
+  {
+   "query": "direct:@k:v",
+   "error": {
+    "start": 0,
+    "end": 10
+   }
+  },
+  {
+   "query": "direct:dana",
+   "error": {
+    "start": 0,
+    "end": 7
+   }
+  },
+  {
+   "query": "direct:",
+   "error": {
+    "start": 0,
+    "end": 7
+   }
+  },
+  {
+   "query": "refresh:never,absent",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 20,
+     "kind": "term",
+     "field": "refresh"
+    }
+   ],
+   "filter": {
+    "observation_status": [
+     "never",
+     "absent"
+    ]
+   }
+  },
+  {
+   "query": "refresh:never refresh:full",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "refresh"
+    },
+    {
+     "start": 14,
+     "end": 26,
+     "kind": "term",
+     "field": "refresh"
+    }
+   ],
+   "filter": {
+    "observation_status": [
+     "never"
+    ],
+    "matches_nothing": true,
+    "condition": "refresh in []"
+   }
+  },
+  {
+   "query": "-refresh:full",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "refresh",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT refresh = \"full\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "never"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "full"
+     },
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "refresh:partial",
+   "error": {
+    "start": 0,
+    "end": 15
+   }
+  },
+  {
+   "query": "refresh:*",
+   "error": {
+    "start": 8,
+    "end": 9
+   }
+  },
+  {
+   "query": "refresh:\u003efull",
+   "error": {
+    "start": 0,
+    "end": 13
+   }
+  },
+  {
+   "query": "refresh:\u003cnow-30d",
+   "error": {
+    "start": 0,
+    "end": 16
+   }
+  },
+  {
+   "query": "refreshed:never",
+   "error": {
+    "start": 10,
+    "end": 15
+   }
+  },
+  {
+   "query": "file_size:\u003e=1GiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 16,
+     "kind": "term",
+     "field": "file_size"
+    }
+   ],
+   "filter": {
+    "size_bytes": {
+     "gte": 1073741824
+    }
+   }
+  },
+  {
+   "query": "on_disk:1G..2G",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 14,
+     "kind": "term",
+     "field": "on_disk"
+    }
+   ],
+   "filter": {
+    "allocated_bytes": {
+     "gte": 1073741824,
+     "lt": 2147483649
+    }
+   }
+  },
+  {
+   "query": "files:\u003e100000",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "files"
+    }
+   ],
+   "filter": {
+    "file_count": {
+     "gte": 100001
+    }
+   }
+  },
+  {
+   "query": "files:0",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 7,
+     "kind": "term",
+     "field": "files"
+    }
+   ],
+   "filter": {
+    "file_count": {
+     "gte": 0,
+     "lt": 1
+    }
+   }
+  },
+  {
+   "query": "files:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 7,
+     "kind": "term",
+     "field": "files"
+    }
+   ],
+   "filter": {
+    "file_count": {
+     "present": true
+    }
+   }
+  },
+  {
+   "query": "files:1.5",
+   "error": {
+    "start": 6,
+    "end": 9
+   }
+  },
+  {
+   "query": "files:10K",
+   "error": {
+    "start": 6,
+    "end": 9
+   }
+  },
+  {
+   "query": "-size:\u003e10GiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 12,
+     "kind": "term",
+     "field": "size",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT size \u003e= 10737418241"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "shown_bytes": 11811160064,
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "full"
+     },
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "shown_bytes": 1073741824,
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "full"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "never"
+     },
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "(size:\u003e10GiB OR modified:\u003cnow-90d)",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 34,
+     "kind": "group"
+    }
+   ],
+   "filter": {
+    "condition": "size \u003e= 10737418241 OR modified \u003c 2026-09-08T12:00:00Z"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "shown_bytes": 11811160064,
+      "modified_at": "2026-12-01T00:00:00Z",
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "full"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "shown_bytes": 1073741824,
+      "modified_at": "2026-01-01T00:00:00Z",
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "full"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "shown_bytes": 1073741824,
+      "modified_at": "2026-12-01T00:00:00Z",
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "full"
+     },
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "never"
+     },
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "-modified:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "modified",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT modified exists"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "modified_at": "2026-12-01T00:00:00Z",
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "full"
+     },
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "never"
+     },
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "-refreshed:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 12,
+     "kind": "term",
+     "field": "refreshed",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT refreshed exists"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "never"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "refreshed_at": "2026-12-01T00:00:00Z",
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "absent"
+     },
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "registered:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 12,
+     "kind": "term",
+     "field": "registered"
+    }
+   ],
+   "filter": {
+    "registered_at": {
+     "present": true
+    }
+   }
+  },
+  {
+   "query": "written.year:\u003e=2024",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 19,
+     "kind": "term",
+     "field": "written.year"
+    }
+   ],
+   "filter": {
+    "condition": "written.year \u003e= 2024"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "written.year": "2023"
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {
+      "written.year": "2024"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {
+      "written.year": "2024-q1"
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "nextflow.version:\u003e=\"24.04\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 26,
+     "kind": "term",
+     "field": "nextflow.version"
+    }
+   ],
+   "filter": {
+    "condition": "nextflow.version \u003e= \"24.04\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "nextflow.version": "24.10.1"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {
+      "nextflow.version": "9.1"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {
+      "nextflow.version": "23.10"
+     },
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "threads:2..16",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "threads"
+    }
+   ],
+   "filter": {
+    "condition": "threads \u003e= 2 AND threads \u003c= 16"
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "threads": "8"
+     },
+     "attributes": {},
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {
+      "threads": "100"
+     },
+     "attributes": {},
+     "matches": false
+    },
+    {
+     "path": "x",
+     "tags": {
+      "threads": "many"
+     },
+     "attributes": {},
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "env:\u003e5",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 6,
+     "kind": "term",
+     "field": "env"
+    }
+   ],
+   "filter": {
+    "condition": "env \u003e 5"
+   }
+  },
+  {
+   "query": "size:1G OR a:b",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 14,
+     "kind": "group"
+    }
+   ],
+   "filter": {
+    "condition": "(size \u003e= 1073741824 AND size \u003c 1073741825) OR a = \"b\""
+   },
+   "paths": [
+    {
+     "path": "x",
+     "tags": {
+      "a": "b"
+     },
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "never"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "shown_bytes": 1073741824,
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "full"
+     },
+     "matches": true
+    },
+    {
+     "path": "x",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "shown_bytes": 1073741825,
+      "registered_at": "2026-01-01T00:00:00Z",
+      "refresh": "full"
+     },
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "cost:\u003e10",
+   "error": {
+    "start": 0,
+    "end": 5
+   }
+  },
+  {
+   "query": "has:owner",
+   "error": {
+    "start": 0,
+    "end": 4
+   }
+  },
+  {
+   "query": "size_bytes:\u003e1GiB",
+   "error": {
+    "start": 0,
+    "end": 11
+   }
+  },
+  {
+   "query": "-observed_at:*",
+   "error": {
+    "start": 0,
+    "end": 13
+   }
+  },
+  {
+   "query": "direct:file_count:3",
+   "error": {
+    "start": 0,
+    "end": 18
+   }
+  },
+  {
+   "query": "\"size_bytes\":x",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 14,
+     "kind": "term",
+     "field": "\"size_bytes\""
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "size_bytes": [
+      "x"
+     ]
+    }
+   }
+  },
+  {
+   "query": "file-size:\u003e1",
+   "error": {
+    "start": 0,
+    "end": 10
+   }
+  },
+  {
+   "query": "-on-disk:*",
+   "error": {
+    "start": 0,
+    "end": 9
+   }
+  },
+  {
+   "query": "\"file-size\":x",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "\"file-size\""
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "file-size": [
+      "x"
+     ]
+    }
+   }
+  },
+  {
+   "query": "\"cost\":high",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "\"cost\""
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "cost": [
+      "high"
+     ]
+    }
+   }
+  },
+  {
+   "query": "Env:prod",
+   "error": {
+    "start": 0,
+    "end": 4
+   }
+  },
+  {
+   "query": "-Env:prod",
+   "error": {
+    "start": 0,
+    "end": 5
+   }
+  },
+  {
+   "query": "@Task:1",
+   "error": {
+    "start": 0,
+    "end": 6
+   }
+  },
+  {
+   "query": "Size:\u003e1G",
+   "error": {
+    "start": 0,
+    "end": 5
+   }
+  },
+  {
+   "query": "direct:Owner:x",
+   "error": {
+    "start": 0,
+    "end": 13
+   }
+  },
+  {
+   "query": "\"Env:prod\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 10,
+     "kind": "word"
+    }
+   ],
+   "filter": {
+    "terms": [
+     "Env:prod"
+    ]
+   }
+  },
+  {
+   "query": "README.md",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 9,
+     "kind": "word"
+    }
+   ],
+   "filter": {
+    "terms": [
+     "README.md"
+    ]
+   }
+  },
+  {
+   "query": "Sigma",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 5,
+     "kind": "word"
+    }
+   ],
+   "filter": {
+    "terms": [
+     "Sigma"
+    ]
+   }
+  },
+  {
+   "query": "owner:\"Diaz, Ana\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 17,
+     "kind": "term",
+     "field": "owner"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "owner": [
+      "Diaz, Ana"
+     ]
+    }
+   }
+  },
+  {
+   "query": "owner:Diaz\\,\\ Ana",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 17,
+     "kind": "term",
+     "field": "owner"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "owner": [
+      "Diaz, Ana"
+     ]
+    }
+   }
+  },
+  {
+   "query": "note:\"a..b\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "note"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "note": [
+      "a..b"
+     ]
+    }
+   }
+  },
+  {
+   "query": "note:\"\u003e5\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 9,
+     "kind": "term",
+     "field": "note"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "note": [
+      "\u003e5"
+     ]
+    }
+   }
+  },
+  {
+   "query": "note:5\\*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 8,
+     "kind": "term",
+     "field": "note"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "note": [
+      "5*"
+     ]
+    }
+   }
+  },
+  {
+   "query": "a:😀 b OR c",
+   "error": {
+    "start": 6,
+    "end": 8
+   }
+  },
+  {
+   "query": "@nextflow.cpu-hours:[100 TO 500]",
+   "error": {
+    "start": 0,
+    "end": 32
+   }
+  },
+  {
+   "query": "size:[100GiB TO 1TiB]",
+   "error": {
+    "start": 0,
+    "end": 21
+   }
+  },
+  {
+   "query": "-@n:{1 TO 5}",
+   "error": {
+    "start": 0,
+    "end": 12
+   }
+  },
+  {
+   "query": "a (@n:[1 TO *])",
+   "error": {
+    "start": 3,
+    "end": 14
+   }
+  },
+  {
+   "query": "env:(prod OR dev)",
+   "error": {
+    "start": 0,
+    "end": 17
+   }
+  },
+  {
+   "query": "-env:(prod, dev)",
+   "error": {
+    "start": 0,
+    "end": 16
+   }
+  },
+  {
+   "query": "env IN (prod, dev)",
+   "error": {
+    "start": 0,
+    "end": 18
+   }
+  },
+  {
+   "query": "NOT env:prod",
+   "error": {
+    "start": 0,
+    "end": 12
+   }
+  },
+  {
+   "query": "a not (b OR c)",
+   "error": {
+    "start": 2,
+    "end": 14
+   }
+  }
+ ]
+}

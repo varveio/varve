@@ -4,6 +4,7 @@ import type { Path } from "../api/v1/paths";
 import type { PathQuery, PathQueryResult } from "../api/v1/query";
 import { type Storage, storageSettings } from "../api/v1/storage";
 import type { components } from "../api/v1.gen";
+import { termValues, tokenizeQuery } from "../record/query";
 import { archive, devbox, Failure, labbox, page, storyAnswers, work } from "./v1";
 
 type PathGroup = components["schemas"]["PathGroup"];
@@ -86,18 +87,40 @@ function sizeOf(path: Path) {
   return subtree?.size_bytes ?? null;
 }
 
-/** matching applies the filter members the record page sends, as the contract defines them. */
+/**
+ * lowered is a query's free text, tag values, direct tag values, missing tags and refresh states,
+ * the parts the fake applies; it ignores every other condition.
+ */
+function lowered(query: string | undefined) {
+  const result = { terms: [] as string[], tags: {} as Record<string, string[]>, direct: {} as Record<string, string[]>, missing: [] as string[], refresh: undefined as string[] | undefined };
+  for (const token of tokenizeQuery(query ?? "").tokens) {
+    if (token.kind === "word") result.terms.push(token.text);
+    if (token.kind !== "term" || token.on === "attribute") continue;
+    const values = token.negated ? undefined : termValues(token.match);
+    if (token.on === "builtin") {
+      if (token.key === "refresh") result.refresh = values;
+      continue;
+    }
+    if (token.negated && token.match === "*" && !token.direct) result.missing.push(token.key);
+    if (values) (token.direct ? result.direct : result.tags)[token.key] = values;
+  }
+  return result;
+}
+
+/** matching applies the filter the record page sends, as the contract defines it. */
 function matching(paths: Path[], storage: Storage[], filter: NonNullable<PathQuery["filter"]> = {}) {
+  const query = lowered(filter.query);
   const machineStorage = filter.machine ? storage.filter((item) => storageSettings(item, "filesystem")?.machine_id === filter.machine?.id).map((item) => item.id) : undefined;
   return paths.filter((path) => {
     if (filter.storage_ids && !filter.storage_ids.includes(path.storage_id)) return false;
     if (machineStorage && !machineStorage.includes(path.storage_id)) return false;
     if (filter.under_path && path.path !== filter.under_path && !path.path.startsWith(`${filter.under_path}/`)) return false;
-    if (filter.terms && !filter.terms.every((term) => `${path.path} ${path.description ?? ""}`.toLowerCase().includes(term.toLowerCase()))) return false;
-    if (filter.missing_tags?.some((key) => effective(path, key) !== null)) return false;
-    if (filter.observation_status && !filter.observation_status.includes(observationStatus(path))) return false;
-    if (Object.entries(filter.effective_tags ?? {}).some(([key, values]) => !values.includes(effective(path, key) ?? ""))) return false;
-    return Object.entries(filter.tags ?? {}).every(([key, values]) => values.includes(path.tags[key] ?? ""));
+    if (filter.strictly_under && path.path === filter.under_path) return false;
+    if (!query.terms.every((term) => `${path.path} ${path.description ?? ""}`.toLowerCase().includes(term.toLowerCase()))) return false;
+    if (query.missing.some((key) => effective(path, key) !== null)) return false;
+    if (query.refresh && !query.refresh.includes(observationStatus(path))) return false;
+    if (Object.entries(query.tags).some(([key, values]) => !values.includes(effective(path, key) ?? ""))) return false;
+    return Object.entries(query.direct).every(([key, values]) => values.includes(path.tags[key] ?? ""));
   });
 }
 
@@ -123,7 +146,7 @@ function groupOf(paths: Path[], key: string, sort: PathQuery["group_sort"], limi
     oldest_observed_at: null,
     newest_observed_at: null,
   }));
-  counted.sort((left, right) => (sort === "size_bytes" ? right.size_bytes - left.size_bytes : right.path_count - left.path_count) || String(left.value).localeCompare(String(right.value)));
+  counted.sort((left, right) => (sort === "file_size" ? right.size_bytes - left.size_bytes : right.path_count - left.path_count) || String(left.value).localeCompare(String(right.value)));
 
   return { basis: "subtree", storages: [], overlaps: false, total_values: counted.length, values: counted.slice(0, limit) };
 }
@@ -155,7 +178,7 @@ export function fakeRecordAPI(paths: Path[] = recordStory, options: RecordAPIOpt
       if (options.queryFailure) return Response.json({ error: { code: options.queryFailure.code, message: options.queryFailure.message, details: {}, request_id: null } }, { status: options.queryFailure.status });
 
       const matched = matching(paths, storage, query.filter);
-      if (query.sort === "size_bytes") matched.sort((left, right) => ((sizeOf(right) ?? -1) - (sizeOf(left) ?? -1)) * (query.direction === "desc" ? 1 : -1));
+      if (query.sort === "file_size") matched.sort((left, right) => ((sizeOf(right) ?? -1) - (sizeOf(left) ?? -1)) * (query.direction === "desc" ? 1 : -1));
       const start = query.cursor ? Number(query.cursor.slice("c-".length)) : 0;
       const size = options.pageSize ?? query.limit ?? 100;
       const wantsItems = !query.include || query.include.includes("items");
@@ -165,6 +188,18 @@ export function fakeRecordAPI(paths: Path[] = recordStory, options: RecordAPIOpt
         next_cursor: wantsItems && start + size < matched.length ? `c-${start + size}` : null,
         groups: Object.fromEntries((query.group_by ?? []).map((key) => [key, groupOf(matched, key, query.group_sort, query.group_limit ?? 100)])),
       };
+      // A key no path has puts every matching path in the null value: the summary.
+      if (query.include?.includes("summary")) {
+        const whole = groupOf(matched, "\u0000", query.group_sort, 1);
+        if (whole.values[0]) {
+          const { value: _value, columns: _columns, ...figures } = whole.values[0];
+          result.summary = { basis: whole.basis, storages: whole.storages, ...figures };
+        }
+      }
+      const across = query.group_columns;
+      for (const [key, group] of Object.entries(result.groups ?? {})) {
+        if (across && key !== across) group.values.forEach((value) => { value.columns = groupOf(matched.filter((path) => effective(path, key) === value.value), across, query.group_sort, 50); });
+      }
       return Response.json(result);
     }
     if (!(address in answers)) {
@@ -176,8 +211,8 @@ export function fakeRecordAPI(paths: Path[] = recordStory, options: RecordAPIOpt
   });
   vi.stubGlobal("fetch", fetcher);
 
-  /** listQueries are the list's own queries, not the grouped counts. */
-  const listQueries = () => queries.filter((query) => !query.include?.includes("groups"));
+  /** listQueries are the list's own queries, not the grouped counts or the attribute key lists. */
+  const listQueries = () => queries.filter((query) => !query.include?.some((part) => part !== "items"));
 
   return { fetcher, listQueries, queries, unexpected };
 }

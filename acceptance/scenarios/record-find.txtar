@@ -1,5 +1,5 @@
 # record-find: find lists registered paths under a folder. --tag matches
-# the tags that apply, inherited ones included, in path order; --own-tag
+# the tags that apply, inherited ones included, in path order; --direct-tag
 # only what is set on the path itself. A page that is not the last carries
 # a cursor.
 
@@ -31,10 +31,10 @@ stdin stdout
 exec jq -S 'if has("next_cursor") and has("groups") then {total, next_cursor, groups, paths: [.items[].path]} else error("next_cursor or groups is missing") end'
 cmpvars stdout want/find-project.json LAB
 
-varve find lab --own-tag project=atlas -o json
+varve find lab --direct-tag project=atlas -o json
 stdin stdout
 exec jq -S 'if has("next_cursor") and has("groups") then {total, next_cursor, groups, paths: [.items[].path]} else error("next_cursor or groups is missing") end'
-cmpvars stdout want/find-own-project.json LAB
+cmpvars stdout want/find-direct-project.json LAB
 
 # lab itself has no project tag.
 varve find lab --tag project=atlas
@@ -64,7 +64,7 @@ $work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
   ],
   "total": 3
 }
--- want/find-own-project.json --
+-- want/find-direct-project.json --
 {
   "groups": {},
   "next_cursor": null,

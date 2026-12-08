@@ -825,30 +825,6 @@ func (e PathBatchItemResultStatus) Valid() bool {
 	}
 }
 
-// Defines values for PathFilterObservationStatus.
-const (
-	PathFilterObservationStatusAbsent    PathFilterObservationStatus = "absent"
-	PathFilterObservationStatusFull      PathFilterObservationStatus = "full"
-	PathFilterObservationStatusNever     PathFilterObservationStatus = "never"
-	PathFilterObservationStatusTruncated PathFilterObservationStatus = "truncated"
-)
-
-// Valid indicates whether the value is a known member of the PathFilterObservationStatus enum.
-func (e PathFilterObservationStatus) Valid() bool {
-	switch e {
-	case PathFilterObservationStatusAbsent:
-		return true
-	case PathFilterObservationStatusFull:
-		return true
-	case PathFilterObservationStatusNever:
-		return true
-	case PathFilterObservationStatusTruncated:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for PathGroupBasis.
 const (
 	PathGroupBasisMixed     PathGroupBasis = "mixed"
@@ -890,38 +866,38 @@ func (e PathGroupStorageBasis) Valid() bool {
 
 // Defines values for PathListSort.
 const (
-	PathListSortAllocatedBytes PathListSort = "allocated_bytes"
-	PathListSortFileCount      PathListSort = "file_count"
-	PathListSortKind           PathListSort = "kind"
-	PathListSortLastModifiedAt PathListSort = "last_modified_at"
-	PathListSortObservedAt     PathListSort = "observed_at"
-	PathListSortPath           PathListSort = "path"
-	PathListSortRegisteredAt   PathListSort = "registered_at"
-	PathListSortShownBytes     PathListSort = "shown_bytes"
-	PathListSortSizeBytes      PathListSort = "size_bytes"
-	PathListSortTags           PathListSort = "tags"
+	PathListSortFileSize   PathListSort = "file_size"
+	PathListSortFiles      PathListSort = "files"
+	PathListSortKind       PathListSort = "kind"
+	PathListSortModified   PathListSort = "modified"
+	PathListSortOnDisk     PathListSort = "on_disk"
+	PathListSortPath       PathListSort = "path"
+	PathListSortRefreshed  PathListSort = "refreshed"
+	PathListSortRegistered PathListSort = "registered"
+	PathListSortSize       PathListSort = "size"
+	PathListSortTags       PathListSort = "tags"
 )
 
 // Valid indicates whether the value is a known member of the PathListSort enum.
 func (e PathListSort) Valid() bool {
 	switch e {
-	case PathListSortAllocatedBytes:
+	case PathListSortFileSize:
 		return true
-	case PathListSortFileCount:
+	case PathListSortFiles:
 		return true
 	case PathListSortKind:
 		return true
-	case PathListSortLastModifiedAt:
+	case PathListSortModified:
 		return true
-	case PathListSortObservedAt:
+	case PathListSortOnDisk:
 		return true
 	case PathListSortPath:
 		return true
-	case PathListSortRegisteredAt:
+	case PathListSortRefreshed:
 		return true
-	case PathListSortShownBytes:
+	case PathListSortRegistered:
 		return true
-	case PathListSortSizeBytes:
+	case PathListSortSize:
 		return true
 	case PathListSortTags:
 		return true
@@ -954,27 +930,45 @@ func (e PathMatchFields) Valid() bool {
 	}
 }
 
+// Defines values for PathQueryGroupFigures.
+const (
+	PathQueryGroupFiguresAll    PathQueryGroupFigures = "all"
+	PathQueryGroupFiguresRecord PathQueryGroupFigures = "record"
+)
+
+// Valid indicates whether the value is a known member of the PathQueryGroupFigures enum.
+func (e PathQueryGroupFigures) Valid() bool {
+	switch e {
+	case PathQueryGroupFiguresAll:
+		return true
+	case PathQueryGroupFiguresRecord:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PathQueryGroupSort.
 const (
-	PathQueryGroupSortAllocatedBytes PathQueryGroupSort = "allocated_bytes"
-	PathQueryGroupSortFileCount      PathQueryGroupSort = "file_count"
-	PathQueryGroupSortPathCount      PathQueryGroupSort = "path_count"
-	PathQueryGroupSortShownBytes     PathQueryGroupSort = "shown_bytes"
-	PathQueryGroupSortSizeBytes      PathQueryGroupSort = "size_bytes"
+	PathQueryGroupSortFileSize PathQueryGroupSort = "file_size"
+	PathQueryGroupSortFiles    PathQueryGroupSort = "files"
+	PathQueryGroupSortOnDisk   PathQueryGroupSort = "on_disk"
+	PathQueryGroupSortPaths    PathQueryGroupSort = "paths"
+	PathQueryGroupSortSize     PathQueryGroupSort = "size"
 )
 
 // Valid indicates whether the value is a known member of the PathQueryGroupSort enum.
 func (e PathQueryGroupSort) Valid() bool {
 	switch e {
-	case PathQueryGroupSortAllocatedBytes:
+	case PathQueryGroupSortFileSize:
 		return true
-	case PathQueryGroupSortFileCount:
+	case PathQueryGroupSortFiles:
 		return true
-	case PathQueryGroupSortPathCount:
+	case PathQueryGroupSortOnDisk:
 		return true
-	case PathQueryGroupSortShownBytes:
+	case PathQueryGroupSortPaths:
 		return true
-	case PathQueryGroupSortSizeBytes:
+	case PathQueryGroupSortSize:
 		return true
 	default:
 		return false
@@ -983,52 +977,43 @@ func (e PathQueryGroupSort) Valid() bool {
 
 // Defines values for PathQueryInclude.
 const (
-	PathQueryIncludeGroups PathQueryInclude = "groups"
-	PathQueryIncludeItems  PathQueryInclude = "items"
+	PathQueryIncludeAttributeKeys PathQueryInclude = "attribute_keys"
+	PathQueryIncludeGroups        PathQueryInclude = "groups"
+	PathQueryIncludeItems         PathQueryInclude = "items"
+	PathQueryIncludeSummary       PathQueryInclude = "summary"
 )
 
 // Valid indicates whether the value is a known member of the PathQueryInclude enum.
 func (e PathQueryInclude) Valid() bool {
 	switch e {
+	case PathQueryIncludeAttributeKeys:
+		return true
 	case PathQueryIncludeGroups:
 		return true
 	case PathQueryIncludeItems:
+		return true
+	case PathQueryIncludeSummary:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PathSort.
+// Defines values for PathSummaryBasis.
 const (
-	PathSortAllocatedBytes PathSort = "allocated_bytes"
-	PathSortFileCount      PathSort = "file_count"
-	PathSortLastModifiedAt PathSort = "last_modified_at"
-	PathSortObservedAt     PathSort = "observed_at"
-	PathSortPath           PathSort = "path"
-	PathSortRegisteredAt   PathSort = "registered_at"
-	PathSortShownBytes     PathSort = "shown_bytes"
-	PathSortSizeBytes      PathSort = "size_bytes"
+	PathSummaryBasisMixed     PathSummaryBasis = "mixed"
+	PathSummaryBasisPartition PathSummaryBasis = "partition"
+	PathSummaryBasisSubtree   PathSummaryBasis = "subtree"
 )
 
-// Valid indicates whether the value is a known member of the PathSort enum.
-func (e PathSort) Valid() bool {
+// Valid indicates whether the value is a known member of the PathSummaryBasis enum.
+func (e PathSummaryBasis) Valid() bool {
 	switch e {
-	case PathSortAllocatedBytes:
+	case PathSummaryBasisMixed:
 		return true
-	case PathSortFileCount:
+	case PathSummaryBasisPartition:
 		return true
-	case PathSortLastModifiedAt:
-		return true
-	case PathSortObservedAt:
-		return true
-	case PathSortPath:
-		return true
-	case PathSortRegisteredAt:
-		return true
-	case PathSortShownBytes:
-		return true
-	case PathSortSizeBytes:
+	case PathSummaryBasisSubtree:
 		return true
 	default:
 		return false
@@ -1689,6 +1674,31 @@ type AWSAccountSettings struct {
 // Example: lab-readonly
 type AWSProfile = string
 
+// AttributeKeySummary Experimental. One attribute key set on a matching path, and the types of its values. Tag keys are listed by `listTagKeys`.
+//
+// Example: {"key":"task.realtime-s","max":86400,"min":0.5,"number_count":1437,"path_count":1437,"string_count":0}
+type AttributeKeySummary struct {
+	// Key A tag or attribute key: lowercase letters, digits, `.`, `_` and `-`, starting with a letter or digit. Keys that begin `varve.` are written by Varve itself; a request that sets or removes one is refused with `INVALID_KEY`. Reading, filtering and grouping by one is allowed.
+	//
+	// Example: git.commit
+	Key Key `json:"key"`
+
+	// Max The greatest number value; null when no value is a number.
+	Max *float64 `json:"max"`
+
+	// Min The least number value; null when no value is a number.
+	Min *float64 `json:"min"`
+
+	// NumberCount Those of them whose value is a number.
+	NumberCount int64 `json:"number_count"`
+
+	// PathCount The matching paths that carry the key. The rest of them whose value is not a number or a string hold a boolean.
+	PathCount int64 `json:"path_count"`
+
+	// StringCount Those of them whose value is a string.
+	StringCount int64 `json:"string_count"`
+}
+
 // AttributeValue An attribute's value: a JSON string, number or boolean. Attributes are facts about one path; they are never inherited. A number is a finite IEEE-754 binary64 value; an integer-valued number is allowed only from -9007199254740991 through 9007199254740991, so a larger exact identifier must be a string. An accepted number is stored as its binary64 JSON form: `1.50` is stored as `1.5`, `-0` as `0`. A string contains no U+0000. A value's canonical JSON encoding, a string's quotes and escapes included, is at most 4 KiB.
 //
 // Example: a1b2c3d
@@ -2203,7 +2213,7 @@ type ErrorBody struct {
 	//
 	// | Code | Status | When | Details |
 	// |---|---|---|---|
-	// | `INVALID_REQUEST` | 400; 405 for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md), 413 for a body longer than 1 MiB | A body or parameter is malformed or breaks a rule stated on its schema; or a body has a member, or the query string a parameter, that the operation does not take (*Unknown members and parameters*); or an object of a body gives one member name twice (*A member given twice*); or a body is longer than 1 MiB (*The size of a body*); or a patch of a Bucket whose protocol, or one of whose stored settings, this server does not know (`updateStorage`), or of a cloud account whose provider, or one of whose stored settings, it does not know (`updateCloudAccount`) | `field` when one member or parameter is at fault: its name, and for one the operation does not take, the name as it was sent; for a member given twice, the name with the members that hold it (`tags.team`). `limit_bytes`, 1048576, for a body that is too long, and then no `field`. No `field` for a patch of a Bucket or a cloud account the server does not change |
+	// | `INVALID_REQUEST` | 400; 405 for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md), 413 for a body longer than 1 MiB | A body or parameter is malformed or breaks a rule stated on its schema; or a body has a member, or the query string a parameter, that the operation does not take (*Unknown members and parameters*); or an object of a body gives one member name twice (*A member given twice*); or a body is longer than 1 MiB (*The size of a body*); or a patch of a Bucket whose protocol, or one of whose stored settings, this server does not know (`updateStorage`), or of a cloud account whose provider, or one of whose stored settings, it does not know (`updateCloudAccount`) | `field` when one member or parameter is at fault: its name, and for one the operation does not take, the name as it was sent; for a member given twice, the name with the members that hold it (`tags.team`). `limit_bytes`, 1048576, for a body that is too long, and then no `field`. No `field` for a patch of a Bucket or a cloud account the server does not change. For `filter.query`, `start` and `end` when one part of the text is at fault: the first character at fault and the one after its last, counted in characters (Unicode code points) from 0 |
 	// | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
 	// | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 	// | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
@@ -2264,7 +2274,7 @@ type ErrorBody struct {
 //
 // | Code | Status | When | Details |
 // |---|---|---|---|
-// | `INVALID_REQUEST` | 400; 405 for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md), 413 for a body longer than 1 MiB | A body or parameter is malformed or breaks a rule stated on its schema; or a body has a member, or the query string a parameter, that the operation does not take (*Unknown members and parameters*); or an object of a body gives one member name twice (*A member given twice*); or a body is longer than 1 MiB (*The size of a body*); or a patch of a Bucket whose protocol, or one of whose stored settings, this server does not know (`updateStorage`), or of a cloud account whose provider, or one of whose stored settings, it does not know (`updateCloudAccount`) | `field` when one member or parameter is at fault: its name, and for one the operation does not take, the name as it was sent; for a member given twice, the name with the members that hold it (`tags.team`). `limit_bytes`, 1048576, for a body that is too long, and then no `field`. No `field` for a patch of a Bucket or a cloud account the server does not change |
+// | `INVALID_REQUEST` | 400; 405 for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md), 413 for a body longer than 1 MiB | A body or parameter is malformed or breaks a rule stated on its schema; or a body has a member, or the query string a parameter, that the operation does not take (*Unknown members and parameters*); or an object of a body gives one member name twice (*A member given twice*); or a body is longer than 1 MiB (*The size of a body*); or a patch of a Bucket whose protocol, or one of whose stored settings, this server does not know (`updateStorage`), or of a cloud account whose provider, or one of whose stored settings, it does not know (`updateCloudAccount`) | `field` when one member or parameter is at fault: its name, and for one the operation does not take, the name as it was sent; for a member given twice, the name with the members that hold it (`tags.team`). `limit_bytes`, 1048576, for a body that is too long, and then no `field`. No `field` for a patch of a Bucket or a cloud account the server does not change. For `filter.query`, `start` and `end` when one part of the text is at fault: the first character at fault and the one after its last, counted in characters (Unicode code points) from 0 |
 // | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
 // | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 // | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
@@ -3787,55 +3797,34 @@ type PathBatchResult struct {
 	StorageID StorageID `json:"storage_id"`
 }
 
-// PathFilter Which registered paths to match. Every member given must hold. All of it is answered from the record.
+// PathFilter Which registered paths to ask about, and which of them match. `storage_ids`, `under_path`, `machine` and `include_varve` say where; `query` says which. All of it is answered from the record.
 //
-// Example: {"effective_tags":{"project":["atlas"]},"missing_tags":["owner"],"size_bytes":{"gte":10737418240},"storage_ids":["fs_d6jc2s8fctc5g3p2m7g0"],"under_path":"atlas"}
+// Example: {"query":"project:atlas -owner:* file_size:\u003e=10GiB","storage_ids":["fs_d6jc2s8fctc5g3p2m7g0"],"under_path":"atlas"}
 type PathFilter struct {
-	// AllocatedBytes Only paths whose observed space on disk is in the range. It has the rules `size_bytes` has in this filter: the entry's figure for a file and the subtree's otherwise; a path with none, or with a null one, does not match, as a path of a Bucket, which takes no space on disk, or a path of a Filesystem whose space on disk is not known; and each bound given is compared with the figure the refresh measured whatever the `coverage` of the observation, which the path returned keeps.
-	AllocatedBytes *SizeRange `json:"allocated_bytes,omitempty"`
-
-	// EffectiveTags Tags that apply to the path, inherited ones included.
-	EffectiveTags *TagFilter `json:"effective_tags,omitempty"`
-
 	// IncludeVarve Match Varve's own paths as well, in a query that names neither `storage_ids` nor a `machine` with a `path`. Such a query leaves them out otherwise; a query that names one shows them whatever this says. spec/api/wire-rules.md says which paths they are.
 	IncludeVarve *bool `json:"include_varve,omitempty"`
-
-	// LastModifiedAt The newest modification time the last refresh found: the entry's for a file or object, the subtree's otherwise. A path with none does not match.
-	LastModifiedAt *TimeRange `json:"last_modified_at,omitempty"`
 
 	// Machine Only paths of one machine's Filesystems, and with `path` only those at or under that absolute path on the machine, whichever Filesystem holds them. It cannot be combined with `storage_ids` or `under_path`. Which Filesystem a machine's path belongs to, and which path inside it, is settled by one rule, *Placing a machine's path* in `FilesystemSettings`. A path that no recorded Filesystem of the machine holds matches nothing.
 	//
 	// Example: {"id":"mch_d6jc2rofctc5g3p2m7f0","path":"/mnt/work/atlas"}
 	Machine *MachineScope `json:"machine,omitempty"`
 
-	// MissingTags Keys for which the path has no effective value. Every key listed must be missing.
-	MissingTags *[]Key `json:"missing_tags,omitempty"`
-
-	// ObservationStatus `never`: not refreshed yet. `absent`: the last refresh found nothing there. `truncated`, `full`: something is there, measured with that coverage. Any of those listed may hold.
-	ObservationStatus *[]PathFilterObservationStatus `json:"observation_status,omitempty"`
-
-	// ObservedAt When the path was last refreshed. A path never refreshed does not match.
-	ObservedAt *TimeRange `json:"observed_at,omitempty"`
-
-	// RegisteredAt A span of time, from `gte` up to but not including `lt`. Either end may be left open.
+	// Query Conditions in Varve's search syntax, the text of the UI's search
+	// bar and of `varve find --query`:
+	// `env:prod @task.exit-code:137,143 -stage:tmp size:>10GiB`. It is
+	// the only way to send a condition.
 	//
-	// Example: {"gte":"2026-11-01T00:00:00Z","lt":"2026-12-01T00:00:00.000000000Z"}
-	RegisteredAt *TimeRange `json:"registered_at,omitempty"`
-
-	// ShownBytes Only paths whose figure is in the range: the observed space on disk of a path of a Filesystem, and the length of a path of a Bucket, the figure each is shown by. It has the rules `allocated_bytes` has in this filter, and a path of a Bucket is matched by its length.
-	ShownBytes *SizeRange `json:"shown_bytes,omitempty"`
-
-	// SizeBytes The length the last refresh found: the entry's for a file or object, the subtree's otherwise. A path with none, or with a null one, does not match. Each bound given is compared with the length the refresh measured, whatever the `coverage` of the observation: a path measured in part is matched by the size it has so far, which is a lower bound of its size and is said to be one by its `coverage`, not by the filter. The path is returned with that observation as it is, its `coverage` `truncated`. A folder that a stopped read left at 28 bytes, `truncated`, matches `{"filter":{"size_bytes":{"gte":28,"lt":100}}}`.
-	SizeBytes *SizeRange `json:"size_bytes,omitempty"`
+	// The full rules are in spec/api/schemas/PathFilter.md#query, beside this file.
+	Query *string `json:"query,omitempty"`
 
 	// StorageIds Only paths of these Filesystems and Buckets.
 	StorageIds *[]StorageID `json:"storage_ids,omitempty"`
 
-	// Tags Tags set on the path itself.
-	Tags *TagFilter `json:"tags,omitempty"`
-
-	// Terms Text to search for. Every term must be found in the path, the description, a tag value set on the path, or an attribute key or string value; different terms may be found in different places. A term is taken literally, never as a pattern, and ASCII letters match in either case.
-	Terms *[]string `json:"terms,omitempty"`
+	// StrictlyUnder Experimental. With `under_path`, leave out the path it names,
+	// keeping only the paths under it.
+	//
+	// The full rules are in spec/api/schemas/PathFilter.md#strictly_under, beside this file.
+	StrictlyUnder *bool `json:"strictly_under,omitempty"`
 
 	// UnderPath Only paths at or under this one. It matches whole components
 	// in a Filesystem and in a Bucket, where a path that ends in `/`
@@ -3844,9 +3833,6 @@ type PathFilter struct {
 	// The full rules are in spec/api/schemas/PathFilter.md#under_path, beside this file.
 	UnderPath *string `json:"under_path,omitempty"`
 }
-
-// PathFilterObservationStatus defines model for PathFilter.ObservationStatus.
-type PathFilterObservationStatus string
 
 // PathGroup Experimental: how a group owns and shows registered paths that
 // nest is not settled, so grouped totals may change in any release.
@@ -3872,6 +3858,26 @@ type PathGroup struct {
 
 // PathGroupBasis defines model for PathGroup.Basis.
 type PathGroupBasis string
+
+// PathGroupAttribute Experimental, with `group_attributes`. The values one attribute key has on the paths of a group's value. Each path counts once, nested or not, whatever rule its storage uses for sizes.
+//
+// Example: {"count":12,"max":1800,"min":12.5,"other_count":0,"sum":5400.5}
+type PathGroupAttribute struct {
+	// Count The paths whose value is a number. Their mean is `sum` divided by this.
+	Count int64 `json:"count"`
+
+	// Max The greatest number value; null when `count` is 0.
+	Max *float64 `json:"max"`
+
+	// Min The least number value; null when `count` is 0.
+	Min *float64 `json:"min"`
+
+	// OtherCount The paths that carry the key with a string or a boolean, which add nothing.
+	OtherCount int64 `json:"other_count"`
+
+	// Sum The number values added up; null when `count` is 0.
+	Sum *float64 `json:"sum"`
+}
 
 // PathGroupStorage Experimental, with `PathGroup`. The rule by which one storage's paths were added into a group.
 //
@@ -3901,6 +3907,12 @@ type PathGroupValue struct {
 
 	// AllocationUnknownCount Paths with this value that have no space on disk to add, those of `size_unknown_count` and each path in a Bucket that adds its lengths (`PathGroup`, *Sizes* in spec/api/schemas/PathGroup.md).
 	AllocationUnknownCount int64 `json:"allocation_unknown_count"`
+
+	// Attributes Experimental, with `group_attributes`: the values of each of its keys on this value's paths. Absent without it.
+	Attributes *map[string]PathGroupAttribute `json:"attributes,omitempty"`
+
+	// Columns Experimental, with `group_columns`: this value's paths grouped by their effective value of that key. Absent without it, and in the group of that key itself.
+	Columns *PathGroup `json:"columns,omitempty"`
 
 	// CostUnknownCount Paths with this value whose cost is not known: every one that is not in a Bucket on the `partition` rule, and one there for which the inventory has no figure (`PathGroup`). The files they add are in the cost as unpriced, and never in its amount.
 	CostUnknownCount int64 `json:"cost_unknown_count"`
@@ -3952,9 +3964,9 @@ type PathGroupValue struct {
 	Value *string `json:"value"`
 }
 
-// PathListSort Experimental. What `listPaths` orders paths by: a `PathSort` value, ordering as it does, or one of two more. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
+// PathListSort Experimental. What `listPaths` orders paths by: a `PathSort` built-in word, ordering as it does, or one of two more; a tag or attribute reference is not taken here. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
 //
-// Example: size_bytes
+// Example: size
 type PathListSort string
 
 // PathMatch Where a path matched the search terms.
@@ -3998,7 +4010,7 @@ type PathPatch struct {
 
 // PathQuery A question about the registered paths of the record.
 //
-// Example: {"direction":"desc","filter":{"effective_tags":{"project":["atlas"]}},"group_by":["retention"],"include":["items","groups"],"limit":50,"sort":"size_bytes"}
+// Example: {"direction":"desc","filter":{"query":"project:atlas"},"group_by":["retention"],"include":["items","groups"],"limit":50,"sort":"file_size"}
 type PathQuery struct {
 	Cursor *string `json:"cursor,omitempty"`
 
@@ -4007,13 +4019,31 @@ type PathQuery struct {
 	// Example: asc
 	Direction *Direction `json:"direction,omitempty"`
 
-	// Filter Which registered paths to match. Every member given must hold. All of it is answered from the record.
+	// Filter Which registered paths to ask about, and which of them match. `storage_ids`, `under_path`, `machine` and `include_varve` say where; `query` says which. All of it is answered from the record.
 	//
-	// Example: {"effective_tags":{"project":["atlas"]},"missing_tags":["owner"],"size_bytes":{"gte":10737418240},"storage_ids":["fs_d6jc2s8fctc5g3p2m7g0"],"under_path":"atlas"}
+	// Example: {"query":"project:atlas -owner:* file_size:\u003e=10GiB","storage_ids":["fs_d6jc2s8fctc5g3p2m7g0"],"under_path":"atlas"}
 	Filter *PathFilter `json:"filter,omitempty"`
+
+	// GroupAttributes Experimental, with `group_by` or `summary`. Attribute keys whose values each value of a group, and the summary, add up, in `PathGroupValue.attributes`.
+	GroupAttributes *[]Key `json:"group_attributes,omitempty"`
 
 	// GroupBy Experimental (`PathGroup`). Tag keys to group the matching paths by, each by its effective value. Needs `groups` in `include`.
 	GroupBy *[]Key `json:"group_by,omitempty"`
+
+	// GroupColumns Experimental, with `group_by` naming one other key, and this
+	// key at most besides. Group the paths of each value of that key
+	// again by their effective value of this key, in
+	// `PathGroupValue.columns`, for a table of two keys.
+	//
+	// The full rules are in spec/api/schemas/PathQuery.md#group_columns, beside this file.
+	GroupColumns *Key `json:"group_columns,omitempty"`
+
+	// GroupFigures Experimental, with `group_by` or `summary`. Where the sizes of a
+	// group and of the summary come from: `all` as `PathGroup` says,
+	// `record` from the record alone, reading no inventory.
+	//
+	// The full rules are in spec/api/schemas/PathQuery.md#group_figures, beside this file.
+	GroupFigures *PathQueryGroupFigures `json:"group_figures,omitempty"`
 
 	// GroupLimit Experimental, with `group_by`. The most values to return for each key; `total_values` says how many there are.
 	GroupLimit *int `json:"group_limit,omitempty"`
@@ -4024,16 +4054,26 @@ type PathQuery struct {
 	// The full rules are in spec/api/schemas/PathQuery.md#group_sort, beside this file.
 	GroupSort *PathQueryGroupSort `json:"group_sort,omitempty"`
 
-	// GroupUnfilteredKeys With `group_by`. Count each key of `group_by` without the filter's own condition on that key, so that the groups show the values the other conditions leave. Experimental.
+	// GroupUnfilteredKeys With `group_by`. Count each key of `group_by` without the filter's own conditions on that key, those at the top level of `query` that read it alone, so that the groups show the values the other conditions leave. Experimental.
 	GroupUnfilteredKeys *bool `json:"group_unfiltered_keys,omitempty"`
 
-	// Include The parts of the result to fill: `items` the page of paths, `groups` the groups of `group_by`. Absent means `items`. The value `groups` is experimental, as `group_by` is.
+	// Include The parts of the result to fill: `items` the page of paths, `groups` the groups of `group_by`, `attribute_keys` the attribute keys of the matching paths (`PathQueryResult.attribute_keys`), `summary` the figures of every matching path (`PathQueryResult.summary`). Absent means `items`. The values `groups`, `attribute_keys` and `summary` are experimental.
 	Include *[]PathQueryInclude `json:"include,omitempty"`
-	Limit   *int                `json:"limit,omitempty"`
 
-	// Sort What to order the paths by. Absent: `path`, except in a search, a request whose filter has `terms`. A search that names no `sort` is ordered by the slug of each path's storage (`storage_slug` of an item), comparing bytes, a storage that has no slug before every other; then by storage ID; then by path. That order is the default of a search and has no word of its own: a search that sets `sort: path` is ordered by storage ID and then by path, as every other request is. `direction` turns the default of a search round as it does any order.
+	// ItemAttributes Experimental. Return only the attributes of these keys in each item's `attributes`; an empty list returns none. Absent returns them all. Filters, sorts and groups still read every attribute.
+	ItemAttributes *[]Key `json:"item_attributes,omitempty"`
+	Limit          *int   `json:"limit,omitempty"`
+
+	// Sort What to order the paths by. Absent: `path`.
 	Sort *PathSort `json:"sort,omitempty"`
 }
+
+// PathQueryGroupFigures Experimental, with `group_by` or `summary`. Where the sizes of a
+// group and of the summary come from: `all` as `PathGroup` says,
+// `record` from the record alone, reading no inventory.
+//
+// The full rules are in spec/api/schemas/PathQuery.md#group_figures, beside this file.
+type PathQueryGroupFigures string
 
 // PathQueryGroupSort Experimental, with `group_by`.
 // What to order each key's values by, largest first.
@@ -4057,7 +4097,7 @@ type PathQueryItem struct {
 	// EffectiveTags Every tag that applies to this path: its own, and for each other key the value of the nearest path above it in the same storage that sets the key, *above* as spec/api/wire-rules.md defines it. A value set here always wins. Nothing is inherited from a machine or a cloud account.
 	EffectiveTags EffectiveTags `json:"effective_tags"`
 
-	// Match Where the terms matched; null when the query has no `terms`.
+	// Match Where the free text of `filter.query` matched; null when it has none.
 	Match *PathMatch `json:"match"`
 
 	// Observation What the last refresh found; null when the path was never refreshed.
@@ -4088,6 +4128,9 @@ type PathQueryItem struct {
 //
 // Example: {"groups":{"retention":{"basis":"subtree","overlaps":true,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"total_values":2,"values":[{"allocated_bytes":214749413376,"allocation_unknown_count":0,"cost_unknown_count":1,"estimated_storage_cost":null,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:41.192735911Z","oldest_observed_at":"2026-11-25T16:48:41.192735911Z","path_count":1,"size_bytes":214748364800,"size_unknown_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"keep"},{"allocated_bytes":52144021504,"allocation_unknown_count":0,"cost_unknown_count":1,"estimated_storage_cost":null,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311250Z","oldest_observed_at":"2026-11-25T16:48:43.007311250Z","path_count":1,"size_bytes":52143817216,"size_unknown_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"scratch"}]}},"items":[],"next_cursor":null,"total":2}
 type PathQueryResult struct {
+	// AttributeKeys Experimental. With `attribute_keys` in `include`, every attribute key set on a matching path, in key order comparing bytes. Absent otherwise.
+	AttributeKeys *[]AttributeKeySummary `json:"attribute_keys,omitempty"`
+
 	// Groups Experimental (`PathGroup`). One group for each key of `group_by`, also when no path matches; empty when no grouping was asked for.
 	Groups map[string]PathGroup `json:"groups"`
 
@@ -4095,16 +4138,64 @@ type PathQueryResult struct {
 	Items      []PathQueryItem `json:"items"`
 	NextCursor *string         `json:"next_cursor"`
 
+	// Summary Experimental. With `summary` in `include`, the figures of every matching path together. Absent otherwise.
+	Summary *PathSummary `json:"summary,omitempty"`
+
 	// Total How many paths match, on every page together.
 	Total int64 `json:"total"`
 }
 
-// PathSort What to order paths by.
+// PathSort What to order paths by: a field as `PathFilter.query` names it. One
+// of `path`, `size`, `file_size`, `on_disk`, `files`, `modified`,
+// `registered`, `refreshed`; or, experimental, `KEY` for a tag's
+// effective value and `@KEY` for an attribute.
 //
 // The full rules are in spec/api/schemas/PathSort.md, beside this file.
 //
-// Example: size_bytes
-type PathSort string
+// Example: size
+type PathSort = string
+
+// PathSummary Experimental. The figures of every matching path together, by the
+// rules of one value of a `PathGroup` that all of them have, and the
+// rule and prices each storage used. Each figure means what the member
+// of the same name of `PathGroupValue` means, over every matching path.
+//
+// The full rules are in spec/api/schemas/PathQuery.md#summary.
+//
+// Example: {"allocated_bytes":266893434880,"allocation_unknown_count":0,"basis":"subtree","cost_unknown_count":2,"estimated_storage_cost":null,"file_count":6514,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311250Z","oldest_observed_at":"2026-11-25T16:48:41.192735911Z","path_count":2,"size_bytes":266892181016,"size_unknown_count":0,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0}
+type PathSummary struct {
+	AllocatedBytes         *int64 `json:"allocated_bytes"`
+	AllocationUnknownCount int64  `json:"allocation_unknown_count"`
+
+	// Attributes Experimental, with `group_attributes`: the values of each of its keys on the matching paths. Absent without it.
+	Attributes *map[string]PathGroupAttribute `json:"attributes,omitempty"`
+
+	// Basis As `PathGroup.basis`.
+	Basis            PathSummaryBasis `json:"basis"`
+	CostUnknownCount int64            `json:"cost_unknown_count"`
+
+	// EstimatedStorageCost Null only when no matching path has a known cost, which is when `cost_unknown_count` equals `path_count`; `storages` gives the prices.
+	EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
+	FileCount            *int64                `json:"file_count"`
+	LastModifiedAt       *Timestamp            `json:"last_modified_at"`
+	NewestObservedAt     *Timestamp            `json:"newest_observed_at"`
+	OldestObservedAt     *Timestamp            `json:"oldest_observed_at"`
+
+	// PathCount The matching paths, `total`.
+	PathCount        int64  `json:"path_count"`
+	SizeBytes        *int64 `json:"size_bytes"`
+	SizeUnknownCount int64  `json:"size_unknown_count"`
+
+	// Storages Each storage that has a matching path, with the rule it used and the prices its paths were priced with, in order of storage ID.
+	Storages          []PathGroupStorage `json:"storages"`
+	TruncatedCount    int64              `json:"truncated_count"`
+	UnmeasuredEntries int64              `json:"unmeasured_entries"`
+	UnobservedCount   int64              `json:"unobserved_count"`
+	UnsizedFiles      int64              `json:"unsized_files"`
+}
+
+// PathSummaryBasis As `PathGroup.basis`.
+type PathSummaryBasis string
 
 // PathUsage Experimental. A summary of one folder or key prefix, read from the
 // inventory in use or live from a local Filesystem or Bucket.
@@ -4612,7 +4703,7 @@ type RecordStatus struct {
 		// ExampleStorageID One of the storages `newer_observation_storage_count` counts, to look at first: the one with the smallest ID, comparing bytes. Null when that count is 0.
 		ExampleStorageID *StorageID `json:"example_storage_id"`
 
-		// NeverRefreshedPathCount Of the paths `counts.registered_path_count` counts, those with no observation: the `observation_status` `never` of `queryPaths`.
+		// NeverRefreshedPathCount Of the paths `counts.registered_path_count` counts, those with no observation: the paths `refresh:never` matches in `PathFilter.query`.
 		NeverRefreshedPathCount int64 `json:"never_refreshed_path_count"`
 
 		// NewerObservationStorageCount The storages that have an inventory in use and at least one path, of those `counts.registered_path_count` counts, whose observation is newer than it: its `observed_at` is after the end of that inventory's listing (`InventoryResult.listing_finished_at`), the inventory in use of the same storage and no other, and it does not name that inventory (`Observation.inventory_id`).
@@ -4804,14 +4895,6 @@ type Server struct {
 	// Name Example: varve
 	Name    *string `json:"name,omitempty"`
 	Version *string `json:"version,omitempty"`
-}
-
-// SizeRange A span of sizes in bytes, from `gte` up to but not including `lt`. Either end may be left open.
-//
-// Example: {"gte":10737418240}
-type SizeRange struct {
-	Gte *int64 `json:"gte,omitempty"`
-	Lt  *int64 `json:"lt,omitempty"`
 }
 
 // Slug The handle a person types for a resource: lowercase letters, digits,
@@ -5175,21 +5258,6 @@ type TagValueSummary struct {
 //
 // Example: {"project":"atlas","retention":"keep"}
 type Tags map[string]TagValue
-
-// TimeRange A span of time, from `gte` up to but not including `lt`. Either end may be left open.
-//
-// Example: {"gte":"2026-11-01T00:00:00Z","lt":"2026-12-01T00:00:00.000000000Z"}
-type TimeRange struct {
-	// Gte An instant in a request: an RFC 3339 date-time with `Z` or a numeric offset, `T` and `Z` in either case, and up to nine fractional digits or none, read as the instant it names in UTC; `2026-11-01T02:00:00+02:00` is `2026-11-01T00:00:00.000000000Z`. Anything else is refused with `INVALID_REQUEST`: more than nine fractional digits, so that no instant is rounded; a leap second (`:60`); and an instant whose year in UTC is outside 0000 to 9999.
-	//
-	// Example: 2026-11-01T00:00:00Z
-	Gte *TimestampInput `json:"gte,omitempty"`
-
-	// Lt An instant in a request: an RFC 3339 date-time with `Z` or a numeric offset, `T` and `Z` in either case, and up to nine fractional digits or none, read as the instant it names in UTC; `2026-11-01T02:00:00+02:00` is `2026-11-01T00:00:00.000000000Z`. Anything else is refused with `INVALID_REQUEST`: more than nine fractional digits, so that no instant is rounded; a leap second (`:60`); and an instant whose year in UTC is outside 0000 to 9999.
-	//
-	// Example: 2026-11-01T00:00:00Z
-	Lt *TimestampInput `json:"lt,omitempty"`
-}
 
 // Timestamp An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
 //
@@ -5879,9 +5947,9 @@ type PathDirectionParam = Direction
 // PathParam defines model for PathParam.
 type PathParam = string
 
-// PathSortParam Experimental. What `listPaths` orders paths by: a `PathSort` value, ordering as it does, or one of two more. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
+// PathSortParam Experimental. What `listPaths` orders paths by: a `PathSort` built-in word, ordering as it does, or one of two more; a tag or attribute reference is not taken here. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
 //
-// Example: size_bytes
+// Example: size
 type PathSortParam = PathListSort
 
 // PublicBucketRegionParam defines model for PublicBucketRegionParam.

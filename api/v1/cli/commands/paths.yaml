@@ -26,10 +26,10 @@
         help: Only the first registered path on each branch below TARGET
       - name: sort
         value: FIELD
-        one_of: [path, registered, refreshed, size, on-disk, file-size, files, modified, kind, tags]
-        sends: 'Selects the sort field for registered paths. [Rules](spec/cli/commands/paths.md#the-sort-flag).'
+        one_of: [path, registered, refreshed, size, on_disk, file_size, files, modified, kind, tags]
+        sends: 'sort: FIELD, as typed. [Rules](spec/cli/commands/paths.md#the-sort-flag).'
         experimental: true
-        help: 'Order by: path, registered, refreshed, size, on-disk, file-size, files, modified, kind or tags; kind and tags with --nearest'
+        help: 'Order by: path, registered, refreshed, size, on_disk, file_size, files, modified, kind or tags; kind and tags with --nearest'
       - name: reverse
         sends: 'direction: desc'
         experimental: true

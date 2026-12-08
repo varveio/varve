@@ -5,6 +5,7 @@ package server
 
 import (
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/storage"
@@ -42,13 +43,15 @@ func FuzzDecodeCursor(f *testing.F) {
 		checkCursorSpelling(t, raw, &tagListCursor{})
 		checkCursorSpelling(t, raw, &pathCursor{})
 
-		for _, field := range []storage.PathQuerySortField{storage.PathQuerySortPath, storage.PathQuerySortRegisteredAt, storage.PathQuerySortSizeBytes} {
-			query := pathQuery{fingerprint: fingerprint, request: storage.PathQuery{SortField: field}}
-			if err := query.readCursor(raw); err != nil {
-				continue
-			}
-			if query.request.AfterStorage == nil || !storagepath.Valid(*query.request.AfterStorage, query.request.AfterPath) {
-				t.Fatalf("readCursor(%q) with sort %s ends at %v %q", raw, field, query.request.AfterStorage, query.request.AfterPath)
+		if cursor, _, err := decodePathCursor(&raw, time.Time{}); err == nil {
+			for _, field := range []storage.PathQuerySortField{storage.PathQuerySortPath, storage.PathQuerySortRegisteredAt, storage.PathQuerySortSizeBytes} {
+				query := pathQuery{fingerprint: fingerprint, request: storage.PathQuery{SortField: field}}
+				if err := query.readCursor(*cursor); err != nil {
+					continue
+				}
+				if query.request.AfterStorage == nil || !storagepath.Valid(*query.request.AfterStorage, query.request.AfterPath) {
+					t.Fatalf("readCursor(%q) with sort %s ends at %v %q", raw, field, query.request.AfterStorage, query.request.AfterPath)
+				}
 			}
 		}
 

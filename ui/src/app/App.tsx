@@ -73,6 +73,9 @@ function useStorageLists(): StorageLists {
 export function App() {
   const main = useRef<HTMLElement>(null);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // A typed `/s/<root>/` is rewritten without its slash on the page's first change, which is the
+  // same page, so focus stays where it is.
+  const page = pathname.replace(/(.)\/+$/, "$1");
   // The title reads the same raw address the page does, not the router's decoded one.
   const title = titleFor(window.location.pathname, useStorageLists());
   const [collapsed, setCollapsed] = useSidebarCollapsed();
@@ -80,7 +83,7 @@ export function App() {
   const rail = useIsRail();
   const [railOpen, setRailOpen] = useState(false);
 
-  useEffect(() => { main.current?.focus(); }, [pathname]);
+  useEffect(() => { main.current?.focus(); }, [page]);
   useEffect(() => { document.title = title; }, [title]);
 
   return <SidebarProvider open={rail ? railOpen : !collapsed} onOpenChange={(open) => (rail ? setRailOpen(open) : setCollapsed(!open))}>

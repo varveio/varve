@@ -11,9 +11,9 @@ afterEach(() => vi.unstubAllGlobals());
 type TagKeyPage = components["schemas"]["TagKeyPage"];
 
 const query = {
-  filter: { storage_ids: [archiveRoot.storage_id], terms: ["atlas"] },
+  filter: { storage_ids: [archiveRoot.storage_id], query: "atlas" },
   include: ["items"],
-  sort: "size_bytes",
+  sort: "file_size",
   direction: "desc",
   limit: 50,
 } satisfies PathQuery;

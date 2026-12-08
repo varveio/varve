@@ -15,7 +15,7 @@ Such a Bucket is removed as any other is ([`removeStorage`](removeStorage.md)).
 A new slug changes the handle. The storage keeps its ID, its registered paths, their observations and its inventories.
 The descriptions, tags and attributes people wrote on the paths stay as they are.
 
-Varve rewrites its own tag `varve.storage_slug` on the storage's own folder inside the record in the same transaction as the rename.
+Varve rewrites the tag `varve.storage_slug`, set directly on the storage's own folder, inside the record in the same transaction as the rename.
 The inventory folders beneath that folder inherit the tag and show the new value from then on.
 A Filesystem given its first slug gets the tag there in the same way. No reader sees the old slug there beside the new one.
 

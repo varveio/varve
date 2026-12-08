@@ -2,7 +2,7 @@ import { Pencil } from "lucide-react";
 import { Notice } from "../components/ui/region";
 import { Textarea } from "../components/ui/textarea";
 import { type QueryClient, useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { pathKeys, updatePath } from "../api/v1/paths";
 import { EditorActions } from "./MetadataForm";
 import { useReportOpenEditor } from "./openEditors";
@@ -34,14 +34,17 @@ function descriptionSave(queryClient: QueryClient, storageID: string, path: stri
 /**
  * DescriptionField displays a path's direct description as body text and, when permitted,
  * edits it in the same box: the text becomes a textarea with Cancel and Save beneath it. With
- * `save` it edits the caller's description instead of a path's.
+ * `save` it edits the caller's description instead of a path's. With `clamp` a long description
+ * shows its first two lines, and "more" shows the rest.
  */
 export function DescriptionField(props: {
   canEdit: boolean;
+  clamp?: boolean;
   description?: string | null;
   placeholder?: string;
 } & SaveTarget<string | null>) {
-  const { canEdit, description, placeholder = "What is this path for?" } = props;
+  const { canEdit, clamp, description, placeholder = "What is this path for?" } = props;
+  const clamped = useClamp(Boolean(clamp && description));
   const queryClient = useQueryClient();
   const write = props.save !== undefined ? props.save : descriptionSave(queryClient, props.storageID, props.path);
   const errorID = useId();
@@ -95,10 +98,10 @@ export function DescriptionField(props: {
   }
 
   const text = description
-    ? <span className="description-text">{description}</span>
+    ? <span className={clamped.className} ref={clamped.ref}>{description}</span>
     : <span className="secondary">{canEdit ? "Add a description" : "No description."}</span>;
 
-  return <section aria-label="Description" className="description-field">
+  return <section aria-label="Description" className="description-field" data-clamp={clamp && !editing ? "" : undefined}>
     {editing ? <div onKeyDown={(event) => {
       if (event.key !== "Escape") return;
 
@@ -144,5 +147,34 @@ export function DescriptionField(props: {
       {text}
       <Pencil aria-hidden className="description-pencil" />
     </button> : <p className="description-static">{text}</p>}
+    {!editing && clamped.toggle}
   </section>;
+}
+
+/**
+ * useClamp clamps a text to two lines while `enabled`, and offers "more" only when the text
+ * does not fit them; "less" clamps it again.
+ */
+function useClamp(enabled: boolean) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  useLayoutEffect(() => {
+    const text = ref.current;
+    if (!enabled || expanded || !text) return;
+
+    const measure = () => setOverflows(text.scrollHeight > text.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [enabled, expanded]);
+
+  return {
+    className: enabled && !expanded ? "description-text description-clamped" : "description-text",
+    ref,
+    toggle: enabled && (overflows || expanded) && <button type="button" className="description-more" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>{expanded ? "less" : "more"}</button>,
+  };
 }

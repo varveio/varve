@@ -7,9 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -112,7 +116,7 @@ func (ops *operations) QueryPaths(ctx context.Context, request apiv1.QueryPathsR
 	if request.Body == nil {
 		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
 	}
-	query, err := pathQueryFromWire(*request.Body)
+	query, err := pathQueryFromWire(*request.Body, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -141,21 +145,32 @@ func (ops *operations) QueryPaths(ctx context.Context, request apiv1.QueryPathsR
 // answer is the contract's result for what the record returned.
 func (query pathQuery) answer(result storage.PathQueryResult) (apiv1.PathQueryResult, error) {
 	answer := apiv1.PathQueryResult{Items: []apiv1.PathQueryItem{}, Total: result.Total, Groups: map[string]apiv1.PathGroup{}}
-	if !query.items {
+	if !query.items && (len(query.groupKeys) > 0 || query.request.Summary) {
 		answer.Total = int64(len(result.GroupMembers) - len(result.GroupOnly))
 	}
 
 	for _, record := range result.Records {
-		item, err := queryItem(record, result.Tags[record.StorageID.String()], query.terms)
+		item, err := queryItem(record, result.Tags[record.StorageID.String()], query.request.Filter.Terms)
 		if err != nil {
 			return apiv1.PathQueryResult{}, err
 		}
 		item.StorageSlug = result.StorageSlugs[item.StorageID]
+		if query.itemAttributes != nil {
+			maps.DeleteFunc(item.Attributes, func(key string, _ apiv1.AttributeValue) bool { return !query.itemAttributes[key] })
+		}
 		answer.Items = append(answer.Items, item)
 	}
 	if result.HasMore && len(answer.Items) > 0 {
 		last := answer.Items[len(answer.Items)-1]
 		answer.NextCursor = query.nextCursor(last.StorageID, last.Path, result.LastKey)
+	}
+
+	if query.request.ListAttributeKeys {
+		keys := make([]apiv1.AttributeKeySummary, len(result.AttributeKeys))
+		for index, key := range result.AttributeKeys {
+			keys[index] = apiv1.AttributeKeySummary{Key: key.Key, PathCount: key.PathCount, NumberCount: key.NumberCount, StringCount: key.StringCount, Min: key.Min, Max: key.Max}
+		}
+		answer.AttributeKeys = &keys
 	}
 
 	groups, err := query.groups(result)
@@ -164,31 +179,112 @@ func (query pathQuery) answer(result storage.PathQueryResult) (apiv1.PathQueryRe
 	}
 	answer.Groups = groups
 
+	if query.request.Summary {
+		summary, err := query.summary(result)
+		if err != nil {
+			return apiv1.PathQueryResult{}, err
+		}
+		answer.Summary = &summary
+	}
+
 	return answer, nil
 }
 
 // groups returns the totals for each requested key.
 func (query pathQuery) groups(result storage.PathQueryResult) (map[string]apiv1.PathGroup, error) {
 	groups := map[string]apiv1.PathGroup{}
-	if len(query.groupKeys) == 0 {
-		return groups, nil
-	}
 	for index, key := range query.groupKeys {
-		members := result.GroupMembers
-		if len(result.GroupOnly) > 0 {
-			members = make([]storage.GroupMember, 0, len(result.GroupMembers))
-			for offset, member := range result.GroupMembers {
-				if only := result.GroupOnly[offset]; only == "" || only == key {
-					members = append(members, member)
-				}
-			}
-		}
+		members := groupMembers(result, key)
 		group, err := storage.GroupPaths(members, index, query.groupSort, query.groupLimit)
 		if err != nil {
 			return nil, err
 		}
-		groups[key] = groupFromDomain(group, result.InventoryInUse)
+		answer := groupFromDomain(group, result.InventoryInUse, query.request.GroupAttributes)
+		if query.columnKey != "" && key != query.columnKey {
+			if err := query.groupColumns(&answer, group, members, index, result.InventoryInUse); err != nil {
+				return nil, err
+			}
+		}
+		groups[key] = answer
 	}
 
 	return groups, nil
+}
+
+// summary is the figures of every matching path, as one value of a group
+// that they all have, with that group's storages.
+func (query pathQuery) summary(result storage.PathQueryResult) (apiv1.PathSummary, error) {
+	group, err := storage.SummarizePaths(groupMembers(result, ""), len(query.request.GroupAttributes))
+	if err != nil {
+		return apiv1.PathSummary{}, err
+	}
+	wire := groupFromDomain(group, result.InventoryInUse, query.request.GroupAttributes)
+	value := wire.Values[0]
+
+	return apiv1.PathSummary{
+		Basis:                  apiv1.PathSummaryBasis(wire.Basis),
+		Storages:               wire.Storages,
+		PathCount:              value.PathCount,
+		FileCount:              value.FileCount,
+		SizeBytes:              value.SizeBytes,
+		AllocatedBytes:         value.AllocatedBytes,
+		UnsizedFiles:           value.UnsizedFiles,
+		UnmeasuredEntries:      value.UnmeasuredEntries,
+		SizeUnknownCount:       value.SizeUnknownCount,
+		AllocationUnknownCount: value.AllocationUnknownCount,
+		EstimatedStorageCost:   value.EstimatedStorageCost,
+		CostUnknownCount:       value.CostUnknownCount,
+		LastModifiedAt:         value.LastModifiedAt,
+		UnobservedCount:        value.UnobservedCount,
+		TruncatedCount:         value.TruncatedCount,
+		OldestObservedAt:       value.OldestObservedAt,
+		NewestObservedAt:       value.NewestObservedAt,
+		Attributes:             value.Attributes,
+	}, nil
+}
+
+// groupMembers is the members in the group of key, "" for the summary: a
+// member that counts only in the group of an unfiltered key is left out
+// of every other.
+func groupMembers(result storage.PathQueryResult, key string) []storage.GroupMember {
+	if len(result.GroupOnly) == 0 {
+		return result.GroupMembers
+	}
+	members := make([]storage.GroupMember, 0, len(result.GroupMembers))
+	for index, member := range result.GroupMembers {
+		if only := result.GroupOnly[index]; only == "" || only == key {
+			members = append(members, member)
+		}
+	}
+	return members
+}
+
+// groupColumns groups the members of each value of a group, whose key is
+// at row, again by the key of group_columns.
+func (query pathQuery) groupColumns(answer *apiv1.PathGroup, group storage.PathGroup, members []storage.GroupMember, row int, inventories map[extid.StorageID]storage.GroupInventory) error {
+	column := slices.Index(query.request.GroupKeys, query.columnKey)
+	byValue := map[string][]storage.GroupMember{}
+	var none []storage.GroupMember
+	for _, member := range members {
+		if value := member.Values[row]; value != nil {
+			byValue[*value] = append(byValue[*value], member)
+		} else {
+			none = append(none, member)
+		}
+	}
+
+	for index, value := range group.Values {
+		cells := none
+		if value.Value != nil {
+			cells = byValue[*value.Value]
+		}
+		columns, err := storage.GroupPaths(cells, column, query.groupSort, min(query.groupLimit, maxColumnValues))
+		if err != nil {
+			return err
+		}
+		wire := groupFromDomain(columns, inventories, query.request.GroupAttributes)
+		answer.Values[index].Columns = &wire
+	}
+
+	return nil
 }

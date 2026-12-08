@@ -13,7 +13,7 @@ stderr '\Aerror: --by and --depth cannot be used together\n  see: varve du --hel
 ! varve du plain: --sort age
 status 2
 empty stdout
-stderr '\Aerror: --sort needs size, file-size, cost, files or name, got "age"\n  see: varve du --help\n\z'
+stderr '\Aerror: --sort needs size, file_size, cost, files or name, got "age"\n  see: varve du --help\n\z'
 
 ! varve du plain: -d deep
 status 2

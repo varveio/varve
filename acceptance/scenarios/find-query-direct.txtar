@@ -1,0 +1,23 @@
+# find-query-direct: a tag set on a folder applies to a registered path
+# under it. owner:dana finds both; direct:owner:dana and --direct-tag find
+# the folder alone, where the tag was set.
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/atlas --tag owner=dana --no-refresh
+varve register lab/atlas/runs --no-refresh
+
+varve find lab -q owner:dana -o json
+stdin stdout
+exec jq -e '[.items[].path | split("/") | last] == ["atlas", "runs"]'
+
+varve find lab -q direct:owner:dana -o json
+stdin stdout
+exec jq -e '[.items[].path | split("/") | last] == ["atlas"]'
+
+varve find lab --direct-tag owner=dana -o json
+stdin stdout
+exec jq -e '[.items[].path | split("/") | last] == ["atlas"]'
+
+-- lab/atlas/runs/result.txt --
+recall 0.71

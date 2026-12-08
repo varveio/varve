@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Path } from "../api/v1/paths";
-import { activeRecordFilterCount, formatSizeInput, parseSizeInput, pathFilter, recordPathQuery, rowFields, rowModifiedAt, scopeRowMatches, sortRows, tagGroupQuery, withoutScopeRow, type RecordFilters, type RecordRow, type RowFields } from "./model";
+import { activeRecordFilterCount, formatSizeInput, parseSizeInput, pathFilter, recordPathQuery, rowFields, rowModifiedAt, sortRows, tagGroupQuery, withoutScopeRow, type RecordFilters, type RecordRow, type RowFields } from "./model";
 
 describe("size input", () => {
   // The same cases as the CLI's TestParseSizeUnits, so both accept the same sizes.
@@ -50,50 +50,30 @@ describe("modified time", () => {
   });
 });
 
-it("matches direct tags only on the path itself, including during an effective facet", () => {
-  const filters = { tags: { project: ["alpha"] }, directTags: { project: ["alpha"] } };
-  const own = { path: "catalog", tags: { project: { value: "alpha", inherited_from: null } } };
-  const inherited = { path: "catalog/child", tags: { project: { value: "alpha", inherited_from: "catalog" } } };
-
-  expect(scopeRowMatches(own, filters, "project")).toBe(true);
-  expect(scopeRowMatches(inherited, filters, "project")).toBe(false);
-  expect(activeRecordFilterCount({ "t.project": "alpha", "dt.project": "alpha" })).toBe(2);
+it("counts each item of the query and each direct value", () => {
+  expect(activeRecordFilterCount({ q: "project:alpha sigma (a:b OR c:d)", "dt.project": "alpha" })).toBe(4);
 });
 
 describe("the query the filters ask", () => {
   const work = "fs_d6jc2s8fctc5g3p2m7g0";
 
-  it("translates every filter to its PathFilter member", () => {
+  it("sends the scope and the query alone, the direct tags and refresh states as its last terms", () => {
     const filters: RecordFilters = {
       pathPrefix: "atlas",
       storageIDs: [work],
-      tags: { project: ["atlas"], empty: [] },
-      directTags: { retention: ["keep"] },
-      terms: ["runs"],
+      directTags: { retention: ["keep"], empty: [] },
+      query: "project:atlas runs -owner:* size:>=1KiB modified:<now-30d",
       observed: ["never", "truncated"],
-      tagsMissing: ["owner"],
-      registeredAtGTE: "2026-11-01T00:00:00.000000000Z",
-      observedAtLT: "2026-11-20T00:00:00.000000000Z",
-      modifiedAtGTE: "2026-10-01T00:00:00.000000000Z",
-      modifiedAtLT: "2026-11-01T00:00:00.000000000Z",
-      sizeGTE: 1024,
     };
 
-    expect(recordPathQuery(filters, { field: "size_bytes", dir: "desc" }, "c1")).toEqual({
+    expect(recordPathQuery(filters, { field: "file_size", dir: "desc" }, "c1")).toEqual({
       filter: {
         storage_ids: [work],
         under_path: "atlas",
-        terms: ["runs"],
-        effective_tags: { project: ["atlas"] },
-        tags: { retention: ["keep"] },
-        missing_tags: ["owner"],
-        observation_status: ["never", "truncated"],
-        registered_at: { gte: "2026-11-01T00:00:00.000000000Z" },
-        observed_at: { lt: "2026-11-20T00:00:00.000000000Z" },
-        last_modified_at: { gte: "2026-10-01T00:00:00.000000000Z", lt: "2026-11-01T00:00:00.000000000Z" },
-        size_bytes: { gte: 1024, lt: undefined },
+        strictly_under: true,
+        query: "project:atlas runs -owner:* size:>=1KiB modified:<now-30d direct:retention:keep refresh:never,truncated",
       },
-      sort: "size_bytes",
+      sort: "file_size",
       direction: "desc",
       limit: 200,
       cursor: "c1",
@@ -101,38 +81,45 @@ describe("the query the filters ask", () => {
   });
 
   it("names a machine only where no storage is named, and asks nothing of an empty storage list", () => {
-    expect(pathFilter({ machineID: "mch_d6jc2rofctc5g3p2m7f0", tags: {} })).toEqual({ machine: { id: "mch_d6jc2rofctc5g3p2m7f0" } });
-    expect(pathFilter({ machineID: "mch_d6jc2rofctc5g3p2m7f0", storageIDs: [work], tags: {} })).toEqual({ storage_ids: [work] });
+    expect(pathFilter({ machineID: "mch_d6jc2rofctc5g3p2m7f0" })).toEqual({ machine: { id: "mch_d6jc2rofctc5g3p2m7f0" } });
+    expect(pathFilter({ machineID: "mch_d6jc2rofctc5g3p2m7f0", storageIDs: [work] })).toEqual({ storage_ids: [work] });
     // under_path needs exactly one storage.
-    expect(pathFilter({ pathPrefix: "atlas", tags: {} })).toEqual({});
-    expect(pathFilter({ storageIDs: [], tags: {} })).toBeNull();
-    expect(recordPathQuery({ storageIDs: [], tags: {} }, { field: "path", dir: "asc" })).toBeNull();
+    expect(pathFilter({ pathPrefix: "atlas" })).toEqual({});
+    // A query joined by OR goes in parentheses before the terms join it.
+    expect(pathFilter({ query: "a:b OR c:d", directTags: { "size": ["big one"] }, observed: ["full"] })).toEqual({ query: '(a:b OR c:d) direct:"size":"big one" refresh:full' });
+    expect(pathFilter({ storageIDs: [] })).toBeNull();
+    // A query that cannot be split is asked with no terms after it, which it would read into itself.
+    expect(pathFilter({ query: "atlas \\", directTags: { kind: ["run"] } })).toBeNull();
+    expect(recordPathQuery({ storageIDs: [] }, { field: "path", dir: "asc" })).toBeNull();
   });
 
   it("groups one key's values without that key's own filters", () => {
-    const filters: RecordFilters = { tags: { project: ["atlas"], kind: ["run"] }, tagsMissing: ["project"] };
+    const filters: RecordFilters = { query: "project:atlas kind:run -project:* -project:tmp \"size\":big" };
 
     expect(tagGroupQuery(filters, "project", "size", 20)).toEqual({
-      filter: { effective_tags: { kind: ["run"] } },
+      filter: { query: "kind:run -project:tmp \"size\":big" },
       include: ["groups"],
       group_by: ["project"],
-      group_sort: "size_bytes",
+      group_sort: "file_size",
       group_limit: 20,
     });
-    expect(tagGroupQuery(filters, "kind", "count", 20)?.group_sort).toBe("path_count");
+    expect(tagGroupQuery(filters, "kind", "count", 20)?.group_sort).toBe("paths");
+    expect(tagGroupQuery(filters, "size", "count", 20)?.filter?.query).toBe("project:atlas kind:run -project:* -project:tmp");
+    // A query of only that key's filters is no query.
+    expect(tagGroupQuery({ query: "project:atlas" }, "project", "count", 20)?.filter).toEqual({});
   });
 
   // A location's own row comes back in the same answer as the group it is part of.
   it("asks the first path in path order when the filters name one storage", () => {
     const work = "fs_d6jc2u0fctc5g3p2m7hg";
-    expect(tagGroupQuery({ pathPrefix: "atlas", storageIDs: [work], tags: {} }, "project", "count", 20)).toEqual({
+    expect(tagGroupQuery({ pathPrefix: "atlas", storageIDs: [work] }, "project", "count", 20)).toEqual({
       filter: { storage_ids: [work], under_path: "atlas" },
       include: ["groups", "items"],
       sort: "path",
       direction: "asc",
       limit: 1,
       group_by: ["project"],
-      group_sort: "path_count",
+      group_sort: "paths",
       group_limit: 20,
     });
   });
@@ -217,7 +204,7 @@ describe("the location's own row in a key's values", () => {
   // absent: what is left of the value is no measurement, not 0 files and 0 B.
   it("leaves no figures for its value under the subtree rule", () => {
     const answer = { ...group("subtree"), values: [{ ...value("atlas", 2, 100), file_count: 10 }, value("beta", 1, 40)], first: served(scope) };
-    expect(withoutScopeRow(answer, scope, { tags: {} }, "project")).toEqual([
+    expect(withoutScopeRow(answer, scope, {}, "project")).toEqual([
       { ...value("atlas", 1, 100), file_count: null, size_bytes: null, cost_unknown_count: 2 },
       value("beta", 1, 40),
     ]);
@@ -225,14 +212,14 @@ describe("the location's own row in a key's values", () => {
 
   it("keeps the figures of its value when it was never refreshed", () => {
     const answer = { ...group("subtree"), values: [{ ...value("atlas", 2, 100), unobserved_count: 1 }], first: served({ ...scope, kind: null, stats: null }) };
-    expect(withoutScopeRow(answer, { ...scope, kind: null, stats: null }, { tags: {} }, "project")).toEqual([
+    expect(withoutScopeRow(answer, { ...scope, kind: null, stats: null }, {}, "project")).toEqual([
       { ...value("atlas", 1, 100), file_count: 20, cost_unknown_count: 2 },
     ]);
   });
 
   it("keeps only the remaining path count for the location's value under the partition rule", () => {
     const answer = { ...group("partition"), first: served(scope) };
-    expect(withoutScopeRow(answer, scope, { tags: {} }, "project")).toEqual([
+    expect(withoutScopeRow(answer, scope, {}, "project")).toEqual([
       { ...value("atlas", 2, 160), file_count: null, size_bytes: null, cost_unknown_count: 0 },
       value("beta", 1, 40),
     ]);
@@ -243,7 +230,7 @@ describe("the location's own row in a key's values", () => {
   it("takes an object's own entry off its value", () => {
     const object = { ...scope, path: "run", kind: "object" as const, stats: null, exact: { bytes: 3, modified_at: "2026-09-01T00:00:00Z" } };
     const answer = { ...group("subtree"), values: [{ ...value("atlas", 2, 10), file_count: 2, last_modified_at: "2026-10-01T00:00:00Z" }], first: served(object) };
-    expect(withoutScopeRow(answer, object, { tags: {} }, "project")).toEqual([
+    expect(withoutScopeRow(answer, object, {}, "project")).toEqual([
       { ...value("atlas", 1, 7), file_count: 1, last_modified_at: "2026-10-01T00:00:00Z", cost_unknown_count: 2 },
     ]);
   });
@@ -253,7 +240,7 @@ describe("the location's own row in a key's values", () => {
   it("takes off the object as the group's answer found it, not as the page cached it", () => {
     const cached = { ...scope, path: "run", kind: "object" as const, stats: null, exact: { bytes: 3, modified_at: null } };
     const answer = { ...group("subtree"), values: [{ ...value("atlas", 2, 12), file_count: 2 }], first: served({ ...cached, exact: { bytes: 5, modified_at: null } }) };
-    expect(withoutScopeRow(answer, cached, { tags: {} }, "project")).toEqual([
+    expect(withoutScopeRow(answer, cached, {}, "project")).toEqual([
       { ...value("atlas", 1, 7), file_count: 1, cost_unknown_count: 2 },
     ]);
   });
@@ -263,14 +250,14 @@ describe("the location's own row in a key's values", () => {
   it("leaves no figures for a file that stood in for a path below it", () => {
     const file = { ...scope, kind: "file" as const, stats: null, exact: { bytes: 11, modified_at: null } };
     const answer = { ...group("subtree"), values: [{ ...value("atlas", 2, 11), file_count: 1 }], first: served(file) };
-    expect(withoutScopeRow(answer, file, { tags: {} }, "project")).toEqual([
+    expect(withoutScopeRow(answer, file, {}, "project")).toEqual([
       { ...value("atlas", 1, 11), file_count: null, size_bytes: null, cost_unknown_count: 2 },
     ]);
   });
 
   // The answer's first path is the location's own only when the filters matched it.
   it("leaves the values alone when the answer does not have its row", () => {
-    expect(withoutScopeRow({ ...group("subtree"), first: null }, scope, { tags: {}, terms: ["nowhere"] }, "project")).toEqual(group("subtree").values);
-    expect(withoutScopeRow({ ...group("subtree"), first: served({ ...scope, path: "atlas/2026" }) }, scope, { tags: {} }, "project")).toEqual(group("subtree").values);
+    expect(withoutScopeRow({ ...group("subtree"), first: null }, scope, { query: "nowhere" }, "project")).toEqual(group("subtree").values);
+    expect(withoutScopeRow({ ...group("subtree"), first: served({ ...scope, path: "atlas/2026" }) }, scope, {}, "project")).toEqual(group("subtree").values);
   });
 });

@@ -129,6 +129,8 @@ it("reads a Bucket prefix's Overview and shows its totals, its folders by size w
     `/api/v1/storage/${archive.id}/usage?path=atlas%2F`,
     `/api/v1/storage/${archive.id}/entries?path=atlas%2F&source=inventory&sort=kind&direction=desc&limit=1000`,
     `/api/v1/storage/${archive.id}/path?path=`,
+    // The Tags panel reads the Bucket root's featured keys.
+    `/api/v1/storage/${archive.id}/path?path=`,
     `/api/v1/storage/${archive.id}/usage?${parts}&path=atlas%2F`,
     "/api/v1/tag-keys?limit=1000",
   ]));
@@ -787,7 +789,9 @@ it("names the nearest registered path above, out of the path, from the refusal o
 it("hides a cached owner during and after a failed ancestor refetch", async () => {
   let finishRefetch!: (response: Response) => void;
   const refetch = new Promise<Response>((resolve) => { finishRefetch = resolve; });
+  // The owner's read and the Tags panel's read of the root's settings answer first.
   const root = vi.fn<() => Response | Promise<Response>>()
+    .mockImplementationOnce(registeredAt("", "Archive of record"))
     .mockImplementationOnce(registeredAt("", "Archive of record"))
     .mockReturnValue(refetch);
   const { client } = renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: atlasUsage }, { paths: { "": root }, relativePath: "atlas/" });
@@ -796,7 +800,7 @@ it("hides a cached owner during and after a failed ancestor refetch", async () =
 
   const queryKey = [...pathKeys.path(archive.id, ""), "owner"];
   const pending = client.invalidateQueries({ queryKey });
-  await waitFor(() => expect(root).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(root).toHaveBeenCalledTimes(3));
   try {
     await waitFor(() => expect(within(look).queryByRole("link", { name: "Bucket root" })).toBeNull());
     expect(look.textContent).not.toContain("sits under no registered path");
@@ -1375,14 +1379,29 @@ it("groups the registered paths here by tag in one read, linking each value to R
   ]);
 
   expect(within(project).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["beta4.9 KiB", "atlas≥1.0 KiB"]);
-  expect(within(project).getByRole("link", { name: "atlas" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&t.project=atlas");
+  expect(within(project).getByRole("link", { name: "atlas" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&q=project%3Aatlas");
   expect(within(project).getByRole("link", { name: "atlas" }).closest("li")?.getAttribute("title")).toBe("2 registered paths · ≥1.0 KiB · ≥10 files · at least $1.59 / month · 1 path partly counted · 1 path with no known cost");
-  expect(within(project).getByRole("link", { name: /^No value/ }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&missing=project");
+  expect(within(project).getByRole("link", { name: /^No value/ }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&q=-project%3A*");
   // A key every registered path here has with one value folds into a line; a key no path here has is left out.
-  expect(within(tags).getByRole("link", { name: "lifecycle keep" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&t.lifecycle=keep");
+  expect(within(tags).getByRole("link", { name: "lifecycle keep" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&q=lifecycle%3Akeep");
   expect(within(tags).queryByText(/owner/)).toBeNull();
   expect(tags.textContent).toContain("Of the registered paths below here. Registered paths with different values nest here, so a file can count under two values.");
   expect(tags.textContent).not.toMatch(/%/);
+  // The key opens Registered paths grouped by its values.
+  expect(within(project).getByRole("link", { name: "project" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&group=t%3Aproject");
+});
+
+it("lists the keys the storage's owner features first, in their order", async () => {
+  const { fetcher } = renderOverview({
+    [`/api/v1/storage/${archive.id}/usage`]: atlasUsage,
+    [`/api/v1/storage/${archive.id}/path`]: { ...archiveRoot, attributes: { "ui.featured-tags": JSON.stringify(["owner", "lifecycle", "gone"]) } },
+    "/api/v1/tag-keys": tagKeys,
+    "/api/v1/paths/query": tagGroups,
+  }, { relativePath: "atlas/" });
+
+  await screen.findByRole("region", { name: "Tag project" });
+  const posts = fetcher.mock.calls.filter((call) => String(call[0]).startsWith("/api/v1/paths/query"));
+  expect(JSON.parse(String((posts.at(-1) as unknown as [string, RequestInit])[1].body)).group_by).toEqual(["owner", "lifecycle", "project"]);
 });
 
 it("leaves the location's own registered path out, as Registered paths does", async () => {

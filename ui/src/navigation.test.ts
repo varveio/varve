@@ -1,7 +1,7 @@
 import { defaultParseSearch } from "@tanstack/react-router";
 import { pathSelector } from "./components/PathRowParts";
 import { describe, expect, it } from "vitest";
-import { browseState, bucketSuffix, machineHref, parseMachinePathname, chosenView, rememberChosenView, overviewState, pathsState, parseBucketPathname, parseBucketSuffix, parseStoragePathname, parseRecordSearch, filesystemPathSuffix, StoragePathURLParseError, recordDirectTagFilters, recordHref, recordStorageIDs, recordTagFilters, resourceHref, withRecordDirectTags, withRecordTags, withRecordTagSource, overviewFilters } from "./navigation";
+import { browseState, bucketSuffix, machineHref, parseMachinePathname, chosenView, rememberChosenView, overviewState, pathsState, parseBucketPathname, parseBucketSuffix, parseStoragePathname, parseRecordSearch, filesystemPathSuffix, StoragePathURLParseError, recordDirectTagFilters, recordHref, recordStorageIDs, resourceHref, withRecordDirectTags, withoutFilters, overviewFilters } from "./navigation";
 
 describe("raw path URL codec", () => {
   it.each([
@@ -53,7 +53,7 @@ describe("raw path URL codec", () => {
     expect(parseRecordSearch({ view: "registered" }).view).toBe("browse");
     expect(parseRecordSearch({ view: "children" }).view).toBeUndefined();
     expect(resourceHref("filesystem", "work", "runs")).toBe("/s/work/runs");
-    expect(resourceHref("filesystem", "work", "runs", { "t.kind": "run", view: "browse" })).toBe("/s/work/runs?view=browse&t.kind=run");
+    expect(resourceHref("filesystem", "work", "runs", { q: "kind:run", view: "browse" })).toBe("/s/work/runs?view=browse&q=kind%3Arun");
     expect(resourceHref("bucket", "archive", "runs/")).toBe("/s/archive/runs/");
   });
 
@@ -86,11 +86,11 @@ describe("raw path URL codec", () => {
   });
 
   it("keeps each view's own state while walking and nothing of another view's", () => {
-    const search = parseRecordSearch({ "o.size": "<16 KiB", q: "runs", sort: "size-desc", source: "live", "t.kind": "run", view: "paths" });
+    const search = parseRecordSearch({ "o.size": "<16 KiB", q: "runs kind:run", sort: "size-desc", source: "live", view: "paths" });
 
     expect(browseState(search)).toEqual({ sort: "size-desc", view: "browse" });
     expect(overviewState(search)).toEqual({ "o.size": "<16 KiB", view: "overview" });
-    expect(pathsState(search)).toMatchObject({ q: "runs", sort: "size-desc", "t.kind": "run", view: "paths" });
+    expect(pathsState(search)).toMatchObject({ q: "runs kind:run", sort: "size-desc", view: "paths" });
     expect(pathsState(search)).not.toHaveProperty("source");
     expect(pathsState(search)).not.toHaveProperty("o.size");
     expect(parseRecordSearch({ source: "disk" }).source).toBeUndefined();
@@ -105,27 +105,31 @@ describe("raw path URL codec", () => {
   });
 });
 
+/** reread is the search an address opens, read as the router reads it. */
+function reread(href: string) {
+  return parseRecordSearch(defaultParseSearch(href.includes("?") ? href.slice(href.indexOf("?")) : ""));
+}
+
 describe("record URL state", () => {
   it("round-trips every index parameter and ignores unknown values", () => {
     const state = {
-      missing: "lifecycle",
       refresh: "unrefreshed,missing,partial",
-      since: "2026-08-30T09:15:00.000Z",
       sort: "size-desc" as const,
-      "t.project": "varve,search",
-      "t.owner": "research",
+      "dt.project": "varve,search",
       storage: "fs_one,bk_two",
-      q: "March benchmark",
+      q: "March project:varve,search -lifecycle:* registered:>=2026-08-30T09:15:00.000Z",
     };
     const href = recordHref(state);
-    const parameters = Object.fromEntries(new URL(href, "https://varve.test").searchParams);
 
-    expect(parseRecordSearch(parameters)).toEqual({ ...state, path: undefined });
-    expect(recordTagFilters(state)).toEqual({ project: ["varve", "search"], owner: ["research"] });
-    expect(href).toContain("missing=lifecycle");
+    expect(reread(href)).toEqual({ ...state, path: undefined });
     expect(href).toContain("refresh=unrefreshed%2Cmissing%2Cpartial");
-    expect(href).toContain("since=2026-08-30T09%3A15%3A00.000Z");
-    expect(href).toContain("t.project=varve%2Csearch");
+    expect(href).toContain("dt.project=varve%2Csearch");
+    expect(href).toContain("q=March+project%3Avarve%2Csearch+-lifecycle%3A*+registered%3A%3E%3D2026-08-30T09%3A15%3A00.000Z");
+  });
+
+  it("keeps a query the router would otherwise read as JSON", () => {
+    for (const q of ["2024", "true", "\"exit code\"", "\"a\" b", "null", "[1]"]) expect(reread(recordHref({ q }, "/s/archive")).q).toBe(q);
+    expect(parseRecordSearch(defaultParseSearch("?q=2024")).q).toBe("2024");
   });
 
   it("ignores retired presentation parameters from old URLs without crashing", () => {
@@ -138,72 +142,47 @@ describe("record URL state", () => {
       "t.project": "varve",
     });
 
-    expect(legacy).toMatchObject({ sort: "size-desc", "t.project": "varve" });
+    expect(legacy).toMatchObject({ sort: "size-desc", q: "project:varve" });
     expect(legacy).not.toHaveProperty("eph");
-    expect(legacy).not.toHaveProperty("group");
+    // An old grouping spelling is not a `t:KEY` token, so it groups nothing.
+    expect(legacy.group).toBeUndefined();
     expect(legacy).not.toHaveProperty("open");
     expect(legacy).not.toHaveProperty("rail");
-    expect(recordHref(legacy)).toBe("/?sort=size-desc&t.project=varve");
+    expect(recordHref(legacy)).toBe("/?sort=size-desc&q=project%3Avarve");
   });
 
-  it("canonicalizes refresh state and round-trips a valid since instant", () => {
-    const state = parseRecordSearch({
-      refresh: ["partial,missing", "unrefreshed", "partial"],
-      since: "2026-08-30T11:15:00+02:00",
-    });
-
-    expect(state.refresh).toBe("unrefreshed,missing,partial");
-    expect(state.since).toBe("2026-08-30T11:15:00+02:00");
-    expect(parseRecordSearch(Object.fromEntries(new URL(recordHref(state), "https://varve.test").searchParams))).toEqual(state);
+  it("folds the old attribute conditions into the query, and leaves out where", () => {
+    const search = parseRecordSearch(defaultParseSearch("?ahas=nextflow.latest-status&anot=error.message&a.task.exit-code=137%2C143&ar.task.realtime-s=60..3600&ar.cpu=..2&ar.mem=1..&where=size+%3E+1"));
+    expect(search.q).toBe("@task.exit-code:137,143 @task.realtime-s:>=60 @task.realtime-s:<3600 @cpu:<2 @mem:>=1 @nextflow.latest-status:* -@error.message:*");
+    expect(parseRecordSearch({ ...search, ahas: "nextflow.latest-status" }).q).toBe(search.q);
+    expect(search).not.toHaveProperty("where");
   });
 
-  it("drops invalid refresh values and malformed since instants", () => {
-    expect(parseRecordSearch({ refresh: "future,partial,missing,partial", since: "2026-02-30T10:00:00Z" })).toMatchObject({
-      refresh: "missing,partial",
-      since: undefined,
-    });
-    expect(parseRecordSearch({ refresh: "future", since: "2026-08-30" })).toMatchObject({ refresh: undefined, since: undefined });
-    expect(recordHref({ refresh: "future", since: "soon" })).toBe("/");
+  it("clears every filter, and keeps what the list shows and the inventory it reads", () => {
+    const search = parseRecordSearch({ q: "env:prod", machine: "lab", refresh: "partial", "dt.owner": "ana", cols: "t:env", sort: "size-desc", view: "paths", inventory: "inv_1", group: "t:env", measure: "files" });
+    expect(withoutFilters(search)).toEqual({ cols: "t:env", sort: "size-desc", view: "paths", inventory: "inv_1", group: "t:env", measure: "files" });
   });
 
-  it("round-trips registration windows and lets an explicit since cutoff win", () => {
-    for (const registered of ["7d", "2026-08-01..2026-08-26", "2026-08-01..", "..2026-08-26"]) {
-      const state = parseRecordSearch({ registered });
-      expect(state.registered).toBe(registered);
-      expect(parseRecordSearch(Object.fromEntries(new URL(recordHref(state), "https://varve.test").searchParams))).toEqual(state);
-    }
+  it("adds a legacy filter to a query joined by OR in parentheses, once", () => {
+    const search = parseRecordSearch({ q: "a:x OR b:y", "t.env": "prod" });
+    expect(search.q).toBe("(a:x OR b:y) env:prod");
+    expect(parseRecordSearch({ ...search, "t.env": "prod" }).q).toBe(search.q);
+  });
 
-    const both = parseRecordSearch({ registered: "7d", since: "2026-08-30T09:15:00Z" });
-    expect(both).toMatchObject({ registered: undefined, since: "2026-08-30T09:15:00Z" });
-    expect(recordHref({ registered: "7d", since: "2026-08-30T09:15:00Z" })).not.toContain("registered=");
+  it("canonicalizes refresh state", () => {
+    expect(parseRecordSearch({ refresh: ["partial,missing", "unrefreshed", "partial"] }).refresh).toBe("unrefreshed,missing,partial");
+    expect(parseRecordSearch({ refresh: "future,partial,missing,partial" }).refresh).toBe("missing,partial");
+    expect(parseRecordSearch({ refresh: "future" }).refresh).toBeUndefined();
+    expect(recordHref({ refresh: "future" })).toBe("/");
   });
 
   it("keeps fully refreshed in the canonical refresh order", () => {
     expect(parseRecordSearch({ refresh: "full,partial,unrefreshed" }).refresh).toBe("unrefreshed,partial,full");
   });
 
-  it("round-trips size ranges, refresh and modified windows, and the modified sort", () => {
-    for (const search of [{ size: "1073741824.." }, { size: "..1048576" }, { size: "10..20" }, { refreshed: "older-30d" }, { refreshed: "2026-08-01..2026-08-26" }, { modified: "older-180d" }, { modified: "2026-01-01..2026-03-31" }, { sort: "modified-desc" as const }]) {
-      const state = parseRecordSearch(search);
-      expect(state).toMatchObject(search);
-      expect(parseRecordSearch(Object.fromEntries(new URL(recordHref(state), "https://varve.test").searchParams))).toEqual(state);
-    }
-    for (const size of ["..", "20..10", "5..5", "-1..", "1G..", "12345678901234567..", "9007199254740993.."]) {
-      expect(parseRecordSearch({ size }).size).toBeUndefined();
-    }
-    expect(parseRecordSearch({ refreshed: "7d" }).refreshed).toBeUndefined();
-    expect(parseRecordSearch({ modified: "older-7d" }).modified).toBeUndefined();
-  });
-
   it("opens links that use the earlier entries sort name", () => {
     expect(parseRecordSearch({ sort: "entries-desc" }).sort).toBe("files-desc");
     expect(recordHref(parseRecordSearch({ sort: "entries" }))).toBe("/?sort=files");
-  });
-
-  it("drops malformed registration windows", () => {
-    for (const registered of ["1y", "..", "2026-02-30..", "2026-08-26..2026-08-01", "2026-8-1..", "2026-08-01"]) {
-      expect(parseRecordSearch({ registered }).registered).toBeUndefined();
-    }
   });
 
   it("round-trips a canonical path only for one storage", () => {
@@ -216,68 +195,78 @@ describe("record URL state", () => {
 
   it.each(["files", "files-desc", "registered", "registered-desc"] as const)("round-trips the %s record sort", (sort) => {
     const state = parseRecordSearch({ sort });
-
     expect(state.sort).toBe(sort);
     expect(parseRecordSearch(Object.fromEntries(new URL(recordHref(state), "https://varve.test").searchParams)).sort).toBe(sort);
   });
 
-  it("maps the legacy tag and value pair for one release", () => {
-    expect(parseRecordSearch({ tag: "project", value: "varve" })).toMatchObject({ "t.project": "varve" });
-    expect(parseRecordSearch({ tag: "project", value: "old", "t.project": "new" })).toMatchObject({ "t.project": "new" });
-    expect(withRecordTags({ q: "catalog" }, { project: ["varve", "search"] })).toEqual({ q: "catalog", "t.project": "varve,search" });
-  });
-
-  it("keeps a literal comma or percent sign inside one tag value", () => {
-    const tags = { color: ["red,blue", "plain", "50%2C"] };
-    const search = parseRecordSearch(Object.fromEntries(new URLSearchParams(recordHref(withRecordTags({}, tags)).split("?")[1])));
-
-    expect(recordTagFilters(search)).toEqual(tags);
-  });
-
-  it("round-trips independent effective and direct predicates for one key", () => {
-    const search = withRecordDirectTags(withRecordTags({}, { project: ["red,blue"] }), { project: ["50%2C", "plain"] });
+  it("round-trips direct predicates, a literal comma or percent sign kept inside one value", () => {
+    const search = withRecordDirectTags({ q: "project:\"red,blue\"" }, { project: ["50%2C", "plain", "a,b"] });
     const parsed = parseRecordSearch(Object.fromEntries(new URLSearchParams(recordHref(search).split("?")[1])));
 
-    expect(recordTagFilters(parsed)).toEqual({ project: ["red,blue"] });
-    expect(recordDirectTagFilters(parsed)).toEqual({ project: ["50%2C", "plain"] });
-    expect(withRecordTags(parsed, {})).toHaveProperty("dt.project");
-    expect(withRecordDirectTags(parsed, {})).toHaveProperty("t.project");
+    expect(parsed.q).toBe("project:\"red,blue\"");
+    expect(recordDirectTagFilters(parsed)).toEqual({ project: ["50%2C", "plain", "a,b"] });
+    expect(withRecordDirectTags(parsed, {})).toEqual({ q: "project:\"red,blue\"" });
   });
 
-  it("moves one key between effective and direct predicates", () => {
-    const search = withRecordDirectTags(withRecordTags({ q: "runs" }, { project: ["alpha"], owner: ["ml"] }), { project: ["beta"] });
+  it("reads only direct predicates whose key is a key, so no other text goes into the query", () => {
+    const parsed = parseRecordSearch({ "dt.__proto__": "x", "dt.a OR b": "y", "dt.env:prod -x": "z", "dt.constructor": "w" });
 
-    const direct = withRecordTagSource(search, "project", true);
-    expect(recordTagFilters(direct)).toEqual({ owner: ["ml"] });
-    expect(recordDirectTagFilters(direct)).toEqual({ project: ["alpha", "beta"] });
-    expect(direct.q).toBe("runs");
-
-    const effective = withRecordTagSource(direct, "project", false);
-    expect(recordTagFilters(effective)).toEqual({ owner: ["ml"], project: ["alpha", "beta"] });
-    expect(recordDirectTagFilters(effective)).toEqual({});
-    expect(withRecordTagSource(effective, "lifecycle", true)).toBe(effective);
-  });
-
-  it("keeps a __proto__ tag key as an ordinary predicate", () => {
-    const parsed = parseRecordSearch({ "dt.__proto__": "x", "t.__proto__": "y" });
-
-    expect(Object.keys(recordDirectTagFilters(parsed))).toEqual(["__proto__"]);
-    expect(recordDirectTagFilters(parsed).__proto__).toEqual(["x"]);
-    expect(Object.keys(recordTagFilters(parsed))).toEqual(["__proto__"]);
-    expect(JSON.stringify({ direct_tags: { ...recordDirectTagFilters(parsed) } })).toBe('{"direct_tags":{"__proto__":["x"]}}');
+    expect(recordDirectTagFilters(parsed)).toEqual({ constructor: ["w"] });
+    expect(Object.getPrototypeOf(recordDirectTagFilters(parsed))).toBeNull();
   });
 
   it("falls back from malformed values and omits the default sort", () => {
     expect(parseRecordSearch({ group: "tag:", sort: "largest", open: "yes", rail: true, q: " ", storage: 4 })).toEqual({
-      missing: undefined,
       path: undefined,
       q: undefined,
       refresh: undefined,
-      since: undefined,
       sort: undefined,
       storage: undefined,
     });
     expect(recordHref({ sort: "path" })).toBe("/");
+  });
+
+  it("keeps column keys the router would otherwise read as JSON", () => {
+    for (const key of ["2024", "true", "1e3", "task.exit-code"]) expect(reread(recordHref({ cols: key }, "/s/archive")).cols).toBe(key);
+  });
+});
+
+describe("legacy filter parameters", () => {
+  // Links and pinned views made before the query carried these; each address is read through the fold.
+  it.each([
+    [{ "t.project": "varve,search" }, "project:varve,search"],
+    [{ "t.color": "red%2Cblue,plain,50%252C" }, "color:\"red,blue\",plain,50%2C"],
+    [{ "t.size": "big" }, "\"size\":big"],
+    [{ "t.Bad": "x" }, undefined],
+    [{ tag: "project", value: "varve" }, "project:varve"],
+    [{ tag: "project", value: "old", "t.project": "new" }, "project:new"],
+    [{ missing: "owner,lifecycle" }, "-owner:* -lifecycle:*"],
+    [{ size: "10737418240.." }, "size:>=10GiB"],
+    [{ size: "1500..1048576" }, "size:>=1500 size:<1MiB"],
+    [{ size: "20..10" }, undefined],
+    [{ size: "9007199254740993.." }, undefined],
+    [{ registered: "7d" }, "registered:>=now-7d"],
+    [{ registered: "24h" }, "registered:>=now-24h"],
+    [{ refreshed: "within-24h" }, "refreshed:>=now-24h"],
+    [{ modified: "older-90d" }, "modified:<now-90d"],
+    [{ modified: "2026-01-01..2026-01-31" }, "modified:>=2026-01-01 modified:<=2026-01-31"],
+    [{ refreshed: "..2026-08-26" }, "refreshed:<=2026-08-26"],
+    [{ registered: "2026-02-30.." }, undefined],
+    [{ registered: "1y" }, undefined],
+    [{ since: "2026-08-30T11:15:00+02:00" }, "registered:>=2026-08-30T11:15:00+02:00"],
+    [{ since: "2026-08-30T09:15:00Z", registered: "7d" }, "registered:>=2026-08-30T09:15:00Z"],
+    [{ since: "2026-02-30T10:00:00Z" }, undefined],
+    [{ q: "atlas runs", "t.kind": "run", missing: "owner" }, "atlas runs kind:run -owner:*"],
+  ] as Array<[Record<string, unknown>, string | undefined]>)("folds %j into the query", (legacy, q) => {
+    const search = parseRecordSearch(legacy);
+    expect(search.q).toBe(q);
+    expect(Object.keys(search).filter((name) => search[name as keyof typeof search] !== undefined && name !== "q")).toEqual([]);
+  });
+
+  it("writes the folded query back, so a saved view is rewritten when next saved", () => {
+    const href = recordHref(parseRecordSearch({ view: "paths", "t.project": "varve", size: "1073741824..", modified: "older-30d" }), "/s/work");
+    expect(href).toBe("/s/work?view=paths&q=project%3Avarve+size%3A%3E%3D1GiB+modified%3A%3Cnow-30d");
+    expect(reread(href).q).toBe("project:varve size:>=1GiB modified:<now-30d");
   });
 });
 

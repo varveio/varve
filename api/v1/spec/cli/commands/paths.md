@@ -19,8 +19,8 @@
 
 ## Validate the sort word
 
-- `--sort` takes the words of its `one_of`, with --nearest and without, and each
-  sends the `sort` the flag gives. A word outside them is a mistake of the
+- `--sort` takes the words of its `one_of`, with --nearest and without, and
+  sends the word as typed in `sort`. A word outside them is a mistake of the
   command line ([*The command line's own mistakes*](../errors.md)):
   `--sort needs WORDS, got "WORD"`, WORDS those of the `one_of`. Without
   --nearest, `--sort` and `--reverse` order the rows as they do for `find`, and
@@ -33,7 +33,7 @@
   (`PathSortParam`): a page, and with --all the pages joined, are a run of that
   one order, and the command sorts nothing itself.
   `varve paths work: --nearest --sort registered --reverse` sends
-  `nearest_descendants=true&sort=registered_at&direction=desc`. `--reverse`
+  `nearest_descendants=true&sort=registered&direction=desc`. `--reverse`
   without `--sort` is path order the other way round. A registered path has no
   issue, so `issue` is no word of this `--sort`: `--sort issue` is a mistake of
   the command line as any other word outside the flag's `one_of` is ([*The
@@ -45,20 +45,9 @@
 
 ## The sort flag
 
-Translate the sort word in either form of the command.
-
-| Sort word | Sort sent |
-|---|---|
-| path | path |
-| registered | registered_at |
-| refreshed | observed_at |
-| size, on-disk | shown_bytes |
-| file-size | size_bytes |
-| files | file_count |
-| modified | last_modified_at |
-| kind, with --nearest | kind |
-| tags, with --nearest | tags |
-
+Send the sort word as typed, in either form of the command: `sort` of
+`queryPaths` without --nearest and of `listPaths` with it. `on_disk` is
+the space on disk alone, so a Bucket's rows, which have none, come last.
 Without --nearest, queryPaths' `PathSort` has neither kind nor tags. The [sort validation rule](#validate-the-sort-word) gives the error for either word.
 
 ## The TARGET argument

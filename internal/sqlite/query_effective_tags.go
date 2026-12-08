@@ -6,6 +6,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"sort"
 	"strings"
 
@@ -62,9 +63,12 @@ func appendEffectiveTagCondition(statement *strings.Builder, arguments *[]any, r
 	*arguments = append(*arguments, jsonArgument(tags))
 }
 
+// effectiveTagKey is one condition on a key's effective value: one of
+// Accepted, or no value at all when Missing.
 type effectiveTagKey struct {
 	Key      string
 	Accepted map[string]struct{}
+	Missing  bool
 }
 
 type effectiveTagFilter []effectiveTagKey
@@ -88,6 +92,19 @@ func newEffectiveTagFilter(requested map[string][]string) effectiveTagFilter {
 	return result
 }
 
+// withMissing adds to filter that a path has no effective value of each of
+// keys. SQL can only find that by reading every tag of the key for each row,
+// so it is matched here, with the effective values, over the candidates.
+func (filter effectiveTagFilter) withMissing(keys []string) effectiveTagFilter {
+	result := make(effectiveTagFilter, len(filter), len(filter)+len(keys))
+	copy(result, filter)
+	for _, key := range keys {
+		result = append(result, effectiveTagKey{Key: key, Missing: true})
+	}
+
+	return result
+}
+
 type directTagIndex map[string]map[string]string
 
 func (index directTagIndex) add(path, key, value string) {
@@ -101,20 +118,7 @@ func (index directTagIndex) add(path, key, value string) {
 
 func (filter effectiveTagFilter) matches(resourceType extid.Type, path string, direct directTagIndex) bool {
 	for _, requested := range filter {
-		resolved := false
-		ancestors := storage.AncestorsFor(resourceType, path)
-		for ancestor, ok := ancestors.Next(); ok; ancestor, ok = ancestors.Next() {
-			value, exists := direct[ancestor][requested.Key]
-			if !exists {
-				continue
-			}
-			if _, accepted := requested.Accepted[value]; !accepted {
-				return false
-			}
-			resolved = true
-			break
-		}
-		if !resolved {
+		if !requested.holds(resourceType, path, direct) {
 			return false
 		}
 	}
@@ -122,42 +126,82 @@ func (filter effectiveTagFilter) matches(resourceType extid.Type, path string, d
 	return true
 }
 
-func selectFilteredPaths(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (pathSelection, error) {
-	filter := newEffectiveTagFilter(request.Tags)
-	scan := filteredPathScan{Request: request, Filter: filter}
-	for _, resource := range resources {
-		direct, err := loadFilterTags(ctx, tx, resource, filter, resource.scopePath(request.Filter))
-		if err != nil {
-			return pathSelection{}, err
-		}
+// holds reports whether path's effective value of the key meets the
+// condition.
+func (requested effectiveTagKey) holds(resourceType extid.Type, path string, direct directTagIndex) bool {
+	value, found := effectiveTagValue(resourceType, path, direct, requested.Key)
+	if requested.Missing {
+		return !found
+	}
+	_, accepted := requested.Accepted[value]
 
-		rows, err := candidatePathCursor(ctx, tx, resource, request.Filter)
+	return found && accepted
+}
+
+// selectFilteredPaths pages the rows the query matches, its effective and
+// missing tags and its PathCondition matched in Go over the rows SQL
+// selects by the rest.
+func selectFilteredPaths(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (pathSelection, error) {
+	scan := filteredPathScan{Request: request}
+	if request.ListAttributeKeys {
+		scan.Selection.Matched = []pathPair{}
+	}
+	err := forEachMatch(ctx, tx, resources, request, nil, func(resource selectedStorage, path string, _ directTagIndex) error {
+		scan.consider(resource, path)
+		return nil
+	})
+
+	return scan.Selection, err
+}
+
+// forEachMatch calls visit with each row the request's filter matches,
+// ignoring its cursor and limit: its effective and missing tags and its
+// PathCondition are matched in Go over the rows SQL selects by the rest.
+// Rows come storage by storage, in path order, each with the tags loaded
+// for its storage, which hold the effective values of extraKeys too.
+func forEachMatch(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery, extraKeys []string, visit func(resource selectedStorage, path string, direct directTagIndex) error) error {
+	filter := newEffectiveTagFilter(request.Tags).withMissing(request.Filter.TagsMissing)
+	load := loadedTagKeys(request, extraKeys...)
+	candidates := request.Filter
+	candidates.TagsMissing = nil
+	condition := request.Filter.Condition
+	for _, resource := range resources {
+		direct, err := loadFilterTags(ctx, tx, resource, load, resource.scopePath(request.Filter))
 		if err != nil {
-			return pathSelection{}, err
+			return err
 		}
-		if err := drainFilteredCandidatePaths(rows, &scan, resource, direct); err != nil {
-			return pathSelection{}, err
+		rows, err := candidatePathCursor(ctx, tx, resource, candidates)
+		if err != nil {
+			return err
+		}
+		err = drainFilteredCandidatePaths(rows, candidateColumns{condition}, func(path string, values *candidateValues) error {
+			if !filter.matches(resource.ID.Type, path, direct) {
+				return nil
+			}
+			holds, err := conditionHolds(condition, resource.ID.Type, path, direct, values)
+			if err != nil || !holds {
+				return err
+			}
+			return visit(resource, path, direct)
+		})
+		if err != nil {
+			return err
 		}
 	}
 
-	return scan.Selection, nil
+	return nil
 }
 
-func loadFilterTags(ctx context.Context, tx *sql.Tx, resource selectedStorage, filter effectiveTagFilter, scope *string) (directTagIndex, error) {
+func loadFilterTags(ctx context.Context, tx *sql.Tx, resource selectedStorage, keys []string, scope *string) (directTagIndex, error) {
 	if scope != nil && *scope != "" {
-		return loadScopedFilterTags(ctx, tx, resource, filter, *scope)
+		return loadScopedFilterTags(ctx, tx, resource, keys, *scope)
 	}
 
 	result := directTagIndex{}
-	for _, chunk := range tagKeyChunks(filter) {
-		keys := make([]string, len(chunk))
-		for index, key := range chunk {
-			keys[index] = key.Key
-		}
-
+	for chunk := range slices.Chunk(keys, tagKeyQueryChunkSize) {
 		rows, err := sqlcgen.New(tx).ListFilterTags(ctx, sqlcgen.ListFilterTagsParams{
 			StoragePk: resource.StoragePK,
-			Keys:      keys,
+			Keys:      chunk,
 		})
 		if err != nil {
 			return nil, classify(err)
@@ -172,7 +216,7 @@ func loadFilterTags(ctx context.Context, tx *sql.Tx, resource selectedStorage, f
 
 // loadScopedFilterTags keeps ancestors outside the scope because their tags
 // may win inside it. The ancestor and strict descendant sets are disjoint.
-func loadScopedFilterTags(ctx context.Context, tx *sql.Tx, resource selectedStorage, filter effectiveTagFilter, scope string) (directTagIndex, error) {
+func loadScopedFilterTags(ctx context.Context, tx *sql.Tx, resource selectedStorage, keys []string, scope string) (directTagIndex, error) {
 	paths := []string{}
 	iterator := storage.AncestorsFor(resource.ID.Type, scope)
 	for path, ok := iterator.Next(); ok; path, ok = iterator.Next() {
@@ -187,12 +231,7 @@ func loadScopedFilterTags(ctx context.Context, tx *sql.Tx, resource selectedStor
 	}
 
 	result := directTagIndex{}
-	for _, chunk := range tagKeyChunks(filter) {
-		keys := make([]string, len(chunk))
-		for index, key := range chunk {
-			keys[index] = key.Key
-		}
-
+	for chunk := range slices.Chunk(keys, tagKeyQueryChunkSize) {
 		queries := sqlcgen.New(tx)
 		// Scope depth must not grow the statement past SQLite's bind limit.
 		for start := 0; start < len(paths); start += tagAncestorQueryChunkSize {
@@ -200,7 +239,7 @@ func loadScopedFilterTags(ctx context.Context, tx *sql.Tx, resource selectedStor
 			ancestorRows, err := queries.ListFilterAncestorTags(ctx, sqlcgen.ListFilterAncestorTagsParams{
 				StoragePk: resource.StoragePK,
 				Ancestors: paths[start:end],
-				Keys:      keys,
+				Keys:      chunk,
 			})
 			if err != nil {
 				return nil, classify(err)
@@ -214,7 +253,7 @@ func loadScopedFilterTags(ctx context.Context, tx *sql.Tx, resource selectedStor
 			StoragePk: resource.StoragePK,
 			LowerPath: lower,
 			UpperPath: upper,
-			Keys:      keys,
+			Keys:      chunk,
 		})
 		if err != nil {
 			return nil, classify(err)
@@ -227,24 +266,14 @@ func loadScopedFilterTags(ctx context.Context, tx *sql.Tx, resource selectedStor
 	return result, nil
 }
 
-func tagKeyChunks(filter effectiveTagFilter) []effectiveTagFilter {
-	chunks := make([]effectiveTagFilter, 0, (len(filter)+tagKeyQueryChunkSize-1)/tagKeyQueryChunkSize)
-	for start := 0; start < len(filter); start += tagKeyQueryChunkSize {
-		end := start + tagKeyQueryChunkSize
-		if end > len(filter) {
-			end = len(filter)
-		}
-		chunks = append(chunks, filter[start:end])
-	}
-
-	return chunks
-}
-
 func candidatePathCursor(ctx context.Context, tx *sql.Tx, resource selectedStorage, filter storage.PathFilter) (*sql.Rows, error) {
 	// sqlc cannot express the dynamically composed filter and sort clauses.
 	var statement strings.Builder
-	statement.WriteString("SELECT path FROM paths WHERE storage_pk = ?")
-	arguments := []any{resource.StoragePK}
+	statement.WriteString("SELECT path")
+	arguments := []any{}
+	candidateColumns{filter.Condition}.write(&statement, &arguments)
+	statement.WriteString(" FROM paths WHERE storage_pk = ?")
+	arguments = append(arguments, resource.StoragePK)
 	appendCandidateConditions(&statement, &arguments, resource, filter)
 	appendPathOrder(&statement, filter.Descending)
 
@@ -259,18 +288,20 @@ type candidatePathRows interface {
 	Close() error
 }
 
+// filteredPathScan pages the rows a query matches, as they are read in
+// its order.
 type filteredPathScan struct {
 	Request   storage.PathQuery
-	Filter    effectiveTagFilter
 	Selection pathSelection
 }
 
-func (scan *filteredPathScan) consider(resource selectedStorage, path string, direct directTagIndex) {
-	if !scan.Filter.matches(resource.ID.Type, path, direct) {
-		return
-	}
-
+// consider counts a row the query matches, and keeps it when it is past
+// the cursor and the page has room.
+func (scan *filteredPathScan) consider(resource selectedStorage, path string) {
 	scan.Selection.Total++
+	if scan.Request.ListAttributeKeys {
+		scan.Selection.Matched = append(scan.Selection.Matched, pathPair{StoragePK: resource.StoragePK, Path: path})
+	}
 	if !recordAfterCursor(resource, path, scan.Request) {
 		return
 	}
@@ -278,13 +309,13 @@ func (scan *filteredPathScan) consider(resource selectedStorage, path string, di
 		scan.Selection.Pairs = append(scan.Selection.Pairs, pathPair{StoragePK: resource.StoragePK, Path: path})
 		return
 	}
-
 	scan.Selection.HasMore = true
 }
 
-// drainFilteredCandidatePaths has no transaction handle by design: it must
-// exhaust and close the path cursor before the caller issues another statement.
-func drainFilteredCandidatePaths(rows candidatePathRows, scan *filteredPathScan, resource selectedStorage, direct directTagIndex) (err error) {
+// drainFilteredCandidatePaths gives consider each row the cursor reads. It
+// has no transaction handle by design: it must exhaust and close the path
+// cursor before the caller issues another statement.
+func drainFilteredCandidatePaths(rows candidatePathRows, columns candidateColumns, consider func(path string, values *candidateValues) error) (err error) {
 	defer func() {
 		if closeErr := rows.Close(); err == nil && closeErr != nil {
 			err = classify(closeErr)
@@ -293,10 +324,13 @@ func drainFilteredCandidatePaths(rows candidatePathRows, scan *filteredPathScan,
 
 	for rows.Next() {
 		var path string
-		if err := rows.Scan(&path); err != nil {
+		var values candidateValues
+		if err := rows.Scan(append([]any{&path}, columns.destinations(&values)...)...); err != nil {
 			return classify(err)
 		}
-		scan.consider(resource, path, direct)
+		if err := consider(path, &values); err != nil {
+			return err
+		}
 	}
 
 	return classify(rows.Err())

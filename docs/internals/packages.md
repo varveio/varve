@@ -43,6 +43,10 @@ path operations.
 [SQLite](../../internal/sqlite) implements persistence, including migrations, sqlc
 queries, protected opens and publication transactions.
 [Observation](../../internal/observation) supplies the measurement types.
+[pathquery](../../internal/pathquery) reads the search syntax of `filter.query` into filter
+members and a condition it evaluates for each path, checked against
+[the shared table](../../api/v1/spec/api/filter-query.golden.json). Its one
+table of built-in words names the fields of a query and of `sort` alike.
 
 [Service](../../internal/service) wires those components into the in-process backend.
 It also adapts live and saved listings for browsing, usage, grouping and range updates.

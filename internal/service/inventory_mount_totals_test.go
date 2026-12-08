@@ -431,7 +431,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 	t.Run("group", func(t *testing.T) {
 		handler := wiredRecord{handler: NewAPIHandler(backend)}
 		status, body := handler.call(t, "POST", "/api/v1/paths/query", fmt.Sprintf(
-			`{"include":["groups"],"group_by":["team"],"filter":{"storage_ids":[%q],"tags":{"team":["test"]}}}`, id.String()))
+			`{"include":["groups"],"group_by":["team"],"filter":{"storage_ids":[%q],"query":"direct:team:test"}}`, id.String()))
 		if status != 200 {
 			t.Fatalf("group query = %d %v", status, body)
 		}

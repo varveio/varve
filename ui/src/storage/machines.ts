@@ -58,6 +58,7 @@ export function storageResource(storage: Storage, machines: Machine[], own: Mach
     const bootDisk = (settings.boot_volume_group ?? null) !== null;
     return {
       id: storage.id,
+      inventory_retention: storage.inventory_retention,
       live_listing: storage.live_listing,
       liveSupported: features?.includes("live.filesystem"),
       inventory_id: storage.inventory_id,
@@ -73,6 +74,7 @@ export function storageResource(storage: Storage, machines: Machine[], own: Mach
     aws_profile: storageSettings(storage, "s3")?.profile ?? null,
     cloud_account_id: storage.cloud_account_id,
     id: storage.id,
+    inventory_retention: storage.inventory_retention,
     live_listing: storage.live_listing,
     liveSupported: features?.includes(`live.${protocol}`),
     inventory_id: storage.inventory_id,

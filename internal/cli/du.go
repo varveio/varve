@@ -29,7 +29,7 @@ func (a *app) newDu() *cobra.Command {
 	setFormats(command, listFormats)
 	live.add(command)
 	stringFlag(command, &depth, "depth", "d", formN, "Print the folders down to N levels under TARGET")
-	wordFlag(command, &sort, "sort", "FIELD", []string{"size", "file-size", "cost", "files", "name"}, "Order the rows under each folder")
+	wordFlag(command, &sort, "sort", "FIELD", []string{"size", "file_size", "cost", "files", "name"}, "Order the rows under each folder")
 	wordFlag(command, &by, "by", "WHAT", []string{"class"}, "Print one row for each storage class")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
@@ -50,7 +50,7 @@ func (a *app) newDu() *cobra.Command {
 		if sort != "" {
 			order := map[string]apiv1.UsageSort{
 				"size":      apiv1.UsageSortSizeBytes,
-				"file-size": apiv1.UsageSortSizeBytes,
+				"file_size": apiv1.UsageSortSizeBytes,
 				"cost":      apiv1.UsageSortMonthlyUsd,
 				"files":     apiv1.UsageSortFileCount,
 				"name":      apiv1.UsageSortName,

@@ -33,7 +33,8 @@ When this page and a contract disagree, the contract is right.
 | **root** | A storage's path `""`. Its description and tags are the storage's own. | [`Storage`](../api/v1/spec/api/schemas/Storage.md), `Path.path` |
 | **description** | Free text about one path alone. | `Path.description` |
 | **tag** | A `key=value` pair set on a path. It applies to every registered path under it that does not set the key itself. | `Tags`, `varve tag` |
-| **effective tags** | Every tag that applies to a path: its own, and for each other key the value of the nearest path above it that sets the key; `inherited_from` names that path. Nothing is inherited from a machine or a cloud account. | `Path.effective_tags`, `EffectiveTag` |
+| **direct tags** | The tags set on a path itself, as `varve tag` sets them. Effective tags add the inherited ones. | `Path.tags`, `direct:KEY:VALUE` in [`PathFilter.query`](../api/v1/spec/api/schemas/PathFilter.md#query), `find --direct-tag` |
+| **effective tags** | Every tag that applies to a path: its direct tags, and for each other key the value of the nearest path above it that sets the key; `inherited_from` names that path. Nothing is inherited from a machine or a cloud account. | `Path.effective_tags`, `EffectiveTag` |
 | **attribute** | A fact about one path, with a string, number or boolean value. Attributes are never inherited. | `Attributes`, `AttributeValue` |
 | **nearest** | The first registered path on each branch below a path. | `listPaths` (`nearest`) |
 
@@ -52,6 +53,7 @@ When this page and a contract disagree, the contract is right.
 | **live** | Read from storage now. With live listing on and no inventory in use, plain `ls`, `du` and `summary` read directly from a reachable local disk or [supported Bucket](guide/see-sizes.md#buckets-you-can-read-live). Their `--live` flag also requests one live answer. These reads record nothing. | `Source` (`live`), `api/v1/spec/cli/the-inventory-first-and-live-by-name.md` |
 | **inventory** | One listing of what a storage holds, kept as files, with an `inv_` ID: listed by Varve, or made elsewhere and imported. A live refresh of a folder or key prefix can write it into the inventory in use, when Varve listed it, which keeps its ID. | `Inventory`, `varve inventory`, `refreshPath` |
 | **inventory in use** | The selected listing for inventory reads of a storage. It can cover the whole storage or, for an imported listing, one folder or key prefix. | [`Storage.inventory_id`](../api/v1/spec/api/schemas/Storage.md#inventory_id), `varve inventory use` |
+| **direct tags, `direct` and `own` figures** | Three things kept apart. A path's direct tags are the tags set on it. A usage report's `direct` figures are the files whose parent folder is the path. Its `own` figures are the files whose nearest registered path this is. | `Path.tags`, `UsageFigures.direct`, `UsageRegisteredPath.own` |
 | **find** | Query registered paths across storage. Plain `find` reads their recorded metadata and observations. Grouped totals can also read the inventory in use. | `queryPaths`, `varve find` |
 | **search** | `find` with words: each word must be in the path, the description, a tag value, or an attribute's key or string value. | `queryPaths`, `varve search` |
 
@@ -68,6 +70,7 @@ When this page and a contract disagree, the contract is right.
 | `attached inventory` | inventory in use |
 | `exact facts` | `entry` |
 | `storage resource` | storage, or the resource's own name |
+| `own tag` | direct tag |
 
 Other words imply more than Varve records.
 

@@ -1,8 +1,8 @@
 # UsageTagFilterParam: rules
 
 Given
-more than once it is read as `TagFilter` reads a map, which is
-how `queryPaths` matches `effective_tags`: the values given for
+more than once it is read as `TagFilter` reads a map, as
+`KEY:a,b` matches in `PathFilter.query`: the values given for
 one key are alternatives, and a file must match one of them for
 every key given (`tag=project=atlas&tag=project=orion&tag=owner=ana`
 keeps the files of either project that are ana's). `KEY=`, with

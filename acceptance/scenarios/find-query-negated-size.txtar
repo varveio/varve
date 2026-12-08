@@ -1,0 +1,20 @@
+# find-query-negated-size: -size:>1MiB finds every path the bound does not,
+# the small path and the one never refreshed, which has no size.
+
+mkdir lab/runs/big lab/runs/small lab/runs/later
+fill random 2097152 lab/runs/big/data.bin
+fill random 10 lab/runs/small/data.bin
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/runs/big
+varve register lab/runs/small
+varve register lab/runs/later --no-refresh
+
+varve find lab/runs -q '-size:>1MiB' -o json
+stdin stdout
+exec jq -e '[.items[].path | split("/") | last] == ["later", "small"]'
+
+varve find lab/runs -q 'size:>1MiB' -o json
+stdin stdout
+exec jq -e '[.items[].path | split("/") | last] == ["big"]'

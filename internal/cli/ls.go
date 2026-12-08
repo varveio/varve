@@ -43,7 +43,7 @@ func (a *app) newLs() *cobra.Command {
 	setFormats(command, listFormats)
 	command.Flags().BoolVar(&flags.live, "live", false, "List the folder from storage now, one level; nothing is recorded")
 	command.Flags().BoolVar(&flags.refresh, "refresh", false, refreshReadHelp)
-	wordFlag(command, &flags.sort, "sort", "FIELD", []string{"name", "kind", "size", "on-disk", "file-size", "files", "modified", "registered", "issue", "tags"}, "Order by: name, kind, size, on-disk, file-size, files, modified, registered, issue or tags")
+	wordFlag(command, &flags.sort, "sort", "FIELD", []string{"name", "kind", "size", "on_disk", "file_size", "files", "modified", "registered", "issue", "tags"}, "Order by: name, kind, size, on_disk, file_size, files, modified, registered, issue or tags")
 	command.Flags().BoolVar(&flags.reverse, "reverse", false, "The other way round")
 	stringFlag(command, &flags.maxDuration, "max-duration", "", formDuration, "Set a time limit for the listing with --live or --anonymous")
 	stringFlag(command, &flags.region, "s3-region", "", "REGION", publicRegionHelp)
@@ -98,8 +98,8 @@ var lsEntrySort = map[string]apiv1.EntrySort{
 	"name":       apiv1.EntrySortName,
 	"kind":       apiv1.EntrySortKind,
 	"size":       apiv1.EntrySortShownBytes,
-	"on-disk":    apiv1.EntrySortShownBytes,
-	"file-size":  apiv1.EntrySortSizeBytes,
+	"on_disk":    apiv1.EntrySortAllocatedBytes,
+	"file_size":  apiv1.EntrySortSizeBytes,
 	"files":      apiv1.EntrySortFileCount,
 	"modified":   apiv1.EntrySortLastModifiedAt,
 	"registered": apiv1.EntrySortRegisteredAt,

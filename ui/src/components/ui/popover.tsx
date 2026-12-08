@@ -14,18 +14,26 @@ function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
 }
 
+/**
+ * BELOW_TRIGGER keeps a toolbar popup below its trigger: it never flips above, shifts sideways to
+ * stay on screen, and its height is capped by the room below (`--available-height`). A popup
+ * whose content loads after it opens then stays where it opened.
+ */
+const BELOW_TRIGGER = { side: "none", align: "shift", fallbackAxisSide: "none" } as const
+
 function PopoverContent({
   className,
   anchor,
   align = "center",
   alignOffset = 0,
+  collisionAvoidance,
   side = "bottom",
   sideOffset = 4,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
-    "anchor" | "align" | "alignOffset" | "side" | "sideOffset"
+    "anchor" | "align" | "alignOffset" | "collisionAvoidance" | "side" | "sideOffset"
   >) {
   return (
     <PopoverPrimitive.Portal>
@@ -33,6 +41,7 @@ function PopoverContent({
         anchor={anchor}
         align={align}
         alignOffset={alignOffset}
+        collisionAvoidance={collisionAvoidance}
         side={side}
         sideOffset={sideOffset}
         className="isolate z-50"
@@ -84,6 +93,7 @@ function PopoverDescription({
 }
 
 export {
+  BELOW_TRIGGER,
   Popover,
   PopoverContent,
   PopoverDescription,

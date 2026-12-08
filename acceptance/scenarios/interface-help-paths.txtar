@@ -149,7 +149,7 @@ Flags:
       --refresh                Refresh TARGET in the managed inventory in use, then read it
       --reverse                Reverse the sort order
       --s3-region REGION       Use this AWS region for an unrecorded public S3 Bucket
-      --sort FIELD             Sort by name, kind, size, on-disk, file-size, files, modified, registered, issue or tags
+      --sort FIELD             Sort by name, kind, size, on_disk, file_size, files, modified, registered, issue or tags
 
 Global flags:
       --allow-http-host HOST   Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
@@ -216,9 +216,10 @@ Examples:
 
 Flags:
       --all                     Print every row
+      --direct-tag KEY=VALUE    Only paths the tag is set on directly (repeatable)
       --group-by KEY            Show totals by tag value (repeatable) (experimental)
       --group-limit N           Print at most N values of each key (default 100) (experimental)
-      --group-sort FIELD        Sort tag values by size, file-size, files or paths (experimental)
+      --group-sort FIELD        Sort tag values by size, on_disk, file_size, files or paths (experimental)
       --include-varve           Also the folders Varve registers for itself
   -L, --limit N                 Print at most N rows, up to 1000 (default 100)
       --max-file-size SIZE      Only paths whose files add up to at most SIZE
@@ -228,14 +229,14 @@ Flags:
       --missing-tag KEY         Only paths no value of KEY applies to (repeatable)
       --modified-before TIME    Only paths with no file modified at or after TIME
       --modified-since TIME     Only paths with a file modified at or after TIME
-      --own-tag KEY=VALUE       Only paths the tag is set on (repeatable)
+  -q, --query QUERY             Only paths that meet a query: env:prod @exit-code:137,143 size:>1GiB
       --refresh-status STATUS   Only paths whose last refresh is: never, absent, truncated or full (repeatable)
       --refreshed-before TIME   Only paths last refreshed before TIME
       --refreshed-since TIME    Only paths refreshed at or after TIME
       --registered-before TIME  Only paths registered before TIME
       --registered-since TIME   Only paths registered at or after TIME
       --reverse                 Reverse the sort order
-      --sort FIELD              Order by: path, registered, refreshed, size, on-disk, file-size, files or modified
+      --sort FIELD              Order by: path, size, file_size, on_disk, files, modified, registered, refreshed, a tag KEY or @KEY
   -t, --tag KEY=VALUE           Only paths the tag applies to, inherited or set (repeatable)
 
 Global flags:
@@ -258,9 +259,6 @@ assigned tag values, or attribute names and text values. It reads
 the record and accepts the same filters as find. Use --in to
 search at or below a path.
 
-By default Varve sorts by storage slug (storages without one
-first), then by storage ID and path.
-
 Usage:
   varve search TERM...
 
@@ -270,6 +268,7 @@ Examples:
 
 Flags:
       --all                     Print every row
+      --direct-tag KEY=VALUE    Only paths the tag is set on directly (repeatable)
       --in TARGET               Only paths at or under TARGET
       --include-varve           Also the folders Varve registers for itself
   -L, --limit N                 Print at most N rows, up to 1000 (default 100)
@@ -280,14 +279,14 @@ Flags:
       --missing-tag KEY         Only paths no value of KEY applies to (repeatable)
       --modified-before TIME    Only paths with no file modified at or after TIME
       --modified-since TIME     Only paths with a file modified at or after TIME
-      --own-tag KEY=VALUE       Only paths the tag is set on (repeatable)
+  -q, --query QUERY             Only paths that meet a query: env:prod @exit-code:137,143 size:>1GiB
       --refresh-status STATUS   Only paths whose last refresh is: never, absent, truncated or full (repeatable)
       --refreshed-before TIME   Only paths last refreshed before TIME
       --refreshed-since TIME    Only paths refreshed at or after TIME
       --registered-before TIME  Only paths registered before TIME
       --registered-since TIME   Only paths registered at or after TIME
       --reverse                 Reverse the sort order
-      --sort FIELD              Order by: path, registered, refreshed, size, on-disk, file-size, files or modified
+      --sort FIELD              Order by: path, size, file_size, on_disk, files, modified, registered, refreshed, a tag KEY or @KEY
   -t, --tag KEY=VALUE           Only paths the tag applies to, inherited or set (repeatable)
 
 Global flags:
@@ -339,7 +338,7 @@ Flags:
       --max-duration DURATION  Stop a live listing after this long
       --refresh                Refresh TARGET in the managed inventory in use, then read it
       --s3-region REGION       Use this AWS region for an unrecorded public S3 Bucket
-      --sort FIELD             Sort the rows under each folder by size, file-size, cost, files or name (experimental)
+      --sort FIELD             Sort the rows under each folder by size, file_size, cost, files or name (experimental)
 
 Global flags:
       --allow-http-host HOST   Let a plain http:// endpoint name HOST, which is not loopback (repeatable)

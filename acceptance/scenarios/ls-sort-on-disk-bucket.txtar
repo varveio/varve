@@ -1,0 +1,35 @@
+# ls-sort-on-disk-bucket: a Bucket's objects take no space on disk, so
+# ls --sort on_disk has no figure to order them by and lists them by
+# name either way round; --sort size orders them by length.
+#
+# The bucket is example-lake, served by provider.py from bucket.json:
+#
+#   runs/a.txt   30 B
+#   runs/b.txt    1 B
+#   runs/c.txt    5 B
+
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+
+varve ls lake:runs/ --sort on_disk -o json
+stdin stdout
+exec jq -e '[.items[].display_name] == ["a.txt", "b.txt", "c.txt"]'
+
+varve ls lake:runs/ --sort on_disk --reverse -o json
+stdin stdout
+exec jq -e '[.items[].display_name] == ["a.txt", "b.txt", "c.txt"]'
+
+varve ls lake:runs/ --sort size -o json
+stdin stdout
+exec jq -e '[.items[].display_name] == ["b.txt", "c.txt", "a.txt"]'
+
+-- bucket.json --
+{
+  "runs/a.txt": [30, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "runs/b.txt": [1, "STANDARD", "2026-11-20T10:00:01.000Z"],
+  "runs/c.txt": [5, "STANDARD", "2026-11-20T10:00:02.000Z"]
+}

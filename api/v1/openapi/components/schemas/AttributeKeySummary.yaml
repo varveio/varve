@@ -1,0 +1,41 @@
+type: object
+x-experimental: true
+description: >-
+  Experimental. One attribute key set on a matching path, and the types
+  of its values. Tag keys are listed by `listTagKeys`.
+required: [key, path_count, number_count, string_count, min, max]
+properties:
+  key:
+    $ref: 'Key.yaml'
+  path_count:
+    type: integer
+    format: int64
+    minimum: 1
+    description: The matching paths that carry the key. The rest of them whose value is not a number or a string hold a boolean.
+  number_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: Those of them whose value is a number.
+  string_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: Those of them whose value is a string.
+  min:
+    type: number
+    format: double
+    nullable: true
+    description: The least number value; null when no value is a number.
+  max:
+    type: number
+    format: double
+    nullable: true
+    description: The greatest number value; null when no value is a number.
+example:
+  key: task.realtime-s
+  path_count: 1437
+  number_count: 1437
+  string_count: 0
+  min: 0.5
+  max: 86400

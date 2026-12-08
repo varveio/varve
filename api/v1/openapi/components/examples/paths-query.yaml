@@ -2,10 +2,9 @@ PathQueryByTag:
   summary: Everything in project atlas, largest first, grouped by retention
   value:
     filter:
-      effective_tags:
-        project: [atlas]
+      query: 'project:atlas'
     include: [items, groups]
-    sort: size_bytes
+    sort: file_size
     direction: desc
     group_by: [retention]
 PathQueryResultByTag:
@@ -219,7 +218,7 @@ PathQuerySearch:
   summary: Search for two words
   value:
     filter:
-      terms: [atlas, paper]
+      query: atlas paper
     limit: 20
 PathQueryResultSearch:
   summary: One path has both words, one in its path and one in its description

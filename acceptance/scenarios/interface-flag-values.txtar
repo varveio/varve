@@ -80,7 +80,7 @@ error: unknown flag --min-allocated
 error: unknown field "bytes"
   see: varve ls --help
 -- want/flag-not-a-word.txt --
-error: --sort needs name, kind, size, on-disk, file-size, files, modified, registered, issue or tags, got "allocated"
+error: --sort needs name, kind, size, on_disk, file_size, files, modified, registered, issue or tags, got "allocated"
   see: varve ls --help
 -- want/no-such-format.txt --
 error: varve show has no -o wide

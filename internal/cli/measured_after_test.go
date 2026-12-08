@@ -48,9 +48,9 @@ func TestNoteMeasuredAfter(t *testing.T) {
 			var query struct {
 				GroupBy []string `json:"group_by"`
 				Filter  struct {
-					UnderPath  *string               `json:"under_path"`
-					StorageIDs []string              `json:"storage_ids"`
-					ObservedAt *struct{ Gte string } `json:"observed_at"`
+					UnderPath  *string  `json:"under_path"`
+					StorageIDs []string `json:"storage_ids"`
+					Query      string   `json:"query"`
 				} `json:"filter"`
 			}
 			body, _ := io.ReadAll(r.Body)
@@ -64,7 +64,7 @@ func TestNoteMeasuredAfter(t *testing.T) {
 			asked = append(asked, string(body))
 			// The paths measured after the listing: from its end and a
 			// nanosecond, in its storage and the scope asked.
-			if query.Filter.ObservedAt == nil || query.Filter.ObservedAt.Gte != "2026-11-29T09:00:00.000000001Z" ||
+			if query.Filter.Query != "refreshed:>=2026-11-29T09:00:00.000000001Z" ||
 				len(query.Filter.StorageIDs) != 1 || query.Filter.UnderPath == nil || *query.Filter.UnderPath != "proj" {
 				t.Errorf("query for the paths measured after the inventory: %s", body)
 			}
@@ -164,7 +164,7 @@ func TestSummaryNoteMeasuredAfter(t *testing.T) {
 		}
 	}
 	stand.mu.Unlock()
-	for _, member := range []string{`"under_path":"proj/run-2/"`, `"gte":"2026-11-29T09:06:00.000000001Z"`, `"storage_ids":["` + id + `"]`} {
+	for _, member := range []string{`"under_path":"proj/run-2/"`, `"query":"refreshed:\u003e=2026-11-29T09:06:00.000000001Z"`, `"storage_ids":["` + id + `"]`} {
 		if !strings.Contains(query, member) {
 			t.Errorf("query %s: want %s", query, member)
 		}
@@ -219,7 +219,7 @@ func TestFindGroupsNoteKeepsScope(t *testing.T) {
 	if exit != exitDone || !strings.Contains(stderr, want) || strings.Count(stderr, "measured after") != 1 {
 		t.Errorf("exit %d, stderr %q; want the note\n%s", exit, stderr, want)
 	}
-	if len(asked) != 1 || strings.Contains(asked[0], "storage_ids") || !strings.Contains(asked[0], `"gte":"2026-11-29T09:00:00.000000001Z"`) {
+	if len(asked) != 1 || strings.Contains(asked[0], "storage_ids") || !strings.Contains(asked[0], `"query":"refreshed:\u003e=2026-11-29T09:00:00.000000001Z"`) {
 		t.Errorf("queries for the paths measured after the inventory: %q; want one, from the listing's end, naming no storage", asked)
 	}
 }

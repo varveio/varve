@@ -12,7 +12,7 @@ allOf:
           - $ref: 'NullValue.yaml'
         nullable: true
         x-go-type: PathMatch
-        description: Where the terms matched; null when the query has no `terms`.
+        description: Where the free text of `filter.query` matched; null when it has none.
       storage_slug:
         oneOf:
           - $ref: 'Slug.yaml'

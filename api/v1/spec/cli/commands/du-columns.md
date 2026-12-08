@@ -9,7 +9,7 @@ Apply the [fixed table ordering](du.md#print-the-fixed-folder-table). Send the f
 | Sort word | Filesystem | Bucket |
 |---|---|---|
 | size | allocated_bytes | size_bytes |
-| file-size | size_bytes | size_bytes |
+| file_size | size_bytes | size_bytes |
 | cost | monthly_usd | monthly_usd |
 | files | file_count | file_count |
 | name | name | name |

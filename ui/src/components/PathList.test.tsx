@@ -17,13 +17,13 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const display: ListDisplay = { descriptions: true, kindTag: true, project: true, showTags: true, apparentSize: false, kind: true, registered: true, modified: false, refreshed: false };
 const path = "reports/space #?%/résumé.csv";
-const href = resourceHref("filesystem", "work", path, { view: "browse", "t.project": "a & b" });
+const href = resourceHref("filesystem", "work", path, { view: "browse", q: "project:\"a & b\"" });
 
 function renderRows() {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const columns = rowColumns(display, true, { kind: true, project: true }, true);
   const root = createRootRoute({ component: () => <TooltipProvider><ul>
-    <PathListRow columns={columns} display={display} linkSearch={{ view: "browse", "t.project": "a & b" }} onTag={() => {}} row={{ ...row(0, { path }), selectorRef: "work", storageName: "work", storageRef: "work" }} terms={[]} visiblePath={path} />
+    <PathListRow columns={columns} display={display} linkSearch={{ view: "browse", q: "project:\"a & b\"" }} onTag={() => {}} row={{ ...row(0, { path }), selectorRef: "work", storageName: "work", storageRef: "work" }} terms={[]} visiblePath={path} />
     <FolderRow count={1} href={href} name="reports" path="reports" />
   </ul></TooltipProvider> });
   const index = createRoute({ getParentRoute: () => root, path: "/" });

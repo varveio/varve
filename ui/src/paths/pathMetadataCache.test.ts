@@ -16,7 +16,7 @@ it("marks every read a path write can change stale, and no other storage's paths
   const below = pathKeys.path("fs_written", "atlas/runs/42");
   const other = pathKeys.path("fs_other", "atlas");
   const overview = usageKeys.one("fs_other", "");
-  const record = recordKeys.page({ tags: {} }, { field: "path", dir: "asc" });
+  const record = recordKeys.page({}, { field: "path", dir: "asc" });
   for (const key of [written, below, other, overview, record, recordKeys.tagKeys]) queryClient.setQueryData(key, {});
 
   void applyPathWrite(queryClient, "fs_written", result);
@@ -43,7 +43,7 @@ it("marks stale the effective tags a nested Filesystem's root compares with its 
 it("shows what the write stored on the cached row of its path at once", () => {
   const queryClient = new QueryClient();
   const key = rowKeys.path("fs_written", "atlas");
-  queryClient.setQueryData<Partial<PathRow>>(key, { path: "atlas", description: null, registered: false, tags: {} });
+  queryClient.setQueryData<Partial<PathRow>>(key, { path: "atlas", description: null, registered: false });
 
   void applyPathWrite(queryClient, "fs_written", result);
 

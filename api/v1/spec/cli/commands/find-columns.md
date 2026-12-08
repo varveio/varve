@@ -4,7 +4,9 @@ The sort and grouping flags determine the order and contents of [find](find.md) 
 
 ## The sort flag
 
-Use the [paths sort mapping](paths.md#the-sort-flag) for the accepted words: path, registered, refreshed, size, on-disk, file-size, files and modified.
+Send the word as typed in `sort`, a field as [`PathSort`](../../api/schemas/PathSort.md) names it: path, size, file_size, on_disk, files, modified, registered, refreshed, a tag `KEY` or an attribute `@KEY`.
+The server refuses any other word, and the command shows its error.
+`--sort on_disk` is the space on disk alone, so a Bucket's rows, which have none, come last; `--sort size` orders by the figure each row shows.
 
 ## The group-by flag
 
@@ -12,12 +14,7 @@ Send the requested keys in group_by and request `include: [groups]`.
 
 ## The group-sort flag
 
-| Sort word | group_sort |
-|---|---|
-| size | shown_bytes |
-| file-size | size_bytes |
-| files | file_count |
-| paths | path_count |
+Send the word as typed in `group_sort` ([`PathQuery`](../../api/schemas/PathQuery.md#group_sort)).
 
 ## The path ON DISK column
 

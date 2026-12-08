@@ -38,7 +38,7 @@ func FuzzStrictBody(f *testing.F) {
 		`{"filter":{"machine":{"id":""}}}`, `{"items":[{"path":"a"}],"atomic":true}`,
 		`{"items":[{"path":"a"}],"dry_run":null}`, `{"filter":null}`, `{"include":["items"]}`,
 		`{"sort":"path"}`, `{"direction":"asc"}`, `{"limit":5}`, `{"cursor":"next"}`,
-		`{"group_by":["project"]}`, `{"group_sort":"path_count"}`, `{"group_limit":3}`,
+		`{"group_by":["project"]}`, `{"group_sort":"paths"}`, `{"group_limit":3}`,
 		`{"filter":{"machine":{"id":"mch_d6jc2rofctc5g3p2m7f0","path":"/work"}}}`,
 		`{"filter":{"registered_at":{"extra":true}}}`, `{"filter":{"size_bytes":{"extra":true}}}`,
 		`{"filter":{"extra":true}}`, `{"path":"a","refresh":null}`,

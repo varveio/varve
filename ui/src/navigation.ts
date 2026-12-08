@@ -1,3 +1,7 @@
+import { KEY, validKey } from "./record/fields";
+import type { SizeRange } from "./record/model";
+import { quoteValue, sizeText, tagField, tokenizeQuery, valuesTerm, withTerm } from "./record/query";
+
 /**
  * LocationView names a location page's view. Every link the app builds names one; a bare
  * location URL opens the view the person last chose. The whole record at `/` has one list
@@ -11,24 +15,17 @@ export type MachineView = "filesystems";
 export type RecordSort = "path" | "path-desc" | "size" | "size-desc" | "files" | "files-desc" | "observed" | "observed-desc" | "registered" | "registered-desc" | "modified" | "modified-desc";
 /** ContentsSort orders a Storage contents read by the provider's listing facts. */
 export type ContentsSort = "path" | "path-desc" | "size" | "size-desc" | "modified" | "modified-desc";
+/** AttributeSort orders registered paths by one attribute, `a:KEY:asc` or `a:KEY:desc`. */
+export type AttributeSort = `a:${string}:${"asc" | "desc"}`;
 /** LocationSort is the shared `sort` URL value; each list admits only its own orders. */
-export type LocationSort = RecordSort | ContentsSort;
+export type LocationSort = RecordSort | ContentsSort | AttributeSort;
 export type RecordSearch = {
   /** A machine filter for the whole record: a machine name or a reserved token in `storage/machines.ts`. */
   machine?: string;
-  missing?: string;
   path?: string;
+  /** The query, in Varve's search syntax (`record/query.ts`), sent as `PathFilter.query`. */
   q?: string;
   refresh?: string;
-  /** A registration-time window: a relative preset or a `from..to` local-date range. */
-  registered?: string;
-  /** A last-refresh window: a relative preset or a `from..to` local-date range. */
-  refreshed?: string;
-  /** A newest-modification window: a relative preset or a `from..to` local-date range. */
-  modified?: string;
-  since?: string;
-  /** An observed-size range in bytes: `gte..lt`. */
-  size?: string;
   sort?: LocationSort;
   /** Legacy URL parameter, ignored by Browse. */
   source?: "live";
@@ -36,9 +33,18 @@ export type RecordSearch = {
   view?: LocationView | MachineView;
   /** The inventory a resource's inventories page shows; an opaque ID the page round-trips. */
   inventory?: string;
-  /** What the Overview measures: `files`, `cost` where the server prices the Bucket, else size. */
-  measure?: "files" | "cost";
-} & { [key: `t.${string}` | `dt.${string}` | `o.${string}`]: string | undefined };
+  /**
+   * What the Overview measures: `files`, `cost` where the server prices the Bucket, else size. A
+   * grouped list also takes `size`, `paths` and `a:KEY:sum|avg|max|min` (`record/group.ts`).
+   */
+  measure?: string;
+  /** The tag key a grouped list's rows are its values of, `t:KEY`; absent lists the paths. */
+  group?: string;
+  /** The tag key a grouped list's columns are its values of, `t:KEY`. */
+  across?: string;
+  /** Key columns of Registered paths, `t:KEY` and `a:KEY` in order (`record/fields.ts`). */
+  cols?: string;
+} & { [key: `dt.${string}` | `o.${string}`]: string | undefined };
 
 export class StoragePathURLParseError extends Error {}
 
@@ -59,25 +65,21 @@ export function parseRecordSearch(search: Record<string, unknown>): RecordSearch
   // `entries` was this sort's earlier name; links that use it still open.
   const sort = text(search.sort)?.replace(/^entries/, "files");
   const storage = list(search.storage);
-  const since = validRFC3339Instant(search.since);
   const result: RecordSearch = {
     machine: text(search.machine),
-    missing: text(search.missing),
     path: storage?.length === 1 ? text(search.path) : undefined,
-    q: text(search.q),
+    q: foldedQuery(search),
     refresh: canonicalRefresh(search.refresh),
-    // One registration-time filter at a time; an explicit since cutoff wins.
-    registered: since ? undefined : canonicalTimeWindow(search.registered, registeredPresets),
-    refreshed: canonicalTimeWindow(search.refreshed, refreshedPresets),
-    modified: canonicalTimeWindow(search.modified, modifiedPresets),
-    since,
-    size: canonicalSize(search.size),
-    sort: recordSort(sort) ?? contentsSort(sort),
+    sort: recordSort(sort) ?? contentsSort(sort) ?? (parseAttributeSort(sort) ? sort as AttributeSort : undefined),
     source: search.source === "live" ? "live" : undefined,
     storage: storage?.length ? storage.join(",") : undefined,
     view: search.view === "filesystems" ? "filesystems" : parseLocationView(search.view),
     inventory: text(search.inventory),
-    measure: search.measure === "files" || search.measure === "cost" ? search.measure : undefined,
+    measure: typeof search.measure === "string" && /^(?:size|files|cost|paths|a:[a-z0-9][a-z0-9._-]*:(?:sum|avg|max|min))$/.test(search.measure) ? search.measure : undefined,
+    group: tagToken(search.group),
+    across: tagToken(search.group) ? tagToken(search.across) : undefined,
+    // The router reads `cols=2024` as a number; a key is kept as its text.
+    cols: text(scalarText(search.cols)),
   };
 
   for (const [name, value] of Object.entries(search)) {
@@ -86,19 +88,122 @@ export function parseRecordSearch(search: Record<string, unknown>): RecordSearch
       result[name as `o.${string}`] = String(value);
       continue;
     }
-    if (!(name.startsWith("t.") && name.length > 2) && !(name.startsWith("dt.") && name.length > 3)) continue;
+    if (!name.startsWith("dt.")) continue;
     const values = list(value);
-    if (values?.length) result[name as `t.${string}` | `dt.${string}`] = values.join(",");
+    if (values?.length) result[name as `dt.${string}`] = values.join(",");
   }
-
-  const legacyKey = text(search.tag);
-  const legacyValue = text(search.value);
-  if (legacyKey && legacyValue && !result[`t.${legacyKey}`]) result[`t.${legacyKey}`] = legacyValue;
 
   return result;
 }
 
-/** recordSort narrows a URL sort to the registered-path lists' orders. */
+/**
+ * foldedQuery is the query an address asks: its `q`, with the legacy filter parameters it carries
+ * written after it as terms. The router may read an address again with what it read the first
+ * time merged in, so a term the query already holds is not added again.
+ */
+function foldedQuery(search: Record<string, unknown>) {
+  // The router reads `q=2024` as a number; the query is kept as its text.
+  const query = typeof scalarText(search.q) === "string" ? scalarText(search.q) as string : "";
+  const held = new Set(tokenizeQuery(query).tokens.map((token) => query.slice(token.start, token.end)));
+  const text = legacyTerms(search).filter((term) => !held.has(term)).reduce(withTerm, query);
+  return text.trim() ? text : undefined;
+}
+
+/**
+ * legacyTerms are the filters earlier addresses carried as parameters, written as query terms:
+ * `t.KEY=a,b` is `KEY:a,b`, `missing=K` is `-K:*`, `size=lo..hi` is `size:>=lo size:<hi`, a time
+ * window is `modified:<now-90d` or `registered:>=now-7d`, `since` is `registered:>=INSTANT`, and
+ * the attribute conditions `a.KEY`, `ar.KEY`, `ahas` and `anot` are `@KEY:v`, `@KEY:>=lo @KEY:<hi`,
+ * `@KEY:*` and `-@KEY:*`.
+ * Every address is read through it, so links and pinned views made before the query keep their
+ * meaning, and are written anew in the query's terms when next saved. A window's `from..to` named
+ * days in the browser's time zone; a query's date is a day in UTC, so such a link now names the
+ * UTC days. A parameter the query cannot say is left out, as it was ignored or refused before: a
+ * key outside the key grammar, a window or size not in its form, and `where`, which is no longer read.
+ */
+function legacyTerms(search: Record<string, unknown>): string[] {
+  const terms: string[] = [];
+  const tagTerm = (key: string, value: unknown) => {
+    // The router reads `t.KEY=2024` as a number, and a repeated parameter as a list.
+    const values = (Array.isArray(value) ? value : [value]).map(scalarText).flatMap((item) => typeof item === "string" ? item.split(",") : []).filter(Boolean).map(decodeTagValue);
+    if (validKey(key) && values.length) terms.push(valuesTerm(tagField(key), values));
+  };
+  for (const [name, value] of Object.entries(search)) if (name.startsWith("t.")) tagTerm(name.slice(2), value);
+  if (typeof search.tag === "string" && !(`t.${search.tag}` in search)) tagTerm(search.tag, search.value);
+  for (const key of typeof search.missing === "string" ? search.missing.split(",") : []) {
+    if (validKey(key)) terms.push(`-${tagField(key)}:*`);
+  }
+  // Attribute conditions: `a.KEY=v1,v2`, `ar.KEY=lo..hi`, and key lists `ahas` and `anot`.
+  for (const [name, raw] of Object.entries(search)) {
+    const value = scalarText(raw);
+    if (typeof value !== "string") continue;
+    if (name.startsWith("a.") && validKey(name.slice(2))) {
+      const values = value.split(",").filter(Boolean).map(decodeTagValue);
+      if (values.length) terms.push(valuesTerm(`@${name.slice(2)}`, values));
+    }
+    const range = name.startsWith("ar.") && validKey(name.slice(3)) ? /^(.*?)\.\.(.*)$/.exec(value) : null;
+    if (range?.[1]) terms.push(`@${name.slice(3)}:>=${quoteValue(range[1])}`);
+    if (range?.[2]) terms.push(`@${name.slice(3)}:<${quoteValue(range[2])}`);
+  }
+  for (const [name, negated] of [["ahas", ""], ["anot", "-"]] as const) {
+    const keys = scalarText(search[name]);
+    for (const key of typeof keys === "string" ? keys.split(",") : []) if (validKey(key)) terms.push(`${negated}@${key}:*`);
+  }
+
+  const size = parseSizeRange(search.size);
+  if (size?.gte !== undefined) terms.push(`size:>=${sizeText(size.gte)}`);
+  if (size?.lt !== undefined) terms.push(`size:<${sizeText(size.lt)}`);
+
+  const since = validRFC3339Instant(search.since);
+  if (since) terms.push(`registered:>=${since}`);
+  for (const field of ["registered", "refreshed", "modified"] as const) {
+    if (field === "registered" && since) continue;
+    const value = search[field];
+    const relative = typeof value === "string" ? /^(within-|older-)?(\d{1,4}[hd])$/.exec(value) : null;
+    if (relative) {
+      terms.push(`${field}:${relative[1] === "older-" ? "<" : ">="}now-${relative[2]}`);
+      continue;
+    }
+    const range = parseDateRange(value);
+    if (range?.from) terms.push(`${field}:>=${range.from}`);
+    if (range?.to) terms.push(`${field}:<=${range.to}`);
+  }
+
+  return terms;
+}
+
+/** parseDateRange reads `from..to` with inclusive dates, either side optional. */
+function parseDateRange(value: unknown): { from?: string; to?: string } | undefined {
+  const match = typeof value === "string" ? /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/.exec(value) : null;
+  if (!match) return undefined;
+
+  const [, from, to] = match;
+  if (!from && !to) return undefined;
+  if ((from && !validCalendarDate(from)) || (to && !validCalendarDate(to))) return undefined;
+  if (from && to && from > to) return undefined;
+
+  return { from, to };
+}
+
+/** scalarText is a number or boolean the router read from the URL as its text, and anything else as it is. */
+function scalarText(value: unknown) {
+  return typeof value === "number" || typeof value === "boolean" ? String(value) : value;
+}
+
+/** tagToken keeps a `t:KEY` field token naming a tag key, as the Group lens takes them. */
+function tagToken(value: unknown) {
+  return typeof value === "string" && value.startsWith("t:") && validKey(value.slice(2)) ? value : undefined;
+}
+
+const ATTRIBUTE_SORT = new RegExp(`^a:(${KEY}):(asc|desc)$`);
+
+/** parseAttributeSort reads an attribute order; the direction is the last segment, so a key may end in `-desc`. */
+export function parseAttributeSort(value: unknown): { key: string; dir: "asc" | "desc" } | undefined {
+  const match = typeof value === "string" ? ATTRIBUTE_SORT.exec(value) : null;
+  return match ? { key: match[1], dir: match[2] as "asc" | "desc" } : undefined;
+}
+
+/** recordSort narrows a URL sort to the registered-path lists' built-in orders. */
 export function recordSort(sort: unknown): RecordSort | undefined {
   return sort === "path" || sort === "path-desc" || sort === "size" || sort === "size-desc" || sort === "files" || sort === "files-desc" || sort === "observed" || sort === "observed-desc" || sort === "registered" || sort === "registered-desc" || sort === "modified" || sort === "modified-desc" ? sort : undefined;
 }
@@ -122,13 +227,31 @@ function decodeTagValue(value: string) {
   return value.replace(/%2C/gi, ",").replaceAll("%25", "%");
 }
 
-function tagFilters(search: RecordSearch, prefix: "t." | "dt.") {
-  // A null prototype keeps a key such as `__proto__` an ordinary own key.
+/**
+ * recordDirectTagFilters reads the URL's tags set directly on each path, `dt.KEY=a,b`. A name whose
+ * KEY is not a key is left out, as its text would be read into the query.
+ */
+export function recordDirectTagFilters(search: RecordSearch) {
+  // A null prototype keeps a key such as `constructor` from reading as one of Object's.
   const tags: Record<string, string[]> = Object.create(null);
   for (const [name, value] of Object.entries(search)) {
-    if (name.startsWith(prefix) && value) tags[name.slice(prefix.length)] = String(value).split(",").filter(Boolean).map(decodeTagValue);
+    if (name.startsWith("dt.") && validKey(name.slice(3)) && value) tags[name.slice(3)] = String(value).split(",").filter(Boolean).map(decodeTagValue);
   }
   return tags;
+}
+
+/** withRecordDirectTags sets the URL's direct tag predicates. */
+export function withRecordDirectTags(search: RecordSearch, tags: Record<string, string[]>): RecordSearch {
+  const result = Object.fromEntries(Object.entries(search).filter(([name]) => !name.startsWith("dt."))) as RecordSearch;
+  for (const [key, values] of Object.entries(tags)) {
+    if (values.length) result[`dt.${key}`] = values.map(encodeTagValue).join(",");
+  }
+  return result;
+}
+
+/** withQuery sets the URL's query, `q`; text of only spaces is no query. */
+export function withQuery(search: RecordSearch, text: string): RecordSearch {
+  return { ...search, q: text.trim() ? text : undefined };
 }
 
 /** RESOLUTIONS are the timeline units a person can choose; absent means the server chooses. */
@@ -202,12 +325,12 @@ export function browseState(search: RecordSearch): RecordSearch {
 const CHOSEN_VIEW = "varve.location.view";
 
 /**
- * chosenView reads the view the person last chose with the view control: this storage's, else
- * the last chosen anywhere. Storage that cannot be read simply has no choice.
+ * chosenView reads the view the person last chose with the view control: this storage's, else,
+ * with `anywhere`, the last chosen anywhere. Storage that cannot be read simply has no choice.
  */
-export function chosenView(storageID: string): LocationView | undefined {
+export function chosenView(storageID: string, anywhere = true): LocationView | undefined {
   try {
-    return parseLocationView(window.localStorage.getItem(`${CHOSEN_VIEW}.${storageID}`) ?? window.localStorage.getItem(CHOSEN_VIEW));
+    return parseLocationView(window.localStorage.getItem(`${CHOSEN_VIEW}.${storageID}`) ?? (anywhere ? window.localStorage.getItem(CHOSEN_VIEW) : null));
   } catch {
     return undefined;
   }
@@ -231,49 +354,18 @@ export function overviewState(search: RecordSearch): RecordSearch {
 }
 
 /** pathsState keeps what Registered paths carries while walking up: the view, its search, filters and sort. */
+/**
+ * withoutFilters is a location's search with every filter cleared, its query, machine and legacy
+ * filters: what it shows and how, and the inventory it reads, are kept.
+ */
+export function withoutFilters(search: RecordSearch): RecordSearch {
+  return { across: search.across, cols: search.cols, group: search.group, inventory: search.inventory, measure: search.measure, sort: search.sort, view: search.view };
+}
+
 export function pathsState(search: RecordSearch): RecordSearch {
   const kept = Object.fromEntries(Object.entries(search).filter(([name]) => !name.startsWith("o.") && name !== "source"));
 
   return { ...kept, view: "paths" };
-}
-
-/** recordTagFilters reads effective tag predicates from the URL. */
-export function recordTagFilters(search: RecordSearch) { return tagFilters(search, "t."); }
-
-/** recordDirectTagFilters reads direct tag predicates from the URL. */
-export function recordDirectTagFilters(search: RecordSearch) { return tagFilters(search, "dt."); }
-
-function withTags(search: RecordSearch, tags: Record<string, string[]>, prefix: "t." | "dt."): RecordSearch {
-  const result = Object.fromEntries(Object.entries(search).filter(([name]) => !name.startsWith(prefix))) as RecordSearch;
-  for (const [key, values] of Object.entries(tags)) {
-    if (values.length) result[`${prefix}${key}`] = values.map(encodeTagValue).join(",");
-  }
-  return result;
-}
-
-/** withRecordTags updates effective tag predicates while preserving direct ones. */
-export function withRecordTags(search: RecordSearch, tags: Record<string, string[]>): RecordSearch { return withTags(search, tags, "t."); }
-
-/** withRecordDirectTags updates direct tag predicates while preserving effective ones. */
-export function withRecordDirectTags(search: RecordSearch, tags: Record<string, string[]>): RecordSearch { return withTags(search, tags, "dt."); }
-
-/**
- * withRecordTagSource moves one key's values to effective (`t.`) or direct (`dt.`)
- * matching. For one key a direct value is also its path's effective value, so a
- * second predicate on the same key can only repeat or empty the first.
- */
-export function withRecordTagSource(search: RecordSearch, key: string, direct: boolean): RecordSearch {
-  const tags = recordTagFilters(search);
-  const directTags = recordDirectTagFilters(search);
-  const moved = [...new Set([...(tags[key] ?? []), ...(directTags[key] ?? [])])];
-  if (!moved.length) return search;
-
-  delete tags[key];
-  delete directTags[key];
-  if (direct) directTags[key] = moved;
-  else tags[key] = moved;
-
-  return withRecordDirectTags(withRecordTags(search, tags), directTags);
 }
 
 /**
@@ -295,30 +387,23 @@ export function recordHref(search: RecordSearch, base = "/"): string {
   const parameters = new URLSearchParams();
   if (search.view) parameters.set("view", search.view);
   if (search.source) parameters.set("source", search.source);
-  if (search.missing) parameters.set("missing", search.missing);
   const refresh = canonicalRefresh(search.refresh);
   if (refresh) parameters.set("refresh", refresh);
-  const since = validRFC3339Instant(search.since);
-  if (since) parameters.set("since", since);
-  const registered = since ? undefined : canonicalTimeWindow(search.registered, registeredPresets);
-  if (registered) parameters.set("registered", registered);
-  const refreshed = canonicalTimeWindow(search.refreshed, refreshedPresets);
-  if (refreshed) parameters.set("refreshed", refreshed);
-  const modified = canonicalTimeWindow(search.modified, modifiedPresets);
-  if (modified) parameters.set("modified", modified);
-  const size = canonicalSize(search.size);
-  if (size) parameters.set("size", size);
   if (search.sort && search.sort !== "path") parameters.set("sort", search.sort);
   for (const [name, value] of Object.entries(search).sort(([left], [right]) => left.localeCompare(right))) {
-    if ((name.startsWith("t.") || name.startsWith("dt.")) && value) parameters.set(name, String(value));
+    if (name.startsWith("dt.") && value) parameters.set(name, String(value));
     if (name.startsWith("o.") && value !== undefined) parameters.set(name, routerSafeValue(String(value)));
   }
   if (search.storage) parameters.set("storage", search.storage);
   if (search.machine) parameters.set("machine", search.machine);
   if (search.path && recordStorageIDs(search)?.length === 1) parameters.set("path", search.path);
-  if (search.q) parameters.set("q", search.q);
+  // A query such as `"exit code"` or `2024` is also JSON, which the router would read as such.
+  if (search.q) parameters.set("q", routerSafeValue(search.q));
   if (search.inventory) parameters.set("inventory", search.inventory);
   if (search.measure) parameters.set("measure", search.measure);
+  if (search.group) parameters.set("group", search.group);
+  if (search.group && search.across) parameters.set("across", search.across);
+  if (search.cols) parameters.set("cols", routerSafeValue(search.cols));
   const query = parameters.toString();
   return query ? `${base}?${query}` : base;
 }
@@ -334,51 +419,8 @@ function canonicalRefresh(value: unknown): string | undefined {
   return canonical.length ? canonical.join(",") : undefined;
 }
 
-/** registeredPresets are the relative registration windows, newest first. */
-export const registeredPresets = ["24h", "7d", "30d"] as const;
-
-/** refreshedPresets are the relative last-refresh windows: recent ones, then stale ones. */
-export const refreshedPresets = ["within-24h", "within-7d", "older-7d", "older-30d", "older-90d"] as const;
-
-/** modifiedPresets are the relative newest-modification windows: recent ones, then stale ones. */
-export const modifiedPresets = ["within-7d", "within-30d", "older-30d", "older-90d", "older-180d", "older-365d"] as const;
-
-/** TimeWindow is a parsed time-window URL value: a preset, or a range with at least one inclusive local date. */
-export type TimeWindow<Preset extends string = string> = { kind: "preset"; preset: Preset } | { kind: "range"; from?: string; to?: string };
-
-/** parseTimeWindow reads one of `presets`, or `from..to` with inclusive local dates. */
-export function parseTimeWindow<Preset extends string>(value: unknown, presets: readonly Preset[]): TimeWindow<Preset> | undefined {
-  if (typeof value !== "string") return undefined;
-  if ((presets as readonly string[]).includes(value)) return { kind: "preset", preset: value as Preset };
-
-  const match = /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/.exec(value);
-  if (!match) return undefined;
-
-  const [, from, to] = match;
-  if (!from && !to) return undefined;
-  if ((from && !validCalendarDate(from)) || (to && !validCalendarDate(to))) return undefined;
-  if (from && to && from > to) return undefined;
-
-  return { kind: "range", from, to };
-}
-
-/** timeWindowValue encodes a window for the URL; an empty range encodes as no filter. */
-export function timeWindowValue(chosen: TimeWindow): string | undefined {
-  if (chosen.kind === "preset") return chosen.preset;
-  if (!chosen.from && !chosen.to) return undefined;
-  return `${chosen.from ?? ""}..${chosen.to ?? ""}`;
-}
-
-function canonicalTimeWindow(value: unknown, presets: readonly string[]): string | undefined {
-  const parsed = parseTimeWindow(value, presets);
-  return parsed ? timeWindowValue(parsed) : undefined;
-}
-
-/** SizeRange is a parsed `size` URL value: an inclusive lower and exclusive upper byte bound, at least one set. */
-export type SizeRange = { gte?: number; lt?: number };
-
-/** parseSizeRange reads `gte..lt` in whole bytes, either side optional. */
-export function parseSizeRange(value: unknown): SizeRange | undefined {
+/** parseSizeRange reads a legacy `size`, `gte..lt` in whole bytes, either side optional and at least one set. */
+function parseSizeRange(value: unknown): SizeRange | undefined {
   if (typeof value !== "string") return undefined;
 
   const match = /^(\d{1,16})?\.\.(\d{1,16})?$/.exec(value);
@@ -393,24 +435,14 @@ export function parseSizeRange(value: unknown): SizeRange | undefined {
   return { gte, lt };
 }
 
-/** sizeRangeValue encodes a size range for the URL; an unbounded range encodes as no filter. */
-export function sizeRangeValue(range: SizeRange): string | undefined {
-  if (range.gte === undefined && range.lt === undefined) return undefined;
-  return `${range.gte ?? ""}..${range.lt ?? ""}`;
-}
-
-function canonicalSize(value: unknown): string | undefined {
-  const parsed = parseSizeRange(value);
-  return parsed ? sizeRangeValue(parsed) : undefined;
-}
-
 function validCalendarDate(value: string): boolean {
   const [year, month, day] = value.split("-").map(Number);
   if (month < 1 || month > 12) return false;
   return day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-function validRFC3339Instant(value: unknown): string | undefined {
+/** validRFC3339Instant is value when it is an RFC 3339 instant with a real date. */
+export function validRFC3339Instant(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
 
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);

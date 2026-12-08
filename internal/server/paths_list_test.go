@@ -339,7 +339,7 @@ func TestListPathsSortBeforePaging(t *testing.T) {
 	record.register(t, "work", "sc%ope-old/outside", "")
 
 	for _, tc := range []struct{ sort, direction, want string }{
-		{"size_bytes", "desc", "b,c,a,d"},
+		{"file_size", "desc", "b,c,a,d"},
 		{"kind", "desc", "c,a,b,d"},
 		{"tags", "asc", "a,b,c,d"},
 		{"tags", "desc", "b,c,d,a"},
@@ -357,11 +357,11 @@ func TestListPathsSortBeforePaging(t *testing.T) {
 		})
 	}
 
-	first := record.list(t, "work", values("sort", "size_bytes", "direction", "desc", "limit", "1"))
+	first := record.list(t, "work", values("sort", "file_size", "direction", "desc", "limit", "1"))
 	if first.NextCursor == nil {
 		t.Fatal("sorted first page has no cursor")
 	}
-	for _, order := range []string{"sort=size_bytes&direction=asc", "sort=kind&direction=desc"} {
+	for _, order := range []string{"sort=file_size&direction=asc", "sort=kind&direction=desc"} {
 		record.refused(t, http.MethodGet, "/api/v1/storage/work/paths?limit=1&"+order+"&cursor="+url.QueryEscape(*first.NextCursor), "", apierr.CodeInvalidCursor, nil)
 	}
 }

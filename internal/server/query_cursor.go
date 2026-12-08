@@ -16,15 +16,17 @@ import (
 )
 
 // pathCursor records the last path, its ordering value and the fingerprint
-// of the query that issued it. For search ordering, an empty slug represents
-// a storage without a slug.
+// of the query that issued it. Value is an attribute sort's number or
+// string, or a tag sort's string.
 type pathCursor struct {
 	Fingerprint string  `json:"f"`
 	StorageID   string  `json:"s"`
 	Path        string  `json:"p"`
 	Time        *string `json:"t"`
 	Number      *int64  `json:"n"`
-	Slug        *string `json:"slug,omitempty"`
+	Value       any     `json:"v,omitempty"`
+	// Now is the instant the first page's query read as now.
+	Now *string `json:"now,omitempty"`
 }
 
 // timeSorts are the sorts whose value is a time.
@@ -35,22 +37,52 @@ var timeSorts = map[storage.PathQuerySortField]bool{
 }
 
 func (query pathQuery) nextCursor(storageID, path string, key storage.PathQuerySortKey) *string {
-	cursor := pathCursor{Fingerprint: query.fingerprint, StorageID: storageID, Path: path, Number: key.Number, Slug: key.Slug}
+	cursor := pathCursor{Fingerprint: query.fingerprint, StorageID: storageID, Path: path, Number: key.Number, Value: key.Value}
 	if key.Time != nil {
-		stamp := timestamp(*key.Time)
-		text, _ := stamp.MarshalText()
-		value := string(text)
-		cursor.Time = &value
+		cursor.Time = instantText(*key.Time)
+	}
+	if query.readsNow {
+		cursor.Now = instantText(query.now)
 	}
 
 	return encodeCursor(cursor)
 }
 
+func instantText(at time.Time) *string {
+	stamp := timestamp(at)
+	text, _ := stamp.MarshalText()
+	value := string(text)
+
+	return &value
+}
+
+// decodePathCursor reads a queryPaths cursor, nil for none, with the
+// instant its first page read as now, or now when it carries none. A
+// cursor that cannot be read, or whose now is no instant, is refused with
+// INVALID_CURSOR.
+func decodePathCursor(raw *string, now time.Time) (*pathCursor, time.Time, error) {
+	if raw == nil {
+		return nil, now, nil
+	}
+	var cursor pathCursor
+	if !decodeCursor(*raw, &cursor) {
+		return nil, now, invalidCursor()
+	}
+	if cursor.Now == nil {
+		return &cursor, now, nil
+	}
+	at, err := time.Parse(time.RFC3339Nano, *cursor.Now)
+	if err != nil {
+		return nil, now, invalidCursor()
+	}
+
+	return &cursor, at, nil
+}
+
 // readCursor reads a cursor this query issued, and refuses any other with
 // INVALID_CURSOR.
-func (query *pathQuery) readCursor(raw string) error {
-	var cursor pathCursor
-	if !decodeCursor(raw, &cursor) || cursor.Fingerprint != query.fingerprint {
+func (query *pathQuery) readCursor(cursor pathCursor) error {
+	if cursor.Fingerprint != query.fingerprint {
 		return invalidCursor()
 	}
 	id, err := extid.ParseStorageID(cursor.StorageID)
@@ -61,12 +93,24 @@ func (query *pathQuery) readCursor(raw string) error {
 	field := query.request.SortField
 	var key storage.PathQuerySortKey
 	switch {
-	case field == storage.PathQuerySortStorageSlug:
-		if cursor.Slug == nil || cursor.Time != nil || cursor.Number != nil {
+	case field == storage.PathQuerySortAttribute || field == storage.PathQuerySortTag:
+		// An attribute's value may be a number; a tag's is text.
+		switch cursor.Value.(type) {
+		case nil, string:
+		case float64:
+			if field == storage.PathQuerySortTag {
+				return invalidCursor()
+			}
+		default:
 			return invalidCursor()
 		}
-		key.Slug = cursor.Slug
-	case cursor.Slug != nil || (cursor.Time != nil && cursor.Number != nil):
+		if cursor.Time != nil || cursor.Number != nil {
+			return invalidCursor()
+		}
+		key.Value = cursor.Value
+	case cursor.Value != nil:
+		return invalidCursor()
+	case cursor.Time != nil && cursor.Number != nil:
 		return invalidCursor()
 	case cursor.Time != nil:
 		at, err := time.Parse(time.RFC3339Nano, *cursor.Time)

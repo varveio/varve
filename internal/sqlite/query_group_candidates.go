@@ -55,10 +55,13 @@ func queryGroupCandidates(ctx context.Context, tx *sql.Tx, resource selectedStor
   io_error_count,
   unread_entries_only,
   version_inventory_id,
-  version_manifest_sha256
+  version_manifest_sha256`)
+	arguments := []any{}
+	candidateColumns{filter.Condition}.write(&statement, &arguments)
+	statement.WriteString(`
 FROM paths
 WHERE storage_pk = ?`)
-	arguments := []any{resource.StoragePK}
+	arguments = append(arguments, resource.StoragePK)
 	appendCandidateConditions(&statement, &arguments, resource, filter)
 	appendPathOrder(&statement, false)
 
@@ -66,10 +69,12 @@ WHERE storage_pk = ?`)
 	return rows, classify(err)
 }
 
-func scanGroupCandidate(rows groupCandidateRows, resourceType extid.Type) (groupCandidate, error) {
+// scanGroupCandidate reads one candidate row, and the cursor's further
+// columns into extra.
+func scanGroupCandidate(rows groupCandidateRows, resourceType extid.Type, extra ...any) (groupCandidate, error) {
 	var candidate groupCandidate
 	var row sqlcgen.GetRegisteredPathRow
-	if err := rows.Scan(
+	destinations := []any{
 		&candidate.Path,
 		&row.RegisteredAt,
 		&row.UpdatedAt,
@@ -95,7 +100,8 @@ func scanGroupCandidate(rows groupCandidateRows, resourceType extid.Type) (group
 		&row.UnreadEntriesOnly,
 		&row.VersionInventoryID,
 		&row.VersionManifestSha256,
-	); err != nil {
+	}
+	if err := rows.Scan(append(destinations, extra...)...); err != nil {
 		return groupCandidate{}, classify(err)
 	}
 	record, err := pathRecordFromRow(extid.StorageID{ID: extid.ID{Type: resourceType}}.Owner(), candidate.Path, row)

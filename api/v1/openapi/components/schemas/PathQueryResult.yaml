@@ -23,6 +23,22 @@ properties:
     description: Experimental (`PathGroup`). One group for each key of `group_by`, also when no path matches; empty when no grouping was asked for.
     additionalProperties:
       $ref: 'PathGroup.yaml'
+  attribute_keys:
+    type: array
+    x-experimental: true
+    description: >-
+      Experimental. With `attribute_keys` in `include`, every attribute
+      key set on a matching path, in key order comparing bytes. Absent
+      otherwise.
+    items:
+      $ref: 'AttributeKeySummary.yaml'
+  summary:
+    allOf:
+      - $ref: 'PathSummary.yaml'
+    x-experimental: true
+    description: >-
+      Experimental. With `summary` in `include`, the figures of every
+      matching path together. Absent otherwise.
 example:
   items: []
   total: 2

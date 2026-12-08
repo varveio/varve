@@ -6,7 +6,9 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -63,6 +65,27 @@ const fileCountExpression = `CASE
     WHEN kind IN ('file', 'object') THEN 1
     WHEN kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_file_count
   END`
+
+// appendFilterAncestor keeps the rows at or under the filter's ancestor,
+// or only those under it when the filter is strictly under it. A Bucket
+// ancestor named without its trailing / names that prefix too, as it does
+// at or under it, so strictly under it leaves out both.
+func appendFilterAncestor(statement *strings.Builder, arguments *[]any, resourceType extid.Type, filter storage.PathFilter) {
+	if filter.Ancestor == nil {
+		return
+	}
+	ancestor := *filter.Ancestor
+	appendAncestorCondition(statement, arguments, resourceType, ancestor)
+	if !filter.StrictlyUnder {
+		return
+	}
+	statement.WriteString(" AND path COLLATE BINARY <> ?")
+	*arguments = append(*arguments, ancestor)
+	if resourceType == extid.Bucket && ancestor != "" && !strings.HasSuffix(ancestor, "/") {
+		statement.WriteString(" AND path COLLATE BINARY <> ?")
+		*arguments = append(*arguments, ancestor+"/")
+	}
+}
 
 // appendAncestorCondition keeps the rows at or under ancestor by whole
 // components, as storage.AtOrUnder does, compared as bytes so that no
@@ -151,16 +174,9 @@ func leaveOutOwn(ctx context.Context, queries *sqlcgen.Queries, resources []sele
 // in use, with its handle read in listingHome.
 func selectGroupMembers(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery, listingHome string, result *storage.PathQueryResult) error {
 	candidateFilter, groupTags := groupCandidateFilters(request)
-	loadKeys := make(map[string][]string, len(request.Tags)+len(request.GroupKeys))
-	for key, values := range request.Tags {
-		loadKeys[key] = values
-	}
-	for _, key := range request.GroupKeys {
-		loadKeys[key] = nil
-	}
-	loadFilter := newEffectiveTagFilter(loadKeys)
+	loadFilter := loadedTagKeys(request, request.GroupKeys...)
 
-	if request.GroupUnfilteredKeys {
+	if len(request.GroupUnfilteredKeys) > 0 {
 		result.GroupOnly = make(map[int]string)
 	}
 	for _, resource := range resources {
@@ -172,10 +188,17 @@ func selectGroupMembers(ctx context.Context, tx *sql.Tx, resources []selectedSto
 		if err != nil {
 			return err
 		}
-		err = drainGroupMembers(rows, resource, groupTags, request.GroupKeys, direct, result)
+		first := len(result.GroupMembers)
+		err = drainGroupMembers(rows, resource, groupTags, request.Filter.Condition, request.GroupKeys, direct, result)
 		if err != nil {
 			return err
 		}
+		if err := loadGroupAttributes(ctx, tx, resource, request.GroupAttributes, result.GroupMembers[first:]); err != nil {
+			return err
+		}
+	}
+	if request.GroupRecordOnly {
+		return nil
 	}
 
 	inUse, err := inventoryInUse(ctx, sqlcgen.New(tx), resources, result.GroupMembers, listingHome)
@@ -183,24 +206,59 @@ func selectGroupMembers(ctx context.Context, tx *sql.Tx, resources []selectedSto
 	return err
 }
 
+// loadGroupAttributes gives each of one resource's members its values of
+// keys, in their order, when keys names any.
+func loadGroupAttributes(ctx context.Context, tx *sql.Tx, resource selectedStorage, keys []string, members []storage.GroupMember) error {
+	if len(keys) == 0 {
+		return nil
+	}
+
+	rows, err := sqlcgen.New(tx).ListAttributesOfKeys(ctx, sqlcgen.ListAttributesOfKeysParams{StoragePk: resource.StoragePK, Keys: keys})
+	if err != nil {
+		return classify(err)
+	}
+	byPath := make(map[string]int, len(members))
+	for at := range members {
+		members[at].Attributes = make([]any, len(keys))
+		byPath[members[at].Path] = at
+	}
+	for _, row := range rows {
+		at, member := byPath[row.Path]
+		if !member {
+			continue
+		}
+		var value any
+		if err := json.Unmarshal([]byte(row.ValueJson), &value); err != nil {
+			return fmt.Errorf("decode attribute %q of %q: %w", row.Key, row.Path, err)
+		}
+		members[at].Attributes[slices.Index(keys, row.Key)] = value
+	}
+
+	return nil
+}
+
 type groupTagFilter struct {
 	effective effectiveTagFilter
 	direct    effectiveTagFilter
-	missing   []string
+	// unfiltered are the keys a member may fail alone and still count in
+	// that key's group.
+	unfiltered []string
 }
 
 // groupCandidateFilters keeps conditions on grouped keys available for
-// counting even when SQL would otherwise discard the candidate.
+// counting even when SQL would otherwise discard the candidate. Effective
+// and missing tags are always matched in Go.
 func groupCandidateFilters(request storage.PathQuery) (storage.PathFilter, groupTagFilter) {
 	candidate := request.Filter
-	group := groupTagFilter{effective: newEffectiveTagFilter(request.Tags)}
-	if !request.GroupUnfilteredKeys {
+	candidate.TagsMissing = nil
+	group := groupTagFilter{effective: newEffectiveTagFilter(request.Tags).withMissing(request.Filter.TagsMissing), unfiltered: request.GroupUnfilteredKeys}
+	if len(request.GroupUnfilteredKeys) == 0 {
 		return candidate, group
 	}
 
 	groupedDirect := make(map[string][]string)
 	candidate.DirectTags = maps.Clone(candidate.DirectTags)
-	for _, key := range request.GroupKeys {
+	for _, key := range request.GroupUnfilteredKeys {
 		if values, found := candidate.DirectTags[key]; found {
 			groupedDirect[key] = values
 			delete(candidate.DirectTags, key)
@@ -208,45 +266,49 @@ func groupCandidateFilters(request storage.PathQuery) (storage.PathFilter, group
 	}
 	group.direct = newEffectiveTagFilter(groupedDirect)
 
-	candidate.TagsMissing = nil
-	for _, key := range request.Filter.TagsMissing {
-		if slices.Contains(request.GroupKeys, key) {
-			group.missing = append(group.missing, key)
-		} else {
-			candidate.TagsMissing = append(candidate.TagsMissing, key)
-		}
-	}
-
 	return candidate, group
 }
 
 // drainGroupMembers has no transaction handle by design: it must exhaust
 // and close the candidate cursor before the caller issues another
 // statement.
-func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter groupTagFilter, keys []string, direct directTagIndex, result *storage.PathQueryResult) (err error) {
+func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter groupTagFilter, condition storage.PathCondition, keys []string, direct directTagIndex, result *storage.PathQueryResult) (err error) {
 	defer func() {
 		if closeErr := rows.Close(); err == nil && closeErr != nil {
 			err = classify(closeErr)
 		}
 	}()
 
+	columns := candidateColumns{condition}
 	for rows.Next() {
-		candidate, err := scanGroupCandidate(rows, resource.ID.Type)
+		var columnValues candidateValues
+		candidate, err := scanGroupCandidate(rows, resource.ID.Type, columns.destinations(&columnValues)...)
 		if err != nil {
 			return err
 		}
+		only := ""
 		if result.GroupOnly == nil {
 			if !filter.effective.matches(resource.ID.Type, candidate.Path, direct) {
 				continue
 			}
 		} else {
-			only, allowed := filter.match(resource.ID.Type, candidate.Path, direct, keys)
-			if !allowed {
+			var allowed bool
+			if only, allowed = filter.match(resource.ID.Type, candidate.Path, direct); !allowed {
 				continue
 			}
-			if only != "" {
-				result.GroupOnly[len(result.GroupMembers)] = only
+		}
+		if condition != nil {
+			row, err := conditionRow(condition, resource.ID.Type, candidate.Path, direct, &columnValues)
+			if err != nil {
+				return err
 			}
+			var allowed bool
+			if only, allowed = filter.admits(condition, row, only); !allowed {
+				continue
+			}
+		}
+		if only != "" {
+			result.GroupOnly[len(result.GroupMembers)] = only
 		}
 
 		values := make([]*string, len(keys))
@@ -269,13 +331,13 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 
 // match admits a row to every group if its filters all match, or
 // to just the group whose key owns every unsatisfied condition.
-func (filter groupTagFilter) match(kind extid.Type, path string, direct directTagIndex, keys []string) (string, bool) {
+func (filter groupTagFilter) match(kind extid.Type, path string, direct directTagIndex) (string, bool) {
 	var only string
 	allowMismatch := func(key string) bool {
 		if only != "" {
 			return only == key
 		}
-		if !slices.Contains(keys, key) {
+		if !slices.Contains(filter.unfiltered, key) {
 			return false
 		}
 		only = key
@@ -283,9 +345,7 @@ func (filter groupTagFilter) match(kind extid.Type, path string, direct directTa
 	}
 
 	for _, condition := range filter.effective {
-		value, found := effectiveTagValue(kind, path, direct, condition.Key)
-		_, accepted := condition.Accepted[value]
-		if (!found || !accepted) && !allowMismatch(condition.Key) {
+		if !condition.holds(kind, path, direct) && !allowMismatch(condition.Key) {
 			return "", false
 		}
 	}
@@ -296,13 +356,28 @@ func (filter groupTagFilter) match(kind extid.Type, path string, direct directTa
 			return "", false
 		}
 	}
-	for _, key := range filter.missing {
-		if _, found := effectiveTagValue(kind, path, direct, key); found && !allowMismatch(key) {
-			return "", false
+
+	return only, true
+}
+
+// admits reports whether a row that match admitted, to every group or
+// to only's alone, meets condition, and the group it then counts in:
+// every group when it meets it whole, and otherwise the group of the one
+// unfiltered key whose own conditions are all it fails.
+func (filter groupTagFilter) admits(condition storage.PathCondition, row storage.ConditionRow, only string) (string, bool) {
+	switch {
+	case only != "":
+		return only, condition.MatchesWithout(row, only)
+	case condition.Matches(row):
+		return "", true
+	}
+	for _, key := range filter.unfiltered {
+		if condition.MatchesWithout(row, key) {
+			return key, true
 		}
 	}
 
-	return only, true
+	return "", false
 }
 
 // inventoryInUse captures each contributing selection and all its possible

@@ -57,9 +57,7 @@ func appendResourceConditions(statement *strings.Builder, arguments *[]any, reso
 		statement.WriteString(" AND NOT " + filesystemSubtreeCondition)
 		*arguments = append(*arguments, own, own, own)
 	}
-	if filter.Ancestor != nil {
-		appendAncestorCondition(statement, arguments, resource.ID.Type, *filter.Ancestor)
-	}
+	appendFilterAncestor(statement, arguments, resource.ID.Type, filter)
 	if resource.Scope != nil {
 		appendScopeConditions(statement, arguments, resource.Scope)
 	} else if path := filter.Path; path != nil && *path != "" {
@@ -114,6 +112,7 @@ func appendSharedConditions(statement *strings.Builder, arguments *[]any, filter
 	appendByteRange(statement, arguments, sizeBytesExpression, filter.SizeBytes)
 	appendByteRange(statement, arguments, allocatedBytesExpression, filter.AllocatedBytes)
 	appendByteRange(statement, arguments, shownBytesExpression, filter.ShownBytes)
+	appendByteRange(statement, arguments, fileCountExpression, filter.FileCount)
 	if filter.ObservedAt.Given {
 		statement.WriteString(" AND observed_at IS NOT NULL")
 	}

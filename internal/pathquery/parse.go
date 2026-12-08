@@ -1,0 +1,345 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package pathquery
+
+import (
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+// maxQueryDepth is the most parentheses a query may nest.
+const maxQueryDepth = 5
+
+// maxKeyLength is the API's Key grammar's bound.
+const maxKeyLength = 128
+
+// keyClass is the API's Key grammar, as storage.CheckReadKey reads it but
+// for its bound, maxKeyLength.
+const keyClass = `[a-z0-9][a-z0-9._-]*`
+
+var (
+	keyPattern     = regexp.MustCompile(`^` + keyClass + `$`)
+	termHead       = regexp.MustCompile(`^(-?)(direct:)?(@?)(` + keyClass + `):`)
+	quotedTermHead = regexp.MustCompile(`^(-?)(direct:)?"(` + keyClass + `)":`)
+	// upperHead is a term's head in any letter case, which is refused
+	// when it holds a capital: keys are lower-case.
+	upperHead = regexp.MustCompile(`^-?(direct:)?@?[A-Za-z0-9][A-Za-z0-9._-]*:`)
+)
+
+type parser struct {
+	text   string
+	tokens []token
+	at     int
+	depth  int
+}
+
+// parse reads text into the group of its top level.
+func parse(text string) (*groupNode, error) {
+	tokens, err := lex(text)
+	if err != nil {
+		return nil, err
+	}
+	if len(tokens) == 0 {
+		return nil, noPosition("a query holds at least one condition")
+	}
+
+	reader := &parser{text: text, tokens: tokens}
+	top, err := reader.sequence()
+	if err != nil {
+		return nil, err
+	}
+	if reader.at < len(tokens) {
+		closing := tokens[reader.at]
+		return nil, queryError(closing.start, closing.end, "this ) closes no (")
+	}
+
+	return top, nil
+}
+
+// sequence reads conditions up to a ) or the end: joined by and, or all
+// joined by OR. The two are not mixed without parentheses, since languages
+// differ on which binds first.
+func (reader *parser) sequence() (*groupNode, error) {
+	var parts [][]item
+	var current []item
+	var ors []token
+	// and is the AND last read, which a condition must follow.
+	var and token
+	pendingAnd := false
+	for reader.at < len(reader.tokens) {
+		tok := reader.tokens[reader.at]
+		if tok.kind == tokenClose {
+			break
+		}
+		switch tok.kind {
+		case tokenOr, tokenAnd:
+			if len(current) == 0 || pendingAnd {
+				return nil, queryError(tok.start, tok.end, "%s joins two conditions", reader.text[tok.start:tok.end])
+			}
+			if tok.kind == tokenOr {
+				parts, current = append(parts, current), nil
+				ors = append(ors, tok)
+			} else {
+				and, pendingAnd = tok, true
+			}
+			reader.at++
+		case tokenOpen, tokenNotOpen:
+			inner, err := reader.parenthesised(tok)
+			if err != nil {
+				return nil, err
+			}
+			current, pendingAnd = append(current, inner), false
+		case tokenItem:
+			it, err := reader.item(tok)
+			if err != nil {
+				return nil, err
+			}
+			current, pendingAnd = append(current, it), false
+			reader.at++
+		}
+	}
+	if pendingAnd {
+		return nil, queryError(and.start, and.end, "AND joins two conditions")
+	}
+	if len(ors) == 0 {
+		return &groupNode{items: current}, nil
+	}
+
+	if len(current) == 0 {
+		last := ors[len(ors)-1]
+		return nil, queryError(last.start, last.end, "OR joins two conditions")
+	}
+	group := &groupNode{or: true}
+	for index, part := range append(parts, current) {
+		if len(part) > 1 {
+			or := ors[min(index, len(ors)-1)]
+			return nil, queryError(or.start, or.end, "OR is not mixed with conditions side by side without parentheses: write (a b) OR c, or a (b OR c)")
+		}
+		group.items = append(group.items, part[0])
+	}
+
+	return group, nil
+}
+
+// parenthesised reads ( … ) or -( … ) from its opening token.
+func (reader *parser) parenthesised(open token) (item, error) {
+	if reader.depth == maxQueryDepth {
+		return nil, queryError(open.start, open.end, "parentheses nest at most %d deep", maxQueryDepth)
+	}
+	reader.depth++
+	reader.at++
+	inner, err := reader.sequence()
+	if err != nil {
+		return nil, err
+	}
+	reader.depth--
+	if reader.at == len(reader.tokens) {
+		return nil, queryError(open.start, open.end, "this ( is not closed")
+	}
+	closing := reader.tokens[reader.at]
+	reader.at++
+	if len(inner.items) == 0 {
+		return nil, queryError(open.start, closing.end, "parentheses hold at least one condition")
+	}
+	inner.negated = open.kind == tokenNotOpen
+	inner.start, inner.end = open.start, closing.end
+
+	return inner, nil
+}
+
+// item reads a word or a term.
+func (reader *parser) item(tok token) (item, error) {
+	raw := reader.text[tok.start:tok.end]
+	if head := upperHead.FindString(raw); head != "" && strings.ToLower(head) != head {
+		return nil, queryError(tok.start, tok.start+len(head), "keys are lower-case: write %s%s; quote the text to search for it", strings.ToLower(head), raw[len(head):])
+	}
+
+	negated, kind, key, headLength := false, fieldTag, "", 0
+	if match := quotedTermHead.FindStringSubmatch(raw); match != nil {
+		negated, key, headLength = match[1] == "-", match[3], len(match[0])
+		if match[2] != "" {
+			kind = fieldDirectTag
+		}
+	} else if match := termHead.FindStringSubmatch(raw); match != nil {
+		negated, key, headLength = match[1] == "-", match[4], len(match[0])
+		head := func(format string, arguments ...any) error {
+			return queryError(tok.start, tok.start+headLength, format, arguments...)
+		}
+		builtin, reserved := builtins[key]
+		switch {
+		case match[2] != "" && match[3] == "@":
+			return nil, head("an attribute is always set on the path itself; write @%s:…", key)
+		case match[2] != "" && reserved:
+			return nil, head("%s is a reserved word; quote it, as direct:\"%s\":…, for the tag", key, key)
+		case match[2] != "":
+			kind = fieldDirectTag
+		case match[3] == "@":
+			kind = fieldAttribute
+		case key == "direct":
+			return nil, head("direct: takes KEY:VALUE, the tag set on the path itself; quote it, as \"direct\":…, for the tag")
+		case builtin.instead != "":
+			return nil, head("%s", insteadOf(key, builtin.instead, builtin.dashed))
+		case reserved && !builtin.ready:
+			return nil, head("%s: is reserved for a later version; quote it, as \"%s\":…, for the tag", key, key)
+		case reserved:
+			kind = builtin.kind
+		}
+	} else {
+		return reader.word(tok)
+	}
+	if len(key) > maxKeyLength {
+		return nil, queryError(tok.start, tok.start+headLength, "a key is at most %d characters", maxKeyLength)
+	}
+
+	if next := reader.at + 1; headLength == len(raw) && next < len(reader.tokens) && reader.tokens[next].kind == tokenOpen && reader.tokens[next].start == tok.end {
+		if values, end := reader.commaValues(next); values != "" {
+			return nil, queryError(tok.start, end, "a field's values are joined by commas, not put in parentheses: write %s%s", raw, values)
+		}
+	}
+	if rewritten, end := reader.luceneRange(raw[:headLength], raw[headLength:]); rewritten != "" {
+		return nil, queryError(tok.start, end, "a range is LOW..HIGH, both ends included: write %s", rewritten)
+	}
+
+	term := &termNode{negated: negated, kind: kind, key: key, match: raw[headLength:], start: tok.start, end: tok.end}
+	if err := term.readMatch(raw[headLength:], tok.start+headLength); err != nil {
+		return nil, err
+	}
+
+	return term, nil
+}
+
+// word reads free text, which is taken to the letter.
+func (reader *parser) word(tok token) (item, error) {
+	raw := reader.text[tok.start:tok.end]
+	switch raw {
+	case "NOT", "not":
+		if condition, end := reader.condition(reader.at + 1); condition != "" && condition[0] != '-' {
+			return nil, queryError(tok.start, end, `to leave a condition out, write - before it: -%s; quote the word, as "%s", to search for it`, condition, raw)
+		}
+	case "IN", "in":
+		if field, next := reader.at-1, reader.at+1; field >= 0 && next < len(reader.tokens) && reader.tokens[field].kind == tokenItem && reader.tokens[next].kind == tokenOpen {
+			key := reader.text[reader.tokens[field].start:reader.tokens[field].end]
+			if values, end := reader.commaValues(next); keyPattern.MatchString(key) && values != "" {
+				return nil, queryError(reader.tokens[field].start, end, "a field's values follow a colon, joined by commas: write %s:%s", key, values)
+			}
+		}
+	}
+	switch raw {
+	case "or", "and", "not", "NOT":
+		return nil, queryError(tok.start, tok.end, `write OR and AND in capitals, and - before a condition to leave it out; quote the word, as "%s", to search for it`, raw)
+	}
+	if raw[0] == '-' {
+		return nil, queryError(tok.start, tok.end, `- leaves out a condition, not free text: write -path:*%s* to leave out paths that hold it, or quote it, as "%s", to search for it`, raw[1:], raw)
+	}
+
+	values, _, err := splitValues(raw, tok.start, false)
+	if err != nil {
+		return nil, err
+	}
+	if values[0].text() == "" {
+		return nil, queryError(tok.start, tok.end, "quoted text is empty")
+	}
+
+	return &wordNode{text: values[0].text(), start: tok.start, end: tok.end}, nil
+}
+
+// readMatch reads what follows FIELD: an operator and one value, a range,
+// or values separated by commas.
+func (term *termNode) readMatch(raw string, offset int) error {
+	for _, operator := range []string{">=", "<=", ">", "<"} {
+		if strings.HasPrefix(raw, operator) {
+			if raw == operator {
+				return queryError(offset, offset+len(operator), "a value is missing")
+			}
+			term.operator = operator
+			raw, offset = raw[len(operator):], offset+len(operator)
+			break
+		}
+	}
+
+	values, ranged, err := splitValues(raw, offset, true)
+	if err != nil {
+		return err
+	}
+	switch {
+	case ranged && (len(values) != 2 || term.operator != ""):
+		return queryError(term.start, term.end, "a range is two values, LOW..HIGH")
+	case term.operator != "" && len(values) > 1:
+		return queryError(term.start, term.end, "a comparison takes one value")
+	}
+	for _, v := range values {
+		if (term.operator != "" || ranged) && v.wild() {
+			return queryError(v.start, v.end, "a comparison or a range takes no wildcard")
+		}
+	}
+	term.values, term.isRange = values, ranged
+
+	return nil
+}
+
+// splitValues reads raw, which starts at offset in the query, into its
+// values. A quoted run and a character after \ are taken to the letter.
+// For a term, an unquoted * is a wildcard, an unquoted comma ends a value
+// and an unquoted .. splits a range, which ranged reports; free text is
+// one value, taken to the letter throughout.
+func splitValues(raw string, offset int, term bool) (values []value, ranged bool, err error) {
+	current := value{start: offset}
+	var text []byte
+	end := func(at int) error {
+		current.parts = append(current.parts, string(text))
+		current.end = offset + at
+		if !current.quoted && !current.wild() && current.parts[0] == "" {
+			// An empty value has no text to point at: point at the : or ,
+			// before it.
+			return queryError(current.start-1, current.end, "a value is missing")
+		}
+		values = append(values, current)
+		current, text = value{start: offset + at}, nil
+		return nil
+	}
+
+	for at := 0; at < len(raw); {
+		switch character := raw[at]; {
+		case character == '\\':
+			_, size := utf8.DecodeRuneInString(raw[at+1:])
+			text = append(text, raw[at+1:at+1+size]...)
+			at += 1 + size
+		case character == '"':
+			current.quoted = true
+			for at++; raw[at] != '"'; at++ {
+				if raw[at] == '\\' {
+					at++
+				}
+				text = append(text, raw[at])
+			}
+			at++
+		case term && character == '*':
+			current.parts = append(current.parts, string(text))
+			text = nil
+			at++
+		case term && character == ',':
+			if err := end(at); err != nil {
+				return nil, false, err
+			}
+			at++
+			current.start = offset + at
+		case term && character == '.' && at+1 < len(raw) && raw[at+1] == '.':
+			if err := end(at); err != nil {
+				return nil, false, err
+			}
+			ranged = true
+			at += 2
+			current.start = offset + at
+		default:
+			text = append(text, character)
+			at++
+		}
+	}
+	if err := end(len(raw)); err != nil {
+		return nil, false, err
+	}
+
+	return values, ranged, nil
+}

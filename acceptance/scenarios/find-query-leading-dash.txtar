@@ -1,0 +1,20 @@
+# find-query-leading-dash: a query that starts with - is the value of -q,
+# not a flag, with or without =.
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/atlas --tag stage=tmp --no-refresh
+varve register lab/runs --no-refresh
+
+varve find lab -q -stage:tmp -o json
+stdin stdout
+exec jq -e '[.items[].path | split("/") | last] == ["lab", "runs"]'
+
+varve find lab -q=-stage:tmp -o json
+stdin stdout
+exec jq -e '[.items[].path | split("/") | last] == ["lab", "runs"]'
+
+-- lab/atlas/result.txt --
+recall 0.71
+-- lab/runs/result.txt --
+recall 0.72

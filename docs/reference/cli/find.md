@@ -34,9 +34,10 @@ varve find [TARGET]
 | Flag | What it does |
 |---|---|
 | `--all` | Print every row. |
+| `--direct-tag KEY=VALUE` | Only paths the tag is set on directly. Repeatable. |
 | `--group-by KEY` | Show totals by tag value. Repeatable. Experimental. Needs a server that lists `query.groups`. |
 | `--group-limit N` | Print at most N values of each key (default 100). Experimental. Needs `--group-by`. Needs a server that lists `query.groups`. |
-| `--group-sort FIELD` | Sort tag values by size, file-size, files or paths. Experimental. Needs `--group-by`. One of `size`, `file-size`, `files` or `paths`. Needs a server that lists `query.groups`. |
+| `--group-sort FIELD` | Sort tag values by size, on_disk, file_size, files or paths. Experimental. Needs `--group-by`. One of `size`, `on_disk`, `file_size`, `files` or `paths`. Needs a server that lists `query.groups`. |
 | `--include-varve` | Also the folders Varve registers for itself. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--max-file-size SIZE` | Only paths whose files add up to at most SIZE. |
@@ -46,14 +47,14 @@ varve find [TARGET]
 | `--missing-tag KEY` | Only paths no value of KEY applies to. Repeatable. |
 | `--modified-before TIME` | Only paths with no file modified at or after TIME. |
 | `--modified-since TIME` | Only paths with a file modified at or after TIME. |
-| `--own-tag KEY=VALUE` | Only paths the tag is set on. Repeatable. |
-| `--refresh-status STATUS` | Only paths whose last refresh is: never, absent, truncated or full. Repeatable. |
+| `-q, --query QUERY` | Only paths that meet a query: env:prod @exit-code:137,143 size:>1GiB. |
+| `--refresh-status STATUS` | Only paths whose last refresh is: never, absent, truncated or full. Repeatable. One of `never`, `absent`, `truncated` or `full`. |
 | `--refreshed-before TIME` | Only paths last refreshed before TIME. |
 | `--refreshed-since TIME` | Only paths refreshed at or after TIME. |
 | `--registered-before TIME` | Only paths registered before TIME. |
 | `--registered-since TIME` | Only paths registered at or after TIME. |
 | `--reverse` | Reverse the sort order. |
-| `--sort FIELD` | Order by: path, registered, refreshed, size, on-disk, file-size, files or modified. One of `path`, `registered`, `refreshed`, `size`, `on-disk`, `file-size`, `files` or `modified`. |
+| `--sort FIELD` | Order by: path, size, file_size, on_disk, files, modified, registered, refreshed, a tag KEY or @KEY. |
 | `-t, --tag KEY=VALUE` | Only paths the tag applies to, inherited or set. Repeatable. |
 
 - `--limit` and `--all` cannot be used together.
@@ -81,8 +82,8 @@ It calls [`queryPaths`](../api.md#querypaths).
 
 - `TARGET`: TARGET limits the search to a path in one storage or to a machine and its Filesystems.
 - `--group-by`: Shows totals by tag value.
-- `--group-sort`: Orders tag values by the chosen measure.
-- `--sort`: Orders matching paths by the selected field.
+- `--group-sort`: group_sort: FIELD, as typed.
+- `--sort`: sort: FIELD, as typed.
 
 ## Output
 

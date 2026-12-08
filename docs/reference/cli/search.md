@@ -9,9 +9,6 @@ assigned tag values, or attribute names and text values. It reads
 the record and accepts the same filters as find. Use --in to
 search at or below a path.
 
-By default Varve sorts by storage slug (storages without one
-first), then by storage ID and path.
-
 ## Usage
 
 ```text
@@ -29,6 +26,7 @@ varve search TERM...
 | Flag | What it does |
 |---|---|
 | `--all` | Print every row. |
+| `--direct-tag KEY=VALUE` | Only paths the tag is set on directly. Repeatable. |
 | `--in TARGET` | Only paths at or under TARGET. |
 | `--include-varve` | Also the folders Varve registers for itself. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
@@ -39,14 +37,14 @@ varve search TERM...
 | `--missing-tag KEY` | Only paths no value of KEY applies to. Repeatable. |
 | `--modified-before TIME` | Only paths with no file modified at or after TIME. |
 | `--modified-since TIME` | Only paths with a file modified at or after TIME. |
-| `--own-tag KEY=VALUE` | Only paths the tag is set on. Repeatable. |
-| `--refresh-status STATUS` | Only paths whose last refresh is: never, absent, truncated or full. Repeatable. |
+| `-q, --query QUERY` | Only paths that meet a query: env:prod @exit-code:137,143 size:>1GiB. |
+| `--refresh-status STATUS` | Only paths whose last refresh is: never, absent, truncated or full. Repeatable. One of `never`, `absent`, `truncated` or `full`. |
 | `--refreshed-before TIME` | Only paths last refreshed before TIME. |
 | `--refreshed-since TIME` | Only paths refreshed at or after TIME. |
 | `--registered-before TIME` | Only paths registered before TIME. |
 | `--registered-since TIME` | Only paths registered at or after TIME. |
 | `--reverse` | Reverse the sort order. |
-| `--sort FIELD` | Order by: path, registered, refreshed, size, on-disk, file-size, files or modified. One of `path`, `registered`, `refreshed`, `size`, `on-disk`, `file-size`, `files` or `modified`. |
+| `--sort FIELD` | Order by: path, size, file_size, on_disk, files, modified, registered, refreshed, a tag KEY or @KEY. |
 | `-t, --tag KEY=VALUE` | Only paths the tag applies to, inherited or set. Repeatable. |
 
 ## Global flags
@@ -67,7 +65,7 @@ varve search TERM...
 
 It calls [`queryPaths`](../api.md#querypaths).
 
-- `--sort`: Orders matching paths by the selected field.
+- `--sort`: sort: FIELD, as typed.
 
 ## Output
 

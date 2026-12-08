@@ -28,7 +28,8 @@ import { folderEntry, levelFoldersQuery } from "./levelFolders";
 import { ModifiedPanel, navigateTo, recentTitle, type RecentWrites, recentWrites } from "./modified";
 import { SizesPanel, WhatPanel } from "./WhatPanel";
 import { bounded, costFact, CostNotes, descending, filesLabel, micros, type OverviewMeasure, priced, sizeLabel, UsdText } from "./cost";
-import { type TagScope, TagsPanel } from "./TagsPanel";
+import { groupMeasure, type TagScope, TagsPanel } from "./TagsPanel";
+import { useStorageDisplay } from "../views/model";
 import { type FolderList, FolderLists } from "./WorthALook";
 import { linkAddress } from "../storage/addresses";
 import { namedStorage, storageRef } from "../storage/storageLabels";
@@ -1201,9 +1202,11 @@ function DeferredPart({ children, current, filtered, onlyWhileOpen, onInventoryC
  * made, the tags of the registered paths below here.
  */
 function PageTags({ filtering, kind, loading, measure, overview, path, resource, search, tags }: { filtering: FilterLinks; kind: Kind; loading: boolean; measure: OverviewMeasure; overview: PathUsage; path: string; resource: StorageResource; search: RecordSearch; tags: PathUsage["tags"] }) {
+  const { featuredTags } = useStorageDisplay(resource.id);
   if (loading) return <Panel id="overview-tags" title="Tags"><LoadingRegion label="Reading tags" /></Panel>;
   if (tags === undefined) return <TagsPanel kind={kind} measure={measure} path={path} resource={resource} search={search} />;
 
   const paths = resourceHref(kind, linkAddress(resource, path), path, { inventory: search.inventory, view: "paths" });
-  return <FileTags kind={kind} links={filtering} measure={measure} overview={overview} paths={paths} tags={tags} />;
+  const groupHref = (key: string) => resourceHref(kind, linkAddress(resource, path), path, { inventory: search.inventory, view: "paths", group: `t:${key}`, measure: groupMeasure(measure) });
+  return <FileTags featured={featuredTags} groupHref={groupHref} kind={kind} links={filtering} measure={measure} overview={overview} paths={paths} tags={tags} />;
 }

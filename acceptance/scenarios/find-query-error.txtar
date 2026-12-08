@@ -1,0 +1,13 @@
+# find-query-error: a query that cannot be read is refused with where it
+# goes wrong, counted in characters: é is one.
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+
+! varve find -q 'café "x' -o json
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "filter.query" and .error.details.start == 5 and .error.details.end == 7 and (.error.message | contains("(at character 6)"))'
+
+-- lab/notes.txt --
+notes

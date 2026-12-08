@@ -5,17 +5,21 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
-	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/pathquery"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
 )
 
@@ -23,7 +27,7 @@ import (
 // `flags`; search takes them without the group flags).
 type findFlags struct {
 	tags            []string
-	ownTags         []string
+	directTags      []string
 	missingTags     []string
 	refreshStatus   []string
 	minSize         string
@@ -37,6 +41,7 @@ type findFlags struct {
 	modifiedSince   string
 	modifiedUntil   string
 	includeVarve    bool
+	queryText       string
 	sort            string
 	reverse         bool
 	groupBy         []string
@@ -47,9 +52,9 @@ type findFlags struct {
 
 func (f *findFlags) add(command *cobra.Command, groups bool) {
 	arrayFlag(command, &f.tags, "tag", "t", formKeyValue, "Only paths the tag applies to, inherited or set")
-	arrayFlag(command, &f.ownTags, "own-tag", "", formKeyValue, "Only paths the tag is set on")
+	arrayFlag(command, &f.directTags, "direct-tag", "", formKeyValue, "Only paths the tag is set on directly")
 	arrayFlag(command, &f.missingTags, "missing-tag", "", "KEY", "Only paths no value of KEY applies to")
-	arrayFlag(command, &f.refreshStatus, "refresh-status", "", "STATUS", "Only paths whose last refresh is: never, absent, truncated or full")
+	wordArrayFlag(command, &f.refreshStatus, "refresh-status", "STATUS", []string{"never", "absent", "truncated", "full"}, "Only paths whose last refresh is: never, absent, truncated or full")
 	stringFlag(command, &f.minSize, "min-size", "", formSize, "Only paths of at least SIZE: on disk for a Filesystem")
 	stringFlag(command, &f.maxSize, "max-size", "", formSize, "Only paths of at most SIZE: on disk for a Filesystem")
 	stringFlag(command, &f.minFileSize, "min-file-size", "", formSize, "Only paths whose files add up to at least SIZE")
@@ -61,11 +66,12 @@ func (f *findFlags) add(command *cobra.Command, groups bool) {
 	stringFlag(command, &f.modifiedSince, "modified-since", "", formTime, "Only paths with a file modified at or after TIME")
 	stringFlag(command, &f.modifiedUntil, "modified-before", "", formTime, "Only paths with no file modified at or after TIME")
 	command.Flags().BoolVar(&f.includeVarve, "include-varve", false, "Also the folders Varve registers for itself")
-	wordFlag(command, &f.sort, "sort", "FIELD", []string{"path", "registered", "refreshed", "size", "on-disk", "file-size", "files", "modified"}, "Order by: path, registered, refreshed, size, on-disk, file-size, files or modified")
+	stringFlag(command, &f.queryText, "query", "q", "QUERY", "Only paths that meet a query: env:prod @exit-code:137,143 size:>1GiB")
+	stringFlag(command, &f.sort, "sort", "", "FIELD", "Order by: path, size, file_size, on_disk, files, modified, registered, refreshed, a tag KEY or @KEY")
 	command.Flags().BoolVar(&f.reverse, "reverse", false, "The other way round")
 	if groups {
 		arrayFlag(command, &f.groupBy, "group-by", "", "KEY", "Print the values of a tag with their totals instead of the paths")
-		wordFlag(command, &f.groupSort, "group-sort", "FIELD", []string{"size", "file-size", "files", "paths"}, "Order the values by: size, file-size, files or paths")
+		wordFlag(command, &f.groupSort, "group-sort", "FIELD", []string{"size", "on_disk", "file_size", "files", "paths"}, "Order the values by: size, on_disk, file_size, files or paths")
 		stringFlag(command, &f.groupLimit, "group-limit", "", formN, "Print at most N values of each key (default 100)")
 	}
 	f.paging.add(command)
@@ -77,32 +83,19 @@ var findRules = rules{
 }
 
 // query is the queryPaths body the flags send, without the scope of a
-// TARGET.
-func (f *findFlags) query(a *app) apiv1.PathQuery {
+// TARGET, once check has passed them. The filter flags write terms of
+// filter.query, after words, the free text search looks for, and before
+// --query.
+func (f *findFlags) query(now time.Time, words ...string) apiv1.PathQuery {
 	filter := apiv1.PathFilter{}
-	if len(f.tags) > 0 {
-		filter.EffectiveTags = tagFilter(f.tags)
+	terms := make([]string, 0, len(words))
+	for _, word := range words {
+		terms = append(terms, pathquery.QuoteValue(word))
 	}
-	if len(f.ownTags) > 0 {
-		filter.Tags = tagFilter(f.ownTags)
+	terms = append(terms, f.terms(now)...)
+	if text := pathquery.And(strings.Join(terms, " "), f.queryText); text != "" {
+		filter.Query = &text
 	}
-	if len(f.missingTags) > 0 {
-		keys := slices.Clone(f.missingTags)
-		filter.MissingTags = &keys
-	}
-	if len(f.refreshStatus) > 0 {
-		statuses := make([]apiv1.PathFilterObservationStatus, len(f.refreshStatus))
-		for i, status := range f.refreshStatus {
-			statuses[i] = apiv1.PathFilterObservationStatus(status)
-		}
-		filter.ObservationStatus = &statuses
-	}
-	filter.SizeBytes = sizeBounds(f.minFileSize, f.maxFileSize)
-	// The size bounds apply to space on disk on a Filesystem and size in a Bucket.
-	filter.ShownBytes = sizeBounds(f.minSize, f.maxSize)
-	filter.RegisteredAt = a.timeRange(f.registeredSince, f.registeredUntil)
-	filter.ObservedAt = a.timeRange(f.refreshedSince, f.refreshedUntil)
-	filter.LastModifiedAt = a.timeRange(f.modifiedSince, f.modifiedUntil)
 	if f.includeVarve {
 		include := true
 		filter.IncludeVarve = &include
@@ -110,16 +103,7 @@ func (f *findFlags) query(a *app) apiv1.PathQuery {
 
 	query := apiv1.PathQuery{Filter: &filter, Limit: f.paging.limitValue()}
 	if f.sort != "" {
-		sort := map[string]apiv1.PathSort{
-			"path":       apiv1.PathSortPath,
-			"registered": apiv1.PathSortRegisteredAt,
-			"refreshed":  apiv1.PathSortObservedAt,
-			"size":       apiv1.PathSortShownBytes,
-			"on-disk":    apiv1.PathSortShownBytes,
-			"file-size":  apiv1.PathSortSizeBytes,
-			"files":      apiv1.PathSortFileCount,
-			"modified":   apiv1.PathSortLastModifiedAt,
-		}[f.sort]
+		sort := f.sort
 		query.Sort = &sort
 	}
 	if f.reverse {
@@ -133,12 +117,7 @@ func (f *findFlags) query(a *app) apiv1.PathQuery {
 		query.Include = &include
 	}
 	if f.groupSort != "" {
-		sort := map[string]apiv1.PathQueryGroupSort{
-			"size":      apiv1.PathQueryGroupSortShownBytes,
-			"file-size": apiv1.PathQueryGroupSortSizeBytes,
-			"files":     apiv1.PathQueryGroupSortFileCount,
-			"paths":     apiv1.PathQueryGroupSortPathCount,
-		}[f.groupSort]
+		sort := apiv1.PathQueryGroupSort(f.groupSort)
 		query.GroupSort = &sort
 	}
 	if f.groupLimit != "" {
@@ -150,63 +129,134 @@ func (f *findFlags) query(a *app) apiv1.PathQuery {
 	return query
 }
 
-// tagFilter groups KEY=VALUE pairs by key, the values of one key in one
-// list.
-func tagFilter(pairs []string) *apiv1.TagFilter {
-	filter := apiv1.TagFilter{}
-	for _, pair := range pairs {
-		key, value, _ := parseKeyValue(pair)
-		filter[key] = append(filter[key], value)
+// check refuses what the query would not read as typed: a tag key or a
+// value of --tag, --direct-tag and --missing-tag, as a key the record
+// does not read, as storage.CheckReadKey refuses it, or an empty value;
+// and a --query that cannot be read. Each is checked alone, before any is
+// written into the text, so a refusal names what was typed and where.
+func (f *findFlags) check(now time.Time) error {
+	for _, tagFlag := range []struct {
+		name  string
+		pairs []string
+	}{{"tag", f.tags}, {"direct-tag", f.directTags}} {
+		for _, pair := range tagFlag.pairs {
+			key, value, _ := parseKeyValue(pair)
+			if err := checkKey(tagFlag.name, key); err != nil {
+				return err
+			}
+			if value == "" {
+				return mistakef(`--%s: a value of "%s" is empty`, tagFlag.name, key)
+			}
+		}
 	}
-
-	return &filter
-}
-
-func (a *app) timeRange(since, before string) *apiv1.TimeRange {
-	if since == "" && before == "" {
+	for _, key := range f.missingTags {
+		if err := checkKey("missing-tag", key); err != nil {
+			return err
+		}
+	}
+	if f.queryText == "" {
 		return nil
 	}
+	_, err := pathquery.Parse(f.queryText, now)
+	var invalid *pathquery.Error
+	if errors.As(err, &invalid) {
+		return invalid.Refused("filter.query", f.queryText)
+	}
 
-	now := a.now()
-	window := &apiv1.TimeRange{}
+	return err
+}
+
+// checkKey refuses a flag's key that the record does not read.
+func checkKey(flag, key string) error {
+	var invalid *apierr.Error
+	if err := storage.CheckReadKey(key); errors.As(err, &invalid) {
+		return mistakef("--%s: %s", flag, invalid.Message())
+	}
+
+	return nil
+}
+
+// terms are the query terms the filter flags write, in the order of the
+// flags.
+func (f *findFlags) terms(now time.Time) []string {
+	terms := tagTerms("", f.tags)
+	terms = append(terms, tagTerms("direct:", f.directTags)...)
+	for _, key := range f.missingTags {
+		terms = append(terms, "-"+pathquery.TagField(key)+":*")
+	}
+	if len(f.refreshStatus) > 0 {
+		terms = append(terms, "refresh:"+strings.Join(f.refreshStatus, ","))
+	}
+	terms = append(terms, sizeTerms("size", f.minSize, f.maxSize)...)
+	terms = append(terms, sizeTerms("file_size", f.minFileSize, f.maxFileSize)...)
+	terms = append(terms, timeTerms(now, "registered", f.registeredSince, f.registeredUntil)...)
+	terms = append(terms, timeTerms(now, "refreshed", f.refreshedSince, f.refreshedUntil)...)
+	terms = append(terms, timeTerms(now, "modified", f.modifiedSince, f.modifiedUntil)...)
+
+	return terms
+}
+
+// tagTerms writes KEY=VALUE pairs as one term for each key, in the order
+// of their first pair, the values given for it in one list, each quoted:
+// KEY:"V1","V2". prefix is direct: for the tags set on the path itself.
+func tagTerms(prefix string, pairs []string) []string {
+	var keys []string
+	values := map[string][]string{}
+	for _, pair := range pairs {
+		key, value, _ := parseKeyValue(pair)
+		if _, seen := values[key]; !seen {
+			keys = append(keys, key)
+		}
+		values[key] = append(values[key], pathquery.QuoteValue(value))
+	}
+
+	terms := make([]string, len(keys))
+	for index, key := range keys {
+		terms[index] = prefix + pathquery.TagField(key) + ":" + strings.Join(values[key], ",")
+	}
+
+	return terms
+}
+
+// timeTerms writes the CLI's inclusive since and exclusive before as
+// FIELD:>=TIME and FIELD:<TIME, each an RFC 3339 instant.
+func timeTerms(now time.Time, field, since, before string) []string {
+	var terms []string
 	if since != "" {
 		at, _ := parseTime(now, since)
-		window.Gte = &apiv1.Timestamp{Time: at}
+		terms = append(terms, timeTerm(field, ">=", at))
 	}
 	if before != "" {
 		at, _ := parseTime(now, before)
-		window.Lt = &apiv1.Timestamp{Time: at}
+		terms = append(terms, timeTerm(field, "<", at))
 	}
 
-	return window
+	return terms
 }
 
-// sizeBounds converts inclusive CLI bounds to the query's half-open range.
-func sizeBounds(minimum, maximum string) *apiv1.SizeRange {
-	if minimum == "" && maximum == "" {
-		return nil
-	}
+// timeTerm writes FIELD:OPERATORTIME, the time an RFC 3339 instant in
+// UTC.
+func timeTerm(field, operator string, at time.Time) string {
+	return field + ":" + operator + at.UTC().Format(time.RFC3339Nano)
+}
 
-	bounds := &apiv1.SizeRange{}
+// sizeTerms writes the CLI's inclusive bounds as FIELD:>=BYTES and
+// FIELD:<=BYTES; a minimum that is not whole bytes starts at the next.
+func sizeTerms(field, minimum, maximum string) []string {
+	var terms []string
 	if minimum != "" {
 		least, fraction, _ := sizeBytes(minimum)
 		if fraction {
 			least++
 		}
-		bounds.Gte = &least
+		terms = append(terms, field+":>="+strconv.FormatInt(least, 10))
 	}
 	if maximum != "" {
 		most, _ := parseSize(maximum)
-		if most < math.MaxInt64 {
-			below := most + 1
-			bounds.Lt = &below
-		} else if bounds.Gte == nil {
-			// A lower bound of zero still requires a measurement.
-			bounds.Gte = new(int64)
-		}
+		terms = append(terms, field+":<="+strconv.FormatInt(most, 10))
 	}
 
-	return bounds
+	return terms
 }
 
 func (a *app) newFind() *cobra.Command {
@@ -233,7 +283,12 @@ func (a *app) newFind() *cobra.Command {
 			typed = &read
 		}
 
-		return a.queryPaths(command, typed, flags.query(a), flags.paging.all, queryView{})
+		now := a.now()
+		if err := flags.check(now); err != nil {
+			return a.refused(command, err)
+		}
+
+		return a.queryPaths(command, typed, flags.query(now), flags.paging.all, queryView{})
 	}
 
 	return command
@@ -267,14 +322,28 @@ func (a *app) newSearch() *cobra.Command {
 			typed = &read
 		}
 
-		query := flags.query(a)
-		terms := slices.Clone(args)
-		query.Filter.Terms = &terms
+		now := a.now()
+		if err := flags.check(now); err != nil {
+			return a.refused(command, err)
+		}
 
-		return a.queryPaths(command, typed, query, flags.paging.all, queryView{matches: true})
+		return a.queryPaths(command, typed, flags.query(now, args...), flags.paging.all, queryView{matches: true})
 	}
 
 	return command
+}
+
+// refused reports err, found before any request was sent, as the
+// refusal of a request is reported: a usage error as one, an API error in
+// the command's format.
+func (a *app) refused(command *cobra.Command, err error) error {
+	ctx := command.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s := &session{app: a, command: command, endpoint: a.endpointValue(command)}
+
+	return s.report(ctx, err)
 }
 
 // queryView is what a command prints of queryPaths beside its rows: search

@@ -72,9 +72,11 @@ varve show lab -o json
 stdin stdout
 exec jq -e --slurpfile before lab-before.json '. == $before[0]'
 
+# Each row names its storage's slug, now the new one, and is otherwise
+# as it was.
 varve find .varve-home -o json
 stdin stdout
-exec jq -e --slurpfile before own-before.json '. == $before[0]'
+exec jq -e --slurpfile before own-before.json 'del(.items[].storage_slug) == ($before[0] | del(.items[].storage_slug)) and all(.items[]; .storage_slug == "disk") and all($before[0].items[]; .storage_slug == "work")'
 
 varve find .varve-home --tag varve.contents=database
 stdout '^disk:'${VHOME@R}'/'

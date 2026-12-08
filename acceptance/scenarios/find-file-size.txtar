@@ -1,5 +1,5 @@
 # find-file-size: on a Filesystem, find --sort size and --min-size go by
-# space on disk, the figure its rows show, and --sort file-size and
+# space on disk, the figure its rows show, and --sort file_size and
 # --min-file-size by the size of the files. Space on disk is what the
 # system reports for each file: du, or Windows where there is no du.
 #
@@ -22,7 +22,7 @@ varve register lab/data/sparse.bin
 varve register lab/data/dense.bin
 
 # By size dense.bin is first, the smaller; by space on disk, as du has them.
-varve find lab/data --sort file-size -o json
+varve find lab/data --sort file_size -o json
 stdin stdout
 exec jq -e '[.items[].path | split("/") | last] == ["dense.bin", "sparse.bin"]'
 varve find lab/data --sort size -o json
@@ -37,11 +37,11 @@ varve find lab/data --min-size 1MiB -o json
 stdin stdout
 exec jq -e --argjson sparse $SPARSE --argjson dense $DENSE '[.items[].path | split("/") | last] == ([["dense.bin", $dense], ["sparse.bin", $sparse]] | map(select(.[1] >= 1048576)) | sort_by(.[0]) | map(.[0]))'
 
-# Grouped by a tag, --group-sort file-size ranks the values by the size
+# Grouped by a tag, --group-sort file_size ranks the values by the size
 # of their files: sparse.bin first.
 varve tag lab/data/sparse.bin set=sparse
 varve tag lab/data/dense.bin set=dense
-varve find lab/data --group-by set --group-sort file-size -o json
+varve find lab/data --group-by set --group-sort file_size -o json
 stdin stdout
 exec jq -e '[.groups.set.values[].value] == ["sparse", "dense"]'
 

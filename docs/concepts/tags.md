@@ -2,13 +2,13 @@
 
 A tag is a `key=value` label you can use to find paths or total their
 sizes. A tag can describe a whole branch of registered paths. You can
-give a folder one owner and give a path within it an owner of its own.
+give a folder one owner and give a path within it an owner set directly.
 
 ## How it works
 
 Varve looks for a tag on the path first, then in registered ancestors.
-The nearest value wins for each key. If you remove a path's own value,
-it can inherit the value from above again.
+The nearest value wins for each key. If you remove a value set directly on
+a path, it can inherit the value from above again.
 
 Tags hold text. A key such as `project` gives that text a name you can
 use across folders. Keys start with a lowercase letter or digit, and

@@ -1,0 +1,144 @@
+type: object
+x-experimental: true
+description: |
+  Experimental. The figures of every matching path together, by the
+  rules of one value of a `PathGroup` that all of them have, and the
+  rule and prices each storage used. Each figure means what the member
+  of the same name of `PathGroupValue` means, over every matching path.
+
+  The full rules are in spec/api/schemas/PathQuery.md#summary.
+required:
+  - basis
+  - storages
+  - path_count
+  - file_count
+  - size_bytes
+  - allocated_bytes
+  - unsized_files
+  - unmeasured_entries
+  - size_unknown_count
+  - allocation_unknown_count
+  - estimated_storage_cost
+  - cost_unknown_count
+  - last_modified_at
+  - unobserved_count
+  - truncated_count
+  - oldest_observed_at
+  - newest_observed_at
+properties:
+  basis:
+    type: string
+    enum: [partition, subtree, mixed]
+    description: As `PathGroup.basis`.
+  storages:
+    type: array
+    description: >-
+      Each storage that has a matching path, with the rule it used and
+      the prices its paths were priced with, in order of storage ID.
+    items:
+      $ref: 'PathGroupStorage.yaml'
+  path_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The matching paths, `total`.
+  file_count:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+  size_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+  allocated_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+  unsized_files:
+    type: integer
+    format: int64
+    minimum: 0
+  unmeasured_entries:
+    type: integer
+    format: int64
+    minimum: 0
+  size_unknown_count:
+    type: integer
+    format: int64
+    minimum: 0
+  allocation_unknown_count:
+    type: integer
+    format: int64
+    minimum: 0
+  estimated_storage_cost:
+    oneOf:
+      - $ref: 'EstimatedStorageCost.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: EstimatedStorageCost
+    description: >-
+      Null only when no matching path has a known cost, which is when
+      `cost_unknown_count` equals `path_count`; `storages` gives the
+      prices.
+  cost_unknown_count:
+    type: integer
+    format: int64
+    minimum: 0
+  last_modified_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+  unobserved_count:
+    type: integer
+    format: int64
+    minimum: 0
+  truncated_count:
+    type: integer
+    format: int64
+    minimum: 0
+  oldest_observed_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+  newest_observed_at:
+    oneOf:
+      - $ref: 'Timestamp.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Timestamp
+  attributes:
+    type: object
+    x-experimental: true
+    description: >-
+      Experimental, with `group_attributes`: the values of each of its
+      keys on the matching paths. Absent without it.
+    additionalProperties:
+      $ref: 'PathGroupAttribute.yaml'
+example:
+  basis: subtree
+  storages:
+    - storage_id: fs_d6jc2s8fctc5g3p2m7g0
+      basis: subtree
+      pricing: null
+  path_count: 2
+  file_count: 6514
+  size_bytes: 266892181016
+  allocated_bytes: 266893434880
+  unsized_files: 0
+  unmeasured_entries: 0
+  size_unknown_count: 0
+  allocation_unknown_count: 0
+  estimated_storage_cost: null
+  cost_unknown_count: 2
+  last_modified_at: '2026-11-24T22:15:03.000000000Z'
+  unobserved_count: 0
+  truncated_count: 0
+  oldest_observed_at: '2026-11-25T16:48:41.192735911Z'
+  newest_observed_at: '2026-11-25T16:48:43.007311250Z'

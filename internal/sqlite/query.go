@@ -52,48 +52,64 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 		Records: []storage.PathRecord{},
 		Tags:    map[string][]storage.TagRecord{},
 	}
-	if len(request.GroupKeys) > 0 {
+	grouped := len(request.GroupKeys) > 0 || request.Summary
+	if grouped {
 		err = selectGroupMembers(ctx, tx, resources, request, store.listingHome, &result)
 		if err != nil {
 			return storage.PathQueryResult{}, err
 		}
 	}
 
+	var page pathSelection
 	if !request.SkipItems {
-		var selected pathSelection
-		if isValueSort(request.SortField) {
-			selected, err = selectPathsBySortKey(ctx, tx, resources, request)
-		} else if len(request.Tags) == 0 {
-			selected, err = selectUntaggedPaths(ctx, tx, resources, request)
-		} else {
-			selected, err = selectFilteredPaths(ctx, tx, resources, request)
-		}
+		page, err = selectPage(ctx, tx, resources, request, grouped)
 		if err != nil {
 			return storage.PathQueryResult{}, err
 		}
 
-		pageRecords, err := refetchPathRecords(ctx, tx, selected.Pairs)
+		pageRecords, err := refetchPathRecords(ctx, tx, page.Pairs)
 		if err != nil {
 			return storage.PathQueryResult{}, err
 		}
 		result.Records = make([]storage.PathRecord, len(pageRecords))
-		result.Total = selected.Total
-		result.HasMore = selected.HasMore
-		result.LastKey = selected.LastKey
-		if len(request.Filter.Terms) > 0 {
-			result.StorageSlugs = make(map[string]*string)
-		}
+		result.Total = page.Total
+		result.HasMore = page.HasMore
+		result.LastKey = page.LastKey
+		result.StorageSlugs = make(map[string]*string)
 		for index, pageRecord := range pageRecords {
 			result.Records[index] = pageRecord.Record
-			if result.StorageSlugs != nil {
-				result.StorageSlugs[pageRecord.Record.StorageID.String()] = pageRecord.StorageSlug
-			}
+			result.StorageSlugs[pageRecord.Record.StorageID.String()] = pageRecord.StorageSlug
 		}
 		if request.IncludeTags {
 			result.Tags, err = pageAncestorTags(ctx, tx, pageRecords)
 			if err != nil {
 				return storage.PathQueryResult{}, err
 			}
+		}
+	}
+
+	if request.ListAttributeKeys {
+		// The matching rows are read once: they are the group members, or
+		// the rows the page's scan kept, or else they are read here.
+		matched := page.Matched
+		switch {
+		case grouped:
+			matched = groupMatches(resources, result)
+		case matched == nil:
+			matched = []pathPair{}
+			err := forEachMatch(ctx, tx, resources, request, nil, func(resource selectedStorage, path string, _ directTagIndex) error {
+				matched = append(matched, pathPair{StoragePK: resource.StoragePK, Path: path})
+				return nil
+			})
+			if err != nil {
+				return storage.PathQueryResult{}, err
+			}
+			if request.SkipItems {
+				result.Total = int64(len(matched))
+			}
+		}
+		if err := countAttributeKeys(ctx, tx, matched, &result); err != nil {
+			return storage.PathQueryResult{}, err
 		}
 	}
 
@@ -255,6 +271,26 @@ type pathSelection struct {
 	Total   int64
 	HasMore bool
 	LastKey storage.PathQuerySortKey
+	// Matched is every row the query matches, non-nil when the page was
+	// asked to keep them for the attribute keys.
+	Matched []pathPair
+}
+
+// selectPage pages the rows the query matches. When the query lists
+// attribute keys and has no group members to count them from, a page
+// without a value sort reads every match and keeps them in Matched.
+func selectPage(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery, grouped bool) (pathSelection, error) {
+	request.ListAttributeKeys = request.ListAttributeKeys && !grouped
+	switch {
+	case request.SortField == storage.PathQuerySortTag:
+		return selectPathsByTagSort(ctx, tx, resources, request)
+	case isValueSort(request.SortField):
+		return selectPathsBySortKey(ctx, tx, resources, request)
+	case !matchesInGo(request) && !request.ListAttributeKeys:
+		return selectSQLMatchedPaths(ctx, tx, resources, request)
+	default:
+		return selectFilteredPaths(ctx, tx, resources, request)
+	}
 }
 
 const sizeSortExpression = `CASE
@@ -262,7 +298,9 @@ const sizeSortExpression = `CASE
     WHEN kind IN ('file', 'object') THEN coalesce(entry_allocated_bytes, entry_size_bytes)
   END`
 
-func selectUntaggedPaths(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (pathSelection, error) {
+// selectSQLMatchedPaths pages the rows a query matches when SQL checks
+// every condition, so it counts them and seeks the page in SQL.
+func selectSQLMatchedPaths(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (pathSelection, error) {
 	var result pathSelection
 	for _, resource := range resources {
 		count, err := countCandidatePaths(ctx, tx, resource, request.Filter)

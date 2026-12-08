@@ -121,8 +121,9 @@ func foldASCII(text string) string {
 	return string(folded)
 }
 
-// groupFromDomain reports the rule used by each contributing storage.
-func groupFromDomain(group storage.PathGroup, inventories map[extid.StorageID]storage.GroupInventory) apiv1.PathGroup {
+// groupFromDomain reports the rule used by each contributing storage, and
+// each value's figures of the attribute keys.
+func groupFromDomain(group storage.PathGroup, inventories map[extid.StorageID]storage.GroupInventory, attributeKeys []string) apiv1.PathGroup {
 	answer := apiv1.PathGroup{
 		Basis:       apiv1.PathGroupBasisSubtree,
 		Storages:    make([]apiv1.PathGroupStorage, len(group.Storages)),
@@ -130,17 +131,21 @@ func groupFromDomain(group storage.PathGroup, inventories map[extid.StorageID]st
 		TotalValues: group.TotalValues,
 		Values:      make([]apiv1.PathGroupValue, len(group.Values)),
 	}
+	partitioned := 0
 	for index, id := range group.Storages {
 		basis := apiv1.PathGroupStorageBasisSubtree
 		inventory, inventoried := inventories[id]
 		if inventoried {
 			basis = apiv1.PathGroupStorageBasisPartition
+			partitioned++
 		}
 		answer.Storages[index] = apiv1.PathGroupStorage{StorageID: id.String(), Basis: basis, Pricing: pricingFromDomain(inventory.Pricing)}
 	}
-	if len(inventories) > 0 {
+	// A group of some of the members, as a value's columns are, counts
+	// only the storages of its own paths.
+	if partitioned > 0 {
 		answer.Basis = apiv1.PathGroupBasisMixed
-		if len(inventories) == len(group.Storages) {
+		if partitioned == len(group.Storages) {
 			answer.Basis = apiv1.PathGroupBasisPartition
 		}
 	}
@@ -166,6 +171,18 @@ func groupFromDomain(group storage.PathGroup, inventories map[extid.StorageID]st
 			TruncatedCount:         value.TruncatedCount,
 			OldestObservedAt:       optionalTimestamp(value.OldestObservedAt),
 			NewestObservedAt:       optionalTimestamp(value.NewestObservedAt),
+		}
+		if attributeKeys != nil {
+			figures := make(map[string]apiv1.PathGroupAttribute, len(attributeKeys))
+			for at, key := range attributeKeys {
+				figure := value.Attributes[at]
+				wire := apiv1.PathGroupAttribute{Count: figure.Count, OtherCount: figure.OtherCount}
+				if figure.Count > 0 {
+					wire.Sum, wire.Min, wire.Max = &figure.Sum, &figure.Min, &figure.Max
+				}
+				figures[key] = wire
+			}
+			answer.Values[index].Attributes = &figures
 		}
 	}
 

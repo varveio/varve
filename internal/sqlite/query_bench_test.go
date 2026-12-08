@@ -220,13 +220,13 @@ func benchmarkScopedQueryWork(b *testing.B, store *Store, id extid.StorageID, re
 	if err != nil {
 		b.Fatal(err)
 	}
-	filter := newEffectiveTagFilter(request.Tags)
+	keys := loadedTagKeys(request)
 	b.Run("filter_tag_preload", func(b *testing.B) {
 		b.ReportAllocs()
 		var direct directTagIndex
 		b.ResetTimer()
 		for iteration := 0; iteration < b.N; iteration++ {
-			direct, err = loadFilterTags(ctx, tx, selectedStorage{StoragePK: pk, ID: id}, filter, request.Filter.Path)
+			direct, err = loadFilterTags(ctx, tx, selectedStorage{StoragePK: pk, ID: id}, keys, request.Filter.Path)
 			if err != nil {
 				b.Fatal(err)
 			}

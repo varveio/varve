@@ -1,0 +1,1508 @@
+[
+ {
+  "member": "\"terms\":[\"Sigma\",\"exit code\"]",
+  "query": "Sigma \"exit code\"",
+  "answers": {
+   "groups": {
+    "total": 1,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": false,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 1,
+      "values": [
+       {
+        "allocated_bytes": 4096,
+        "allocation_unknown_count": 0,
+        "cost_unknown_count": 1,
+        "estimated_storage_cost": null,
+        "file_count": 1,
+        "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-06-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-06-01T00:00:00.000000000Z",
+        "path_count": 1,
+        "size_bytes": 28,
+        "size_unknown_count": 0,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 1,
+    "paths": [
+     "work:proj/runs/r1"
+    ]
+   },
+   "path order": {
+    "total": 1,
+    "paths": [
+     "work:proj/runs/r1"
+    ]
+   },
+   "summary": {
+    "total": 1,
+    "summary": {
+     "allocated_bytes": 4096,
+     "allocation_unknown_count": 0,
+     "cost_unknown_count": 1,
+     "estimated_storage_cost": null,
+     "file_count": 1,
+     "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-06-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-06-01T00:00:00.000000000Z",
+     "path_count": 1,
+     "size_bytes": 28,
+     "size_unknown_count": 0,
+     "truncated_count": 0,
+     "unmeasured_entries": 0,
+     "unobserved_count": 0,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"effective_tags\":{\"pipeline\":[\"sigma\",\"rnaseq\"]}",
+  "query": "pipeline:sigma,rnaseq",
+  "answers": {
+   "groups": {
+    "total": 10,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": true,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       },
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 2,
+      "values": [
+       {
+        "allocated_bytes": 2097152,
+        "allocation_unknown_count": 2,
+        "cost_unknown_count": 4,
+        "estimated_storage_cost": null,
+        "file_count": 12,
+        "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "path_count": 4,
+        "size_bytes": 2097152,
+        "size_unknown_count": 2,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 2,
+        "unsized_files": 0,
+        "value": "sigma"
+       },
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 2,
+        "cost_unknown_count": 6,
+        "estimated_storage_cost": null,
+        "file_count": 5,
+        "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "path_count": 6,
+        "size_bytes": 1048636,
+        "size_unknown_count": 1,
+        "truncated_count": 2,
+        "unmeasured_entries": 0,
+        "unobserved_count": 1,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 10,
+    "paths": [
+     "work:proj",
+     "archive:data/",
+     "archive:data/x.bam",
+     "work:proj/runs",
+     "archive:data/logs/",
+     "work:proj/runs/r1",
+     "work:",
+     "work:empty",
+     "work:other",
+     "work:proj/runs/r1/out"
+    ]
+   },
+   "path order": {
+    "total": 10,
+    "paths": [
+     "archive:data/",
+     "archive:data/logs/",
+     "archive:data/x.bam",
+     "work:",
+     "work:empty",
+     "work:other",
+     "work:proj",
+     "work:proj/runs",
+     "work:proj/runs/r1",
+     "work:proj/runs/r1/out"
+    ]
+   },
+   "summary": {
+    "total": 10,
+    "summary": {
+     "allocated_bytes": 2097152,
+     "allocation_unknown_count": 4,
+     "cost_unknown_count": 10,
+     "estimated_storage_cost": null,
+     "file_count": 14,
+     "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "path_count": 10,
+     "size_bytes": 3145728,
+     "size_unknown_count": 3,
+     "truncated_count": 2,
+     "unmeasured_entries": 0,
+     "unobserved_count": 3,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      },
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"effective_tags\":{\"owner\":[\"Diaz, \\\"A\\\"\"]}",
+  "query": "owner:\"Diaz, \\\"A\\\"\"",
+  "answers": {
+   "groups": {
+    "total": 4,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": false,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       },
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 2,
+      "values": [
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 1,
+        "cost_unknown_count": 3,
+        "estimated_storage_cost": null,
+        "file_count": 2,
+        "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "path_count": 3,
+        "size_bytes": 1048576,
+        "size_unknown_count": 0,
+        "truncated_count": 1,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       },
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 0,
+        "cost_unknown_count": 1,
+        "estimated_storage_cost": null,
+        "file_count": null,
+        "last_modified_at": null,
+        "newest_observed_at": null,
+        "oldest_observed_at": null,
+        "path_count": 1,
+        "size_bytes": null,
+        "size_unknown_count": 0,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "sigma"
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 4,
+    "paths": [
+     "archive:data/",
+     "archive:data/x.bam",
+     "archive:data/logs/",
+     "work:other"
+    ]
+   },
+   "path order": {
+    "total": 4,
+    "paths": [
+     "archive:data/",
+     "archive:data/logs/",
+     "archive:data/x.bam",
+     "work:other"
+    ]
+   },
+   "summary": {
+    "total": 4,
+    "summary": {
+     "allocated_bytes": null,
+     "allocation_unknown_count": 1,
+     "cost_unknown_count": 4,
+     "estimated_storage_cost": null,
+     "file_count": 2,
+     "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "path_count": 4,
+     "size_bytes": 1048576,
+     "size_unknown_count": 0,
+     "truncated_count": 1,
+     "unmeasured_entries": 0,
+     "unobserved_count": 0,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      },
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"tags\":{\"outcome\":[\"failed\"]}",
+  "query": "direct:outcome:failed",
+  "answers": {
+   "groups": {
+    "total": 2,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": false,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       },
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 1,
+      "values": [
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 1,
+        "cost_unknown_count": 2,
+        "estimated_storage_cost": null,
+        "file_count": 4,
+        "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-02-01T00:00:00.000000000Z",
+        "path_count": 2,
+        "size_bytes": 159,
+        "size_unknown_count": 0,
+        "truncated_count": 1,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 2,
+    "paths": [
+     "archive:data/x.bam",
+     "work:proj/runs"
+    ]
+   },
+   "path order": {
+    "total": 2,
+    "paths": [
+     "archive:data/x.bam",
+     "work:proj/runs"
+    ]
+   },
+   "summary": {
+    "total": 2,
+    "summary": {
+     "allocated_bytes": null,
+     "allocation_unknown_count": 1,
+     "cost_unknown_count": 2,
+     "estimated_storage_cost": null,
+     "file_count": 4,
+     "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-02-01T00:00:00.000000000Z",
+     "path_count": 2,
+     "size_bytes": 159,
+     "size_unknown_count": 0,
+     "truncated_count": 1,
+     "unmeasured_entries": 0,
+     "unobserved_count": 0,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      },
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"missing_tags\":[\"owner\",\"stage\"]",
+  "query": "-owner:* -stage:*",
+  "answers": {
+   "groups": {
+    "total": 2,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": false,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       }
+      ],
+      "total_values": 1,
+      "values": [
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 2,
+        "cost_unknown_count": 2,
+        "estimated_storage_cost": null,
+        "file_count": null,
+        "last_modified_at": null,
+        "newest_observed_at": null,
+        "oldest_observed_at": null,
+        "path_count": 2,
+        "size_bytes": null,
+        "size_unknown_count": 2,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 2,
+        "unsized_files": 0,
+        "value": null
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 2,
+    "paths": [
+     "archive:",
+     "archive:loose"
+    ]
+   },
+   "path order": {
+    "total": 2,
+    "paths": [
+     "archive:",
+     "archive:loose"
+    ]
+   },
+   "summary": {
+    "total": 2,
+    "summary": {
+     "allocated_bytes": null,
+     "allocation_unknown_count": 2,
+     "cost_unknown_count": 2,
+     "estimated_storage_cost": null,
+     "file_count": null,
+     "last_modified_at": null,
+     "newest_observed_at": null,
+     "oldest_observed_at": null,
+     "path_count": 2,
+     "size_bytes": null,
+     "size_unknown_count": 2,
+     "truncated_count": 0,
+     "unmeasured_entries": 0,
+     "unobserved_count": 2,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"observation_status\":[\"never\",\"absent\"]",
+  "query": "refresh:never,absent",
+  "answers": {
+   "groups": {
+    "total": 6,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": false,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       },
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 3,
+      "values": [
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 1,
+        "cost_unknown_count": 1,
+        "estimated_storage_cost": null,
+        "file_count": null,
+        "last_modified_at": null,
+        "newest_observed_at": null,
+        "oldest_observed_at": null,
+        "path_count": 1,
+        "size_bytes": null,
+        "size_unknown_count": 1,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 1,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       },
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 2,
+        "cost_unknown_count": 3,
+        "estimated_storage_cost": null,
+        "file_count": null,
+        "last_modified_at": null,
+        "newest_observed_at": null,
+        "oldest_observed_at": null,
+        "path_count": 3,
+        "size_bytes": null,
+        "size_unknown_count": 2,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 2,
+        "unsized_files": 0,
+        "value": "sigma"
+       },
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 2,
+        "cost_unknown_count": 2,
+        "estimated_storage_cost": null,
+        "file_count": null,
+        "last_modified_at": null,
+        "newest_observed_at": null,
+        "oldest_observed_at": null,
+        "path_count": 2,
+        "size_bytes": null,
+        "size_unknown_count": 2,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 2,
+        "unsized_files": 0,
+        "value": null
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 6,
+    "paths": [
+     "archive:",
+     "archive:loose",
+     "work:",
+     "work:empty",
+     "work:other",
+     "work:proj/runs/r1/out"
+    ]
+   },
+   "path order": {
+    "total": 6,
+    "paths": [
+     "archive:",
+     "archive:loose",
+     "work:",
+     "work:empty",
+     "work:other",
+     "work:proj/runs/r1/out"
+    ]
+   },
+   "summary": {
+    "total": 6,
+    "summary": {
+     "allocated_bytes": null,
+     "allocation_unknown_count": 5,
+     "cost_unknown_count": 6,
+     "estimated_storage_cost": null,
+     "file_count": null,
+     "last_modified_at": null,
+     "newest_observed_at": null,
+     "oldest_observed_at": null,
+     "path_count": 6,
+     "size_bytes": null,
+     "size_unknown_count": 5,
+     "truncated_count": 0,
+     "unmeasured_entries": 0,
+     "unobserved_count": 5,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      },
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"registered_at\":{\"gte\":\"2026-01-10T00:00:00Z\",\"lt\":\"2026-04-10T00:00:00Z\"}",
+  "query": "registered:\u003e=2026-01-10T00:00:00Z registered:\u003c2026-04-10T00:00:00Z",
+  "answers": {
+   "groups": {
+    "total": 5,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": true,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       },
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 3,
+      "values": [
+       {
+        "allocated_bytes": 2097152,
+        "allocation_unknown_count": 1,
+        "cost_unknown_count": 2,
+        "estimated_storage_cost": null,
+        "file_count": 12,
+        "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "path_count": 2,
+        "size_bytes": 2097152,
+        "size_unknown_count": 1,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 1,
+        "unsized_files": 0,
+        "value": "sigma"
+       },
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 1,
+        "cost_unknown_count": 2,
+        "estimated_storage_cost": null,
+        "file_count": 5,
+        "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "path_count": 2,
+        "size_bytes": 1048636,
+        "size_unknown_count": 0,
+        "truncated_count": 1,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       },
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 1,
+        "cost_unknown_count": 1,
+        "estimated_storage_cost": null,
+        "file_count": null,
+        "last_modified_at": null,
+        "newest_observed_at": null,
+        "oldest_observed_at": null,
+        "path_count": 1,
+        "size_bytes": null,
+        "size_unknown_count": 1,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 1,
+        "unsized_files": 0,
+        "value": null
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 5,
+    "paths": [
+     "work:proj",
+     "archive:data/",
+     "work:proj/runs",
+     "archive:",
+     "work:"
+    ]
+   },
+   "path order": {
+    "total": 5,
+    "paths": [
+     "archive:",
+     "archive:data/",
+     "work:",
+     "work:proj",
+     "work:proj/runs"
+    ]
+   },
+   "summary": {
+    "total": 5,
+    "summary": {
+     "allocated_bytes": 2097152,
+     "allocation_unknown_count": 3,
+     "cost_unknown_count": 5,
+     "estimated_storage_cost": null,
+     "file_count": 14,
+     "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "path_count": 5,
+     "size_bytes": 3145728,
+     "size_unknown_count": 2,
+     "truncated_count": 1,
+     "unmeasured_entries": 0,
+     "unobserved_count": 2,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      },
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"observed_at\":{}",
+  "query": "refreshed:*",
+  "answers": {
+   "groups": {
+    "total": 7,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": true,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       },
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 2,
+      "values": [
+       {
+        "allocated_bytes": 2097152,
+        "allocation_unknown_count": 0,
+        "cost_unknown_count": 2,
+        "estimated_storage_cost": null,
+        "file_count": 12,
+        "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "path_count": 2,
+        "size_bytes": 2097152,
+        "size_unknown_count": 0,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "sigma"
+       },
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 1,
+        "cost_unknown_count": 5,
+        "estimated_storage_cost": null,
+        "file_count": 5,
+        "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "path_count": 5,
+        "size_bytes": 1048636,
+        "size_unknown_count": 0,
+        "truncated_count": 2,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 7,
+    "paths": [
+     "work:proj",
+     "archive:data/",
+     "archive:data/x.bam",
+     "work:proj/runs",
+     "archive:data/logs/",
+     "work:proj/runs/r1",
+     "work:other"
+    ]
+   },
+   "path order": {
+    "total": 7,
+    "paths": [
+     "archive:data/",
+     "archive:data/logs/",
+     "archive:data/x.bam",
+     "work:other",
+     "work:proj",
+     "work:proj/runs",
+     "work:proj/runs/r1"
+    ]
+   },
+   "summary": {
+    "total": 7,
+    "summary": {
+     "allocated_bytes": 2097152,
+     "allocation_unknown_count": 1,
+     "cost_unknown_count": 7,
+     "estimated_storage_cost": null,
+     "file_count": 14,
+     "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "path_count": 7,
+     "size_bytes": 3145728,
+     "size_unknown_count": 0,
+     "truncated_count": 2,
+     "unmeasured_entries": 0,
+     "unobserved_count": 0,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      },
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"observed_at\":{\"lt\":\"2026-09-01T00:00:00Z\"}",
+  "query": "refreshed:\u003c2026-09-01T00:00:00Z",
+  "answers": {
+   "groups": {
+    "total": 4,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": false,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       },
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 2,
+      "values": [
+       {
+        "allocated_bytes": 4096,
+        "allocation_unknown_count": 2,
+        "cost_unknown_count": 3,
+        "estimated_storage_cost": null,
+        "file_count": 3,
+        "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-06-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-02-01T00:00:00.000000000Z",
+        "path_count": 3,
+        "size_bytes": 157,
+        "size_unknown_count": 0,
+        "truncated_count": 1,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       },
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 0,
+        "cost_unknown_count": 1,
+        "estimated_storage_cost": null,
+        "file_count": null,
+        "last_modified_at": null,
+        "newest_observed_at": null,
+        "oldest_observed_at": null,
+        "path_count": 1,
+        "size_bytes": null,
+        "size_unknown_count": 0,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "sigma"
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 4,
+    "paths": [
+     "archive:data/x.bam",
+     "archive:data/logs/",
+     "work:proj/runs/r1",
+     "work:other"
+    ]
+   },
+   "path order": {
+    "total": 4,
+    "paths": [
+     "archive:data/logs/",
+     "archive:data/x.bam",
+     "work:other",
+     "work:proj/runs/r1"
+    ]
+   },
+   "summary": {
+    "total": 4,
+    "summary": {
+     "allocated_bytes": 4096,
+     "allocation_unknown_count": 2,
+     "cost_unknown_count": 4,
+     "estimated_storage_cost": null,
+     "file_count": 3,
+     "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-06-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-02-01T00:00:00.000000000Z",
+     "path_count": 4,
+     "size_bytes": 157,
+     "size_unknown_count": 0,
+     "truncated_count": 1,
+     "unmeasured_entries": 0,
+     "unobserved_count": 0,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      },
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"last_modified_at\":{\"gte\":\"2026-03-01T00:00:00Z\"}",
+  "query": "modified:\u003e=2026-03-01T00:00:00Z",
+  "answers": {
+   "groups": {
+    "total": 3,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": false,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       },
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 1,
+      "values": [
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 1,
+        "cost_unknown_count": 3,
+        "estimated_storage_cost": null,
+        "file_count": 4,
+        "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-06-01T00:00:00.000000000Z",
+        "path_count": 3,
+        "size_bytes": 90,
+        "size_unknown_count": 0,
+        "truncated_count": 2,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 3,
+    "paths": [
+     "work:proj/runs",
+     "archive:data/logs/",
+     "work:proj/runs/r1"
+    ]
+   },
+   "path order": {
+    "total": 3,
+    "paths": [
+     "archive:data/logs/",
+     "work:proj/runs",
+     "work:proj/runs/r1"
+    ]
+   },
+   "summary": {
+    "total": 3,
+    "summary": {
+     "allocated_bytes": null,
+     "allocation_unknown_count": 1,
+     "cost_unknown_count": 3,
+     "estimated_storage_cost": null,
+     "file_count": 4,
+     "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-06-01T00:00:00.000000000Z",
+     "path_count": 3,
+     "size_bytes": 90,
+     "size_unknown_count": 0,
+     "truncated_count": 2,
+     "unmeasured_entries": 0,
+     "unobserved_count": 0,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      },
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"size_bytes\":{\"gte\":28,\"lt\":100}",
+  "query": "file_size:\u003e=28 file_size:\u003c100",
+  "answers": {
+   "groups": {
+    "total": 4,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": false,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       },
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 1,
+      "values": [
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 2,
+        "cost_unknown_count": 4,
+        "estimated_storage_cost": null,
+        "file_count": 5,
+        "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-02-01T00:00:00.000000000Z",
+        "path_count": 4,
+        "size_bytes": 189,
+        "size_unknown_count": 0,
+        "truncated_count": 2,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 4,
+    "paths": [
+     "archive:data/x.bam",
+     "work:proj/runs",
+     "archive:data/logs/",
+     "work:proj/runs/r1"
+    ]
+   },
+   "path order": {
+    "total": 4,
+    "paths": [
+     "archive:data/logs/",
+     "archive:data/x.bam",
+     "work:proj/runs",
+     "work:proj/runs/r1"
+    ]
+   },
+   "summary": {
+    "total": 4,
+    "summary": {
+     "allocated_bytes": null,
+     "allocation_unknown_count": 2,
+     "cost_unknown_count": 4,
+     "estimated_storage_cost": null,
+     "file_count": 5,
+     "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-02-01T00:00:00.000000000Z",
+     "path_count": 4,
+     "size_bytes": 189,
+     "size_unknown_count": 0,
+     "truncated_count": 2,
+     "unmeasured_entries": 0,
+     "unobserved_count": 0,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      },
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"allocated_bytes\":{\"gte\":4096}",
+  "query": "on_disk:\u003e=4096",
+  "answers": {
+   "groups": {
+    "total": 2,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": true,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 2,
+      "values": [
+       {
+        "allocated_bytes": 2097152,
+        "allocation_unknown_count": 0,
+        "cost_unknown_count": 1,
+        "estimated_storage_cost": null,
+        "file_count": 12,
+        "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "path_count": 1,
+        "size_bytes": 2097152,
+        "size_unknown_count": 0,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "sigma"
+       },
+       {
+        "allocated_bytes": 4096,
+        "allocation_unknown_count": 0,
+        "cost_unknown_count": 1,
+        "estimated_storage_cost": null,
+        "file_count": 1,
+        "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-06-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-06-01T00:00:00.000000000Z",
+        "path_count": 1,
+        "size_bytes": 28,
+        "size_unknown_count": 0,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 2,
+    "paths": [
+     "work:proj",
+     "work:proj/runs/r1"
+    ]
+   },
+   "path order": {
+    "total": 2,
+    "paths": [
+     "work:proj",
+     "work:proj/runs/r1"
+    ]
+   },
+   "summary": {
+    "total": 2,
+    "summary": {
+     "allocated_bytes": 2097152,
+     "allocation_unknown_count": 0,
+     "cost_unknown_count": 2,
+     "estimated_storage_cost": null,
+     "file_count": 12,
+     "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "path_count": 2,
+     "size_bytes": 2097152,
+     "size_unknown_count": 0,
+     "truncated_count": 0,
+     "unmeasured_entries": 0,
+     "unobserved_count": 0,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"shown_bytes\":{\"lt\":1048577}",
+  "query": "size:\u003c=1MiB",
+  "answers": {
+   "groups": {
+    "total": 4,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": false,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       },
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "work"
+       }
+      ],
+      "total_values": 1,
+      "values": [
+       {
+        "allocated_bytes": 4096,
+        "allocation_unknown_count": 1,
+        "cost_unknown_count": 4,
+        "estimated_storage_cost": null,
+        "file_count": 3,
+        "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-06-01T00:00:00.000000000Z",
+        "path_count": 4,
+        "size_bytes": 1048604,
+        "size_unknown_count": 0,
+        "truncated_count": 1,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 4,
+    "paths": [
+     "archive:data/",
+     "archive:data/x.bam",
+     "archive:data/logs/",
+     "work:proj/runs/r1"
+    ]
+   },
+   "path order": {
+    "total": 4,
+    "paths": [
+     "archive:data/",
+     "archive:data/logs/",
+     "archive:data/x.bam",
+     "work:proj/runs/r1"
+    ]
+   },
+   "summary": {
+    "total": 4,
+    "summary": {
+     "allocated_bytes": 4096,
+     "allocation_unknown_count": 1,
+     "cost_unknown_count": 4,
+     "estimated_storage_cost": null,
+     "file_count": 3,
+     "last_modified_at": "2026-06-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-10-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-06-01T00:00:00.000000000Z",
+     "path_count": 4,
+     "size_bytes": 1048604,
+     "size_unknown_count": 0,
+     "truncated_count": 1,
+     "unmeasured_entries": 0,
+     "unobserved_count": 0,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      },
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "work"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "member": "\"effective_tags\":{\"pipeline\":[\"rnaseq\"]},\"tags\":{\"outcome\":[\"failed\"]},\"missing_tags\":[\"stage\"],\"observation_status\":[\"truncated\",\"full\"],\"registered_at\":{\"gte\":\"2026-01-10T00:00:00Z\"},\"observed_at\":{},\"last_modified_at\":{\"lt\":\"2026-09-01T00:00:00Z\"},\"size_bytes\":{\"gte\":28},\"shown_bytes\":{\"lt\":1048577}",
+  "query": "pipeline:rnaseq direct:outcome:failed -stage:* refresh:truncated,full registered:\u003e=2026-01-10T00:00:00Z refreshed:* modified:\u003c2026-09-01T00:00:00Z file_size:\u003e=28 size:\u003c=1MiB",
+  "answers": {
+   "groups": {
+    "total": 1,
+    "groups": {
+     "pipeline": {
+      "basis": "subtree",
+      "overlaps": false,
+      "storages": [
+       {
+        "basis": "subtree",
+        "pricing": null,
+        "storage_id": "archive"
+       }
+      ],
+      "total_values": 1,
+      "values": [
+       {
+        "allocated_bytes": null,
+        "allocation_unknown_count": 1,
+        "cost_unknown_count": 1,
+        "estimated_storage_cost": null,
+        "file_count": 1,
+        "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+        "newest_observed_at": "2026-02-01T00:00:00.000000000Z",
+        "oldest_observed_at": "2026-02-01T00:00:00.000000000Z",
+        "path_count": 1,
+        "size_bytes": 99,
+        "size_unknown_count": 0,
+        "truncated_count": 0,
+        "unmeasured_entries": 0,
+        "unobserved_count": 0,
+        "unsized_files": 0,
+        "value": "rnaseq"
+       }
+      ]
+     }
+    }
+   },
+   "largest first": {
+    "total": 1,
+    "paths": [
+     "archive:data/x.bam"
+    ]
+   },
+   "path order": {
+    "total": 1,
+    "paths": [
+     "archive:data/x.bam"
+    ]
+   },
+   "summary": {
+    "total": 1,
+    "summary": {
+     "allocated_bytes": null,
+     "allocation_unknown_count": 1,
+     "cost_unknown_count": 1,
+     "estimated_storage_cost": null,
+     "file_count": 1,
+     "last_modified_at": "2026-02-01T00:00:00.000000000Z",
+     "newest_observed_at": "2026-02-01T00:00:00.000000000Z",
+     "oldest_observed_at": "2026-02-01T00:00:00.000000000Z",
+     "path_count": 1,
+     "size_bytes": 99,
+     "size_unknown_count": 0,
+     "truncated_count": 0,
+     "unmeasured_entries": 0,
+     "unobserved_count": 0,
+     "unsized_files": 0,
+     "basis": "subtree",
+     "storages": [
+      {
+       "basis": "subtree",
+       "pricing": null,
+       "storage_id": "archive"
+      }
+     ]
+    }
+   }
+  }
+ }
+]
