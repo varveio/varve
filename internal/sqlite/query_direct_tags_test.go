@@ -7,6 +7,7 @@ import (
 	"context"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,5 +120,41 @@ func TestQueryDirectTagsOnBucket(t *testing.T) {
 		if got := paths(storage.PathQuery{Filter: storage.PathFilter{Condition: query.Condition}}); !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%s = %q, want %q", test.query, got, test.want)
 		}
+	}
+}
+
+// Free text and direct tags each read a set of the storage's paths once:
+// no subquery of theirs is correlated with the row it filters, and the
+// direct tags' set is found by the keys' index.
+func TestQueryTermAndDirectTagSetsAreNotCorrelated(t *testing.T) {
+	store := testStore(t)
+	resource := selectedStorage{StoragePK: 1, ID: testFilesystem(t, store)}
+	filter := storage.PathFilter{Terms: []string{"alpha"}, DirectTags: map[string][]string{"team": {"core"}, "env": {"prod", "dev"}}}
+
+	var statement strings.Builder
+	statement.WriteString("EXPLAIN QUERY PLAN SELECT path FROM paths WHERE storage_pk = ?")
+	arguments := []any{resource.StoragePK}
+	appendCandidateConditions(&statement, &arguments, resource, filter)
+	rows, err := store.db.Query(statement.String(), arguments...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(plan, "\n")
+	if strings.Contains(text, "CORRELATED") || strings.Count(text, "LIST SUBQUERY") < 4 || !strings.Contains(text, "USING INDEX path_tags_key_storage_path_idx (key=? AND storage_pk=?)") {
+		t.Fatalf("plan:\n%s", text)
 	}
 }

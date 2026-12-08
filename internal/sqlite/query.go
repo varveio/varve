@@ -53,16 +53,25 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 		Tags:    map[string][]storage.TagRecord{},
 	}
 	grouped := len(request.GroupKeys) > 0 || request.Summary
+	var groupMatched []pathPair
 	if grouped {
 		err = selectGroupMembers(ctx, tx, resources, request, store.listingHome, &result)
 		if err != nil {
 			return storage.PathQueryResult{}, err
 		}
+		groupMatched = groupMatches(resources, result)
 	}
 
 	var page pathSelection
 	if !request.SkipItems {
-		page, err = selectPage(ctx, tx, resources, request, grouped)
+		// The group members are every row the query matches, in path
+		// order, so a page in that order is read from them rather than
+		// matched again.
+		if grouped && matchesInGo(request) && !keyedSort(request.SortField) {
+			page = pageOfMatches(resources, groupMatched, request)
+		} else {
+			page, err = selectPage(ctx, tx, resources, request, grouped)
+		}
 		if err != nil {
 			return storage.PathQueryResult{}, err
 		}
@@ -94,10 +103,10 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 		matched := page.Matched
 		switch {
 		case grouped:
-			matched = groupMatches(resources, result)
+			matched = groupMatched
 		case matched == nil:
 			matched = []pathPair{}
-			err := forEachMatch(ctx, tx, resources, request, nil, func(resource selectedStorage, path string, _ directTagIndex) error {
+			err := forEachMatch(ctx, tx, resources, request, nil, func(resource selectedStorage, path string, _ *storageTags) error {
 				matched = append(matched, pathPair{StoragePK: resource.StoragePK, Path: path})
 				return nil
 			})
@@ -129,6 +138,11 @@ type selectedStorage struct {
 	ID        extid.StorageID
 	Scope     []storagepath.Subtree
 	Own       []string
+	// spans, when set, are the runs of the path order whose rows meet
+	// the request's effective and missing tags, written as a condition.
+	spans []tagInterval
+	// tags are the tags read for the request's keys, when read before.
+	tags *storageTags
 }
 
 // scopePath is the one subtree this resource's rows are filtered to, nil for
@@ -276,11 +290,52 @@ type pathSelection struct {
 	Matched []pathPair
 }
 
+// keyedSort reports whether a sort orders by a key, not by path.
+func keyedSort(field storage.PathQuerySortField) bool {
+	return isValueSort(field) || field == storage.PathQuerySortTag
+}
+
+// pageOfMatches pages the rows a query matches, given storage by storage
+// in path order, as a page in path order reads them.
+func pageOfMatches(resources []selectedStorage, matched []pathPair, request storage.PathQuery) pathSelection {
+	byPK := make(map[int64]selectedStorage, len(resources))
+	for _, resource := range resources {
+		byPK[resource.StoragePK] = resource
+	}
+	request.ListAttributeKeys = false
+	scan := filteredPathScan{Request: request}
+	for start := 0; start < len(matched); {
+		end := start + 1
+		for end < len(matched) && matched[end].StoragePK == matched[start].StoragePK {
+			end++
+		}
+		rows := matched[start:end]
+		for index := range rows {
+			if request.Filter.Descending {
+				index = len(rows) - 1 - index
+			}
+			scan.consider(byPK[rows[index].StoragePK], rows[index].Path)
+		}
+		start = end
+	}
+
+	return scan.Selection
+}
+
 // selectPage pages the rows the query matches. When the query lists
 // attribute keys and has no group members to count them from, a page
 // that reads every match in Go keeps them in Matched.
 func selectPage(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery, grouped bool) (pathSelection, error) {
 	request.ListAttributeKeys = request.ListAttributeKeys && !grouped
+	var extraKeys []string
+	if request.SortField == storage.PathQuerySortTag {
+		extraKeys = append(extraKeys, request.SortKey)
+	}
+	resources, request, err := tagsInSQL(ctx, tx, resources, request, extraKeys...)
+	if err != nil {
+		return pathSelection{}, err
+	}
+
 	switch {
 	case request.SortField == storage.PathQuerySortTag:
 		return selectPathsByTagSort(ctx, tx, resources, request)

@@ -89,6 +89,25 @@ type PathCondition interface {
 	// level that read the tag key alone, as GroupUnfilteredKeys leaves
 	// them out.
 	MatchesWithout(row ConditionRow, key string) bool
+	// AttributeConjuncts are tests on attributes that every row meeting
+	// the condition meets, so a repository may select rows by them first.
+	// Whole reports that a row meeting them all meets the condition.
+	AttributeConjuncts() (terms []AttributeTerm, whole bool)
+}
+
+// AttributeTerm is a test on one attribute: the row carries Key; with
+// Operator, its value compares to Bound by it, ">", ">=", "<" or "<=",
+// Bound and the value both a float64 or both a string compared by bytes;
+// otherwise, with Values or Globs, its value equals one of Values, each
+// a string, float64 or bool, or is text a glob of Globs matches: the
+// glob's parts in order, any text between them, the first at the start
+// and the last at the end.
+type AttributeTerm struct {
+	Key      string
+	Operator string
+	Bound    any
+	Values   []any
+	Globs    [][]string
 }
 
 // ConditionRow is what a PathCondition reads of one row. Tags are its

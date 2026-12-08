@@ -69,6 +69,101 @@ func (q *Queries) CountAttributeKeys(ctx context.Context, arg CountAttributeKeys
 	return items, nil
 }
 
+const listAttributeSortKeys = `-- name: ListAttributeSortKeys :many
+SELECT
+  path,
+  CASE json_type(value_json)
+    WHEN 'true' THEN 'true'
+    WHEN 'false' THEN 'false'
+    ELSE json_extract(value_json, '$')
+  END AS sort_key
+FROM path_attributes
+WHERE storage_pk = ?1
+  AND key = ?2
+`
+
+type ListAttributeSortKeysParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Key       string `db:"key"`
+}
+
+type ListAttributeSortKeysRow struct {
+	Path    string      `db:"path"`
+	SortKey interface{} `db:"sort_key"`
+}
+
+func (q *Queries) ListAttributeSortKeys(ctx context.Context, arg ListAttributeSortKeysParams) ([]ListAttributeSortKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAttributeSortKeys, arg.StoragePk, arg.Key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAttributeSortKeysRow{}
+	for rows.Next() {
+		var i ListAttributeSortKeysRow
+		if err := rows.Scan(&i.Path, &i.SortKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAttributeSortKeysOfPaths = `-- name: ListAttributeSortKeysOfPaths :many
+SELECT
+  attribute.path,
+  CASE json_type(attribute.value_json)
+    WHEN 'true' THEN 'true'
+    WHEN 'false' THEN 'false'
+    ELSE json_extract(attribute.value_json, '$')
+  END AS sort_key
+FROM json_each(?1) AS matched
+CROSS JOIN path_attributes AS attribute
+  ON attribute.storage_pk = ?2
+  AND attribute.path = matched.value
+  AND attribute.key = ?3
+`
+
+type ListAttributeSortKeysOfPathsParams struct {
+	Paths     interface{} `db:"paths"`
+	StoragePk int64       `db:"storage_pk"`
+	Key       string      `db:"key"`
+}
+
+type ListAttributeSortKeysOfPathsRow struct {
+	Path    string      `db:"path"`
+	SortKey interface{} `db:"sort_key"`
+}
+
+func (q *Queries) ListAttributeSortKeysOfPaths(ctx context.Context, arg ListAttributeSortKeysOfPathsParams) ([]ListAttributeSortKeysOfPathsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAttributeSortKeysOfPaths, arg.Paths, arg.StoragePk, arg.Key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAttributeSortKeysOfPathsRow{}
+	for rows.Next() {
+		var i ListAttributeSortKeysOfPathsRow
+		if err := rows.Scan(&i.Path, &i.SortKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAttributesOfKeys = `-- name: ListAttributesOfKeys :many
 SELECT
   attribute.path,

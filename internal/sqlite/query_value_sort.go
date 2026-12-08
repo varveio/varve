@@ -4,15 +4,17 @@
 package sqlite
 
 import (
+	"cmp"
+	"container/heap"
 	"context"
 	"database/sql"
 	"errors"
 	"math"
-	"sort"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -59,279 +61,406 @@ func isValueSort(field storage.PathQuerySortField) bool {
 	return found
 }
 
-// selectPathsBySortKey orders the filtered population and seeks past
-// the cursor using the same primary key and tie breakers.
+// selectPathsBySortKey orders the filtered rows by the sort key and seeks
+// past the cursor using the same key and tie breakers. Each storage reads
+// its rows with one statement, and a page and one more past the cursor
+// are kept of them all, ordered by key, storage and path.
 func selectPathsBySortKey(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (pathSelection, error) {
 	result := pathSelection{Pairs: []pathPair{}}
-	if len(resources) == 0 {
-		return result, nil
-	}
-
-	ranked := append([]selectedStorage(nil), resources...)
-	sort.Slice(ranked, func(left, right int) bool {
-		return compareStorageID(ranked[left].ID, ranked[right].ID) < 0
-	})
-	// The conditions matched in Go are matched as for a page without a
-	// value sort, and the population keeps those rows alone.
-	var matched []string
+	order := newSortOrder(request)
+	var page []sortedPath
+	var err error
 	if matchesInGo(request) {
-		selection, err := selectFilteredPaths(ctx, tx, resources, storage.PathQuery{Filter: request.Filter, Tags: request.Tags, Limit: math.MaxInt})
-		if err != nil {
-			return pathSelection{}, err
-		}
-		result.Total = selection.Total
-		if result.Total == 0 {
-			if request.ListAttributeKeys {
-				result.Matched = []pathPair{}
-			}
-			return result, nil
-		}
-		if request.ListAttributeKeys {
-			result.Matched = selection.Pairs
-		}
-		matched = make([]string, len(selection.Pairs))
-		for index, pair := range selection.Pairs {
-			matched[index] = strconv.FormatInt(pair.StoragePK, 10) + "/" + pair.Path
-		}
-		request.Tags = nil
-		request.Filter.TagsMissing = nil
-		request.Filter.Condition = nil
-	}
-	var population strings.Builder
-	populationArguments := []any{}
-	appendSortPopulation(&population, &populationArguments, ranked, request)
-	if matched != nil {
-		population.WriteString("\n    AND paths.storage_pk || '/' || paths.path IN (SELECT value FROM json_each(?))")
-		populationArguments = append(populationArguments, jsonArgument(matched))
+		page, result.Matched, result.Total, err = selectMatchedPathsBySortKey(ctx, tx, resources, request, order)
 	} else {
-		// sqlc cannot express the dynamically composed population filter.
-		countStatement := "SELECT count(*)\nFROM " + population.String()
-		if err := tx.QueryRowContext(ctx, countStatement, populationArguments...).Scan(&result.Total); err != nil {
-			return pathSelection{}, classify(err)
-		}
+		page, result.Total, err = selectCandidatePathsBySortKey(ctx, tx, resources, request, order)
 	}
-
-	statement, arguments := sortPageStatement(ranked, request, population.String(), populationArguments)
-	rows, err := tx.QueryContext(ctx, statement, arguments...)
 	if err != nil {
-		return pathSelection{}, classify(err)
+		return pathSelection{}, err
 	}
-	defer rows.Close()
 
-	for rows.Next() {
-		var pair pathPair
-		var rawKey any
-		if err := rows.Scan(&pair.StoragePK, &pair.Path, &rawKey); err != nil {
-			return pathSelection{}, classify(err)
-		}
-		if len(result.Pairs) == request.Limit {
-			result.HasMore = true
-			break
-		}
-
-		key, err := scannedSortKey(request.SortField, rawKey)
+	if len(page) > request.Limit {
+		page = page[:request.Limit]
+		result.HasMore = true
+	}
+	for _, path := range page {
+		result.Pairs = append(result.Pairs, path.Pair)
+	}
+	if len(page) > 0 {
+		key, err := scannedSortKey(request.SortField, page[len(page)-1].Key)
 		if err != nil {
 			return pathSelection{}, err
 		}
-		result.Pairs = append(result.Pairs, pair)
 		result.LastKey = key
-	}
-	if err := rows.Err(); err != nil {
-		return pathSelection{}, classify(err)
 	}
 
 	return result, nil
 }
 
-// appendSortPopulation writes the FROM and WHERE clauses of the rows the
-// value sort reads: the selected storage resources, bound as rows of one JSON
-// array and joined with their paths; for each kind present, the
-// conditions that depend on it; then each resource's own folders and scope,
-// read from its row by fixed predicates; then the conditions shared by all.
-// A resource's rank is its index in the array, which is in storage ID order.
-// The statement is the same whatever the number of resources, so its
-// expression depth does not grow with them.
-func appendSortPopulation(statement *strings.Builder, arguments *[]any, resources []selectedStorage, request storage.PathQuery) {
-	rows := make([]sortResource, len(resources))
-	kinds := map[extid.Type]bool{}
-	for index, resource := range resources {
-		rows[index] = newSortResource(resource)
-		kinds[resource.ID.Type] = true
+// selectCandidatePathsBySortKey sorts rows SQL matches alone: each storage
+// is counted, and seeks past the cursor in SQL for its first page and one
+// more.
+func selectCandidatePathsBySortKey(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery, order sortOrder) ([]sortedPath, int64, error) {
+	page := sortedPage{Order: order, Limit: request.Limit + 1}
+	var total int64
+	for _, resource := range resources {
+		count, err := countCandidatePaths(ctx, tx, resource, request.Filter)
+		if err != nil {
+			return nil, 0, err
+		}
+		total += count
+
+		sorted, err := sortedCandidatePaths(ctx, tx, resource, request, order)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, path := range sorted {
+			page.add(path)
+		}
 	}
 
-	statement.WriteString(`(
-    SELECT
-      key AS resource_rank,
-      json_extract(value, '$.pk') AS resource_pk,
-      json_extract(value, '$.kind') AS resource_kind,
-      json_extract(value, '$.own') AS resource_own,
-      json_extract(value, '$.scope') AS resource_scope
-    FROM json_each(?)
-  ) AS resource
-  JOIN paths ON paths.storage_pk = resource.resource_pk
-  WHERE (`)
-	*arguments = append(*arguments, jsonArgument(rows))
+	return page.sorted(), total, nil
+}
 
-	written := 0
-	for _, kind := range []extid.Type{extid.Filesystem, extid.Bucket} {
-		if !kinds[kind] {
+// selectMatchedPathsBySortKey sorts rows some of whose conditions are
+// matched in Go: each storage's candidates are read once, in path order,
+// with their sort keys, and matched as they arrive; every match is
+// counted, and of those past the cursor the first page and one more are
+// kept. An attribute's keys are read once a storage's candidates are
+// drained, for its matches: a lookup in the candidates' statement would
+// cost one for every candidate. Every match is kept too, not nil, when the
+// request lists attribute keys.
+func selectMatchedPathsBySortKey(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery, order sortOrder) ([]sortedPath, []pathPair, int64, error) {
+	scan := newMatchScan(request)
+	if order.Field != storage.PathQuerySortAttribute {
+		scan.columns.order = &order
+	}
+	page := sortedPage{Order: order, Limit: request.Limit + 1, Cursor: order.cursor(request)}
+
+	var matched []pathPair
+	if request.ListAttributeKeys {
+		matched = []pathPair{}
+	}
+	var total int64
+	for _, resource := range resources {
+		var unkeyed []string
+		candidateCount, err := scan.drain(ctx, tx, resource, func(path string, _ *storageTags, values *candidateValues) error {
+			total++
+			if request.ListAttributeKeys {
+				matched = append(matched, pathPair{StoragePK: resource.StoragePK, Path: path})
+			}
+			if scan.columns.order == nil {
+				unkeyed = append(unkeyed, path)
+				return nil
+			}
+			page.add(sortedPath{Storage: resource.ID, Pair: pathPair{StoragePK: resource.StoragePK, Path: path}, Key: textSortKey(values.sortKey)})
+			return nil
+		})
+		if err != nil {
+			return nil, nil, 0, err
+		}
+
+		if len(unkeyed) == 0 {
 			continue
 		}
-		if written > 0 {
-			statement.WriteString("\n    OR ")
+		keys, err := attributeSortKeys(ctx, tx, resource, order.Attribute, unkeyed, candidateCount)
+		if err != nil {
+			return nil, nil, 0, err
 		}
-		written++
-		appendSortKindConditions(statement, arguments, kind, request)
-	}
-	statement.WriteString(`)
-    AND NOT EXISTS (
-      SELECT 1
-      FROM json_each(resource.resource_own) AS own
-      WHERE ` + filesystemSubtreeOf("own.value") + `
-    )
-    AND (
-      resource.resource_scope IS NULL
-      OR EXISTS (
-        SELECT 1
-        FROM json_each(resource.resource_scope) AS scope
-        WHERE (
-            json_extract(scope.value, '$.path') = ''
-            OR ` + filesystemSubtreeOf("json_extract(scope.value, '$.path')") + `
-          )
-          AND NOT EXISTS (
-            SELECT 1
-            FROM json_each(scope.value, '$.excluding') AS excluded
-            WHERE ` + filesystemSubtreeOf("excluded.value") + `
-          )
-      )
-    )`)
-	appendSharedConditions(statement, arguments, request.Filter)
-}
-
-// sortResource is one selected storage resource as a row of the value
-// sort's JSON relation. A nil Scope reads the filter's path instead.
-type sortResource struct {
-	PK    int64       `json:"pk"`
-	Kind  string      `json:"kind"`
-	Own   []string    `json:"own"`
-	Scope []sortScope `json:"scope"`
-}
-
-// sortScope is one subtree of a machine scope, less the paths it excludes.
-type sortScope struct {
-	Path      string   `json:"path"`
-	Excluding []string `json:"excluding,omitempty"`
-}
-
-func newSortResource(resource selectedStorage) sortResource {
-	row := sortResource{
-		PK:   resource.StoragePK,
-		Kind: string(resource.ID.Type),
-		Own:  resource.Own,
-	}
-	if resource.Scope != nil {
-		row.Scope = make([]sortScope, len(resource.Scope))
-		for index, subtree := range resource.Scope {
-			row.Scope[index] = sortScope{Path: subtree.Path, Excluding: subtree.Excluding}
+		for _, path := range unkeyed {
+			page.add(sortedPath{Storage: resource.ID, Pair: pathPair{StoragePK: resource.StoragePK, Path: path}, Key: keys[path]})
 		}
 	}
 
-	return row
+	return page.sorted(), matched, total, nil
 }
 
-// appendSortKindConditions writes the conditions of the resources of one
-// kind: the ancestor, and the filter's path for a resource without a scope.
-func appendSortKindConditions(statement *strings.Builder, arguments *[]any, kind extid.Type, request storage.PathQuery) {
-	filter := request.Filter
-	statement.WriteString("(resource.resource_kind = ?")
-	*arguments = append(*arguments, string(kind))
-	appendFilterAncestor(statement, arguments, kind, filter)
-	if path := filter.Path; path != nil && *path != "" {
-		statement.WriteString(" AND (resource.resource_scope IS NOT NULL OR (1")
-		unscoped := selectedStorage{ID: extid.StorageID{ID: extid.ID{Type: kind}}}
-		appendResourceConditions(statement, arguments, unscoped, storage.PathFilter{Path: path})
-		statement.WriteString("))")
+// attributeSortKeys are the sort keys of the attribute key of one
+// storage's paths that carry it, by path, as attributeSortExpression gives
+// them. A lookup by path costs some times a row of a scan of the storage's
+// attributes, so the keys of paths that are a quarter of the candidates
+// or more are read by a scan.
+func attributeSortKeys(ctx context.Context, tx *sql.Tx, resource selectedStorage, key string, paths []string, candidateCount int) (map[string]any, error) {
+	queries := sqlcgen.New(tx)
+	var rows []sqlcgen.ListAttributeSortKeysRow
+	var err error
+	if 4*len(paths) >= candidateCount {
+		rows, err = queries.ListAttributeSortKeys(ctx, sqlcgen.ListAttributeSortKeysParams{StoragePk: resource.StoragePK, Key: key})
+	} else {
+		var ofPaths []sqlcgen.ListAttributeSortKeysOfPathsRow
+		ofPaths, err = queries.ListAttributeSortKeysOfPaths(ctx, sqlcgen.ListAttributeSortKeysOfPathsParams{StoragePk: resource.StoragePK, Key: key, Paths: jsonArgument(paths)})
+		for _, row := range ofPaths {
+			rows = append(rows, sqlcgen.ListAttributeSortKeysRow(row))
+		}
 	}
-	statement.WriteString(")")
+	if err != nil {
+		return nil, classify(err)
+	}
+	keys := make(map[string]any, len(rows))
+	for _, row := range rows {
+		keys[row.Path] = textSortKey(row.SortKey)
+	}
+
+	return keys, nil
 }
 
-// filesystemSubtreeOf holds the Filesystem path value and every row path
-// below it, as filesystemSubtreeCondition does for a bound path.
-func filesystemSubtreeOf(value string) string {
-	return "(paths.path COLLATE BINARY = " + value +
-		" OR (paths.path COLLATE BINARY >= " + value + " || '/'" +
-		" AND paths.path COLLATE BINARY < " + value + " || '0'))"
+// sortedPage keeps the first Limit rows past Cursor of a value sort given
+// in any order, as a heap whose root is the last of them.
+type sortedPage struct {
+	Order  sortOrder
+	Limit  int
+	Cursor *sortedPath
+	Rows   []sortedPath
 }
 
-func sortPageStatement(ranked []selectedStorage, request storage.PathQuery, population string, populationArguments []any) (string, []any) {
-	column := sortKeyColumns[request.SortField]
-	direction, operator := "ASC", ">"
+func (page *sortedPage) Len() int { return len(page.Rows) }
+
+func (page *sortedPage) Less(left, right int) bool {
+	return page.Order.compare(page.Rows[left], page.Rows[right]) > 0
+}
+
+func (page *sortedPage) Swap(left, right int) {
+	page.Rows[left], page.Rows[right] = page.Rows[right], page.Rows[left]
+}
+
+func (page *sortedPage) Push(path any) { page.Rows = append(page.Rows, path.(sortedPath)) }
+
+func (page *sortedPage) Pop() any {
+	last := page.Rows[len(page.Rows)-1]
+	page.Rows = page.Rows[:len(page.Rows)-1]
+	return last
+}
+
+func (page *sortedPage) add(path sortedPath) {
+	switch {
+	case page.Cursor != nil && page.Order.compare(path, *page.Cursor) <= 0:
+	case len(page.Rows) < page.Limit:
+		heap.Push(page, path)
+	case page.Order.compare(path, page.Rows[0]) < 0:
+		page.Rows[0] = path
+		heap.Fix(page, 0)
+	}
+}
+
+// sorted is the rows kept, in order.
+func (page *sortedPage) sorted() []sortedPath {
+	slices.SortFunc(page.Rows, page.Order.compare)
+	return page.Rows
+}
+
+// sortedPath is one row of a value sort, with its sort key as SQLite gave
+// it.
+type sortedPath struct {
+	Storage extid.StorageID
+	Pair    pathPair
+	Key     any
+}
+
+// sortOrder is a value sort: the key it orders by, Field's and for an
+// attribute Attribute's, and its order: by key, nulls last in either
+// direction, then by storage ID and path, ascending either way.
+type sortOrder struct {
+	Field        storage.PathQuerySortField
+	Attribute    string
+	Descending   bool
+	KeyOperator  string
+	KeyDirection string
+}
+
+func newSortOrder(request storage.PathQuery) sortOrder {
+	order := sortOrder{Field: request.SortField, Attribute: request.SortKey, KeyOperator: ">", KeyDirection: "ASC"}
 	if request.Filter.Descending {
-		direction, operator = "DESC", "<"
+		order.Descending = true
+		order.KeyOperator, order.KeyDirection = "<", "DESC"
 	}
 
-	// sqlc cannot express the dynamically composed population, sort, and cursor clauses.
+	return order
+}
+
+// appendKey writes the sort key's expression, named sort_key.
+func (order sortOrder) appendKey(statement *strings.Builder, arguments *[]any) {
+	statement.WriteString(sortKeyColumns[order.Field] + " AS sort_key")
+	if order.Field == storage.PathQuerySortAttribute {
+		*arguments = append(*arguments, order.Attribute)
+	}
+}
+
+// cursor is the place the request's cursor names, as a row of the sort,
+// nil without one.
+func (order sortOrder) cursor(request storage.PathQuery) *sortedPath {
+	if request.AfterStorage == nil {
+		return nil
+	}
+	value, _ := sortCursorValue(request.AfterKey)
+
+	return &sortedPath{Storage: *request.AfterStorage, Pair: pathPair{Path: request.AfterPath}, Key: value}
+}
+
+// compare orders two rows of a value sort.
+func (order sortOrder) compare(left, right sortedPath) int {
+	switch {
+	case left.Key == nil && right.Key != nil:
+		return 1
+	case left.Key != nil && right.Key == nil:
+		return -1
+	case left.Key != nil:
+		comparison := compareSortKeys(left.Key, right.Key)
+		if order.Descending {
+			comparison = -comparison
+		}
+		if comparison != 0 {
+			return comparison
+		}
+	}
+
+	if comparison := compareStorageID(left.Storage, right.Storage); comparison != 0 {
+		return comparison
+	}
+	return strings.Compare(left.Pair.Path, right.Pair.Path)
+}
+
+// compareSortKeys orders two sort keys that are not null as SQLite orders
+// values: numbers by value, integers and reals compared exactly, before
+// text, compared by bytes.
+func compareSortKeys(left, right any) int {
+	leftText, leftIsText := left.(string)
+	rightText, rightIsText := right.(string)
+	switch {
+	case leftIsText && rightIsText:
+		return strings.Compare(leftText, rightText)
+	case leftIsText:
+		return 1
+	case rightIsText:
+		return -1
+	}
+
+	leftInteger, leftIsInteger := left.(int64)
+	rightInteger, rightIsInteger := right.(int64)
+	leftReal, _ := left.(float64)
+	rightReal, _ := right.(float64)
+	switch {
+	case leftIsInteger && rightIsInteger:
+		return cmp.Compare(leftInteger, rightInteger)
+	case leftIsInteger:
+		return -compareRealInteger(rightReal, leftInteger)
+	case rightIsInteger:
+		return compareRealInteger(leftReal, rightInteger)
+	}
+	return cmp.Compare(leftReal, rightReal)
+}
+
+// compareRealInteger compares a real and an integer exactly, where
+// converting the integer to a real could round it.
+func compareRealInteger(real float64, integer int64) int {
+	switch {
+	case real < math.MinInt64:
+		return -1
+	case real >= -math.MinInt64:
+		return 1
+	}
+	if comparison := cmp.Compare(int64(real), integer); comparison != 0 {
+		return comparison
+	}
+
+	return cmp.Compare(real, math.Trunc(real))
+}
+
+// sortedCandidatePaths reads one storage's rows in sort order past the
+// request's cursor, at most a page and one more.
+func sortedCandidatePaths(ctx context.Context, tx *sql.Tx, resource selectedStorage, request storage.PathQuery, order sortOrder) (_ []sortedPath, err error) {
+	// sqlc cannot express the dynamically composed filter, sort, and cursor clauses.
 	var statement strings.Builder
 	statement.WriteString(`SELECT
-  storage_pk,
   path,
   sort_key
 FROM (
   SELECT
-    storage_pk,
     path,
-    ` + column + ` AS sort_key,
-    resource.resource_rank AS storage_rank
-  FROM ` + population + `
-) AS ranked`)
-	arguments := populationArguments
-	if request.SortField == storage.PathQuerySortAttribute {
-		// The key's placeholder comes before the population's.
-		arguments = append([]any{request.SortKey}, populationArguments...)
+    `)
+	arguments := []any{}
+	order.appendKey(&statement, &arguments)
+	statement.WriteString(`
+  FROM paths
+  WHERE storage_pk = ?`)
+	arguments = append(arguments, resource.StoragePK)
+	appendCandidateConditions(&statement, &arguments, resource, request.Filter)
+	statement.WriteString("\n) AS sorted")
+	if !appendSortCursor(&statement, &arguments, resource, request, order) {
+		return nil, nil
 	}
-
-	if request.AfterStorage != nil {
-		cursorRank := sortCursorRank(ranked, *request.AfterStorage)
-		// Ties are in storage and path order, ascending either way.
-		tie := "(storage_rank > ? OR (storage_rank = ? AND path > ?))"
-		tieArguments := []any{cursorRank, cursorRank, request.AfterPath}
-		cursorValue, cursorNull := sortCursorValue(request.AfterKey)
-		if cursorNull {
-			statement.WriteString("\nWHERE sort_key IS NULL\n  AND " + tie)
-			arguments = append(arguments, tieArguments...)
-		} else {
-			statement.WriteString("\nWHERE sort_key IS NULL\n  OR sort_key " + operator + " ?\n  OR (sort_key = ? AND " + tie + ")")
-			arguments = append(arguments, cursorValue, cursorValue)
-			arguments = append(arguments, tieArguments...)
-		}
-	}
-
 	statement.WriteString(`
 ORDER BY
-  sort_key ` + direction + ` NULLS LAST,
-  storage_rank ASC,
+  sort_key ` + order.KeyDirection + ` NULLS LAST,
   path ASC
 LIMIT ?`)
 	arguments = append(arguments, request.Limit+1)
 
-	return statement.String(), arguments
-}
+	rows, err := tx.QueryContext(ctx, statement.String(), arguments...)
+	if err != nil {
+		return nil, classify(err)
+	}
+	defer func() {
+		if closeErr := rows.Close(); err == nil && closeErr != nil {
+			err = classify(closeErr)
+		}
+	}()
 
-// sortCursorRank places a cursor storage among the ranked resources. A storage
-// no longer selected sits between its neighbors, so equality never matches.
-func sortCursorRank(ranked []selectedStorage, after extid.StorageID) float64 {
-	before := 0
-	for index, resource := range ranked {
-		comparison := compareStorageID(resource.ID, after)
-		if comparison == 0 {
-			return float64(index)
+	result := []sortedPath{}
+	for rows.Next() {
+		path := sortedPath{Storage: resource.ID, Pair: pathPair{StoragePK: resource.StoragePK}}
+		if err := rows.Scan(&path.Pair.Path, &path.Key); err != nil {
+			return nil, classify(err)
 		}
-		if comparison < 0 {
-			before++
-		}
+		path.Key = textSortKey(path.Key)
+		result = append(result, path)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, classify(err)
 	}
 
-	return float64(before) - 0.5
+	return result, nil
+}
+
+// textSortKey is a scanned sort key with text read as a string.
+func textSortKey(key any) any {
+	if text, isBlob := key.([]byte); isBlob {
+		return string(text)
+	}
+	return key
+}
+
+// appendSortCursor keeps one storage's rows past the request's cursor:
+// those of a greater key, or of a null key after a value; of the cursor's
+// key, those of a storage after the cursor's, or of the cursor's own
+// storage with a later path. It reports false when none of the
+// storage's rows can be past it.
+func appendSortCursor(statement *strings.Builder, arguments *[]any, resource selectedStorage, request storage.PathQuery, order sortOrder) bool {
+	if request.AfterStorage == nil {
+		return true
+	}
+
+	relation := compareStorageID(resource.ID, *request.AfterStorage)
+	value, null := sortCursorValue(request.AfterKey)
+	switch {
+	case null && relation < 0:
+		return false
+	case null && relation == 0:
+		statement.WriteString("\nWHERE sort_key IS NULL\n  AND path > ?")
+		*arguments = append(*arguments, request.AfterPath)
+	case null:
+		statement.WriteString("\nWHERE sort_key IS NULL")
+	case relation < 0:
+		statement.WriteString("\nWHERE sort_key IS NULL\n  OR sort_key " + order.KeyOperator + " ?")
+		*arguments = append(*arguments, value)
+	case relation == 0:
+		statement.WriteString("\nWHERE sort_key IS NULL\n  OR sort_key " + order.KeyOperator + " ?\n  OR (sort_key = ? AND path > ?)")
+		*arguments = append(*arguments, value, value, request.AfterPath)
+	default:
+		statement.WriteString("\nWHERE sort_key IS NULL\n  OR sort_key " + order.KeyOperator + "= ?")
+		*arguments = append(*arguments, value)
+	}
+
+	return true
 }
 
 func sortCursorValue(key storage.PathQuerySortKey) (any, bool) {

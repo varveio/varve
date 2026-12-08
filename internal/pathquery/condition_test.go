@@ -261,6 +261,37 @@ func TestConditionKeys(t *testing.T) {
 	}
 }
 
+func TestAttributeConjuncts(t *testing.T) {
+	cases := []struct {
+		query string
+		terms []storage.AttributeTerm
+		whole bool
+	}{
+		{`@n:>1`, []storage.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, true},
+		{`@n:1..5 @m:* @label:"x",a*b`, []storage.AttributeTerm{
+			{Key: "n", Operator: ">=", Bound: 1.0},
+			{Key: "n", Operator: "<=", Bound: 5.0},
+			{Key: "m"},
+			{Key: "label", Values: []any{"x"}, Globs: [][]string{{"a", "b"}}},
+		}, true},
+		{`@cached:true`, []storage.AttributeTerm{{Key: "cached", Values: []any{true, "true"}}}, true},
+		{`@n:>1 (a:x OR @m:2)`, []storage.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, false},
+		{`@n:>1 path:a*`, []storage.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, false},
+		{`-@n:>1 @m:x`, []storage.AttributeTerm{{Key: "m", Values: []any{"x"}}}, false},
+		{`@n:>1 OR @m:2`, nil, false},
+	}
+	for _, test := range cases {
+		query, err := Parse(test.query, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		terms, whole := query.Condition.AttributeConjuncts()
+		if fmt.Sprint(terms) != fmt.Sprint(test.terms) || whole != test.whole {
+			t.Errorf("%s: AttributeConjuncts = %v, %v; want %v, %v", test.query, terms, whole, test.terms, test.whole)
+		}
+	}
+}
+
 // TestQueryRefusesManyKeys counts the keys of the whole query, however
 // each term is read: a key once however often it is named, and once as
 // an effective tag, once set on the path and once as an attribute.
