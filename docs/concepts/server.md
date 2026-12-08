@@ -31,6 +31,10 @@ If a new tab refuses the launch URL, see [Troubleshooting the browser session](.
 With `--insecure-no-auth`, anyone who can reach the browser port can
 read and edit the record. See the [ui reference](../reference/cli/ui.md).
 
+The browser server sends its answers gzipped to a browser that accepts
+gzip. No flag turns this on or off. A proxy or load balancer in front
+that compresses passes such an answer through as it is.
+
 ## Example
 
 On `devbox`, Dana has `archive` in a served record. A second terminal
