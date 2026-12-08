@@ -83,6 +83,15 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 		return
 	}
 
+	// The session answer carries the session token, so it is never
+	// compressed: a compressed secret beside text a page chose can leak
+	// through the answer's length (BREACH).
+	if request.URL.Path != "/ui/session" {
+		var finish func()
+		response, finish = compressed(response, request)
+		defer finish()
+	}
+
 	switch {
 	case request.URL.Path == "/ui/config":
 		handler.serveConfig(response, request)
