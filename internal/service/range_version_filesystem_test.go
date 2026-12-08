@@ -169,6 +169,15 @@ func (record versionedRecord) drive(t *testing.T, path string) (*storage.Invento
 // whose declined says why.
 func driveVersion(t *testing.T, lister *listerRecord, id extid.StorageID, path string, armed func(*versionObserver), edit func(*storage.PathRead)) (*storage.InventoryVersionUpdate, *versionObserver) {
 	t.Helper()
+	return driveCapture(t, lister, id, path, storage.CaptureWhole, armed, edit)
+}
+
+// driveCapture is driveVersion with the capture in mode. In a mode other
+// than storage.CaptureWhole the path is a folder that is not registered,
+// which the read looks up before the registered paths under it and does
+// not settle.
+func driveCapture(t *testing.T, lister *listerRecord, id extid.StorageID, path string, mode storage.CaptureMode, armed func(*versionObserver), edit func(*storage.PathRead)) (*storage.InventoryVersionUpdate, *versionObserver) {
+	t.Helper()
 	ctx := t.Context()
 	store := lister.backend.Store
 
@@ -189,7 +198,7 @@ func driveVersion(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 	if err != nil || !ok {
 		t.Fatalf("inventory in use = %v, %v", ok, err)
 	}
-	if captured, err := observer.CaptureRange(ctx, id, path, inUse, storage.CaptureWhole); err != nil || !captured {
+	if captured, err := observer.CaptureRange(ctx, id, path, inUse, mode); err != nil || !captured {
 		t.Fatalf("CaptureRange = %v, %v (declined: %v)", captured, err, observer.declined)
 	}
 	if armed != nil {
@@ -201,9 +210,13 @@ func driveVersion(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 		t.Fatal(err)
 	}
 	read := storage.PathRead{StorageID: id, Path: path, Source: storage.ObservationSourceLive, Captured: map[string]bool{}, Found: map[string]storage.ObservationRecord{}}
-	paths := make([]string, len(rows))
-	for index, row := range rows {
-		paths[index] = row.Path
+	paths := make([]string, 0, len(rows)+1)
+	if mode != storage.CaptureWhole {
+		paths = append(paths, path)
+		read.UnregisteredTarget = true
+	}
+	for _, row := range rows {
+		paths = append(paths, row.Path)
 		read.Captured[row.Path] = true
 	}
 	results, err := observer.ObserveMany(ctx, reconcile.Target{Path: path}, paths, reconcile.Limits{})
@@ -1405,6 +1418,64 @@ func TestFolderRefreshDeclinesAnEntryCreatedBeforeTheWalk(t *testing.T) {
 				t.Fatalf("declined = %v, want errEntryChanged", observer.declined)
 			}
 		})
+	}
+}
+
+// TestFolderRefreshKeepsAPartialReadWithAnEntryCreatedBeforeTheWalk: a read
+// that left entries out, here those of a folder it could not list, settles
+// no registered path absent, so an entry created at one after its lookup
+// and before the walk reached it does not decline the version, which
+// records what the read left out.
+func TestFolderRefreshKeepsAPartialReadWithAnEntryCreatedBeforeTheWalk(t *testing.T) {
+	record := newVersionedRecord(t)
+	record.lockFolder(t, "other/locked")
+	record.register(t, "other/new", false)
+
+	createBeforeWalk := func(observer *versionObserver) {
+		capture := observer.armed.captured.(*localfs.FolderCapture)
+		walk := capture.Walk
+		capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+			record.write(t, "other/new", 3)
+			return walk(ctx, live, request, emit)
+		}
+	}
+	prepared, observer := driveCapture(t, record.lister, record.id, "other", storage.CaptureFolderWithGaps, createBeforeWalk, nil)
+	if prepared == nil {
+		t.Fatalf("the read was written into no version: %v", observer.declined)
+	}
+	if !prepared.Read.LeftOut {
+		t.Fatal("the read left nothing out, want a partial one")
+	}
+	if _, found := prepared.Read.Found["other/new"]; found {
+		t.Fatal("the read found other/new, want it looked up before it was created")
+	}
+}
+
+// TestFolderRefreshKeepsABlockedPathWithAnEntryCreatedBeforeTheWalk: a
+// registered path the read says it did not reach is not settled absent,
+// so an entry the walk lists there, created before the walk, does not
+// decline the version.
+func TestFolderRefreshKeepsABlockedPathWithAnEntryCreatedBeforeTheWalk(t *testing.T) {
+	record := newVersionedRecord(t)
+	record.register(t, "data/new", false)
+
+	createBeforeWalk := func(observer *versionObserver) {
+		capture := observer.armed.captured.(*localfs.FolderCapture)
+		walk := capture.Walk
+		capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+			record.write(t, "data/new", 3)
+			return walk(ctx, live, request, emit)
+		}
+	}
+	notReached := func(read *storage.PathRead) {
+		if _, found := read.Found["data/new"]; found {
+			t.Fatal("the read found data/new, want it looked up before it was created")
+		}
+		read.Blocked = map[string]bool{"data/new": true}
+	}
+	prepared, observer := driveVersion(t, record.lister, record.id, "data", createBeforeWalk, notReached)
+	if prepared == nil {
+		t.Fatalf("the read was written into no version: %v", observer.declined)
 	}
 }
 
