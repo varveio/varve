@@ -1,6 +1,6 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { parseRecordSearch, recordHref } from "../navigation";
-import { drilled, groupQuery, grouping, measureText, measureTitle, measureValue, parseMeasure } from "./group";
+import { drilled, type GroupedState, type GroupedView, groupedView, groupQuery, grouping, measureText, measureTitle, measureValue, parseMeasure } from "./group";
 import type { PathGroupValue } from "./model";
 
 it("reads the Group state from the URL and writes it back", () => {
@@ -39,4 +39,34 @@ it("drills into the list of a row or a cell, the null value as a missing tag", (
   const search = parseRecordSearch({ view: "paths", group: "t:p", across: "t:a", q: "runs p:x,y a:z", measure: "paths" });
   expect(drilled(search, [["p", "x"], ["a", null]])).toMatchObject({ q: "runs p:x -a:*", group: undefined, across: undefined });
   expect(drilled(parseRecordSearch({ q: "-p:*" }), [["p", "has space"], ["size", "big"]])).toMatchObject({ q: "p:\"has space\" \"size\":big" });
+});
+
+describe("groupedView", () => {
+  // Every state a grouped page can be in, by the first rule that decides it.
+  const states = [0, 1].flatMap((unreadable) => [0, 1].flatMap((listsFailed) => [0, 1].flatMap((failed) => [0, 1].flatMap((reading) => [0, 1].map((hasGroups) => (
+    { unreadable: Boolean(unreadable), listsFailed: Boolean(listsFailed), failed: Boolean(failed), reading: Boolean(reading), hasGroups: Boolean(hasGroups) }
+  ))))));
+
+  it.each([
+    ["a search that cannot be read", { unreadable: true }, "unreadable"],
+    ["a storage list that failed", { unreadable: false, listsFailed: true }, "error"],
+    ["a read that failed", { unreadable: false, listsFailed: false, failed: true }, "error"],
+    ["an answer with values, read or being read again", { unreadable: false, listsFailed: false, failed: false, hasGroups: true }, "table"],
+    ["no values while a list or the read is in flight", { unreadable: false, listsFailed: false, failed: false, hasGroups: false, reading: true }, "loading"],
+    ["no values once the read has settled", { unreadable: false, listsFailed: false, failed: false, hasGroups: false, reading: false }, "empty"],
+  ] as Array<[string, Partial<GroupedState>, GroupedView]>)("shows %s as one view", (_name, fixed, view) => {
+    const matching = states.filter((state) => Object.entries(fixed).every(([name, value]) => state[name as keyof GroupedState] === value));
+    expect(matching.length).toBeGreaterThan(0);
+    for (const state of matching) expect(groupedView(state)).toBe(view);
+  });
+
+  it("gives every state a view, and placeholder rows only while something is read", () => {
+    expect(states).toHaveLength(32);
+    for (const state of states) {
+      const view = groupedView(state);
+      expect(["loading", "unreadable", "error", "empty", "table"]).toContain(view);
+      if (view === "loading") expect(state.reading).toBe(true);
+      if (view === "empty") expect(state.reading).toBe(false);
+    }
+  });
 });

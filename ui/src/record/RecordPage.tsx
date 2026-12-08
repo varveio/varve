@@ -26,7 +26,7 @@ import { columnsValue, parseColumns } from "./fields";
 import { QueryBar } from "./QueryBar";
 import { fieldValues, queryWords, tagField, tokenizeQuery, withFieldValues } from "./query";
 import { AllRow, downloadText, rowsCSV } from "./totals";
-import { grouping, groupTableQuery, measureToken, withGrouping } from "./group";
+import { groupedView, grouping, groupTableQuery, measureToken, withGrouping } from "./group";
 import { GroupByMenu, MeasureSelect } from "./GroupControls";
 import { GroupTable } from "./GroupTable";
 import { BUCKETS, machineFilesystems, storageResource, THIS_MACHINE, useRecordMachine } from "../storage/machines";
@@ -505,8 +505,9 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
     navigate(withQuery(search, withFieldValues(query, tagField(key), [...values, value])), true);
   }
 
+  // A read that waits for the machine a filter names is asked again once the lists name it.
   function retryRecord() {
-    void record.refetch();
+    if (machineReady) void (group ? grouped : record).refetch();
     if (storage.isError) void storage.refetch();
   }
 
@@ -580,6 +581,16 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
   const unreadable = (queryFailure || barProblem) && listMessage(<>The search cannot be read, so no paths are listed. <Button variant="ghost" onClick={() => void navigate(withQuery(search, ""))}>Clear the search</Button></>);
   // What the list and a grouped table say of a scope or filters that hold no path.
   const empty = listMessage(<><p>{hasAnyFilters ? <>No paths match these filters. <Button onClick={clearFilters} variant="ghost">Clear all</Button></> : scope ? "Nothing is registered under this path." : "No registered paths yet."}</p>{!hasAnyFilters && !scope && storage.data?.length === 0 && <p>Run <code>{FIRST_FILESYSTEM_COMMAND}</code>, ask your agent to register meaningful output, or use the varve-survey skill for an existing full machine.</p>}</>);
+  const failed = listMessage(<>The registered record could not be loaded. <Button variant="ghost" onClick={retryRecord}>Retry</Button></>, true);
+  // A grouped page shows one of these in the table's place, or the table, with placeholder rows while it is read.
+  const view = groupedView({
+    unreadable: Boolean(unreadable),
+    listsFailed: storage.isError,
+    failed: grouped.isError,
+    reading: grouped.isPending || grouped.isFetching || grouped.isPlaceholderData,
+    hasGroups: Boolean(grouped.data?.rows.values.length),
+  });
+  const groupedMessage = view === "unreadable" ? unreadable : view === "error" ? failed : view === "empty" ? empty : undefined;
   const canLoadMore = !pending && !loadError && Boolean(nextCursor);
   const inspected = inspector.row ? storageByID.get(inspector.row.storage_id) : undefined;
 
@@ -605,7 +616,7 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
         </>}
       />
     </div>
-    {group ? unreadable || (grouped.isSuccess && !grouped.data && empty) || <GroupTable answer={grouped} basis={hasFilesystems && !hasBuckets ? "allocated" : "length"} group={group} hrefFor={(next) => recordHref(next, base)} search={search} />
+    {group ? groupedMessage ?? <GroupTable answer={grouped} basis={hasFilesystems && !hasBuckets ? "allocated" : "length"} group={group} loading={view === "loading"} hrefFor={(next) => recordHref(next, base)} search={search} />
       // The column headings stick under the toolbar while the list fits; a list wider than the page scrolls sideways instead.
       : <section aria-labelledby="registered-paths-heading" data-testid="record-grid" className="path-list-grid" data-scrolls={gridScrolls || undefined} ref={setGrid} style={pathListStyle(columns)}>
       <div data-testid="record-list-panel" className="path-subgrid path-list-panel">
@@ -613,7 +624,7 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
         <PathListHeader bandProps={{ "data-has-next-page": Boolean(nextCursor), "data-loaded-count": rows.length, "data-testid": "record-header-band", "data-total": total }} columns={columns} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} sort={{ disabled: () => false, onSelect: selectHeaderSort, selected: headerSort }} />
         {pending ? <LoadingRows display={display} />
           : unreadable ? unreadable
-          : loadError ? listMessage(<>The registered record could not be loaded. <Button variant="ghost" onClick={retryRecord}>Retry</Button></>, true)
+          : loadError ? failed
             : rows.length === 0 ? empty
               : <><AllRow columns={columns} filters={filters} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} total={total} />
                 <ul aria-label="Registered path list" className="path-subgrid m-0 p-0">

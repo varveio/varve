@@ -2,7 +2,6 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useState } from "react";
 import { LocationLink } from "../components/LocationLink";
-import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
 import { useOverflowsX } from "../lib/sticky";
 import type { RecordSearch } from "../navigation";
@@ -77,12 +76,14 @@ function footnote(group: Grouping, { columns, rows }: GroupAnswer, shownColumns:
  * across the columns: the All row first, a bar per row for the measure, the header ordering the
  * rows. A value, or a cell, opens the list of its paths.
  */
-export function GroupTable({ answer, basis, group, hrefFor, search }: {
+export function GroupTable({ answer, basis, group, hrefFor, loading, search }: {
   /** The page's read of the table, which waits for what the page's filters wait for. */
   answer: UseQueryResult<GroupAnswer | null>;
   basis: Basis;
   group: Grouping;
   hrefFor(next: RecordSearch): string;
+  /** The answer is being read and none is held to show: the rows are placeholders. */
+  loading: boolean;
   search: RecordSearch;
 }) {
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
@@ -94,8 +95,6 @@ export function GroupTable({ answer, basis, group, hrefFor, search }: {
   const figure = (value: PathGroupValue | undefined) => measureValue(value, measure, basis);
   const data = answer.data;
   const stale = answer.isPlaceholderData || (answer.isFetching && !answer.isPending);
-
-  if (answer.isError) return <div className="record-message panel" role="alert">The groups could not be read. <Button variant="ghost" onClick={() => void answer.refetch()}>Retry</Button></div>;
 
   const pivot = Boolean(group.columns);
   // In a pivot, the last of the row's own figures is edged off from the cells that follow.
@@ -126,7 +125,7 @@ export function GroupTable({ answer, basis, group, hrefFor, search }: {
   return <section aria-label="Grouped paths" className="group-section" data-stale={stale || undefined}>
     {/* A table that fits clips, so its headings stick under the toolbar; a wider one scrolls sideways with its first column kept. */}
     <div className="group-scroll" data-scrolls={scrolls || undefined} ref={setScroller}>
-      <table className="group-table" aria-busy={answer.isPending || stale}>
+      <table className="group-table" aria-busy={loading || stale}>
         <thead><tr>
           <th scope="col" aria-sort={ariaSort("value", sort)} title={pivot ? `Rows: ${group.rows}; columns: ${group.columns}` : undefined}><SortButton by="value" label={pivot ? `${keyLeaf(group.rows)} \u2193 · ${keyLeaf(group.columns!)} \u2192` : group.rows} onSort={setSort} sort={sort} /></th>
           <th scope="col" aria-sort={ariaSort("measure", sort)} className={measure.kind === "paths" ? leadEnd("numeric-cell group-total") : "numeric-cell group-total"}><SortButton by="measure" label={pivot ? `All · ${measureLabel(measure)}` : measureLabel(measure)} onSort={setSort} sort={sort} /></th>
@@ -136,7 +135,7 @@ export function GroupTable({ answer, basis, group, hrefFor, search }: {
           {other && <th scope="col" className="numeric-cell" title={`The ${(data!.columns!.total_values - columnValues.length).toLocaleString()} values of ${group.columns} without a column`}>{OTHER}</th>}
         </tr></thead>
         <tbody>
-          {answer.isPending || !data ? Array.from({ length: SKELETON_ROWS }, (_, index) => <tr key={index} aria-hidden><td colSpan={4}><Skeleton className="h-4" style={{ width: `${30 + (index * 17) % 50}%` }} /></td></tr>)
+          {loading || !data ? Array.from({ length: SKELETON_ROWS }, (_, index) => <tr key={index} aria-hidden><td colSpan={4}><Skeleton className="h-4" style={{ width: `${30 + (index * 17) % 50}%` }} /></td></tr>)
             : <>
               {/* A row's total and paths lead its cells, so they stay in view however many columns follow. */}
               <tr className="group-all">
@@ -162,6 +161,6 @@ export function GroupTable({ answer, basis, group, hrefFor, search }: {
         </tbody>
       </table>
     </div>
-    <p className="group-note">{answer.isPending && storageMeasure(measure) ? "Counting the objects under these paths; the first count of a storage can take several seconds." : data ? footnote(group, data, columnValues.length, other) : ""}</p>
+    <p className="group-note">{loading && storageMeasure(measure) ? "Counting the objects under these paths; the first count of a storage can take several seconds." : data ? footnote(group, data, columnValues.length, other) : ""}</p>
   </section>;
 }

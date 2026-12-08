@@ -116,6 +116,8 @@ func writeLiteral(value any, to *strings.Builder) {
 			parts[index] = globEscaper.Replace(part)
 		}
 		to.WriteString("glob " + strconv.Quote(strings.Join(parts, "*")))
+	default:
+		panic(fmt.Sprintf("pathquery: no printer for a %T value", value))
 	}
 }
 

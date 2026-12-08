@@ -43,7 +43,7 @@ function renderTable(grouping: Grouping | ((setGrouping: (next: Grouping) => voi
     const answer = useQuery(groupTableQuery({ storageIDs: ["bk_1"] }, shown));
     return <>
       <button type="button" onClick={() => setGrouping({ ...shown, measure: { kind: "paths" } })}>Measure paths</button>
-      <GroupTable answer={answer} basis="length" group={shown} hrefFor={() => "/"} search={{}} />
+      <GroupTable answer={answer} basis="length" group={shown} hrefFor={() => "/"} loading={answer.isPending} search={{}} />
     </>;
   }
   const root = createRootRoute({ component: Table });

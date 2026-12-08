@@ -643,6 +643,59 @@ it("says no paths match a grouped scope that holds no storage, and shows no tabl
   expect(queries.filter((query) => query.group_by)).toEqual([]);
 });
 
+/** answerWith answers the requests `take` names with its reply, and every other as before. */
+function answerWith(take: (address: string, init?: RequestInit) => Promise<Response | undefined> | Response | undefined) {
+  const served = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => await take(String(input).split("?", 1)[0], init) ?? served(input, init)));
+}
+
+it("says a grouped record could not be loaded when the storage list fails, and Retry reads it", async () => {
+  let failing = true;
+  const { queries } = renderRecord({ search: { machine: "labbox", group: "t:project", measure: "paths" } });
+  answerWith((address) => failing && address === "/api/v1/storage" ? Response.json({ error: { code: "INTERNAL", message: "down", details: {}, request_id: null } }, { status: 500 }) : undefined);
+
+  const alert = await screen.findByText(/The registered record could not be loaded/);
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(queries.filter((query) => query.group_by)).toEqual([]);
+  failing = false;
+  fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+  await within(await screen.findByRole("table")).findByRole("rowheader", { name: "All" });
+  expect(queries.filter((query) => query.group_by).map((query) => query.filter)).toEqual([{ machine: { id: labbox.id } }]);
+});
+
+it("says a grouped read failed with Retry, which asks again", async () => {
+  const { queries } = renderRecord({ queryFailure: new Failure(501, "NOT_IMPLEMENTED"), search: { group: "t:project", measure: "paths" } });
+
+  const alert = await screen.findByText(/The registered record could not be loaded/);
+  expect(screen.queryByRole("table")).toBeNull();
+  const asked = queries.length;
+  fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(queries.length).toBe(asked + 1));
+});
+
+it("says no paths match a grouped query that matches none, and shows no table", async () => {
+  renderRecord({ search: { q: "nothing-is-named-this", group: "t:project", measure: "paths" } });
+
+  expect(await screen.findByText(/No paths match these filters/)).toBeTruthy();
+  expect(screen.queryByRole("table")).toBeNull();
+});
+
+it("shows a grouped table being read for another scope, not the last scope's emptiness", async () => {
+  const { router } = renderRecord({ search: { machine: "gone", group: "t:project", measure: "paths" } });
+  await screen.findByText(/No paths match these filters/);
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  answerWith(async (address) => { if (address === "/api/v1/paths/query") await held; return undefined; });
+  await router.navigate({ to: "/", search: { machine: "labbox", group: "t:project", measure: "paths" } });
+
+  const table = await screen.findByRole("table");
+  expect(table.getAttribute("aria-busy")).toBe("true");
+  expect(screen.queryByText(/No paths match these filters/)).toBeNull();
+  release();
+  await within(table).findByRole("rowheader", { name: "All" });
+});
+
 it("says a grouped search cannot be read, and shows no table", async () => {
   renderRecord({ search: { q: "atlas \\", group: "t:project", measure: "paths" } });
 

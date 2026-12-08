@@ -128,6 +128,34 @@ export function groupTableQuery(filters: RecordFilters, group: Grouping | undefi
   });
 }
 
+/**
+ * GroupedView is the one thing a grouped page shows under its toolbar: the placeholder rows while
+ * something it waits for is being read, the refusal of a search that cannot be read, the failure
+ * of a read with Retry, what the list says of paths that match nothing, or the table.
+ */
+export type GroupedView = "loading" | "unreadable" | "error" | "empty" | "table";
+
+/**
+ * GroupedState is what a grouped page's view follows from: `unreadable`, the search cannot be
+ * split or the server refused it; `listsFailed`, the storage list the scope is read from failed;
+ * `failed`, the table's read failed; `reading`, the table's read, or a list it waits for, is in
+ * flight, which a read not yet asked is; `hasGroups`, the answer held, the last one while another
+ * is read, has a value.
+ */
+export type GroupedState = { unreadable: boolean; listsFailed: boolean; failed: boolean; reading: boolean; hasGroups: boolean };
+
+/**
+ * groupedView chooses the view. A refusal and a failure are said whatever else is held; an answer
+ * with values shows as the table, marked stale while another is read; with none, the page waits
+ * while a read is in flight and says nothing matches only once it has settled.
+ */
+export function groupedView({ unreadable, listsFailed, failed, reading, hasGroups }: GroupedState): GroupedView {
+  if (unreadable) return "unreadable";
+  if (listsFailed || failed) return "error";
+  if (hasGroups) return "table";
+  return reading ? "loading" : "empty";
+}
+
 /** Basis is the size a table shows: a Filesystem's space on disk, else the length of the files. */
 export type Basis = "allocated" | "length";
 
