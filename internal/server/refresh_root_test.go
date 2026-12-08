@@ -191,3 +191,24 @@ func filesystemSettings(t *testing.T, st apiv1.Storage) apiv1.FilesystemSettings
 	}
 	return settings
 }
+
+// refreshAndWaitInUse refreshes the storage slug from its root and waits
+// for that inventory to complete and be the one in use.
+func refreshAndWaitInUse(t *testing.T, serve http.Handler, slug string) apiv1.CreateInventoryResult {
+	t.Helper()
+	var started apiv1.CreateInventoryResult
+	refreshRequestJSON(t, serve, http.MethodPost, "/api/v1/storage/"+slug+"/path/refresh?path=", "", http.StatusAccepted, &started)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var inventory apiv1.Inventory
+		refreshRequestJSON(t, serve, http.MethodGet, "/api/v1/inventories/"+started.Inventory.ID, "", http.StatusOK, &inventory)
+		if inventory.Status == apiv1.InventoryStatusCompleted && inventory.InUse {
+			return started
+		}
+		if (inventory.Status != apiv1.InventoryStatusPending && inventory.Status != apiv1.InventoryStatusRunning) || time.Now().After(deadline) {
+			t.Fatalf("inventory %s is %s (in use: %t), want completed and in use", inventory.ID, inventory.Status, inventory.InUse)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
