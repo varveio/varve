@@ -6,22 +6,38 @@ package sqlite
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
 
 // matchesInGo reports whether some of the request's conditions are checked
 // in Go over the rows SQL selects: effective and missing tags, which SQL
 // could only find by reading every tag of their key for each row, and a
-// PathCondition, whatever fields it reads. Every read of matching rows takes this path when it holds.
+// PathCondition SQL does not check whole. Every read of matching rows
+// takes this path when it holds.
 func matchesInGo(request storage.PathQuery) bool {
-	return len(request.Tags) > 0 || len(request.Filter.TagsMissing) > 0 || request.Filter.Condition != nil
+	return len(request.Tags) > 0 || len(request.Filter.TagsMissing) > 0 || goCondition(request.Filter.Condition) != nil
+}
+
+// goCondition is the condition Go checks on the rows SQL selects: none
+// when SQL checks all of it, as its attribute conjuncts.
+func goCondition(condition storage.PathCondition) storage.PathCondition {
+	if condition == nil {
+		return nil
+	}
+	if _, whole := condition.AttributeConjuncts(); whole {
+		return nil
+	}
+
+	return condition
 }
 
 // loadedTagKeys is each tag key a read of the request's matching rows
@@ -39,16 +55,19 @@ func loadedTagKeys(request storage.PathQuery, extra ...string) []string {
 
 // candidateColumns are the columns a cursor of candidate rows selects
 // after its own, for the PathCondition checked in Go over its rows: the
-// row's own attributes of the keys the condition reads, as one JSON
-// object, and the row's facts when the condition reads them.
+// row's own value of each attribute key the condition reads, and the
+// row's facts when the condition reads them; then, with order, the key of
+// that value sort.
 type candidateColumns struct {
 	condition storage.PathCondition
+	order     *sortOrder
 }
 
 // candidateValues are one row's values of its candidateColumns.
 type candidateValues struct {
-	attributes sql.NullString
+	attributes []sql.NullString
 	facts      factColumns
+	sortKey    any
 }
 
 // attributes reports whether the columns carry the row's attributes.
@@ -69,34 +88,163 @@ func (columns candidateColumns) write(statement *strings.Builder, arguments *[]a
 	if columns.facts() {
 		appendConditionFacts(statement)
 	}
+	if columns.order != nil {
+		statement.WriteString(",\n  ")
+		columns.order.appendKey(statement, arguments)
+	}
 }
 
 // destinations are where a row's columns are scanned into values.
 func (columns candidateColumns) destinations(values *candidateValues) []any {
 	var destinations []any
 	if columns.attributes() {
-		destinations = append(destinations, &values.attributes)
+		values.attributes = make([]sql.NullString, len(columns.condition.AttributeKeys()))
+		for index := range values.attributes {
+			destinations = append(destinations, &values.attributes[index])
+		}
 	}
 	if columns.facts() {
 		destinations = append(destinations, values.facts.destinations()...)
+	}
+	if columns.order != nil {
+		destinations = append(destinations, &values.sortKey)
 	}
 
 	return destinations
 }
 
-// appendConditionAttributes writes the selected column of a candidate
-// cursor that holds, as one JSON object, the row's own attributes of the
-// keys condition reads. It is a primary-key read for each candidate.
+// appendConditionAttributes writes the selected columns of a candidate
+// cursor that hold the row's own value of each key condition reads, as
+// its JSON text. Each is a primary-key read for each candidate.
 func appendConditionAttributes(statement *strings.Builder, arguments *[]any, condition storage.PathCondition) {
-	statement.WriteString(`,
+	for _, key := range condition.AttributeKeys() {
+		statement.WriteString(`,
   (
-    SELECT json_group_object(attribute.key, json(attribute.value_json))
+    SELECT attribute.value_json
     FROM path_attributes AS attribute
     WHERE attribute.storage_pk = paths.storage_pk
       AND attribute.path = paths.path
-      AND attribute.key IN (SELECT value FROM json_each(?))
+      AND attribute.key = ?
   )`)
-	*arguments = append(*arguments, jsonArgument(condition.AttributeKeys()))
+		*arguments = append(*arguments, key)
+	}
+}
+
+// appendAttributeConjuncts keeps the rows that meet each attribute test
+// the filter's condition implies. The rows of the storage that meet one
+// are one uncorrelated set, read once. Each test admits exactly what the
+// condition's leaf does, as values are stored: a number as the float64
+// it was given as, and text with no U+0000.
+func appendAttributeConjuncts(statement *strings.Builder, arguments *[]any, storagePK int64, condition storage.PathCondition) {
+	if condition == nil {
+		return
+	}
+	terms, _ := condition.AttributeConjuncts()
+	for _, term := range terms {
+		statement.WriteString(`
+    AND paths.path IN (
+      SELECT attribute.path
+      FROM path_attributes AS attribute
+      WHERE attribute.storage_pk = ?
+        AND attribute.key = ?`)
+		*arguments = append(*arguments, storagePK, term.Key)
+		appendAttributeTest(statement, arguments, term)
+		statement.WriteString("\n    )")
+	}
+}
+
+// attributeValue and attributeType read an attribute's stored value.
+const (
+	attributeValue = "json_extract(attribute.value_json, '$')"
+	attributeType  = "json_type(attribute.value_json)"
+)
+
+// appendAttributeTest writes what term asks of an attribute's value, as
+// the condition's leaf compares it: a value of another type never meets
+// it. The values of a list are bound as one set of each kind, so a long
+// list stays one shallow expression.
+func appendAttributeTest(statement *strings.Builder, arguments *[]any, term storage.AttributeTerm) {
+	if term.Operator != "" {
+		statement.WriteString("\n        AND " + typeTest(term.Bound) + " AND " + attributeValue + " " + comparisonOperator(term.Operator) + " ?")
+		*arguments = append(*arguments, term.Bound)
+		return
+	}
+	if len(term.Values)+len(term.Globs) == 0 {
+		return
+	}
+
+	var tests []string
+	numbers, texts := []float64{}, []string{}
+	for _, value := range term.Values {
+		switch value := value.(type) {
+		case bool:
+			tests = append(tests, attributeType+" = '"+strconv.FormatBool(value)+"'")
+		case float64:
+			if !math.IsInf(value, 0) && !math.IsNaN(value) {
+				numbers = append(numbers, value)
+			}
+		case string:
+			texts = append(texts, value)
+		default:
+			panic("sqlite: an attribute value is neither a number, text nor a boolean")
+		}
+	}
+	inSet := " AND " + attributeValue + " IN (SELECT value FROM json_each(?)))"
+	if len(numbers) > 0 {
+		tests = append(tests, "("+typeTest(0.0)+inSet)
+		*arguments = append(*arguments, jsonArgument(numbers))
+	}
+	if len(texts) > 0 {
+		tests = append(tests, "("+typeTest("")+inSet)
+		*arguments = append(*arguments, jsonArgument(texts))
+	}
+	if len(term.Globs) > 0 {
+		patterns := make([]string, len(term.Globs))
+		for index, parts := range term.Globs {
+			patterns[index] = globPattern(parts)
+		}
+		tests = append(tests, "("+typeTest("")+" AND EXISTS (SELECT 1 FROM json_each(?) AS pattern WHERE "+attributeValue+" GLOB pattern.value))")
+		*arguments = append(*arguments, jsonArgument(patterns))
+	}
+	if len(tests) == 0 {
+		tests = append(tests, "FALSE")
+	}
+	statement.WriteString("\n        AND (" + strings.Join(tests, " OR ") + ")")
+}
+
+// comparisonOperator is the SQL of a comparison's operator.
+func comparisonOperator(operator string) string {
+	switch operator {
+	case ">", ">=", "<", "<=":
+		return operator
+	}
+	panic("sqlite: an attribute comparison's operator is not one of >, >=, < and <=")
+}
+
+// typeTest admits the stored values of value's type: a number for a
+// float64, and text for a string.
+func typeTest(value any) string {
+	switch value.(type) {
+	case float64:
+		return attributeType + " IN ('integer', 'real')"
+	case string:
+		return attributeType + " = 'text'"
+	}
+	panic("sqlite: an attribute bound is neither a number nor text")
+}
+
+// globEscaper writes text that GLOB reads literally.
+var globEscaper = strings.NewReplacer("*", "[*]", "?", "[?]", "[", "[[]")
+
+// globPattern is the GLOB pattern of a glob's parts: each literal, any
+// text between them.
+func globPattern(parts []string) string {
+	escaped := make([]string, len(parts))
+	for index, part := range parts {
+		escaped[index] = globEscaper.Replace(part)
+	}
+
+	return strings.Join(escaped, "*")
 }
 
 // appendConditionFacts writes the selected columns of a candidate cursor
@@ -175,11 +323,11 @@ func (columns *factColumns) pathFacts() (*storage.PathFacts, error) {
 // the tags loaded for it in direct, which hold its direct tags and from
 // which its effective ones are found, and its candidate columns; nil
 // holds for every row. Its only error is a column that does not decode.
-func conditionHolds(condition storage.PathCondition, resourceType extid.Type, path string, direct directTagIndex, values *candidateValues) (bool, error) {
+func conditionHolds(condition storage.PathCondition, path string, tags *storageTags, values *candidateValues) (bool, error) {
 	if condition == nil {
 		return true, nil
 	}
-	row, err := conditionRow(condition, resourceType, path, direct, values)
+	row, err := conditionRow(condition, path, tags, values)
 	if err != nil {
 		return false, err
 	}
@@ -189,12 +337,12 @@ func conditionHolds(condition storage.PathCondition, resourceType extid.Type, pa
 
 // conditionRow is what condition reads of the row at path, as
 // conditionHolds reads it.
-func conditionRow(condition storage.PathCondition, resourceType extid.Type, path string, direct directTagIndex, values *candidateValues) (storage.ConditionRow, error) {
+func conditionRow(condition storage.PathCondition, path string, tags *storageTags, values *candidateValues) (storage.ConditionRow, error) {
 	row := storage.ConditionRow{Path: path}
 	if keys := condition.TagKeys(); len(keys) > 0 {
 		row.Tags = make(map[string]string, len(keys))
 		for _, key := range keys {
-			if value, found := effectiveTagValue(resourceType, path, direct, key); found {
+			if value, found := tags.value(path, key); found {
 				row.Tags[key] = value
 			}
 		}
@@ -202,15 +350,22 @@ func conditionRow(condition storage.PathCondition, resourceType extid.Type, path
 	if keys := condition.DirectTagKeys(); len(keys) > 0 {
 		row.DirectTags = make(map[string]string, len(keys))
 		for _, key := range keys {
-			if value, set := direct[path][key]; set {
+			if value, set := tags.direct[path][key]; set {
 				row.DirectTags[key] = value
 			}
 		}
 	}
-	// A row with none of the keys carries the empty object, or null.
-	if values.attributes.Valid && values.attributes.String != "{}" {
-		if err := json.Unmarshal([]byte(values.attributes.String), &row.Attributes); err != nil {
-			return storage.ConditionRow{}, fmt.Errorf("decode attributes of %q: %w", path, err)
+	for index, stored := range values.attributes {
+		if stored.Valid {
+			key := condition.AttributeKeys()[index]
+			value, err := decodeAttribute(stored.String)
+			if err != nil {
+				return storage.ConditionRow{}, fmt.Errorf("attribute %q of %q: %w", key, path, err)
+			}
+			if row.Attributes == nil {
+				row.Attributes = make(map[string]any, len(values.attributes))
+			}
+			row.Attributes[key] = value
 		}
 	}
 	if condition.ReadsFacts() {
@@ -222,4 +377,28 @@ func conditionRow(condition storage.PathCondition, resourceType extid.Type, path
 	}
 
 	return row, nil
+}
+
+// decodeAttribute is a stored attribute value as JSON decodes it: text,
+// true, false or a number, which the schema requires it to be.
+func decodeAttribute(stored string) (any, error) {
+	switch stored {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	}
+	if strings.HasPrefix(stored, `"`) {
+		var text string
+		if json.Unmarshal([]byte(stored), &text) != nil {
+			return nil, errors.New("database contains invalid attribute text")
+		}
+		return text, nil
+	}
+	number, err := strconv.ParseFloat(stored, 64)
+	if err != nil {
+		return nil, errors.New("database contains invalid attribute number")
+	}
+
+	return number, nil
 }

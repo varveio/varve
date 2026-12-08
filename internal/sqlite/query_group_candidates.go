@@ -57,7 +57,7 @@ func queryGroupCandidates(ctx context.Context, tx *sql.Tx, resource selectedStor
   version_inventory_id,
   version_manifest_sha256`)
 	arguments := []any{}
-	candidateColumns{filter.Condition}.write(&statement, &arguments)
+	candidateColumns{condition: goCondition(filter.Condition)}.write(&statement, &arguments)
 	statement.WriteString(`
 FROM paths
 WHERE storage_pk = ?`)

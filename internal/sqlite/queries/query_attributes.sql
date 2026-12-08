@@ -22,3 +22,29 @@ CROSS JOIN path_attributes AS attribute
   ON attribute.storage_pk = sqlc.arg(storage_pk)
   AND attribute.path = matched.value
 GROUP BY attribute.key;
+
+-- name: ListAttributeSortKeys :many
+SELECT
+  path,
+  CASE json_type(value_json)
+    WHEN 'true' THEN 'true'
+    WHEN 'false' THEN 'false'
+    ELSE json_extract(value_json, '$')
+  END AS sort_key
+FROM path_attributes
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND key = sqlc.arg(key);
+
+-- name: ListAttributeSortKeysOfPaths :many
+SELECT
+  attribute.path,
+  CASE json_type(attribute.value_json)
+    WHEN 'true' THEN 'true'
+    WHEN 'false' THEN 'false'
+    ELSE json_extract(attribute.value_json, '$')
+  END AS sort_key
+FROM json_each(sqlc.arg(paths)) AS matched
+CROSS JOIN path_attributes AS attribute
+  ON attribute.storage_pk = sqlc.arg(storage_pk)
+  AND attribute.path = matched.value
+  AND attribute.key = sqlc.arg(key);

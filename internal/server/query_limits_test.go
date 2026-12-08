@@ -14,21 +14,22 @@ import (
 
 // TestQueryPathsLongFilters answers the longest queries filter.query
 // takes, with as many values and keys as fit, sorted by path and by a
-// value across a Filesystem and a Bucket, and keeps each tag rule.
+// value across a Filesystem and a Bucket, and keeps each tag rule and
+// each kind of attribute value.
 func TestQueryPathsLongFilters(t *testing.T) {
 	record := newQueryRecord(t)
 	slug, region := "archive", "us-east-1"
 	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
-	record.register(t, "work", "atlas", `,"tags":{"project":"atlas","stage":"raw"},"refresh":false`)
+	record.register(t, "work", "atlas", `,"tags":{"project":"atlas","stage":"raw"},"attributes":{"n":7,"s":"id7"},"refresh":false`)
 	record.register(t, "work", "atlas/runs", `,"tags":{"project":"other"},"refresh":false`)
 	record.register(t, "archive", "runs/", `,"tags":{"project":"atlas","stage":"raw"},"refresh":false`)
-	record.register(t, "archive", "runs/42", `,"refresh":false`)
+	record.register(t, "archive", "runs/42", `,"attributes":{"n":"7","s":"x7"},"refresh":false`)
 
-	// values are as many values as fit in length characters.
-	values := func(length int) string {
+	// values are as many values of format as fit in length characters.
+	values := func(format string, length int) string {
 		var list []string
 		for index := 0; len(strings.Join(list, ","))+8 < length; index++ {
-			list = append(list, fmt.Sprintf("v%d", index))
+			list = append(list, fmt.Sprintf(format, index))
 		}
 		return strings.Join(list, ",")
 	}
@@ -42,11 +43,15 @@ func TestQueryPathsLongFilters(t *testing.T) {
 
 	for _, sort := range []string{"path", "file_size"} {
 		for query, want := range map[string]string{
-			"project:" + values(2000) + ",atlas direct:stage:" + values(2000) + ",raw": "atlas,runs/",
-			"project:" + values(4080) + ",atlas":                                       "atlas,runs/,runs/42",
-			terms("-k%d:*") + " -stage:*":                                              ",",
-			terms("direct:k%d:a") + " direct:stage:raw":                                "",
-			terms("k%d:a") + " project:atlas":                                          "",
+			"project:" + values("v%d", 2000) + ",atlas direct:stage:" + values("v%d", 2000) + ",raw": "atlas,runs/",
+			"project:" + values("v%d", 4080) + ",atlas":                                              "atlas,runs/,runs/42",
+			"@n:" + values("%d", 4090):                                                               "atlas,runs/42",
+			"@s:" + values("id%d", 4090):                                                             "atlas",
+			"@s:" + values("q%d*", 4080) + ",x*":                                                     "runs/42",
+			"@s:" + values("id%d", 4070) + " -path:zz":                                               "atlas",
+			terms("-k%d:*") + " -stage:*":                                                            ",",
+			terms("direct:k%d:a") + " direct:stage:raw":                                              "",
+			terms("k%d:a") + " project:atlas":                                                        "",
 		} {
 			if len(query) > 4096 {
 				t.Fatalf("a query of %d characters", len(query))

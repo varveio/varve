@@ -7,12 +7,15 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/pathquery"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
@@ -243,7 +246,7 @@ func benchmarkScopedQueryWork(b *testing.B, store *Store, id extid.StorageID, re
 		b.ReportAllocs()
 		b.ResetTimer()
 		for iteration := 0; iteration < b.N; iteration++ {
-			rows, err := candidatePathCursor(ctx, tx, selectedStorage{StoragePK: pk, ID: id}, request.Filter)
+			rows, err := candidatePathCursor(ctx, tx, selectedStorage{StoragePK: pk, ID: id}, request.Filter, candidateColumns{condition: request.Filter.Condition})
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -310,4 +313,144 @@ func TestQueryBenchmarkFixture(t *testing.T) {
 	if len(tags) != 2 || tags[0].Path != "" || tags[1].Path != "group00000" || tags[1].Value != "selected" {
 		t.Fatalf("scoped provenance = %+v", tags)
 	}
+}
+
+// BenchmarkQueryPathsRuns times one page of a query by each filter, sort
+// and grouping alone, C01 to C18, and by sorts and conditions combined,
+// X1 to X9, over a record of VARVE_BENCH_PATHS paths, as 100000: 50
+// project folders tagged with one of 20 pipelines, and runs of 40 paths
+// below them, each run tagged with its outcome and holding 39 tasks, each
+// tagged with its kind and carrying a cpu attribute. VARVE_BENCH_DIR keeps
+// the record between runs; it is built on the first.
+func BenchmarkQueryPathsRuns(b *testing.B) {
+	count, _ := strconv.Atoi(os.Getenv("VARVE_BENCH_PATHS"))
+	if count == 0 {
+		b.Skip("VARVE_BENCH_PATHS is the number of paths to time queries over, as 100000")
+	}
+	directory := os.Getenv("VARVE_BENCH_DIR")
+	if directory == "" {
+		directory = b.TempDir()
+	}
+	store, id := openRunsBenchmarkStore(b, filepath.Join(directory, fmt.Sprintf("varve-%d.db", count)), count)
+	defer store.Close()
+
+	condition := func(text string) storage.PathCondition {
+		query, err := pathquery.Parse(text, time.Now())
+		if err != nil || query.Condition == nil {
+			b.Fatalf("condition %q: %v", text, err)
+		}
+		return query.Condition
+	}
+	tags := func(key, value string) map[string][]string { return map[string][]string{key: {value}} }
+	cpu := storage.PathQuery{SortField: storage.PathQuerySortAttribute, SortKey: "cpu"}
+	for _, test := range []struct {
+		name  string
+		query storage.PathQuery
+	}{
+		{"C01_path_order", storage.PathQuery{}},
+		{"C02_sort_registered_at", storage.PathQuery{SortField: storage.PathQuerySortRegisteredAt}},
+		{"C03_sort_attribute", cpu},
+		{"C04_tag_sparse", storage.PathQuery{Tags: tags("pipeline", "pipe03")}},
+		{"C05_tag_runs", storage.PathQuery{Tags: tags("outcome", "failed")}},
+		{"C06_tag_dense", storage.PathQuery{Tags: tags("kind", "task")}},
+		{"C07_tag_runs_sort_attribute", storage.PathQuery{Tags: tags("outcome", "failed"), SortField: cpu.SortField, SortKey: cpu.SortKey}},
+		{"C08_tag_dense_sort_attribute", storage.PathQuery{Tags: tags("kind", "task"), SortField: cpu.SortField, SortKey: cpu.SortKey}},
+		{"C09_tag_missing", storage.PathQuery{Filter: storage.PathFilter{TagsMissing: []string{"outcome"}}}},
+		{"C10_direct_tag", storage.PathQuery{Filter: storage.PathFilter{DirectTags: tags("kind", "file")}}},
+		{"C11_condition_attribute", storage.PathQuery{Filter: storage.PathFilter{Condition: condition("@cpu:>90")}}},
+		{"C12_condition_path", storage.PathQuery{Filter: storage.PathFilter{Condition: condition("path:*/w/t07")}}},
+		{"C13_condition_not_tag", storage.PathQuery{Filter: storage.PathFilter{Condition: condition("-outcome:ok")}}},
+		{"C14_term", storage.PathQuery{Filter: storage.PathFilter{Terms: []string{"t07"}}}},
+		{"C15_groups", storage.PathQuery{GroupKeys: []string{"outcome"}, GroupRecordOnly: true, SkipItems: true}},
+		{"C16_groups_attribute", storage.PathQuery{GroupKeys: []string{"outcome"}, GroupAttributes: []string{"cpu"}, GroupRecordOnly: true, SkipItems: true}},
+		{"C17_summary_tag_sparse", storage.PathQuery{Tags: tags("pipeline", "pipe03"), Summary: true, GroupRecordOnly: true, SkipItems: true}},
+		{"C18_groups_dense", storage.PathQuery{GroupKeys: []string{"kind"}, GroupRecordOnly: true, SkipItems: true}},
+		// A filter by tag under each other sort, the sorts by tag, a
+		// condition that joins an attribute to a tag or a path, and a
+		// filtered view.
+		{"X1_tag_runs_sort_registered_at", storage.PathQuery{Tags: tags("outcome", "failed"), SortField: storage.PathQuerySortRegisteredAt}},
+		{"X2_tag_dense_sort_files", storage.PathQuery{Tags: tags("kind", "task"), SortField: storage.PathQuerySortFileCount}},
+		{"X3_sort_tag_runs", storage.PathQuery{SortField: storage.PathQuerySortTag, SortKey: "outcome"}},
+		{"X4_sort_tag_sparse", storage.PathQuery{SortField: storage.PathQuerySortTag, SortKey: "pipeline"}},
+		{"X5_tag_runs_sort_tag_dense", storage.PathQuery{Tags: tags("outcome", "failed"), SortField: storage.PathQuerySortTag, SortKey: "kind"}},
+		{"X6_condition_attribute_or", storage.PathQuery{Filter: storage.PathFilter{Condition: condition("@cpu:>90 OR outcome:cancelled")}}},
+		{"X7_condition_attribute_and_tag", storage.PathQuery{Filter: storage.PathFilter{Condition: condition("@cpu:>90 (outcome:failed OR path:*t07)")}}},
+		{"X8_tag_sparse_sort_attribute", storage.PathQuery{Tags: tags("pipeline", "pipe03"), SortField: cpu.SortField, SortKey: cpu.SortKey}},
+		{"X9_view_tag_dense", storage.PathQuery{Tags: tags("kind", "task"), GroupKeys: []string{"outcome"}, Summary: true, GroupRecordOnly: true, ListAttributeKeys: true}},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			query := test.query
+			query.Filter.StorageIDs = []extid.StorageID{id}
+			query.Limit = 50
+			benchmarkPathQuery(b, store, query)
+		})
+	}
+}
+
+// openRunsBenchmarkStore opens the record at path, building it first when
+// it has no paths.
+func openRunsBenchmarkStore(b *testing.B, path string, count int) (*Store, extid.StorageID) {
+	b.Helper()
+	ctx := context.Background()
+	store, err := Open(ctx, path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
+	var existing int
+	if err := store.db.QueryRowContext(ctx, "SELECT count(*) FROM paths").Scan(&existing); err != nil {
+		b.Fatal(err)
+	}
+	if existing > 0 {
+		return store, id
+	}
+
+	now := time.Date(2026, 8, 14, 0, 0, 0, 0, time.UTC)
+	disk := testtemp.NewDisk(b)
+	locator := disk.Address.String()
+	if _, _, err := store.CreateFilesystem(ctx, storage.FilesystemRecord{ID: id.Payload, Slug: new("bench"), DeclaredLocator: locator, CurrentLocator: locator, CreatedAt: now, UpdatedAt: now}, testOwnMachine); err != nil {
+		b.Fatal(err)
+	}
+	const projects, perRun = 50, 40
+	writes := make([]storage.RegistrationWrite, 0, 40_000+perRun)
+	flush := func() {
+		if _, err := store.ApplyRegistrationsAtomically(ctx, id, writes, now); err != nil {
+			b.Fatal(err)
+		}
+		writes = writes[:0]
+	}
+	for project := range projects {
+		writes = append(writes, storage.RegistrationWrite{Path: fmt.Sprintf("p%03d", project), Input: storage.RegisterPathInput{Tags: map[string]string{"pipeline": fmt.Sprintf("pipe%02d", project%20)}}})
+	}
+	for run := range count / perRun {
+		outcome := "ok"
+		switch {
+		case run%20 == 0:
+			outcome = "cancelled"
+		case run%20 < 4:
+			outcome = "failed"
+		}
+		runPath := fmt.Sprintf("p%03d/r%06d", run%projects, run)
+		writes = append(writes, storage.RegistrationWrite{Path: runPath, Input: storage.RegisterPathInput{Tags: map[string]string{"outcome": outcome}}})
+		for task := 1; task < perRun; task++ {
+			kind := "task"
+			if task%4 == 0 {
+				kind = "file"
+			}
+			attributes := map[string]storage.AttributeValue{"cpu": float64((run*31+task*17)%1000) / 10}
+			if task%10 == 0 {
+				attributes["exit"] = float64(137)
+			}
+			writes = append(writes, storage.RegistrationWrite{Path: fmt.Sprintf("%s/w/t%02d", runPath, task), Input: storage.RegisterPathInput{Tags: map[string]string{"kind": kind}, Attributes: attributes}})
+		}
+		if len(writes) >= 40_000 {
+			flush()
+		}
+	}
+	flush()
+	if _, err := store.db.ExecContext(ctx, "ANALYZE"); err != nil {
+		b.Fatal(err)
+	}
+
+	return store, id
 }
