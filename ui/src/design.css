@@ -249,8 +249,7 @@
   .tag-action, .tag-remove { position: relative; }
   .tag-action::after, .tag-remove::after { content: ""; position: absolute; inset: -12px 0; }
   .tag-remove::after { inset: -12px; }
-  .tags-field .tag-row { row-gap: 8px; }
-  .tags-field .tag-row > .add-entry { margin-block: -11px; }
+  .machine-tags .tag-row { row-gap: 8px; }
   .tag-overflow-trigger { height: auto; min-height: 44px; margin-block: -13px; }
   .location-breadcrumb a { min-height: 44px; display: inline-flex; align-items: center; margin-block: -8px; }
 }
@@ -299,10 +298,8 @@
 .folder-row a.path-link::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
 .path-list-row .copy-selector { opacity: 0; transition: opacity 80ms; margin-block: -2px; }
 .path-list-row:is(:hover, :focus-within, [data-selected]) .copy-selector { opacity: 1; }
-/* A pointer presses the row itself; Details is the keyboard and screen-reader route. It is the row's last
-   control and shows at the row's right end only while focused, so it costs the path no width. */
-.path-list-row .row-details:not(:focus) { position: absolute; width: 1px; height: 1px; min-height: 0; min-width: 0; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
-.path-list-row .row-details:focus { position: absolute; top: 6px; right: 12px; width: 24px; height: 24px; min-height: 0; min-width: 0; margin: 0; background-color: var(--background); color: var(--secondary-text); }
+/* A pointer presses the row itself; Details, the keyboard and screen-reader route, ends its path's line at every width. */
+.path-list-row .row-details { margin: -2px 0 -2px auto; color: var(--secondary-text); }
 /* Line 2: the description on one line, and "+N tags" after it while Show tags is off. Line 3, with Show tags on: the chips that fit. */
 .path-detail { display: flex; align-items: center; gap: 6px; min-width: 0; height: 20px; margin-top: 2px; overflow: hidden; white-space: nowrap; font-size: 14px; line-height: 20px; color: var(--secondary-text); }
 .path-note { flex: none; font-size: 12px; color: var(--dim); }
@@ -396,7 +393,7 @@
 @media (max-width: 768px), (pointer: coarse) {
   .sort-control { min-height: 44px; }
   a.path-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
-  /* A touch on a registered row opens its inspector, whose Open location is the 44 px route to the path; the
+  /* A touch on a registered row opens its card, whose Open is the 44 px route to the path; the
      path and age links stay for the keyboard. Inline controls keep 44 px hit areas without growing the row. */
   .path-list-row a.path-link { display: inline; min-height: 0; min-width: 0; }
   .path-list-row[data-inspectable] :is(a.path-link, a.age-cell) { pointer-events: none; }
@@ -408,7 +405,7 @@
   .path-list-header { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
   .path-list-header > :not(.sort-header) { display: none; }
   .path-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
-  .path-list-row > :not(.path-identity):not([data-label="Size"]):not(.row-details) { display: none; }
+  .path-list-row > :not(.path-identity):not([data-label="Size"]) { display: none; }
   .path-list-row > [data-label="Size"] { grid-column: 2; grid-row: 1; }
   .path-tag-line, .path-detail .tag-overflow-trigger { display: none; }
   .path-detail:not(:has(.path-description)) { display: none; }
@@ -516,7 +513,11 @@
 .filter-range { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; padding: 12px 8px; }
 /* A segment that does not fit takes the next line, so every view stays wholly visible. */
 /* A view control's row; the Overview's measure switch ends it at the right and wraps under it when narrow. */
-.view-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.view-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; container: view-row / inline-size; }
+/* Beside the tabs, a measure and Views, Reset view's words would push the row onto two lines. */
+@container view-row (max-width: 819px) {
+  .view-row-end:has(> .segmented) .reset-view-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+}
 .view-row-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 /* Pinned views: cards on the Overview, the Views menu in the tab row, and the Pin dialog. */
 /* Pinned views: one line of cards above a storage's registered paths, the rest behind +N. */
@@ -583,15 +584,45 @@
   .location-name:is(:hover, :focus-within) .copy-selector { opacity: 1; }
 }
 @media (max-width: 768px), (pointer: coarse) { .location-name .copy-selector { margin-block: -12px; } }
-/* A location's description and tags share one line; an open editor takes the line's width. */
-.meaning-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
-.meaning-separator { font-size: 14px; line-height: 20px; color: var(--secondary-text); }
-.meaning-line:has(.metadata-editing, .description-input) { flex-direction: column; align-items: stretch; }
-.meaning-line:has(.metadata-editing, .description-input) > .meaning-separator { display: none; }
 /* While the path is read, its header keeps a described path's height, so the page does not shift when it comes:
-   its meaning and facts lines under the title row, or the whole header where no title row shows yet. */
+   its lines under the title row, or the whole header where no title row shows yet. */
 .location-header > .loading-region { min-height: 72px; padding: 0; }
 .location-header > .loading-region:first-child { min-height: 116px; }
+/* A registered path's page: About, its record, sits beside the contents where the page is wide
+   enough, else above them; About in the title row puts it above them at any width. The DOM order
+   is About then the contents at every width. A path with no About yet, or none, is "none". */
+.location-page { container: location / inline-size; }
+.location-body { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.about { position: relative; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.about-title { font-size: 15px; line-height: 20px; font-weight: 600; }
+/* In About a section's pencil follows its heading, however wide About is. */
+.about .record-section-head .record-edit { margin-left: 0; }
+/* Skip to contents is About's first stop for the keyboard, shown only while it has focus. */
+.about-skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.about-skip { align-self: flex-start; }
+.about-toggle { display: none; }
+.about-toggle[aria-pressed="true"] { background: var(--chip); color: var(--foreground); box-shadow: inset 0 0 0 1px var(--foreground); }
+/* Above the contents from 720 px, About is two columns up to 960 px wide: what the path is, its
+   figures and tags on the left, its attributes on the right. A registered file's page is this alone. */
+.location-body > .about { max-width: 960px; }
+@container location (min-width: 720px) {
+  .location-body > .about { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 32px; align-items: start; }
+  .location-body > .about > * { grid-column: 1; }
+  .location-body > .about > :is(.about-title, .about-skip) { grid-column: 1 / -1; }
+  .location-body > .about > [data-section="attributes"] { grid-column: 2; grid-row: 2 / span 4; }
+}
+@container location (min-width: 1040px) {
+  .about-toggle { display: inline-flex; }
+  .location-body:not([data-about]) { display: grid; grid-template-columns: minmax(0, 1fr) 340px; column-gap: 32px; align-items: start; }
+  .location-body:not([data-about]) > * { grid-row: 1; grid-column: 1; }
+  /* The column keeps in view and scrolls on its own; it always holds a control, so the keyboard reaches
+     its scroll. Its padding keeps a focus ring at its edge whole. */
+  .location-body:not([data-about]) > .about { display: flex; align-items: stretch; grid-column: 2; position: sticky; top: 16px; max-width: none; max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; margin-inline: -6px; padding: 0 6px 6px; }
+}
+/* On a phone a folded section shows only its heading and Show all, which counts its rows. */
+@container location (max-width: 599px) {
+  .record-section[data-folded] > :is(.record-list, .record-legend) { display: none; }
+}
 .location-unregistered { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .facts-label { font-size: 13px; line-height: 18px; color: var(--dim); }
 .disclosure { display: flex; align-items: center; gap: 4px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--secondary-text); min-height: 32px; list-style: none; cursor: pointer; width: fit-content; }
@@ -602,33 +633,26 @@ details[open] > .disclosure svg { transform: rotate(90deg); }
 
 /* One editor recipe: description, tags and attributes edit where they rest, at most 640 px wide. */
 .description-field, .metadata-editor, .metadata-editing { max-width: 640px; min-width: 0; }
-.description-trigger { display: flex; align-items: flex-start; gap: 8px; width: calc(100% + 16px); min-height: 28px; margin: -4px -8px; padding: 4px 8px; border-radius: 8px; background: transparent; color: var(--foreground); font-size: 14px; line-height: 20px; text-align: left; }
-.description-trigger:hover { background: var(--hover); }
+.description-field { display: flex; flex-direction: column; gap: 4px; }
+.description-field > .add-entry { align-self: flex-start; }
+.description-line { display: flex; align-items: flex-start; gap: 4px; }
+.description-line > .record-edit { margin-left: 0; }
+.description-static { margin: 0; font-size: 14px; line-height: 20px; }
 .description-text, .description-static { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
-.description-field[data-clamp] { position: relative; display: flex; align-items: flex-end; gap: 4px; }
-/* A clamped description's "more" ends its second line, over the text it hides, which fills that line. */
-.description-field[data-clamp] > .description-more[aria-expanded="false"] { position: absolute; right: 0; bottom: 0; height: 20px; min-height: 0; padding-left: 28px; background: linear-gradient(to right, transparent, var(--background) 24px); }
-/* An editable description's text stops short of its pencil (14 px and an 8 px gap). */
-.description-field[data-clamp]:has(> .description-trigger) > .description-more[aria-expanded="false"] { right: 22px; }
-.meaning-line:has(.description-more) > .meaning-separator { display: none; }
-.description-field[data-clamp] > .description-trigger, .description-field[data-clamp] > .description-static { flex: 1; min-width: 0; }
+/* A clamped text ends its last line in an ellipsis; "more" follows under it. */
 .description-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.description-more { flex: none; padding: 0 2px; font-size: 13px; line-height: 20px; color: var(--secondary-text); text-decoration: underline; text-underline-offset: 2px; }
+.description-clamped.clamp-3 { -webkit-line-clamp: 3; }
+.description-clamped.clamp-4 { -webkit-line-clamp: 4; }
+.description-more { align-self: flex-start; flex: none; padding: 0 2px; font-size: 13px; line-height: 20px; color: var(--secondary-text); text-decoration: underline; text-underline-offset: 2px; }
 .description-more:hover { color: var(--foreground); }
-.description-pencil { width: 14px; height: 14px; margin-top: 3px; flex-shrink: 0; color: var(--dim); }
-/* A written description reveals its pencil on hover or keyboard focus; an empty one and touch screens always show it. */
-@media (hover: hover) and (pointer: fine) {
-  .description-trigger:not([data-empty]) .description-pencil { opacity: 0; transition: opacity 80ms; }
-  .description-trigger:hover .description-pencil, .description-trigger:focus-visible .description-pencil { opacity: 1; }
-}
-/* The right padding stands in for the resting pencil, so the text keeps its line breaks. */
-.description-field .description-input { width: calc(100% + 16px); min-height: 28px; margin: -4px -8px; padding: 3px 29px 3px 7px; font-size: 14px; line-height: 20px; }
+/* The textarea's text starts where the description's did. */
+.description-field .description-input { width: calc(100% + 16px); min-height: 28px; margin: -4px -8px; padding: 3px 7px; font-size: 14px; line-height: 20px; }
 .description-field .editor-actions { margin-right: -8px; }
 .editor-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .editor-actions .meta { color: var(--dim); }
 .metadata-editing { display: flex; flex-direction: column; gap: 12px; }
-/* The header's chips and "+ Add tag" wrap as one row. */
-.tags-field .tag-row .tag-row { display: contents; }
+/* A machine's chips and its Edit wrap as one row. */
+.machine-tags .tag-row .tag-row { display: contents; }
 .filesystems-below { margin: 4px 0 0; max-width: 640px; }
 /* A location's one header line: one fact, figures in ink; its links are words in the line. */
 .header-line { margin: 0; font-size: 14px; line-height: 20px; color: var(--secondary-text); overflow-wrap: anywhere; }
@@ -655,6 +679,41 @@ button.metadata-value:hover { background: var(--hover); }
 .metadata-source { font-size: 13px; color: var(--dim); }
 .metadata-remove { margin-left: auto; color: var(--secondary-text); }
 
+/* A path's record, the same in its card and on its page: titled sections of dl rows. A key keeps one
+   line, whole in its title. A long value takes its own line under its key. */
+.record-section { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.record-section-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.record-section-head h3 { font-size: 14px; line-height: 20px; font-weight: 500; }
+.record-tally { font-weight: 400; color: var(--secondary-text); font-variant-numeric: tabular-nums; }
+.record-edit { margin-left: auto; color: var(--secondary-text); }
+/* The inherited tags' sources, one item each, an item never broken across lines. */
+.record-legend { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.record-legend > li { display: inline-flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+.record-legend-icon, .record-inherited svg { width: 14px; height: 14px; flex: none; color: var(--dim); }
+/* Every dl of a record has one key column, so values line up across its sections and groups. */
+.record-rows { display: grid; grid-template-columns: min(45%, 200px) minmax(0, 1fr); column-gap: 16px; margin: 0; min-width: 0; }
+.record-row { display: contents; }
+.record-row dt { min-width: 0; padding: 4px 0; font-size: 13px; line-height: 20px; color: var(--secondary-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.record-row dd { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 0 6px; min-width: 0; margin: 0; padding: 4px 0; font-size: 14px; line-height: 20px; overflow-wrap: break-word; }
+.record-row[data-long] > * { grid-column: 1 / -1; }
+.record-row[data-long] dt { padding-bottom: 0; white-space: normal; overflow-wrap: anywhere; }
+.record-row[data-long] dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; padding-top: 0; }
+.record-row[data-long] dd > * { grid-column: 2; grid-row: 1; }
+.record-row[data-long] dd > .record-inherited { grid-row: 2; }
+.record-row[data-long] dd > :is(.record-long, .description-more) { grid-column: 1; justify-self: start; }
+.record-row[data-long] dd > .description-more { grid-row: 2; }
+/* A tag's value finds the paths with the same value: ink, underlined quietly. */
+.record-filter { color: var(--foreground); text-decoration-line: underline; text-decoration-color: var(--divider); text-underline-offset: 3px; }
+.record-filter:hover { text-decoration-color: currentColor; }
+.record-row dd .font-mono { font-size: 13px; }
+.record-long.font-mono { white-space: pre-wrap; }
+.record-long.record-shortened { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.record-group-head { padding-top: 8px; font-size: 13px; line-height: 20px; font-weight: 500; }
+.record-group .record-row dt, .record-group .record-row[data-long] dd { padding-left: 12px; }
+.record-inherited { display: inline-flex; align-items: center; height: 20px; }
+.record-more { align-self: flex-start; margin-left: -8px; }
+.record-section > .add-entry { align-self: flex-start; }
+
 [data-slot="sheet-content"][data-side="inspector"] { inset: auto 0 0 0; max-height: 92dvh; gap: 0; border-radius: 12px 12px 0 0; box-shadow: 0 0 0 1px var(--divider), var(--popup-shadow); overflow: hidden; }
 [data-slot="sheet-content"][data-side="inspector"][data-starting-style], [data-slot="sheet-content"][data-side="inspector"][data-ending-style] { transform: translateY(2.5rem); }
 /* The page stays legible beside the wide inspector, so its row keeps its context; an outside press closes it. */
@@ -662,19 +721,17 @@ button.metadata-value:hover { background: var(--hover); }
 /* A pointer open focuses the sheet itself; it is a container, not a control, so it shows no ring. */
 [data-slot="sheet-content"][data-side="inspector"]:focus-visible { outline: none; }
 .inspector-header { display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 4px 20px; }
-.inspector-trail { flex: 1; min-width: 0; padding-top: 5px; font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
+/* The trail is one line, its path shortened in the middle; a phone has room only for the title. */
+.inspector-trail { flex: 1; min-width: 0; padding-top: 5px; font-size: 13px; line-height: 18px; color: var(--secondary-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 599px) { .inspector-trail { visibility: hidden; } }
 .inspector-controls { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .inspector-body { display: flex; flex-direction: column; gap: 20px; flex: 1; min-height: 0; padding: 4px 20px 24px; overflow-y: auto; }
-.inspector-title-row { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
-.inspector-title { min-width: 0; font-family: var(--font-mono); font-variant-ligatures: none; font-size: 16px; line-height: 24px; font-weight: 500; overflow-wrap: anywhere; }
-.inspector-open { font-size: 13px; line-height: 18px; white-space: nowrap; text-decoration-line: none; }
-.inspector-open:hover { text-decoration-line: underline; }
-.inspector-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.inspector-section h3 { font-size: 14px; line-height: 20px; font-weight: 500; }
+.inspector-title { min-width: 0; font-size: 16px; line-height: 24px; font-weight: 550; overflow-wrap: anywhere; }
 .inspector-disclosure .facts-grid { margin-top: 8px; }
-/* Beside the open inspector, the page reflows into the width left of it: the list shrinks, it is not covered. */
+/* Beside the open inspector, the page reflows into the width left of it: the list shrinks, it is not covered.
+   A page with About beside its contents keeps its layout, and the card covers About, the record it stands in for. */
 @media (min-width: 1200px) {
-  body:has([data-slot="sheet-content"][data-side="inspector"]) .app-main { margin-right: min(560px, 100vw); }
+  body:has([data-slot="sheet-content"][data-side="inspector"]) .app-main:not(:has(.location-body:not([data-about]))) { margin-right: min(560px, 100vw); }
 }
 @media (min-width: 600px) {
   .inspector-overlay { background: transparent; }
@@ -682,8 +739,7 @@ button.metadata-value:hover { background: var(--hover); }
   [data-slot="sheet-content"][data-side="inspector"][data-starting-style], [data-slot="sheet-content"][data-side="inspector"][data-ending-style] { transform: translateX(2.5rem); }
 }
 @media (max-width: 768px), (pointer: coarse) {
-  .description-trigger, button.metadata-value, .inspector-open { min-height: 44px; }
-  .inspector-open { display: inline-flex; align-items: center; }
+  button.metadata-value, .inspector-controls > *, .record-edit, .record-more { min-height: 44px; }
   .metadata-row dt { padding-block: 13px; }
 }
 .empty-region { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 32px 20px; text-align: center; }
@@ -719,7 +775,12 @@ button.metadata-value:hover { background: var(--hover); }
 .contents-table th.contents-actions { width: 52px; }
 .contents-table .contents-unreadable { text-align: center; }
 .contents-table td { --line: var(--row-divider); height: 36px; padding-block: 0; vertical-align: middle; white-space: nowrap; }
-/* Name and About are one line each, cut with an ellipsis; About's count of registered paths ends it. */
+/* Name and Description are one line each, cut with an ellipsis; Description's count of registered paths ends it.
+   A listing with nothing to say there, no description, mark, count or note, narrows it to its Register
+   buttons, and has no Description column where it has none of those either. */
+.contents-table:not(:has(td.contents-about > :not(.contents-register))) :is(td, th).contents-about { width: 1%; max-width: none; }
+.contents-table:not(:has(td.contents-about > :not(.contents-register))) .contents-about-label { display: none; }
+.contents-table:not(:has(td.contents-about > *)) .contents-about { display: none; }
 .contents-table td.contents-name { width: 35%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .contents-table td.contents-about { width: 45%; max-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--secondary-text); }
 .contents-about > * + * { margin-left: 6px; }
@@ -741,7 +802,7 @@ button.metadata-value:hover { background: var(--hover); }
 .row-mark { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--secondary-text); vertical-align: middle; }
 .row-mark svg { width: 14px; height: 14px; }
 a.row-mark:hover, button.row-mark:hover { color: var(--foreground); }
-/* Up to 768 px About narrows to the bookmark or Register beside the name, and a name cuts with an ellipsis. */
+/* Up to 768 px Description narrows to the bookmark or Register beside the name, and a name cuts with an ellipsis. */
 @media (max-width: 768px) {
   .contents-table td.contents-name { width: 100%; }
   .contents-table :is(td, th).contents-about { width: 1%; max-width: none; }
@@ -1130,7 +1191,6 @@ a.setup-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 768px), (pointer: coarse) {
   .summary-toggle, .summary-more, .summary-layout summary { min-height: 44px; }
 }
-.location-facts .header-fact-value { color: var(--foreground); font-variant-numeric: tabular-nums; }
 .inline-link-icon { display: inline; margin-left: 2px; vertical-align: -1px; }
 
 /* Scope strip: one line under a view's tabs, where · what · from where. */

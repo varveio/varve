@@ -127,6 +127,16 @@ async function sendBody<T>(method: "POST" | "PATCH", mediaType: string, url: str
   return send<T>(url, { method, headers: { "content-type": mediaType }, body: json }, signal);
 }
 
+let readOnlyHandler = () => {};
+
+/**
+ * whenRefusedReadOnly sets what the page does when the server refuses a request as read-only
+ * (403 `READ_ONLY`): a server restarted with `--read-only` since the page read the record.
+ */
+export function whenRefusedReadOnly(handler: () => void): void {
+  readOnlyHandler = handler;
+}
+
 type ConnectionState = "connecting" | "connected" | "offline";
 
 let connectionState: ConnectionState = "connecting";
@@ -177,6 +187,7 @@ async function send<T>(url: string, init: { method?: string; headers?: Record<st
     // The browser's bridge answers 502 UNAVAILABLE when it cannot reach Varve: no contact either.
     reportConnection(response.status === 502 && refused?.code === "UNAVAILABLE" ? "offline" : "connected");
   }
+  if (refused?.code === "READ_ONLY") readOnlyHandler();
   if (refused) throw new APIFailure(refused, response.status);
   if (answer === undefined) throw failure("INTERNAL", "The server's answer is not JSON", response.status);
 

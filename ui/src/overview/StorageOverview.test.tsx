@@ -16,10 +16,10 @@ import type { SizeBand } from "../record/query";
 import { StorageLocationPage } from "../location/LocationPage";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { AddTagProvider } from "../paths/addTag";
-import { TagsField } from "../paths/TagsField";
+import { TagsPart } from "../paths/PathRecord";
 import { machineFilesystems } from "../storage/machines";
 import { entryPage, folder } from "../test/overview-page";
-import { archive, archiveRoot, devbox, Failure, fakeAPI, page, record, work } from "../test/v1";
+import { archive, archiveRoot, devbox, Failure, fakeAPI, page, readOnlyRecord, record, work } from "../test/v1";
 import { archiveOverview, atlasUsage, directFiles, measure, usageChild, unpricedCost, workUsage as workUsageFixture } from "../test/v1-usage";
 import { registered } from "../test/v1-record";
 import { MeasureSwitch, StorageOverview } from "./StorageOverview";
@@ -83,14 +83,16 @@ function renderOverview(answers: Record<string, unknown>, {
     if (locationPage) return <TooltipProvider><StorageLocationPage location={{ kind, relativePath, resource }} now={Date.now} search={current} /></TooltipProvider>;
     const page = <>
       <MeasureSwitch base="/s/archive" relativePath={relativePath} search={current} storageID={resource.id} />
-      <StorageOverview capabilities={[]} controls={controls} kind={kind} machine={machine} relativePath={relativePath} resource={resource} search={current} showPatterns={filePatterns} />
+      <StorageOverview controls={controls} kind={kind} machine={machine} relativePath={relativePath} resource={resource} search={current} showPatterns={filePatterns} />
     </>;
     return header === undefined ? page : <AddTagProvider>{header}{page}</AddTagProvider>;
   };
   const query = new URLSearchParams(search).toString();
   const router = createRouter({ routeTree: createRootRoute({ component: Page, validateSearch: parseRecordSearch }), history: createMemoryHistory({ initialEntries: [`${address}${query ? `?${query}` : ""}`] }), trailingSlash: "preserve" });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
-  if (filePatterns) client.setQueryData(machineKeys.record, { ...record, server: { features: ["file-patterns"] } });
+  // The app has read the record before it shows an Overview, so the Overview does not read it.
+  client.setQueryDefaults(machineKeys.record, { staleTime: Infinity });
+  client.setQueryData(machineKeys.record, filePatterns ? { ...record, server: { features: ["file-patterns"] } } : record);
   for (const [key, value] of cached) client.setQueryData(key, value);
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 
@@ -883,6 +885,11 @@ it("measures by files where the URL asks, keeps the measure on every drill-down,
   expect(within(switcher).getAllByRole("button").map((button) => button.textContent)).toEqual(["Size", "Files"]);
   await user.click(within(switcher).getByRole("button", { name: "Size" }));
   await waitFor(() => expect(router.state.location.search).toEqual({ view: "overview" }));
+
+  // One tab stop: the arrows move between the measures.
+  expect(within(switcher).getAllByRole("button").map((button) => button.tabIndex)).toEqual([0, -1]);
+  await user.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(within(switcher).getByRole("button", { name: "Files" }));
 });
 
 it("reads a Cost the URL asks for as Size", async () => {
@@ -1353,7 +1360,7 @@ it("groups the registered paths here by tag in one read, linking each value to R
   }, { relativePath: "atlas/" });
 
   const project = await screen.findByRole("region", { name: "Tag project" });
-  const tags = screen.getByRole("region", { name: "Tags" });
+  const tags = screen.getByRole("region", { name: /^Tags by / });
   // In the record's count of the registered paths here asks no group.
   const posts = fetcher.mock.calls.filter((call) => String(call[0]).startsWith("/api/v1/paths/query") && String((call as unknown as [string, RequestInit])[1].body).includes("group_by"));
   expect(posts.map((call) => JSON.parse(String((call as unknown as [string, RequestInit])[1].body)))).toEqual([
@@ -1515,6 +1522,16 @@ it("offers to tag a registered path when none here has a tag", async () => {
   expect(await screen.findByText("No tags on the registered paths below here yet.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Tag a registered path" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths");
   expect(fetcher.mock.calls.filter((call) => String(call[0]).startsWith("/api/v1/paths/query") && String((call as unknown as [string, RequestInit])[1].body).includes("group_by"))).toHaveLength(1);
+
+  // A read-only server does not invite the visitor to tag.
+  cleanup();
+  renderOverview({
+    [`/api/v1/storage/${archive.id}/usage`]: atlasUsage,
+    "/api/v1/tag-keys": tagKeys,
+    "/api/v1/paths/query": { ...tagGroups, groups: { project: tagGroups.groups.owner, lifecycle: tagGroups.groups.owner, owner: tagGroups.groups.owner } },
+  }, { cached: [[machineKeys.record, readOnlyRecord]], relativePath: "atlas/" });
+  expect(await screen.findByText("No tags on the registered paths below here yet.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Tag a registered path" })).toBeNull();
 });
 
 /** tenFiles is atlas/ holding ten files, 1,000 B, with no storage class recorded. */
@@ -2089,6 +2106,20 @@ it("marks class and file-tag costs for truncated coverage only when it adds a bo
   }
 });
 
+it("ends the last bar's link at the listing's end, so it counts the files the bar does", async () => {
+  const bins = [
+    { start: "2026-10-01T00:00:00Z", end: "2026-11-01T00:00:00Z", subtree: measure(4, 400) },
+    { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z", subtree: measure(6, 600) },
+  ];
+  renderAnalysed({ timeline: { resolution: "month", bins, older: measure(0, 0), undated_count: 1 } }, {}, { ...tenFiles, observed_at: "2026-11-24T03:10:00Z" });
+
+  const columns = await screen.findByRole("group", { name: "Files by month of last modification" });
+  const query = (name: RegExp) => new URL(within(columns).getByRole("link", { name }).getAttribute("href") ?? "", "http://test").searchParams.get("o.q");
+  expect(query(/^Oct 2026/)).toBe("modified:>=2026-10-01 modified:<2026-11-01");
+  // A file dated after the listing's end is no bar's, but a bound at the calendar's end would take it.
+  expect(query(/^Nov 2026/)).toBe("modified:>=2026-11-01 modified:<=2026-11-24T03:10:00Z");
+});
+
 it("zooms into a timeline bar beside a bound typed, and links the files older than the first", async () => {
   const bins = [
     { start: "2026-09-01T00:00:00Z", end: "2026-10-01T00:00:00Z", subtree: measure(4, 400) },
@@ -2113,7 +2144,7 @@ it("leads with tags that split the files and folds the rest into one line", asyn
   renderAnalysed();
 
   await screen.findByRole("heading", { name: "kind" });
-  const tags = screen.getByRole("region", { name: "Tags" });
+  const tags = screen.getByRole("region", { name: /^Tags by / });
   expect(within(tags).getByText(/Every file:/).textContent).toContain("project demo");
   expect(within(tags).queryByRole("heading", { name: "project" })).toBeNull();
 });
@@ -2170,14 +2201,6 @@ it("sends the bar's query to the server, its terms the bar's pills, and drops on
   await waitFor(() => expect(router.state.location.search).toMatchObject({ "o.q": query.slice("kind:dataset ".length), "o.res": "day" }));
 });
 
-it("reads an earlier address's filters as the bar's query, and asks the server the same", async () => {
-  const { fetcher } = renderAnalysed({}, { "o.t.kind": "dataset", "o.size": ">=64 MiB", "o.type": "", "o.from": "2026-10-01T00:00:00Z", "o.before": "2026-11-01T00:00:00Z" });
-
-  const query = "kind:dataset file_size:>=64MiB -ext:* modified:>=2026-10-01T00:00:00Z modified:<2026-11-01T00:00:00Z";
-  await waitFor(() => expect(analysisCalls(fetcher).map((url) => url.searchParams.get("query"))).toEqual([query]));
-  expect(screen.getAllByTestId("query-pill").map((pill) => pill.title)).toEqual(query.split(" "));
-});
-
 it("keeps filters when drilling into a folder", async () => {
   renderAnalysed({}, { "o.q": "kind:dataset" });
 
@@ -2200,13 +2223,13 @@ it("says so when no file matches the filter, with a way to clear it, and offers 
   expect(notice.textContent).toBe("No files here match the filter. Clear the filter");
   const clear = new URL(within(notice).getByRole("link", { name: "Clear the filter" }).getAttribute("href")!, "http://test");
   expect([clear.searchParams.has("o.q"), clear.searchParams.get("view")]).toEqual([false, "overview"]);
-  expect(screen.queryByRole("region", { name: "Tags" })).toBeNull();
+  expect(screen.queryByRole("region", { name: /^Tags by / })).toBeNull();
   expect(screen.queryByRole("button", { name: "Add a tag" })).toBeNull();
 });
 
 it("says no matching file has a tag, rather than offering one, under a filter", async () => {
   renderAnalysed({ tags: [] }, { "o.q": "ext:tmp" });
-  const tags = await screen.findByRole("region", { name: "Tags" });
+  const tags = await screen.findByRole("region", { name: /^Tags by / });
   expect(within(tags).getByText("No file that matches the filter has a tag.")).toBeTruthy();
   expect(within(tags).queryByRole("button", { name: "Add a tag" })).toBeNull();
 });
@@ -2306,7 +2329,7 @@ it("keeps a failed filtered machine read on the machine even when the root volum
   const { fetcher } = renderOverview({
     [machineOverviewURL]: new Failure(501, "NOT_IMPLEMENTED"),
     [rootOverviewURL]: analysisOf(root, panelsOf()),
-  }, { ...machinePage, search: { view: "overview", "o.type": "" } });
+  }, { ...machinePage, search: { view: "overview", "o.q": "-ext:*" } });
 
   expect(await screen.findByText("NOT_IMPLEMENTED:")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Totals" })).toBeNull();
@@ -2357,7 +2380,7 @@ it("puts Folders, with no age bars, legend or measure switch, beside Tags, then 
   const panels = [folders, ...[1, 2, 3, 4, 5].map((step) => [...Array(step)].reduce((element: Element) => element.nextElementSibling!, folders))];
   expect(panels.map((panel) => [panel.getAttribute("aria-label"), panel.getAttribute("data-span")])).toEqual([
     ["Folders", "8"],
-    ["Tags", null],
+    ["Tags by size", null],
     ["Last modified", null],
     ["File size", null],
     ["What the files are", null],
@@ -2583,10 +2606,10 @@ it("keeps What the files are's heading, with its tabs beside it", async () => {
   expect(heading.nextElementSibling).toBe(within(what).getByRole("group", { name: "What the files are" }));
 });
 
-it("with no tagged file offers the header's tag editor, returning focus on cancel, else Registered paths", async () => {
+it("with no tagged file offers the tag editor of the page's About, returning focus on cancel, else Registered paths", async () => {
   // A key whose files all lack a value carries no tag, whatever its rounded share.
   const untagged = [{ key: "kind", values: [], other: amountOf(0, 0), none: amountOf(10, 1000), distinct: 0 }];
-  const header = (canEdit: boolean) => <TagsField canEdit={canEdit} offersAdd path="atlas/" storageID={archive.id} />;
+  const header = (canEdit: boolean) => <TagsPart canEdit={canEdit} layout="page" offersAdd path="atlas/" storage={{ id: archive.id, kind: "bucket", name: "archive", href: (path) => `/s/archive/${path}` }} tags={{}} />;
   for (const tags of [[], untagged]) {
     cleanup();
     renderAnalysed({ tags }, {}, tenFiles, { header: header(true) });

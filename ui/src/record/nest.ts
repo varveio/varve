@@ -1,5 +1,5 @@
 import { type QueryClient, queryOptions, useQueries, useQueryClient } from "@tanstack/react-query";
-import { useReducer, useRef } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { listPathsPage } from "../api/v1/paths";
 import type { PromotedTags } from "../components/PathList";
 import { rowKeys } from "../explorer/legacyRows";
@@ -123,12 +123,22 @@ export type NestItem =
 type NestState = { open: ReadonlySet<string>; pages: Readonly<Record<string, number>> };
 const UNTOUCHED: NestState = { open: new Set(), pages: {} };
 
+/** NestStore is every location's NestState for one cache, and who listens for a change. */
+type NestStore = { states: Map<string, NestState>; listeners: Set<() => void> };
+
 /**
- * nestStates keeps each location's NestState beside the cache that holds its levels, past the
+ * nestStores keep each location's NestState beside the cache that holds its levels, past the
  * page: a card's Open or a path's link leaves it, and Back finds the same rows open, their levels
  * read from the cache again.
  */
-const nestStates = new WeakMap<QueryClient, Map<string, NestState>>();
+const nestStores = new WeakMap<QueryClient, NestStore>();
+
+/** nestStore is the cache's NestStore, made the first time it is asked for. */
+function nestStore(client: QueryClient) {
+  let store = nestStores.get(client);
+  if (!store) nestStores.set(client, store = { states: new Map(), listeners: new Set() });
+  return store;
+}
 
 /**
  * useNestedList lists a location's nearest registered paths and, under each row opened, that
@@ -140,12 +150,15 @@ const nestStates = new WeakMap<QueryClient, Map<string, NestState>>();
 export function useNestedList(storageID: string, root: string, enabled: boolean) {
   const client = useQueryClient();
   const location = `${storageID}\u0000${root}`;
-  const states = nestStates.get(client) ?? nestStates.set(client, new Map()).get(client)!;
-  const [, changed] = useReducer((count: number) => count + 1, 0);
-  const { open, pages } = states.get(location) ?? UNTOUCHED;
+  const store = nestStore(client);
+  const subscribe = useCallback((listener: () => void) => {
+    store.listeners.add(listener);
+    return () => void store.listeners.delete(listener);
+  }, [store]);
+  const { open, pages } = useSyncExternalStore(subscribe, () => store.states.get(location) ?? UNTOUCHED);
   const change = (next: (state: NestState) => NestState) => {
-    states.set(location, next(states.get(location) ?? UNTOUCHED));
-    changed();
+    store.states.set(location, next(store.states.get(location) ?? UNTOUCHED));
+    for (const listener of store.listeners) listener();
   };
   const pageCount = (path: string) => pages[path] ?? 1;
 
@@ -219,10 +232,13 @@ export function useNestedList(storageID: string, root: string, enabled: boolean)
  * the reader. With no location, as for the list, the columns are the rows' own.
  */
 export function useHeldColumns(promoted: PromotedTags, location: string | undefined): PromotedTags {
-  const held = useRef<PromotedTags & { location?: string }>({ kind: false, project: false });
-  if (location === undefined) return promoted;
-  if (held.current.location !== location) held.current = { location, kind: false, project: false };
-  held.current.kind ||= promoted.kind;
-  held.current.project ||= promoted.project;
-  return { kind: held.current.kind, project: held.current.project };
+  const [held, setHeld] = useState<PromotedTags & { location?: string }>({ kind: false, project: false });
+  const before = held.location === location ? held : { kind: false, project: false };
+  const kind = before.kind || promoted.kind;
+  const project = before.project || promoted.project;
+  // What is shown now is kept for the next render, once this one is committed.
+  useEffect(() => {
+    if (location !== undefined && (held.location !== location || held.kind !== kind || held.project !== project)) setHeld({ location, kind, project });
+  }, [held, kind, location, project]);
+  return location === undefined ? promoted : { kind, project };
 }

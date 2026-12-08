@@ -3,7 +3,7 @@ import { type ClipboardEvent, type KeyboardEvent, type Ref, useEffect, useImpera
 import { useFirstLine } from "../lib/useFirstLine";
 import type { APIFailure } from "../api/v1/request";
 import { sentence } from "../lib/utils";
-import { parseRecordSearch, tagsToOverview } from "../navigation";
+import { parseRecordSearch, parseSearch, tagsToOverview } from "../navigation";
 import { tokenLabel, tokenParts, tokenStep } from "./pills";
 import { BUILTINS, querySpans, queryReady, tokenizeQuery, utf16Offset, withoutToken, type QueryToken } from "./query";
 
@@ -75,15 +75,15 @@ function typingTarget(target: EventTarget | null) {
 
 /**
  * pastedQuery is what a paste puts in the bar: its text on one line, or, pasted into an empty bar,
- * a link's query of the bar's population, its earlier spellings folded in; for the files a link
- * to Registered paths gives its tag terms. A link with no such query pastes as text.
+ * a link's query of the bar's population; for the files a link to Registered paths gives its tag
+ * terms. A link with no such query pastes as text.
  */
 function pastedQuery(text: string, whole: boolean, parameter: "q" | "o.q") {
   const line = text.replace(/[\t\r\n]+/g, " ");
   if (!whole) return line;
   try {
     const url = new URL(line.trim());
-    const search = parseRecordSearch(Object.fromEntries(new URLSearchParams(url.search)));
+    const search = parseRecordSearch(parseSearch(url.search));
     const query = parameter === "o.q" ? search["o.q"] ?? tagsToOverview({ q: search.q })["o.q"] : search.q;
     if (query) return query;
   } catch {
@@ -127,7 +127,7 @@ export function QueryBar({ describedBy, editing, fault, onApply, onEditTerm, pop
   const input = useRef<HTMLInputElement>(null);
   const backdrop = useRef<HTMLDivElement>(null);
   const pillLine = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState(query);
+  const [typed, setDraft] = useState(query);
   const [focused, setFocused] = useState(false);
   const [idle, setIdle] = useState(false);
   const [active, setActive] = useState(0);
@@ -139,12 +139,17 @@ export function QueryBar({ describedBy, editing, fault, onApply, onEditTerm, pop
   const { tokens } = tokenizeQuery(query);
   const keys = pillKeys(query, tokens);
   const [shown, setShown] = useState({ query, sent: query, fresh: new Set<string>() });
-  if (query !== shown.query) {
-    const before = new Set(pillKeys(shown.query, tokenizeQuery(shown.query).tokens));
-    const elsewhere = query !== shown.sent;
-    setShown({ query, sent: elsewhere ? query : shown.sent, fresh: new Set(keys.filter((key) => !before.has(key))) });
+  const moved = query !== shown.query;
+  const elsewhere = moved && query !== shown.sent;
+  const draft = elsewhere ? query : typed;
+  const before = moved && new Set(pillKeys(shown.query, tokenizeQuery(shown.query).tokens));
+  const fresh = before ? new Set(keys.filter((key) => !before.has(key))) : shown.fresh;
+  // What this render derived is kept before it is painted, so the next starts from it.
+  useLayoutEffect(() => {
+    if (!moved) return;
+    setShown({ query, sent: elsewhere ? query : shown.sent, fresh });
     if (elsewhere) setDraft(query);
-  }
+  }, [elsewhere, fresh, moved, query, shown.sent]);
   const timer = useRef<number | undefined>(undefined);
   const applied = useRef(0);
   const entered = useRef(false);
@@ -290,7 +295,7 @@ export function QueryBar({ describedBy, editing, fault, onApply, onEditTerm, pop
           className="query-pill"
           data-editing={editing && opened === keys[index] ? "" : undefined}
           data-kind={token.kind}
-          data-new={shown.fresh.has(keys[index]) ? "" : undefined}
+          data-new={fresh.has(keys[index]) ? "" : undefined}
           data-testid="query-pill"
           inert={beyond || undefined}
           key={keys[index]}

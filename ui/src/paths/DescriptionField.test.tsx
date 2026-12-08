@@ -16,23 +16,28 @@ function renderField(clamp: boolean, overflows: boolean) {
   render(<QueryClientProvider client={new QueryClient()}><DescriptionField canEdit clamp={clamp} description="A long description" path="" storageID="bk_1" /></QueryClientProvider>);
 }
 
-it("clamps a long description to two lines and shows the rest on more", async () => {
+it("clamps a long description to four lines and shows the rest on more", async () => {
   const user = userEvent.setup();
   renderField(true, true);
 
   const text = screen.getByText("A long description");
-  expect(text.classList.contains("description-clamped")).toBe(true);
-  await user.click(screen.getByRole("button", { name: "more" }));
+  expect(text.className).toBe("description-text description-clamped clamp-4");
+  // The description is text, not a control; its Edit is a pencil of its own.
+  expect(text.closest("button")).toBeNull();
+  expect(screen.getByRole("button", { name: "Edit description" })).toBeTruthy();
+  const more = screen.getByRole("button", { name: "more for the description" });
+  expect(more.getAttribute("aria-controls")).toBe(text.id);
+  await user.click(more);
   expect(text.classList.contains("description-clamped")).toBe(false);
-  expect(screen.getByRole("button", { name: "less" }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: "less for the description" }).getAttribute("aria-expanded")).toBe("true");
 });
 
 it("offers more only when the description does not fit, and only where asked", () => {
   renderField(true, false);
-  expect(screen.queryByRole("button", { name: "more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "more for the description" })).toBeNull();
   cleanup();
 
   renderField(false, true);
   expect(screen.getByText("A long description").classList.contains("description-clamped")).toBe(false);
-  expect(screen.queryByRole("button", { name: "more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "more for the description" })).toBeNull();
 });

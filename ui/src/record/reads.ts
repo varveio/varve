@@ -41,75 +41,28 @@ export const tagGroupReadQuery = (filters: RecordFilters, key: string, sort: "si
   },
 });
 
-/** GROUP_KEYS_MAX is the most keys one grouped request may carry (`group_by`). */
-const GROUP_KEYS_MAX = 16;
-
-/** GroupBatch is the row reads waiting to be asked together: one request, each read's own key. */
-type GroupBatch = {
-  query: PathQuery;
-  reads: Array<{ key: string; signal: AbortSignal; resolve(group: PathGroup): void; reject(reason: unknown): void }>;
-};
-
-/** waitingGroups are the batches not yet asked, by their request without its keys. */
-const waitingGroups = new Map<string, GroupBatch>();
-
 /**
- * askGroupBatch asks a batch's keys in one request and gives each read its own key's group. The
- * request is cancelled only when every read in it is.
+ * tagGroupsRequest asks several tag keys' values at once (`group_by`). It holds for a scope with no
+ * query only, where leaving out a key's own filters leaves the same filter for every key.
  */
-async function askGroupBatch({ query, reads }: GroupBatch) {
-  const controller = new AbortController();
-  let open = reads.length;
-  const cancelOne = () => {
-    open -= 1;
-    if (open === 0) controller.abort();
-  };
-  for (const read of reads) {
-    if (read.signal.aborted) cancelOne();
-    else read.signal.addEventListener("abort", cancelOne, { once: true });
-  }
-
-  try {
-    const answer = await queryPaths({ ...query, group_by: [...new Set(reads.map((read) => read.key))] }, controller.signal);
-    for (const read of reads) read.resolve(answer.groups?.[read.key] ?? noGroup);
-  } catch (error) {
-    for (const read of reads) read.reject(error);
-  }
+function tagGroupsRequest(scope: RecordFilters, keys: string[], sort: "size" | "count", limit: number): PathQuery | null {
+  const query = keys.length ? tagGroupQuery(scope, keys[0], sort, limit) : null;
+  return query && { ...query, group_by: keys };
 }
 
 /**
- * askGroupTogether waits for the other row reads started in this task and asks with them the ones
- * whose request differs only in its key, as `group_by` takes several keys over one filter.
+ * tagGroupsQuery reads the values of each of `keys` among the paths of `scope`, which has no
+ * query, in one request (`queryPaths` with `group_by`). Each key's group is also kept where
+ * `tagGroupReadQuery` reads it, so the value row's own read of its key asks nothing more.
  */
-function askGroupTogether(query: PathQuery, key: string, signal: AbortSignal) {
-  const { group_by: _, ...shared } = query;
-  const batchKey = JSON.stringify(shared);
-  let batch = waitingGroups.get(batchKey);
-  if (!batch) {
-    const created: GroupBatch = { query, reads: [] };
-    waitingGroups.set(batchKey, created);
-    setTimeout(() => {
-      if (waitingGroups.get(batchKey) === created) waitingGroups.delete(batchKey);
-      void askGroupBatch(created);
-    }, 0);
-    batch = created;
-  }
-
-  const answer = new Promise<PathGroup>((resolve, reject) => batch.reads.push({ key, signal, resolve, reject }));
-  if (batch.reads.length === GROUP_KEYS_MAX) waitingGroups.delete(batchKey);
-  return answer;
-}
-
-/**
- * tagGroupRowQuery reads what `tagGroupReadQuery` reads, under the same query key, but asks it
- * together with the other value-row reads started at the same time whose filters agree, so the
- * rows' keys cost one request, not one each.
- */
-export const tagGroupRowQuery = (filters: RecordFilters, key: string, sort: "size" | "count", limit: number) => queryOptions({
-  queryKey: recordKeys.group(filters, key, sort, limit),
-  queryFn: async ({ signal }): Promise<PathGroup> => {
-    const query = tagGroupQuery(filters, key, sort, limit);
-    return query ? askGroupTogether(query, key, signal) : noGroup;
+export const tagGroupsQuery = (scope: RecordFilters, keys: string[], sort: "size" | "count", limit: number) => queryOptions({
+  queryKey: [...recordKeys.all, "groups", tagGroupsRequest(scope, keys, sort, limit)] as const,
+  queryFn: async ({ client, signal }): Promise<Record<string, PathGroup>> => {
+    const query = tagGroupsRequest(scope, keys, sort, limit);
+    const answer = query ? await queryPaths(query, signal) : noPaths;
+    const groups = Object.fromEntries(keys.map((key) => [key, answer.groups?.[key] ?? noGroup]));
+    for (const key of keys) client.setQueryData(recordKeys.group(scope, key, sort, limit), groups[key]);
+    return groups;
   },
 });
 

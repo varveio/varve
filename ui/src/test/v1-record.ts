@@ -170,8 +170,11 @@ function listedPaths(paths: Path[], storage: Storage | undefined, parameters: UR
   return { items: selected.slice(start, start + size), total: selected.length, next_cursor: start + size < selected.length ? `c-${start + size}` : null };
 }
 
-/** RecordAPIOptions changes the fake: a smaller page, a failed query, another storage list. */
-export type RecordAPIOptions = { pageSize?: number; queryFailure?: Failure; storage?: Storage[] };
+/**
+ * RecordAPIOptions changes the fake: a smaller page, a failed query, another storage list, a
+ * read-only server (storyAnswers), or more answers.
+ */
+export type RecordAPIOptions = { answers?: Record<string, unknown>; pageSize?: number; queryFailure?: Failure; readOnly?: boolean; storage?: Storage[] };
 
 /**
  * fakeRecordAPI answers the record page's reads from `paths`: queryPaths by applying its filter,
@@ -183,10 +186,11 @@ export type RecordAPIOptions = { pageSize?: number; queryFailure?: Failure; stor
 export function fakeRecordAPI(paths: Path[] = recordStory, options: RecordAPIOptions = {}) {
   const storage = options.storage ?? [archive, lab, work];
   const answers: Record<string, unknown> = {
-    ...storyAnswers(),
+    ...storyAnswers({ readOnly: options.readOnly }),
     "/api/v1/storage": page(storage),
     "/api/v1/machines": page(machines),
     "/api/v1/tag-keys": page([...new Set(paths.flatMap((path) => Object.keys(path.tags)))].sort().map((key) => ({ key, path_count: paths.filter((path) => key in path.tags).length, value_count: 1 }))),
+    ...options.answers,
   };
   const queries: PathQuery[] = [];
   const unexpected: string[] = [];
@@ -229,7 +233,9 @@ export function fakeRecordAPI(paths: Path[] = recordStory, options: RecordAPIOpt
       return Response.json({ error: { code: "NOT_FOUND", message: `no answer for ${address}`, details: {}, request_id: null } }, { status: 404 });
     }
 
-    return Response.json(answers[address]);
+    const answer = answers[address];
+    if (answer instanceof Failure) return Response.json({ error: { code: answer.code, message: answer.message, details: {}, request_id: null } }, { status: answer.status });
+    return Response.json(typeof answer === "function" ? answer(new URL(String(input), "http://varve.test")) : answer);
   });
   vi.stubGlobal("fetch", fetcher);
 

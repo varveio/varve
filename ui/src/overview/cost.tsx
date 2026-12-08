@@ -16,6 +16,11 @@ const dollars = new Intl.NumberFormat(undefined, { currency: "USD", maximumFract
 /** OverviewMeasure is what the Overview measures: size, files, or a priced Bucket's monthly cost. */
 export type OverviewMeasure = MeasureKey | "cost";
 
+/** tagsTitle names the Overview's Tags panel by what it measures, apart from a path's own Tags. */
+export function tagsTitle(measure: OverviewMeasure) {
+  return `Tags by ${measure === "objects" ? "files" : measure === "cost" ? "cost" : "size"}`;
+}
+
 /** descending orders two amounts the larger first and an unknown one last. */
 export function descending(left: number | bigint | undefined, right: number | bigint | undefined) {
   if (left === undefined || right === undefined) return (left === undefined ? 1 : 0) - (right === undefined ? 1 : 0);

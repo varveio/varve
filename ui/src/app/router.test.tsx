@@ -4,7 +4,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { initializeSession, resetSessionForTest } from "../api/session";
-import { archive, devbox, page } from "../test/v1";
+import { archive, devbox, Failure, fakeAPI, page, readOnlyRecord, record } from "../test/v1";
 import { createAppRouter } from "./router";
 
 vi.mock("./App", () => ({ App: () => <Outlet />, AppError: () => null }));
@@ -13,7 +13,12 @@ vi.mock("../inventories/AllInventoriesPage", () => ({ AllInventoriesPage: () => 
 vi.mock("../inventories/InventoriesPage", () => ({ InventoriesPage: ({ slug }: { slug: string }) => <p>{`inventories of ${slug}`}</p> }));
 vi.mock("../storage/AddStorage", () => ({ AddStoragePage: () => <p>add storage</p> }));
 vi.mock("../storage/MachineSetup", () => ({ MachineSetupPage: () => <p>setup</p> }));
-vi.mock("../settings/SettingsPage", () => ({ SettingsPage: () => <p>settings</p> }));
+// Settings reads the record itself, as the real page does, so a failed read would start over if it mounted.
+vi.mock("../settings/SettingsPage", async () => {
+  const { useQuery } = await import("@tanstack/react-query");
+  const { recordQuery } = await import("../api/v1/machines");
+  return { SettingsPage: () => { useQuery(recordQuery); return <p>settings</p>; } };
+});
 vi.mock("../storage/StoragePage", () => ({ StoragePage: ({ pathname, slug }: { pathname: string; slug: string }) => <p>{`storage ${slug} at ${pathname}`}</p> }));
 
 afterEach(() => {
@@ -48,8 +53,36 @@ it.each([
 ])("opens %s as %s", async (pathname, shown) => {
   // The storage page reads the address as the browser holds it.
   window.history.replaceState(null, "", pathname);
-  render(<RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [pathname] }))} />);
+  fakeAPI({ "/api/v1/record": record });
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [pathname] }))} /></QueryClientProvider>);
 
+  expect(await screen.findByText(shown)).toBeTruthy();
+});
+
+it.each(["/setup", "/settings", "/add-storage"])("opens %s on a read-only server as the one page that says so", async (pathname) => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  fakeAPI({ "/api/v1/record": readOnlyRecord });
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [pathname] }))} /></QueryClientProvider>);
+
+  expect(await screen.findByRole("heading", { level: 1, name: "This server is read-only" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open the record" }).getAttribute("href")).toBe("/");
+  expect(screen.queryByText(pathname.slice(1).replace("-", " "))).toBeNull();
+});
+
+it.each([["/setup", "setup"], ["/settings", "settings"], ["/add-storage", "add storage"]])("says on %s that the record could not be read, and reads it again only when asked", async (pathname, shown) => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const answers: Record<string, unknown> = { "/api/v1/record": new Failure(500, "INTERNAL") };
+  const { fetcher } = fakeAPI(answers);
+  const reads = () => fetcher.mock.calls.filter(([input]) => String(input).startsWith("/api/v1/record")).length;
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [pathname] }))} /></QueryClientProvider>);
+
+  const again = await screen.findByRole("button", { name: "Try again" });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(reads()).toBe(1);
+  expect(screen.queryByText(shown)).toBeNull();
+
+  answers["/api/v1/record"] = record;
+  await userEvent.click(again);
   expect(await screen.findByText(shown)).toBeTruthy();
 });
 
@@ -60,6 +93,7 @@ function openOld(address: string, storage: unknown[]) {
     const path = String(input).split("?", 1)[0];
     if (path === "/api/v1/storage") return Response.json(page(storage));
     if (path === "/api/v1/machines") return Response.json(page([devbox]));
+    if (path === "/api/v1/record") return Response.json(record);
     throw new Error(`unexpected request ${String(input)}`);
   }));
   window.history.replaceState(null, "", address);
@@ -158,4 +192,18 @@ it.each(["/s/devbox/%00", "/s/devbox/%00?view=contents"])("hands %s to the stora
   expect(window.location.pathname).toBe("/s/devbox/%00");
   expect(screen.queryByText("storage devbox at /s/devbox")).toBeNull();
   expect(screen.queryByText("storage devbox at /s/devbox/")).toBeNull();
+});
+
+it("reads and writes an address's parameters as their text, never as JSON", async () => {
+  fakeAPI({ "/api/v1/record": record });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/?q=2024&cols=true&nest=1"] }));
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
+  await screen.findByText("record");
+
+  expect(router.state.location.search).toMatchObject({ q: "2024", cols: "true", nest: "1" });
+  for (const q of ["2024", "true", "\"exit code\"", "null"]) {
+    await act(() => router.navigate({ to: "/", search: { q } }));
+    expect(router.state.location.search.q).toBe(q);
+    expect(new URLSearchParams(router.state.location.searchStr).get("q")).toBe(q);
+  }
 });

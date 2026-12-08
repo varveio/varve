@@ -1,7 +1,8 @@
 import { vocabulary } from "../api/vocabulary.gen";
+import { useLocation } from "@tanstack/react-router";
 import { LocationLink } from "./LocationLink";
 import { ArrowDown, ArrowUp, ArrowUpDown, PanelRight } from "lucide-react";
-import { type CSSProperties, Fragment, type MouseEvent, type ReactNode, type Ref, useContext, useId, useRef, useState } from "react";
+import { type CSSProperties, Fragment, type MouseEvent, type ReactNode, type Ref, useContext, useEffect, useId, useRef, useState } from "react";
 import type { Filesystem } from "../storage/machines";
 import type { PathRow } from "../explorer/legacyRows";
 import { resourceHref, type RecordSearch, type StorageAddress } from "../navigation";
@@ -98,7 +99,7 @@ function sortWords(sort: Sort, byLocation: boolean) {
   return directionWord(sort).replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
 }
 
-/** ariaSort is a heading's `aria-sort`: how the list is sorted by its field, if it is. */
+/** ariaSort is a table heading's `aria-sort`: how the table is sorted by its field, if it is. */
 export function ariaSort(selected: Sort | undefined, field: string) {
   const current = selected ?? PATH_SORT;
   return current.field === field ? current.dir === "asc" ? "ascending" as const : "descending" as const : undefined;
@@ -106,8 +107,9 @@ export function ariaSort(selected: Sort | undefined, field: string) {
 
 /**
  * SortHeading is a column heading that sorts by its field: first in the field's first direction,
- * then the other, then back to the path. The active heading carries its arrow and `aria-sort`; the
- * others show a dim arrow on hover, in a slot kept so headings do not move.
+ * then the other, then back to the path. The active heading carries its arrow, and its button is
+ * described by the order; the others show a dim arrow on hover, in a slot kept so headings do not
+ * move. In a table, the cell around it carries `aria-sort`.
  */
 export function SortHeading({ byLocation = false, className, field, hint, label, sort, title }: {
   byLocation?: boolean; className?: string; field: string; hint?: string; label: ReactNode; sort: HeadingSort; title?: string;
@@ -119,7 +121,7 @@ export function SortHeading({ byLocation = false, className, field, hint, label,
   const name = title ?? (typeof label === "string" ? label.toLowerCase() : field);
   const order = active ? `Sorted by ${name}, ${sortWords(current, byLocation)}` : undefined;
   const Arrow = !active ? ArrowUpDown : current.dir === "desc" ? ArrowDown : ArrowUp;
-  return <span aria-sort={ariaSort(sort.selected, field)} className={["sort-header", className].filter(Boolean).join(" ")} data-field={field}>
+  return <span className={["sort-header", className].filter(Boolean).join(" ")} data-field={field}>
     {(order || hint) && <span className="visually-hidden" id={id}>{[order, hint].filter(Boolean).join(". ")}</span>}
     <button type="button" className={active ? "sort-control active" : "sort-control"} aria-label={`Sort by ${name}, ${sortWords(next, byLocation)}`} aria-describedby={order || hint ? id : undefined} title={hint} onClick={() => sort.onSelect(sameSort(next, PATH_SORT) ? undefined : next)}>
       {label}<Arrow aria-hidden className="sort-arrow" size={14} />
@@ -205,14 +207,14 @@ export function tagCountLabel(count: number) {
 
 /**
  * PathListRow leads with meaning and preserves mandatory facts in every layout. With onOpen,
- * pressing the row outside its controls, or its Details button, opens the row's details;
- * the path link still opens the location. A row shows only the tags set on it: an inherited tag
+ * pressing the row outside its controls, or its Details button at the end of the path's line,
+ * opens the row's card; the path link still opens the path's page. A row shows only the tags set on it: an inherited tag
  * shows once, at the row it is set on. Tags never take a column of their own: beyond the
  * promoted Kind and Project columns, Show tags off counts them as "+N tags" on the description
  * line, and Show tags on adds a third line of chips that fit, the rest in "+N".
  * A row with a location leads its path with it, dim, and a storage's root row is its location
- * alone, the last part in bold. The DOM follows the visual order, so Tab walks path, copy, tags,
- * the cells, then Details.
+ * alone, the last part in bold. The DOM follows the visual order, so Tab walks path, copy,
+ * Details, tags, then the cells.
  */
 export function PathListRow({ columns, compact = false, detailsRef, display, kindIcon = false, linkSearch = {}, links, nest, note, onOpen, onTag, row, selected, terms, visiblePath }: {
   columns: RowColumns; compact?: boolean; detailsRef?: Ref<HTMLButtonElement>; display: ListDisplay; linkSearch?: RecordSearch;
@@ -223,12 +225,12 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
   /**
    * A nested list's row: its depth, which indents it and is its level; its disclosure, or the
    * empty slot of one, before the path; how many registered paths lie under it, after the path
-   * and its copy button; and its path from the location, the path's tooltip.
+   * and its copy button, before Details; and its path from the location, the path's tooltip.
    */
   nest?: { below?: ReactNode; depth: number; disclosure: ReactNode; title: string };
   /** Quiet text after the description, such as what lies in volumes inside the path. */
   note?: ReactNode;
-  onOpen?(): void; onTag(key: string, value: string): void; row: PathListRowData; selected?: boolean; terms: string[]; visiblePath: string;
+  onOpen?(event: MouseEvent): void; onTag(key: string, value: string): void; row: PathListRowData; selected?: boolean; terms: string[]; visiblePath: string;
 }) {
   const facts = measuredFacts(row);
   const diskNote = otherDiskNote(row.exclusions?.nested_mount ?? 0);
@@ -272,7 +274,7 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
     const target = event.target as Element;
     // Portalled popups bubble through the row in React; a drag that selected text is not a press.
     if (!event.currentTarget.contains(target) || target.closest(ROW_CONTROLS) || !(window.getSelection()?.isCollapsed ?? true)) return;
-    onOpen?.();
+    onOpen?.(event);
   }
 
   return <li className="path-subgrid path-list-row" aria-level={nest && nest.depth + 1} data-depth={nest?.depth} style={nest && { "--nest-depth": nest.depth } as CSSProperties} data-inspectable={onOpen ? true : undefined} data-selected={selected || undefined} aria-label={row.registered_at ? undefined : `${row.description ?? (row.path || "/")}; registered_at is null`} onClick={onOpen ? openFromRow : undefined}>
@@ -281,11 +283,12 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
         {/* The path and its marker share one line; the path is cut in its middle, never wrapped. */}
         <span className="path-flow">
           {locationLead.length > 0 && <LocationPrefix parts={locationLead} />}
-          <LocationLink className="path-link" aria-label={pathName} href={href} title={nest?.title ?? visiblePath}><bdi dir="ltr"><PathText value={visiblePath} ranges={matchRanges(visiblePath, terms)} /></bdi></LocationLink>
+          <LocationLink className="path-link" aria-label={pathName} href={href} title={`Open ${nest?.title ?? visiblePath}`}><bdi dir="ltr"><PathText value={visiblePath} ranges={matchRanges(visiblePath, terms)} /></bdi></LocationLink>
           <ObservationMarker kind={row.kind} />
         </span>
         <CopySelector value={selector} />
         {nest?.below}
+        {onOpen && <Button ref={detailsRef} variant="ghost" size="icon-xs" className="row-details" aria-haspopup="dialog" aria-label={`Details for ${pathName}`} title="Details" onClick={onOpen}><PanelRight /></Button>}
       </div>
       {hasDetail && <div className="path-detail">
         {description && <span data-description className="path-description" title={description}>{highlighted(description, terms)}</span>}
@@ -306,7 +309,6 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
     {columns.registered && (registered ? <AgeCell age={registered} href={href} /> : <span className="numeric-cell dim" data-label="Registered" aria-label="registration time unknown">—</span>)}
     {columns.modified && (modified ? <AgeCell age={modified} href={href} /> : <span className="numeric-cell dim" data-label="Modified" aria-label="modification time unknown">—</span>)}
     {columns.refreshed && (observed ? <AgeCell age={observed} href={href} /> : <span className="numeric-cell dim" data-label="Refreshed" aria-label="never refreshed">—</span>)}
-    {onOpen && <Button ref={detailsRef} variant="ghost" size="icon-xs" className="row-details" aria-haspopup="dialog" aria-label={`Details for ${pathName}`} title="Details" onClick={onOpen}><PanelRight /></Button>}
   </li>;
 }
 
@@ -486,13 +488,23 @@ export function pathListStyle(columns: RowColumns): CSSProperties {
   return { "--path-tracks": tracks("wide"), "--path-tracks-narrow": tracks("narrow"), "--path-tracks-compact": tracks("compact") } as CSSProperties;
 }
 
+/** RETURN_ROW names, in a history entry's state, the row whose page its card opened. */
+const RETURN_ROW = "varve.row";
+
+declare module "@tanstack/history" {
+  interface HistoryState {
+    /** The key of the row whose page this entry's card opened (RETURN_ROW). */
+    [RETURN_ROW]?: string;
+  }
+}
+
 /**
  * useRowInspector keeps which visible row the inspector shows. The row stays chosen after the
  * sheet closes, so its Details button is still mounted to take focus back; stepping walks the
  * rows as currently shown, and a row that leaves the list stays inspected without stepping.
  */
 export function useRowInspector<T>(rows: T[], keyOf: (row: T) => string) {
-  const [state, setState] = useState<{ open: boolean; row: T } | null>(null);
+  const [state, setState] = useState<{ keyboard?: boolean; open: boolean; refocus?: boolean; row: T } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const chosenKey = state ? keyOf(state.row) : undefined;
   const index = chosenKey === undefined ? -1 : rows.findIndex((row) => keyOf(row) === chosenKey);
@@ -501,19 +513,46 @@ export function useRowInspector<T>(rows: T[], keyOf: (row: T) => string) {
     const next = rows[index + offset];
     return index >= 0 && next !== undefined ? () => setState({ open: true, row: next }) : null;
   };
+  // The chosen row stays in view while ↑ and ↓ step through the list beside the sheet.
+  const open = Boolean(state?.open);
+  useEffect(() => {
+    if (open) trigger.current?.scrollIntoView?.({ block: "nearest" });
+  }, [chosenKey, open]);
+
+  // Back from the page a card opened finds that page's row once it is listed: chosen, in view and focused.
+  // A list can stay mounted while the address changes, so the row is read from the state of the
+  // entry the router is on. The router reads a state the browser's own history replaces, so the
+  // note is written and dropped there, which keeps the entry's other state as it is.
+  const returning = useLocation({ select: (location) => location.state[RETURN_ROW] });
+  useEffect(() => {
+    const back = rows.find((candidate) => keyOf(candidate) === returning);
+    if (!back) return;
+    const { [RETURN_ROW]: _, ...kept } = (window.history.state ?? {}) as Record<string, unknown>;
+    window.history.replaceState(kept, "");
+    setState({ open: false, refocus: true, row: back });
+  }, [keyOf, returning, rows]);
+  useEffect(() => {
+    if (!state?.refocus) return;
+    trigger.current?.scrollIntoView?.({ block: "center" });
+    trigger.current?.focus({ preventScroll: true });
+  }, [state]);
 
   return {
     /** detailsRef is the trigger ref for the chosen row, which receives focus when the sheet closes. */
     detailsRef: (candidate: T) => keyOf(candidate) === chosenKey ? trigger : undefined,
-    isSelected: (candidate: T) => Boolean(state?.open) && keyOf(candidate) === chosenKey,
-    open: (candidate: T) => setState({ open: true, row: candidate }),
+    isSelected: (candidate: T) => open && keyOf(candidate) === chosenKey,
+    /** open shows a row; a click with no pointer (`detail` 0) is a key's press. */
+    open: (candidate: T, event?: { detail: number }) => setState({ keyboard: event?.detail === 0, open: true, row: candidate }),
     row,
     sheet: {
       finalFocus: trigger,
+      keyboard: Boolean(state?.keyboard),
       onNext: step(1),
-      onOpenChange: (open: boolean) => setState((current) => current && { ...current, open }),
+      onOpenChange: (open: boolean) => setState((current) => current && { ...current, open, refocus: false }),
+      /** onOpenPage notes the row in this history entry before its card opens the row's page. */
+      onOpenPage: () => window.history.replaceState({ ...window.history.state, [RETURN_ROW]: chosenKey }, ""),
       onPrevious: step(-1),
-      open: Boolean(state?.open),
+      open,
     },
   };
 }

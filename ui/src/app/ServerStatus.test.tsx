@@ -5,7 +5,7 @@ import { recordQuery } from "../api/v1/machines";
 import { get, post, route } from "../api/v1/request";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { record } from "../test/v1";
-import { ServerStatus } from "./ServerStatus";
+import { ReadOnlyBadge, ServerStatus } from "./ServerStatus";
 
 afterEach(() => {
   cleanup();
@@ -70,4 +70,26 @@ it("names the server's version and the API's once the record read names the serv
   // A build that names only its version is named by that alone.
   act(() => client.setQueryData(recordQuery.queryKey, { ...record, server: { features: [], read_only: false, version: "1.4.2" } }));
   expect(await screen.findByRole("status", { name: `Connected to ${window.location.origin} (1.4.2)` })).toBeTruthy();
+});
+
+it("marks a read-only server with one badge, or in the icon rail a lock of the same name, which says what that means", async () => {
+  const fetcher = vi.fn().mockResolvedValue(Response.json(record));
+  vi.stubGlobal("fetch", fetcher);
+  const client = new QueryClient();
+  const note = "This Varve server is read-only. Nothing here can be changed, and it does not read the storage.";
+  const { rerender } = render(<QueryClientProvider client={client}><TooltipProvider><ReadOnlyBadge /></TooltipProvider></QueryClientProvider>);
+  act(() => client.setQueryData(recordQuery.queryKey, record));
+  expect(screen.queryByText("Read-only")).toBeNull();
+
+  act(() => client.setQueryData(recordQuery.queryKey, { ...record, server: { features: [], read_only: true } }));
+  const badge = await screen.findByText("Read-only");
+  act(() => badge.focus());
+  expect((await screen.findByRole("tooltip")).textContent).toBe(note);
+  expect(badge.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
+
+  rerender(<QueryClientProvider client={client}><TooltipProvider><ReadOnlyBadge icon /></TooltipProvider></QueryClientProvider>);
+  const lock = screen.getByRole("img", { name: "Read-only" });
+  act(() => lock.focus());
+  expect((await screen.findByRole("tooltip")).textContent).toBe(note);
+  expect(fetcher).not.toHaveBeenCalled();
 });

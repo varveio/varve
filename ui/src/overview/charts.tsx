@@ -1,3 +1,5 @@
+import { Toggle } from "@base-ui/react/toggle";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { useId, type ReactNode } from "react";
 import type { Measure as Counted } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
@@ -200,11 +202,12 @@ export function Panel({ children, control, id, span, testID, title, toggle }: { 
 }
 
 /**
- * Tabs chooses one view inside a panel: a group of toggle buttons, like the measure control. A
+ * Tabs chooses one view inside a panel: a group of toggle buttons, like the measure control; the
+ * view shown, clicked again, is asked for again, which a panel may take as closing it. A
  * `oneLine` strip never wraps; where its tabs do not fit, it scrolls inside itself.
  */
 export function Tabs<Name extends string>({ label, names, onChange, oneLine = false, selected }: { label: string; names: [Name, string][]; onChange(name: Name): void; oneLine?: boolean; selected?: Name }) {
-  return <div aria-label={label} className="overview-tabs" data-one-line={oneLine || undefined} role="group">
-    {names.map(([name, text]) => <button aria-pressed={name === selected} className="overview-tab" key={name} onClick={() => onChange(name)} type="button">{text}</button>)}
-  </div>;
+  return <ToggleGroup aria-label={label} className="overview-tabs" data-one-line={oneLine || undefined} value={selected ? [selected] : []} onValueChange={(value) => { const name = (value[0] ?? selected) as Name | undefined; if (name) onChange(name); }}>
+    {names.map(([name, text]) => <Toggle className="overview-tab" key={name} value={name}>{text}</Toggle>)}
+  </ToggleGroup>;
 }

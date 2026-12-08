@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { Toggle } from "@base-ui/react/toggle";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { ArrowDownUp, ArrowLeft, ChevronRight } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { factLabel } from "../attributes/format";
@@ -101,8 +103,8 @@ function SortPicker({ fields, filters, numeric, onSort, pathName, sort }: SortMe
       {columns.map((field) => <ChoiceRadio checked={current.field === fieldOf(field)} key={fieldOf(field)} label={field.key} name={name} onClick={() => choose(fieldOf(field))} />)}
     </div>
     <button className="filter-option" onClick={() => setPicking(true)} type="button"><span>Tag or attribute…</span><ChevronRight aria-hidden size={16} /></button>
-    <div aria-label="Direction" className="segmented sort-direction" role="group">
-      {(["asc", "desc"] as const).map((dir, index) => <button aria-pressed={current.dir === dir} className="segment" key={dir} onClick={() => apply({ ...current, dir })} type="button">{`${dir === "asc" ? "↑" : "↓"} ${words[index]}`}</button>)}
-    </div>
+    <ToggleGroup aria-label="Direction" className="segmented sort-direction" value={[current.dir]} onValueChange={(value) => { if (value[0]) apply({ ...current, dir: value[0] as "asc" | "desc" }); }}>
+      {(["asc", "desc"] as const).map((dir, index) => <Toggle className="segment" key={dir} value={dir}>{`${dir === "asc" ? "↑" : "↓"} ${words[index]}`}</Toggle>)}
+    </ToggleGroup>
   </div>;
 }

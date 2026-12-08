@@ -1,3 +1,5 @@
+import { Toggle } from "@base-ui/react/toggle";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { ArrowLeft, Check } from "lucide-react";
 import { vocabulary } from "../api/vocabulary.gen";
 import { Combobox } from "@base-ui/react/combobox";
@@ -163,11 +165,11 @@ function TagValueStep({ direct, filters, onEscape, onNavigate, onSourceChange, s
   }
 
   const header = <>
-    <div className="filter-sort tag-source" role="group" aria-label={`Tag source for ${tagKey}`}>
-      <Button size="sm" variant="ghost" aria-pressed={!direct} onClick={() => onSourceChange(false)}>Including inherited</Button>
-      <Button size="sm" variant="ghost" aria-pressed={direct} onClick={() => onSourceChange(true)}>Only where it is set directly</Button>
-    </div>
-    {!direct && <div className="filter-sort"><span className="meta">Order by</span><div role="group" aria-label={`Order ${tagKey} values`}><Button size="sm" variant="ghost" aria-pressed={sort === "count"} onClick={() => setSort("count")}>Paths</Button><Button size="sm" variant="ghost" aria-pressed={sort === "size"} onClick={() => setSort("size")}>Size</Button></div></div>}
+    <ToggleGroup className="filter-sort tag-source" aria-label={`Tag source for ${tagKey}`} value={[direct ? "direct" : "inherited"]} onValueChange={(value) => { if (value[0]) onSourceChange(value[0] === "direct"); }}>
+      <Toggle render={<Button size="sm" variant="ghost" />} value="inherited">Including inherited</Toggle>
+      <Toggle render={<Button size="sm" variant="ghost" />} value="direct">Only where it is set directly</Toggle>
+    </ToggleGroup>
+    {!direct && <div className="filter-sort"><span className="meta">Order by</span><ToggleGroup aria-label={`Order ${tagKey} values`} value={[sort]} onValueChange={(value) => { if (value[0]) setSort(value[0] as typeof sort); }}><Toggle render={<Button size="sm" variant="ghost" />} value="count">Paths</Toggle><Toggle render={<Button size="sm" variant="ghost" />} value="size">Size</Toggle></ToggleGroup></div>}
     {direct && <p className="filter-note">Matches only tags set on the path itself. Suggestions include inherited values.</p>}
     {/* The one place on the record page that adds sizes, so the one place that says how. */}
     {!direct && options.some((option) => option.size) && <p className="filter-note">{sizeNote(facet.data?.basis)}</p>}

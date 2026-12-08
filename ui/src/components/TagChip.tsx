@@ -163,7 +163,7 @@ function useFittedChips(enabled: boolean, tagsKey: string, count: number, fallba
  * TagChipRow bounds visible tags; the overflow disclosure is read-only. With `fit`, the row is
  * one line: the chips that do not fit its width are counted in a "+N" that lists `allTags`.
  */
-export function TagChipRow({ allTags, fit = false, tags, maxVisible = 2, onTagClick, className, tagAriaLabel, tagHint }: {
+export function TagChipRow({ allTags, fit = false, tags, maxVisible = 2, onTagClick, className, tagAriaLabel }: {
   allTags?: TagEntry[];
   fit?: boolean;
   tags: TagEntry[];
@@ -171,7 +171,6 @@ export function TagChipRow({ allTags, fit = false, tags, maxVisible = 2, onTagCl
   className?: string;
   onTagClick?(tag: TagEntry): void;
   tagAriaLabel?(tag: TagEntry): string;
-  tagHint?(tag: TagEntry): string | undefined;
 }) {
   const fitted = useFittedChips(fit, tags.map((tag) => `${tag.key}=${tag.value}`).join("\n"), tags.length, maxVisible);
   const measured = fit && fitted.observable;
@@ -182,7 +181,7 @@ export function TagChipRow({ allTags, fit = false, tags, maxVisible = 2, onTagCl
   const overflow = measuring ? 0 : tags.length - visibleCount;
 
   return <div ref={fit ? fitted.ref : undefined} className={cn("tag-row", fit && "tag-fit", className)}>
-    {rendered.map((tag, index) => <TagChip key={tag.key} tagKey={tag.key} value={tag.value} inherited={tag.inherited} sourcePath={tag.sourcePath} onClick={onTagClick ? () => onTagClick(tag) : undefined} ariaLabel={tagAriaLabel?.(tag)} hint={tagHint?.(tag)} overflowed={index >= visibleCount || undefined} />)}
+    {rendered.map((tag, index) => <TagChip key={tag.key} tagKey={tag.key} value={tag.value} inherited={tag.inherited} sourcePath={tag.sourcePath} onClick={onTagClick ? () => onTagClick(tag) : undefined} ariaLabel={tagAriaLabel?.(tag)} overflowed={index >= visibleCount || undefined} />)}
     {overflow > 0 && (fit ? <TagOverflow count={overflow} tags={allTags ?? tags} /> : <OverflowChip count={overflow} />)}
   </div>;
 }

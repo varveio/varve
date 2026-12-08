@@ -39,13 +39,13 @@ it("reads the views pinned on a storage root, leaving out what is not one", () =
   expect(viewAttribute({ slug: "a", title: "A", query: "view=paths" })).toEqual({ "ui.view.a": "{\"title\":\"A\",\"query\":\"view=paths\"}" });
 });
 
-function renderMenu(registered: boolean, views: PinnedView[] = [{ slug: "old", title: "Old", query: "view=overview" }]) {
+function renderMenu(registered: boolean, views: PinnedView[] = [{ slug: "old", title: "Old", query: "view=overview" }], canPin = true) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const fetcher = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => Response.json({
     created: false, registration: { storage_id: "bk_1", path: "", registered_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z", description: null, tags: {}, effective_tags: {}, attributes: JSON.parse(String(init?.body)).attributes, observation: null },
   }));
   vi.stubGlobal("fetch", fetcher);
-  const root = createRootRoute({ component: () => <ViewsMenu base="/s/b/" query="view=paths&group=t:pipeline" registered={registered} storageID="bk_1" taken={["old", "by-pipeline"]} views={views} /> });
+  const root = createRootRoute({ component: () => <ViewsMenu base="/s/b/" canPin={canPin} query="view=paths&group=t:pipeline" registered={registered} storageID="bk_1" taken={["old", "by-pipeline"]} views={views} /> });
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) });
   render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
   return { fetcher, router };
@@ -79,6 +79,21 @@ it("explains that pinning needs the root registered, and writes nothing", async 
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+it("lists the pinned views alone where pinning is not offered, and is absent with none", async () => {
+  const { fetcher, router } = renderMenu(true, undefined, false);
+  await userEvent.click(await screen.findByRole("button", { name: "Views, 1 pinned" }));
+  const items = await screen.findAllByRole("menuitem");
+  expect(items.map((item) => item.textContent)).toEqual(["Old"]);
+  await userEvent.click(items[0]);
+  await waitFor(() => expect(router.state.location.search).toEqual({ view: "overview" }));
+  cleanup();
+
+  const empty = renderMenu(true, [], false).router;
+  await waitFor(() => expect(empty.state.resolvedLocation).toBeDefined());
+  expect(screen.queryByRole("button", { name: /^Views/ })).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 it("keeps a view's place among the others when it is edited", async () => {
   const { fetcher } = renderMenu(true, [{ slug: "old", title: "Old", note: "Kept", order: 0.5, query: "view=overview" }]);
   await userEvent.click(await screen.findByRole("button", { name: "Views, 1 pinned" }));
@@ -93,8 +108,8 @@ it("keeps a view's place among the others when it is edited", async () => {
   expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ attributes: { "ui.view.old": "{\"title\":\"Renamed\",\"note\":\"Kept\",\"order\":0.5,\"query\":\"view=overview\"}" } });
 });
 
-it("says what a view shows, a line for each part it sets, from any spelling", () => {
-  expect(viewSummary("view=paths&ahas=nextflow.latest-status&dt.nextflow.run-outcome=failed&sort=-size&group=t:my-core.pipeline&across=t:area&cols=t:tool,a:task.cpu-hours&row=tool")).toEqual([
+it("says what a view shows, a line for each part it sets", () => {
+  expect(viewSummary("view=paths&q=direct%3Anextflow.run-outcome%3Afailed+%40nextflow.latest-status%3A*&sort=-size&group=t:my-core.pipeline&across=t:area&cols=t:tool,a:task.cpu-hours&row=tool")).toEqual([
     ["View", "Registered paths"],
     ["Filter", "nextflow.run-outcome (direct): failed · has @nextflow.latest-status"],
     ["Group", "pipeline × area"],
@@ -104,14 +119,14 @@ it("says what a view shows, a line for each part it sets, from any spelling", ()
   ]);
   expect(viewSummary("sort=my-core.pipeline")).toEqual([["Sort", "pipeline ↑"]]);
   expect(viewSummary("view=paths&nest=1")).toEqual([["View", "Registered paths"], ["Show", "Nested"]]);
-  // An Overview's filter is its files query, an earlier address's filters read into it.
-  expect(viewSummary("view=overview&q=%40x%3A1&o.t.area=results&o.type=bam")).toEqual([["View", "Overview"], ["Filter", "area: results · ext: bam"]]);
+  // An Overview's filter is its files query.
+  expect(viewSummary("view=overview&q=%40x%3A1&o.q=area%3Aresults+ext%3Abam")).toEqual([["View", "Overview"], ["Filter", "area: results · ext: bam"]]);
   expect(viewSummary("")).toEqual([["View", "This storage's page as it opens"]]);
   expect(VIEW_QUERY_MAX).toBe(8192);
 });
 
 it("shows pinned views as one line of cards that open them in the current spelling", async () => {
-  const views = [{ slug: "failed", title: "Failed runs, largest first", note: "Latest attempt failed", query: "view=paths&dt.nextflow.run-outcome=failed&sort=-size" }];
+  const views = [{ slug: "failed", title: "Failed runs, largest first", note: "Latest attempt failed", query: "view=paths&q=direct%3Anextflow.run-outcome%3Afailed&sort=-size" }];
   const root = createRootRoute({ component: () => <ViewsStrip base="/s/b/" views={views} /> });
   render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
 

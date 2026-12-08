@@ -52,10 +52,12 @@ export function storageMeasure(measure: Measure) {
   return measure.kind === "size" || measure.kind === "files" || measure.kind === "cost";
 }
 
-/**
- * grouping reads the URL's Group state. Without a measure it shows size where storage figures can
- * be had, `storageFigures`, and paths otherwise.
- */
+/** defaultMeasure is what a grouping with no measure shows: size where storage figures can be had, `storageFigures`, and paths otherwise. */
+export function defaultMeasure(storageFigures: boolean): "size" | "paths" {
+  return storageFigures ? "size" : "paths";
+}
+
+/** grouping reads the URL's Group state; without a measure it shows the default one (defaultMeasure). */
 export function grouping(search: RecordSearch, storageFigures: boolean): Grouping | undefined {
   const rows = search.group?.slice(2);
   if (!rows) return undefined;
@@ -63,7 +65,7 @@ export function grouping(search: RecordSearch, storageFigures: boolean): Groupin
   return {
     rows,
     columns: columns && columns !== rows ? columns : undefined,
-    measure: parseMeasure(search.measure) ?? { kind: storageFigures ? "size" : "paths" },
+    measure: parseMeasure(search.measure) ?? { kind: defaultMeasure(storageFigures) },
   };
 }
 

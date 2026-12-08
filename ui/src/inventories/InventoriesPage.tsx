@@ -3,6 +3,7 @@ import { machineListQuery } from "../api/v1/machines";
 import { APIFailure, lookupHandle } from "../api/v1/request";
 import { storageQuery } from "../api/v1/storage";
 import { AppError } from "../app/App";
+import { useCanWrite } from "../app/access";
 import { LocationLink } from "../components/LocationLink";
 import { LoadingRegion } from "../components/ui/region";
 import { StorageNotFound, storageSegments } from "../explorer/StorageExplorer";
@@ -16,8 +17,8 @@ import { InventoryPanel } from "./InventoryPanel";
 
 /**
  * InventoriesPage is `/inventories/{slug}`: one resource's inventories, newest first, the
- * selected one's details and actions, and the ways to get another (list again, or import an
- * existing dataset). The slug, or the storage's ID, picks the resource (`getStorage`); a
+ * selected one's details and the actions the server allows, and the ways to get another (list
+ * again, or import an existing dataset). The slug, or the storage's ID, picks the resource (`getStorage`); a
  * Filesystem waits for the machines, which say whether it is on the record's own.
  */
 export function InventoriesPage({ search, slug }: { search: RecordSearch; slug: string }) {
@@ -26,6 +27,7 @@ export function InventoriesPage({ search, slug }: { search: RecordSearch; slug: 
   const filesystem = storage.data?.kind === "filesystem";
   const machines = useQuery({ ...machineListQuery, enabled: filesystem });
   const own = useRecordMachine();
+  const canWrite = useCanWrite();
 
   if (handle === null || (storage.error instanceof APIFailure && storage.error.code === "STORAGE_NOT_FOUND")) return <StorageNotFound slug={slug} />;
   if (storage.isPending) return <LoadingRegion label="Loading storage" />;
@@ -41,7 +43,7 @@ export function InventoriesPage({ search, slug }: { search: RecordSearch; slug: 
       <div className="flex flex-col gap-1">
         <h1 className="page-title">Inventories</h1>
         <p className="secondary text-sm">An inventory is a listing of the {kind === "bucket" ? "bucket" : "folder"}. Files and Overview read the one in use.</p>
-        <InventoryRetentionNote storage={storage.data} />
+        {canWrite && <InventoryRetentionNote storage={storage.data} />}
         <p className="meta"><LocationLink href={ALL_INVENTORIES_HREF}>Every inventory</LocationLink></p>
       </div>
       {/* Another storage opens a new panel, which reads that storage again as it opens. */}

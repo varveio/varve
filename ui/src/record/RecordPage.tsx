@@ -1,5 +1,5 @@
 import { Button, buttonVariants } from "../components/ui/button";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { LocationLink } from "../components/LocationLink";
 import { type ComponentProps, type CSSProperties, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -12,6 +12,7 @@ import { useListDisplay } from "../components/ListDisplay";
 import { useLinkResolver } from "../attributes/format";
 import { NothingRegisteredInside } from "../explorer/StorageExplorer";
 import { useFeatureKey, useRowKey } from "./RecordShortcuts";
+import { useCanWrite } from "../app/access";
 import { FeaturedKeys } from "./keyOrder";
 import { useStorageDisplay } from "../views/model";
 import { SortMenu } from "./SortMenu";
@@ -40,13 +41,6 @@ import { BUCKETS, machineFilesystems, storageResource, THIS_MACHINE, useRecordMa
 
 const LAST_VISIT_KEY = "varve.record.lastVisitAt";
 const FIRST_FILESYSTEM_COMMAND = "varve storage add /explicit/path";
-
-/**
- * INSPECTOR_CAPABILITIES are the names a row's details still check before they offer a part. The
- * browser no longer reads what a server can do: every part is offered, and a part the server has
- * not built shows its failure.
- */
-const INSPECTOR_CAPABILITIES = ["descriptions.direct", "paths.attributes", "paths.sparse", "tags.direct"];
 
 function rowKey(row: RowFields) {
   return `${row.storage_id}:${row.path}`;
@@ -187,7 +181,11 @@ export type RecordScope = {
   otherMachine?: boolean;
 };
 
-function EmptyRecordGuidance() {
+/**
+ * EmptyRecordGuidance says what an empty record holds and, where the server can add to it, the
+ * ways to add storage. A read-only server's record stays as it is, so it says only the first.
+ */
+function EmptyRecordGuidance({ canAdd }: { canAdd: boolean }) {
   const [copied, setCopied] = useState(false);
 
   function copyCommand() {
@@ -196,10 +194,12 @@ function EmptyRecordGuidance() {
 
   return <section aria-label="Empty record guidance" className="max-w-xl space-y-4 py-4">
     <p className="secondary">The record holds machines, storage, cloud accounts, inventories, and registered paths with what was written about them and what their last refresh found.</p>
-    <div className="panel flex items-center gap-4 p-4"><code className="min-w-0 break-all">{FIRST_FILESYSTEM_COMMAND}</code><Button aria-label="Copy command" variant="ghost" onClick={copyCommand}>{copied ? "Copied" : "Copy"}</Button></div>
-    <p className="secondary">Or <LocationLink href={ADD_STORAGE_HREF}>add storage</LocationLink> here in the browser.</p>
-    <p className="secondary">Or ask an agent to register meaningful output.</p>
-    <p className="secondary">Or use the varve-survey skill to map an existing full machine.</p>
+    {canAdd && <>
+      <div className="panel flex items-center gap-4 p-4"><code className="min-w-0 break-all">{FIRST_FILESYSTEM_COMMAND}</code><Button aria-label="Copy command" variant="ghost" onClick={copyCommand}>{copied ? "Copied" : "Copy"}</Button></div>
+      <p className="secondary">Or <LocationLink href={ADD_STORAGE_HREF}>add storage</LocationLink> here in the browser.</p>
+      <p className="secondary">Or ask an agent to register meaningful output.</p>
+      <p className="secondary">Or use the varve-survey skill to map an existing full machine.</p>
+    </>}
   </section>;
 }
 
@@ -244,7 +244,7 @@ function RowInspector({ provider, row, ...sheet }: Omit<ComponentProps<typeof Pa
     locationHref={resourceHref(kind, row.storageRef, row.path)}
     path={row.path}
     row={row}
-    storage={{ id: row.storage_id, kind, name: row.storageName, provider }}
+    storage={{ id: row.storage_id, kind, name: row.storageName, provider, href: (path, search) => resourceHref(kind, row.storageRef, path, search) }}
   />;
 }
 
@@ -268,6 +268,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   /** Where the list looks, which its scope strip names; the whole record's by default. */
   where?: ScopeWhere;
 }) {
+  const canWrite = useCanWrite();
   const compact = useCompactList();
   // Below 768 px the search bar is too narrow for the full placeholder; its accessible name stays complete.
   const shortPlaceholder = useMediaQuery("(max-width: 767px)");
@@ -280,18 +281,8 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   const [grid, setGrid] = useState<HTMLElement | null>(null);
   const bar = useStickyBar(toolbarElement, toolbarMarker);
   const gridScrolls = useOverflowsX(grid);
-  const loadMoreController = useRef<AbortController | undefined>(undefined);
   const sort = useMemo(() => parseSort(search.sort), [search.sort]);
   const headerSort = sort ?? PATH_SORT;
-  const [pagination, setPagination] = useState<{
-    baseUpdatedAt: number;
-    items: RowFields[];
-    key: string;
-    nextCursor: RecordCursor | null;
-    total: number;
-  }>({ baseUpdatedAt: 0, items: [], key: "", nextCursor: null, total: 0 });
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [loadMoreError, setLoadMoreError] = useState(false);
   const [display, setDisplay] = useListDisplay();
   const [previousVisitAt] = useState(readPreviousVisit);
   const [visitAt] = useState(now);
@@ -359,53 +350,56 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   const serverSort = recordQuerySort(headerSort, hasFilesystems && !hasBuckets);
   const baseKey = recordKeys.page(filters, serverSort);
   const queryKey = mixedSize ? [...baseKey.slice(0, -1), listStorages, baseKey.at(-1)] : baseKey;
-  const recordRequestKey = JSON.stringify(queryKey);
-  const record = useQuery({
+  // Each page is read with the cursor and the total of the one before. A later page whose cursor
+  // does not move, or whose total differs, fails: the record changed while it was paged.
+  const record = useInfiniteQuery({
     queryKey,
-    queryFn: ({ signal }): Promise<RecordPageResult> => mixedSize ? readMixedSizes(filters, listStorages, serverSort.dir, signal) : recordPage(filters, serverSort, signal),
+    queryFn: async ({ pageParam, signal }): Promise<RecordPageResult> => {
+      const cursor = pageParam?.cursor;
+      if (typeof cursor !== "string" && (cursor || mixedSize)) return readMixedSizes(filters, listStorages, serverSort.dir, signal, cursor);
+      const page = await recordPage(filters, serverSort, signal, cursor);
+      if (pageParam && (page.next_cursor === cursor || page.total !== pageParam.total)) throw new Error("record changed while loading the next page");
+      return page;
+    },
+    initialPageParam: null as { cursor: RecordCursor; total: number } | null,
+    getNextPageParam: (last) => last.next_cursor === null ? undefined : { cursor: last.next_cursor, total: last.total },
     enabled: machineReady && !group && !nested && (!sizeSort || storageIDs !== undefined || storage.isSuccess),
     placeholderData: (previous, previousQuery) => previousQuery && withoutQuery(previousQuery.queryKey) === withoutQuery(queryKey) ? previous : undefined,
   });
 
   const grouped = useQuery({ ...groupTableQuery(filters, group), enabled: machineReady && Boolean(group) });
+  // A later page that fails is said under the list, which stays as read.
+  const loadMoreError = record.isFetchNextPageError;
+  const listRead = record.isSuccess || loadMoreError;
+  const list = { error: loadMoreError ? null : record.error, isPending: record.isPending, isPlaceholderData: record.isPlaceholderData, isSuccess: listRead };
   // What the page counts: the table's paths when grouped, the location's when nested, else the list's.
-  const counted = group ? grouped : nested ? scopeCount : record;
+  const counted = group ? grouped : nested ? scopeCount : list;
 
   // The toolbar's key pickers open on keys already read, asked once the page has its figures.
   usePrefetchKeys(scopeFilters, machineReady && counted.isSuccess);
 
   useEffect(() => storeVisit(visitAt), [visitAt]);
-  useEffect(() => {
-    loadMoreController.current?.abort();
-    setLoadingMore(false);
-    setLoadMoreError(false);
-
-    return () => loadMoreController.current?.abort();
-  }, [recordRequestKey]);
 
   const storageByID = new Map(storageItems.map((item) => [item.id, item] as const));
-  const paginationIsCurrent = pagination.key === recordRequestKey && pagination.baseUpdatedAt === record.dataUpdatedAt;
-  const appendedItems = paginationIsCurrent ? pagination.items : [];
-  const rawRows = nested ? nestedList.rows : [...(record.data?.items.map(rowFields) ?? []), ...appendedItems];
+  const rawRows = nested ? nestedList.rows : record.data?.pages.flatMap((page) => page.items.map(rowFields)) ?? [];
   // A list across storages leads each path with its location; one limited to one storage, by a
   // filter or because the record holds one, does not.
   const showsLocation = !scope && listStorages.length !== 1;
-  const rows: RecordRow[] = rawRows
-    .map((item) => {
-      // Links follow the page: one opened by its storage's ID keeps that ID. A copied selector does not.
-      const named = rowStorage(item.storage_id, storageByID.get(item.storage_id), machineItems, scope?.byID && item.storage_id === scope.storageID);
-      // A storage's root row is named by its location's last part, with or without the rest.
-      return { ...item, ...named, location: showsLocation ? named.location : undefined, rootName: named.location.at(-1)! };
-    });
+  const recordRows = (items: RowFields[]): RecordRow[] => items.map((item) => {
+    // Links follow the page: one opened by its storage's ID keeps that ID. A copied selector does not.
+    const named = rowStorage(item.storage_id, storageByID.get(item.storage_id), machineItems, scope?.byID && item.storage_id === scope.storageID);
+    // A storage's root row is named by its location's last part, with or without the rest.
+    return { ...item, ...named, location: showsLocation ? named.location : undefined, rootName: named.location.at(-1)! };
+  });
+  const rows = recordRows(rawRows);
   const promoted = useHeldColumns(promotedTags(rows), nested ? `${scope?.storageID}\u0000${scope?.path}` : undefined);
   const columns = rowColumns(display, showsLocation, promoted, hasFilesystems, fields);
-  const serverTotal = paginationIsCurrent ? pagination.total : (record.data?.total ?? 0);
-  const total = group ? (grouped.data?.summary?.path_count ?? 0) : nested ? (scopeCount.data ?? 0) : serverTotal;
+  const total = group ? (grouped.data?.summary?.path_count ?? 0) : nested ? (scopeCount.data ?? 0) : (record.data?.pages.at(-1)?.total ?? 0);
   // A placeholder page's cursor belongs to the previous search and would be rejected; the list's
   // read kept while nested is not shown.
-  const nextCursor = nested || record.isPlaceholderData ? null : paginationIsCurrent ? pagination.nextCursor : (record.data?.next_cursor ?? null);
-  const indexComplete = record.isSuccess && nextCursor === null && rows.length === total;
-  const partialIndex = !nested && record.isSuccess && !indexComplete;
+  const hasNextPage = !nested && !record.isPlaceholderData && record.hasNextPage;
+  const indexComplete = listRead && !hasNextPage && rows.length === total;
+  const partialIndex = !nested && listRead && !indexComplete;
   const inspector = useRowInspector(rows, rowKey);
   const pending = (machineReady && counted.isPending) || storage.isPending || nestedList.pending;
   const loadError = counted.error || storage.error || nestedList.error;
@@ -464,51 +458,24 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
     void navigate({ ...search, sort: sortParam(next) });
   }
 
-  async function loadMore() {
-    if (!nextCursor || loadingMore) return;
-
-    const cursor = nextCursor;
-    const controller = new AbortController();
-    loadMoreController.current?.abort();
-    loadMoreController.current = controller;
-    setLoadingMore(true);
-    setLoadMoreError(false);
-
-    try {
-      const page = typeof cursor === "string" ? await recordPage(filters, serverSort, controller.signal, cursor)
-        : await readMixedSizes(filters, listStorages, serverSort.dir, controller.signal, cursor);
-      if (controller.signal.aborted) return;
-      if (page.total !== serverTotal || page.next_cursor === cursor) throw new Error("record changed while loading the next page");
-
-      setPagination((current) => ({
-        baseUpdatedAt: record.dataUpdatedAt,
-        items: [...(current.key === recordRequestKey && current.baseUpdatedAt === record.dataUpdatedAt ? current.items : []), ...page.items.map(rowFields)],
-        key: recordRequestKey,
-        nextCursor: page.next_cursor,
-        total: page.total,
-      }));
-    } catch {
-      if (!controller.signal.aborted) setLoadMoreError(true);
-    } finally {
-      if (!controller.signal.aborted) setLoadingMore(false);
-    }
-  }
-
   // A refused query keeps the last rows a good one showed, dimmed; the page opened on one has none.
-  const [lastGood, setLastGood] = useState<{ key: string; rows: RecordRow[]; total: number }>();
-  const goodKey = `${recordRequestKey}\u0000${record.dataUpdatedAt}\u0000${rows.length}`;
-  if (!fault && !group && !nested && record.isSuccess && !record.isPlaceholderData && lastGood?.key !== goodKey) setLastGood({ key: goodKey, rows, total });
+  // The pages of each good read are kept once they are shown, and named as the rows are.
+  const [lastGood, setLastGood] = useState<typeof record.data>();
+  const goodPages = !fault && !group && !nested && listRead && !record.isPlaceholderData ? record.data : undefined;
+  useEffect(() => {
+    if (goodPages) setLastGood(goodPages);
+  }, [goodPages]);
   const kept = fault ? lastGood : undefined;
-  const listed = kept?.rows ?? rows;
-  const listedTotal = kept?.total ?? total;
+  const listed = kept ? recordRows(kept.pages.flatMap((page) => page.items.map(rowFields))) : rows;
+  const listedTotal = kept ? kept.pages.at(-1)?.total ?? 0 : total;
 
-  if (emptyRecord) return <EmptyRecordGuidance />;
+  if (emptyRecord) return <EmptyRecordGuidance canAdd={canWrite} />;
   if (scope && counted.isSuccess && total === 0 && !hasAnyFilters) {
     return <NothingRegisteredInside action={{ href: `${scope.base}?view=files`, label: "Open Files" }} />;
   }
 
   const rowByKey = new Map(rows.map((row) => [rowKey(row), row]));
-  const pathRow = (row: RecordRow, visiblePath: string, nest?: ComponentProps<typeof PathListRow>["nest"]) => <PathListRow columns={columns} links={links} compact={compact} detailsRef={inspector.detailsRef(row)} display={display} linkSearch={scope ? { inventory: search.inventory } : undefined} key={rowKey(row)} nest={nest} onOpen={() => inspector.open(row)} onTag={addTag} row={row} selected={inspector.isSelected(row)} terms={terms} visiblePath={visiblePath} />;
+  const pathRow = (row: RecordRow, visiblePath: string, nest?: ComponentProps<typeof PathListRow>["nest"]) => <PathListRow columns={columns} links={links} compact={compact} detailsRef={inspector.detailsRef(row)} display={display} linkSearch={scope ? { inventory: search.inventory } : undefined} key={rowKey(row)} nest={nest} onOpen={(event) => inspector.open(row, event)} onTag={addTag} row={row} selected={inspector.isSelected(row)} terms={terms} visiblePath={visiblePath} />;
 
   // A click on the refusal selects the part at fault in the bar.
   const queryProblem = fault && <p className="query-problem" id={queryProblemID} onClick={() => queryBar.current?.select(fault.start, fault.end)} role="alert">{fault.message}</p>;
@@ -517,7 +484,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   const qualification = !pending && !loadError && !fault && partialIndex;
   const listMessage = (content: ReactNode, alert = false) => <div className="record-message panel" role={alert ? "alert" : undefined}>{content}</div>;
   const unreadable = fault && listMessage(<>The search cannot be read. <Button variant="ghost" onClick={() => void navigate(withQuery(search, ""))}>Clear the search</Button></>);
-  const canLoadMore = !pending && !loadError && !fault && Boolean(nextCursor);
+  const canLoadMore = !pending && !loadError && !fault && hasNextPage;
   // What the list and a grouped table say of a scope or filters that hold no path.
   const empty = hasAnyFilters
     ? <NoMatch onClear={clearFilters} query={query} searchAll={scope && recordHref({ q: query }, "/")} />
@@ -557,11 +524,11 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
             : <SortMenu fields={fields} filters={filters} onSort={selectSort} pathName={pathName} sort={sort} />}
         </>}
         rowKey={group ? undefined : valueRowKey}
-        featureRowKey={scope && storageDisplay.registered && valueRowKey.key !== featured[0] ? featureKey : undefined}
+        featureRowKey={canWrite && scope && storageDisplay.registered && valueRowKey.key !== featured[0] ? featureKey : undefined}
         columnsMenu={group ? null : <ColumnsMenu builtins={listColumnChoices(promoted, hasFilesystems)} display={display} fields={chosenFields} filters={filters} onDisplayChange={setDisplay}
           onExport={rows.length ? () => downloadText("registered-paths.csv", rowsCSV(rows, fields)) : undefined}
           onFieldsChange={(next) => void navigate({ ...search, cols: columnsValue(next) })} />}
-        layout={scope && <NestControl blocked={nestBlocked} nested={Boolean(search.nest)} onChange={(nest) => void navigate({ ...search, nest: nest ? 1 : undefined })} />}
+        layout={scope && <NestControl blocked={nestBlocked} nested={Boolean(search.nest)} onChange={(nest) => void navigate({ ...search, nest: nest ? "1" : undefined })} />}
         // Nested asked and kept from showing says how the list is shown instead, until what keeps it is cleared.
         layoutNote={search.nest && nestBlocked && <>{NEST_SHOWN[nestBlocked]}{nestBlocked === "sort" && <>
           <span aria-hidden>·</span><Button onClick={() => void navigate({ ...search, sort: undefined })} size="xs" variant="ghost">Sort by path</Button>
@@ -575,7 +542,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
       : <section aria-labelledby="registered-paths-heading" data-testid="record-grid" className="path-list-grid" data-scrolls={gridScrolls || undefined} ref={setGrid} style={pathListStyle(columns)}>
       <div aria-busy={kept || staleRows ? true : undefined} data-testid="record-list-panel" className="path-subgrid path-list-panel" data-stale={kept || staleRows ? "" : undefined}>
         <h2 className="visually-hidden" id="registered-paths-heading" ref={listHeading} tabIndex={-1}>Registered paths</h2>
-        <PathListHeader bandProps={{ "data-has-next-page": Boolean(nextCursor), "data-loaded-count": rows.length, "data-testid": "record-header-band", "data-total": total }} columns={columns} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} sort={{ onSelect: selectSort, selected: sort }} />
+        <PathListHeader bandProps={{ "data-has-next-page": hasNextPage, "data-loaded-count": rows.length, "data-testid": "record-header-band", "data-total": total }} columns={columns} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} sort={{ onSelect: selectSort, selected: sort }} />
         {unreadable && !kept ? unreadable
           : pending && !kept ? <LoadingRows display={display} />
           : loadError && !kept ? failed
@@ -594,11 +561,11 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
         {(qualification || canLoadMore) && <p className="record-count">
           {qualification && <span aria-live="polite">{`Showing ${rows.length.toLocaleString()} of ${total.toLocaleString()}`}</span>}
           {qualification && canLoadMore && <span aria-hidden>·</span>}
-          {canLoadMore && <Button variant="ghost" size="sm" disabled={loadingMore} focusableWhenDisabled onClick={() => void loadMore()}>{loadingMore ? "Loading…" : "Load more"}</Button>}
+          {canLoadMore && <Button variant="ghost" size="sm" disabled={record.isFetchingNextPage} focusableWhenDisabled onClick={() => void record.fetchNextPage()}>{record.isFetchingNextPage ? "Loading…" : "Load more"}</Button>}
         </p>}
         {loadMoreError && <p className="notice notice-error" role="alert">More registered paths could not be loaded. Try again.</p>}
       </div>}
     </section>}
-    {inspector.row && <RowInspector {...inspector.sheet} capabilities={INSPECTOR_CAPABILITIES} filesystems={machineItems.flatMap((machine) => machineFilesystems(storageItems, machine))} provider={inspected && inspected.kind === "bucket" ? storageResource(inspected, machineItems, own.machine).provider : undefined} row={inspector.row} />}
+    {inspector.row && <RowInspector {...inspector.sheet} filesystems={machineItems.flatMap((machine) => machineFilesystems(storageItems, machine))} provider={inspected && inspected.kind === "bucket" ? storageResource(inspected, machineItems, own.machine).provider : undefined} row={inspector.row} />}
   </div></FeaturedKeys>;
 }

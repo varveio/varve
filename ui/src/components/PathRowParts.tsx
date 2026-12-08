@@ -5,6 +5,15 @@ import { copyText } from "../lib/clipboard";
 import { machineAddressPath, type StorageAddress } from "../navigation";
 import { Button } from "./ui/button";
 
+/** locationName is a location's visible title: its final component, a folder's with its slash, or the storage's name at the root. */
+export function locationName(relativePath: string, storage: string) {
+  if (!relativePath) return storage;
+
+  const trimmed = relativePath.endsWith("/") ? relativePath.slice(0, -1) : relativePath;
+  const name = trimmed.split("/").at(-1) || "/";
+  return relativePath.endsWith("/") && name !== "/" ? `${name}/` : name;
+}
+
 /**
  * PathText styles the parent and final component without changing text or highlight ranges.
  * In a list row the path is one line: the dim parent part gives way first, cut at its end, so

@@ -63,7 +63,10 @@ When this page and a contract disagree, the contract is right.
 |---|---|---|
 | **Registered paths** (view) | The registered paths at and under a location, at every depth, as one list that can be searched, filtered and grouped. It reads the record and never an inventory. | `queryPaths` |
 | **Files** (view) | What a storage holds at one folder or key prefix, one level at a time, registered or not, from the inventory in use or read live. A Bucket's objects are called files here. | `listEntries` |
-| **Overview** (view) | Totals and breakdowns of the files under a location, from the inventory in use, and what the record says about them. Its search bar filters the files. | `getUsage` |
+| **Overview** (view) | Totals and breakdowns of the files under a location, from the inventory in use, and what the record says about them. Its search bar filters the files. Its **Tags by size** panel (by files, or cost, under those measures) splits them by tag value; a path's tags are in About. | `getUsage` |
+| **Description** (column) | The Files column that says what the record holds for a row: its description, the bookmark that opens its Details, and how many registered paths it leads to. A listing with none of these has no Description column. | `listEntries` |
+| **About** | A registered path's own record on its page: its description, figures, tags, attributes and refresh details. It sits beside the views when the window is wide enough, else above them; a registered file's page is About alone. | `getPath` |
+| **Details** | The card a row of a list opens over the list, for a quick look: the same record as About, with **Open** for the path's page. Arrow keys step to the next row. | `getPath` |
 | **Nested** (Registered paths) | Registered paths level by level: the nearest registered paths under the location, each opened in place to list its own. It needs no query, no grouping and the path order. Registered paths opens in place; Files walks. | `listPaths` (`nearest_descendants`) |
 | **featured keys** | The tag keys a storage lists first, in the owner's order, wherever keys are listed. Kept as the root's attribute `ui.featured-tags`. | `Attributes` |
 
@@ -82,6 +85,7 @@ When this page and a contract disagree, the contract is right.
 | `storage resource` | storage, or the resource's own name |
 | `own tag` | direct tag |
 | `**Browse**` | **Files**, the view's name; "browse" as a verb is fine |
+| `**Open location**` | **Open**, the first control of a row's **Details** |
 
 Other words imply more than Varve records.
 

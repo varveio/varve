@@ -9,7 +9,7 @@ import { overviewPartsQuery } from "../overview/analysis";
 import { type Storage, storageQuery } from "../api/v1/storage";
 import { rowKeys } from "../explorer/legacyRows";
 import type { StorageResource } from "../explorer/StorageExplorer";
-import { archive, work } from "../test/v1";
+import { answerRecord, archive, work } from "../test/v1";
 import { archiveCancelling, archiveFailed, archiveInterrupted, archiveInUse, archiveRefused, archiveRunning, workInUse } from "../test/v1-inventories";
 import { attention, InventoryChipDetails, InventoryStrip } from "./InventoryBar";
 
@@ -58,6 +58,7 @@ function Bar({ kind, shown }: { kind: "bucket" | "filesystem"; shown: StorageRes
 }
 
 function renderBar(client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), kind: "bucket" | "filesystem" = "bucket", shown = resource) {
+  answerRecord(client);
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const rootRoute = createRootRoute({ component: () => <Bar kind={kind} shown={shown} /> });
   const router = createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: ["/"] }) });
@@ -188,8 +189,9 @@ describe("a Filesystem's inventory details", () => {
   const analysisURL = `/api/v1/storage/${work.id}/usage?include=kinds&path=`;
 
   function renderRootDetails(client: QueryClient) {
+    answerRecord(client);
     vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
-    const rootRoute = createRootRoute({ component: () => <InventoryChipDetails canOverview kind="filesystem" resource={{ id: work.id, slug: "work", machine: null }} /> });
+    const rootRoute = createRootRoute({ component: () => <InventoryChipDetails kind="filesystem" resource={{ id: work.id, slug: "work", machine: null }} /> });
     render(<QueryClientProvider client={client}><RouterProvider router={createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: ["/"] }) })} /></QueryClientProvider>);
   }
 
@@ -234,8 +236,10 @@ describe("a Bucket's inventory details", () => {
       const served = vi.mocked(fetch).getMockImplementation()!;
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => String(input).startsWith(`/api/v1/storage/${archive.id}/usage?`) ? Response.json({ path: "", inventory_id: inventoryID, classes }) : served(input, init)));
       vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
-      const rootRoute = createRootRoute({ component: () => <InventoryChipDetails canOverview kind="bucket" resource={resource} /> });
-      render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: ["/"] }) })} /></QueryClientProvider>);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      answerRecord(client);
+      const rootRoute = createRootRoute({ component: () => <InventoryChipDetails kind="bucket" resource={resource} /> });
+      render(<QueryClientProvider client={client}><RouterProvider router={createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: ["/"] }) })} /></QueryClientProvider>);
 
       const details = await screen.findByRole("region", { name: "Inventory in use" });
       const expected = says ? "Overview countsCurrent files only · no storage class in this run" : "Overview countsCurrent files only";

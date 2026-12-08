@@ -12,12 +12,11 @@ const NAME_REQUIRED = "Give this machine a name to add its filesystems.";
 export type MachineNameField = ReturnType<typeof useNameField>;
 
 /**
- * useRecordMachineName reads the record (`getRecord`) where `enabled`, the server advertising
- * `machine.name`, and keeps the name the person types (useNameField): the slug of its own
- * machine, or the slug it would be given while it has none.
+ * useRecordMachineName reads the record (`getRecord`) and keeps the name the person types
+ * (useNameField): the slug of its own machine, or the slug it would be given while it has none.
  */
-export function useRecordMachineName(enabled = true) {
-  const record = useQuery({ ...recordQuery, enabled });
+export function useRecordMachineName() {
+  const record = useQuery(recordQuery);
   const machine = recordMachine(record.data);
   const shown = record.data && !record.isError ? machine?.slug ?? record.data.default_machine_slug ?? "" : undefined;
 

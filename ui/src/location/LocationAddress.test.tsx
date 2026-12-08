@@ -6,7 +6,7 @@ import type { PathUsage } from "../api/v1/usage";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import type { RecordSearch } from "../navigation";
 import { LocationPage } from "./LocationPage";
-import { work } from "../test/v1";
+import { answerRecord, work } from "../test/v1";
 import { v1Wire } from "../test/v1-explorer";
 import { workInUse } from "../test/v1-inventories";
 
@@ -19,22 +19,23 @@ afterEach(() => {
 });
 
 /** renderLocation opens `relativePath` in a Filesystem, reading nothing it does not need, from the address `entry`. */
-function renderLocation(resource: StorageResource, { capabilities = [], entry = "/", own = false, relativePath = "projects", registered = [], search = { view: "paths" } }: { capabilities?: string[]; entry?: string; own?: boolean; relativePath?: string; registered?: Record<string, unknown>[]; search?: RecordSearch } = {}) {
+function renderLocation(resource: StorageResource, { entry = "/", own = false, relativePath = "projects", registered = [], search = { view: "paths" } }: { entry?: string; own?: boolean; relativePath?: string; registered?: Record<string, unknown>[]; search?: RecordSearch } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   vi.stubGlobal("fetch", vi.fn(v1Wire(async (input: string | URL | Request) => {
     const url = String(input);
-    if (url === "/api/capabilities") return Response.json({ capabilities });
     if (url.startsWith("/api/filesystems?")) return Response.json({ items: filesystems, total: filesystems.length, next_cursor: null });
     if (url === "/api/v1/paths/query") return Response.json({ items: registered, total: registered.length, next_cursor: null, groups: {} });
     if (own && url === `/api/storage/id/${resource.id}/prefixes/${relativePath}`) return Response.json({ storage_id: resource.id, path: relativePath, registered: true, registered_at: null, description: null, attributes: {}, tags: {}, kind: null, exact: null, coverage: null, stats: null, observed_at: null, observation_source: null, observation_run: null, exclusions: null });
     return Response.json({ items: [], total: 0, next_cursor: null });
   })));
   const location = { kind: "filesystem" as const, relativePath, resource };
-  const root = createRootRoute({ component: () => <LocationPage capabilities={capabilities} location={location} now={Date.now} search={search} /> });
+  const root = createRootRoute({ component: () => <LocationPage location={location} now={Date.now} search={search} /> });
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: [entry] }) });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  answerRecord(client, false);
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 
   return { router, writeText };
 }
@@ -46,8 +47,8 @@ const filesystems = [
 ];
 const mountedAt = { machine: "devbox", path: "/people/alice" };
 
-it("shows a Filesystem without an alias as machine › path, copies machine:/path, and keeps its ID as the stable link in Details", async () => {
-  const { writeText } = renderLocation({ filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null }, { capabilities: ["paths.sparse"], own: true });
+it("shows a Filesystem without an alias as machine › path, copies machine:/path, and keeps its ID as the stable link in About's Refresh details", async () => {
+  const { writeText } = renderLocation({ filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null }, { own: true });
 
   const trail = await screen.findByRole("navigation", { name: "Path location" });
   expect(trail.textContent).toMatch(/^Record\/devbox › \/people\/alice\/projects/);
@@ -56,14 +57,14 @@ it("shows a Filesystem without an alias as machine › path, copies machine:/pat
   // Each folder above it is that folder on the machine, in whichever Filesystem holds it.
   expect(within(trail).getByRole("link", { name: "people" }).getAttribute("href")).toBe("/s/devbox/people?view=paths");
   expect(within(trail).getByRole("link", { name: "/" }).getAttribute("href")).toBe("/s/devbox?view=paths");
-  // The breadcrumb holds Copy path and nothing more; the stable link is in Details.
+  // The breadcrumb holds Copy path and nothing more; the stable link is in About's Refresh details.
   expect(within(trail).queryByRole("link", { name: "Stable link" })).toBeNull();
   fireEvent.click(within(trail).getByRole("button", { name: "Copy path" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("devbox:/people/alice/projects"));
   expect(screen.getByRole("link", { name: /^Registered paths/ }).getAttribute("href")).toBe("/s/devbox/people/alice/projects?view=paths");
 
-  fireEvent.click(await screen.findByRole("button", { name: "Details" }));
-  const sheet = await screen.findByRole("dialog");
+  const sheet = await screen.findByRole("complementary", { name: "About projects" });
+  fireEvent.click(within(sheet).getByText("Refresh details"));
   expect(within(sheet).getByRole("link", { name: `/s/${filesystemID}/projects` }).getAttribute("href")).toBe(`/s/${filesystemID}/projects`);
   fireEvent.click(within(sheet).getByRole("button", { name: "Copy stable link" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/s/${filesystemID}/projects`));
@@ -119,7 +120,7 @@ it("copies the root of the Filesystem at / as the folder / on its machine", asyn
 
 it("keeps a page reached by a Filesystem's ID on that ID when it names its view, and copies the machine form", async () => {
   const entry = `/s/${filesystemID}/projects`;
-  const { router, writeText } = renderLocation({ byID: true, filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null }, { capabilities: ["children"], entry, search: {} });
+  const { router, writeText } = renderLocation({ byID: true, filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null }, { entry, search: {} });
 
   await waitFor(() => expect(router.state.location.href).toBe(`${entry}?view=files`));
   const trail = screen.getByRole("navigation", { name: "Path location" });
@@ -130,7 +131,7 @@ it("keeps a page reached by a Filesystem's ID on that ID when it names its view,
 
 it("keeps the Registered paths rows of a page opened by its ID on that ID", async () => {
   const row = { storage_id: filesystemID, path: "projects/varve", registered_at: "2026-08-24T07:00:00Z", updated_at: "2026-08-24T07:00:00Z", description: null, attributes: {}, tags: {}, effective_tags: {}, observation: null, match: null };
-  renderLocation({ byID: true, filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null }, { capabilities: ["paths.sparse", "filesystems.read"], entry: `/s/${filesystemID}/projects?view=paths`, registered: [row] });
+  renderLocation({ byID: true, filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null }, { entry: `/s/${filesystemID}/projects?view=paths`, registered: [row] });
 
   const list = await screen.findByRole("list", { name: "Registered path list" });
   await waitFor(() => expect(within(list).getAllByRole("link").map((link) => link.getAttribute("href"))).toContain(`/s/${filesystemID}/projects/varve`));
@@ -142,9 +143,9 @@ const liveRoot = { storage_id: filesystemID, path: "", registered: true, registe
 /**
  * renderRoot opens a Filesystem's root with an inventory attached, its own read answering `root`,
  * or failing without it, in the view `search` names; its Overview answers `overview`, else that
- * it has no inventory.
+ * it has no inventory. The server writes unless `writes` is false.
  */
-function renderRoot(root?: Record<string, unknown>, search: RecordSearch = { view: "paths" }, overview?: PathUsage) {
+function renderRoot(root?: Record<string, unknown>, search: RecordSearch = { view: "paths" }, overview?: PathUsage, writes = true) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   vi.stubGlobal("fetch", vi.fn(v1Wire(async (input: string | URL | Request) => {
     const [url] = String(input).split("?", 2);
@@ -156,20 +157,26 @@ function renderRoot(root?: Record<string, unknown>, search: RecordSearch = { vie
     if (url === `/api/v1/storage/${filesystemID}/usage`) return overview ? Response.json(overview) : Response.json({ error: { code: "INVENTORY_REQUIRED", message: "no", details: {}, request_id: null } }, { status: 409 });
     return Response.json({ items: [], total: 0, next_cursor: null });
   })));
-  const capabilities = ["filesystems.read", "filesystems.usage", "inventories.read", "paths.sparse", "tags.direct"];
   const location = { kind: "filesystem" as const, relativePath: "", resource: { filesystems, id: filesystemID, inventory_retention: "two", locator: "file:///people/alice", machine: null, mountedAt, slug: null } };
-  const page = createRootRoute({ component: () => <LocationPage capabilities={capabilities} location={location} now={Date.now} search={search} /> });
+  const page = createRootRoute({ component: () => <LocationPage location={location} now={Date.now} search={search} /> });
   const router = createRouter({ routeTree: page, history: createMemoryHistory({ initialEntries: ["/"] }) });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  answerRecord(client, writes);
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 }
 
-it("says a root's inventory retention in its Details, not on the page", async () => {
+it("says a root's inventory retention in its About's Refresh details, and nowhere else", async () => {
   renderRoot(liveRoot);
 
-  fireEvent.click(await screen.findByRole("button", { name: "Details" }));
-  const sheet = await screen.findByRole("dialog");
+  const sheet = await screen.findByRole("complementary", { name: /^About / });
   expect(within(sheet).getByText("Inventory retention").nextElementSibling?.textContent).toBe(`two. Change it with varve storage edit ${filesystemID} --inventory-retention RETENTION.`);
   expect(screen.getAllByText(/Inventory retention/)).toHaveLength(1);
+
+  // A read-only server gives the retention without the command that changes it.
+  cleanup();
+  renderRoot(liveRoot, undefined, undefined, false);
+  const readOnly = await screen.findByRole("complementary", { name: /^About / });
+  expect(within(readOnly).getByText("Inventory retention").nextElementSibling?.textContent).toBe("two.");
 });
 
 it("opens the attached inventory's details from the header line of a root measured live, and closes them", async () => {
@@ -212,10 +219,11 @@ it("keeps the inventory and All inventories reachable when the root's own read f
 });
 
 it("gives an unregistered folder addressed by its machine its stable link behind the copy button beside its title", async () => {
-  const { writeText } = renderLocation({ filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null }, { capabilities: ["paths.sparse"] });
+  const { writeText } = renderLocation({ filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null });
 
   await screen.findByText("This path is not registered");
-  expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "About beside the contents" })).toBeNull();
+  expect(screen.queryByRole("complementary")).toBeNull();
   // No row of its own: the title's copy button holds it.
   expect(screen.queryByText(/Stable link/)).toBeNull();
   const name = screen.getByRole("heading", { level: 1 }).parentElement!;

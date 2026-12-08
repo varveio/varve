@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { StorageGroups } from "../test/StorageGroups";
 import { AddStoragePage, bucketRequest, compatibleCommands, filesystemRequest, type StorageDraft, typedPathMarker } from "./AddStorage";
 import { MarkerNotice } from "./marker";
-import type { Mount } from "../api/v1/machines";
+import { type Mount, recordQuery } from "../api/v1/machines";
 import { pathKeys } from "../api/v1/paths";
 import { get, route } from "../api/v1/request";
 import { recordKeys } from "../record/reads";
@@ -96,6 +96,13 @@ function renderPage(component = AddStoragePage, client = new QueryClient({ defau
   const router = createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: ["/add-storage"] }) });
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
   return router;
+}
+
+/** readClient is a cache that has read the record once, as the app has before it shows this page. */
+function readClient() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(recordQuery.queryKey, record);
+  return client;
 }
 
 function bucket(overrides: Record<string, unknown>) {
@@ -355,7 +362,7 @@ describe("AddStoragePage", () => {
   it("says once, for the page, that the server cannot be reached, keeps the form, and sends Add again when asked", async () => {
     const offline = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => { throw new TypeError("Failed to fetch"); });
     vi.stubGlobal("fetch", offline);
-    renderPage();
+    renderPage(AddStoragePage, readClient());
     // Another part of the app found the server unreachable before this page sent anything.
     await act(async () => { await expect(get(route`/record`)).rejects.toMatchObject({ code: "UNAVAILABLE" }); });
     expect(await screen.findByText(/The Varve API could not be reached/)).toBeTruthy();
@@ -393,7 +400,7 @@ describe("AddStoragePage", () => {
       if (init?.method === "POST") posts.push(String(input));
       return new Response(JSON.stringify(bridge), { status: 502, headers: { "content-type": "application/json" } });
     }));
-    renderPage();
+    renderPage(AddStoragePage, readClient());
 
     await userEvent.type(await screen.findByLabelText("Bucket name"), "logs");
     await userEvent.type(screen.getByLabelText("Region"), "us-east-1");

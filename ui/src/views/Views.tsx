@@ -12,26 +12,28 @@ import { BELOW_TRIGGER } from "../components/ui/popover";
 import { Notice } from "../components/ui/region";
 import { Textarea } from "../components/ui/textarea";
 import { useFirstLine } from "../lib/useFirstLine";
-import { parseRecordSearch, recordHref } from "../navigation";
+import { parseRecordSearch, parseSearch, recordHref } from "../navigation";
 import { applyPathWrite } from "../paths/pathMetadataCache";
 import { type PinnedView, VIEW_PREFIX, VIEW_QUERY_MAX, viewAttribute, viewSlug, viewSummary } from "./model";
 
 /** viewHref opens a pinned view on its storage's root page, `base`. */
 function viewHref(base: string, view: PinnedView) {
-  return recordHref(parseRecordSearch(Object.fromEntries(new URLSearchParams(view.query))), base);
+  return recordHref(parseRecordSearch(parseSearch(view.query)), base);
 }
 
 /** Pinning is what the Pin dialog is open for: a new view of `query`, or editing `view`. */
 type Pinning = { query: string; view?: PinnedView };
 
 /**
- * ViewsMenu opens the storage's pinned views, pins the view on screen, and edits or unpins a
- * view. It sits at the end of the location's tab row on every tab. A new view's slug avoids
- * `taken`, every `ui.view.` key on the root, so pinning never overwrites one.
+ * ViewsMenu opens the storage's pinned views and, with `canPin`, pins the view on screen and edits
+ * or unpins a view. It sits at the end of the location's tab row on every tab; without `canPin`
+ * and with no view pinned it is absent. A new view's slug avoids `taken`, every `ui.view.` key on
+ * the root, so pinning never overwrites one.
  */
-export function ViewsMenu({ base, query, registered, storageID, taken, views }: { base: string; query: string; registered?: boolean; storageID: string; taken: string[]; views: PinnedView[] }) {
+export function ViewsMenu({ base, canPin, query, registered, storageID, taken, views }: { base: string; canPin: boolean; query: string; registered?: boolean; storageID: string; taken: string[]; views: PinnedView[] }) {
   const [pinning, setPinning] = useState<Pinning>();
   const router = useRouter();
+  if (!canPin && views.length === 0) return null;
 
   return <>
     <DropdownMenu>
@@ -43,9 +45,9 @@ export function ViewsMenu({ base, query, registered, storageID, taken, views }: 
           <DropdownMenuLabel>Pinned on this storage</DropdownMenuLabel>
           {views.map((view) => <DropdownMenuItem key={view.slug} onClick={() => void router.navigate({ href: viewHref(base, view) })} title={view.note}>{view.title}</DropdownMenuItem>)}
         </DropdownMenuGroup>}
-        {views.length > 0 && <DropdownMenuSeparator />}
-        <DropdownMenuItem onClick={() => setPinning({ query })}><Pin aria-hidden />Pin this view…</DropdownMenuItem>
-        {views.length > 0 && <DropdownMenuSub>
+        {canPin && views.length > 0 && <DropdownMenuSeparator />}
+        {canPin && <DropdownMenuItem onClick={() => setPinning({ query })}><Pin aria-hidden />Pin this view…</DropdownMenuItem>}
+        {canPin && views.length > 0 && <DropdownMenuSub>
           <DropdownMenuSubTrigger>Edit or unpin</DropdownMenuSubTrigger>
           <DropdownMenuSubContent aria-label="Edit or unpin">
             {views.map((view) => <DropdownMenuItem key={view.slug} onClick={() => setPinning({ query: view.query, view })}>{view.title}</DropdownMenuItem>)}

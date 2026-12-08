@@ -1,6 +1,7 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { vi } from "vitest";
 import type { CloudAccount } from "../api/v1/cloudAccounts";
-import type { Machine, MountReport, RecordInfo } from "../api/v1/machines";
+import { machineKeys, type Machine, type MountReport, type RecordInfo } from "../api/v1/machines";
 import type { Path } from "../api/v1/paths";
 import type { ErrorBody } from "../api/v1/request";
 import type { Storage } from "../api/v1/storage";
@@ -77,6 +78,19 @@ export const labAWS = {
 
 export const record = { home_path: "/home/dana/.varveio", own_machine: devbox, default_machine_slug: null, server: { features: [], read_only: false } } satisfies RecordInfo;
 
+/** readOnlyRecord is the record as a read-only server answers it: no `live.` feature, no `inventory.create`. */
+export const readOnlyRecord = { ...record, home_path: null, server: { features: ["query.groups"], read_only: true } } satisfies RecordInfo;
+
+/**
+ * answerRecord puts the record's read in `client` as answered for good: a server that writes, or
+ * with `writes` false a read-only one. A page rendered on its own then knows which without a
+ * request (useCanWrite).
+ */
+export function answerRecord(client: QueryClient, writes = true) {
+  client.setQueryDefaults(machineKeys.record, { staleTime: Infinity });
+  client.setQueryData(machineKeys.record, writes ? record : readOnlyRecord);
+}
+
 /** archiveRoot is the root of archive, refreshed from its inventory. */
 export const archiveRoot = {
   storage_id: archive.id,
@@ -143,10 +157,10 @@ export function fakeAPI(answers: Record<string, unknown>) {
   return { fetcher, unexpected };
 }
 
-/** storyAnswers is the contract's story on every read these pages make. */
-export function storyAnswers(): Record<string, unknown> {
+/** storyAnswers is the contract's story on every read these pages make; with `readOnly`, as a read-only server tells it. */
+export function storyAnswers({ readOnly = false } = {}): Record<string, unknown> {
   return {
-    "/api/v1/record": record,
+    "/api/v1/record": readOnly ? readOnlyRecord : record,
     "/api/v1/storage": page<Storage>([archive, work]),
     "/api/v1/storage/work": work,
     "/api/v1/storage/archive": archive,

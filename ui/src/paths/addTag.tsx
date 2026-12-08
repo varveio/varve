@@ -1,16 +1,16 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-/** OpenTagEditor opens the header's tag editor; closing it returns focus to `opener`, the control pressed. */
+/** OpenTagEditor opens the tag editor of the page's About; closing it returns focus to `opener`, the control pressed. */
 export type OpenTagEditor = (opener?: HTMLElement) => void;
 
-/** AddTag is one page's opener for its location header's tag editor, and how the header offers it. */
+/** AddTag is one page's opener for the tag editor of its About, and how About offers it. */
 type AddTag = { offer(open: OpenTagEditor | undefined): void; open: OpenTagEditor | undefined };
 
 const AddTagContext = createContext<AddTag | undefined>(undefined);
 
 /**
- * AddTagProvider lets a page's other regions open its location header's tag editor, as the
- * header's own *+ Add tag* does. The header offers its opener while it can add a tag.
+ * AddTagProvider lets a page's other regions open the tag editor of the page's About, as
+ * About's own *+ Add tag* does. About offers its opener while it can add a tag.
  */
 export function AddTagProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<OpenTagEditor | undefined>();
@@ -32,7 +32,7 @@ export function useOfferAddTag(open: OpenTagEditor | undefined) {
   }, [offer, open]);
 }
 
-/** useAddTag opens the location header's tag editor, and is undefined where the header has no tag action. */
+/** useAddTag opens the tag editor of the page's About, and is undefined where About has no tag action. */
 export function useAddTag() {
   return useContext(AddTagContext)?.open;
 }

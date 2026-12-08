@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../components/ui/tooltip";
-import { parseRecordSearch, recordHref, type RecordSearch } from "../navigation";
+import { parseRecordSearch, parseSearch, recordHref, type RecordSearch, stringifySearch } from "../navigation";
 import { archive, Failure, labbox, work } from "../test/v1";
 import { directory, fakeRecordAPI, lab, recordStory, registered, type RecordAPIOptions } from "../test/v1-record";
 import type { Path } from "../api/v1/paths";
@@ -63,7 +63,7 @@ function renderRecord({ basis, href, machine, partlyCounted = false, paths, scop
   });
   // Another page to leave the list for, and come back from with Back.
   const elsewhere = createRoute({ getParentRoute: () => root, path: "/elsewhere", component: () => <p>Elsewhere</p> });
-  const router = createRouter({ routeTree: root.addChildren([index, elsewhere]), history: createMemoryHistory({ initialEntries: [href ?? recordHref(search)] }) });
+  const router = createRouter({ routeTree: root.addChildren([index, elsewhere]), history: createMemoryHistory({ initialEntries: [href ?? recordHref(search)] }), parseSearch, stringifySearch });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
   render(<QueryClientProvider client={queryClient}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
 
@@ -151,20 +151,6 @@ it("sends the URL's query as the filter's query", async () => {
   await screen.findByText(/No registered paths match|Registered paths/);
   await waitFor(() => expect(listQueries().at(-1)?.filter).toEqual({ query }));
   expect(shownQuery()).toBe(query);
-});
-
-it("folds an earlier address's filter parameters into the query", async () => {
-  const { listQueries } = renderRecord({ href: "/?t.project=atlas&missing=owner&size=1024..&modified=older-90d&dt.kind=run&refresh=unrefreshed&q=atlas+runs" });
-
-  await screen.findByText(/No registered paths match|Registered paths/);
-  await waitFor(() => expect(listQueries().at(-1)?.filter).toEqual({ query: "atlas runs project:atlas direct:kind:run -owner:* refresh:never size:>=1KiB modified:<now-90d" }));
-  expect(screen.getByRole("button", { name: "Edit filter kind (direct): run" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Edit filter refresh: never" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Edit filter project: atlas" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Edit filter no owner" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Edit filter size ≥ 1.0 KiB" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Edit filter modified < now-90d" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Edit filter \"runs\"" })).toBeTruthy();
 });
 
 it("says the server's message under the bar and selects the part of the query at fault", async () => {
@@ -453,7 +439,7 @@ it("sorts by a tag column from its heading, first A to Z, then Z to A, then by p
   await user.click(screen.getByRole("button", { name: "Sort by project, A to Z" }));
   await waitFor(() => expect(router.state.location.search.sort).toBe("project"));
   await waitFor(() => expect(listQueries().at(-1)).toMatchObject({ sort: "project", direction: "asc" }));
-  expect(screen.getByRole("button", { name: "Sort by project, Z to A" }).closest("[aria-sort]")?.getAttribute("aria-sort")).toBe("ascending");
+  expect(screen.getByRole("button", { name: "Sort by project, Z to A", description: /^Sorted by project, A to Z\./ })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Sort by project, Z to A" }));
   await waitFor(() => expect(listQueries().at(-1)).toMatchObject({ sort: "project", direction: "desc" }));
   await user.click(screen.getByRole("button", { name: "Sort by project, A to Z" }));
@@ -465,7 +451,7 @@ it("shows a tag it is sorted by as the last column", async () => {
   renderRecord({ href: "/?sort=-team" });
 
   await recordList();
-  expect(screen.getByRole("button", { name: "Sort by team, A to Z" }).closest("[aria-sort]")?.getAttribute("aria-sort")).toBe("descending");
+  expect(screen.getByRole("button", { name: "Sort by team, A to Z", description: /^Sorted by team, Z to A\./ })).toBeTruthy();
 });
 
 it("pages with the cursor of the page before and the same query", async () => {
@@ -478,6 +464,42 @@ it("pages with the cursor of the page before and the same query", async () => {
   await waitFor(() => expect(rowNames()).toHaveLength(4));
   expect(listQueries().at(-1)).toEqual({ ...listQueries()[0], cursor: "c-3" });
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+});
+
+it("keeps the rows it has and says so under them when a later page cannot be read", async () => {
+  const { fetcher } = renderRecord({ pageSize: 3 });
+  await recordList();
+  const answer = fetcher.getMockImplementation()!;
+  fetcher.mockImplementation(async (input, init) => String(init?.body).includes('"cursor"')
+    ? Response.json({ error: { code: "UNAVAILABLE", message: "busy", details: {}, request_id: null } }, { status: 503 })
+    : answer(input, init));
+
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe("More registered paths could not be loaded. Try again.");
+  expect(rowNames()).toHaveLength(3);
+  expect(screen.getByText("Showing 3 of 4")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy();
+});
+
+it.each([
+  ["a cursor that does not move", (page: { next_cursor: string | null; total: number }, cursor: string) => ({ ...page, next_cursor: cursor })],
+  ["a record that changed since the first page", (page: { next_cursor: string | null; total: number }) => ({ ...page, total: page.total + 1 })],
+])("says a later page could not be loaded, keeping the rows it has, on %s", async (_, alter) => {
+  const { fetcher } = renderRecord({ pageSize: 3 });
+  await recordList();
+  const answer = fetcher.getMockImplementation()!;
+  fetcher.mockImplementation(async (input, init) => {
+    const cursor = JSON.parse(String(init?.body ?? "{}")).cursor as string | undefined;
+    const response = await answer(input, init);
+    return cursor ? Response.json(alter(await response.json(), cursor)) : response;
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe("More registered paths could not be loaded. Try again.");
+  expect(rowNames()).toHaveLength(3);
+  expect(screen.getByText("Showing 3 of 4")).toBeTruthy();
 });
 
 it("offers a row of the first key's values, counted by a grouped query of the whole population", async () => {
@@ -969,9 +991,9 @@ it("offers List or Nested on a location's page, keeps the choice in nest=1, and 
   expect(document.querySelector(".nest-note")?.textContent).toBe("");
 
   const blocks: [RecordSearch, string, string][] = [
-    [{ q: "atlas", nest: 1 }, "Showing matches as a list", "clear the search to use it"],
-    [{ group: "t:kind", nest: 1 }, "Showing groups, not nested", "stop grouping to use it"],
-    [{ sort: "-size", nest: 1 }, "Showing as a list in this order·Sort by path", "sort by path to use it"],
+    [{ q: "atlas", nest: "1" }, "Showing matches as a list", "clear the search to use it"],
+    [{ group: "t:kind", nest: "1" }, "Showing groups, not nested", "stop grouping to use it"],
+    [{ sort: "-size", nest: "1" }, "Showing as a list in this order·Sort by path", "sort by path to use it"],
   ];
   for (const [search, line, tooltip] of blocks) {
     cleanup();
@@ -1010,7 +1032,7 @@ it("lists the nearest registered paths when nested, and opens a row's own in pla
     registered(work, "notes.txt", { observation: { ...directory(10, 1), kind: "file", subtree: null } }),
   ];
   const scope: RecordScope = { base: "/", path: "", selfRegistered: false, storageID: work.id };
-  const { fetcher, listQueries, router } = renderRecord({ paths, scope, search: { nest: 1 } });
+  const { fetcher, listQueries, router } = renderRecord({ paths, scope, search: { nest: "1" } });
   const levelReads = () => fetcher.mock.calls.map(([input]) => String(input)).filter((url) => url.startsWith(`/api/v1/storage/${work.id}/paths?`));
 
   const list = await recordList();
@@ -1018,7 +1040,7 @@ it("lists the nearest registered paths when nested, and opens a row's own in pla
   expect(levelReads()).toEqual([`/api/v1/storage/${work.id}/paths?under_path=&nearest_descendants=true&limit=1000`]);
   // The list's own query is not asked; its totals row counts the location's paths.
   expect(listQueries()).toEqual([]);
-  expect(screen.getByTestId("all-row").textContent).toContain("5 paths");
+  expect(screen.getByTestId("all-row").textContent).toContain("All 5 registered paths");
 
   const toggle = await within(list).findByRole("button", { name: "Show the 3 registered paths under atlas" });
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -1039,11 +1061,13 @@ it("lists the nearest registered paths when nested, and opens a row's own in pla
   expect(run.querySelector(".path-link bdi")?.textContent).toBe("runs/42");
   expect(run.querySelector(".path-parent")?.textContent).toBe("runs/");
   // Its tooltip, the path from the location; its level, one under the root's.
-  expect(run.querySelector(".path-link")?.getAttribute("title")).toBe("atlas/runs/42");
+  expect(run.querySelector(".path-link")?.getAttribute("title")).toBe("Open atlas/runs/42");
   expect(run.getAttribute("aria-level")).toBe("2");
   expect(within(list).getAllByRole("listitem")[0].getAttribute("aria-level")).toBe("1");
-  // Its count follows its copy button, so the button does not move when the count comes.
-  expect(within(list).getAllByRole("listitem")[0].querySelector(".path-name > :last-child")?.className).toBe("nest-below");
+  // Its count follows its copy button, so the button does not move when the count comes; Details still ends the line.
+  const below = within(list).getAllByRole("listitem")[0].querySelector(".path-name > .nest-below");
+  expect(below?.previousElementSibling?.classList.contains("copy-selector")).toBe(true);
+  expect(below?.nextElementSibling?.classList.contains("row-details")).toBe(true);
   expect(levelReads()).toHaveLength(2);
   expect(levelReads()[1]).toBe(`/api/v1/storage/${work.id}/paths?under_path=atlas&nearest_descendants=true&limit=1000`);
   expect(router.state.location.href).toBe(href);
@@ -1070,7 +1094,7 @@ it("finds the rows that were open, two levels down, after leaving the page and c
   const user = userEvent.setup();
   const paths = [registered(work, "atlas"), registered(work, "atlas/runs/42"), registered(work, "atlas/runs/42/ckpt/a"), registered(work, "beta")];
   const scope: RecordScope = { base: "/", path: "", selfRegistered: false, storageID: work.id };
-  const { fetcher, router } = renderRecord({ paths, scope, search: { nest: 1 } });
+  const { fetcher, router } = renderRecord({ paths, scope, search: { nest: "1" } });
   const levelReads = () => fetcher.mock.calls.map(([input]) => String(input)).filter((url) => url.startsWith(`/api/v1/storage/${work.id}/paths?`));
 
   const list = await recordList();
@@ -1095,7 +1119,7 @@ it("pages a nested level below the location with its own Load more, named by tha
   const user = userEvent.setup();
   const paths = [registered(work, "atlas"), ...["a", "b", "c", "d", "e"].map((name) => registered(work, `atlas/${name}`)), registered(work, "beta")];
   const scope: RecordScope = { base: "/", path: "", selfRegistered: false, storageID: work.id };
-  const { fetcher } = renderRecord({ pageSize: 2, paths, scope, search: { nest: 1 } });
+  const { fetcher } = renderRecord({ pageSize: 2, paths, scope, search: { nest: "1" } });
   const levelReads = () => fetcher.mock.calls.map(([input]) => String(input)).filter((url) => url.startsWith(`/api/v1/storage/${work.id}/paths?`));
 
   const list = await recordList();
@@ -1123,7 +1147,7 @@ it("shows a query's matches as a list under nest=1, says so, and nests again onc
   const user = userEvent.setup();
   const paths = [registered(work, "atlas"), registered(work, "atlas/runs/42"), registered(work, "beta")];
   const scope: RecordScope = { base: "/", path: "", selfRegistered: false, storageID: work.id };
-  const { listQueries, router } = renderRecord({ paths, scope, search: { nest: 1, q: "atlas" } });
+  const { listQueries, router } = renderRecord({ paths, scope, search: { nest: "1", q: "atlas" } });
 
   await waitFor(() => expect(rowNames()).toEqual(["atlas", "atlas/runs/42"]));
   expect(listQueries()).toHaveLength(1);
@@ -1152,7 +1176,7 @@ it("counts the paths under a nested row only once the row has stayed on screen, 
   vi.stubGlobal("IntersectionObserver", FakeObserver);
   const paths = [registered(work, "atlas"), registered(work, "atlas/runs/42"), registered(work, "beta"), registered(work, "beta/x")];
   const scope: RecordScope = { base: "/", path: "", selfRegistered: false, storageID: work.id };
-  const { queries } = renderRecord({ paths, scope, search: { nest: 1 } });
+  const { queries } = renderRecord({ paths, scope, search: { nest: "1" } });
   const rowCounts = () => queries.filter((query) => query.limit === 1 && query.filter?.under_path).map((query) => query.filter?.under_path);
 
   await waitFor(() => expect(rowNames()).toEqual(["atlas", "beta"]));

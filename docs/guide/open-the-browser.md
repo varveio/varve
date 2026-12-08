@@ -20,6 +20,10 @@ A storage opens on **Registered paths** when it has any, and on **Files** when i
 For a Bucket, the provider may charge the owner for LIST requests.
 In **Files**, click **List this folder live** to see one level.
 
+A registered folder's page shows **About** beside its tabs, or above them on a narrow window.
+It holds the folder's description, tags and attributes. Click a tag's value to list the paths with that value.
+To look at a row without leaving the list, click anywhere but its path to open its **Details**.
+
 ## Check it worked
 
 Check that **Files** shows your folder and its immediate contents.
@@ -67,6 +71,7 @@ To connect from another terminal, see [Serve a record](serve-a-record.md).
 
 Use `varve ui --read-only` to show the local record to people who should only read it.
 The browser can read the record, and Varve refuses every edit.
+The browser marks the server **Read-only** where it shows the server's address, and offers nothing that would change the record: no Edit, Register, Refresh, pinning, Add storage or Settings.
 It reads no storage live and nothing of this machine for the browser, so a folder's contents come from its storage's inventory in use; an inventory kept in an object store is not read.
 It does not show cloud accounts, AWS profiles, a machine's own Overview, or where this machine keeps the home and its inventories.
 A Filesystem that holds the home still shows the home's path, among its folders and in Varve's own registered paths, so keep a public record's home on a disk that is not one of its Filesystems.

@@ -1,12 +1,13 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { parseSort, sortParam } from "../record/sort";
-import { createMemoryHistory, createRootRoute, createRouter, RouterProvider, useRouterState } from "@tanstack/react-router";
+import { createBrowserHistory, createMemoryHistory, createRootRoute, createRouter, RouterProvider, type RouterHistory, useRouterState } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AddTagProvider, useAddTag } from "../paths/addTag";
 import { utcTime } from "../paths/RelativeTime";
+import { AboutPath } from "../location/AboutPath";
 import { FilesView, LocationDetails, storageSegments } from "./StorageExplorer";
 import { locatorPath, namedStorage } from "../storage/storageLabels";
 import { resolveMachinePath } from "../storage/addresses";
@@ -15,6 +16,7 @@ import { pricedLivePage, v1Wire } from "../test/v1-explorer";
 import type { EntryPage } from "../api/v1/contents";
 import { archiveExternal, archiveInUse } from "../test/v1-inventories";
 import { rootUsage } from "../test/overviewFixture";
+import { answerRecord } from "../test/v1";
 import type { PathRow } from "./legacyRows";
 import { pathRecordQuery } from "./legacyRows";
 import { pathRun42 } from "./pathRun42.fixture";
@@ -71,11 +73,12 @@ function children(items: Record<string, unknown>[] = []) {
   return { items, total: items.length, next_cursor: null };
 }
 
-function renderExplorer(props: Partial<ComponentProps<typeof LocationDetails>> & { inventoryView?: ComponentProps<typeof FilesView>["inventoryView"]; queryClient?: QueryClient; search?: { inventory?: string; sort?: string; source?: "live"; view?: "contents" } } = {}) {
+/** renderExplorer renders a location's header, About and Files, on a server that writes unless `writes` is false. */
+function renderExplorer(props: Partial<ComponentProps<typeof LocationDetails>> & { history?: RouterHistory; inventoryView?: ComponentProps<typeof FilesView>["inventoryView"]; queryClient?: QueryClient; search?: { inventory?: string; sort?: string; source?: "live"; view?: "contents" }; writes?: boolean } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
-  const { inventoryView, queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }), search, ...location } = props;
+  const { history = createMemoryHistory({ initialEntries: ["/"] }), inventoryView, queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }), search, writes = true, ...location } = props;
+  answerRecord(queryClient, writes);
   const shared = {
-    capabilities: ["children", "paths.sparse", "descriptions.direct", "tags.direct", "paths.attributes", "registration.manual-set", "filesystems.refresh"],
     kind: "filesystem" as const,
     resource: { id: filesystemID, slug: "work", live_listing: true },
     relativePath: "",
@@ -87,14 +90,23 @@ function renderExplorer(props: Partial<ComponentProps<typeof LocationDetails>> &
     // A sort Browse opens reaches it through the address, as on the location page.
     const sort = sortParam(parseSort(useRouterState({ select: (state) => (state.location.search as { sort?: string }).sort }) ?? search?.sort));
 
-    return <>
-      <LocationDetails {...shared} />
+    return <AddTagProvider>
+      <LocationDetails {...shared} about={{ detailsID: ABOUT_DETAILS, side: { pressed: true, onToggle: () => undefined } }} />
+      <ExplorerAbout {...shared} />
       <FilesView {...shared} hasRun={search?.view === "contents"} inventoryView={inventoryView} search={{ inventory: search?.inventory, sort, source: search?.source }} />
-    </>;
+    </AddTagProvider>;
   } });
-  const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) });
+  const router = createRouter({ routeTree: root, history });
 
   return { ...render(<><QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider></>), queryClient, router };
+}
+
+const ABOUT_DETAILS = "about-details";
+
+/** ExplorerAbout is a registered path's About, as its page draws it beside the explorer. */
+function ExplorerAbout(props: Omit<ComponentProps<typeof AboutPath>, "detailsID" | "row">) {
+  const current = useQuery(pathRecordQuery(props.resource.id, props.relativePath));
+  return current.data?.registered ? <AboutPath {...props} detailsID={ABOUT_DETAILS} row={current.data} /> : null;
 }
 
 /** stubRefresh serves one never-refreshed path and collects the bodies of the refreshes requested for it. */
@@ -120,10 +132,9 @@ function mockReads(currentRow: Record<string, unknown>, items: Record<string, un
   )));
 }
 
-/** openDetails opens the location's inspector from its header and returns the sheet. */
-async function openDetails(user = userEvent.setup()) {
-  await user.click(await screen.findByRole("button", { name: "Details" }));
-  return screen.findByRole("dialog");
+/** about is the location's About, its own record beside the explorer. */
+function about() {
+  return screen.findByRole("complementary", { name: /^About / });
 }
 
 it("reads the location's own path with getPath, its registered time from the contract", async () => {
@@ -133,7 +144,7 @@ it("reads the location's own path with getPath, its registered time from the con
 
   renderExplorer({ relativePath: pathRun42.path, resource: { id: pathRun42.storage_id, slug: "work" } });
   expect(await screen.findByText("Run 42: baseline")).toBeTruthy();
-  const inspector = await openDetails();
+  const inspector = await about();
   await waitFor(() => expect(inspector.querySelector(`time[datetime="${pathRun42.registered_at}"]`)).toBeTruthy());
   expect(fetcher.mock.calls.filter(([url]) => url === target).length).toBeGreaterThan(0);
 });
@@ -148,12 +159,18 @@ it("offers to register a location getPath answers PATH_NOT_REGISTERED for", asyn
   expect(screen.queryByText(error.message)).toBeNull();
 });
 
+/** aboutFacts reads About's figures, one "label: value" line each. */
+async function aboutFacts() {
+  const list = within(await about()).getByLabelText("Facts");
+  return [...list.querySelectorAll("dt")].map((term) => `${term.textContent}: ${term.parentElement!.querySelector("dd")!.textContent}`);
+}
+
 function factValue(name: string) {
   const facts = screen.getAllByText(name).find((element) => element.tagName === "DT");
   return facts?.parentElement?.querySelector("dd")?.textContent;
 }
 
-it("uses the navigable fact precedence, its figures plain after a partial refresh", async () => {
+it("uses the navigable fact precedence, a partial refresh's size a lower bound in About", async () => {
   vi.spyOn(Date, "now").mockReturnValue(new Date("2026-08-25T12:00:00Z").valueOf());
   mockReads(pathRow({
     kind: "directory",
@@ -165,12 +182,11 @@ it("uses the navigable fact precedence, its figures plain after a partial refres
   renderExplorer({ relativePath: "runs/current" });
 
   expect(await screen.findByRole("heading", { level: 1, name: "runs/current" })).toBeTruthy();
-  // One line, ending at its source, plain: no bound, badge or tooltip; the newest write is in Details.
-  expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk in 5 files · refreshed 1d ago");
-  // Its one hover is the figure's two sizes, plain: the apparent size is known, the space on disk is not.
-  expect([...screen.getByLabelText("Path facts").querySelectorAll("[title]")].map((node) => node.getAttribute("title"))).toEqual(["On disk: unavailable · Apparent size: 1.0 KiB"]);
+  // About's figures, as the card's: no badge; the newest write is in Refresh details.
+  expect(await aboutFacts()).toEqual(["On disk: unavailable", "Apparent size: ≥1.0 KiB in 5 files", "Refreshed: 1d ago, read live", "Registered: 24 Aug 2026, 07:00 UTC"]);
+  // Below the root the header has no facts line.
+  expect(screen.queryByLabelText("Path facts")).toBeNull();
   expect(screen.queryByText("Partly refreshed")).toBeNull();
-  expect(screen.queryByText("Registered")).toBeNull();
 });
 
 it("says the refresh's facts in the header line, the same on every view, and opens the inventory's details from it", async () => {
@@ -192,8 +208,10 @@ it("says the refresh's facts in the header line, the same on every view, and ope
   const onToggle = vi.fn();
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const header = (props: Partial<ComponentProps<typeof LocationDetails>>) => {
-    const root = createRootRoute({ component: () => <LocationDetails capabilities={["paths.sparse", "filesystems.usage"]} kind="filesystem" listing={{ controls: "details", expanded: false, onToggle }} relativePath="" resource={{ id: filesystemID, slug: "work" }} run={run} {...props} /> });
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} /></QueryClientProvider>);
+    const root = createRootRoute({ component: () => <LocationDetails kind="filesystem" listing={{ controls: "details", expanded: false, onToggle }} relativePath="" resource={{ id: filesystemID, slug: "work" }} run={run} {...props} /> });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    answerRecord(client, false);
+    render(<QueryClientProvider client={client}><RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} /></QueryClientProvider>);
   };
 
   header({});
@@ -208,25 +226,27 @@ it("says the refresh's facts in the header line, the same on every view, and ope
   expect(screen.queryByLabelText("Path facts")).toBeNull();
 });
 
-it("offers the page its header's tag editor where the header can add a tag, and nothing where it cannot", async () => {
+it("offers the page About's tag editor where About can add a tag, and nothing where it cannot", async () => {
   function Caller() {
     const addTag = useAddTag();
     return addTag ? <button onClick={(event) => addTag(event.currentTarget)} type="button">Add a tag elsewhere</button> : <p>No tag action</p>;
   }
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
-  const page = (path: string, capabilities: string[]) => {
-    const root = createRootRoute({ component: () => <AddTagProvider><LocationDetails capabilities={capabilities} kind="filesystem" relativePath={path} resource={{ id: filesystemID, slug: "work" }} /><Caller /></AddTagProvider> });
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} /></QueryClientProvider>);
+  const page = (path: string, writes: boolean) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    answerRecord(client, writes);
+    const root = createRootRoute({ component: () => <AddTagProvider><LocationDetails kind="filesystem" relativePath={path} resource={{ id: filesystemID, slug: "work" }} /><ExplorerAbout kind="filesystem" relativePath={path} resource={{ id: filesystemID, slug: "work" }} /><Caller /></AddTagProvider> });
+    render(<QueryClientProvider client={client}><RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} /></QueryClientProvider>);
   };
   stubFetch(vi.fn(async (input: string | URL | Request) => Response.json(String(input).includes("/prefixes/data") ? pathRow({ path: "data", registered: false, registered_at: null }) : pathRow())));
 
-  page("", ["paths.sparse", "tags.direct"]);
+  page("", true);
   await userEvent.click(await screen.findByRole("button", { name: "Add a tag elsewhere" }));
   expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Key" }));
 
-  for (const [path, capabilities] of [["", ["paths.sparse"]], ["data", ["paths.sparse", "tags.direct"]]] as const) {
+  for (const [path, writes] of [["", false], ["data", true]] as const) {
     cleanup();
-    page(path, [...capabilities]);
+    page(path, writes);
     await screen.findByRole("heading", { level: 1 });
     expect(screen.getByText("No tag action")).toBeTruthy();
   }
@@ -244,8 +264,10 @@ it("says a listed root has no total yet, names no unread count and reads nothing
 
   // The header alone, as on a root opened in another view than Browse.
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
-  const root = createRootRoute({ component: () => <LocationDetails capabilities={["children", "paths.sparse", "filesystems.refresh", "filesystems.usage"]} kind="filesystem" relativePath="" resource={{ id: filesystemID, slug: "work" }} run={run} /> });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} /></QueryClientProvider>);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  answerRecord(client);
+  const root = createRootRoute({ component: () => <LocationDetails kind="filesystem" relativePath="" resource={{ id: filesystemID, slug: "work" }} run={run} /> });
+  render(<QueryClientProvider client={client}><RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} /></QueryClientProvider>);
 
   await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^Listed .+ ago · no total yet · See sizes in Overview$/));
   expect(screen.getByRole("link", { name: "See sizes in Overview" }).getAttribute("href")).toBe("/s/work?view=overview");
@@ -270,7 +292,7 @@ it("keeps Browse's unread note on its listing's line, the one place a listing te
   expect(screen.queryByText(/could not open/)).toBeNull();
 });
 
-it("says once in a refresh's result what it could not open, its count opening Details at the coverage", async () => {
+it("says once in a refresh's result what it could not open, its count opening About's Refresh details at the coverage", async () => {
   const user = userEvent.setup();
   const exclusions = { permission_denied: 12, nested_mount: 3, symlink: 0, budget: 0, io_error: 5 };
   stubFetch(vi.fn(async (input: string | URL | Request) => {
@@ -283,14 +305,19 @@ it("says once in a refresh's result what it could not open, its count opening De
   renderExplorer({ relativePath: "runs" });
 
   // Before the refresh nothing says it: the figures are plain.
-  await screen.findByLabelText("Path facts");
+  await aboutFacts();
   expect(screen.queryByText(/Couldn't open/)).toBeNull();
   await user.click(await screen.findByRole("button", { name: "Refresh" }));
   const gaps = await screen.findByText(/Couldn't open/);
   expect(gaps.textContent).toBe("Couldn't open 17 entries; sizes leave them out.");
+  const sheet = await about();
+  const details = within(sheet).getByText("Refresh details").closest("details")!;
+  const scroll = vi.fn();
+  Object.defineProperty(details, "scrollIntoView", { configurable: true, value: scroll });
+  expect(details.open).toBe(false);
   await user.click(within(gaps).getByRole("button", { name: "17 entries" }));
-  const sheet = await screen.findByRole("dialog");
-  expect(within(sheet).getByText("Observation details").closest("details")?.open).toBe(true);
+  expect(details.open).toBe(true);
+  expect(scroll).toHaveBeenCalledOnce();
   expect(within(sheet).getByText(/^Permission denied: 12/)).toBeTruthy();
 });
 
@@ -326,7 +353,7 @@ it("uses exact leaf facts and omits the invented entry count", async () => {
 
   await screen.findByRole("heading", { level: 1, name: "runs/result.json" });
   // A file has no file count, and complete coverage is not stated.
-  expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk · refreshed 1h ago");
+  expect(await aboutFacts()).toEqual(["On disk: unavailable", "Apparent size: 512 B", "Refreshed: 1h ago, read live", "Registered: 24 Aug 2026, 07:00 UTC"]);
   expect(screen.queryByText("Complete")).toBeNull();
   expect(screen.queryByText("Partly refreshed")).toBeNull();
 });
@@ -345,7 +372,6 @@ it("makes unobserved facts explicit and reserves badges for evidence state", asy
   expect(screen.queryByText("not refreshed yet")).toBeNull();
   expect(screen.queryByText("missing when last refreshed")).toBeNull();
   expect(screen.queryByText("Partly refreshed")).toBeNull();
-  expect(screen.queryByText("Registered")).toBeNull();
 });
 
 it("titles a Filesystem without a slug by its registration path, and links its rows by its ID", async () => {
@@ -401,7 +427,7 @@ function serveBoundaries(listed: Record<string, unknown>[], registered: Record<s
 it("marks a listed folder where another Filesystem of the machine starts, and opens it in one click", async () => {
   serveBoundaries([child("workspaces", { type: "directory" }), child("srv", { type: "directory" }), child("etc", { type: "directory" })]);
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read", "registration.manual-set"], resource: rootOfDevbox, search: { view: "contents" } });
+  renderExplorer({ resource: rootOfDevbox, search: { view: "contents" } });
 
   const workspaces = await screen.findByRole("link", { name: "Open filesystem work" });
   expect(workspaces.getAttribute("href")).toBe("/s/work");
@@ -417,7 +443,7 @@ it("marks a listed folder where another Filesystem of the machine starts, and op
 it("marks a nested Filesystem without an alias by its path, linked by its machine", async () => {
   serveBoundaries([child("people/alice", { type: "directory" })]);
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read"], relativePath: "people", resource: rootOfDevbox, search: { view: "contents" } });
+  renderExplorer({ writes: false, relativePath: "people", resource: rootOfDevbox, search: { view: "contents" } });
 
   expect((await screen.findByRole("link", { name: "Open filesystem /people/alice" })).getAttribute("href")).toBe("/s/devbox/people/alice");
   expect(screen.getByText("separate volume")).toBeTruthy();
@@ -426,7 +452,7 @@ it("marks a nested Filesystem without an alias by its path, linked by its machin
 it("marks a registered row of the parent at a child Filesystem's root as the boundary, with no parent inspector", async () => {
   serveBoundaries([], [child("workspaces", { registered: true, type: "directory", description: "Old parent row" }), child("etc", { registered: true, type: "directory" })]);
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read"], resource: rootOfDevbox });
+  renderExplorer({ writes: false, resource: rootOfDevbox });
 
   const boundary = await screen.findByRole("link", { name: "Open filesystem work" });
   expect(boundary.getAttribute("href")).toBe("/s/work");
@@ -442,7 +468,7 @@ it("marks boundaries among the record's rows a listing did not return, without R
     child("people/alice/old", { registered: true, type: "directory" }),
   ]);
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read"], relativePath: "people", resource: rootOfDevbox, search: { view: "contents" } });
+  renderExplorer({ writes: false, relativePath: "people", resource: rootOfDevbox, search: { view: "contents" } });
   const connecting = await screen.findByRole("link", { name: "Open filesystem /people/alice" });
   const folderRow = connecting.closest("tr")!;
   expect(within(folderRow).getByText("separate volume")).toBeTruthy();
@@ -450,7 +476,7 @@ it("marks boundaries among the record's rows a listing did not return, without R
 
   cleanup();
   serveBoundaries([child("etc", { type: "directory" })], [child("workspaces", { registered: true, type: "directory" })]);
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read"], resource: rootOfDevbox, search: { view: "contents" } });
+  renderExplorer({ writes: false, resource: rootOfDevbox, search: { view: "contents" } });
   const registered = (await screen.findByRole("link", { name: "Open filesystem work" })).closest("tr")!;
   expect(within(registered).getByText("separate volume")).toBeTruthy();
   expect(within(registered).queryByText("Record only")).toBeNull();
@@ -460,7 +486,7 @@ it("marks boundaries among the record's rows a listing did not return, without R
 it("keeps a page opened by its ID linking by that ID, while each row copies the machine form that leads back to it", async () => {
   serveBoundaries([], [child("etc", { registered: true, type: "directory" }), child("people/alice/old", { registered: true, type: "directory" })]);
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read"], resource: { ...rootOfDevbox, byID: true } });
+  renderExplorer({ writes: false, resource: { ...rootOfDevbox, byID: true } });
 
   const etc = await screen.findByRole("link", { name: "devbox:/etc" });
   expect(etc.getAttribute("href")).toBe(`/s/${filesystemID}/etc?view=files`);
@@ -479,7 +505,6 @@ it("shows only the absent badge for a fully observed absent path", async () => {
   expect(screen.queryByLabelText("Observation status")).toBeNull();
   expect(screen.queryByText("not refreshed yet")).toBeNull();
   expect(screen.queryByText("Partly refreshed")).toBeNull();
-  expect(screen.queryByText("Registered")).toBeNull();
 });
 
 it("keeps exact evidence in one collapsed disclosure", async () => {
@@ -495,10 +520,9 @@ it("keeps exact evidence in one collapsed disclosure", async () => {
 
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, relativePath: "runs/" });
 
-  expect(screen.queryByText("Observation details")).toBeNull();
-  const inspector = await openDetails();
-  const summary = within(inspector).getByText("Observation details");
-  expect(summary.closest("summary")?.getAttribute("aria-label")).toBe("Observation details");
+  expect(screen.queryByText("Refresh details")).toBeNull();
+  const inspector = await about();
+  const summary = within(inspector).getByText("Refresh details");
   const details = summary.closest("details");
   expect(details?.hasAttribute("open")).toBe(false);
   fireEvent.click(summary);
@@ -513,13 +537,13 @@ it("keeps exact evidence in one collapsed disclosure", async () => {
   expect(within(details!).getByText("256 B")).toBeTruthy();
   expect(within(details!).getByText("≥4.0 KiB")).toBeTruthy();
   expect(within(details!).getByText("The subtrees of nested registered paths overlap.")).toBeTruthy();
-  expect(within(details!).getByLabelText("kind").textContent).toBe("Kind");
+  expect(within(details!).getByLabelText("kind").textContent).toBe("Found as");
   expect(within(details!).getByLabelText("observed_at").textContent).toBe("Observed at");
   expect(within(details!).getByLabelText("registered_at").textContent).toBe("Registered at");
   expect(within(details!).getByText(utcTime("2026-08-24T07:00:00Z")!).getAttribute("datetime")).toBe("2026-08-24T07:00:00Z");
 });
 
-it("qualifies an inventory observation time as the Swath run's in Observation details", async () => {
+it("qualifies an inventory observation time as the Swath run's in Refresh details", async () => {
   mockReads(pathRow({
     storage_id: bucketID,
     kind: "prefix",
@@ -533,23 +557,23 @@ it("qualifies an inventory observation time as the Swath run's in Observation de
 
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, relativePath: "runs/" });
 
-  const details = within(await openDetails()).getByText("Observation details").closest("details");
+  const details = within(await about()).getByText("Refresh details").closest("details");
   expect(within(details!).getByLabelText("observed_at").textContent).toBe("Observed at");
   expect(within(details!).getByText((_, element) => element?.tagName === "DD" && element.textContent === `${utcTime("2026-08-25T10:00:00Z")} · inventory`)).toBeTruthy();
 });
 
 it("uses one empty-field affordance before opening each editor", async () => {
-  mockReads(pathRow({ description: null, attributes: {} }));
+  mockReads(pathRow({ description: null, attributes: {}, tags: {} }));
 
   renderExplorer();
 
-  expect((await screen.findByRole("button", { name: "Add description" })).textContent).toBe("Add a description");
+  expect(await screen.findByRole("button", { name: "+ Add description" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "+ Add tag" })).toBeTruthy();
-  const inspector = await openDetails();
+  const inspector = await about();
   const addAttribute = within(inspector).getByRole("button", { name: "+ Add attribute" });
   expect(within(inspector).queryByLabelText("Key")).toBeNull();
   fireEvent.click(addAttribute);
-  expect(within(within(inspector).getByRole("region", { name: "Attributes" })).getByLabelText("Key")).toBeTruthy();
+  expect(within(within(inspector).getByRole("region", { name: /^Attributes/ })).getByLabelText("Key")).toBeTruthy();
   fireEvent.click(within(inspector).getByRole("button", { name: "Cancel attribute edit" }));
   expect(within(inspector).queryByLabelText("Key")).toBeNull();
   expect(document.activeElement).toBe(within(inspector).getByRole("button", { name: "+ Add attribute" }));
@@ -567,9 +591,9 @@ it("edits a typed scalar attribute after the on-demand affordance", async () => 
 
   renderExplorer();
 
-  const inspector = await openDetails(user);
+  const inspector = await about();
   await user.click(within(inspector).getByRole("button", { name: "+ Add attribute" }));
-  const attributes = within(inspector).getByRole("region", { name: "Attributes" });
+  const attributes = within(inspector).getByRole("region", { name: /^Attributes/ });
   fireEvent.change(within(attributes).getByLabelText("Key"), { target: { value: "ready" } });
   await user.selectOptions(within(attributes).getByLabelText("Type"), "boolean");
   await user.selectOptions(within(attributes).getByLabelText("Value"), "true");
@@ -581,8 +605,8 @@ it("edits a typed scalar attribute after the on-demand affordance", async () => 
   await waitFor(() => expect((within(attributes).getByLabelText("Key") as HTMLInputElement).value).toBe(""));
   await user.keyboard("{Escape}");
   expect(within(attributes).queryByLabelText("Key")).toBeNull();
-  // The editor took Escape, so the sheet stays open until a second one.
-  expect(screen.getByRole("dialog")).toBeTruthy();
+  // Focus returns to the section's own control, whichever the server's answer leaves it.
+  await waitFor(() => expect(document.activeElement).toBe(within(attributes).getByRole("button", { name: /^Edit attributes$|^\+ Add attribute$/ })));
 });
 
 it("edits tags in place: overrides an inherited tag, removes a direct one, and keeps a failed draft", async () => {
@@ -606,8 +630,8 @@ it("edits tags in place: overrides an inherited tag, removes a direct one, and k
 
   renderExplorer();
 
-  await user.click(await screen.findByRole("button", { name: "+ Add tag" }));
-  const region = screen.getByRole("region", { name: "Tags" });
+  await user.click(await screen.findByRole("button", { name: "Edit tags" }));
+  const region = screen.getByRole("region", { name: /^Tags/ });
   expect(within(region).queryByRole("button", { name: "Remove tag owner" })).toBeNull();
   await user.click(within(region).getByRole("button", { name: "Override tag owner" }));
   const key = within(region).getByLabelText("Key") as HTMLInputElement;
@@ -749,7 +773,7 @@ it("separates provider facts from Varve's registration in Contents", async () =>
   renderExplorer({ search: { view: "contents" } });
 
   expect((await screen.findByText(/^inventory of /)).getAttribute("title")).toMatch(/^Reads the inventory in use; nothing is refreshed or saved\. Listed /);
-  expect((await screen.findAllByRole("columnheader")).map((header) => (header.querySelector("button") ?? header).textContent)).toEqual(["", "Name", "About", "On disk", "Files", "Modified", "Details"]);
+  expect((await screen.findAllByRole("columnheader")).map((header) => (header.querySelector("button") ?? header).textContent)).toEqual(["", "Name", "Description", "On disk", "Files", "Modified", "Details"]);
   expect(screen.queryByRole("columnheader", { name: "In Varve" })).toBeNull();
 
   // The registration stays visible even when the listing has no folder totals.
@@ -988,7 +1012,7 @@ it("adds a Per month column only to a listing that prices its rows, in whole dol
   const table = await screen.findByRole("table", { name: "Files" });
   // The icon column leads and the Name header also says the sort, so the columns are checked after them.
   const headers = within(table).getAllByRole("columnheader").slice(2).map((header) => header.textContent);
-  expect(headers).toEqual(["About", "Size", "Files", "Cost / month", "Modified", "Details"]);
+  expect(headers).toEqual(["Description", "Size", "Files", "Cost / month", "Modified", "Details"]);
   const priced = within(await within(table).findByRole("row", { name: /whole/ })).getAllByRole("cell");
   expect(priced[5].querySelector("[aria-hidden]")?.textContent).toBe("$1");
   expect(priced[5].querySelector(".visually-hidden")?.textContent).toBe("$1.23");
@@ -1009,7 +1033,7 @@ it("adds a Per month column only to a listing that prices its rows, in whole dol
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { view: "contents" } });
   const unpricedTable = await screen.findByRole("table", { name: "Files" });
   await within(unpricedTable).findByRole("row", { name: /whole/ });
-  expect(within(unpricedTable).getAllByRole("columnheader").slice(2).map((header) => header.textContent)).toEqual(["About", "Size", "Files", "Modified", "Details"]);
+  expect(within(unpricedTable).getAllByRole("columnheader").slice(2).map((header) => header.textContent)).toEqual(["Description", "Size", "Files", "Modified", "Details"]);
 });
 
 it("shows a priced object and a dash for an uncounted prefix on live Contents", async () => {
@@ -1133,27 +1157,25 @@ it("counts loaded contents against a known total", async () => {
   expect((await screen.findAllByText("50 of 31,601 entries")).length).toBeGreaterThan(0);
 });
 
-it("heads a Filesystem's root with no badge, Refresh and Details on the title row, and its stable link behind the copy button beside the title", async () => {
+it("heads a Filesystem's root with no badge, Refresh and About on the title row, and its stable link behind the copy button beside the title", async () => {
   const user = userEvent.setup();
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   mockReads(pathRow({ kind: "directory", coverage: "full", stats: { count: 2, bytes: 1024, modified_at: null }, observed_at: "2026-08-25T10:00:00Z" }));
   renderExplorer({ resource: { id: filesystemID, slug: null, locator: "file:///people/alice", mountedAt: { machine: "devbox", path: "/people/alice" } }, stableHref: `/s/${filesystemID}` });
 
-  const details = await screen.findByRole("button", { name: "Details" });
-  const title = details.closest(".location-title-row") as HTMLElement;
+  const toggle = await screen.findByRole("button", { name: "About beside the contents" });
+  const title = toggle.closest(".location-title-row") as HTMLElement;
   // The breadcrumb and sidebar icon say it is a Filesystem; no badge repeats it.
   expect(title.querySelector("[data-slot=badge]")).toBeNull();
   expect(within(title).getByRole("button", { name: "Refresh" })).toBeTruthy();
-  // The stable link has no row of its own; the copy button beside the title copies it.
-  expect(screen.queryByText(/Stable link/)).toBeNull();
+  // The stable link has no row on the page; the copy button beside the title copies it.
+  expect(screen.queryByText(/Stable link/)?.closest("details")?.open ?? false).toBe(false);
   const copy = within(title.querySelector(".location-name") as HTMLElement).getByRole("button", { name: "Copy stable link" });
   await user.click(copy);
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/s/${filesystemID}`));
-  // Then one line each: the description and tags, then the header line.
-  const meaning = title.nextElementSibling!;
-  expect(meaning.classList.contains("meaning-line")).toBe(true);
-  expect(meaning.nextElementSibling!.contains(screen.getByLabelText("Path facts"))).toBe(true);
+  // Then the root's line, which names its figures and its inventory.
+  expect(title.nextElementSibling!.contains(screen.getByLabelText("Path facts"))).toBe(true);
 });
 
 it("keeps a Bucket root's provider as its one badge", async () => {
@@ -1176,11 +1198,10 @@ function stubCloudAccounts() {
   return fetch;
 }
 
-const accountCapabilities = ["children", "paths.sparse", "cloud-accounts.read"];
 
 it("names a Bucket root's cloud account beside its provider, with the provider account and the Bucket's own AWS profile on hover", async () => {
   stubCloudAccounts();
-  renderExplorer({ capabilities: accountCapabilities, kind: "bucket", resource: { id: bucketID, slug: "archive", provider: "s3", cloud_account_id: "acct_prod", aws_profile: "archive-reader" } });
+  renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive", provider: "s3", cloud_account_id: "acct_prod", aws_profile: "archive-reader" } });
 
   const name = await screen.findByText("Production");
   expect(name.closest(".location-name")?.querySelector("[data-slot=badge]")?.textContent).toBe("S3 bucket");
@@ -1189,7 +1210,7 @@ it("names a Bucket root's cloud account beside its provider, with the provider a
 
 it("shows no cloud account for a Bucket that belongs to none", async () => {
   const fetch = stubCloudAccounts();
-  renderExplorer({ capabilities: accountCapabilities, kind: "bucket", resource: { id: bucketID, slug: "archive", provider: "s3", cloud_account_id: null, aws_profile: null } });
+  renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive", provider: "s3", cloud_account_id: null, aws_profile: null } });
 
   const title = (await screen.findByRole("heading", { level: 1, name: "archive" })).closest(".location-name") as HTMLElement;
   expect([...title.children].map((child) => child.textContent)).toEqual(["archive", "S3 bucket"]);
@@ -1197,9 +1218,18 @@ it("shows no cloud account for a Bucket that belongs to none", async () => {
   expect(fetch.mock.calls.some(([input]) => String(input).includes("/cloud-accounts"))).toBe(false);
 });
 
+it("reads no cloud account where the server does not let the browser read them", async () => {
+  const fetch = stubCloudAccounts();
+  renderExplorer({ writes: false, kind: "bucket", resource: { id: bucketID, slug: "archive", provider: "s3", cloud_account_id: "acct_prod", aws_profile: "archive-reader" } });
+
+  await screen.findByRole("heading", { level: 1, name: "archive" });
+  expect(screen.queryByText("Production")).toBeNull();
+  expect(fetch.mock.calls.some(([input]) => String(input).includes("/cloud-accounts"))).toBe(false);
+});
+
 it("names an Azure container and its storage account beside the cloud account, and offers its live listing", async () => {
   stubCloudAccounts();
-  renderExplorer({ capabilities: [...accountCapabilities, "children.live"], kind: "bucket", resource: { id: bucketID, slug: "photos", provider: "azblob", live_listing: true, storage_account: "mediastore", cloud_account_id: "acct_prod", aws_profile: null } });
+  renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "photos", provider: "azblob", live_listing: true, storage_account: "mediastore", cloud_account_id: "acct_prod", aws_profile: null } });
 
   const title = (await screen.findByRole("heading", { level: 1, name: "photos" })).closest(".location-name") as HTMLElement;
   await within(title).findByText("Production");
@@ -1215,17 +1245,22 @@ it("offers List live beside an attached inventory for an S3 bucket and an Azure 
     if (!url.pathname.includes("/children")) return new Response(JSON.stringify(pathRow({ storage_id: bucketID })), { status: 200 });
     return new Response(JSON.stringify({ ...children([child("reports/", { navigable: true, type: "directory" })]), listing }), { status: 200 });
   }));
-  const capabilities = ["children", "children.live", "paths.sparse"];
 
-  renderExplorer({ capabilities, kind: "bucket", resource: { id: bucketID, live_listing: true, provider: "s3", slug: "archive" }, search: { view: "contents" } });
+  renderExplorer({ kind: "bucket", resource: { id: bucketID, live_listing: true, provider: "s3", slug: "archive" }, search: { view: "contents" } });
   expect((await screen.findByRole("button", { name: "List this folder live" })).getAttribute("title")).toMatch(/Provider requests may be charged/);
 
   cleanup();
-  renderExplorer({ capabilities, kind: "bucket", resource: { id: bucketID, live_listing: true, provider: "azblob", slug: "photos", storage_account: "mediastore" }, search: { view: "contents" } });
+  renderExplorer({ kind: "bucket", resource: { id: bucketID, live_listing: true, provider: "azblob", slug: "photos", storage_account: "mediastore" }, search: { view: "contents" } });
   expect(await screen.findByRole("button", { name: "List this folder live" })).toBeTruthy();
+
+  // Without entries.live, as on a read-only server, the storage is never offered live.
+  cleanup();
+  renderExplorer({ writes: false, kind: "bucket", resource: { id: bucketID, live_listing: true, provider: "s3", slug: "archive" }, search: { view: "contents" } });
+  expect((await screen.findAllByText(/reports/)).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: "List this folder live" })).toBeNull();
 });
 
-it("heads the location with name and actions, then description and tags on one line, then its facts, then the list", async () => {
+it("heads the location with its name and actions, then About with the path's record, then the list", async () => {
   const user = userEvent.setup();
   mockReads(pathRow({
     attributes: { owner: "team" },
@@ -1238,51 +1273,42 @@ it("heads the location with name and actions, then description and tags on one l
   renderExplorer({ relativePath: "runs" });
 
   const path = await screen.findByRole("heading", { level: 1, name: "runs" });
-  const about = screen.getByRole("region", { name: "About this path" });
-  const description = screen.getByRole("region", { name: "Description" });
-  const tags = screen.getByRole("region", { name: "Tags" });
-  expect(screen.queryByLabelText("Observation status")).toBeNull();
+  const header = screen.getByRole("region", { name: "Current Filesystem path" });
   const refresh = screen.getByRole("button", { name: "Refresh" });
-  const detailsButton = screen.getByRole("button", { name: "Details" });
-  const facts = screen.getByLabelText("Path facts");
+  const toggle = screen.getByRole("button", { name: "About beside the contents" });
+  const aside = await about();
   const children = screen.getByRole("region", { name: "Files" });
+  for (const part of [path, refresh, toggle]) expect(header.contains(part)).toBe(true);
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  // Below the root the header has no chips, no facts line and no Details.
+  expect(screen.queryByLabelText("Path facts")).toBeNull();
+  expect(header.querySelector(".tag-row")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByLabelText("Observation status")).toBeNull();
+  expect(within(header).getByText("folder").getAttribute("data-slot")).toBe("badge");
 
-  // One line, one fact.
-  expect(facts.tagName).toBe("P");
-  expect(facts.textContent).toMatch(/^— on disk in 2 files · refreshed .+ ago$/);
-  for (const part of [path, description, refresh, detailsButton, facts, tags]) expect(about.contains(part)).toBe(true);
-  expect(within(description).queryByText("Description")).toBeNull();
-  expect(within(tags).queryByText("Tags")).toBeNull();
-  expect(screen.getByText("folder").getAttribute("data-slot")).toBe("badge");
-  // Attributes and Observation details live in the inspector, not the header.
-  expect(screen.queryByRole("region", { name: "Attributes" })).toBeNull();
-  expect(screen.queryByText("Observation details")).toBeNull();
-
-  for (const [before, after] of [[about, path], [path, refresh], [refresh, detailsButton], [detailsButton, description], [description, tags], [tags, facts], [facts, children]]) {
+  // About holds the record: description, figures, tags, attributes, then Refresh details, closed.
+  expect(aside.getAttribute("aria-label")).toBe("About runs");
+  expect(within(aside).getByRole("heading", { level: 2, name: "About" })).toBeTruthy();
+  const description = within(aside).getByRole("region", { name: "Description" });
+  const facts = within(aside).getByLabelText("Facts");
+  const tags = within(aside).getByRole("region", { name: /^Tags/ });
+  const attributes = within(aside).getByRole("region", { name: /^Attributes/ });
+  const details = within(aside).getByText("Refresh details").closest("details")!;
+  expect(details.open).toBe(false);
+  for (const [before, after] of [[path, aside], [aside, description], [description, facts], [facts, tags], [tags, attributes], [attributes, details], [aside, children]] as const) {
     expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
-  // The description and tags share one line, a dot between them.
-  expect(description.parentElement).toBe(tags.parentElement);
-  expect(description.parentElement!.classList.contains("meaning-line")).toBe(true);
-  expect(description.nextElementSibling!.textContent).toBe("·");
 
-  const inspector = await openDetails(user);
-  expect(inspector.getAttribute("aria-labelledby")).toBeTruthy();
-  expect(within(inspector).getByRole("heading", { name: "runs" })).toBeTruthy();
-  const attributes = within(inspector).getByRole("region", { name: "Attributes" });
+  // Remove controls appear only once the attributes are being edited; Escape ends the edit.
   expect(within(attributes).getByText("owner")).toBeTruthy();
-  // Remove controls appear only once the attributes are being edited.
   expect(within(attributes).queryByRole("button", { name: "Remove attribute owner" })).toBeNull();
-  await user.click(within(attributes).getByRole("button", { name: "Edit attribute owner" }));
+  await user.click(within(attributes).getByRole("button", { name: "Edit attributes" }));
   expect(within(attributes).getByRole("button", { name: "Remove attribute owner" })).toBeTruthy();
-  expect(within(inspector).getByText("Observation details").closest("details")?.open).toBe(false);
-
-  // Escape ends the edit first, then closes the sheet and returns focus to Details.
   await user.keyboard("{Escape}");
   expect(within(attributes).queryByLabelText("Key")).toBeNull();
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Details" })));
+  await waitFor(() => expect(document.activeElement).toBe(within(attributes).getByRole("button", { name: "Edit attributes" })));
 });
 
 it("offers Register in an unregistered Contents row's About, just after its name in tab order", async () => {
@@ -1334,7 +1360,7 @@ it("orders Contents on the server, keeping the server's order for the first page
 it("shows no bookmark on an unregistered row when registration is unavailable, and keeps a registered row's", async () => {
   mockReads(pathRow(), [child("logs"), child("reports", { registered: true, type: "directory" })]);
 
-  renderExplorer({ capabilities: ["children", "paths.sparse"], search: { view: "contents" } });
+  renderExplorer({ writes: false, search: { view: "contents" } });
 
   const row = await screen.findByRole("row", { name: /logs/ });
   expect(within(row).queryByRole("button", { name: /^Register/ })).toBeNull();
@@ -1404,22 +1430,92 @@ it("opens a Browse row's details from the row, linking to its location and skipp
     child("runs/2026/logs", { registered: true }),
     child("tools", { description: "Tooling", registered: true }),
   ]);
+  const scrolled: Element[] = [];
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value(this: Element) { scrolled.push(this); } });
   renderExplorer();
 
   const agent = (await screen.findByRole("link", { name: "work:agent" })).closest("li")!;
   await user.click(within(agent).getByText("Agent checkout"));
   const sheet = await screen.findByRole("dialog");
   expect(within(sheet).getByRole("heading", { name: "agent" })).toBeTruthy();
-  expect(within(sheet).getByRole("link", { name: "Open location →" }).getAttribute("href")).toBe("/s/work/agent?view=files");
+  expect(within(sheet).getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/s/work/agent?view=files");
 
   await user.click(within(sheet).getByRole("button", { name: "Next path" }));
   expect(within(sheet).getByRole("heading", { name: "tools" })).toBeTruthy();
   expect(within(sheet).getByRole("button", { name: "Next path" }).getAttribute("aria-disabled")).toBe("true");
+  // The stepped-to row scrolls into view beside the sheet.
+  expect(scrolled.at(-1)).toBe(screen.getByRole("button", { hidden: true, name: "Details for work:tools" }));
 
   await user.keyboard("{Escape}");
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Details for work:tools" })));
   // The location header's own Details still opens the location's inspector.
-  expect((await openDetails(user)).textContent).toContain("Project source");
+  expect((await about()).textContent).toContain("Project source");
+  delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+});
+
+/** back goes back one entry in the browser's own history, as its Back button does. */
+function back() {
+  return new Promise<void>((resolve) => {
+    window.addEventListener("popstate", () => resolve(), { once: true });
+    window.history.back();
+  });
+}
+
+it("finds the row again, focused and in view, on Back from the page its card opened", async () => {
+  const user = userEvent.setup();
+  const rows = [child("agent", { description: "Agent checkout", registered: true }), child("tools", { description: "Tooling", registered: true })];
+  mockReads(pathRow(), rows);
+  const scrolled: Element[] = [];
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value(this: Element) { scrolled.push(this); } });
+  window.history.replaceState(null, "", "/");
+  renderExplorer({ history: createBrowserHistory() });
+  const listEntry = window.history.state.__TSR_key;
+
+  const tools = (await screen.findByRole("link", { name: "work:tools" })).closest("li")!;
+  await user.click(within(tools).getByText("Tooling"));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("link", { name: "Open" }));
+  await waitFor(() => expect(window.location.pathname).toBe("/s/work/tools"));
+  expect(window.history.state["varve.row"]).toBeUndefined();
+
+  // Back mounts the list anew, on its own entry, which notes the row.
+  cleanup();
+  await back();
+  expect(window.history.state).toMatchObject({ __TSR_key: listEntry, "varve.row": "tools" });
+  mockReads(pathRow(), rows);
+  renderExplorer({ history: createBrowserHistory() });
+  const details = await screen.findByRole("button", { name: "Details for work:tools" });
+  await waitFor(() => expect(document.activeElement).toBe(details));
+  expect(scrolled.at(-1)).toBe(details);
+  // The router's own note of the entry stays.
+  expect(window.history.state.__TSR_key).toBe(listEntry);
+  expect(window.history.state["varve.row"]).toBeUndefined();
+  delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  window.history.replaceState(null, "", "/");
+});
+
+it("finds the row again on Back where the list stays mounted while the address changes", async () => {
+  const user = userEvent.setup();
+  mockReads(pathRow(), [child("agent", { description: "Agent checkout", registered: true }), child("tools", { description: "Tooling", registered: true })]);
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: () => undefined });
+  window.history.replaceState(null, "", "/");
+  renderExplorer({ history: createBrowserHistory() });
+
+  const tools = (await screen.findByRole("link", { name: "work:tools" })).closest("li")!;
+  await user.click(within(tools).getByText("Tooling"));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("link", { name: "Open" }));
+  await waitFor(() => expect(window.location.pathname).toBe("/s/work/tools"));
+  // The list stays mounted on the row's page, as Registered paths does from one location to the next.
+  if (screen.queryByRole("dialog")) await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  (document.activeElement as HTMLElement | null)?.blur();
+  expect(document.activeElement).toBe(document.body);
+
+  await back();
+  await waitFor(() => expect(window.location.pathname).toBe("/"));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Details for work:tools" })));
+  expect(window.history.state["varve.row"]).toBeUndefined();
+  delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  window.history.replaceState(null, "", "/");
 });
 
 it("groups Bucket keys by their next literal component", async () => {
@@ -1503,10 +1599,9 @@ it("refreshes only from the explicit current-path action and renders its receipt
 
 it("reads a Bucket path live on Refresh when an inventory is in use, and recalculates at the root", async () => {
   const run = { publishedAt: "2026-11-09T20:00:00Z" };
-  const capabilities = ["children", "paths.sparse", "buckets.refresh"];
   const bodies = stubRefresh("runs/");
 
-  renderExplorer({ capabilities, kind: "bucket", relativePath: "runs/", resource: { id: bucketID, provider: "s3", slug: "archive" }, run });
+  renderExplorer({ kind: "bucket", relativePath: "runs/", resource: { id: bucketID, provider: "s3", slug: "archive" }, run });
   const below = await screen.findByRole("button", { name: "Refresh" });
   expect(below.getAttribute("title")).toBe("Reads storage live at runs/ and refreshes the observation of that path and the registered paths under it. It never runs on page load.");
   // No button has words beside it; its weight is in its tooltip.
@@ -1516,7 +1611,7 @@ it("reads a Bucket path live on Refresh when an inventory is in use, and recalcu
 
   cleanup();
   const rootBodies = stubRefresh("");
-  renderExplorer({ capabilities, kind: "bucket", relativePath: "", resource: { id: bucketID, provider: "s3", slug: "archive" }, run });
+  renderExplorer({ kind: "bucket", relativePath: "", resource: { id: bucketID, provider: "s3", slug: "archive" }, run });
   const root = await screen.findByRole("button", { name: "Refresh" });
   // A root's refresh lists the whole storage anew (`refreshPath`), so it names no source.
   expect(root.getAttribute("title")).toBe("Lists the whole bucket again. Provider requests may be charged. It never runs on page load.");
@@ -1534,7 +1629,7 @@ it("says a root's refresh started a listing of the whole storage when the server
     ? Response.json({ inventory: archiveInUse, created: true }, { status: 202 })
     : served(input, init)));
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "buckets.refresh"], kind: "bucket", relativePath: "", resource: { id: bucketID, provider: "s3", slug: "archive" }, run });
+  renderExplorer({ kind: "bucket", relativePath: "", resource: { id: bucketID, provider: "s3", slug: "archive" }, run });
   fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
 
   expect(await screen.findByText(/^Refreshed from a new inventory\. Contents and Overview totals now use this inventory, and eligible registered paths were refreshed from it\.$/)).toBeTruthy();
@@ -1547,7 +1642,7 @@ it("refreshes a listable Bucket path from its inventory when its live listing is
   const wire = vi.fn(globalThis.fetch);
   vi.stubGlobal("fetch", wire);
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "buckets.refresh"], kind: "bucket", relativePath: "runs/", resource: { id: bucketID, live_listing: false, provider: "s3", slug: "archive" }, run });
+  renderExplorer({ kind: "bucket", relativePath: "runs/", resource: { id: bucketID, live_listing: false, provider: "s3", slug: "archive" }, run });
   const below = await screen.findByRole("button", { name: "Refresh" });
   expect(below.getAttribute("title")).toMatch(/^Reads the inventory in use, not the bucket, for this path and the registered paths under it\. /);
   fireEvent.click(below);
@@ -1559,38 +1654,39 @@ it("reads the inventory on Refresh below the root where the server does not read
   const run = { publishedAt: "2026-11-09T20:00:00Z" };
   stubRefresh("runs/");
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "buckets.refresh"], kind: "bucket", relativePath: "runs/", resource: { id: bucketID, live_listing: true, liveSupported: false, provider: "s3", slug: "archive" }, run });
+  renderExplorer({ kind: "bucket", relativePath: "runs/", resource: { id: bucketID, live_listing: true, liveSupported: false, provider: "s3", slug: "archive" }, run });
   const below = await screen.findByRole("button", { name: "Refresh" });
   expect(below.getAttribute("title")).toMatch(/^Reads the inventory in use, not the bucket, for this path and the registered paths under it\. /);
   expect(screen.queryByRole("button", { name: "List this folder live" })).toBeNull();
 
   // With no inventory in use there is nothing it can read there, so there is no Refresh.
   cleanup();
-  renderExplorer({ capabilities: ["children", "paths.sparse", "buckets.refresh"], kind: "bucket", relativePath: "runs/", resource: { id: bucketID, live_listing: true, liveSupported: false, provider: "s3", slug: "archive" } });
+  renderExplorer({ kind: "bucket", relativePath: "runs/", resource: { id: bucketID, live_listing: true, liveSupported: false, provider: "s3", slug: "archive" } });
   await screen.findByTestId("scope-strip");
   expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
 });
 
 it("reads a Filesystem path live on Refresh when an inventory is in use, and lists the whole disk at the root", async () => {
   const run = { publishedAt: "2026-11-09T20:00:00Z" };
-  const capabilities = ["children", "paths.sparse", "filesystems.refresh"];
   const bodies = stubRefresh("runs");
 
-  renderExplorer({ capabilities, relativePath: "runs", run });
+  renderExplorer({ relativePath: "runs", run });
   const below = await screen.findByRole("button", { name: "Refresh" });
   expect(below.getAttribute("title")).toBe("Reads storage live at runs and refreshes the observation of that path and the registered paths under it. It never runs on page load.");
-  expect(screen.getByLabelText("Path facts").textContent).toBe("Not refreshed yet. Refresh reads this path live.");
+  // Below the root the header says only what About's figures do not: what Refresh will read.
+  expect(screen.getByText("Not refreshed yet. Refresh reads this path live.").tagName).toBe("P");
+  expect(screen.queryByLabelText("Path facts")).toBeNull();
   fireEvent.click(below);
   await waitFor(() => expect(bodies).toEqual([{ path: "runs", coverage_requirement: "allow_truncated", from: "live" }]));
 
   cleanup();
   const rootBodies = stubRefresh("");
-  renderExplorer({ capabilities, relativePath: "", run });
+  renderExplorer({ relativePath: "", run });
   const root = await screen.findByRole("button", { name: "Refresh" });
   expect(root.getAttribute("title")).toBe("Lists the whole disk again. It never runs on page load.");
   expect(within(root.parentElement!).queryByText("Lists the whole disk again.")).toBeNull();
   // A root with an inventory in use was listed: the stated exception to "Not refreshed yet".
-  expect(screen.getByLabelText("Path facts").textContent).toMatch(/^Listed .+ ago · no total yet$/);
+  expect(screen.getByLabelText("Path facts").textContent).toMatch(/^Listed .+ ago · no total yet · See sizes in Overview$/);
   fireEvent.click(root);
   await waitFor(() => expect(rootBodies).toEqual([{ path: "", coverage_requirement: "allow_truncated" }]));
 });
@@ -1599,7 +1695,7 @@ it("says at a Bucket's root with a newer inventory in use that Refresh lists the
   const run = { publishedAt: "2026-11-09T20:00:00Z" };
   mockReads(pathRow({ storage_id: bucketID, kind: "prefix", coverage: "full", observed_at: "2026-11-01T00:00:00Z", observation_source: "live", stats: { bytes: 1024, count: 2, modified_at: null } }));
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "buckets.refresh"], kind: "bucket", relativePath: "", resource: { id: bucketID, inventory_id: "inv_d6jd41gfctc5g3p2m7k0", provider: "s3", slug: "archive" }, run });
+  renderExplorer({ kind: "bucket", relativePath: "", resource: { id: bucketID, inventory_id: "inv_d6jd41gfctc5g3p2m7k0", provider: "s3", slug: "archive" }, run });
 
   expect(await screen.findByRole("button", { name: "Refresh" })).toBeTruthy();
   const newer = screen.getByText(/A newer inventory is in use/).textContent;
@@ -1636,7 +1732,7 @@ it.each([
 
 it("measures only the registered Filesystem path below the root", async () => {
   const bodies = stubRefresh("runs");
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.refresh"], relativePath: "runs", resource: { id: filesystemID, slug: "work", locator: "file:///srv/work" } });
+  renderExplorer({ relativePath: "runs", resource: { id: filesystemID, slug: "work", locator: "file:///srv/work" } });
   const below = await screen.findByRole("button", { name: "Refresh" });
   fireEvent.click(below);
   await waitFor(() => expect(bodies).toEqual([{ path: "runs", coverage_requirement: "allow_truncated" }]));
@@ -1645,37 +1741,39 @@ it("measures only the registered Filesystem path below the root", async () => {
 
 it("offers a Filesystem on another machine Refresh from its inventory only, and none without one", async () => {
   const run = { publishedAt: "2026-11-09T20:00:00Z" };
-  const capabilities = ["children", "paths.sparse", "filesystems.refresh"];
   const resource = { id: filesystemID, machine: "workstation", slug: "work" };
   const bodies = stubRefresh("runs");
 
-  renderExplorer({ capabilities, relativePath: "runs", resource, run });
+  renderExplorer({ relativePath: "runs", resource, run });
   const below = await screen.findByRole("button", { name: "Refresh" });
   expect(below.getAttribute("title")).toBe("Reads the inventory in use, not the disk, for this path and the registered paths under it. This Filesystem is on workstation, so it cannot be read from here. A newer inventory made there can be imported.");
-  expect(screen.getByLabelText("Path facts").textContent).toBe("On workstation · Not refreshed yet. Refresh reads the inventory in use.");
+  expect(screen.getByText("Not refreshed yet. Refresh reads the inventory in use.")).toBeTruthy();
+  // The machine is named where About says where the path is stored.
+  expect(factValue("Storage")).toBe("work · Filesystem on workstation");
   fireEvent.click(below);
   await waitFor(() => expect(bodies).toEqual([{ path: "runs", coverage_requirement: "allow_truncated", from: "inventory" }]));
 
   cleanup();
   stubRefresh("runs");
-  renderExplorer({ capabilities, relativePath: "runs", resource });
-  expect((await screen.findByLabelText("Path facts")).textContent).toBe("On workstation · Not refreshed yet.");
+  renderExplorer({ relativePath: "runs", resource });
+  expect(await aboutFacts()).toContain("Refreshed: Not refreshed yet");
+  expect(screen.queryByText(/^Not refreshed yet\./)).toBeNull();
+  expect(factValue("Storage")).toBe("work · Filesystem on workstation");
   expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
 });
 
 it("refreshes an Azure container as any Bucket: its root by a new listing, below it from the inventory while live listing is off", async () => {
   const run = { publishedAt: "2026-11-09T20:00:00Z" };
-  const capabilities = ["children", "paths.sparse", "buckets.refresh"];
   const resource = { id: bucketID, provider: "azblob" as const, slug: "photos", storage_account: "mediastore", live_listing: false };
   stubRefresh("");
 
-  renderExplorer({ capabilities, kind: "bucket", relativePath: "", resource });
+  renderExplorer({ kind: "bucket", relativePath: "", resource });
   const root = await screen.findByRole("button", { name: "Refresh" });
   expect(root.getAttribute("title")).toMatch(/^Lists the whole container again\. Provider requests may be charged\./);
 
   cleanup();
   const bodies = stubRefresh("runs/");
-  renderExplorer({ capabilities, kind: "bucket", relativePath: "runs/", resource, run });
+  renderExplorer({ kind: "bucket", relativePath: "runs/", resource, run });
   const below = await screen.findByRole("button", { name: "Refresh" });
   expect(below.getAttribute("title")).toMatch(/^Reads the inventory in use, not the container, for this path and the registered paths under it\. /);
   fireEvent.click(below);
@@ -1693,7 +1791,7 @@ it("shows the server's reason when the inventory in use cannot feed a refresh", 
     return new Response(JSON.stringify(pathRow({ path: "runs" })), { status: 200 });
   }));
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.refresh"], relativePath: "runs", resource: { id: filesystemID, machine: "workstation", slug: "work" }, run });
+  renderExplorer({ relativePath: "runs", resource: { id: filesystemID, machine: "workstation", slug: "work" }, run });
   const button = await screen.findByRole("button", { name: "Refresh" });
   expect(button.getAttribute("title")).not.toMatch(/Recalculates/);
   fireEvent.click(button);
@@ -1709,7 +1807,7 @@ it("reads a Bucket path with a dot segment by its literal key and removes unsupp
   const fetcher = vi.fn(v1Wire(async () => new Response(JSON.stringify(children()), { status: 200 })));
   vi.stubGlobal("fetch", fetcher);
 
-  renderExplorer({ capabilities: ["children", "paths.sparse"], kind: "bucket", resource: { id: "bk_00000000000000000000", slug: "archive" }, relativePath: "a/../b/" });
+  renderExplorer({ writes: false, kind: "bucket", resource: { id: "bk_00000000000000000000", slug: "archive" }, relativePath: "a/../b/" });
 
   await waitFor(() => expect(fetcher.mock.calls.map(([input]) => String(input))).toContain("/api/v1/storage/bk_00000000000000000000/path?path=a%2F..%2Fb%2F"));
   expect(screen.queryByText(/cannot safely address this bucket path/)).toBeNull();
@@ -1717,7 +1815,7 @@ it("reads a Bucket path with a dot segment by its literal key and removes unsupp
   expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();
 });
 
-it("opens the editor from a resting tag or attribute with that item loaded", async () => {
+it("opens each editor from its section's Edit, where a row loads that item", async () => {
   const user = userEvent.setup();
   mockReads(pathRow({
     attributes: { owner: "team" },
@@ -1726,20 +1824,22 @@ it("opens the editor from a resting tag or attribute with that item loaded", asy
 
   renderExplorer();
 
-  await user.click(await screen.findByRole("button", { name: "Override tag project" }));
-  const tags = screen.getByRole("region", { name: "Tags" });
+  const aside = await about();
+  // At rest a tag is a link to the paths with its value, not a control that edits it.
+  expect(within(aside).queryByRole("button", { name: /tag project$/ })).toBeNull();
+  await user.click(within(aside).getByRole("button", { name: "Edit tags" }));
+  const tags = within(aside).getByRole("region", { name: /^Tags/ });
+  // The editor opens on an empty form; a row loads its tag, an inherited one as an override.
+  expect((within(tags).getByLabelText("Key") as HTMLInputElement).value).toBe("");
+  await user.click(within(tags).getByRole("button", { name: "Override tag project" }));
   expect((within(tags).getByLabelText("Key") as HTMLInputElement).value).toBe("project");
   expect((within(tags).getByLabelText("Value") as HTMLInputElement).value).toBe("");
-  await user.click(screen.getByRole("button", { name: "Cancel tag edit" }));
+  await user.click(within(tags).getByRole("button", { name: "Cancel tag edit" }));
+  await waitFor(() => expect(document.activeElement).toBe(within(tags).getByRole("button", { name: "Edit tags" })));
 
-  // "+ Add tag" opens on an empty form, not the tag chosen before.
-  await user.click(screen.getByRole("button", { name: "+ Add tag" }));
-  expect((within(screen.getByRole("region", { name: "Tags" })).getByLabelText("Key") as HTMLInputElement).value).toBe("");
-  await user.keyboard("{Escape}");
-
-  const inspector = await openDetails(user);
-  await user.click(within(inspector).getByRole("button", { name: "Edit attribute owner" }));
-  const attributes = within(inspector).getByRole("region", { name: "Attributes" });
+  await user.click(within(aside).getByRole("button", { name: "Edit attributes" }));
+  await user.click(within(aside).getByRole("button", { name: "Edit attribute owner" }));
+  const attributes = within(aside).getByRole("region", { name: /^Attributes/ });
   expect((within(attributes).getByLabelText("Key") as HTMLInputElement).value).toBe("owner");
   expect((within(attributes).getByLabelText("Value") as HTMLInputElement).value).toBe("team");
 });
@@ -1757,13 +1857,12 @@ it("offers × remove only for a tag set on this path", async () => {
 
   renderExplorer();
 
-  await user.click(await screen.findByRole("button", { name: "Override tag project" }));
+  await user.click(await screen.findByRole("button", { name: "Edit tags" }));
   expect(screen.queryByRole("button", { name: "Remove tag project" })).toBeNull();
-
   await user.click(screen.getByRole("button", { name: "Edit tag stage" }));
   await user.click(screen.getByRole("button", { name: "Remove tag stage" }));
   await waitFor(() => expect(fetcher.mock.calls.some(([request, init]) => String(request).includes("/tags") && init?.method === "DELETE")).toBe(true));
-  await waitFor(() => expect((within(screen.getByRole("region", { name: "Tags" })).getByLabelText("Key") as HTMLInputElement).value).toBe(""));
+  await waitFor(() => expect((within(screen.getByRole("region", { name: /^Tags/ })).getByLabelText("Key") as HTMLInputElement).value).toBe(""));
 });
 
 it("opens a folder and a registered file in Browse, and leaves an unregistered file unlinked", async () => {
@@ -1794,8 +1893,8 @@ it.each(["tags", "attributes"] as const)("keeps the %s editor open until its pen
   renderExplorer();
 
   await screen.findByRole("heading", { name: "work" });
-  const host = field === "attributes" ? await openDetails(user) : document.body;
-  const add = field === "tags" ? "+ Add tag" : "+ Add attribute";
+  const host = await about();
+  const add = field === "tags" ? "Edit tags" : "Edit attributes";
   await user.click(within(host).getByRole("button", { name: add }));
   const key = screen.getByLabelText("Key");
   await user.type(key, "ready");
@@ -1810,7 +1909,6 @@ it.each(["tags", "attributes"] as const)("keeps the %s editor open until its pen
   fireEvent.keyDown(screen.getByLabelText("Key"), { key: "Escape" });
   expect(screen.getByLabelText("Key")).toBe(key);
   expect((screen.getByRole("button", { name: `Save ${singular}` }) as HTMLButtonElement).disabled).toBe(true);
-  if (field === "attributes") expect(screen.getByRole("dialog")).toBeTruthy();
 
   finishSave(new Response(JSON.stringify({ ...current, changed: true }), { status: 200 }));
   await waitFor(() => expect((cancel as HTMLButtonElement).disabled).toBe(false));
@@ -1820,27 +1918,31 @@ it.each(["tags", "attributes"] as const)("keeps the %s editor open until its pen
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
 });
 
-function renderChangingMetadataPath() {
+async function renderChangingMetadataPath() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   for (const path of ["", "next"]) queryClient.setQueryData(pathRecordQuery(filesystemID, path).queryKey, pathRow({ path, attributes: { owner: "platform" } }) as unknown as PathRow);
 
+  answerRecord(queryClient);
   function Explorer() {
     const [path, setPath] = useState("");
     return <>
       <button onClick={() => setPath("next")}>Next path</button>
       <button onClick={() => setPath("")}>First path</button>
-      <LocationDetails capabilities={["paths.sparse", "descriptions.direct", "tags.direct", "paths.attributes"]} kind="filesystem" relativePath={path} resource={{ id: filesystemID, slug: "work" }} />
+      <LocationDetails kind="filesystem" relativePath={path} resource={{ id: filesystemID, slug: "work" }} />
+      <ExplorerAbout kind="filesystem" relativePath={path} resource={{ id: filesystemID, slug: "work" }} />
     </>;
   }
 
-  return { ...render(<QueryClientProvider client={queryClient}><Explorer /></QueryClientProvider>), queryClient };
+  const router = createRouter({ routeTree: createRootRoute({ component: Explorer }), history: createMemoryHistory({ initialEntries: ["/"] }) });
+  const rendered = render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
+  await screen.findByRole("button", { name: "Next path" });
+  return { ...rendered, queryClient };
 }
 
-// The attributes editor lives in the inspector; PathInspector.test.tsx covers it across path steps.
 it("closes the tags editor on path navigation without stealing focus", async () => {
   const user = userEvent.setup();
-  renderChangingMetadataPath();
-  await user.click(screen.getByRole("button", { name: "+ Add tag" }));
+  await renderChangingMetadataPath();
+  await user.click(await screen.findByRole("button", { name: "Edit tags" }));
   await user.type(screen.getByLabelText("Key"), "unfinished");
 
   const next = screen.getByRole("button", { name: "Next path" });
@@ -1855,11 +1957,14 @@ it("does not let a previous path's description save close or focus the next path
   const user = userEvent.setup();
   let finishSave!: (response: Response) => void;
   const saveResponse = new Promise<Response>((resolve) => { finishSave = resolve; });
+  let firstReads = 0;
   stubFetch(vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     if (init?.method === "PUT") return saveResponse;
-    return new Response(JSON.stringify(pathRow({ path: String(input).endsWith("/next") ? "next" : "" })), { status: 200 });
+    const next = String(input).endsWith("/next");
+    if (!next) firstReads += 1;
+    return new Response(JSON.stringify(pathRow({ path: next ? "next" : "" })), { status: 200 });
   }));
-  const { queryClient } = renderChangingMetadataPath();
+  await renderChangingMetadataPath();
 
   await user.click(screen.getByRole("button", { name: "Edit description" }));
   await user.clear(screen.getByRole("textbox", { name: "Description" }));
@@ -1871,9 +1976,11 @@ it("does not let a previous path's description save close or focus the next path
   await user.clear(nextDraft);
   await user.type(nextDraft, "Unfinished on the next path");
 
+  const readsBefore = firstReads;
   finishSave(new Response(JSON.stringify({ ...pathRow({ description: "Saved on the first path" }), changed: true }), { status: 200 }));
-  // The save marks the first path's read stale, so returning to it reads what was saved.
-  await waitFor(() => expect(queryClient.getQueryState(pathRecordQuery(filesystemID, "").queryKey)?.isInvalidated).toBe(true));
+  // The save marks the first path's read stale; the root, which the storage's settings are read
+  // from, is read again at once.
+  await waitFor(() => expect(firstReads).toBeGreaterThan(readsBefore));
   expect(screen.getByRole("textbox", { name: "Description" })).toBe(nextDraft);
   expect((nextDraft as HTMLTextAreaElement).value).toBe("Unfinished on the next path");
   expect(document.activeElement).toBe(nextDraft);
@@ -1888,10 +1995,9 @@ it.each(["tags", "attributes", "description"] as const)("keeps a pending %s save
     return new Response(JSON.stringify(pathRow({ path: String(input).endsWith("/next") ? "next" : "", attributes: { owner: "platform" } })), { status: 200 });
   });
   stubFetch(fetcher);
-  renderChangingMetadataPath();
-  const opener = field === "tags" ? "+ Add tag" : field === "attributes" ? "+ Add attribute" : "Edit description";
-  if (field === "attributes") await openDetails(user);
-  await user.click(screen.getByRole("button", { name: opener }));
+  await renderChangingMetadataPath();
+  const opener = field === "tags" ? "Edit tags" : field === "attributes" ? "Edit attributes" : "Edit description";
+  await user.click(await screen.findByRole("button", { name: opener }));
   if (field === "description") {
     await user.type(screen.getByRole("textbox", { name: "Description" }), " updated");
   } else {
@@ -1900,13 +2006,8 @@ it.each(["tags", "attributes", "description"] as const)("keeps a pending %s save
   }
   const singular = field === "tags" ? "tag" : field === "attributes" ? "attribute" : "description";
   await user.click(screen.getByRole("button", { name: `Save ${singular}` }));
-  if (field === "attributes") {
-    await user.click(screen.getByRole("button", { name: "Close details" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  }
   await user.click(screen.getByRole("button", { name: "Next path" }));
   await user.click(screen.getByRole("button", { name: "First path" }));
-  if (field === "attributes") await openDetails(user);
 
   expect((screen.getByRole("button", { name: opener }) as HTMLButtonElement).disabled).toBe(true);
   finishSave(new Response(JSON.stringify({ ...pathRow({ attributes: { owner: "platform" } }), changed: true }), { status: 200 }));
@@ -1923,9 +2024,10 @@ it("retains a failed description draft, restores focus, and cancels cleanly befo
   renderExplorer();
 
   const edit = await screen.findByRole("button", { name: "Edit description" });
-  // The description itself is the trigger; a pencil marks it as editable.
-  expect(within(edit).getByText("Project source")).toBeTruthy();
-  expect(edit.querySelector("svg")).toBeTruthy();
+  // The description reads as text, titled; its Edit is the pencil the other sections use.
+  const description = screen.getByRole("region", { name: "Description" });
+  expect(within(description).getByText("Project source").closest("button")).toBeNull();
+  expect(description.contains(edit)).toBe(true);
   await user.click(edit);
   const draft = screen.getByRole("textbox", { name: "Description" });
   await user.clear(draft);
@@ -1941,50 +2043,25 @@ it("retains a failed description draft, restores focus, and cancels cleanly befo
   expect((screen.getByRole("textbox", { name: "Description" }) as HTMLTextAreaElement).value).toBe("Project source");
 });
 
-it.each(["Escape", "Cancel"] as const)("returns tag focus to the later chip that opened the editor after %s", async (close) => {
+it("returns focus to + Add tag once the editor removed the last tag", async () => {
   const user = userEvent.setup();
-  mockReads(pathRow({ tags: { alpha: { value: "first", inherited_from: null }, stage: { value: "raw", inherited_from: null } } }));
-  renderExplorer();
-
-  await user.click(await screen.findByRole("button", { name: "Edit tag stage" }));
-  if (close === "Escape") await user.keyboard("{Escape}");
-  else await user.click(screen.getByRole("button", { name: "Cancel tag edit" }));
-
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit tag stage" }));
-});
-
-it.each([true, false])("returns tag focus to + Add tag when it opened the editor (tags present: %s)", async (hasTags) => {
-  const user = userEvent.setup();
-  mockReads(pathRow(hasTags ? {} : { tags: {} }));
-  renderExplorer();
-
-  await user.click(await screen.findByRole("button", { name: "+ Add tag" }));
-  await user.keyboard("{Escape}");
-
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "+ Add tag" }));
-});
-
-it.each([true, false])("uses the remaining tag action if the opening chip was removed (other tags: %s)", async (hasOtherTags) => {
-  const user = userEvent.setup();
-  const otherTags: Record<string, { value: string; inherited_from: null }> = hasOtherTags ? { alpha: { value: "first", inherited_from: null } } : {};
-  let tags: typeof otherTags = { ...otherTags, stage: { value: "raw", inherited_from: null } };
+  let tags: Record<string, { value: string; inherited_from: null }> = { stage: { value: "raw", inherited_from: null } };
   stubFetch(vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     if (init?.method === "DELETE") {
-      tags = otherTags;
+      tags = {};
       return new Response(JSON.stringify({ ...pathRow({ tags }), changed: true }), { status: 200 });
     }
     return new Response(JSON.stringify(String(input).includes("/children") ? children() : pathRow({ tags })), { status: 200 });
   }));
   renderExplorer();
 
-  await user.click(await screen.findByRole("button", { name: "Edit tag stage" }));
+  await user.click(await screen.findByRole("button", { name: "Edit tags" }));
   await user.click(screen.getByRole("button", { name: "Remove tag stage" }));
-  await waitFor(() => expect((screen.getByRole("button", { name: "Cancel tag edit" }) as HTMLButtonElement).disabled).toBe(false));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Edit tag stage" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Remove tag stage" })).toBeNull());
   await user.click(screen.getByRole("button", { name: "Cancel tag edit" }));
 
-  expect(screen.queryByRole("button", { name: "Edit tag stage" })).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "+ Add tag" }));
+  expect(screen.queryByRole("button", { name: "Edit tags" })).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "+ Add tag" })));
 });
 
 it("shows the record alone with no run, and lists storage only from the explicit control", async () => {
@@ -2119,7 +2196,7 @@ it("opens a listed row in the inspector from a click on the row", async () => {
 /** findBelowLine opens the header's tag entry form, the only time the note shows, and finds the note. */
 async function findBelowLine() {
   await screen.findByRole("heading", { level: 1 });
-  await userEvent.click(await screen.findByRole("button", { name: "+ Add tag" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Edit tags" }));
   return screen.findByText(/^This tag won't apply/);
 }
 
@@ -2149,12 +2226,11 @@ function serveNested(filesystems: Record<string, unknown>[], current: Record<str
   return { reads, writes };
 }
 
-const nestedCapabilities = ["children", "paths.sparse", "filesystems.read", "tags.direct", "tags.effective-read"];
 
 it("says under a folder's tags which Filesystems below it they do not reach, each linked", async () => {
   serveNested(boundaryFilesystems, pathRow({ path: "people" }), {});
 
-  renderExplorer({ capabilities: nestedCapabilities, relativePath: "people", resource: rootOfDevbox });
+  renderExplorer({ relativePath: "people", resource: rootOfDevbox });
 
   // At rest the folder says nothing about it; the note appears only while a tag is being written.
   await screen.findByRole("heading", { name: "people" });
@@ -2167,9 +2243,9 @@ it("says under a folder's tags which Filesystems below it they do not reach, eac
 
   cleanup();
   serveNested(boundaryFilesystems, pathRow({ path: "etc" }), {});
-  renderExplorer({ capabilities: nestedCapabilities, relativePath: "etc", resource: rootOfDevbox });
+  renderExplorer({ relativePath: "etc", resource: rootOfDevbox });
   await screen.findByRole("heading", { name: "etc" });
-  await userEvent.click(await screen.findByRole("button", { name: "+ Add tag" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Edit tags" }));
   expect(screen.queryByText(/^This tag won't apply/)).toBeNull();
 });
 
@@ -2181,7 +2257,7 @@ it("names a Filesystem whose path is not UTF-8 by its ID, and counts what it doe
   ];
   serveNested(many, pathRow({ path: "people" }), {});
 
-  renderExplorer({ capabilities: nestedCapabilities, relativePath: "people", resource: { ...rootOfDevbox, filesystems: many } });
+  renderExplorer({ relativePath: "people", resource: { ...rootOfDevbox, filesystems: many } });
 
   const line = await findBelowLine();
   expect(within(line).getByRole("link", { name: "fs_00000000000000000050" }).getAttribute("href")).toBe("/s/fs_00000000000000000050");
@@ -2195,13 +2271,13 @@ it("says it under the inspector's tag editor for the folder the inspector edits"
   const user = userEvent.setup();
   const { reads } = serveNested(boundaryFilesystems, pathRow({ path: "etc" }), {}, [child("people", { registered: true, type: "directory" }), child("etc", { registered: true, type: "directory" })]);
 
-  renderExplorer({ capabilities: nestedCapabilities, relativePath: "", resource: rootOfDevbox });
+  renderExplorer({ relativePath: "", resource: rootOfDevbox });
 
   await user.click(await screen.findByRole("button", { name: /^Details for devbox:\/people/ }));
   const sheet = await screen.findByRole("dialog");
   expect(within(sheet).queryByText(/^This tag won't apply/)).toBeNull();
-  // In the inspector too, the note waits for the entry form.
-  await user.click(within(sheet).getByRole("button", { name: "+ Add tag" }));
+  // In the inspector too, the note waits for the editor.
+  await user.click(within(sheet).getByRole("button", { name: "Edit tags" }));
   expect(within(sheet).getByText(/^This tag won't apply/).textContent).toBe("This tag won't apply to the filesystem at /people/alice.");
   // The line uses the Filesystem list the page holds and never reads it again.
   expect(reads.filter((url) => url.startsWith("/api/filesystems"))).toEqual([]);
@@ -2222,7 +2298,7 @@ it("shows at a nested Filesystem's root the tags of the folder it is in, and add
     "varve.kind": { value: "store", inherited_from: "" },
   });
 
-  renderExplorer({ capabilities: nestedCapabilities, resource: aliceRoot });
+  renderExplorer({ resource: aliceRoot });
 
   // At rest, one quiet line counts them; Review opens the panel in place.
   const panel = await screen.findByRole("region", { name: "Tags not applied here" });
@@ -2253,7 +2329,7 @@ it("offers no button when only reserved or differing keys remain, and shows noth
     "varve.kind": { value: "store", inherited_from: "" },
   });
 
-  renderExplorer({ capabilities: nestedCapabilities, resource: aliceRoot });
+  renderExplorer({ resource: aliceRoot });
 
   const panel = await screen.findByRole("region", { name: "Tags not applied here" });
   await userEvent.click(within(panel).getByRole("button", { name: "Review" }));
@@ -2261,7 +2337,7 @@ it("offers no button when only reserved or differing keys remain, and shows noth
 
   cleanup();
   const { reads } = serveNested(boundaryFilesystems, pathRow(), { project: { value: "alpha", inherited_from: null } });
-  renderExplorer({ capabilities: nestedCapabilities, resource: rootOfDevbox });
+  renderExplorer({ resource: rootOfDevbox });
   await findBelowLine();
   expect(screen.queryByRole("region", { name: "Tags not applied here" })).toBeNull();
   expect(reads.filter((url) => url.includes("/prefixes/") && !url.startsWith(`/api/storage/id/${rootOfDevbox.id}/`))).toEqual([]);
@@ -2270,14 +2346,14 @@ it("offers no button when only reserved or differing keys remain, and shows noth
 it("places a Filesystem several folders down when Browse shows the record alone, through its folder to the row where it starts", async () => {
   serveBoundaries([], [child("etc", { registered: true, type: "directory" })]);
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read"], resource: rootOfDevbox });
+  renderExplorer({ writes: false, resource: rootOfDevbox });
 
   const people = await screen.findByRole("link", { name: "Open folder people" });
   expect(within(people.closest("li")!).getByText("a volume inside")).toBeTruthy();
 
   cleanup();
   serveBoundaries([], []);
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read"], relativePath: "people", resource: rootOfDevbox });
+  renderExplorer({ writes: false, relativePath: "people", resource: rootOfDevbox });
   const start = await screen.findByRole("link", { name: "Open filesystem /people/alice" });
   expect(start.getAttribute("href")).toBe("/s/devbox/people/alice");
   expect(within(start.closest("li")!).getByText("separate volume")).toBeTruthy();
@@ -2290,7 +2366,7 @@ it("reads the folder inside a containing Filesystem whose own path is not UTF-8"
   const filesystems = [...boundaryFilesystems, placed(outerID, "/people/%FF", null), placed(innerID, "/people/%FF/child", null)];
   const { reads } = serveNested(filesystems, pathRow({ storage_id: innerID, tags: {} }), { project: { value: "alpha", inherited_from: "" } });
 
-  renderExplorer({ capabilities: nestedCapabilities, resource: { filesystems, id: innerID, locator: "file:///people/%FF/child", slug: null } });
+  renderExplorer({ resource: { filesystems, id: innerID, locator: "file:///people/%FF/child", slug: null } });
 
   const panel = await screen.findByRole("region", { name: "Tags not applied here" });
   await userEvent.click(within(panel).getByRole("button", { name: "Review" }));
@@ -2305,7 +2381,7 @@ it("opens from a record-only row the Filesystem placed there, never one whose pa
   const filesystems = [...boundaryFilesystems, odd, deep];
   serveBoundaries([], []);
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read"], relativePath: "people", resource: { ...rootOfDevbox, filesystems } });
+  renderExplorer({ writes: false, relativePath: "people", resource: { ...rootOfDevbox, filesystems } });
 
   const folder = await screen.findByRole("link", { name: "Open folder people/%FF" });
   expect(within(folder.closest("li")!).getByText("a volume inside")).toBeTruthy();
@@ -2313,7 +2389,7 @@ it("opens from a record-only row the Filesystem placed there, never one whose pa
 
   cleanup();
   serveBoundaries([], []);
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read"], relativePath: "people/%FF", resource: { ...rootOfDevbox, filesystems } });
+  renderExplorer({ writes: false, relativePath: "people/%FF", resource: { ...rootOfDevbox, filesystems } });
   const start = await screen.findByRole("link", { name: "Open filesystem /people/%FF/deep" });
   expect(start.getAttribute("href")).not.toContain(odd.id);
 });
@@ -2363,7 +2439,7 @@ it("counts registered paths and Filesystems in one connecting folder", async () 
   const filesystems = [...boundaryFilesystems, placed("fs_000000000000000000b0", "/srv/a/b/c", null)];
   serveBoundaries([], [child("people/alice", { registered: true, type: "directory" }), child("srv/a", { registered: true, type: "directory" })]);
 
-  renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read"], resource: { ...rootOfDevbox, filesystems } });
+  renderExplorer({ writes: false, resource: { ...rootOfDevbox, filesystems } });
 
   const people = await screen.findByRole("link", { name: "Open folder people" });
   expect(people.closest("li")!.querySelector(".path-detail")!.textContent).toBe("1 registered path inside · a volume inside");
@@ -2431,7 +2507,6 @@ function serveVolumes(filesystems: ReturnType<typeof placed>[], listed: Record<s
   return { reads, resource: { filesystems, id: filesystemID, locator: "file:///", mountedAt: { machine: "devbox", path: "/" }, slug: null } };
 }
 
-const volumeCapabilities = ["children", "paths.sparse", "filesystems.read", "registration.manual-set"];
 
 /** settled waits until the volume roots `ids` were read and every read answered, then until the rows show the answers. */
 async function settled(queryClient: QueryClient, reads: string[], ids: string[]) {
@@ -2457,7 +2532,7 @@ function cells(row: HTMLElement) {
 it("links to separate volumes with their own retained figures in Contents", async () => {
   const { reads, resource } = serveVolumes(volumeFilesystems, [folder("workspaces", 0, 0), folder("data", 0, 0), folder("cache", 0, 0), folder("etc", 2048, 3)], [], volumeRoots, 30);
 
-  renderExplorer({ capabilities: volumeCapabilities, resource, search: { view: "contents" } });
+  renderExplorer({ resource, search: { view: "contents" } });
 
   const work = (await screen.findByRole("link", { name: "Open filesystem work" })).closest("tr")!;
   expect(within(work).getByRole("link", { name: "Open filesystem work" }).getAttribute("href")).toBe("/s/work");
@@ -2485,7 +2560,7 @@ it("pins the rows where another Filesystem starts at the top in name order under
   const listed = [folder("etc", 2048, 3), folder("cache", 0, 0), folder("workspaces", 0, 0), folder("big", 5 * GiB, 9)];
   for (const sort of [undefined, "-path", "size", "-size", "-modified"] as const) {
     const { resource } = serveVolumes(volumeFilesystems, listed);
-    renderExplorer({ capabilities: volumeCapabilities, resource, search: { sort, view: "contents" } });
+    renderExplorer({ resource, search: { sort, view: "contents" } });
     await screen.findByRole("link", { name: "Open path etc" });
     expect(shownNames()).toEqual(["cache/", "data/", "workspaces/", "etc/", "big/"]);
     cleanup();
@@ -2495,7 +2570,7 @@ it("pins the rows where another Filesystem starts at the top in name order under
   const registered = [child("etc", { registered: true, type: "directory", coverage: "full", stats: { bytes: 2048, count: 3, modified_at: null } }), child("workspaces", { registered: true, type: "directory" })];
   for (const sort of [undefined, "-path", "-size", "files"] as const) {
     const { resource } = serveVolumes(volumeFilesystems, [], registered);
-    renderExplorer({ capabilities: volumeCapabilities, resource, search: { sort } });
+    renderExplorer({ resource, search: { sort } });
     await screen.findByRole("list", { name: "Files list" });
     expect(shownNames().slice(0, 3)).toEqual(["cache/", "data/", "workspaces/"]);
     expect([...shownNames().slice(3)].sort()).toEqual(["etc", "people/"]);
@@ -2510,7 +2585,7 @@ it("pins a volume from the listing's second page at the top of the first, and ke
   const { resource } = serveVolumes(volumeFilesystems, [first, [folder("workspaces", 0, 0)]], [], volumeRoots, 50);
   const pinned = ["cache/", "data/", "workspaces/"];
 
-  renderExplorer({ capabilities: volumeCapabilities, resource, search: { sort: "-size", view: "contents" } });
+  renderExplorer({ resource, search: { sort: "-size", view: "contents" } });
 
   await screen.findByRole("link", { name: "Open path f0" });
   expect(shownNames()).toEqual([...pinned, "f0/", "f1/", "f2/"]);
@@ -2536,7 +2611,7 @@ it("reads a volume's root once per row where it starts, only once that row is on
   const enter = (element: Element) => act(() => observed.get(element)?.([{ isIntersecting: true, target: element } as IntersectionObserverEntry], {} as IntersectionObserver));
   const { reads, resource } = serveVolumes(volumeFilesystems, [folder("workspaces", 0, 0), folder("cache", 0, 0), folder("etc", 2048, 3)]);
 
-  renderExplorer({ capabilities: volumeCapabilities, resource, search: {} });
+  renderExplorer({ resource, search: {} });
 
   const work = (await screen.findByRole("link", { name: "Open filesystem work" })).closest("li")!;
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2551,7 +2626,7 @@ it("reads a volume's root once per row where it starts, only once that row is on
   // A sort reads nothing off screen either, since the pinned rows' places never depend on their sizes.
   cleanup();
   const sorted = serveVolumes(volumeFilesystems, [folder("etc", 2048, 3), folder("workspaces", 0, 0), folder("cache", 0, 0)]);
-  renderExplorer({ capabilities: volumeCapabilities, resource, search: { sort: "-size" } });
+  renderExplorer({ resource, search: { sort: "-size" } });
   await screen.findByRole("link", { name: "Open filesystem work" });
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(sorted.reads).toEqual([]);
@@ -2559,7 +2634,7 @@ it("reads a volume's root once per row where it starts, only once that row is on
   // No row where a Filesystem starts, no volume read.
   cleanup();
   const plain = serveVolumes(volumeFilesystems, [folder("etc/conf", 10, 1)]);
-  renderExplorer({ capabilities: volumeCapabilities, relativePath: "etc", resource, search: {} });
+  renderExplorer({ relativePath: "etc", resource, search: {} });
   await screen.findByRole("heading", { name: "etc" });
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(plain.reads).toEqual([]);
@@ -2582,7 +2657,7 @@ it("reads a volume's root once in the session: a failed read is not retried and 
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 0, staleTime: 0 } } });
   const { reads, resource } = serveVolumes(volumeFilesystems, [folder("workspaces", 0, 0), folder("cache", 0, 0)], [], { ...volumeRoots, [cacheID]: "fail" });
 
-  renderExplorer({ capabilities: volumeCapabilities, queryClient, resource, search: {} });
+  renderExplorer({ queryClient, resource, search: {} });
   const work = (await screen.findByRole("link", { name: "Open filesystem work" })).closest("li")!;
   enterAll();
   await waitFor(() => expect(work.querySelector('[data-label="Size"]')?.textContent).toBe("149 GiB"));
@@ -2590,7 +2665,7 @@ it("reads a volume's root once in the session: a failed read is not retried and 
 
   cleanup();
   observed.clear();
-  renderExplorer({ capabilities: volumeCapabilities, queryClient, resource, search: {} });
+  renderExplorer({ queryClient, resource, search: {} });
   const again = (await screen.findByRole("link", { name: "Open filesystem work" })).closest("li")!;
   expect(again.querySelector('[data-label="Size"]')?.textContent).toBe("149 GiB");
   enterAll();
@@ -2608,7 +2683,7 @@ it("keeps the rows where another Filesystem starts beside the error when the lis
     ? Response.json({ error: { code: "INVALID_PATH", message: "the inventory in use does not hold this folder" } }, { status: 400 })
     : served(input)));
 
-  renderExplorer({ capabilities: volumeCapabilities, resource, search: { view: "contents" } });
+  renderExplorer({ resource, search: { view: "contents" } });
 
   expect(await screen.findByText("The listing could not be read.")).toBeTruthy();
   expect(shownNames()).toEqual(["cache/", "data/", "workspaces/"]);
@@ -2692,7 +2767,7 @@ it("shows the row where another Filesystem starts in Browse of the record alone,
   const { resource } = serveVolumes(volumeFilesystems, [folder("workspaces", 0, 0)], [child("etc", { registered: true, type: "directory" })]);
 
   for (const search of [{}, { source: "live" as const }, { view: "contents" as const }]) {
-    renderExplorer({ capabilities: volumeCapabilities, resource: { ...resource, live_listing: true }, search });
+    renderExplorer({ resource: { ...resource, live_listing: true }, search });
     if ("source" in search) {
       fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
       await screen.findByRole("table", { name: "Files" });
@@ -2712,7 +2787,7 @@ it("shows the row where another Filesystem starts in Browse of the record alone,
 
   // With Modified age shown, the record alone gives the row a dim dash there, as the listing does.
   window.localStorage.setItem("varve.list.modified", "true");
-  renderExplorer({ capabilities: volumeCapabilities, resource });
+  renderExplorer({ resource });
   const row = (await screen.findByRole("link", { name: "Open filesystem work" })).closest("li")!;
   expect(row.querySelector('[data-label="Modified"]')!.textContent).toBe("—");
 });
@@ -2729,7 +2804,7 @@ it("gives a volume's row in Browse of the record alone both its sizes from its r
     return Response.json({ ...path, observation: { ...path.observation, exclusions: { ...path.observation.exclusions, nested_mount: 1 }, subtree: { ...path.observation.subtree, allocated_bytes: 160 * GiB } } });
   });
 
-  renderExplorer({ capabilities: volumeCapabilities, resource });
+  renderExplorer({ resource });
 
   const row = (await screen.findByRole("link", { name: "Open filesystem work" })).closest("li")!;
   await waitFor(() => expect(row.querySelector('[data-label="Size"]')!.textContent).toBe("160 GiB"));
@@ -2758,7 +2833,7 @@ it("says what lies in the volumes inside a folder, one, two, three or four, neve
   for (let added = 0; added <= more.length; added++) {
     const filesystems = [...volumeFilesystems, ...more.slice(0, added)];
     const { resource } = serveVolumes(filesystems, [child("people", { type: "directory", listing_stats: { bytes: 0, allocated_bytes: 0, count: 0, modified_at: null } })], [], roots);
-    renderExplorer({ capabilities: volumeCapabilities, resource, search: { view: "contents" } });
+    renderExplorer({ resource, search: { view: "contents" } });
     const people = (await screen.findByRole("link", { name: "Open path people" })).closest("tr")!;
     const countText = added === 0 ? "a volume inside" : `${added + 1} volumes inside`;
     const line = await within(people).findByText(countText);
@@ -2780,35 +2855,35 @@ it("says what lies in the volumes inside a folder, one, two, three or four, neve
   // A volume measured by nothing leaves the line counting them, with no figure, once every read has answered.
   const unmeasured = "fs_000000000000000000c8";
   const { reads, resource } = serveVolumes([...volumeFilesystems, placed(unmeasured, "/people/cache", null)], [child("people", { type: "directory", listing_stats: { bytes: 0, allocated_bytes: 0, count: 0, modified_at: null } })], [], { ...roots, [unmeasured]: pathRow({ storage_id: unmeasured }) }, 30);
-  const { queryClient } = renderExplorer({ capabilities: volumeCapabilities, resource, search: { view: "contents" } });
+  const { queryClient } = renderExplorer({ resource, search: { view: "contents" } });
   const people = (await screen.findByRole("link", { name: "Open path people" })).closest("tr")!;
   await settled(queryClient, reads, [aliceID, unmeasured]);
   expect(within(people).getByText("2 volumes inside")).toBeTruthy();
 });
 
-it("leaves the machine to the breadcrumb once it names it, so the header line does not begin On MACHINE", async () => {
-  stubRefresh("runs");
+it("leaves the machine to the breadcrumb once it names it, so a root's header line does not begin On MACHINE", async () => {
+  stubRefresh("");
 
-  renderExplorer({ capabilities: ["children", "paths.sparse"], relativePath: "runs", resource: { id: filesystemID, machine: "workstation", mountedAt: { machine: "workstation", path: "/work" }, slug: "work" } });
+  renderExplorer({ writes: false, relativePath: "", resource: { id: filesystemID, machine: "workstation", mountedAt: { machine: "workstation", path: "/work" }, slug: "work" } });
 
   expect((await screen.findByLabelText("Path facts")).textContent).toBe("Not refreshed yet.");
 });
 
-it("names where a Mac's boot Data volume is shown and where it is scanned in its root's Details, and nowhere else", async () => {
+it("names where a Mac's boot Data volume is shown and where it is scanned in its root's Refresh details, and nowhere else", async () => {
   const filesystems = macFilesystems();
   const resource = namedStorage(filesystems[0], filesystems);
   mockReads(pathRow({ storage_id: MAC_DATA }));
   renderExplorer({ resource });
 
-  const sheet = await openDetails();
-  const facts = within(sheet).getByLabelText("Path facts");
-  expect(within(facts).getByText("Machine path").nextElementSibling!.textContent).toBe("/");
-  expect(within(facts).getByText("Scan location").nextElementSibling!.textContent).toBe("/System/Volumes/Data");
+  const sheet = await about();
+  const details = within(sheet).getByText("Refresh details").closest("details")!;
+  expect(within(details).getByText("Machine path").nextElementSibling!.textContent).toBe("/");
+  expect(within(details).getByText("Scan location").nextElementSibling!.textContent).toBe("/System/Volumes/Data");
 
   cleanup();
   mockReads(pathRow());
   renderExplorer({ resource: namedStorage(filesystems[1], filesystems) });
-  expect(within(within(await openDetails()).getByLabelText("Path facts")).queryByText("Machine path")).toBeNull();
+  expect(within(await about()).queryByText("Machine path")).toBeNull();
 });
 
 it("reads one folder live on a press and restores its inventory sort at the same address", async () => {
@@ -3067,8 +3142,11 @@ it("states space on disk beside the size of a listed file and of a registered fo
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-  const facts = within(await openDetails(user)).getByLabelText("Path facts");
-  expect(within(facts).getByText("On disk").closest(".facts-row")?.textContent).toContain("12 KiB");
+  // A root's figures are its header line's; its About keeps when it was registered.
+  const facts = within(await about()).getByLabelText("Facts");
+  expect(within(facts).queryByText("On disk")).toBeNull();
+  expect(within(facts).getByText("Registered")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Current Filesystem path" }).textContent).toContain("12 KiB");
 });
 
 it("shows a listed Filesystem entry's two sizes in its Size cell, labelled, and a dash for space on disk it does not know", async () => {
@@ -3137,7 +3215,7 @@ it("leaves the tags an unregistered entry inherits off its row and shows them, r
   expect(row.querySelector(".tag-chip")).toBeNull();
   await user.click(within(row).getByRole("button", { name: "Details for one-byte.dat" }));
   const dialog = await screen.findByRole("dialog");
-  const tags = within(dialog).getByRole("heading", { name: "Tags" }).parentElement!;
+  const tags = within(dialog).getByRole("region", { name: /^Tags/ });
   expect(tags.textContent).toContain("atlas");
   expect(within(tags).queryByRole("button")).toBeNull();
 });

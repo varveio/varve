@@ -3,6 +3,7 @@ import { type Inventory, inventoryPagesQuery } from "../api/v1/inventories";
 import { type Machine, machineListQuery } from "../api/v1/machines";
 import { type Storage, storageListQuery } from "../api/v1/storage";
 import { AppError } from "../app/App";
+import { useCanWrite } from "../app/access";
 import { LocationLink } from "../components/LocationLink";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -29,6 +30,7 @@ export function AllInventoriesPage() {
   const storage = useQuery(storageListQuery);
   const machines = useQuery(machineListQuery);
   const pages = useInfiniteQuery(inventoryPagesQuery(ALL_INVENTORIES_PAGE_SIZE));
+  const canWrite = useCanWrite();
 
   const names = storageNames(storage.data ?? [], machines.data ?? []);
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
@@ -45,7 +47,7 @@ export function AllInventoriesPage() {
       : <>
         <InventoriesSummary items={items} total={pages.data?.pages[0]?.total ?? items.length} />
         {items.length === 0
-          ? <div className="panel empty-region"><h2>No inventories yet</h2><p className="secondary">A storage's inventories page starts one, or imports an existing listing.</p></div>
+          ? <div className="panel empty-region"><h2>No inventories yet</h2>{canWrite && <p className="secondary">A storage's inventories page starts one, or imports an existing listing.</p>}</div>
           : <InventoriesTable items={items} names={names} />}
         {pages.hasNextPage && <div className="contents-pagination">
           {pages.isFetchNextPageError && <Notice kind="error">Loading more failed: {pages.error?.message}</Notice>}

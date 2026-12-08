@@ -6,12 +6,13 @@ import { useRef, useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Path } from "../api/v1/paths";
 import type { PathRow } from "../explorer/legacyRows";
+import { resourceHref } from "../navigation";
+import { answerRecord } from "../test/v1";
 import { PathInspector } from "./PathInspector";
 import { utcTime } from "./RelativeTime";
 import { pathRecordQuery } from "../explorer/legacyRows";
 
 const storageID = "fs_00000000000000000000";
-const capabilities = ["paths.sparse", "descriptions.direct", "tags.direct", "paths.attributes"];
 
 afterEach(() => {
   cleanup();
@@ -39,30 +40,32 @@ function row(path: string, overrides: Partial<PathRow> = {}): PathRow {
 }
 
 /** renderList opens the inspector from a row the way a list would, stepping through two paths. */
-function renderList({ readable = true }: { readable?: boolean } = {}) {
+function renderList({ readable = true, rowOverrides }: { readable?: boolean; rowOverrides?: Partial<PathRow> } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const paths = ["runs/a", "runs/b"];
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  answerRecord(queryClient);
   if (readable) for (const path of paths) queryClient.setQueryData(pathRecordQuery(storageID, path).queryKey, row(path));
 
   function List() {
     const [selected, setSelected] = useState<number | null>(null);
+    const [keyboard, setKeyboard] = useState(false);
     const rowRef = useRef<HTMLButtonElement>(null);
     const index = selected ?? 0;
 
     return <>
-      <button ref={rowRef} onClick={() => setSelected(0)}>Open runs/a</button>
+      <button ref={rowRef} onClick={(event) => { setSelected(0); setKeyboard(event.detail === 0); }}>Open runs/a</button>
       <PathInspector
-        capabilities={capabilities}
         finalFocus={rowRef}
+        keyboard={keyboard}
         locationHref={`/s/work/${paths[index]}`}
         onNext={index < paths.length - 1 ? () => setSelected(index + 1) : null}
         onOpenChange={(open) => { if (!open) setSelected(null); }}
         onPrevious={index > 0 ? () => setSelected(index - 1) : null}
         open={selected !== null}
         path={paths[index]}
-        row={row(paths[index], { description: "From the row" })}
-        storage={{ id: storageID, kind: "filesystem", name: "work" }}
+        row={row(paths[index], { description: "From the row", ...rowOverrides })}
+        storage={{ id: storageID, kind: "filesystem", name: "work", href: (path, search) => resourceHref("filesystem", "work", path, search) }}
       />
     </>;
   }
@@ -81,23 +84,32 @@ it("shows a row's facts and metadata, steps between rows, and returns focus to t
   expect(sheet.contains(document.activeElement)).toBe(true);
   expect(within(sheet).getByRole("heading", { name: "runs/a" }).textContent).toBe("a");
   expect(sheet.querySelector(".inspector-trail .font-mono")?.textContent).toBe("runs/a");
-  expect(within(sheet).getByRole("link", { name: "Open location →" }).getAttribute("href")).toBe("/s/work/runs/a");
+  // Open leads the card's controls, before stepping and closing.
+  const open = within(sheet).getByRole("link", { name: "Open" });
+  expect(open.getAttribute("href")).toBe("/s/work/runs/a");
+  expect(open.getAttribute("title")).toBe("Open runs/a");
+  expect([...sheet.querySelectorAll(".inspector-controls > *")].map((control) => control.getAttribute("aria-label") ?? control.textContent)).toEqual(["Open", "Previous path", "Next path", "Close details"]);
+  expect(within(sheet).getAllByRole("link", { name: /^Open/ })).toEqual([open]);
 
-  const facts = within(sheet).getByLabelText("Path facts");
-  expect([...facts.querySelectorAll("dt")].map((term) => term.textContent)).toEqual(["Storage", "Registered", "Refreshed", "On disk", "Apparent size", "Files"]);
+  const facts = within(sheet).getByLabelText("Facts");
+  expect([...facts.querySelectorAll("dt")].map((term) => term.textContent)).toEqual(["On disk", "Apparent size", "Refreshed", "Registered"]);
+  expect(within(facts).getByText("Apparent size").nextElementSibling?.textContent).toBe("2.0 KiB in 3 files");
   expect(within(facts).getByText(utcTime("2026-08-24T07:00:00Z")!).getAttribute("datetime")).toBe("2026-08-24T07:00:00Z");
-  // What the refresh found and how much it read are its details, the kind in plain words with the contract's in its title.
-  const refresh = within(sheet).getByRole("region", { name: "Refresh details" });
-  expect([...refresh.querySelectorAll("dt")].map((term) => term.textContent)).toEqual(["Found as", "Coverage"]);
+  // Where it is stored and what the refresh found are its Refresh details, the kind in plain words with the contract's in its title.
+  const refresh = within(sheet).getByText("Refresh details").closest("details")!;
+  expect(refresh.open).toBe(false);
+  expect([...refresh.querySelectorAll("dt")].slice(0, 3).map((term) => term.textContent)).toEqual(["Storage", "Found as", "Coverage"]);
   expect(within(refresh).getByText("folder").getAttribute("title")).toBe("directory");
   // A key keeps one line and names itself whole in its title.
   expect(within(sheet).getByText("stage", { selector: "dt" }).getAttribute("title")).toBe("stage");
   // The path's own read wins over the row it was opened from.
   expect(within(sheet).getByText("About runs/a")).toBeTruthy();
-  expect(within(sheet).getByRole("button", { name: "Edit tag stage" })).toBeTruthy();
-  expect(within(sheet).getByText("Observation details").closest("details")?.open).toBe(false);
+  // A tag's value reads as a link to the paths with the same value; editing is behind one Edit per section.
+  expect(within(sheet).getByRole("link", { name: "raw" }).getAttribute("href")).toBe("/s/work?view=paths&q=stage%3Araw");
+  expect(within(sheet).getByRole("button", { name: "Edit tags" })).toBeTruthy();
 
   expect(within(sheet).getByRole("button", { name: "Previous path" }).getAttribute("aria-disabled")).toBe("true");
+  await user.click(within(sheet).getByRole("button", { name: "Edit attributes" }));
   await user.click(within(sheet).getByRole("button", { name: "Edit attribute owner" }));
   await user.type(within(sheet).getByLabelText("Value"), " team");
   const next = within(sheet).getByRole("button", { name: "Next path" });
@@ -169,6 +181,30 @@ it("shows the row it was opened from while the path is read", async () => {
   expect(within(await screen.findByRole("dialog")).getByText("From the row")).toBeTruthy();
 });
 
+it("draws an unregistered row as unregistered, with no edit controls, while its read is pending or after it fails", async () => {
+  const user = userEvent.setup();
+  const unregistered = { attributes: {}, description: null, registered: false, registered_at: null, tags: { area: { value: "results", inherited_from: "" } } };
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+  renderList({ readable: false, rowOverrides: unregistered });
+
+  await user.click(await screen.findByRole("button", { name: "Open runs/a" }));
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByText("This path is not registered")).toBeTruthy();
+  expect(within(sheet).queryByRole("list", { name: "Facts" })).toBeNull();
+  expect(within(sheet).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["Previous path", "Next path", "Close details"]);
+  // The tags it inherits show read only.
+  expect(within(sheet).getByRole("link", { name: "results" })).toBeTruthy();
+
+  cleanup();
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "INTERNAL", message: "the record is unavailable", details: null, request_id: null } }, { status: 500 })));
+  renderList({ readable: false, rowOverrides: unregistered });
+  await user.click(await screen.findByRole("button", { name: "Open runs/a" }));
+  const failed = await screen.findByRole("dialog");
+  expect(await within(failed).findByText("The record is unavailable")).toBeTruthy();
+  expect(within(failed).getByText("This path is not registered")).toBeTruthy();
+  expect(within(failed).queryByRole("button", { name: /^(Edit|Add) / })).toBeNull();
+});
+
 it("steps with ↓ and ↑ unless a field is using the arrow keys", async () => {
   const user = userEvent.setup();
   renderList();
@@ -189,7 +225,7 @@ it("steps with ↓ and ↑ unless a field is using the arrow keys", async () => 
   await user.keyboard("{Escape}");
 
   // Focus inside the remounting details moves to the sheet, so the keys keep stepping.
-  within(sheet).getByText("Observation details").focus();
+  within(sheet).getByText("Refresh details").focus();
   await user.keyboard("{ArrowUp}");
   expect(within(sheet).getByRole("heading", { name: "runs/a" })).toBeTruthy();
   expect(sheet.contains(document.activeElement)).toBe(true);
@@ -217,5 +253,18 @@ it("holds stepping while an editor is open, so its draft is kept", async () => {
 
   await user.click(within(sheet).getByRole("button", { name: /^Cancel/ }));
   await user.click(within(sheet).getByRole("button", { name: "Next path" }));
+  expect(within(sheet).getByRole("heading", { name: "runs/b" })).toBeTruthy();
+});
+
+it("focuses Open first after a keyboard open, so a second Enter opens the path's page", async () => {
+  const user = userEvent.setup();
+  renderList();
+
+  (await screen.findByRole("button", { name: "Open runs/a" })).focus();
+  await user.keyboard("{Enter}");
+  const sheet = await screen.findByRole("dialog");
+  await waitFor(() => expect(document.activeElement).toBe(within(sheet).getByRole("link", { name: "Open" })));
+  // ↑ and ↓ still step from there.
+  await user.keyboard("{ArrowDown}");
   expect(within(sheet).getByRole("heading", { name: "runs/b" })).toBeTruthy();
 });

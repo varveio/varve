@@ -30,6 +30,147 @@ it("keeps a Bucket's file patterns off Registered paths, an inventory or not", a
   expect(screen.queryByRole("button", { name: "File patterns" })).toBeNull();
 });
 
+it("draws a registered path's About beside its tabs, before them in reading order, and moves it above them from the title row", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  window.localStorage.clear();
+  fakeAPI({ ...storyAnswers(), [`/api/v1/storage/${archive.id}`]: archive, [`/api/v1/storage/${archive.id}/path`]: archiveRoot });
+  function open() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const location = { kind: "bucket" as const, relativePath: "", resource: storageResource(archive, [], null, []) };
+    const root = createRootRoute({ component: () => <StorageLocationPage location={location} now={Date.now} search={{ view: "paths" }} /> });
+    const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/s/archive"] }) });
+    render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
+  }
+
+  open();
+  const about = await screen.findByRole("complementary", { name: "About archive" });
+  expect(within(about).getByRole("heading", { level: 2, name: "About" })).toBeTruthy();
+  // About and the tabs share one body, About first, whatever the width.
+  const tabs = screen.getByRole("navigation", { name: "Location views" });
+  const body = about.parentElement!;
+  expect(body.classList.contains("location-body")).toBe(true);
+  expect(body.contains(tabs)).toBe(true);
+  expect(about.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(body.hasAttribute("data-about")).toBe(false);
+  // Skip to contents, About's first stop, moves focus past it to the first view.
+  const skip = within(about).getByRole("button", { name: "Skip to contents" });
+  expect(about.querySelector("a, button")).toBe(skip);
+  fireEvent.click(skip);
+  expect(document.activeElement).toBe(within(tabs).getAllByRole("link")[0]);
+
+  // The title row's About moves it; it opens no sheet over the page.
+  expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
+  const toggle = screen.getByRole("button", { name: "About beside the contents" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(toggle);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(body.getAttribute("data-about")).toBe("top");
+  expect(window.localStorage.getItem("varve.about.side")).toBe("false");
+
+  // The browser keeps the choice.
+  cleanup();
+  open();
+  await screen.findByRole("complementary", { name: "About archive" });
+  expect(screen.getByRole("button", { name: "About beside the contents" }).getAttribute("aria-pressed")).toBe("false");
+  expect(document.querySelector(".location-body")?.getAttribute("data-about")).toBe("top");
+  window.localStorage.clear();
+});
+
+it("gives a registered file's page its record alone, with no views and nothing to move", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  function open(path: string, kind: "object" | "prefix") {
+    const row = { ...archiveRoot, path, description: "One table.", observation: { ...archiveRoot.observation, kind, entry: { size_bytes: 10, allocated_bytes: null, last_modified_at: null }, subtree: null } };
+    fakeAPI({ ...storyAnswers(), [`/api/v1/storage/${archive.id}`]: archive, [`/api/v1/storage/${archive.id}/path`]: row, "/api/v1/paths/query": page([]) });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const location = { kind: "bucket" as const, relativePath: path, resource: storageResource(archive, [], null, []) };
+    const root = createRootRoute({ component: () => <StorageLocationPage location={location} now={Date.now} search={{}} /> });
+    const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: [`/s/archive/${path}`] }), trailingSlash: "preserve" });
+    render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
+    return router;
+  }
+
+  const router = open("atlas/a.csv", "object");
+  const about = await screen.findByRole("complementary", { name: "About a.csv" });
+  expect(within(about).getByText("One table.")).toBeTruthy();
+  expect(about.parentElement!.getAttribute("data-about")).toBe("alone");
+  expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "About beside the contents" })).toBeNull();
+  expect(within(about).queryByRole("button", { name: "Skip to contents" })).toBeNull();
+  expect(router.state.location.href).toBe("/s/archive/atlas/a.csv");
+
+  // A key ending in a slash is a folder, even where only its marker object was found.
+  cleanup();
+  open("atlas/", "object");
+  await screen.findByRole("complementary", { name: "About atlas/" });
+  expect(screen.getByRole("navigation", { name: "Location views" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "About beside the contents" })).toBeTruthy();
+});
+
+/** holdPathRead holds the read of `path` until the returned release is called. */
+function holdPathRead(path: string) {
+  let release = () => undefined as void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const served = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input), "http://varve.test");
+    if (url.pathname.endsWith("/path") && url.searchParams.get("path") === path) await held;
+    return served(input, init);
+  }));
+  return release;
+}
+
+it("keeps the page's body and its views mounted while the next path is read", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const atlas = { ...archiveRoot, path: "atlas/", description: "The atlas." };
+  fakeAPI({ ...storyAnswers(), [`/api/v1/storage/${archive.id}`]: archive, [`/api/v1/storage/${archive.id}/path`]: (url: URL) => url.searchParams.get("path") === "atlas/" ? atlas : archiveRoot, "/api/v1/paths/query": page([]) });
+  const release = holdPathRead("atlas/");
+  const resource = storageResource(archive, [], null, []);
+  function Page() {
+    const relativePath = useLocation().pathname.replace(/^\/s\/archive\/?/, "");
+    return <StorageLocationPage location={{ kind: "bucket", relativePath, resource }} now={Date.now} search={{ view: "paths" }} />;
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const router = createRouter({ routeTree: createRootRoute({ component: Page }), history: createMemoryHistory({ initialEntries: ["/s/archive"] }), trailingSlash: "preserve" });
+  render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
+
+  await screen.findByRole("complementary", { name: "About archive" });
+  const body = document.querySelector(".location-body")!;
+  const tabs = screen.getByRole("navigation", { name: "Location views" });
+
+  await router.navigate({ href: "/s/archive/atlas/?view=paths" });
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "About archive" })).toBeNull());
+  expect(document.querySelector(".location-body")).toBe(body);
+  expect(body.getAttribute("data-about")).toBe("none");
+  expect(screen.getByRole("navigation", { name: "Location views" })).toBe(tabs);
+
+  release();
+  expect(within(await screen.findByRole("complementary", { name: "About atlas/" })).getByText("The atlas.")).toBeTruthy();
+  expect(document.querySelector(".location-body")).toBe(body);
+  expect(body.hasAttribute("data-about")).toBe(false);
+  expect(screen.getByRole("navigation", { name: "Location views" })).toBe(tabs);
+});
+
+it("names no view in a file's address while its read is pending, though its count answered first", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const file = { ...archiveRoot, path: "atlas/a.csv", description: "One table.", observation: { ...archiveRoot.observation, kind: "object", entry: { size_bytes: 10, allocated_bytes: null, last_modified_at: null }, subtree: null } };
+  fakeAPI({ ...storyAnswers(), [`/api/v1/storage/${archive.id}`]: archive, [`/api/v1/storage/${archive.id}/path`]: file, "/api/v1/paths/query": page([]) });
+  const release = holdPathRead("atlas/a.csv");
+  const location = { kind: "bucket" as const, relativePath: "atlas/a.csv", resource: storageResource(archive, [], null, []) };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const router = createRouter({ routeTree: createRootRoute({ component: () => <StorageLocationPage location={location} now={Date.now} search={{}} /> }), history: createMemoryHistory({ initialEntries: ["/s/archive/atlas/a.csv"] }), trailingSlash: "preserve" });
+  render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
+
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes("/paths/query"))).toBe(true));
+  await waitFor(() => expect(client.isFetching({ predicate: (query) => !query.queryKey.includes("atlas/a.csv") })).toBe(0));
+  expect(router.state.location.href).toBe("/s/archive/atlas/a.csv");
+
+  release();
+  await screen.findByRole("complementary", { name: "About a.csv" });
+  expect(router.state.location.href).toBe("/s/archive/atlas/a.csv");
+  expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
+});
+
 it("honours an explicit Bucket Overview before and after an inventory is in use, and lands a bare URL with nothing registered on Files", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const path = "/s/archive/atlas/";
@@ -60,6 +201,9 @@ it("honours an explicit Bucket Overview before and after an inventory is in use,
   expect(await overview.findByText((_, element) => element?.getAttribute("role") === "status" && element.textContent === "This bucket has no inventory in use, so there is nothing to summarize. Its inventories page starts a listing or imports one.")).toBeTruthy();
   expect(overview.getByRole("link", { name: "Its inventories page" }).getAttribute("href")).toBe("/inventories/archive");
   expect(screen.queryByRole("region", { name: "Files" })).toBeNull();
+  // A path that is not registered has no About.
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(screen.queryByRole("button", { name: "About beside the contents" })).toBeNull();
   expect(empty.router.state.location.href).toBe(overviewURL);
   empty.unmount();
 
@@ -80,7 +224,6 @@ it.each([
   ["Files where nothing is registered inside", "", 0, "files"],
   ["Registered paths at once where the URL asks a query", "?q=kind%3Arun", 0, "paths"],
   ["the Overview where the URL asks a files query alone", "?o.q=ext%3Abam", 3, "overview"],
-  ["the Overview from an earlier address's tag filter", "?o.t.area=results", 3, "overview"],
 ] as const)("lands a bare URL on %s, whatever view was stored before", async (_, query, total, view) => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   window.localStorage.setItem("varve.location.view", "overview");
@@ -108,6 +251,57 @@ it.each([
   } finally {
     window.localStorage.clear();
   }
+});
+
+/** openForReset opens the archive's root at `href`, its bare address landing on Registered paths when `registered` paths are inside, else Files. */
+function openForReset(href: string, registered: number) {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  fakeAPI({
+    ...storyAnswers(),
+    [`/api/v1/storage/${archive.id}`]: archive,
+    [`/api/v1/storage/${archive.id}/path`]: archiveRoot,
+    [`/api/v1/storage/${archive.id}/paths`]: page([]),
+    "/api/v1/paths/query": { ...page([]), total: registered },
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const location = { kind: "bucket" as const, relativePath: "", resource: storageResource(archive, [], null, ["summary"]) };
+  const root = createRootRoute({ component: () => <StorageLocationPage location={location} now={Date.now} search={parseRecordSearch(root.useSearch())} /> });
+  const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: [href] }), trailingSlash: "preserve" });
+  render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
+  return router;
+}
+
+const reset = () => screen.queryByRole("link", { name: "Reset view" });
+// The test's one route spells the address without its last slash.
+const resetSearch = () => new URL(reset()!.getAttribute("href")!, "http://varve.test").search;
+
+it("offers Reset view once the view differs from the bare address's, and keeps the inventory chosen", async () => {
+  const router = openForReset("/s/archive/?view=paths&sort=-size&q=kind%3Arun&inventory=inv_1", 3);
+
+  await waitFor(() => expect(resetSearch()).toBe("?inventory=inv_1"));
+  // Beside the Views menu.
+  expect(reset()!.nextElementSibling?.textContent).toBe("Views");
+  fireEvent.click(reset()!);
+  await waitFor(() => expect(router.state.location.searchStr).toBe("?view=paths&inventory=inv_1"));
+  expect(reset()).toBeNull();
+
+  // The view the bare address opens, asked for by name, is still the default; another view is not.
+  await router.navigate({ href: "/s/archive/?view=files" });
+  await waitFor(() => expect(resetSearch()).toBe(""));
+  await router.navigate({ href: "/s/archive/?view=paths" });
+  await waitFor(() => expect(reset()).toBeNull());
+});
+
+it.each([
+  ["Registered paths, with a default measure and the Overview's own parameters", "?view=paths&measure=size&o.q=ext%3Abam&o.res=day", 3],
+  ["Files, with what only Registered paths and the Overview read", "?view=files&q=kind%3Arun&cols=t%3Aproject&row=project&nest=1&measure=files", 0],
+] as const)("offers no Reset view on %s", async (_, query, registered) => {
+  const router = openForReset(`/s/archive/${query}`, registered);
+
+  await waitFor(() => expect(router.state.location.searchStr).toBe(query));
+  await screen.findByRole("navigation", { name: "Location views" });
+  await waitFor(() => expect(screen.getByRole("link", { current: "page" }).textContent).toMatch(registered ? /^Registered paths/ : /^Files/));
+  expect(reset()).toBeNull();
 });
 
 it("puts a Bucket's file patterns last on the Overview, after its own content", async () => {
@@ -247,10 +441,4 @@ it("carries the tag terms from Registered paths to the Overview, names what stay
   await screen.findByRole("navigation", { name: "Location views" });
   expect(Object.fromEntries(tab("Registered paths"))).toEqual({ view: "paths", q: "@nextflow.cpu-hours:* area:work", "o.q": "ext:bam area:work" });
   expect(Object.fromEntries(tab("Overview"))).toEqual({ view: "overview", q, "o.q": "ext:bam area:results" });
-  cleanup();
-
-  // An earlier address's tag filter is read as the Overview's query.
-  open(new URLSearchParams({ view: "overview", "o.t.area": "results" }).toString());
-  await screen.findByRole("searchbox", { name: "Filter files" });
-  expect(screen.getAllByTestId("query-pill").map((pill) => pill.title)).toEqual(["area:results"]);
 });

@@ -179,11 +179,11 @@ it("focuses the bar on /, but types / in another field", async () => {
   expect(elsewhere.value).toBe("/");
 });
 
-it("takes a pasted link's query, its earlier parameters folded in, and joins pasted lines", async () => {
+it("takes a pasted link's query and joins pasted lines", async () => {
   const user = userEvent.setup();
   renderBar();
   await user.click(input());
-  await user.paste("http://127.0.0.1:8085/s/my-core-archive?view=paths&t.folder.kind=task");
+  await user.paste("http://127.0.0.1:8085/s/my-core-archive?view=paths&q=folder.kind%3Atask");
   expect(input().value).toBe("folder.kind:task");
   await user.paste(" a\nb\tc");
   expect(input().value).toBe("folder.kind:task a b c");

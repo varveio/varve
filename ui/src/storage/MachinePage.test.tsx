@@ -5,8 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type Machine, machineKeys, machineQuery } from "../api/v1/machines";
 import type { Storage } from "../api/v1/storage";
-import { archive, archiveRoot, devbox, Failure, fakeAPI, labbox, page, record, storyAnswers, work } from "../test/v1";
-import { archiveFailed } from "../test/v1-inventories";
+import { archive, archiveRoot, devbox, Failure, fakeAPI, labbox, page, readOnlyRecord, record, storyAnswers, work } from "../test/v1";
+import { archiveFailed, archiveInUse } from "../test/v1-inventories";
 import { HOME, HOME_CACHE, inventoryOf, machineStorage, measuredRoot, NODE_MODULES, ROOT, rootInventory, serveMachine, SRV, unmeasuredRoot, USB, WORK, type MachineStory } from "../test/v1-machine";
 import { entryPage, folder } from "../test/overview-page";
 import { measure, workUsage } from "../test/v1-usage";
@@ -25,8 +25,8 @@ vi.mock("../explorer/StorageExplorer", async (importOriginal) => {
     ...actual,
     FilesView: (props: Parameters<typeof actual.FilesView>[0]) => {
       if (browse.real) return <actual.FilesView {...props} />;
-      const { base, capabilities, resource, inventoryView } = props;
-      return inventoryView ? inventoryView(null, null) : <p data-capabilities={capabilities?.join(" ")}>{`browse ${resource.id} at ${base}`}</p>;
+      const { base, resource, inventoryView } = props;
+      return inventoryView ? inventoryView(null, null) : <p>{`browse ${resource.id} at ${base}`}</p>;
     },
   };
 });
@@ -125,21 +125,20 @@ it("edits the machine's description and tags through the routes that take its ID
   await waitFor(() => expect(within(header).getByText("Rebuilt weekly")).toBeTruthy());
 
   written({ ...devbox, description: "Rebuilt weekly", tags: { owner: "dana", team: "ops" } });
-  await user.click(screen.getByRole("button", { name: "+ Add tag" }));
+  // The tags read as chips; one Edit opens their editor.
   const tags = within(header).getByRole("region", { name: "Tags" });
+  await user.click(within(tags).getByRole("button", { name: "Edit tags" }));
   await user.type(within(tags).getByLabelText("Key"), "team");
   await user.type(within(tags).getByLabelText("Value"), "ops");
   await user.click(within(tags).getByRole("button", { name: "Save tag" }));
   await waitFor(() => expect(writes()[1]).toEqual([byID, JSON.stringify({ tags: { team: "ops" } })]));
-  await user.click(within(tags).getByRole("button", { name: "Cancel tag edit" }));
-  await waitFor(() => expect(within(header).getByRole("button", { name: "Edit tag team" }).textContent).toBe("teamops"));
 
   written({ ...devbox, description: "Rebuilt weekly", tags: { team: "ops" } });
-  await user.click(within(header).getByRole("button", { name: "Edit tag owner" }));
   await user.click(within(tags).getByRole("button", { name: "Remove tag owner" }));
   await waitFor(() => expect(writes()[2]).toEqual([byID, JSON.stringify({ tags: { owner: null } })]));
   await user.click(within(tags).getByRole("button", { name: "Cancel tag edit" }));
-  await waitFor(() => expect(within(header).queryByRole("button", { name: "Edit tag owner" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(within(tags).getByRole("button", { name: "Edit tags" })));
+  await waitFor(() => expect(tags.textContent).toBe("teamops"));
 
   // Each write is followed by a new read of the machine, which is what the page then shows.
   const calls = requests().map(([input, init]) => `${init?.method ?? "GET"} ${String(input).split("?", 1)[0]}`);
@@ -150,22 +149,21 @@ it("edits the machine's description and tags through the routes that take its ID
   renderReadMachine(answers, "/s/devbox");
   const reloaded = await screen.findByRole("region", { name: "About this machine" });
   expect(within(reloaded).getByText("Rebuilt weekly")).toBeTruthy();
-  expect(within(reloaded).getByRole("button", { name: "Edit tag team" })).toBeTruthy();
-  expect(within(reloaded).queryByRole("button", { name: "Edit tag owner" })).toBeNull();
+  expect(within(reloaded).getByRole("region", { name: "Tags" }).textContent).toBe("teamops");
 });
 
 it("drops a tag or description draft when the page moves to another machine", async () => {
   const user = userEvent.setup();
   const { requests, router } = renderReadMachine(storyAnswers(), "/s/devbox");
 
-  await user.click(await screen.findByRole("button", { name: "+ Add tag" }));
+  await user.click(await screen.findByRole("button", { name: "Edit tags" }));
   await user.type(within(screen.getByRole("region", { name: "Tags" })).getByLabelText("Key"), "owner");
   await user.click(screen.getByRole("button", { name: "Edit description" }));
 
   await router.navigate({ to: "/s/$slug", params: { slug: "labbox" } });
   expect(await screen.findByRole("heading", { level: 1, name: "labbox" })).toBeTruthy();
   // The labbox's editors are live; neither holds the devbox draft.
-  expect(await screen.findByRole("button", { name: "Add description" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "+ Add description" })).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "Tags" })).queryByLabelText("Key")).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(requests().some(([, init]) => init?.method && init.method !== "GET")).toBe(false);
@@ -279,6 +277,17 @@ it("opens the Overview of its Filesystem at / when a read-only server refuses th
     ["mnt", "4.0 KiB"],
   ]));
   expect(screen.queryByText("READ_ONLY:")).toBeNull();
+});
+
+it("asks a read-only server for the Overview of its Filesystem at / alone, not the machine's it refuses", async () => {
+  const { fetcher } = renderMachine(devbox, { ...treeAnswers(), "/api/v1/record": readOnlyRecord, [`/api/v1/machines/${devbox.id}/usage`]: new Failure(403, "READ_ONLY") }, "/s/devbox?view=overview");
+
+  await waitFor(() => expect(folderRows()).toEqual([
+    ["data", "4.0 GiB"],
+    ["home", "6.0 KiB"],
+    ["mnt", "4.0 KiB"],
+  ]));
+  expect(fetcher.mock.calls.filter(([input]) => String(input).startsWith(`/api/v1/machines/${devbox.id}/usage`))).toEqual([]);
 });
 
 it("shows the Overview of its Filesystem at / failing as any read, under the header", async () => {
@@ -397,7 +406,7 @@ it("counts the Tags of the machine's Overview over every Filesystem of the machi
 
   await screen.findByRole("region", { name: "Folders" });
   // The machine's header has its own Tags; the Overview's panel is the last.
-  const tags = within(screen.getAllByRole("region", { name: "Tags" }).at(-1)!);
+  const tags = within(screen.getByRole("region", { name: "Tags by size" }));
   await waitFor(() => expect(tags.getByRole("link", { name: "team ml" }).getAttribute("href")).toMatch(/^\/s\/devbox\?view=paths&/));
   const query = (fetcher.mock.calls as unknown as [string, RequestInit][]).find((call) => call[0].startsWith("/api/v1/paths/query"));
   expect(JSON.parse(String(query?.[1].body)).filter.storage_ids.sort()).toEqual([dataFS.id, rootFS.id, work.id].sort());
@@ -415,7 +424,7 @@ it("counts the tag of the root of a machine's only Filesystem in the machine's T
   renderMachine(devbox, answers, "/s/devbox?view=overview");
 
   await screen.findByRole("region", { name: "Folders" });
-  const tags = within(screen.getAllByRole("region", { name: "Tags" }).at(-1)!);
+  const tags = within(screen.getByRole("region", { name: "Tags by size" }));
   await waitFor(() => expect(tags.getByRole("link", { name: "team ml" }).getAttribute("href")).toMatch(/^\/s\/devbox\?view=paths&/));
   expect(tags.queryByText("No tags on the registered paths below here yet.")).toBeNull();
 });
@@ -601,7 +610,9 @@ it("has no root line or Refresh where the page is the list", async () => {
   expect(screen.queryByRole("button", { name: /Refresh/ })).toBeNull();
   // The same compact header: the name with its copy button, then the description and tags.
   expect(screen.getByRole("button", { name: `Copy machine ID ${labbox.id}` })).toBeTruthy();
-  expect(screen.getByRole("region", { name: "Description" }).parentElement!.classList.contains("meaning-line")).toBe(true);
+  const header = screen.getByRole("region", { name: "About this machine" });
+  expect(screen.getByRole("region", { name: "Description" }).parentElement).toBe(header);
+  expect(within(header).getByRole("region", { name: "Tags" })).toBeTruthy();
 
   cleanup();
   renderStory("/s/devbox?view=filesystems", { features: refreshing });
@@ -786,11 +797,4 @@ it("shows allocated space in a Filesystem row, both labelled sizes and the sourc
   expect(home.querySelector(".machine-filesystem-size [title]")?.getAttribute("title")).toMatch(/^On disk: ≥3\.1 MiB · Apparent size: ≥9\.6 MiB · From the filesystem home · observed /);
   expect(home.querySelector(".overview-mobile-facts")?.textContent).toBe("Apparent size: ≥9.6 MiB");
   expect(home.querySelector("details")).toBeNull();
-});
-
-it("browses the machine with the parts the Filesystem's own page offers: Register on each row, and the sizes of the disks inside a folder", async () => {
-  renderStory("/s/devbox?view=files");
-
-  const offered = (await screen.findByText(`browse ${ROOT} at /s/devbox`)).getAttribute("data-capabilities")?.split(" ") ?? [];
-  expect(offered).toEqual(expect.arrayContaining(["registration.manual-set", "paths.sparse", "descriptions.direct", "tags.direct"]));
 });
