@@ -1,3 +1,5 @@
+import { withBase } from "../basePath";
+
 const sessionStorageKey = "varve.ui.session";
 const sessionHeaderName = "X-Varve-UI-Session";
 
@@ -43,7 +45,7 @@ export async function establishSession(
   }
 
   environment.replaceURL(environment.pathAndQuery);
-  const response = await exchange("/ui/session", {
+  const response = await exchange(withBase("/ui/session"), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ bootstrap }),
@@ -63,7 +65,7 @@ export async function initializeSession(
   environment: SessionEnvironment = browserEnvironment(),
   request: typeof fetch = fetch,
 ): Promise<void> {
-  const response = await request("/ui/config", { headers: { accept: "application/json" } });
+  const response = await request(withBase("/ui/config"), { headers: { accept: "application/json" } });
   const config = (await response.json().catch(() => ({}))) as Partial<UIConfig>;
   if (!response.ok || typeof config.auth_required !== "boolean") {
     throw new Error("The UI configuration is unavailable. Restart varve ui.");

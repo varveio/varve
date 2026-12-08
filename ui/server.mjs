@@ -10,6 +10,7 @@ import {
   contentSecurityPolicy,
   createSocketProxyAgent,
   equalToken,
+  injectBasePath,
   injectCSPNonce,
   isAllowedRequest,
   isJSONContentType,
@@ -234,7 +235,7 @@ function serveAsset(request, response) {
     const nonce = randomBytes(32).toString("base64url");
     let document;
     try {
-      document = injectCSPNonce(fs.readFileSync(filename, "utf8"), nonce);
+      document = injectBasePath(injectCSPNonce(fs.readFileSync(filename, "utf8"), nonce));
     } catch {
       sendJSON(response, 500, { error: { code: "INTERNAL", message: "UI document is unavailable", details: {}, request_id: null } });
       return;

@@ -1,3 +1,4 @@
+import { withBase } from "../../basePath";
 import { endSession, sessionHeader } from "../session";
 import type { components } from "../v1.gen";
 
@@ -160,11 +161,11 @@ function reportConnection(state: ConnectionState) {
   for (const listener of connectionListeners) listener();
 }
 
-/** send makes one api/v1 request and reads its JSON answer, or the failure it is. */
+/** send makes one api/v1 request, under the server's base path, and reads its JSON answer, or the failure it is. */
 async function send<T>(url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, signal: AbortSignal | undefined): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(url, { ...init, headers: { accept: "application/json", ...init.headers, ...sessionHeader() }, signal });
+    response = await fetch(withBase(url), { ...init, headers: { accept: "application/json", ...init.headers, ...sessionHeader() }, signal });
   } catch {
     if (signal?.aborted) throw failure("CANCELLED", "The request was cancelled", null);
     reportConnection("offline");

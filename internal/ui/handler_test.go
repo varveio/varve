@@ -49,7 +49,7 @@ func TestAllowedHostsStillRequireSameOriginAndSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := newHandler(fstest.MapFS{}, api, hosts, "bootstrap", "session", time.Now().Add(time.Minute), time.Now, true)
+	handler := newHandler(fstest.MapFS{}, api, hosts, "", "bootstrap", "session", time.Now().Add(time.Minute), time.Now, true)
 
 	for _, test := range []struct {
 		host, origin, token string
@@ -80,7 +80,7 @@ func TestAllowedHostsStillRequireSameOriginAndSession(t *testing.T) {
 
 func TestAssetsAndSPAFallbackCarrySecurityAndCachePolicy(t *testing.T) {
 	assets := fstest.MapFS{
-		"index.html":          &fstest.MapFile{Data: []byte(`<meta name="csp-nonce" content="` + cspNoncePlaceholder + `"><main>Varve UI</main>`)},
+		"index.html":          &fstest.MapFile{Data: []byte(`<meta name="csp-nonce" content="` + cspNoncePlaceholder + `"><meta name="varve-base-path" content="` + basePathPlaceholder + `"><main>Varve UI</main>`)},
 		"assets/index-abc.js": &fstest.MapFile{Data: []byte("console.log('ui')")},
 		"favicon.svg":         &fstest.MapFile{Data: []byte("<svg></svg>")},
 	}
@@ -187,7 +187,7 @@ func TestBootstrapExchangeIsSingleUseAndExpires(t *testing.T) {
 		t.Fatalf("reused exchange status = %d", response.Code)
 	}
 
-	expired := newHandler(fstest.MapFS{}, http.NotFoundHandler(), testHosts(), "bootstrap", "session", now, func() time.Time { return now }, true)
+	expired := newHandler(fstest.MapFS{}, http.NotFoundHandler(), testHosts(), "", "bootstrap", "session", now, func() time.Time { return now }, true)
 	response = exchange(t, expired, "bootstrap")
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("expired exchange status = %d", response.Code)
@@ -398,7 +398,7 @@ func TestNoAuthAllowsPermittedAPIWithoutSession(t *testing.T) {
 		apiCalls++
 		_, _ = response.Write([]byte(`{"items":[]}`))
 	})
-	handler := newHandler(fstest.MapFS{}, api, testHosts(), "", "", time.Now(), time.Now, false)
+	handler := newHandler(fstest.MapFS{}, api, testHosts(), "", "", "", time.Now(), time.Now, false)
 
 	request := newOriginRequest(http.MethodGet, testHost, "/ui/config", nil)
 	response := httptest.NewRecorder()
@@ -693,7 +693,7 @@ func TestChunkedBodyBesideALengthReachesTheAPIAsTheBridgeReadIt(t *testing.T) {
 }
 
 func newTestHandler(assets fs.FS, api http.Handler, now time.Time) http.Handler {
-	return newHandler(assets, api, testHosts(), "bootstrap", "session", now.Add(time.Minute), func() time.Time { return now }, true)
+	return newHandler(assets, api, testHosts(), "", "bootstrap", "session", now.Add(time.Minute), func() time.Time { return now }, true)
 }
 
 func exchange(t *testing.T, handler http.Handler, bootstrap string) *httptest.ResponseRecorder {

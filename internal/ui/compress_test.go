@@ -14,12 +14,17 @@ import (
 // compressHandler answers /api/v1/storage with body as JSON, and serves one
 // script asset of the same body.
 func compressHandler(body string) http.Handler {
+	return compressHandlerUnder("", body)
+}
+
+// compressHandlerUnder is compressHandler under a base path.
+func compressHandlerUnder(basePath, body string) http.Handler {
 	api := http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
 		response.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(response, body)
 	})
 	assets := fstest.MapFS{"assets/app.js": {Data: []byte(body)}}
-	return newHandler(assets, api, testHosts(), "", "", time.Now(), time.Now, false)
+	return newHandler(assets, api, testHosts(), basePath, "", "", time.Now(), time.Now, false)
 }
 
 func compressRequest(method, target, acceptEncoding string) *http.Request {
@@ -86,5 +91,28 @@ func TestAnswersPassThroughUncompressed(t *testing.T) {
 				t.Fatalf("body = %q, want it unchanged", response.Body.String())
 			}
 		})
+	}
+}
+
+func TestAnswersUnderABasePathAreGzippedExceptTheSession(t *testing.T) {
+	body := `{"items":[` + strings.Repeat(`{"path":"runs/42/results/"},`, 200) + `{}]}`
+	handler := compressHandlerUnder("/demo", body)
+
+	for _, target := range []string{"/demo/api/v1/storage", "/demo/assets/app.js"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, compressRequest(http.MethodGet, target, "gzip"))
+
+		if response.Code != http.StatusOK || response.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("%s: status = %d encoding = %q", target, response.Code, response.Header().Get("Content-Encoding"))
+		}
+		if got := gunzip(t, response); got != body {
+			t.Fatalf("%s: body changed through gzip", target)
+		}
+	}
+
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, compressRequest(http.MethodPost, "/demo/ui/session", "gzip"))
+	if encoding := response.Header().Get("Content-Encoding"); encoding != "" {
+		t.Fatalf("session answer: Content-Encoding = %q, want none (status %d)", encoding, response.Code)
 	}
 }

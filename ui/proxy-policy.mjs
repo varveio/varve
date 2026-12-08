@@ -35,6 +35,20 @@ export function contentSecurityPolicy(nonce = "") {
   return baseContentSecurityPolicy.replace("style-src 'self'", `style-src 'self' 'nonce-${nonce}'`);
 }
 
+export const basePathPlaceholder = "__VARVE_BASE_PATH__";
+
+/**
+ * injectBasePath gives the document the base path it is served under, as
+ * internal/ui/handler.go does: in the meta element the page reads it from, and
+ * at the start of each relative address of the document's own files. The
+ * servers here serve at the root, so the base path is empty.
+ */
+export function injectBasePath(document, basePath = "") {
+  if (document.split(basePathPlaceholder).length !== 2) throw new TypeError("HTML document must contain exactly one base path placeholder");
+
+  return document.replace(basePathPlaceholder, basePath).replaceAll('="./', `="${basePath}/`);
+}
+
 export function injectCSPNonce(document, nonce) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(nonce)) throw new TypeError("CSP nonce must be a 32-byte base64url value");
   if (document.split(cspNoncePlaceholder).length !== 2) throw new TypeError("HTML document must contain exactly one CSP nonce placeholder");

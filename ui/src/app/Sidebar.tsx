@@ -1,3 +1,4 @@
+import { appPathname } from "../basePath";
 import { ChevronsLeft, ChevronsRight, Layers, Monitor, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
@@ -54,7 +55,7 @@ export function Sidebar() {
   const bucketItems = storageItems.filter(isBucket);
   // Until the record's own machine is read, it cannot be put first and marked.
   const entries = own.pending || machines.isPending ? [] : machineEntries(machines.data ?? [], own.machine);
-  const activeMachine = addressedMachine(window.location.pathname, storageItems);
+  const activeMachine = addressedMachine(appPathname(), storageItems);
 
   useEffect(() => { setOpenMobile(false); }, [location.href, setOpenMobile]);
 

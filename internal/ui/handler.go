@@ -39,6 +39,16 @@ const SessionHeader = "X-Varve-UI-Session"
 const (
 	baseContentSecurityPolicy = "default-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 	cspNoncePlaceholder       = "__VARVE_CSP_NONCE__"
+	// basePathPlaceholder is the content of the document's varve-base-path
+	// meta element as the build leaves it; the page reads the base path there.
+	basePathPlaceholder = "__VARVE_BASE_PATH__"
+	// relativeReference opens each address the built document gives its own
+	// files: the bundle is built with relative addresses (ui/vite.config.ts),
+	// and the document is served at every page's address, so each is rewritten
+	// to start at the base path.
+	relativeReference = `="./`
+	// healthPath is the liveness route for a load balancer or an orchestrator.
+	healthPath = "/ui/health"
 )
 
 type handler struct {
@@ -52,16 +62,20 @@ type handler struct {
 	now          func() time.Time
 	bootstrapMux sync.Mutex
 	used         bool
+	// basePath is empty or /PREFIX (cleanBasePath): the handler answers only
+	// under it.
+	basePath string
 	// compressed is route, gzipped for a client that accepts it where the
 	// answer is of a kind and size worth it.
 	compressed http.Handler
 }
 
-func newHandler(assets fs.FS, api http.Handler, hosts loopback.HostMatcher, bootstrap, session string, expires time.Time, now func() time.Time, authRequired bool) http.Handler {
+func newHandler(assets fs.FS, api http.Handler, hosts loopback.HostMatcher, basePath, bootstrap, session string, expires time.Time, now func() time.Time, authRequired bool) http.Handler {
 	handler := &handler{
 		assets:       assets,
 		api:          api,
 		hosts:        hosts,
+		basePath:     basePath,
 		bootstrap:    bootstrap,
 		session:      session,
 		authRequired: authRequired,
@@ -73,9 +87,23 @@ func newHandler(assets fs.FS, api http.Handler, hosts loopback.HostMatcher, boot
 	return handler
 }
 
+// ServeHTTP answers the health route first, for any Host: a probe names the
+// address it dials, not a name a browser uses, and the answer says nothing
+// of the record. Every other request passes Host and Origin admission, then
+// is answered only under the base path.
+//
+// The base path and every route are matched on the path as the request
+// spells it, escapes included, so a proxy in front that admits or refuses by
+// the literal path reads a request as this handler does: an encoded form of
+// the prefix, of a route or of a separator names none of them.
 func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	setSecurityHeaders(response.Header(), "")
-	if request.URL.Path == "/ui/session" || request.URL.Path == "/ui/config" || request.URL.Path == "/api" || strings.HasPrefix(request.URL.Path, "/api/") {
+	inner, under := handler.below(request.URL.EscapedPath())
+	if under && inner == healthPath {
+		handler.serveHealth(response, request)
+		return
+	}
+	if under && (inner == "/ui/session" || inner == "/ui/config" || inner == "/api" || strings.HasPrefix(inner, "/api/")) {
 		response.Header().Set("Cache-Control", "no-store")
 	}
 
@@ -86,33 +114,94 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 	// A browser sends at most one Origin. TLS-terminating forwards can
 	// supply an HTTPS origin for the same Host.
 	if origins := request.Header.Values("Origin"); len(origins) > 1 ||
-		(len(origins) == 1 && origins[0] != "http://"+request.Host && origins[0] != "https://"+request.Host) {
+		(len(origins) == 1 && !originNamesHost(origins[0], request.Host)) {
 		handler.writeError(response, http.StatusForbidden, "FORBIDDEN", "request Origin is not permitted")
 		return
 	}
 
-	// The session answer carries the session token, so it is never
-	// compressed: a compressed secret beside text a page chose can leak
-	// through the answer's length (BREACH).
-	if request.URL.Path == "/ui/session" {
+	if handler.basePath == "" {
+		handler.answer(response, request)
+		return
+	}
+	if !under {
+		http.NotFound(response, request)
+		return
+	}
+	if inner == "" {
+		target := url.URL{Path: handler.basePath + "/", RawQuery: request.URL.RawQuery}
+		http.Redirect(response, request, target.String(), http.StatusPermanentRedirect)
+		return
+	}
+	http.StripPrefix(handler.basePath, http.HandlerFunc(handler.answer)).ServeHTTP(response, request)
+}
+
+// answer routes an admitted request by its path below the base path, and
+// compresses the answer. The session answer carries the session token, so
+// it is never compressed: a compressed secret beside text a page chose can
+// leak through the answer's length (BREACH).
+func (handler *handler) answer(response http.ResponseWriter, request *http.Request) {
+	if request.URL.EscapedPath() == "/ui/session" {
 		handler.route(response, request)
 		return
 	}
 	handler.compressed.ServeHTTP(response, request)
 }
 
-// route answers a request whose Host and Origin are permitted.
+// originNamesHost reports whether origin is http:// or https:// followed by
+// host. A browser leaves the default port of its scheme out of Origin, and
+// a proxy may forward the Host with it, so that one port, 80 for http and
+// 443 for https, is read as no port on both sides. Any other port must be
+// spelled alike in both. host has passed admission, so it is a name the
+// listener answers for, with at most one port.
+func originNamesHost(origin, host string) bool {
+	for _, scheme := range []struct{ prefix, defaultPort string }{{"http://", ":80"}, {"https://", ":443"}} {
+		if authority, ok := strings.CutPrefix(origin, scheme.prefix); ok {
+			return strings.TrimSuffix(authority, scheme.defaultPort) == strings.TrimSuffix(host, scheme.defaultPort)
+		}
+	}
+
+	return false
+}
+
+// below returns the part of an escaped request path below the base path,
+// empty for the base path itself, and false for a path outside it, one that
+// only starts like the base path included. The base path has no character
+// that is ever escaped (cleanBasePath), so an escaped path under it starts
+// with it letter for letter.
+func (handler *handler) below(escapedPath string) (string, bool) {
+	inner, ok := strings.CutPrefix(escapedPath, handler.basePath)
+	if !ok || handler.basePath != "" && inner != "" && !strings.HasPrefix(inner, "/") {
+		return "", false
+	}
+
+	return inner, true
+}
+
+// route answers an admitted request by its escaped path below the base path.
 func (handler *handler) route(response http.ResponseWriter, request *http.Request) {
-	switch {
-	case request.URL.Path == "/ui/config":
+	switch escaped := request.URL.EscapedPath(); {
+	case escaped == "/ui/config":
 		handler.serveConfig(response, request)
-	case request.URL.Path == "/ui/session":
+	case escaped == "/ui/session":
 		handler.exchange(response, request)
-	case request.URL.Path == "/api" || strings.HasPrefix(request.URL.Path, "/api/"):
+	case escaped == "/api" || strings.HasPrefix(escaped, "/api/"):
 		handler.serveAPI(response, request)
 	default:
 		handler.serveAsset(response, request)
 	}
+}
+
+// serveHealth reports that the server answers requests. It reads nothing of
+// the record, so a slow read never delays it, and needs no session.
+func (handler *handler) serveHealth(response http.ResponseWriter, request *http.Request) {
+	response.Header().Set("Cache-Control", "no-store")
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		response.Header().Set("Allow", "GET, HEAD")
+		handler.writeError(response, http.StatusMethodNotAllowed, "INVALID_REQUEST", "the health check requires GET or HEAD")
+		return
+	}
+
+	handler.writeJSON(response, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (handler *handler) serveConfig(response http.ResponseWriter, request *http.Request) {
@@ -791,6 +880,16 @@ func (handler *handler) serveAsset(response http.ResponseWriter, request *http.R
 		http.NotFound(response, request)
 		return
 	}
+	// A file is named as it is spelled: an escaped form of its address, as
+	// of any route's, is not the file.
+	if request.URL.EscapedPath() != request.URL.Path {
+		if path.Ext(name) == "" {
+			handler.serveIndex(response, request, http.StatusNotFound)
+			return
+		}
+		http.NotFound(response, request)
+		return
+	}
 	if name == "index.html" {
 		handler.serveIndex(response, request, http.StatusOK)
 		return
@@ -845,6 +944,11 @@ func (handler *handler) serveIndex(response http.ResponseWriter, request *http.R
 		http.Error(response, "internal server error", http.StatusInternalServerError)
 		return
 	}
+	rendered, err = injectBasePath(rendered, handler.basePath)
+	if err != nil {
+		http.Error(response, "internal server error", http.StatusInternalServerError)
+		return
+	}
 
 	setSecurityHeaders(response.Header(), nonce)
 	response.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -873,21 +977,55 @@ func injectCSPNonce(document []byte, nonce string) ([]byte, error) {
 	return bytes.Replace(document, placeholder, []byte(nonce), 1), nil
 }
 
+// injectBasePath gives the document the base path: in the meta element the
+// page reads it from, and at the start of each address of the document's own
+// files. basePath needs no escaping (cleanBasePath).
+func injectBasePath(document []byte, basePath string) ([]byte, error) {
+	placeholder := []byte(basePathPlaceholder)
+	if bytes.Count(document, placeholder) != 1 {
+		return nil, errors.New("HTML document must contain exactly one base path placeholder")
+	}
+	document = bytes.Replace(document, placeholder, []byte(basePath), 1)
+
+	return bytes.ReplaceAll(document, []byte(relativeReference), []byte(`="`+basePath+"/")), nil
+}
+
+// The first segments of the app's own addresses, each named here only.
+const (
+	// storageNamespace holds the pages of storage and of machines.
+	storageNamespace = "s"
+	// inventoriesPage is the page of every inventory, and holds one page of
+	// inventories for each storage.
+	inventoriesPage = "inventories"
+)
+
+// appSegments are the first segments of the app's own addresses: the storage
+// namespace, then each page below home. spaRoute admits pages by it, and
+// cleanBasePath refuses a base path that starts with one of them.
+var appSegments = []string{storageNamespace, "setup", "settings", "add-storage", inventoriesPage}
+
 // spaRoute admits the app's own pages: home, the setup, settings and Add
 // storage pages, the page of every inventory, one storage's inventories page
 // (one storage slug or ID, nothing deeper), and the storage namespace, which
 // holds machines' pages too.
 func spaRoute(escapedPath string) bool {
-	switch escapedPath {
-	case "/", "/setup", "/settings", "/add-storage", "/inventories":
+	if escapedPath == "/" {
 		return true
 	}
 
-	if segment, ok := strings.CutPrefix(escapedPath, "/inventories/"); ok {
-		return v1SegmentAdmitted("{storage}", segment)
+	first, deeper, nested := strings.Cut(strings.TrimPrefix(escapedPath, "/"), "/")
+	if !strings.HasPrefix(escapedPath, "/") || !slices.Contains(appSegments, first) {
+		return false
 	}
 
-	return strings.HasPrefix(escapedPath, "/s/")
+	switch first {
+	case storageNamespace:
+		return nested
+	case inventoriesPage:
+		return !nested || v1SegmentAdmitted("{storage}", deeper)
+	default:
+		return !nested
+	}
 }
 
 func (handler *handler) writeError(response http.ResponseWriter, status int, code, message string) {

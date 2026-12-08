@@ -51,6 +51,7 @@ trusted server. [Security policy](../../SECURITY.md#known-limits).
 A non-loopback listen address gives `varve listens on this machine only`.
 To connect from elsewhere, forward its loopback port through SSH.
 [Connect to a server](connect-to-a-server.md).
+Or [publish read-only](serve-behind-a-proxy.md).
 
 ## A stored measurement can be incomplete
 

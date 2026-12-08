@@ -3,6 +3,7 @@ import { Check, Copy, CornerLeftUp } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { pathKeys } from "../api/v1/paths";
 import { useId, useState, type ReactNode } from "react";
+import { absoluteAddress } from "../basePath";
 import { ValueLink } from "../attributes/AttributeValue";
 import { formatAttribute, middle, useLinkResolver } from "../attributes/format";
 import { LocationLink } from "../components/LocationLink";
@@ -330,6 +331,6 @@ function StableLink({ href }: { href: string }) {
   const [copied, setCopied] = useState(false);
   return <span className="inline-flex flex-wrap items-center gap-1">
     <LocationLink href={href} title="A registered path is identified by its storage and its path. This link uses the Filesystem ID, which never changes.">{href}</LocationLink>
-    <Button aria-label="Copy stable link" onClick={() => void copyText(new URL(href, window.location.origin).href).then(() => setCopied(true), () => undefined)} size="icon-xs" title={copied ? "Copied!" : "Copy stable link"} variant="ghost">{copied ? <Check aria-hidden /> : <Copy aria-hidden />}</Button>
+    <Button aria-label="Copy stable link" onClick={() => void copyText(absoluteAddress(href)).then(() => setCopied(true), () => undefined)} size="icon-xs" title={copied ? "Copied!" : "Copy stable link"} variant="ghost">{copied ? <Check aria-hidden /> : <Copy aria-hidden />}</Button>
   </span>;
 }

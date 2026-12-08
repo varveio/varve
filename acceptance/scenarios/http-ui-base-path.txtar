@@ -1,0 +1,87 @@
+# http-ui-base-path: ui --base-path /demo serves the browser only under
+# /demo, for a proxy in front that names the host it was given. Under the
+# prefix it answers the page, every file the page names, the favicon, the
+# UI's configuration and an API read. The bare prefix redirects to the page
+# and keeps the query. A path outside the prefix is not found, one that only
+# starts like it included, and another host is refused. The health check
+# under the prefix answers a probe that names any host.
+
+[!exec:curl] skip 'curl speaks to the server'
+
+varve version
+
+freeport UI
+varve ui --no-open --insecure-no-auth --listen 127.0.0.1:$UI --allowed-host varve.example.com --base-path /demo &
+waitfor tcp 127.0.0.1:$UI
+env URL=http://127.0.0.1:$UI
+
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o page.html -w '%{http_code} %{content_type}\n' $URL/demo/
+stdout '(?-m)\A200 text/html(;[^\n]*)?\n\z'
+grep '<meta name="varve-base-path" content="/demo"' page.html
+
+# Every address the page names starts with /demo/: its script, its style
+# and its icon. Each is fetched and is there.
+exec sh addresses.sh
+cp stdout addresses.txt
+grep '^/demo/assets/[^/]+\.js$' addresses.txt
+grep '^/demo/assets/[^/]+\.css$' addresses.txt
+grep '^/demo/favicon\.svg$' addresses.txt
+! grep '(?m)^([^/]|/[^d]|/d[^e]|/de[^m]|/dem[^o]|/demo[^/])' addresses.txt
+exec sh fetch.sh
+! stdout '(?m)^[^2]|^2[^0]|^20[^0]'
+stdout '(?m)^200 [1-9][0-9]* /demo/assets/[^/]+\.js$'
+stdout '(?m)^200 [1-9][0-9]* /demo/favicon\.svg$'
+
+# A path that only starts like the prefix names none of those files.
+exec sh beside.sh
+! stdout '(?m)^[^4]|^4[^0]|^40[^4]'
+stdout '(?m)^404 /demoassets/[^/]+\.js$'
+
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' $URL/demo/ui/config
+stdout '(?-m)\A\{"auth_required":false\}\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o record.json -w '%{http_code}\n' $URL/demo/api/v1/record
+stdout '(?-m)\A200\n\z'
+exec jq -e '.server.api_version | type == "string"' record.json
+
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o /dev/null -D redirect.txt -w '%{http_code}\n' $URL/demo?view=paths&q=a%20b
+stdout '(?-m)\A308\n\z'
+grep '(?i)^location: /demo/\?view=paths&q=a%20b\r?$' redirect.txt
+
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o /dev/null -w '%{http_code}\n' $URL/
+stdout '(?-m)\A404\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o /dev/null -w '%{http_code}\n' $URL/demox/
+stdout '(?-m)\A404\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o /dev/null -w '%{http_code}\n' $URL/ui/config
+stdout '(?-m)\A404\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o /dev/null -w '%{http_code}\n' $URL/api/v1/record
+stdout '(?-m)\A404\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o /dev/null -w '%{http_code}\n' $URL/%64emo/ui/config
+stdout '(?-m)\A404\n\z'
+
+exec curl -s --noproxy 127.0.0.1 -H 'Host: other.example.com' -o /dev/null -w '%{http_code}\n' $URL/demo/
+stdout '(?-m)\A403\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: other.example.com' $URL/demo/ui/health
+stdout '(?-m)\A\{"status":"ok"\}\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: other.example.com' -o /dev/null -w '%{http_code}\n' $URL/demo/ui%2fhealth
+stdout '(?-m)\A403\n\z'
+
+interrupt
+[!windows] status 0
+empty stdout
+stderr '(?-m)\nhttp://varve\.example\.com:'$UI'/demo/\n\z'
+
+-- addresses.sh --
+# Prints each address page.html names in a src or an href, one a line.
+grep -oE '(src|href)="[^"]*"' page.html | sed -e 's/^[a-z]*="//' -e 's/"$//'
+-- fetch.sh --
+# Fetches each address of addresses.txt as the proxy would, and prints its
+# status, its size and the address.
+while read -r address; do
+  curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o /dev/null -w "%{http_code} %{size_download} $address\n" "$URL$address"
+done < addresses.txt
+-- beside.sh --
+# Asks for each address of addresses.txt without the slash after the
+# prefix, as /demoassets/…, and prints its status and that address.
+sed 's|^/demo/|/demo|' addresses.txt | while read -r address; do
+  curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o /dev/null -w "%{http_code} $address\n" "$URL$address"
+done

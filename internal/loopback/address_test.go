@@ -102,3 +102,71 @@ func TestParseAuthority(t *testing.T) {
 		}
 	}
 }
+
+func TestOnPortAnswersForTheExtraNamesAlone(t *testing.T) {
+	extra, err := ParseAllowedHosts([]string{"varve.example", "pinned.example:9000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := extra.OnPort(8080)
+
+	for host, want := range map[string]bool{
+		"varve.example":       true,
+		"varve.example:443":   true,
+		"varve.example:8080":  true,
+		"pinned.example:9000": true,
+		"pinned.example":      false,
+		// The listener's own address and localhost are not among them.
+		"localhost:8080": false,
+		"localhost":      false,
+		"0.0.0.0:8080":   false,
+		"[::]:8080":      false,
+		"127.0.0.1:8080": false,
+	} {
+		if got := hosts.Allows(host); got != want {
+			t.Errorf("Allows(%q) = %t, want %t", host, got, want)
+		}
+	}
+	if hosts := HostMatcher(nil).OnPort(8080); hosts.Allows("localhost:8080") || hosts.Allows("") {
+		t.Error("a listener with no extra name answered for a Host")
+	}
+}
+
+func TestAllowedHostWithoutPortAnswersTheBoundAndDefaultPorts(t *testing.T) {
+	extra, err := ParseAllowedHosts([]string{"varve.example", "[2001:db8::1]", "pinned.example:9000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := extra.WithBoundAddress(netip.MustParseAddrPort("127.0.0.1:8080"))
+
+	for host, want := range map[string]bool{
+		// A proxy in front forwards the Host a browser sent it: no port, or
+		// the default port of its scheme.
+		"varve.example":     true,
+		"VARVE.EXAMPLE":     true,
+		"varve.example:80":  true,
+		"varve.example:443": true,
+		// A client that reaches the listener itself names the bound port.
+		"varve.example:8080": true,
+		"varve.example:8443": false,
+		"[2001:db8::1]":      true,
+		"[2001:db8::1]:443":  true,
+		"[2001:db8::1]:8080": true,
+		// A name with a port answers that port only.
+		"pinned.example:9000": true,
+		"pinned.example":      false,
+		"pinned.example:443":  false,
+		"pinned.example:8080": false,
+		// The listener's own names keep the bound port.
+		"localhost:8080": true,
+		"localhost":      false,
+		"127.0.0.1":      false,
+		"127.0.0.1:443":  false,
+		"other.example":  false,
+		"":               false,
+	} {
+		if got := hosts.Allows(host); got != want {
+			t.Errorf("Allows(%q) = %t, want %t", host, got, want)
+		}
+	}
+}

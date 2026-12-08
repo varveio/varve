@@ -2310,14 +2310,23 @@ commands:
       holds, and nothing can be changed. Varve reads no storage and
       nothing of this machine for the browser. --read-only cannot be
       used with a server endpoint.
+
+      Behind a proxy or load balancer, name the public host with
+      --allowed-host. With --base-path, Varve answers only under that
+      path, which the proxy must pass through. --listen takes an address
+      that is not loopback only with --read-only and --allowed-host;
+      Varve serves plain HTTP, so end TLS in front of it.
     flags:
       - name: listen
         value: HOST:PORT
-        help: Listen on this loopback address. By default, try 127.0.0.1:7400, then a free port
+        help: Listen on this loopback address. By default, try 127.0.0.1:7400, then a free port. Another address needs --read-only and --allowed-host
       - name: allowed-host
         value: HOST
         repeatable: true
-        help: Accept browser requests for this additional host name
+        help: Accept browser requests for this additional host name. Without a port, also for the name alone, as a proxy forwards it
+      - name: base-path
+        value: /PREFIX
+        help: Serve the browser and its API only under this path, for a proxy that passes the path through
       - name: no-open
         help: Print the launch URL on standard error without opening a browser
       - name: read-only
@@ -2327,6 +2336,7 @@ commands:
     examples:
       - varve ui
       - varve ui --no-open
+      - varve ui --read-only --insecure-no-auth --no-open --listen 0.0.0.0:8080 --allowed-host varve.example.com --base-path /demo
 
   - name: completion
     group: other

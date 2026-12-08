@@ -1,3 +1,4 @@
+import { appPathname } from "../basePath";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -29,7 +30,7 @@ export function OldAddress({ moved, search, slug }: { moved: MovedPage; search: 
   const machines = useQuery(machineListQuery);
   const router = useRouter();
   const [storageChosen, setStorageChosen] = useState(false);
-  const pathname = window.location.pathname;
+  const pathname = appPathname();
   const target = `${moved.now}${pathname.slice(moved.old.length)}${window.location.search}${window.location.hash}`;
   const known = storage.isSuccess && machines.isSuccess;
   const reading = known ? readSegment(slug, storageLists(storage.data, machines.data, undefined)) : undefined;

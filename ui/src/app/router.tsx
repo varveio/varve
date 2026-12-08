@@ -7,6 +7,7 @@ import { AddStoragePage } from "../storage/AddStorage";
 import { MachineSetupPage } from "../storage/MachineSetup";
 import { SettingsPage } from "../settings/SettingsPage";
 import { StoragePage } from "../storage/StoragePage";
+import { appPathname, basePath } from "../basePath";
 import { App } from "./App";
 import { ADD_STORAGE_MOVED, INVENTORIES_MOVED, OldAddress } from "./OldAddress";
 import { PageNotFound } from "./PageNotFound";
@@ -14,7 +15,7 @@ import { unlessReadOnly } from "./ReadOnlyPage";
 
 /** NotFound sends any unmatched `/s/{name}/…` path to StoragePage, which explains a malformed suffix. */
 function NotFound() {
-  const pathname = window.location.pathname;
+  const pathname = appPathname();
   const match = /^\/s\/([^/]+)\//.exec(pathname);
   if (!match) return <PageNotFound />;
 
@@ -61,22 +62,23 @@ const storageRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/s/$slug",
   validateSearch: parseRecordSearch,
-  component: () => <StoragePage pathname={window.location.pathname} search={storageRoute.useSearch()} slug={storageRoute.useParams().slug} />,
+  component: () => <StoragePage pathname={appPathname()} search={storageRoute.useSearch()} slug={storageRoute.useParams().slug} />,
 });
 const storagePathRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/s/$slug/$",
   validateSearch: parseRecordSearch,
-  component: () => <StoragePage pathname={window.location.pathname} search={storagePathRoute.useSearch()} slug={storagePathRoute.useParams().slug} />,
+  component: () => <StoragePage pathname={appPathname()} search={storagePathRoute.useSearch()} slug={storagePathRoute.useParams().slug} />,
 });
 const routeTree = rootRoute.addChildren([homeRoute, setupRoute, settingsRoute, addStorageRoute, allInventoriesRoute, inventoriesRoute, oldAddStorageRoute, oldAllInventoriesRoute, oldInventoriesRoute, storageRoute, storagePathRoute]);
 
 /**
  * createAppRouter builds the app's router on the browser's history; a test may pass a memory
- * history. Its addresses' parameters are plain text, never JSON.
+ * history. Its addresses' parameters are plain text, never JSON. Under a base path the routes keep
+ * their own addresses: the router strips the base from the address bar and adds it to each link.
  */
 export function createAppRouter(history?: RouterHistory) {
-  return createRouter({ history, parseSearch, routeTree, stringifySearch, trailingSlash: "preserve" });
+  return createRouter({ basepath: basePath || "/", history, parseSearch, routeTree, stringifySearch, trailingSlash: "preserve" });
 }
 
 export const router = createAppRouter();

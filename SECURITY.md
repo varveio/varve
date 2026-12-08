@@ -129,9 +129,12 @@ the tags and descriptions a user set.
   host reaches the record over SSH.
 - The token and the socket are full authority over the record and over the
   names and sizes of everything the server's user can read.
-- The browser UI (`varve ui`) serves an HTTP listener only on a loopback
-  address of this machine, `127.0.0.1` by default, and refuses any other
-  address. The browser receives a one-time launch token through a private
+- The browser UI (`varve ui`) serves an HTTP listener on a loopback
+  address of this machine, `127.0.0.1` by default. It takes another
+  address only for a read-only record (`--read-only`) with at least one
+  allow-listed Host, speaks plain HTTP there, and expects TLS to end in
+  front of it. Its health route answers any Host and says nothing of the
+  record. The browser receives a one-time launch token through a private
   file rather than a process argument and exchanges it for a session, which
   every API request then needs. A request whose `Origin` does not match
   its Host is refused, and the UI reaches only an allow-listed part of the API.
