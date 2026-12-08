@@ -2129,6 +2129,7 @@ components:
         | `INVALID_INVENTORY` | 400 | The listing named for import cannot be an inventory of the storage; `importInventory` lists the reasons | `storage_id`, `location`, `reason` |
         | `UNAUTHORIZED` | 401 | No valid credential | |
         | `FORBIDDEN` | 403 | The credential does not allow this | |
+        | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
         | `NOT_FOUND` | 404 | No such route | |
         | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage` |
         | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
@@ -2171,6 +2172,7 @@ components:
         - INVALID_INVENTORY
         - UNAUTHORIZED
         - FORBIDDEN
+        - READ_ONLY
         - NOT_FOUND
         - STORAGE_NOT_FOUND
         - MACHINE_NOT_FOUND
@@ -7656,10 +7658,12 @@ components:
       properties:
         location:
           type: string
+          nullable: true
           description: >-
             Where the inventory's files are: the inventory's
             `Inventory.location`, in the one form and by the rules that
             member states for a managed and for an external inventory.
+            Null from a read-only server, as that member is.
         manifest_digest:
           allOf:
             - $ref: '#/components/schemas/ManifestDigest'
@@ -8746,10 +8750,12 @@ components:
       properties:
         home_path:
           type: string
+          nullable: true
           description: >-
             The record's home: an absolute path on the server's machine, as
             the server uses it. `~/.varveio` unless `VARVE_HOME` says
-            otherwise.
+            otherwise. Null from a read-only server (*A read-only server*
+            in spec/api/schemas/Server.md), and from no other.
         own_machine:
           oneOf:
             - $ref: '#/components/schemas/Machine'
@@ -8768,7 +8774,8 @@ components:
             characters replaced by `-`. Null when that gives no valid slug
             that is free, in which case whatever needs the machine is
             refused with `SLUG_REQUIRED` until `updateRecordMachine` gives
-            it one. Null once the machine exists.
+            it one. Null once the machine exists, and always null from a
+            read-only server.
         server:
           $ref: '#/components/schemas/Server'
         status:
@@ -8807,13 +8814,14 @@ components:
             - inventory.create
             - query.groups
             - file-patterns
+          read_only: false
     Server:
       type: object
       description: >-
-        The server that answers: what it can do (`features`) and, as
-        `varve version` prints it, which build it is. The build members
-        are experimental.
-      required: [features]
+        The server that answers: what it can do (`features`), whether it
+        is read-only (`read_only`) and, as `varve version` prints it,
+        which build it is. The build members are experimental.
+      required: [features, read_only]
       properties:
         features:
           type: array
@@ -8828,6 +8836,19 @@ components:
 
             The full rules are in spec/api/schemas/Server.md#features, beside this file.
           example: [live.filesystem, live.s3, live.gcs, live.azure_blob, inventory.create, query.groups, file-patterns]
+        read_only:
+          type: boolean
+          description: |
+            Whether the server was started read-only (`varve ui
+            --read-only`, `varve serve --read-only`). A read-only server
+            changes nothing in the record, writes nothing of its own in
+            the record's home, and reads no
+            storage and nothing of its machine for a request: it answers
+            from what the record holds, and refuses every other
+            operation with `READ_ONLY`. Always sent.
+
+            The full rules are in spec/api/schemas/Server.md#a-read-only-server, beside this file.
+          example: false
         name:
           type: string
           x-experimental: true
@@ -9596,6 +9617,7 @@ components:
             written together and never disagree.
         location:
           type: string
+          nullable: true
           description: >-
             Where the listing's files are. For a managed inventory, the
             absolute path on the server's machine of its folder in
@@ -9604,7 +9626,9 @@ components:
             one, the location it was imported from: an absolute path on
             the server's machine, or the URI of a key prefix, in the
             one form `importInventory` stores (*Store the location* in
-            spec/api/importInventory-record.md).
+            spec/api/importInventory-record.md). Null from a read-only
+            server (*A read-only server* in spec/api/schemas/Server.md),
+            and from no other.
         scope_prefix:
           type: string
           nullable: true
@@ -12222,6 +12246,7 @@ components:
             - inventory.create
             - query.groups
             - file-patterns
+          read_only: false
     MachineDevbox:
       summary: The machine `devbox`
       value:

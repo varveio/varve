@@ -11,8 +11,10 @@ import (
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/objfile"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 )
@@ -39,6 +41,10 @@ type inventoryBrowser struct {
 	// logger, if set, receives one record per inventory-backed contents page;
 	// nil is silent.
 	logger *slog.Logger
+
+	// localOnly, set before the browser serves, refuses an inventory kept
+	// in an object store before anything of it is read (refusal).
+	localOnly bool
 
 	mu        sync.Mutex
 	open      map[string]*inventoryEntry
@@ -166,6 +172,9 @@ func (browser *inventoryBrowser) handle(ctx context.Context, id extid.StorageID)
 // again, once, and the inventory leased at the version it names now. The
 // lease's handle is the one it was acquired for.
 func (browser *inventoryBrowser) acquire(ctx context.Context, source inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord) (*inventoryLease, error) {
+	if err := browser.refusal(id, handle); err != nil {
+		return nil, err
+	}
 	lease, err := browser.acquireWith(ctx, source, id, handle, reopenSwathListing)
 	if errors.Is(err, errManifestMissing) {
 		current, attached, readErr := browser.handle(ctx, id)
@@ -180,6 +189,22 @@ func (browser *inventoryBrowser) acquire(ctx context.Context, source inventorySo
 	}
 	lease.handle = handle
 	return lease, nil
+}
+
+// refusal is why the browser does not read the inventory handle names, the
+// one storage id has in use, or nil: a browser that reads only local
+// inventories refuses, with READ_ONLY, one kept in an object store, since
+// reading it bills the account that hosts it.
+func (browser *inventoryBrowser) refusal(id extid.StorageID, handle storage.InventoryHandleRecord) error {
+	if browser == nil || !browser.localOnly || !remoteLocation(handle.Location) {
+		return nil
+	}
+
+	details := map[string]any{"reason": server.ReadOnlyRemoteInventory, "storage_id": id.String()}
+	if handle.InventoryID != nil {
+		details["inventory_id"] = extid.NewInventoryID(*handle.InventoryID).String()
+	}
+	return apierr.New(apierr.CodeReadOnly, "This Varve server is read-only and reads no inventory kept in an object store.", details)
 }
 
 // laterVersion reports whether current names the same inventory at the

@@ -119,44 +119,93 @@ func publishWindowsToken(home *os.File, user *windows.SID) error {
 	if err != nil {
 		return err
 	}
+	file, err := writeOwnerOnlyToken(home, user, "."+TokenFileName+"-", line)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	if err := publishTokenName(home, file); err != nil {
+		deleteTokenFile(file)
+		return fmt.Errorf("create token file: %w", err)
+	}
+	return nil
+}
+
+// createOwnTokenFile writes line, a listener's own token, to a new file in
+// folder, or in the system's temporary folder when folder is empty, with
+// the owner-only DACL of the home's token, checked before the token is
+// written, and returns its path.
+func createOwnTokenFile(folder, line string) (string, error) {
+	if folder == "" {
+		folder = os.TempDir()
+	}
+	absolute, err := filepath.Abs(folder)
+	if err != nil {
+		return "", fmt.Errorf("resolve token folder: %w", err)
+	}
+	directory, user, err := openTokenHome(absolute)
+	if err != nil {
+		return "", err
+	}
+	defer directory.Close()
+
+	file, err := writeOwnerOnlyToken(directory, user, TokenFileName+"-", line)
+	if err != nil {
+		return "", err
+	}
+	name := filepath.Base(file.Name())
+	if err := file.Close(); err != nil {
+		return "", fmt.Errorf("close token file: %w", err)
+	}
+
+	return filepath.Join(absolute, name), nil
+}
+
+// writeOwnerOnlyToken creates in directory a new file whose name is prefix
+// and random hex digits, open to user alone (a protected DACL), checks that
+// the descriptor took effect, and only then writes line to it and syncs it.
+// The file is returned open; on a failure it is deleted.
+func writeOwnerOnlyToken(directory *os.File, user *windows.SID, prefix, line string) (*os.File, error) {
 	sid := user.String()
 	sd, err := windows.SecurityDescriptorFromString("O:" + sid + "D:P(A;;FA;;;" + sid + ")")
 	if err != nil {
-		return fmt.Errorf("prepare token permissions: %w", err)
+		return nil, fmt.Errorf("prepare token permissions: %w", err)
 	}
 	suffix := make([]byte, 16)
 	if _, err := rand.Read(suffix); err != nil {
-		return fmt.Errorf("generate temporary token name: %w", err)
+		return nil, fmt.Errorf("generate token file name: %w", err)
 	}
-	name := "." + TokenFileName + "-" + hex.EncodeToString(suffix)
-	file, err := openWindowsToken(home, name, windows.FILE_GENERIC_WRITE|windows.DELETE, windows.FILE_CREATE, sd)
+	file, err := openWindowsToken(directory, prefix+hex.EncodeToString(suffix), windows.FILE_GENERIC_WRITE|windows.DELETE, windows.FILE_CREATE, sd)
 	if err != nil {
-		return fmt.Errorf("create temporary token file: %w", err)
+		return nil, fmt.Errorf("create token file: %w", err)
 	}
-	published := false
-	defer func() {
-		if !published {
-			deleteFile := byte(1)
-			_ = windows.NtSetInformationFile(windows.Handle(file.Fd()), &windows.IO_STATUS_BLOCK{}, &deleteFile, 1, windows.FileDispositionInformation)
-		}
-		file.Close()
-	}()
 
 	// Verify the security descriptor took effect before writing any secret.
 	if err := localfs.CheckWindowsOwnerOnly(file, user, "token file", true); err != nil {
-		return fmt.Errorf("inspect temporary token file: %w", err)
+		deleteTokenFile(file)
+		file.Close()
+		return nil, fmt.Errorf("inspect token file: %w", err)
 	}
 	if _, err := file.WriteString(line); err != nil {
-		return fmt.Errorf("write token file: %w", err)
+		deleteTokenFile(file)
+		file.Close()
+		return nil, fmt.Errorf("write token file: %w", err)
 	}
 	if err := file.Sync(); err != nil {
-		return fmt.Errorf("sync token file: %w", err)
+		deleteTokenFile(file)
+		file.Close()
+		return nil, fmt.Errorf("sync token file: %w", err)
 	}
-	if err := publishTokenName(home, file); err != nil {
-		return fmt.Errorf("create token file: %w", err)
-	}
-	published = true
-	return nil
+
+	return file, nil
+}
+
+// deleteTokenFile marks file, opened with DELETE access, to be deleted
+// when it is closed.
+func deleteTokenFile(file *os.File) {
+	deleteFile := byte(1)
+	_ = windows.NtSetInformationFile(windows.Handle(file.Fd()), &windows.IO_STATUS_BLOCK{}, &deleteFile, 1, windows.FileDispositionInformation)
 }
 
 func publishTokenName(home, file *os.File) error {

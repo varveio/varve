@@ -96,6 +96,12 @@ Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
 Sentence: the message
 
+## [READ_ONLY](../../api/v1/cli/errors/READ_ONLY.yaml)
+
+Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
+
+Sentence: the message
+
 ## [NOT_FOUND](../../api/v1/cli/errors/NOT_FOUND.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.

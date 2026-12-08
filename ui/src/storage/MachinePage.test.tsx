@@ -271,6 +271,17 @@ it("opens a bare address on the Overview of its Filesystem at /, with every othe
   expect(screen.getByRole("group", { name: "Size or files" }).textContent).toBe("SizeFiles");
 });
 
+it("opens the Overview of its Filesystem at / when a read-only server refuses the machine's", async () => {
+  renderMachine(devbox, { ...treeAnswers(), [`/api/v1/machines/${devbox.id}/usage`]: new Failure(403, "READ_ONLY") }, "/s/devbox?view=overview");
+
+  await waitFor(() => expect(folderRows()).toEqual([
+    ["data", "4.0 GiB"],
+    ["home", "6.0 KiB"],
+    ["mnt", "4.0 KiB"],
+  ]));
+  expect(screen.queryByText("READ_ONLY:")).toBeNull();
+});
+
 it("shows the Overview of its Filesystem at / failing as any read, under the header", async () => {
   renderMachine(devbox, { ...treeAnswers(), [`/api/v1/storage/${rootFS.id}/usage`]: new Failure(501, "NOT_IMPLEMENTED") }, "/s/devbox?view=overview");
 

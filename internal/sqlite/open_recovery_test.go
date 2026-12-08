@@ -600,3 +600,58 @@ func schemaOf(t *testing.T, path string) []string {
 	}
 	return objects
 }
+
+// TestOpenReadOnlyRefusesARecordItWouldMigrate opens an empty file, which
+// OpenRead would migrate: OpenReadOnly refuses it, leaves it empty and
+// takes no migration lock. A current record opens, for reading only.
+func TestOpenReadOnlyRefusesARecordItWouldMigrate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "varve.db")
+	leaveEmptyFile(t, path)
+
+	store, exists, err := OpenReadOnly(context.Background(), path)
+	if err == nil || !exists || store != nil {
+		t.Fatalf("OpenReadOnly = (%v, %v, %v), want a refusal of version 0", store, exists, err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Size() != 0 {
+		t.Fatalf("record after refusal = %v, %v; want it empty", info, err)
+	}
+	if _, err := os.Lstat(path + ".migrate.lock"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("migration lock = %v, want none", err)
+	}
+
+	current := freshRecord(t)
+	store, exists, err = OpenReadOnly(context.Background(), current)
+	if err != nil || !exists {
+		t.Fatalf("OpenReadOnly of a current record = (%v, %v, %v)", store, exists, err)
+	}
+	defer store.Close()
+	if _, err := store.db.Exec("CREATE TABLE writable_probe (id INTEGER)"); err == nil || !strings.Contains(err.Error(), "readonly") {
+		t.Fatalf("write through OpenReadOnly = %v, want readonly refusal", err)
+	}
+}
+
+// TestOpenReadOnlySaysWhatARecordNeeds opens read-only an empty record,
+// which no open has finished, and a record whose folder it cannot write
+// and that has no -wal or -shm file beside it: each refusal says why in
+// terms of a read-only open.
+func TestOpenReadOnlySaysWhatARecordNeeds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "varve.db")
+	leaveEmptyFile(t, path)
+	if _, _, err := OpenReadOnly(context.Background(), path); err == nil || !strings.Contains(err.Error(), "no open has finished") {
+		t.Errorf("OpenReadOnly of an empty record = %v, want it to say no open has finished it", err)
+	}
+
+	if os.Geteuid() == 0 {
+		t.Skip("root writes a folder whatever its mode")
+	}
+	path = freshRecord(t)
+	folder := filepath.Dir(path)
+	if err := os.Chmod(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+	_, _, err := OpenReadOnly(context.Background(), path)
+	if err == nil || !strings.Contains(err.Error(), "varve.db-wal and varve.db-shm") {
+		t.Errorf("OpenReadOnly in a folder it cannot write = %v, want it to name the files a read-only open needs", err)
+	}
+}

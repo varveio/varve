@@ -21,6 +21,8 @@ type ServeOptions struct {
 	Listen string
 	// Authorities are the extra HOST[:PORT] names the TCP listener answers for.
 	Authorities []string
+	// ReadOnly serves the record read-only (server.Backend.ReadOnly).
+	ReadOnly bool
 	// Stderr receives the listener's address and token file path.
 	Stderr io.Writer
 	// Logger receives bounded diagnostics under --verbose and is nil otherwise.
@@ -51,6 +53,7 @@ func (a *app) newServeCommand(run func(context.Context, ServeOptions) error) *co
 	command.Flags().StringVar(&serveOptions.Socket, "socket", "", "Unix socket path")
 	command.Flags().StringVar(&serveOptions.Listen, "listen", "", "also listen on this loopback HOST:PORT, guarded by the token")
 	command.Flags().StringArrayVar(&serveOptions.Authorities, "allowed-host", nil, "extra HOST[:PORT] the TCP listener answers for, such as host.docker.internal (repeatable)")
+	command.Flags().BoolVar(&serveOptions.ReadOnly, "read-only", false, "serve the record read-only")
 
 	return command
 }

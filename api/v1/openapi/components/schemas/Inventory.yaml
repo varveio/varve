@@ -49,6 +49,7 @@ properties:
       written together and never disagree.
   location:
     type: string
+    nullable: true
     description: >-
       Where the listing's files are. For a managed inventory, the
       absolute path on the server's machine of its folder in
@@ -57,7 +58,9 @@ properties:
       one, the location it was imported from: an absolute path on
       the server's machine, or the URI of a key prefix, in the
       one form `importInventory` stores (*Store the location* in
-      spec/api/importInventory-record.md).
+      spec/api/importInventory-record.md). Null from a read-only
+      server (*A read-only server* in spec/api/schemas/Server.md),
+      and from no other.
   scope_prefix:
     type: string
     nullable: true

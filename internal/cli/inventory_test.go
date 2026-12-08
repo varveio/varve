@@ -31,7 +31,7 @@ func TestInventoryList(t *testing.T) {
 	})
 
 	tsv := "id\tstorage_id\tscope_prefix\tstatus\townership\tin_use\tresult.file_count\tresult.size_bytes\tfinished_at\tresult.coverage\tcreated_at\tlocation\tresult.unsized_files\tresult.unmeasured_entries\n" +
-		"inv_d6jf8q0fctc5g3p2m7k0\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\trunning\tmanaged\tfalse\t\\N\t\\N\t\\N\t\\N\t0001-01-01T00:00:00.000000000Z\t\t\\N\t\\N\n" +
+		"inv_d6jf8q0fctc5g3p2m7k0\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\trunning\tmanaged\tfalse\t\\N\t\\N\t\\N\t\\N\t0001-01-01T00:00:00.000000000Z\t\\N\t\\N\t\\N\n" +
 		"inv_d6jf8q0fctc5g3p2m7k0\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\tcompleted\tmanaged\ttrue\t48210\t1318554959872\t2026-11-24T03:10:04.000000000Z\tfull\t2026-11-24T02:58:07.000000000Z\t/home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\t0\t0\n"
 	runAgainst(t, server, "inventory", "list", "work", "--status", "completed", "-o", "tsv").check(t, commandRun{stdout: tsv})
 	if got := stand.queries(listRoute); len(got) != 1 || got[0] != "storage=work&status=completed" {

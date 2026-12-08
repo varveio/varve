@@ -105,7 +105,7 @@ func inventoryColumns(ctx context.Context, s *session, list listFigures) []colum
 			func(v apiv1.Inventory) string { return age(now, v.CreatedAt) },
 			func(v apiv1.Inventory) any { return v.CreatedAt }),
 		textColumn("LOCATION", "location", wideOnly,
-			func(v apiv1.Inventory) string { return v.Location },
+			func(v apiv1.Inventory) string { return cellText(v.Location) },
 			func(v apiv1.Inventory) any { return v.Location }),
 		resultLeftOutColumn("UNSIZED", "result.unsized_files", false),
 		resultLeftOutColumn("UNMEASURED", "result.unmeasured_entries", true),
@@ -382,8 +382,10 @@ func inventoryDetailFields(ctx context.Context, s *session, inventory apiv1.Inve
 		field{"Ownership", printable(string(inventory.Ownership))},
 		field{"Status", printable(string(inventory.Status))},
 		field{"In use", inUse},
-		field{"Location", printable(inventory.Location)},
 	)
+	if inventory.Location != nil {
+		lines = append(lines, field{"Location", printable(*inventory.Location)})
+	}
 	if showListingFacts && inventory.Anonymous {
 		lines = append(lines, field{"Access", "anonymous"})
 	}

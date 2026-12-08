@@ -47,7 +47,7 @@ func TestReadRefreshPreflightKeepsRecord(t *testing.T) {
 				}
 				// Import a separate copy of the managed listing.
 				location := filepath.Join(t.TempDir(), "listing")
-				if err := os.CopyFS(location, os.DirFS(result.Inventory.Location)); err != nil {
+				if err := os.CopyFS(location, os.DirFS(*result.Inventory.Location)); err != nil {
 					t.Fatal(err)
 				}
 				record.success("inventory", "import", "work", location)

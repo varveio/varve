@@ -99,7 +99,7 @@ func (a *app) newLs() *cobra.Command {
 func (s *session) listEntries(ctx context.Context, at resolved, word string, flags lsFlags, projection lsProjection) error {
 	path := at.path
 	params := apiv1.ListEntriesParams{Path: &path, Limit: flags.paging.limitValue()}
-	if flags.live || flags.anonymous || at.storage.InventoryID == nil {
+	if flags.live || flags.anonymous || s.noInventoryLive(ctx, at) {
 		source := apiv1.SourceLive
 		params.Source = &source
 	}

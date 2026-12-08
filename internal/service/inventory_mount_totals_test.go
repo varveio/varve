@@ -176,7 +176,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 	if settled.Status != apiv1.InventoryStatusCompleted || !settled.InUse {
 		t.Fatalf("settled inventory = %+v, want it completed and in use", settled)
 	}
-	opened, release, err := openImportListing(ctx, settled.Location, 0)
+	opened, release, err := openImportListing(ctx, *settled.Location, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -105,7 +105,6 @@ func TestInventoryCancelPrintsStorageFromLookup(t *testing.T) {
 			"Ownership:  managed\n" +
 			"Status:     cancelling\n" +
 			"In use:     no\n" +
-			"Location:   \n" +
 			"Created:    0001-01-01 00:00 UTC\n",
 	})
 }

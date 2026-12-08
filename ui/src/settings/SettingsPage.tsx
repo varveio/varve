@@ -69,8 +69,8 @@ function SettingsSection({ children, title }: { children: ReactNode; title: stri
 function RecordLines({ record }: { record: UseQueryResult<RecordInfo> }) {
   const name = useRecordMachineName();
   // A cached home is never shown: only a read made since the page opened, which succeeded.
-  // So every opening reads, whatever the cache holds.
-  const home = record.status === "success" && record.isFetchedAfterMount ? record.data.home_path : undefined;
+  // So every opening reads, whatever the cache holds. A read-only server names no home (null).
+  const home = record.status === "success" && record.isFetchedAfterMount ? record.data.home_path ?? undefined : undefined;
 
   return <>
     {record.error && !isUnreachable(record.error) && <AppError error={record.error} />}

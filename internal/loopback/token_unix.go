@@ -139,3 +139,20 @@ func ownedByCurrentUser(info fs.FileInfo) bool {
 
 	return ok && int(stat.Uid) == os.Getuid()
 }
+
+// createOwnTokenFile writes line, a listener's own token, to a new file in
+// folder, or in the system's temporary folder when folder is empty, that
+// only the current user can read (mode 0600), and returns its path.
+func createOwnTokenFile(folder, line string) (string, error) {
+	file, err := os.CreateTemp(folder, TokenFileName+"-*")
+	if err != nil {
+		return "", fmt.Errorf("create token file: %w", err)
+	}
+	path := file.Name()
+	_, writeErr := file.WriteString(line)
+	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
+		return "", errors.Join(fmt.Errorf("write token file: %w", err), os.Remove(path))
+	}
+
+	return path, nil
+}

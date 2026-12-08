@@ -36,7 +36,7 @@ func (ops *operations) GetRecord(ctx context.Context, request apiv1.GetRecordReq
 	info, _ := debug.ReadBuildInfo()
 	server := serverBuild(buildinfo.Stamp(ops.backend.Build).Settled(info))
 	server.Features = ops.featuresWithFilePatterns()
-	record := apiv1.Record{HomePath: ops.backend.Home, Server: server}
+	record := apiv1.Record{HomePath: &ops.backend.Home, Server: server}
 	var own *storage.MachineRecord
 	if request.Params.View != nil {
 		snapshot, err := ops.backend.Store.ReadStatus(ctx, status.snapshot)

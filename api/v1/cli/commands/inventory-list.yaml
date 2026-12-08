@@ -40,7 +40,7 @@
         - [ENDED, finished_at, 'When the listing has ended, show how long ago. Leave the table cell empty while active. [Rules](spec/cli/commands/inventory-list.md#the-ended-column).']
         - [COVERAGE, result.coverage, wide]
         - [CREATED, created_at, wide]
-        - [LOCATION, location, wide]
+        - [LOCATION, location, 'wide; empty where the server sends no location. [Rules](spec/cli/commands/inventory-list.md#the-location-column).']
         - [UNSIZED, result.unsized_files, 'TSV only. Files whose lengths are unknown. [Rules](spec/cli/commands/inventory-list.md#the-unsized-column).']
         - [UNMEASURED, result.unmeasured_entries, 'TSV only. Entries whose space on disk is unknown. [Rules](spec/cli/commands/inventory-list.md#the-unmeasured-column).']
     examples:

@@ -114,6 +114,9 @@ func run(ctx context.Context, api http.Handler, errorOutput io.Writer, options O
 		launchURL += "#bootstrap=" + bootstrap
 	} else {
 		warning := "WARNING: UI authentication is disabled. Any process able to reach this listener can do all the UI does: read and change the record, list this machine's mounts, read the names and sizes of what this server's user can read, write a marker on a Filesystem it adds, and read Buckets with the server's cloud credentials."
+		if options.ReadOnly {
+			warning = "WARNING: UI authentication is disabled. Any process able to reach this listener can read everything the record holds: its storage, registered paths, descriptions, tags and attributes, and the figures of the inventories in use."
+		}
 		if _, err := fmt.Fprintln(errorOutput, warning); err != nil {
 			_ = server.Close()
 			<-serveErr

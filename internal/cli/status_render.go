@@ -15,9 +15,18 @@ import (
 )
 
 func (s *session) writeStatus(record *apiv1.Record, where string) error {
-	home := printablePath(record.HomePath)
+	// The Record line is the home, then the endpoint through a server; a
+	// read-only server names no home (null), so the endpoint stands alone.
+	var place []string
+	if record.HomePath != nil {
+		place = append(place, printablePath(*record.HomePath))
+	}
 	if s.endpoint != "" {
-		home += " at " + printable(redactedEndpoint(s.endpoint))
+		place = append(place, printable(redactedEndpoint(s.endpoint)))
+	}
+	var fields []field
+	if len(place) > 0 {
+		fields = append(fields, field{"Record", strings.Join(place, " at ")})
 	}
 
 	machine := "none yet"
@@ -26,7 +35,7 @@ func (s *session) writeStatus(record *apiv1.Record, where string) error {
 	}
 
 	out := s.command.OutOrStdout()
-	fields := []field{{"Record", home}, {"Machine", machine}, {"Here", where}}
+	fields = append(fields, field{"Machine", machine}, field{"Here", where})
 	if status := record.Status; status != nil && status.Here.Target != nil {
 		fields = append(fields, field{"ID", status.Here.Target.StorageID})
 	}
@@ -38,7 +47,8 @@ func (s *session) writeStatus(record *apiv1.Record, where string) error {
 			return err
 		}
 	}
-	if record.OwnMachine == nil {
+	// A read-only server refuses machine mounts: there is nothing to run first.
+	if record.OwnMachine == nil && !record.Server.ReadOnly {
 		return s.app.writeFirstCommand(s.command, out)
 	}
 	return nil

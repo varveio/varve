@@ -61,7 +61,7 @@ func (a *app) newSummary() *cobra.Command {
 			if target.form == formHeadRest && word != target.head+":"+target.tail {
 				word = target.head + ":" + target.tail
 			}
-			source, budget, err := live.params(at)
+			source, budget, err := live.params(at, s.noInventoryLive(ctx, at))
 			if err != nil {
 				return err
 			}

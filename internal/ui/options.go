@@ -22,6 +22,8 @@ type Options struct {
 	AllowedHosts []string
 	NoOpen       bool
 	NoAuth       bool
+	// ReadOnly serves the local record read-only (server.Backend.ReadOnly).
+	ReadOnly bool
 }
 
 // Validate checks options without opening a listener or accessing storage.

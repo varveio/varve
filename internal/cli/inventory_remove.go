@@ -58,10 +58,10 @@ func writeInventoryRemoved(ctx context.Context, s *session, removed apiv1.Invent
 	if _, err := fmt.Fprintf(stdout, "Removed inventory %s of %s\n", removed.ID, printable(s.storageLabel(ctx, removed.StorageID))); err != nil {
 		return err
 	}
-	if removed.Ownership != apiv1.InventoryOwnershipExternal {
+	if removed.Ownership != apiv1.InventoryOwnershipExternal || removed.Location == nil {
 		return nil
 	}
 
-	_, err := fmt.Fprintf(stdout, "  left where it is: %s\n", printable(removed.Location))
+	_, err := fmt.Fprintf(stdout, "  left where it is: %s\n", printable(*removed.Location))
 	return err
 }

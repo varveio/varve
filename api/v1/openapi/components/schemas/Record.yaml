@@ -6,10 +6,12 @@ required: [home_path, own_machine, default_machine_slug, server]
 properties:
   home_path:
     type: string
+    nullable: true
     description: >-
       The record's home: an absolute path on the server's machine, as
       the server uses it. `~/.varveio` unless `VARVE_HOME` says
-      otherwise.
+      otherwise. Null from a read-only server (*A read-only server*
+      in spec/api/schemas/Server.md), and from no other.
   own_machine:
     oneOf:
       - $ref: 'Machine.yaml'
@@ -28,7 +30,8 @@ properties:
       characters replaced by `-`. Null when that gives no valid slug
       that is free, in which case whatever needs the machine is
       refused with `SLUG_REQUIRED` until `updateRecordMachine` gives
-      it one. Null once the machine exists.
+      it one. Null once the machine exists, and always null from a
+      read-only server.
   server:
     $ref: 'Server.yaml'
   status:
@@ -67,3 +70,4 @@ example:
       - inventory.create
       - query.groups
       - file-patterns
+    read_only: false

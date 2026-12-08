@@ -1,0 +1,36 @@
+# serve-read-only-status: a server started with serve --read-only does not
+# say where it keeps its record. Through it, status -o json has a null
+# home_path, and the Record line shows the server's address alone. Its
+# record has no machine yet, and status does not offer machine mounts,
+# which the server refuses.
+
+cp $SCENARIO_HELPERS/serve-read-only-token.sh token.sh
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+
+freeport PORT
+[!windows] varve serve --read-only --listen 127.0.0.1:$PORT &
+[windows] varve serve --read-only --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+exec sh token.sh
+capture TOKEN_FILE stdout
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$TOKEN_FILE
+
+varve status -o json
+empty stderr
+cp stdout status.json
+exec jq -e 'has("home_path") and .home_path == null' status.json
+exec jq -e '.server.read_only == true' status.json
+
+varve status
+empty stderr
+cmpvars stdout want/status.txt PORT
+interrupt
+
+-- want/status.txt --
+Record:   http://127.0.0.1:@PORT@
+Machine:  none yet
+Here:     not in a recorded Filesystem
+Record contains 0 Filesystems, 1 Bucket, 1 registered path
+Measurements:  1 never-refreshed registered path (see varve find --refresh-status never)

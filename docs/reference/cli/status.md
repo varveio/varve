@@ -46,7 +46,7 @@ It calls [`getRecord`](../api.md#getrecord).
 
 Formats: `table` and `json` ([output formats](../output-formats.md)).
 
-- Record: `home_path`; through a server, followed by ` at ` and the endpoint
+- Record: `home_path`; through a server, followed by ` at ` and the endpoint.
 - Machine: Name of the record's own machine.
 - Here: Address of your current folder in the record.
 - ID: When the current folder is placed, show the storage’s external ID, as in `storage show`.

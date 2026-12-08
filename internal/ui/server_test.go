@@ -350,6 +350,26 @@ func TestRunNoAuthPrintsBareURLAndWarning(t *testing.T) {
 	}
 }
 
+// TestRunNoAuthReadOnlyWarnsOfReads warns, for a read-only record served
+// without authentication, of what is read and not of what is changed.
+func TestRunNoAuthReadOnlyWarnsOfReads(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var output bytes.Buffer
+
+	err := run(ctx, nil, &output, Options{NoOpen: true, NoAuth: true, ReadOnly: true}, runtimeDependencies{
+		listen: net.Listen,
+		open:   func(string) error { return nil },
+		now:    time.Now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "can read everything the record holds") || strings.Contains(output.String(), "change the record") {
+		t.Fatalf("stderr = %q", output.String())
+	}
+}
+
 func TestRunDefaultListenFallsBackWhenDefaultPortIsTaken(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

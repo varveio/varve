@@ -692,6 +692,7 @@ The [HTTP error table](../../api/v1/openapi/components/schemas/ErrorCode.yaml) g
 | `INVALID_INVENTORY` | 400 |
 | `UNAUTHORIZED` | 401 |
 | `FORBIDDEN` | 403 |
+| `READ_ONLY` | 403 |
 | `NOT_FOUND` | 404 |
 | `STORAGE_NOT_FOUND` | 404 |
 | `MACHINE_NOT_FOUND` | 404 |

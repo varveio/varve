@@ -92,12 +92,18 @@ func TestServeListenRequiresTokenForV1Read(t *testing.T) {
 			Logger: slog.New(slog.NewTextHandler(&serverOutput, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		})
 	}()
-	defer func() {
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
 		cancel()
 		if err := <-done; err != nil {
 			t.Error(err)
 		}
-	}()
+	}
+	defer stop()
 
 	announcement := regexp.MustCompile(`listening on http://(127\.0\.0\.1:\d+); token in (\S+)\n`)
 	var match []string
@@ -136,6 +142,15 @@ func TestServeListenRequiresTokenForV1Read(t *testing.T) {
 		t.Error("server printed the token")
 	}
 
+	// The token of a server that is not read-only is kept in its home,
+	// serve-token, for the next one: stopping the server leaves it there.
+	if tokenPath != filepath.Join(string(home), "serve-token") {
+		t.Errorf("token in %s, want serve-token in the home", tokenPath)
+	}
+	stop()
+	if kept, err := os.ReadFile(tokenPath); err != nil || string(kept) != string(content) {
+		t.Errorf("the home's token after the server stopped = %q, %v; want it as it was", kept, err)
+	}
 }
 
 func waitForSocket(t *testing.T, socketPath string) {
@@ -227,4 +242,99 @@ func TestServeAnnounces(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestServeReadOnlyListenKeepsItsTokenOutOfTheHome serves a record
+// read-only with --listen, on a home with no serve-token and on one with
+// the token of a server that is not read-only. The listener's token is its
+// own: its file is outside the home, beside the socket in its owner-only
+// folder, and is gone once the server stops, the
+// home's token is refused, and the home's files are left as they were.
+func TestServeReadOnlyListenKeepsItsTokenOutOfTheHome(t *testing.T) {
+	skipUnixSocket(t)
+	for _, homeToken := range []bool{false, true} {
+		home, _ := seedHome(t)
+		t.Setenv("VARVE_HOME", string(home))
+		homeSecret := strings.Repeat("ab", 32)
+		if homeToken {
+			if err := os.WriteFile(filepath.Join(string(home), "serve-token"), []byte(homeSecret+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before, err := os.ReadDir(string(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		socketPath := filepath.Join(testtemp.SocketDirectory(t), "varve.sock")
+		var serverOutput lockedBuffer
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			done <- serve(ctx, cli.ServeOptions{Socket: socketPath, Listen: "127.0.0.1:0", ReadOnly: true, Stderr: &serverOutput})
+		}()
+
+		announcement := regexp.MustCompile(`listening on http://(127\.0\.0\.1:\d+); token in (\S+)\n`)
+		var match []string
+		for deadline := time.Now().Add(10 * time.Second); match == nil; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				cancel()
+				t.Fatalf("serve did not announce its listener: %q", serverOutput.String())
+			}
+			match = announcement.FindStringSubmatch(serverOutput.String())
+		}
+		endpoint, tokenPath := "http://"+match[1], match[2]
+		if relative, err := filepath.Rel(string(home), tokenPath); err == nil && filepath.IsLocal(relative) {
+			t.Errorf("home token %v: the read-only listener's token is in the home: %s", homeToken, tokenPath)
+		}
+		if filepath.Dir(tokenPath) != filepath.Dir(socketPath) {
+			t.Errorf("home token %v: the read-only listener's token is in %s, want it beside the socket in %s", homeToken, filepath.Dir(tokenPath), filepath.Dir(socketPath))
+		}
+		content, err := os.ReadFile(tokenPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secret := strings.TrimSpace(string(content))
+
+		remote, err := apiclient.Remote(endpoint+"/api/v1", http.DefaultClient)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, presented := range []string{secret, homeSecret} {
+			_, err := remote.GetPathWithResponse(ctx, "work", &apiv1.GetPathParams{Path: ""}, func(_ context.Context, r *http.Request) error {
+				r.Header.Set("Authorization", "Bearer "+presented)
+				return nil
+			})
+			var failure *apierr.Error
+			if presented == secret && err != nil {
+				t.Errorf("home token %v: read with the listener's token = %v", homeToken, err)
+			}
+			if presented == homeSecret && (!errors.As(err, &failure) || failure.Code() != apierr.CodeUnauthorized) {
+				t.Errorf("home token %v: read with the home's token = %v, want UNAUTHORIZED", homeToken, err)
+			}
+		}
+
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(tokenPath); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("home token %v: the listener's token file outlives the server: %v", homeToken, err)
+		}
+		after, err := os.ReadDir(string(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if names(after) != names(before) {
+			t.Errorf("home token %v: home = %s, want %s", homeToken, names(after), names(before))
+		}
+	}
+}
+
+func names(entries []os.DirEntry) string {
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return strings.Join(names, " ")
 }

@@ -508,10 +508,11 @@ func inventoryUseFields(receipt *apiv1.InventoryUse) []field {
 		return nil
 	}
 
-	lines := []field{
-		{"Inventory location", printable(receipt.Location)},
-		{"Inventory digest", printable(string(receipt.ManifestDigest))},
+	var lines []field
+	if receipt.Location != nil {
+		lines = append(lines, field{"Inventory location", printable(*receipt.Location)})
 	}
+	lines = append(lines, field{"Inventory digest", printable(string(receipt.ManifestDigest))})
 	if receipt.PublishedAt != nil {
 		lines = append(lines, field{"Inventory published", lineTime(*receipt.PublishedAt)})
 	}

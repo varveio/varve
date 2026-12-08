@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sync"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/sqlite/childsqlc"
 	_ "modernc.org/sqlite"
 )
@@ -187,6 +189,56 @@ func openRead(ctx context.Context, path string) (*Store, bool, error) {
 	defer func() { _ = lock.Unlock() }()
 
 	return openReadAfterMigrationLock(ctx, path)
+}
+
+// OpenReadOnly opens an existing database for reading only, as a
+// read-only server reads it. Unlike OpenRead, it takes no migration lock,
+// repairs no file mode and applies no migration: a database at any schema
+// version but the one this binary writes, an empty one included, is
+// refused and left as it is. A missing database is not created. SQLite can
+// still create an empty write-ahead log and its index beside a database
+// that has none, as any read of the database can; in a folder it cannot
+// write, a database without them is refused, saying so.
+func OpenReadOnly(ctx context.Context, path string) (*Store, bool, error) {
+	store, exists, err := openReadOnly(ctx, path)
+	if folderRefusal(err) && missingSidecar(path) {
+		message := fmt.Sprintf("the record %s cannot be opened read-only: a read of it needs %s-wal and %s-shm beside it, and its folder holds neither and cannot be written to create them. Create both files there, or open the record once where its folder is writable", path, filepath.Base(path), filepath.Base(path))
+		return nil, exists, apierr.Wrap(apierr.CodeUnavailable, message, nil, recordFailure{err})
+	}
+	return store, exists, classifyRecordError(err, path)
+}
+
+// missingSidecar reports whether the write-ahead log or its index is not
+// beside the database at path.
+func missingSidecar(path string) bool {
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Lstat(path + suffix); errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+	}
+	return false
+}
+
+func openReadOnly(ctx context.Context, path string) (*Store, bool, error) {
+	db, exists, version, err := openValidatedRead(ctx, path)
+	if err != nil || !exists {
+		return nil, exists, err
+	}
+	if version == 0 {
+		return nil, true, errors.Join(
+			fmt.Errorf("database %s holds no record yet: no open has finished it, and a read-only server finishes none. Open it once without --read-only", path),
+			db.Close(),
+		)
+	}
+	if version != latestSchemaVersion {
+		return nil, true, errors.Join(
+			fmt.Errorf("database %s is at schema version %d, and a read-only server reads only version %d", path, version, latestSchemaVersion),
+			db.Close(),
+		)
+	}
+
+	store, err := newStore(ctx, db)
+	return store, true, err
 }
 
 // Close releases the database connection.

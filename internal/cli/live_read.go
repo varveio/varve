@@ -36,8 +36,11 @@ func (flags *liveReadFlags) add(command *cobra.Command) {
 	stringFlag(command, &flags.duration, "max-duration", "", formDuration, "Stop a live listing after this long")
 }
 
-func (flags liveReadFlags) params(at resolved) (*apiv1.Source, *int, error) {
-	live := flags.force || flags.anonymous || at.storage.InventoryID == nil
+// params are the source and time limit of a read of at: live when a flag
+// asks for it or when noInventoryLive says a read of a storage with no
+// inventory in use is live (session.noInventoryLive).
+func (flags liveReadFlags) params(at resolved, noInventoryLive bool) (*apiv1.Source, *int, error) {
+	live := flags.force || flags.anonymous || noInventoryLive
 	if !live {
 		if flags.duration != "" {
 			return nil, nil, mistakef("--max-duration needs a live read")
@@ -77,10 +80,36 @@ func (s *session) liveReadContext(ctx context.Context, at resolved, live bool, i
 	return ctx, progress.end
 }
 
+// readingLive reports whether the command reads its target live: a flag
+// asks for it, or noInventoryLive says so of the target.
 func (s *session) readingLive() bool {
 	live, _ := s.command.Flags().GetBool("live")
 	anonymous, _ := s.command.Flags().GetBool("anonymous")
-	return live || anonymous || s.target != nil && s.target.storage.InventoryID == nil
+	return live || anonymous || s.target != nil && s.noInventoryLive(s.command.Context(), *s.target)
+}
+
+// noInventoryLive reports whether ls, du or summary reads at live when no
+// flag names a source: when its storage has no inventory in use, unless
+// the server is read-only (serverReadOnly). A read-only server reads no
+// storage live, so it is sent no source and answers INVENTORY_REQUIRED,
+// with steps that work there
+// (spec/cli/the-inventory-first-and-live-by-name.md).
+func (s *session) noInventoryLive(ctx context.Context, at resolved) bool {
+	return at.storage.InventoryID == nil && !s.serverReadOnly(ctx)
+}
+
+// serverReadOnly reports whether the commands of this session reach a
+// read-only server. Only a server at an endpoint can be read-only: only
+// there is the record read, once for the session (getRecord). A server
+// that does not answer that read is taken not to be read-only: the read
+// that follows reports its own failure.
+func (s *session) serverReadOnly(ctx context.Context) bool {
+	if s.endpoint == "" {
+		return false
+	}
+
+	record, err := s.getRecord(ctx)
+	return err == nil && record.Server.ReadOnly
 }
 
 func (s *session) liveReadRefusal(at resolved, word string, err error) error {

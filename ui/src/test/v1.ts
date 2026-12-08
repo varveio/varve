@@ -75,7 +75,7 @@ export const labAWS = {
   updated_at: "2026-11-19T11:40:55.018334671Z",
 } satisfies CloudAccount;
 
-export const record = { home_path: "/home/dana/.varveio", own_machine: devbox, default_machine_slug: null, server: { features: [] } } satisfies RecordInfo;
+export const record = { home_path: "/home/dana/.varveio", own_machine: devbox, default_machine_slug: null, server: { features: [], read_only: false } } satisfies RecordInfo;
 
 /** archiveRoot is the root of archive, refreshed from its inventory. */
 export const archiveRoot = {

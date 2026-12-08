@@ -28,6 +28,7 @@ With it off, a read that would be live fails with
 `INVENTORY_REQUIRED` and never falls back to the inventory. A new
 storage has it on. Existing storage keeps its stored setting.
 Live Bucket listings require credentials unless anonymous and may incur request charges.
+A read-only server reports the stored setting, as any server does, and reads nothing live, which its `features` say (`Server`, *A read-only server* in spec/api/schemas/Server.md).
 
 **Live or the inventory.** What a storage holds is read from
 one of two sources (`Source`): `live`, the storage itself,
@@ -36,7 +37,9 @@ operation says which source it takes when the request names none:
 `listEntries`, `getUsage`, `getFilePatterns`, `refreshPath`,
 and `registerPath` for the first observation of a path.
 However a supported source was chosen, it is checked by this one
-rule, in this order, and a source that fails is never replaced by the other:
+rule, in this order, and a source that fails is never replaced by the other.
+A read-only server refuses `live` that a request asks for with
+`READ_ONLY` before any of these checks:
 
 1. `inventory` needs an inventory in use. Without one the
    request is refused with `INVENTORY_REQUIRED` and the

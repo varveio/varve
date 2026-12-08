@@ -1063,6 +1063,7 @@ export interface components {
          *     | `INVALID_INVENTORY` | 400 | The listing named for import cannot be an inventory of the storage; `importInventory` lists the reasons | `storage_id`, `location`, `reason` |
          *     | `UNAUTHORIZED` | 401 | No valid credential | |
          *     | `FORBIDDEN` | 403 | The credential does not allow this | |
+         *     | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
          *     | `NOT_FOUND` | 404 | No such route | |
          *     | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage` |
          *     | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
@@ -1099,7 +1100,7 @@ export interface components {
          * @example PATH_NOT_REGISTERED
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "FILE_PATTERNS_TIME_LIMIT" | "FILE_PATTERNS_ROW_LIMIT" | "LISTING_FAILED" | "CANCELLED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "FILE_PATTERNS_TIME_LIMIT" | "FILE_PATTERNS_ROW_LIMIT" | "LISTING_FAILED" | "CANCELLED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
         /**
          * Format: date-time
          * @description An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
@@ -4427,8 +4428,8 @@ export interface components {
         AzureRedundancy: "LRS" | "ZRS" | "GRS" | "RA-GRS" | "GZRS" | "RA-GZRS";
         /** @description Experimental. The receipt of the inventory a storage has in use, as it was put in use: where its files are, which listing they are and since when it is read. Which inventory it is, is `Storage.inventory_id` beside the receipt, the one place that says so; the receipt does not repeat it. */
         InventoryUse: {
-            /** @description Where the inventory's files are: the inventory's `Inventory.location`, in the one form and by the rules that member states for a managed and for an external inventory. */
-            location: string;
+            /** @description Where the inventory's files are: the inventory's `Inventory.location`, in the one form and by the rules that member states for a managed and for an external inventory. Null from a read-only server, as that member is. */
+            location: string | null;
             /** @description The digest of the listing's manifest, its `InventoryResult.manifest_digest`. */
             manifest_digest: components["schemas"]["ManifestDigest"];
             /** @description When the maker of the listing published it, by the maker's clock, as the listing's manifest records it: for a managed inventory the server's own lister, when it published the result (`InventoryProgress.phase`, `publishing`); for an external one whoever made the listing, on their machine. Null when the manifest records no such time. It is not `Inventory.finished_at`, which is the record's clock when the inventory was completed or imported, and it is not `put_in_use_at`. A live read of a folder or prefix written into a managed inventory in use (`refreshPath`) moves it to when the inventory's new version was published. */
@@ -5075,22 +5076,23 @@ export interface components {
          *           "inventory.create",
          *           "query.groups",
          *           "file-patterns"
-         *         ]
+         *         ],
+         *         "read_only": false
          *       }
          *     }
          */
         Record: {
-            /** @description The record's home: an absolute path on the server's machine, as the server uses it. `~/.varveio` unless `VARVE_HOME` says otherwise. */
-            home_path: string;
+            /** @description The record's home: an absolute path on the server's machine, as the server uses it. `~/.varveio` unless `VARVE_HOME` says otherwise. Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), and from no other. */
+            home_path: string | null;
             /** @description The record's own machine; null until something needs it, which is the first Filesystem added or `updateRecordMachine`. */
             own_machine: (components["schemas"]["Machine"] | components["schemas"]["NullValue"]) | null;
-            /** @description While `own_machine` is null: the slug it would be given now, which is the host's name in lowercase with every run of other characters replaced by `-`. Null when that gives no valid slug that is free, in which case whatever needs the machine is refused with `SLUG_REQUIRED` until `updateRecordMachine` gives it one. Null once the machine exists. */
+            /** @description While `own_machine` is null: the slug it would be given now, which is the host's name in lowercase with every run of other characters replaced by `-`. Null when that gives no valid slug that is free, in which case whatever needs the machine is refused with `SLUG_REQUIRED` until `updateRecordMachine` gives it one. Null once the machine exists, and always null from a read-only server. */
             default_machine_slug: string | null;
             server: components["schemas"]["Server"];
             /** @description The status of the record. Given only in the answer to a request with `view=status` (`getRecord`, *The status view* in spec/api/getRecord.md); the answer to any other request has no such member. Experimental. */
             status?: components["schemas"]["RecordStatus"];
         };
-        /** @description The server that answers: what it can do (`features`) and, as `varve version` prints it, which build it is. The build members are experimental. */
+        /** @description The server that answers: what it can do (`features`), whether it is read-only (`read_only`) and, as `varve version` prints it, which build it is. The build members are experimental. */
         Server: {
             /**
              * @description What this server can do, as a list of names, for a client that
@@ -5109,6 +5111,19 @@ export interface components {
              *     ]
              */
             features: string[];
+            /**
+             * @description Whether the server was started read-only (`varve ui
+             *     --read-only`, `varve serve --read-only`). A read-only server
+             *     changes nothing in the record, writes nothing of its own in
+             *     the record's home, and reads no
+             *     storage and nothing of its machine for a request: it answers
+             *     from what the record holds, and refuses every other
+             *     operation with `READ_ONLY`. Always sent.
+             *
+             *     The full rules are in spec/api/schemas/Server.md#a-read-only-server, beside this file.
+             * @example false
+             */
+            read_only: boolean;
             /** @example varve */
             name?: string;
             version?: string;
@@ -5568,8 +5583,8 @@ export interface components {
             status: components["schemas"]["InventoryStatus"];
             /** @description True when this is the inventory its storage names in `Storage.inventory_id`, and false otherwise. The two are written together and never disagree. */
             in_use: boolean;
-            /** @description Where the listing's files are. For a managed inventory, the absolute path on the server's machine of its folder in Varve's record: `inventories`, the storage's ID and the inventory's ID, under the record's home. For an external one, the location it was imported from: an absolute path on the server's machine, or the URI of a key prefix, in the one form `importInventory` stores (*Store the location* in spec/api/importInventory-record.md). */
-            location: string;
+            /** @description Where the listing's files are. For a managed inventory, the absolute path on the server's machine of its folder in Varve's record: `inventories`, the storage's ID and the inventory's ID, under the record's home. For an external one, the location it was imported from: an absolute path on the server's machine, or the URI of a key prefix, in the one form `importInventory` stores (*Store the location* in spec/api/importInventory-record.md). Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), and from no other. */
+            location: string | null;
             /** @description Experimental. For an imported Filesystem folder, its path inside the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never the root, in the spelling the disk returned at import. For an imported Bucket key prefix, that prefix to the letter, ending in `/` (`importInventory`, *A listing of one prefix, imported* in spec/api/importInventory-prefix.md). It never changes. Null for a listing of the whole storage, and for no other. */
             scope_prefix?: string | null;
             /** @description True when a Bucket was listed without credentials, as asked or because its `Storage.anonymous` is true. False for a Filesystem and for an external inventory. */

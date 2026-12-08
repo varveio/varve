@@ -133,12 +133,18 @@ type composition struct {
 // (listingRoot).
 // Inventory browsing logs to logger, which may be nil.
 func compose(store *sqlite.Store, home Home, version string, logger *slog.Logger) composition {
+	return composeOver(store, store, thisMachine(version), home, version, logger)
+}
+
+// composeOver is compose with the service reading its storage through
+// repository, which reads store, and machine.
+func composeOver(store *sqlite.Store, repository storage.Repository, machine storage.Machine, home Home, version string, logger *slog.Logger) composition {
 	files := listingFiles{home: listingRoot(home)}
 	store.SetListingHome(string(files.home))
 	bucketChildren := newListingSource(store)
 	bucketChildren.recordHome = string(home)
 	bucketChildren.inventories.setLogger(logger)
-	service := storage.New(store, thisMachine(version), storage.Readers{
+	service := storage.New(repository, machine, storage.Readers{
 		Buckets:      bucketChildren,
 		Usages:       bucketChildren,
 		ListingFiles: files,

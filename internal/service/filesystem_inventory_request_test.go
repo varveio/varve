@@ -218,7 +218,7 @@ func TestFilesystemImportStaysExternal(t *testing.T) {
 	outside := refreshableDatasetAt(t, localFixture, root)
 	external, err := selected.importInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: outside})
 	item := external.Inventory
-	if err != nil || !external.Created || item.Ownership != apiv1.InventoryOwnershipExternal || item.Location != outside || !item.InUse || item.Result == nil {
+	if err != nil || !external.Created || item.Ownership != apiv1.InventoryOwnershipExternal || *item.Location != outside || !item.InUse || item.Result == nil {
 		t.Fatalf("external import = (%+v, %v)", external, err)
 	}
 

@@ -1,0 +1,35 @@
+# serve-read-only-write: a server started with serve --read-only refuses a
+# write with READ_ONLY for the operation, and the record is as it was.
+
+cp $SCENARIO_HELPERS/serve-read-only-token.sh token.sh
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve register archive:atlas/ --no-refresh --tag project=atlas
+
+freeport PORT
+[!windows] varve serve --read-only --listen 127.0.0.1:$PORT &
+[windows] varve serve --read-only --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+exec sh token.sh
+capture TOKEN_FILE stdout
+
+! varve tag archive:atlas/ project=other --endpoint http://127.0.0.1:$PORT --token-file $TOKEN_FILE -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "READ_ONLY" and .error.details == {reason: "operation"}'
+
+! varve storage add s3://example-other --slug other --s3-region eu-west-1 --endpoint http://127.0.0.1:$PORT --token-file $TOKEN_FILE -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "READ_ONLY" and .error.details == {reason: "operation"}'
+interrupt
+
+# Read without the server: the record holds what the scenario wrote.
+varve storage list -o json
+stdin stdout
+exec jq -e '[.items[].slug] == ["archive"]'
+varve show archive:atlas/ -o json
+stdin stdout
+exec jq -e '.tags == {project: "atlas"}'

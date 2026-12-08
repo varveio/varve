@@ -74,8 +74,12 @@ func (selected *Server) Run(ctx context.Context, serve func(context.Context, htt
 // Close stops every listing the server carries and then closes the
 // record, within listingStopAllowance and listingSettleAllowance of its
 // call (closeAfterListings); a listing not settled by then is named in
-// the error. A server calls it once Run has returned.
+// the error. A read-only server, which carries none, closes the record.
+// A server calls it once Run has returned.
 func (selected *Server) Close() error {
+	if selected.backend.ReadOnly {
+		return selected.closeRecord()
+	}
 	return closeAfterListings(selected.backend, selected.closeRecord)()
 }
 

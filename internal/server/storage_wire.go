@@ -52,7 +52,7 @@ func storageFromResource(resource storage.Resource) (apiv1.Storage, error) {
 
 func inventoryUseWire(handle storage.InventoryHandleRecord) *apiv1.InventoryUse {
 	receipt := &apiv1.InventoryUse{
-		Location:       handle.Location,
+		Location:       &handle.Location,
 		ManifestDigest: storage.ManifestDigest(handle.ManifestSHA256),
 		PutInUseAt:     timestamp(handle.AttachedAt),
 	}

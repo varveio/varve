@@ -38,6 +38,13 @@ type Backend struct {
 	// Build is the release stamp of the executable serving this backend.
 	Build BuildStamp
 
+	// ReadOnly refuses with READ_ONLY, before its handler runs, every
+	// operation that is not a read of the record (readOnlyAnswers) and
+	// every read that asks for a storage live. getRecord then reports
+	// read_only and no live.* or inventory.create feature; each storage
+	// is reported with its stored live_listing.
+	ReadOnly bool
+
 	// Service writes registered paths and owns their validation.
 	Service *storage.Service
 
@@ -103,7 +110,7 @@ func NewHandler(backend Backend) http.Handler {
 // logger.
 func NewLoggedHandler(backend Backend, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
-	strict := apiv1.NewStrictHandlerWithOptions(&operations{backend: backend}, nil, apiv1.StrictHTTPServerOptions{
+	strict := apiv1.NewStrictHandlerWithOptions(&operations{backend: backend}, strictMiddlewares(backend), apiv1.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  invalidRequest,
 		ResponseErrorHandlerFunc: operationError,
 	})
@@ -143,13 +150,20 @@ func NewLoggedHandler(backend Backend, logger *slog.Logger) http.Handler {
 		// the server's own writer, which closes the connection after a body
 		// over the budget; a refusal of the body is written through w, so a
 		// panic after it aborts the answer.
-		if _, pattern := mux.Handler(r); pattern != "/" {
-			if readBody(w, original, r, pattern) {
-				mux.ServeHTTP(w, r)
-			}
+		_, pattern := mux.Handler(r)
+		if pattern == "/" {
+			mux.ServeHTTP(w, r)
 			return
 		}
-		mux.ServeHTTP(w, r)
+		// A read-only server refuses an operation that cannot be a read
+		// once it is routed, and so before its body is read.
+		if backend.ReadOnly && !readOnlyRoute(pattern) {
+			writeError(w, errReadOnly)
+			return
+		}
+		if readBody(w, original, r, pattern) {
+			mux.ServeHTTP(w, r)
+		}
 	})
 }
 
