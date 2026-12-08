@@ -66,6 +66,18 @@ func (t *Time) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// Bind reads a query or path parameter by the rules of UnmarshalText,
+// which an empty value does not meet. The oapi-codegen runtime calls Bind
+// before its own conversions, which would find Time convertible to its
+// types.Date and read a bare date in place of an instant.
+func (t *Time) Bind(src string) error {
+	if err := t.UnmarshalText([]byte(src)); err != nil {
+		return errors.New("not an RFC 3339 date-time")
+	}
+
+	return nil
+}
+
 // writableYear says the year of utc has the four digits RFC 3339 writes.
 func writableYear(utc time.Time) bool {
 	return utc.Year() >= 0 && utc.Year() <= 9999

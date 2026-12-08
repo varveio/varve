@@ -72,6 +72,8 @@ func TestObjectSourcePinsAcrossSnapshots(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("AWS_ENDPOINT_URL_S3", server.URL)
+	// The server is plain HTTP; a CA bundle from the environment would make the SDK refuse its client.
+	t.Setenv("AWS_CA_BUNDLE", "")
 	t.Setenv("AWS_REGION", "us-east-1")
 	t.Setenv("AWS_ACCESS_KEY_ID", "fake-access")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "fake-secret")
