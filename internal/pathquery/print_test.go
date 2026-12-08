@@ -4,6 +4,7 @@
 package pathquery
 
 import (
+	"fmt"
 	"math/big"
 	"strconv"
 	"strings"
@@ -57,6 +58,8 @@ func writeNode(n node, to *strings.Builder) {
 		writeField(n.field, to)
 		to.WriteString(" " + n.operator + " ")
 		writeLiteral(n.bound, to)
+	default:
+		panic(fmt.Sprintf("pathquery: no printer for a %T node", n))
 	}
 }
 
@@ -125,7 +128,7 @@ func span(it item) (int, int) {
 		return it.start, it.end
 	case *groupNode:
 		return it.start, it.end
+	default:
+		panic(fmt.Sprintf("pathquery: no span for a %T item", it))
 	}
-
-	return -1, -1
 }

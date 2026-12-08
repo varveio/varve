@@ -635,6 +635,14 @@ it("reads a grouped table once, for the machine its filter names", async () => {
   expect(queries.filter((query) => query.group_by?.includes("project")).map((query) => query.filter)).toEqual([{ machine: { id: labbox.id } }]);
 });
 
+it("says no paths match a grouped scope that holds no storage, and shows no table", async () => {
+  const { queries } = renderRecord({ search: { machine: "gone", group: "t:project", measure: "paths" } });
+
+  expect(await screen.findByText(/No paths match these filters/)).toBeTruthy();
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(queries.filter((query) => query.group_by)).toEqual([]);
+});
+
 it("says a grouped search cannot be read, and shows no table", async () => {
   renderRecord({ search: { q: "atlas \\", group: "t:project", measure: "paths" } });
 

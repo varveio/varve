@@ -578,6 +578,8 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
   const qualification = !pending && !loadError && partialIndex;
   const listMessage = (content: ReactNode, alert = false) => <div className="record-message panel" role={alert ? "alert" : undefined}>{content}</div>;
   const unreadable = (queryFailure || barProblem) && listMessage(<>The search cannot be read, so no paths are listed. <Button variant="ghost" onClick={() => void navigate(withQuery(search, ""))}>Clear the search</Button></>);
+  // What the list and a grouped table say of a scope or filters that hold no path.
+  const empty = listMessage(<><p>{hasAnyFilters ? <>No paths match these filters. <Button onClick={clearFilters} variant="ghost">Clear all</Button></> : scope ? "Nothing is registered under this path." : "No registered paths yet."}</p>{!hasAnyFilters && !scope && storage.data?.length === 0 && <p>Run <code>{FIRST_FILESYSTEM_COMMAND}</code>, ask your agent to register meaningful output, or use the varve-survey skill for an existing full machine.</p>}</>);
   const canLoadMore = !pending && !loadError && Boolean(nextCursor);
   const inspected = inspector.row ? storageByID.get(inspector.row.storage_id) : undefined;
 
@@ -603,7 +605,7 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
         </>}
       />
     </div>
-    {group ? unreadable || <GroupTable answer={grouped} basis={hasFilesystems && !hasBuckets ? "allocated" : "length"} group={group} hrefFor={(next) => recordHref(next, base)} search={search} />
+    {group ? unreadable || (grouped.isSuccess && !grouped.data && empty) || <GroupTable answer={grouped} basis={hasFilesystems && !hasBuckets ? "allocated" : "length"} group={group} hrefFor={(next) => recordHref(next, base)} search={search} />
       // The column headings stick under the toolbar while the list fits; a list wider than the page scrolls sideways instead.
       : <section aria-labelledby="registered-paths-heading" data-testid="record-grid" className="path-list-grid" data-scrolls={gridScrolls || undefined} ref={setGrid} style={pathListStyle(columns)}>
       <div data-testid="record-list-panel" className="path-subgrid path-list-panel">
@@ -612,7 +614,7 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
         {pending ? <LoadingRows display={display} />
           : unreadable ? unreadable
           : loadError ? listMessage(<>The registered record could not be loaded. <Button variant="ghost" onClick={retryRecord}>Retry</Button></>, true)
-            : rows.length === 0 ? listMessage(<><p>{hasAnyFilters ? <>No paths match these filters. <Button onClick={clearFilters} variant="ghost">Clear all</Button></> : scope ? "Nothing is registered under this path." : "No registered paths yet."}</p>{!hasAnyFilters && !scope && storage.data?.length === 0 && <p>Run <code>{FIRST_FILESYSTEM_COMMAND}</code>, ask your agent to register meaningful output, or use the varve-survey skill for an existing full machine.</p>}</>)
+            : rows.length === 0 ? empty
               : <><AllRow columns={columns} filters={filters} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} total={total} />
                 <ul aria-label="Registered path list" className="path-subgrid m-0 p-0">
                   {rows.map((row) => <PathListRow columns={columns} links={links} compact={compact} detailsRef={inspector.detailsRef(row)} display={display} linkSearch={scope ? { inventory: search.inventory, view: "browse" } : undefined} key={rowKey(row)} onOpen={() => inspector.open(row)} onTag={addTag} row={row} selected={inspector.isSelected(row)} terms={terms} visiblePath={scope ? pathInsideScope(row.path, scope) : row.path || row.rootName || row.storageName} />)}

@@ -139,14 +139,16 @@ func TestQueryPathsMatchesTheSameInEachRead(t *testing.T) {
 			}
 			return strings.Join(names, ",")
 		}
-		if body := `{"filter":{` + filter + `},"limit":1000}`; listed(body) != test.paths {
-			t.Errorf("%s = %s, want %s", body, listed(body), test.paths)
+		body := `{"filter":{` + filter + `},"limit":1000}`
+		if got := listed(body); got != test.paths {
+			t.Errorf("%s = %s, want %s", body, got, test.paths)
 		}
-		if body := `{"filter":{` + filter + `},"sort":"file_size","direction":"desc","limit":1000}`; listed(body) != test.largest {
-			t.Errorf("%s = %s, want %s", body, listed(body), test.largest)
+		body = `{"filter":{` + filter + `},"sort":"file_size","direction":"desc","limit":1000}`
+		if got := listed(body); got != test.largest {
+			t.Errorf("%s = %s, want %s", body, got, test.largest)
 		}
 
-		body := `{"filter":{` + filter + `},"include":["summary"],"group_figures":"record"}`
+		body = `{"filter":{` + filter + `},"include":["summary"],"group_figures":"record"}`
 		if summary := record.query(t, body); summary.Total != total || summary.Summary.PathCount != total {
 			t.Errorf("%s: total %d, summary counts %d, want %d", body, summary.Total, summary.Summary.PathCount, total)
 		}

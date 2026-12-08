@@ -5,8 +5,8 @@ import { KEY } from "./fields";
  * `PathFilter.query`: `env:prod @task.exit-code:137,143 -stage:tmp size:>1GiB sigma`. The server
  * reads it (api/v1/spec/api/schemas/PathFilter.md#query); the browser only finds where each item
  * of its top level starts and ends, which field a term names and the text of its match. Chips say
- * the items by these tokens, and the pickers, the fold of old URLs and the sent text rewrite items
- * in place by them, so their spans must agree with the golden table,
+ * the items by these tokens, and the pickers and the sent text rewrite items in place by them, so
+ * their spans must agree with the golden table,
  * `api/v1/spec/api/filter-query.golden.json`.
  */
 
