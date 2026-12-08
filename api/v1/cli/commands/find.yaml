@@ -27,71 +27,76 @@
         short: t
         value: KEY=VALUE
         repeatable: true
-        sends: 'filter.effective_tags.KEY, the values given for one key in one list'
+        sends: 'the term KEY:"VALUE" in filter.query; the values given for one key in one term'
         help: Only paths the tag applies to, inherited or set
-      - name: own-tag
+      - name: direct-tag
         value: KEY=VALUE
         repeatable: true
-        sends: 'filter.tags.KEY, the values given for one key in one list'
-        help: Only paths the tag is set on
+        sends: 'the term direct:KEY:"VALUE"'
+        help: Only paths the tag is set on directly
       - name: missing-tag
         value: KEY
         repeatable: true
-        sends: filter.missing_tags
+        sends: 'the term -KEY:*'
         help: Only paths no value of KEY applies to
       - name: refresh-status
         value: STATUS
+        one_of: [never, absent, truncated, full]
         repeatable: true
-        sends: filter.observation_status
+        sends: 'the term refresh:STATUS; several in one term'
         help: 'Only paths whose last refresh is: never, absent, truncated or full'
       - name: min-size
         value: SIZE
-        sends: filter.shown_bytes.gte
+        sends: 'size:>=BYTES'
         help: 'Only paths of at least SIZE: on disk for a Filesystem'
       - name: max-size
         value: SIZE
-        sends: 'filter.shown_bytes.lt, one byte more than SIZE'
+        sends: 'size:<=BYTES'
         help: 'Only paths of at most SIZE: on disk for a Filesystem'
       - name: min-file-size
         value: SIZE
-        sends: filter.size_bytes.gte
+        sends: 'file_size:>=BYTES'
         help: Only paths whose files add up to at least SIZE
       - name: max-file-size
         value: SIZE
-        sends: 'filter.size_bytes.lt, one byte more than SIZE'
+        sends: 'file_size:<=BYTES'
         help: Only paths whose files add up to at most SIZE
       - name: registered-since
         value: TIME
-        sends: filter.registered_at.gte
+        sends: 'registered:>=TIME, TIME as an RFC 3339 instant'
         help: Only paths registered at or after TIME
       - name: registered-before
         value: TIME
-        sends: filter.registered_at.lt
+        sends: 'registered:<TIME, TIME as an RFC 3339 instant'
         help: Only paths registered before TIME
       - name: refreshed-since
         value: TIME
-        sends: filter.observed_at.gte
+        sends: 'refreshed:>=TIME, TIME as an RFC 3339 instant'
         help: Only paths refreshed at or after TIME
       - name: refreshed-before
         value: TIME
-        sends: filter.observed_at.lt
+        sends: 'refreshed:<TIME, TIME as an RFC 3339 instant'
         help: Only paths last refreshed before TIME
       - name: modified-since
         value: TIME
-        sends: filter.last_modified_at.gte
+        sends: 'modified:>=TIME, TIME as an RFC 3339 instant'
         help: Only paths with a file modified at or after TIME
       - name: modified-before
         value: TIME
-        sends: filter.last_modified_at.lt
+        sends: 'modified:<TIME, TIME as an RFC 3339 instant'
         help: Only paths with no file modified at or after TIME
       - name: include-varve
         sends: 'filter.include_varve: true'
         help: Also the folders Varve registers for itself
+      - name: query
+        short: q
+        value: QUERY
+        sends: 'filter.query, after the terms the other flags write'
+        help: 'Only paths that meet a query: env:prod @exit-code:137,143 size:>1GiB'
       - name: sort
         value: FIELD
-        one_of: [path, registered, refreshed, size, on-disk, file-size, files, modified]
-        sends: 'Orders matching paths by the selected field. [Rules](spec/cli/commands/find-columns.md#the-sort-flag).'
-        help: 'Order by: path, registered, refreshed, size, on-disk, file-size, files or modified'
+        sends: 'sort: FIELD, as typed. [Rules](spec/cli/commands/find-columns.md#the-sort-flag).'
+        help: 'Order by: path, size, file_size, on_disk, files, modified, registered, refreshed, a tag KEY or @KEY'
       - name: reverse
         sends: 'direction: desc'
         help: Reverse the sort order
@@ -104,12 +109,12 @@
         help: 'Show totals by tag value'
       - name: group-sort
         value: FIELD
-        one_of: [size, file-size, files, paths]
-        sends: 'Orders tag values by the chosen measure. [Rules](spec/cli/commands/find-columns.md#the-group-sort-flag).'
+        one_of: [size, on_disk, file_size, files, paths]
+        sends: 'group_sort: FIELD, as typed. [Rules](spec/cli/commands/find-columns.md#the-group-sort-flag).'
         needs: group-by
         experimental: true
         requires_capabilities: [query.groups]
-        help: 'Sort tag values by size, file-size, files or paths'
+        help: 'Sort tag values by size, on_disk, file_size, files or paths'
       - name: group-limit
         value: N
         sends: group_limit

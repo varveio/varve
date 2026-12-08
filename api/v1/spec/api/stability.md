@@ -81,7 +81,7 @@ Each part in the right column is experimental in this release. The left column i
 | the usage, experimental whole | its parts and the usage of a machine (`getMachineUsage`), their parameters `include`, `tag`, `size_band`, `extension`, `modified_at_gte`, `modified_at_lt` and `resolution`, and every schema they alone answer (`UsagePart`, `UsageParts` and the schemas of its members, `UsageAddress`, `MeasuredSpace`, `MachineUsage`, `FilesystemInventory`, `UncountedFilesystems`); in the usage report itself `direct.estimated_storage_cost`, and `raw_key`, `display_name` and `issue` of a child |
 | `getRecord` without `view` | the status view: `view` and its parameters `location`, `include`, `under` and `tag`, `Record.status`, and the schemas the view alone takes or answers (`RecordView`, `RecordStatus`, `RecordLocation`, `RecordScope`); the build members of `Server` (`name`, `version`, `commit`, `built_at`, `api_version`) |
 | `listPaths` in path order | `sort` and `direction` |
-| `PathSort` | `PathListSort`, the order `listPaths` takes, whose values `kind` and `tags` `PathSort` does not have |
+| `PathSort` by a built-in word | `PathSort` by a tag `KEY` or an attribute `@KEY`; `PathListSort`, the order `listPaths` takes, whose values `kind` and `tags` `PathSort` does not have |
 | `EntrySort`: `name`, `kind`, `size_bytes`, `file_count`, `last_modified_at`, `allocated_bytes`, `shown_bytes` | its values `registered_at`, `issue` and `tags` |
 | `listEntries` | `Entry.estimated_storage_cost`, `Entry.effective_tags`, `EntryPage.pricing`, and `reason` in the details of its `INVALID_PATH` |
 | `listTagValues` under the basis `set` | `basis`, and its value `effective` |

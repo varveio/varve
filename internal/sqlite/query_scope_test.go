@@ -81,8 +81,7 @@ func TestScopedEffectiveTagsMatchUnscopedPopulation(t *testing.T) {
 					scope = "a/"
 					want = []string{"", "a/", "a//", "a/b", "a/b/"}
 				}
-				filter := newEffectiveTagFilter(map[string][]string{"project": {"alpha"}, "team": {"core"}})
-				direct, err := loadFilterTags(ctx, tx, resources[0], filter, &scope)
+				direct, err := loadFilterTags(ctx, tx, resources[0], []string{"project", "team"}, &scope)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -118,8 +118,8 @@ In table and wide output, `search` with no row and `--group-by` with no value to
 
 ## Match a measured size
 
-Compare a size bound with the figure the refresh measured, whatever the coverage ([`PathFilter.size_bytes` and `PathFilter.shown_bytes`](../../../openapi/components/schemas/PathFilter.yaml)).
-A size flag sends its bound and nothing else, with no `filter.observation_status`.
+Compare a size bound with the figure the refresh measured, whatever the coverage (the `size` and `file_size` fields of [`PathFilter.query`](../../api/schemas/PathFilter.md#query)).
+A size flag writes its bound and nothing else, with no `refresh:` term.
 For a path measured in part, match the figure so far. The row of any path measured in part shows that its figure is a [lower bound](../output-human.md#lower-bounds).
 
 Suppose `varve refresh TARGET --max-entries 5` left a folder at `≥28 B`.
@@ -136,16 +136,42 @@ With the same bound and `--refresh-status truncated`, find returns the folder.
 
 ## Choose the size to filter or sort by
 
-`--min-size`, `--max-size` and `--sort size` use the figure the row shows (`shown_bytes` of [`PathFilter`](../../../openapi/components/schemas/PathFilter.yaml) and [`PathSort`](../../api/schemas/PathSort.md)).
+`--min-size`, `--max-size` and `--sort size` use the figure the row shows (the field `size` of [`PathFilter.query`](../../api/schemas/PathFilter.md#query) and [`PathSort`](../../api/schemas/PathSort.md)).
 For a Filesystem path that figure is space on disk. For a Bucket path it is size.
 
-`--sort on-disk` is the same as `--sort size`.
-`--min-file-size`, `--max-file-size` and `--sort file-size` use the length (`size_bytes`) on every storage.
+`--sort on_disk` is the space on disk alone, so a Bucket's paths, which have none, come last.
+`--min-file-size`, `--max-file-size` and `--sort file_size` use the length (`file_size`) on every storage.
 
 `varve find --min-size 1GiB --sort size` prints the paths that take at least 1 GiB on disk and the objects and key prefixes of at least 1 GiB.
 It prints the smallest first.
 
 A path of a Filesystem whose space on disk is not known is found by no size flag, and `--sort size` puts it last, either way round.
+
+## Write the filter flags as a query
+
+Each filter flag writes a term of [`PathFilter.query`](../../api/schemas/PathFilter.md#query), and the server reads the terms as it reads any query.
+The terms go in the order of the flags, with a space between them; `--query` follows them, in parentheses when its top level is joined by `OR`.
+Values are written in double quotes, so they are read to the letter.
+
+| Flag | Term |
+|---|---|
+| `--tag KEY=VALUE` | `KEY:"VALUE"`, the values given for one key in one term, as `KEY:"V1","V2"` |
+| `--direct-tag KEY=VALUE` | `direct:KEY:"VALUE"` |
+| `--missing-tag KEY` | `-KEY:*` |
+| `--refresh-status STATUS` | `refresh:STATUS`, several in one term, as `refresh:never,absent` |
+| `--min-size SIZE`, `--max-size SIZE` | `size:>=BYTES`, `size:<=BYTES` |
+| `--min-file-size SIZE`, `--max-file-size SIZE` | `file_size:>=BYTES`, `file_size:<=BYTES` |
+| `--registered-since TIME`, `--registered-before TIME` | `registered:>=TIME`, `registered:<TIME`, TIME as an RFC 3339 instant |
+| `--refreshed-since TIME`, `--refreshed-before TIME` | `refreshed:>=TIME`, `refreshed:<TIME` |
+| `--modified-since TIME`, `--modified-before TIME` | `modified:>=TIME`, `modified:<TIME` |
+| `search` TERM | the TERM in double quotes, as free text, before the flags' terms |
+
+A key that is a reserved word is quoted, as `"size":"big"`.
+Before any text is written, a key of `--tag`, `--direct-tag` or `--missing-tag` the record does not read, an empty value and a status not one of the four are refused as usage errors.
+`--query` is read alone first: a query that cannot be read is refused as the server refuses `filter.query`, with the position in the text typed.
+A query that starts with `-` is read as the flag's value: `-q -area:work` and `-q=-area:work` both work.
+
+`varve tag` sets a tag directly; `find --tag` matches wherever it applies; `find --direct-tag` matches only where it was set.
 
 ## The TARGET argument
 

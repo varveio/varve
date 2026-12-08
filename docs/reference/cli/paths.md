@@ -34,7 +34,7 @@ varve paths [TARGET]
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--nearest` | Only the first registered path on each branch below TARGET. |
 | `--reverse` | Reverse the sort order. Experimental. |
-| `--sort FIELD` | Order by: path, registered, refreshed, size, on-disk, file-size, files, modified, kind or tags; kind and tags with --nearest. Experimental. One of `path`, `registered`, `refreshed`, `size`, `on-disk`, `file-size`, `files`, `modified`, `kind` or `tags`. |
+| `--sort FIELD` | Order by: path, registered, refreshed, size, on_disk, file_size, files, modified, kind or tags; kind and tags with --nearest. Experimental. One of `path`, `registered`, `refreshed`, `size`, `on_disk`, `file_size`, `files`, `modified`, `kind` or `tags`. |
 
 - `--limit` and `--all` cannot be used together.
 
@@ -59,7 +59,7 @@ varve paths [TARGET]
 
 - `TARGET`: Limits the list to registered paths within the selected scope.
 - `--nearest`: Lists the first registered path on each branch below the target.
-- `--sort`: Selects the sort field for registered paths.
+- `--sort`: sort: FIELD, as typed.
 
 ## Output
 

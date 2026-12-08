@@ -20,12 +20,10 @@ func TestFalseSwitchFlagRules(t *testing.T) {
 		{[]string{"ls", "work:", "--limit=1", "--all=false"}, 0, ""},
 		{[]string{"ls", "work:", "--reverse=false"}, 0, ""},
 		{[]string{"paths", "work:", "--sort", "kind"}, 2, `--sort kind needs --nearest`},
-		{[]string{"paths", "work:", "--sort", "issue"}, 2, `--sort needs path, registered, refreshed, size, on-disk, file-size, files, modified, kind or tags, got "issue"`},
+		{[]string{"paths", "work:", "--sort", "issue"}, 2, `--sort needs path, registered, refreshed, size, on_disk, file_size, files, modified, kind or tags, got "issue"`},
 		{[]string{"paths", "work:", "--nearest", "--reverse=false"}, 0, ""},
-		{[]string{"find", "--sort", "allocated"}, 2, `--sort needs path, registered, refreshed, size, on-disk, file-size, files or modified, got "allocated"`},
-		{[]string{"search", "x", "--sort", "allocated"}, 2, `--sort needs path, registered, refreshed, size, on-disk, file-size, files or modified, got "allocated"`},
-		{[]string{"paths", "--sort", "allocated"}, 2, `--sort needs path, registered, refreshed, size, on-disk, file-size, files, modified, kind or tags, got "allocated"`},
-		{[]string{"paths", "--sort", "name"}, 2, `--sort needs path, registered, refreshed, size, on-disk, file-size, files, modified, kind or tags, got "name"`},
+		{[]string{"paths", "--sort", "allocated"}, 2, `--sort needs path, registered, refreshed, size, on_disk, file_size, files, modified, kind or tags, got "allocated"`},
+		{[]string{"paths", "--sort", "name"}, 2, `--sort needs path, registered, refreshed, size, on_disk, file_size, files, modified, kind or tags, got "name"`},
 		{[]string{"search", "x", "--max-allocated", "1"}, 2, "unknown flag --max-allocated"},
 	} {
 		_, stderr, exit := runCommand(t, append(c.args, "--endpoint", server.URL))

@@ -16,7 +16,8 @@ type QueryRepository interface {
 	SearchPaths(context.Context, PathSearch) (PathSearchResult, error)
 }
 
-// PathFilter contains filters SQLite can apply without derived tag state.
+// PathFilter is what the rows of a query meet: the storages and place
+// they are in, and the conditions on each row.
 type PathFilter struct {
 	StorageIDs     []extid.StorageID
 	MatchNoStorage bool
@@ -25,6 +26,9 @@ type PathFilter struct {
 	// components, as AtOrUnder does. Without StorageIDs it applies to
 	// every storage that can hold the path.
 	Ancestor *string
+	// StrictlyUnder leaves out the row at Ancestor itself, keeping only
+	// the rows under it.
+	StrictlyUnder bool
 	// LeaveOutOwn leaves out Varve's own paths: every row at or under the
 	// folder that holds a row Varve tagged with OwnContentsTag.
 	LeaveOutOwn bool
@@ -47,6 +51,9 @@ type PathFilter struct {
 	// on a Filesystem and its length on a Bucket; rows without one never
 	// match.
 	ShownBytes ByteRange
+	// FileCount bounds the number of files: 1 for a file or object and
+	// the subtree's count otherwise; rows without one never match.
+	FileCount ByteRange
 	// ObservedAt bounds the last refresh time; never-refreshed rows never match a bound.
 	ObservedAt TimeRange
 	// ModifiedAt bounds the kind-governed newest source modification time;
@@ -61,7 +68,53 @@ type PathFilter struct {
 	TagsMissing []string
 	// DirectTags matches values set on the exact path row.
 	DirectTags map[string][]string
+	// Condition, when set, must hold for the row as well; the repository
+	// checks it for each row the other members select.
+	Condition  PathCondition
 	Descending bool
+}
+
+// PathCondition is a condition on one row, read from the row's path, its
+// effective values of TagKeys, the values of DirectTagKeys set on the row
+// itself, its own values of AttributeKeys and, when ReadsFacts, its facts.
+type PathCondition interface {
+	TagKeys() []string
+	DirectTagKeys() []string
+	AttributeKeys() []string
+	ReadsFacts() bool
+	// Matches reports whether the row meets the condition; a key the row
+	// does not carry is absent from its maps.
+	Matches(row ConditionRow) bool
+	// MatchesWithout is Matches without the conditions joined at the top
+	// level that read the tag key alone, as GroupUnfilteredKeys leaves
+	// them out.
+	MatchesWithout(row ConditionRow, key string) bool
+}
+
+// ConditionRow is what a PathCondition reads of one row. Tags are its
+// effective values of the condition's TagKeys, DirectTags the values of
+// its DirectTagKeys set on the row itself, and Attributes its values of
+// AttributeKeys as JSON decodes them. Facts is nil unless the condition
+// ReadsFacts.
+type ConditionRow struct {
+	Path       string
+	Tags       map[string]string
+	DirectTags map[string]string
+	Attributes map[string]any
+	Facts      *PathFacts
+}
+
+// PathFacts are the figures and times of a row's last refresh, as a
+// query's built-in fields name them: ShownBytes for size, SizeBytes for
+// file_size, AllocatedBytes for on_disk, FileCount for files, ModifiedAt,
+// RefreshedAt and RegisteredAt for modified, refreshed and registered,
+// and Refresh for refresh. A nil figure or time is one the row has none
+// of.
+type PathFacts struct {
+	ShownBytes, SizeBytes, AllocatedBytes, FileCount *int64
+	ModifiedAt, RefreshedAt                          *time.Time
+	RegisteredAt                                     time.Time
+	Refresh                                          ObservedState
 }
 
 // MachineScope selects the rows of a machine's Filesystems at or below an
@@ -120,8 +173,38 @@ type PathQuery struct {
 	// GroupKeys, when set, asks for every matching row as a GroupMember
 	// with its effective value of each key, in this order.
 	GroupKeys []string
-	// GroupUnfilteredKeys excludes each group key from its own effective-tag filter.
-	GroupUnfilteredKeys bool
+	// Summary asks for every matching row as a GroupMember, as GroupKeys
+	// does, for the figures of them all.
+	Summary bool
+	// GroupUnfilteredKeys are group keys each excluded from its own
+	// conditions: its effective, direct and missing tags and the parts
+	// of Filter.Condition that read it alone. A member that fails only
+	// one key's is a GroupOnly member of that key's group alone.
+	GroupUnfilteredKeys []string
+	// SortKey is the attribute key PathQuerySortAttribute orders by, or
+	// the tag key PathQuerySortTag does.
+	SortKey string
+	// GroupAttributes are attribute keys whose values each GroupMember
+	// carries, in this order.
+	GroupAttributes []string
+	// GroupRecordOnly reads no inventory for the GroupMembers: their
+	// storages have none in use in InventoryInUse.
+	GroupRecordOnly bool
+	// ListAttributeKeys asks for the attribute keys of the matching rows,
+	// and for Total when neither items nor groups are read.
+	ListAttributeKeys bool
+}
+
+// AttributeKeyCount is one attribute key set on matching paths: the paths
+// that carry it, those of them whose value is a number or a string, and
+// the least and greatest number, nil when no value is one.
+type AttributeKeyCount struct {
+	Key         string
+	PathCount   int64
+	NumberCount int64
+	StringCount int64
+	Min         *float64
+	Max         *float64
 }
 
 // PathQuerySortField selects the primary storage-query ordering key.
@@ -155,20 +238,27 @@ const (
 	// PathQuerySortShownBytes orders by the figure a path is shown by:
 	// space on disk on a Filesystem, length on a Bucket.
 	PathQuerySortShownBytes PathQuerySortField = "shown_bytes"
-	// PathQuerySortStorageSlug orders text matches by slug, storage ID and path.
-	PathQuerySortStorageSlug PathQuerySortField = "storage_slug"
 	// PathQuerySortFileCount orders by 1 for a file or object and the
 	// subtree's file count for any other kind, null without one.
 	PathQuerySortFileCount PathQuerySortField = "file_count"
+	// PathQuerySortAttribute orders by the value of the attribute
+	// SortKey set on the row: numbers by value before strings by
+	// bytes, a boolean as the string true or false, null without one.
+	PathQuerySortAttribute PathQuerySortField = "attribute"
+	// PathQuerySortTag orders by the effective value of the tag SortKey,
+	// as TagOrder.Compare does, null when no value of it applies.
+	PathQuerySortTag PathQuerySortField = "tag"
 )
 
 // PathQuerySortKey is one row's primary ordering value for a value-sorted query.
-// Time and Number hold measured values, and Slug holds a search sort key.
+// Time and Number hold measured values.
 // A nil Time or Number for the corresponding sort means an unknown value.
+// Value is an attribute sort's float64 or string value, or a tag sort's
+// string value, nil for none.
 type PathQuerySortKey struct {
 	Time   *time.Time
 	Number *int64
-	Slug   *string
+	Value  any
 }
 
 // PathQueryResult is one stable-snapshot storage query result.
@@ -178,7 +268,7 @@ type PathQueryResult struct {
 	Total   int64
 	HasMore bool
 	LastKey PathQuerySortKey
-	// StorageSlugs are the recorded slugs for the page of text matches.
+	// StorageSlugs are the recorded slugs of the page's storages.
 	StorageSlugs map[string]*string
 	// GroupMembers are the rows that match the filter or contribute to a group.
 	GroupMembers []GroupMember
@@ -187,6 +277,9 @@ type PathQueryResult struct {
 	// InventoryInUse are the storages of GroupMembers that have an
 	// inventory in use.
 	InventoryInUse map[extid.StorageID]GroupInventory
+	// AttributeKeys are the attribute keys of the matching rows in byte
+	// order, when ListAttributeKeys asks for them.
+	AttributeKeys []AttributeKeyCount
 }
 
 // SearchMatchedField identifies direct retained text that matched at least one term.

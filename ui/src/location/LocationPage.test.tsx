@@ -6,7 +6,7 @@ import { machineKeys } from "../api/v1/machines";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { parseRecordSearch, rememberChosenView } from "../navigation";
 import { storageResource } from "../storage/machines";
-import { archive, Failure, fakeAPI, page, record, storyAnswers, work } from "../test/v1";
+import { archive, archiveRoot, Failure, fakeAPI, page, record, storyAnswers, work } from "../test/v1";
 import { atlasUsage, workUsage } from "../test/v1-usage";
 import { StorageLocationPage } from "./LocationPage";
 
@@ -80,6 +80,39 @@ it("honours an explicit Bucket Overview before and after an inventory is in use,
     const browse = within(await screen.findByRole("region", { name: "Browse" }));
     expect(await browse.findByText("No inventory in use.")).toBeTruthy();
     await waitFor(() => expect(bare.router.state.location.href).toBe(`${path}?view=browse`));
+  } finally {
+    window.localStorage.clear();
+  }
+});
+
+it("opens a storage root with pinned views on the Overview, unless a view was chosen for it", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  function openRoot() {
+    fakeAPI({
+      ...storyAnswers(),
+      [`/api/v1/storage/${archive.id}`]: archive,
+      [`/api/v1/storage/${archive.id}/path`]: { ...archiveRoot, attributes: { "ui.view.big": JSON.stringify({ title: "Big", query: "view=paths&sort=size-desc" }) } },
+      [`/api/v1/storage/${archive.id}/paths`]: page([]),
+      [`/api/v1/storage/${archive.id}/usage`]: atlasUsage,
+      [`/api/v1/storage/${archive.id}/entries`]: { ...page([]), warnings: [], listing: { source: "inventory", inventory_id: archive.inventory_id, observed_at: "2026-11-24T03:10:00Z", coverage: "full" } },
+      "/api/v1/paths/query": page([]),
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const location = { kind: "bucket" as const, relativePath: "", resource: storageResource(archive, [], null, []) };
+    const root = createRootRoute({ component: () => <StorageLocationPage location={location} now={Date.now} search={parseRecordSearch(root.useSearch())} /> });
+    const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/s/archive/"] }), trailingSlash: "preserve" });
+    const view = render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
+    return { router, unmount: view.unmount };
+  }
+
+  const landing = openRoot();
+  await waitFor(() => expect(landing.router.state.location.search).toMatchObject({ view: "overview" }));
+  landing.unmount();
+
+  rememberChosenView(archive.id, "browse");
+  try {
+    const chosen = openRoot();
+    await waitFor(() => expect(chosen.router.state.location.search).toMatchObject({ view: "browse" }));
   } finally {
     window.localStorage.clear();
   }

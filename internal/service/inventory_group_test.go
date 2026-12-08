@@ -52,7 +52,7 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 	seedGroupInventory(t, backend, selected, location)
 
 	query := func(values string) apiv1.PathGroup {
-		body := fmt.Sprintf(`{"include":["groups"],"group_by":["team"],"filter":{"storage_ids":[%q,%q],"tags":{"team":[%s]}}}`, selected.String(), other.String(), values)
+		body := fmt.Sprintf(`{"include":["groups"],"group_by":["team"],"filter":{"storage_ids":[%q,%q],"query":"direct:team:%s"}}`, selected.String(), other.String(), values)
 		req := httptest.NewRequestWithContext(ctx, "POST", "/api/v1/paths/query", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		resp := httptest.NewRecorder()
@@ -65,7 +65,7 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 	}
 	expected := loadFixtureExpectation(t, gcsFixture)
 	childFiles, childBytes := expected.prefixTotals(t, "bulk/")
-	group := query(`"keep"`)
+	group := query("keep")
 	if group.Basis != "partition" || group.Overlaps || len(group.Storages) != 1 || group.Storages[0].StorageID != selected.String() || len(group.Values) != 1 {
 		t.Fatalf("partition = %+v", group)
 	}
@@ -74,11 +74,11 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 	if value.FileCount == nil || *value.FileCount != expected.Rows-childFiles || value.SizeBytes == nil || *value.SizeBytes != expected.Bytes-childBytes || value.UnobservedCount != 0 || value.AllocatedBytes != nil || value.LastModifiedAt != nil || value.OldestObservedAt == nil {
 		t.Fatalf("root without bulk/ = %+v", value)
 	}
-	group = query(`"elsewhere"`)
+	group = query("elsewhere")
 	if group.Basis != "subtree" || len(group.Storages) != 1 || group.Storages[0].StorageID != other.String() || group.Values[0].UnobservedCount != 1 {
 		t.Fatalf("no match on selected inventory = %+v", group)
 	}
-	group = query(`"child","elsewhere"`)
+	group = query("child,elsewhere")
 	if group.Basis != "mixed" || group.Overlaps || len(group.Storages) != 2 || len(group.Values) == 0 || group.Values[0].SizeBytes == nil || *group.Values[0].SizeBytes != childBytes {
 		t.Fatalf("mixed = %+v", group)
 	}

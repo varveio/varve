@@ -125,7 +125,7 @@ func TestUsageAndGroupStorageCost(t *testing.T) {
 			t.Helper()
 			got, err := client.QueryPathsWithResponse(ctx, apiv1.PathQuery{
 				Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}), GroupBy: new([]string{"owner"}),
-				Filter: &apiv1.PathFilter{EffectiveTags: new(apiv1.TagFilter{"owner": {"dana"}})},
+				Filter: &apiv1.PathFilter{Query: new("owner:dana")},
 			})
 			if err != nil || got.JSON200 == nil {
 				t.Fatalf("group: %v %v", got, err)
@@ -216,7 +216,7 @@ func TestCostAtAnS3CompatibleEndpointIsAssumed(t *testing.T) {
 	}
 	grouped, err := client.QueryPathsWithResponse(ctx, apiv1.PathQuery{
 		Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}), GroupBy: new([]string{"owner"}),
-		Filter: &apiv1.PathFilter{EffectiveTags: new(apiv1.TagFilter{"owner": {"kai"}})},
+		Filter: &apiv1.PathFilter{Query: new("owner:kai")},
 	})
 	if err != nil || grouped.JSON200 == nil {
 		t.Fatalf("group: %v %v", grouped, err)

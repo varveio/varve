@@ -131,8 +131,8 @@ properties:
         minimum: 0
         description: >-
           Of the paths `counts.registered_path_count` counts,
-          those with no observation: the `observation_status`
-          `never` of `queryPaths`.
+          those with no observation: the paths `refresh:never`
+          matches in `PathFilter.query`.
       newer_observation_storage_count:
         type: integer
         format: int64

@@ -24,22 +24,6 @@ var pathsRules = rules{
 	excludes: [][2]string{{"limit", "all"}},
 }
 
-// pathsSort is what each word of paths --sort sends, with --nearest and
-// without. The kind and tags sorts need --nearest, as queryPaths' PathSort
-// has neither.
-var pathsSort = map[string]apiv1.PathListSort{
-	"path":       apiv1.PathListSortPath,
-	"registered": apiv1.PathListSortRegisteredAt,
-	"refreshed":  apiv1.PathListSortObservedAt,
-	"size":       apiv1.PathListSortShownBytes,
-	"on-disk":    apiv1.PathListSortShownBytes,
-	"file-size":  apiv1.PathListSortSizeBytes,
-	"files":      apiv1.PathListSortFileCount,
-	"modified":   apiv1.PathListSortLastModifiedAt,
-	"kind":       apiv1.PathListSortKind,
-	"tags":       apiv1.PathListSortTags,
-}
-
 func (a *app) newPaths() *cobra.Command {
 	var flags pathsFlags
 	command := &cobra.Command{
@@ -50,7 +34,7 @@ func (a *app) newPaths() *cobra.Command {
 	operationCommand(command)
 	setFormats(command, listFormats)
 	command.Flags().BoolVar(&flags.nearest, "nearest", false, "Only the first registered path on each branch below TARGET")
-	wordFlag(command, &flags.sort, "sort", "FIELD", []string{"path", "registered", "refreshed", "size", "on-disk", "file-size", "files", "modified", "kind", "tags"}, "Order by: path, registered, refreshed, size, on-disk, file-size, files, modified, kind or tags; kind and tags with --nearest")
+	wordFlag(command, &flags.sort, "sort", "FIELD", []string{"path", "registered", "refreshed", "size", "on_disk", "file_size", "files", "modified", "kind", "tags"}, "Order by: path, registered, refreshed, size, on_disk, file_size, files, modified, kind or tags; kind and tags with --nearest")
 	command.Flags().BoolVar(&flags.reverse, "reverse", false, "The other way round")
 	flags.fields.add(command)
 	flags.paging.add(command)
@@ -84,9 +68,9 @@ func (a *app) newPaths() *cobra.Command {
 		}
 
 		if !flags.nearest {
-			query := (&findFlags{reverse: flags.reverse, paging: flags.paging}).query(a)
+			query := (&findFlags{reverse: flags.reverse, paging: flags.paging}).query(a.now())
 			if flags.sort != "" {
-				query.Sort = new(apiv1.PathSort(pathsSort[flags.sort]))
+				query.Sort = &flags.sort
 			}
 			return a.queryPaths(command, &typed, query, flags.paging.all, queryView{projection: projection, folder: true})
 		}
@@ -110,7 +94,7 @@ func (s *session) listNearest(ctx context.Context, at resolved, typed typedTarge
 	path := at.path
 	params := apiv1.ListPathsParams{UnderPath: &path, NearestDescendants: &nearest, Limit: paging.limitValue()}
 	if flags.sort != "" {
-		params.Sort = new(pathsSort[flags.sort])
+		params.Sort = new(apiv1.PathListSort(flags.sort))
 	}
 	if flags.reverse {
 		direction := apiv1.DirectionDesc

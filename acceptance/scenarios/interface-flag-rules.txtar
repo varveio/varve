@@ -85,7 +85,7 @@ error: --description and --remove-description cannot be used together
 error: --tag and --remove-tag cannot be used together
   see: varve edit --help
 -- want/needs-flag.txt --
-error: --sort needs path, registered, refreshed, size, on-disk, file-size, files, modified, kind or tags, got "issue"
+error: --sort needs path, registered, refreshed, size, on_disk, file_size, files, modified, kind or tags, got "issue"
   see: varve paths --help
 -- want/anonymous-refresh.txt --
 error: --anonymous and --refresh cannot be used together

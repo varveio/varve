@@ -57,6 +57,10 @@ func (request *PathQuery) UnmarshalJSON(data []byte) error {
 		GroupSort  optionalMember `json:"group_sort"`
 		GroupLimit optionalMember `json:"group_limit"`
 		Unfiltered optionalMember `json:"group_unfiltered_keys"`
+		ItemAttrs  optionalMember `json:"item_attributes"`
+		GroupAttrs optionalMember `json:"group_attributes"`
+		Figures    optionalMember `json:"group_figures"`
+		Columns    optionalMember `json:"group_columns"`
 	}{
 		closed:     (*closed)(request),
 		Filter:     optionalMember{"filter", &request.Filter},
@@ -69,6 +73,10 @@ func (request *PathQuery) UnmarshalJSON(data []byte) error {
 		GroupSort:  optionalMember{"group_sort", &request.GroupSort},
 		GroupLimit: optionalMember{"group_limit", &request.GroupLimit},
 		Unfiltered: optionalMember{"group_unfiltered_keys", &request.GroupUnfilteredKeys},
+		ItemAttrs:  optionalMember{"item_attributes", &request.ItemAttributes},
+		GroupAttrs: optionalMember{"group_attributes", &request.GroupAttributes},
+		Figures:    optionalMember{"group_figures", &request.GroupFigures},
+		Columns:    optionalMember{"group_columns", &request.GroupColumns},
 	}
 	return decodeObjectRoot(data, &body)
 }
@@ -78,66 +86,20 @@ func (request *PathFilter) UnmarshalJSON(data []byte) error {
 	type closed PathFilter
 	body := struct {
 		*closed
-		StorageIds        optionalMember `json:"storage_ids"`
-		UnderPath         optionalMember `json:"under_path"`
-		Machine           optionalMember `json:"machine"`
-		Terms             optionalMember `json:"terms"`
-		EffectiveTags     optionalMember `json:"effective_tags"`
-		Tags              optionalMember `json:"tags"`
-		MissingTags       optionalMember `json:"missing_tags"`
-		ObservationStatus optionalMember `json:"observation_status"`
-		RegisteredAt      optionalMember `json:"registered_at"`
-		ObservedAt        optionalMember `json:"observed_at"`
-		LastModifiedAt    optionalMember `json:"last_modified_at"`
-		SizeBytes         optionalMember `json:"size_bytes"`
-		IncludeVarve      optionalMember `json:"include_varve"`
-		AllocatedBytes    optionalMember `json:"allocated_bytes"`
+		StorageIds    optionalMember `json:"storage_ids"`
+		UnderPath     optionalMember `json:"under_path"`
+		StrictlyUnder optionalMember `json:"strictly_under"`
+		Machine       optionalMember `json:"machine"`
+		IncludeVarve  optionalMember `json:"include_varve"`
+		Query         optionalMember `json:"query"`
 	}{
-		closed:            (*closed)(request),
-		StorageIds:        optionalMember{"storage_ids", &request.StorageIds},
-		UnderPath:         optionalMember{"under_path", &request.UnderPath},
-		Machine:           optionalMember{"machine", &request.Machine},
-		Terms:             optionalMember{"terms", &request.Terms},
-		EffectiveTags:     optionalMember{"effective_tags", &request.EffectiveTags},
-		Tags:              optionalMember{"tags", &request.Tags},
-		MissingTags:       optionalMember{"missing_tags", &request.MissingTags},
-		ObservationStatus: optionalMember{"observation_status", &request.ObservationStatus},
-		RegisteredAt:      optionalMember{"registered_at", &request.RegisteredAt},
-		ObservedAt:        optionalMember{"observed_at", &request.ObservedAt},
-		LastModifiedAt:    optionalMember{"last_modified_at", &request.LastModifiedAt},
-		SizeBytes:         optionalMember{"size_bytes", &request.SizeBytes},
-		IncludeVarve:      optionalMember{"include_varve", &request.IncludeVarve},
-		AllocatedBytes:    optionalMember{"allocated_bytes", &request.AllocatedBytes},
-	}
-	return wire.UnmarshalClosed(data, &body)
-}
-
-// UnmarshalJSON rejects unknown and null members.
-func (request *TimeRange) UnmarshalJSON(data []byte) error {
-	type closed TimeRange
-	body := struct {
-		*closed
-		Gte optionalMember `json:"gte"`
-		Lt  optionalMember `json:"lt"`
-	}{
-		closed: (*closed)(request),
-		Gte:    optionalMember{"gte", &request.Gte},
-		Lt:     optionalMember{"lt", &request.Lt},
-	}
-	return wire.UnmarshalClosed(data, &body)
-}
-
-// UnmarshalJSON rejects unknown and null members.
-func (request *SizeRange) UnmarshalJSON(data []byte) error {
-	type closed SizeRange
-	body := struct {
-		*closed
-		Gte optionalMember `json:"gte"`
-		Lt  optionalMember `json:"lt"`
-	}{
-		closed: (*closed)(request),
-		Gte:    optionalMember{"gte", &request.Gte},
-		Lt:     optionalMember{"lt", &request.Lt},
+		closed:        (*closed)(request),
+		StorageIds:    optionalMember{"storage_ids", &request.StorageIds},
+		UnderPath:     optionalMember{"under_path", &request.UnderPath},
+		StrictlyUnder: optionalMember{"strictly_under", &request.StrictlyUnder},
+		Machine:       optionalMember{"machine", &request.Machine},
+		IncludeVarve:  optionalMember{"include_varve", &request.IncludeVarve},
+		Query:         optionalMember{"query", &request.Query},
 	}
 	return wire.UnmarshalClosed(data, &body)
 }

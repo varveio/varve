@@ -3,14 +3,16 @@ import { ArrowDownUp, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
-import { recordTagFilters, withRecordTags, type RecordSearch } from "../navigation";
+import { BELOW_TRIGGER } from "../components/ui/popover";
+import { withQuery, type RecordSearch } from "../navigation";
+import { fieldValues, tagField, withFieldValues } from "./query";
 import type { PathGroupValue, RecordFilters, RecordListSort } from "./model";
 import { tagGroupRowQuery, tagKeysQuery } from "./reads";
 
-/** VALUE_ROWS is how many tag keys get a row of values above the list. */
-const VALUE_ROWS = 3;
+/** VALUE_ROWS is how many tag keys get a row of values above the list: one, so the list starts high. */
+const VALUE_ROWS = 1;
 
-/** CANDIDATE_KEYS is how many keys are weighed for those rows, so choosing them costs a bounded number of reads. */
+/** CANDIDATE_KEYS is how many keys are weighed for the row, so choosing them costs a bounded number of reads. */
 const CANDIDATE_KEYS = 6;
 
 /** ROW_VALUES is how many of a key's values one read asks for; a row shows as many as fit on its line. */
@@ -23,8 +25,8 @@ function namedValues(values: PathGroupValue[] | undefined) {
 }
 
 /**
- * useValueRowKeys chooses which tag keys get a row: project and kind when each has two or
- * more values here, then the keys on the most paths here. It weighs the location's whole
+ * useValueRowKeys chooses which tag key gets the row: project or kind when it has two or
+ * more values here, else the key on the most paths here. It weighs the location's whole
  * population, not the filtered one, so the rows stay put while values are picked.
  */
 export function useValueRowKeys(scopeFilters: RecordFilters, enabled: boolean): string[] | undefined {
@@ -65,8 +67,8 @@ function ValueRow({ filters, onMore, onNavigate, search, tagKey }: {
   tagKey: string;
 }) {
   const facet = useQuery(tagGroupRowQuery(filters, tagKey, "count", ROW_VALUES));
-  const selectedTags = recordTagFilters(search);
-  const chosen = selectedTags[tagKey] ?? [];
+  const query = search.q ?? "";
+  const chosen = fieldValues(query, tagField(tagKey));
   const values = namedValues(facet.data?.values);
   const counts = new Map(values.map((value) => [value.value, value.path_count]));
   const ordered = [...chosen, ...values.map((value) => value.value).filter((value) => !chosen.includes(value))];
@@ -94,7 +96,7 @@ function ValueRow({ filters, onMore, onNavigate, search, tagKey }: {
 
   const toggle = (value: string) => {
     const next = chosen.includes(value) ? chosen.filter((item) => item !== value) : [...chosen, value];
-    onNavigate(withRecordTags(search, { ...selectedTags, [tagKey]: next }), true);
+    onNavigate(withQuery(search, withFieldValues(query, tagField(tagKey), next)), true);
   };
   // Every value is known only when one read returned them all; otherwise More has no count.
   const complete = typeof totalValues === "number" && values.length === totalValues - (facet.data?.values.some((value) => value.value === null) ? 1 : 0);
@@ -147,14 +149,14 @@ export type SortChoice = { available: boolean; label: string; sort: RecordListSo
  * column header may have set to one the menu does not offer. The column headers sort too; this
  * menu also reaches orders without a visible column, such as newest write first.
  */
-export function SortMenu({ choices, current, onSelect, selected }: { choices: SortChoice[]; current: string; onSelect(sort: RecordListSort): void; selected: RecordListSort }) {
+export function SortMenu({ choices, current, currentWords = current, onSelect, selected }: { choices: SortChoice[]; current: string; currentWords?: string; onSelect(sort: RecordListSort): void; selected: RecordListSort }) {
   return <DropdownMenu>
-    <DropdownMenuTrigger render={<Button aria-label={`Sort: ${current}`} className="filter-select-trigger" variant="outline" />}>
+    <DropdownMenuTrigger render={<Button aria-label={`Sort: ${currentWords}`} className="filter-select-trigger" title={currentWords} variant="outline" />}>
       <ArrowDownUp aria-hidden />
       <span className="filter-select-label">Sort</span>
       <span className="filter-select-value">{current}</span>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" aria-label="Sort">
+    <DropdownMenuContent align="end" aria-label="Sort" collisionAvoidance={BELOW_TRIGGER}>
       <DropdownMenuRadioGroup aria-label="Sort" value={selected} onValueChange={(value) => onSelect(value as RecordListSort)}>
         {choices.filter((choice) => choice.available).map((choice) => <DropdownMenuRadioItem key={choice.sort} value={choice.sort}>{choice.label}</DropdownMenuRadioItem>)}
       </DropdownMenuRadioGroup>

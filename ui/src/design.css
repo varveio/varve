@@ -314,15 +314,69 @@
 .numeric-cell { justify-self: end; font-size: 14px; line-height: 20px; color: var(--foreground); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .path-list-row > :is([data-label="Registered"], [data-label="Modified"], [data-label="Observed"]):not(.dim) { color: var(--secondary-text); }
 .optional-cell { font-size: 14px; line-height: 20px; color: var(--secondary-text); }
+/* A key column's cell keeps one line, cut with an ellipsis past its cap; its title holds the whole value. */
+.key-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-cell.key-cell { max-width: 160px; }
+.key-cell a { color: var(--link, inherit); text-decoration: underline; text-underline-offset: 3px; }
+/* A key heading is the key's last part; it wraps only after a `-`. */
+.key-heading, .key-heading .sort-control { white-space: normal; overflow-wrap: normal; text-align: end; }
+.path-list-header > .key-heading.tag-cell { justify-self: start; text-align: start; }
+/* The All row leads the list with the totals of every matching path. */
+.all-row { --line: var(--divider); font-weight: 500; }
+.all-row .path-identity { padding-left: 24px; font-size: 14px; line-height: 20px; }
+.all-row .numeric-cell { color: var(--foreground); }
+.all-row[data-stale] { opacity: 0.6; }
+.all-row-op { color: var(--secondary-text); font-size: 12px; font-weight: 400; }
+.columns-foot { display: flex; justify-content: space-between; gap: 4px; padding: 4px; border-top: 1px solid var(--row-divider); }
 .folder-row .path-identity { grid-column: 1 / -1; }
 /* A row where another Filesystem starts fills the Size and Files tracks with that Filesystem's own figures. */
 .folder-row.volume-row .path-identity { grid-column: auto; }
 .loading-row { --line: var(--row-divider); display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 8px 12px; }
 .loading-line { display: flex; align-items: center; height: 20px; padding-left: 24px; }
 .loading-line.detail { height: 20px; margin-top: 2px; }
-/* The toolbar spans the visible list width, not the tracks, so it wraps instead of scrolling with wide columns. */
-.record-toolbar { position: sticky; left: 0; width: 100cqw; padding: 0 12px 12px; }
+/* The toolbar sits above the list's grid, so it wraps instead of scrolling with wide columns, and stays at the top of the page while the list scrolls. */
+.record-toolbar { position: sticky; top: 0; z-index: 10; padding: 8px 0 12px; background: var(--background); border-bottom: 1px solid transparent; transition: border-color 120ms; }
+.record-toolbar[data-stuck] { border-bottom-color: var(--divider); }
+.sticky-marker { height: 1px; margin-bottom: -1px; }
+/*
+ * A record list or table that fits the page clips instead of scrolling, so its headings stick under
+ * the toolbar. A wider one scrolls inside itself, both ways, no taller than the room below the
+ * toolbar, with its headings stuck to its own top.
+ */
+.record-home .path-list-grid:not([data-scrolls]) { overflow-x: clip; }
+.record-home .path-list-grid .path-list-header { position: sticky; top: var(--record-toolbar-height, 0px); z-index: 5; background-color: var(--background); }
+.record-home .path-list-grid[data-scrolls] { max-height: calc(100dvh - var(--record-toolbar-height, 0px) - 8px); overflow: auto; }
+.record-home .path-list-grid[data-scrolls] .path-list-header { top: 0; }
 .record-message { margin: 12px; padding: 16px; color: var(--secondary-text); }
+/* Group lens: one table for one key or two, the All row first; cells shade by their share of the largest. */
+.group-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; transition: opacity 120ms; }
+.group-section[data-stale] { opacity: 0.6; }
+.group-scroll { overflow-x: auto; border: 1px solid var(--divider); border-radius: 12px; background: var(--surface); }
+.group-scroll:not([data-scrolls]) { overflow-x: clip; }
+.group-scroll thead th { position: sticky; top: var(--record-toolbar-height, 0px); z-index: 2; background: var(--surface); }
+.group-scroll[data-scrolls] { max-height: calc(100dvh - var(--record-toolbar-height, 0px) - 8px); overflow: auto; }
+.group-scroll[data-scrolls] thead th { top: 0; }
+/* Scrolling sideways keeps each row's value in view. */
+.group-scroll[data-scrolls] :is(thead, tbody) th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: inset -1px 0 var(--divider); }
+.group-scroll[data-scrolls] thead th:first-child { z-index: 3; }
+.group-scroll[data-scrolls] tbody tr:hover th:first-child { background: linear-gradient(var(--hover), var(--hover)), var(--surface); }
+.group-lead-end { box-shadow: inset -1px 0 var(--divider); }
+.group-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.group-table :is(th, td) { padding: 6px 12px; border-bottom: 1px solid var(--row-divider); text-align: left; white-space: nowrap; }
+.group-table thead th { font-size: 13px; font-weight: 500; color: var(--secondary-text); max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.group-table tbody th { font-weight: 400; max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+.group-table .numeric-cell { text-align: right; }
+.group-table tbody tr:hover { background: var(--hover); }
+.group-all { font-weight: 500; }
+.group-all th { font-weight: 500; }
+.group-bar-cell { width: 28%; min-width: 120px; }
+.group-link { color: inherit; text-decoration: none; }
+.group-link:hover { text-decoration: underline; }
+.group-link[data-none] { color: var(--secondary-text); font-style: italic; }
+.group-note { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.group-slot { margin: 8px 8px 0; align-self: flex-start; }
+.select-popup { max-height: min(420px, var(--available-height)); min-width: max(var(--anchor-width), 220px); overflow-y: auto; padding: 4px; border-radius: 12px; background: var(--popover); color: var(--foreground); box-shadow: var(--popup-shadow); outline: 1px solid var(--divider); }
+.select-popup[data-fixed] { height: min(420px, var(--available-height)); }
 .record-qualification { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 0; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
 .record-count { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 @media (pointer: coarse) { .path-list-row .copy-selector { opacity: 1; } }
@@ -371,9 +425,11 @@
 .value-row-more { flex: none; color: var(--secondary-text); }
 .active-filters-clear { margin-left: auto; }
 .columns-control { display: flex; align-items: center; gap: 8px; }
-.record-search { display: flex; align-items: center; position: relative; flex: 1 1 260px; max-width: 360px; }
+.record-search { display: flex; align-items: center; position: relative; flex: 1 1 320px; max-width: 560px; }
 .record-search > svg { position: absolute; left: 10px; color: var(--dim); pointer-events: none; z-index: 1; }
 .record-search input { padding-left: 34px; }
+.query-problem { margin: 0; font-size: 13px; line-height: 18px; color: var(--error); }
+.query-problem > button { text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; }
 .record-match-count { flex: none; font-size: 13px; line-height: 18px; color: var(--secondary-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .record-match-count:empty { display: none; }
 .columns-control { margin-left: auto; }
@@ -383,7 +439,7 @@
 .filter-select { display: inline-flex; align-items: center; position: relative; }
 .filter-select-trigger { gap: 6px; }
 .filter-select-label { color: var(--secondary-text); font-weight: 400; }
-.filter-select-value { color: var(--foreground); font-weight: 500; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.filter-select-value { color: var(--foreground); font-weight: 500; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .filter-select-trigger svg { color: var(--dim); }
 .filter-select[data-active] .filter-select-trigger { background: var(--selected); padding-right: 30px; }
 .filter-select-clear { position: absolute; right: 2px; display: inline-flex; align-items: center; justify-content: center; width: 28px; min-height: 28px; height: 28px; border-radius: 6px; color: var(--secondary-text); }
@@ -392,7 +448,9 @@
 .active-filter { display: inline-flex; align-items: center; border-radius: 6px; background: var(--chip); color: var(--foreground); font-size: 13px; line-height: 18px; }
 .active-filter > button, .active-filter > span { padding: 3px 8px; border-radius: 6px; }
 .active-filter button:hover { background: var(--hover); }
-.filter-picker { padding: 0; gap: 0; width: 340px; max-width: calc(100vw - 32px); max-height: min(600px, var(--available-height)); overflow-y: auto; }
+/* A fixed height, capped by the room below the trigger, so the picker never moves or resizes as its lists load; the list scrolls inside. */
+.filter-picker { padding: 0; gap: 0; width: 340px; max-width: calc(100vw - 32px); height: min(420px, var(--available-height)); overflow: hidden; }
+.filter-picker > .filter-options, .filter-picker .key-picker-scroll { flex: 1 1 auto; min-height: 0; max-height: none; }
 .filter-search { width: 100%; min-height: 40px; border: 0; border-bottom: 1px solid var(--row-divider); border-radius: 0; padding: 8px 14px; background: transparent; color: var(--foreground); font-size: 14px; line-height: 20px; }
 .filter-search:focus-visible { outline-offset: -2px; }
 .filter-search::placeholder { color: var(--dim); opacity: 1; }
@@ -415,6 +473,22 @@
 /* A segment that does not fit takes the next line, so every view stays wholly visible. */
 /* A view control's row; the Overview's measure switch ends it at the right and wraps under it when narrow. */
 .view-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.view-row-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+/* Pinned views: cards on the Overview, the Views menu in the tab row, and the Pin dialog. */
+.views-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-bottom: 16px; }
+.view-card { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface); color: var(--foreground); text-decoration: none; }
+.view-card:hover { background: var(--hover); }
+/* A view written from the CLI is not held to the dialog's lengths, so its card clamps it. */
+.view-card-title, .view-card-note { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.view-card-title { font-size: 14px; line-height: 20px; font-weight: 500; -webkit-line-clamp: 2; line-clamp: 2; }
+.view-card-note { font-size: 13px; line-height: 18px; color: var(--secondary-text); -webkit-line-clamp: 3; line-clamp: 3; }
+.views-menu { min-width: 240px; }
+.pin-dialog { position: fixed; z-index: 50; top: 20vh; left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 12px; background: var(--popover); color: var(--foreground); box-shadow: var(--popup-shadow); outline: 1px solid var(--divider); font-size: 14px; line-height: 20px; }
+.pin-dialog-title { font-size: 16px; font-weight: 600; }
+.pin-dialog-form { display: flex; flex-direction: column; gap: 12px; }
+.pin-dialog-field { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
+.pin-dialog-query { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, monospace); }
+.pin-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .segmented { display: inline-flex; flex-wrap: wrap; align-self: flex-start; max-width: 100%; gap: 2px; padding: 2px; border-radius: 8px; background: var(--sunken); }
 .segment { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: 28px; padding: 0 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: var(--secondary-text); white-space: nowrap; text-decoration: none; transition: color 80ms, background-color 80ms; }
 .segment:hover { color: var(--foreground); }
@@ -457,6 +531,16 @@ details[open] > .disclosure svg { transform: rotate(90deg); }
 .description-trigger { display: flex; align-items: flex-start; gap: 8px; width: calc(100% + 16px); min-height: 28px; margin: -4px -8px; padding: 4px 8px; border-radius: 8px; background: transparent; color: var(--foreground); font-size: 14px; line-height: 20px; text-align: left; }
 .description-trigger:hover { background: var(--hover); }
 .description-text, .description-static { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.description-field[data-clamp] { position: relative; display: flex; align-items: flex-end; gap: 4px; }
+/* A clamped description's "more" ends its second line, over the text it hides, which fills that line. */
+.description-field[data-clamp] > .description-more[aria-expanded="false"] { position: absolute; right: 0; bottom: 0; height: 20px; min-height: 0; padding-left: 28px; background: linear-gradient(to right, transparent, var(--background) 24px); }
+/* An editable description's text stops short of its pencil (14 px and an 8 px gap). */
+.description-field[data-clamp]:has(> .description-trigger) > .description-more[aria-expanded="false"] { right: 22px; }
+.meaning-line:has(.description-more) > .meaning-separator { display: none; }
+.description-field[data-clamp] > .description-trigger, .description-field[data-clamp] > .description-static { flex: 1; min-width: 0; }
+.description-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.description-more { flex: none; padding: 0 2px; font-size: 13px; line-height: 20px; color: var(--secondary-text); text-decoration: underline; text-underline-offset: 2px; }
+.description-more:hover { color: var(--foreground); }
 .description-pencil { width: 14px; height: 14px; margin-top: 3px; flex-shrink: 0; color: var(--dim); }
 /* A written description reveals its pencil on hover or keyboard focus; an empty one and touch screens always show it. */
 @media (hover: hover) and (pointer: fine) {
@@ -943,3 +1027,5 @@ a.setup-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 768px), (pointer: coarse) {
   .summary-toggle, .summary-more, .summary-layout summary { min-height: 44px; }
 }
+.location-facts .header-fact-value { color: var(--foreground); font-variant-numeric: tabular-nums; }
+.inline-link-icon { display: inline; margin-left: 2px; vertical-align: -1px; }

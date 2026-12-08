@@ -156,6 +156,22 @@ properties:
     nullable: true
     x-go-type: Timestamp
     description: The newest of the same reads.
+  attributes:
+    type: object
+    x-experimental: true
+    description: >-
+      Experimental, with `group_attributes`: the values of each of its
+      keys on this value's paths. Absent without it.
+    additionalProperties:
+      $ref: 'PathGroupAttribute.yaml'
+  columns:
+    allOf:
+      - $ref: 'PathGroup.yaml'
+    x-experimental: true
+    description: >-
+      Experimental, with `group_columns`: this value's paths grouped
+      by their effective value of that key. Absent without it, and in
+      the group of that key itself.
 example:
   value: null
   path_count: 3

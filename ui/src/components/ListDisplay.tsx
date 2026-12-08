@@ -3,6 +3,7 @@ import { useState } from "react";
 import { APPARENT_SIZE } from "../paths/metrics";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } from "./ui/dropdown-menu";
+import { BELOW_TRIGGER } from "./ui/popover";
 
 /** ListColumn is one optional, presentation-only part of a path row. */
 // `kind` is the observed kind (folder, file); `kindTag` and `project` promote those tag keys to columns.
@@ -13,7 +14,7 @@ export type ListColumn = "descriptions" | "showTags" | "kindTag" | "project" | "
 /** ListDisplay is the per-browser choice of optional row details shared by every path list. */
 export type ListDisplay = Record<ListColumn, boolean>;
 
-const columnLabels: Record<ListColumn, string> = {
+export const columnLabels: Record<ListColumn, string> = {
   descriptions: "Description",
   showTags: "Show tags",
   kindTag: "Kind",
@@ -82,7 +83,7 @@ export function ListColumnsMenu({ columns, display, onChange }: {
 }) {
   return <DropdownMenu>
     <DropdownMenuTrigger render={<Button variant="ghost" />}><Columns3 />Columns</DropdownMenuTrigger>
-    <DropdownMenuContent align="end" aria-label="Columns" className="min-w-[200px]">
+    <DropdownMenuContent align="end" aria-label="Columns" collisionAvoidance={BELOW_TRIGGER} className="min-w-[200px]">
       {columns.map((column) => <DropdownMenuCheckboxItem key={column} checked={display[column]} onCheckedChange={(checked) => onChange({ [column]: checked })} closeOnClick={false}>{columnLabels[column]}</DropdownMenuCheckboxItem>)}
     </DropdownMenuContent>
   </DropdownMenu>;

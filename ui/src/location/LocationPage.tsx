@@ -23,6 +23,8 @@ import { INVENTORY_DETAILS_ID, InventoryChipDetails, InventoryStrip } from "../i
 import { MachineSetup } from "../storage/MachineSetup";
 import { linkAddress, rowAddress } from "../storage/addresses";
 import { storageRef } from "../storage/storageLabels";
+import { useStorageDisplay } from "../views/model";
+import { ViewsMenu, ViewsStrip } from "../views/Views";
 
 /** LocationTarget addresses one storage resource and a canonical path inside it. */
 export type LocationTarget = {
@@ -64,13 +66,12 @@ export function LocationPage({ capabilities, location, now, search }: {
   const canBrowse = Boolean(location);
   const canOverview = Boolean(location) && capabilities.includes(location?.kind === "filesystem" ? "filesystems.usage" : "buckets.usage");
   // A search or record filter in the URL belongs to Registered paths, whatever the view says.
-  const queried = Boolean(search.q?.trim()) || activeRecordFilterCount({ ...search, path: undefined, storage: undefined }) > 0;
+  const queried = Boolean(search.q?.trim() || search.group) || activeRecordFilterCount({ ...search, path: undefined, storage: undefined }) > 0;
   const explicit: LocationView | undefined = !location
     ? undefined
     : search.view === "overview" && canOverview
     ? "overview"
     : search.view === "paths" || queried || !canBrowse ? "paths" : search.view ? "browse" : undefined;
-  const chosen = location && explicit === undefined ? chosenView(location.resource.id) : undefined;
 
   // One storage's own read names its inventory in use, which decides what Browse lists unasked;
   // the inventory's own read says when its listing ended.
@@ -81,6 +82,13 @@ export function LocationPage({ capabilities, location, now, search }: {
   const listingEnded = inventory.data ? inventory.data.result?.listing_finished_at : undefined;
   const run: AttachedRun | undefined = hasRun && listingEnded ? { publishedAt: listingEnded } : undefined;
   const current = useQuery({ ...pathRecordQuery(location?.resource.id ?? "", location?.relativePath ?? ""), enabled: canBrowse });
+  // A storage's pinned views are kept on its root, which is `current` on the root's own page.
+  const display = useStorageDisplay(location?.relativePath === "" ? location.resource.id : undefined);
+  // A storage's root with pinned views opens on the Overview, which lists them, unless the person
+  // chose a view for this storage; it waits for the root's read to know.
+  const ownChoice = location && explicit === undefined ? chosenView(location.resource.id, false) : undefined;
+  const viewsUnknown = location?.relativePath === "" && ownChoice === undefined && !display.settled;
+  const chosen = ownChoice ?? (location?.relativePath === "" && canOverview && display.views.length > 0 ? "overview" : location && explicit === undefined ? chosenView(location.resource.id) : undefined);
   // A record is empty only once its storage list has been read and is empty.
   const storageList = useQuery({ ...storageListQuery, enabled: !location });
   const noStorage = !location && storageList.isSuccess && storageList.data.length === 0;
@@ -110,7 +118,7 @@ export function LocationPage({ capabilities, location, now, search }: {
   }, [countKey]);
 
   // Nothing to show, or no definite answer, opens Browse; the chosen view is left as it was.
-  const entry: LocationView | undefined = !entering
+  const entry: LocationView | undefined = !entering || viewsUnknown
     ? undefined
     : wanted === "overview"
     ? !canOverview || storage.isError || (storage.isSuccess && !hasRun) ? "browse" : hasRun ? "overview" : storage.fetchStatus === "idle" ? "browse" : undefined
@@ -172,10 +180,14 @@ export function LocationPage({ capabilities, location, now, search }: {
         </LocationTab>
         {canOverview && <LocationTab active={view === "overview"} href={recordHref({ inventory: search.inventory, view: "overview" }, base)} onChoose={() => rememberChosenView(location.resource.id, "overview")}>Overview</LocationTab>}
       </nav>
-      {view === "overview" && <MeasureSwitch base={base} relativePath={location.relativePath} search={search} storageID={location.resource.id} />}
+      <div className="view-row-end">
+        {view === "overview" && <MeasureSwitch base={base} relativePath={location.relativePath} search={search} storageID={location.resource.id} />}
+        {location.relativePath === "" && <ViewsMenu base={base} query={recordHref(walking, "").replace(/^\?/, "")} registered={display.registered} storageID={location.resource.id} taken={display.takenSlugs} views={display.views} />}
+      </div>
     </div>
 
     <div className="min-w-0">
+      {view === "overview" && location.relativePath === "" && display.views.length > 0 && <ViewsStrip base={base} views={display.views} />}
       {view === "overview"
         ? <BrowseView
           {...location}

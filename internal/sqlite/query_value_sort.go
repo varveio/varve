@@ -7,7 +7,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/varveio/varve/internal/extid"
@@ -24,9 +26,24 @@ var sortKeyColumns = map[storage.PathQuerySortField]string{
 	storage.PathQuerySortSizeBytes:      sizeBytesExpression,
 	storage.PathQuerySortAllocatedBytes: allocatedBytesExpression,
 	storage.PathQuerySortShownBytes:     shownBytesExpression,
-	storage.PathQuerySortStorageSlug:    storageSlugExpression,
 	storage.PathQuerySortFileCount:      fileCountExpression,
+	storage.PathQuerySortAttribute:      attributeSortExpression,
 }
+
+// attributeSortExpression is the row's value of the attribute whose key
+// is bound to it: a number or string as itself, a boolean as the string
+// true or false, so that no boolean orders among the numbers.
+const attributeSortExpression = `(
+    SELECT CASE json_type(sort_attribute.value_json)
+        WHEN 'true' THEN 'true'
+        WHEN 'false' THEN 'false'
+        ELSE json_extract(sort_attribute.value_json, '$')
+      END
+    FROM path_attributes AS sort_attribute
+    WHERE sort_attribute.storage_pk = paths.storage_pk
+      AND sort_attribute.path = paths.path
+      AND sort_attribute.key = ?
+  )`
 
 const modifiedSortExpression = `CASE
     WHEN kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_last_modified_at
@@ -36,14 +53,6 @@ const modifiedSortExpression = `CASE
 const statsCountSortExpression = `CASE
     WHEN kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_file_count
   END`
-
-// Slugs are nonempty when present, so the empty string orders an unnamed
-// storage first in ascending order and gives it a key for cursor comparisons.
-const storageSlugExpression = `coalesce((
-    SELECT slug
-    FROM storage_resources
-    WHERE storage_resources.storage_pk = paths.storage_pk
-  ), '') COLLATE BINARY`
 
 func isValueSort(field storage.PathQuerySortField) bool {
 	_, found := sortKeyColumns[field]
@@ -62,14 +71,44 @@ func selectPathsBySortKey(ctx context.Context, tx *sql.Tx, resources []selectedS
 	sort.Slice(ranked, func(left, right int) bool {
 		return compareStorageID(ranked[left].ID, ranked[right].ID) < 0
 	})
+	// The conditions matched in Go are matched as for a page without a
+	// value sort, and the population keeps those rows alone.
+	var matched []string
+	if matchesInGo(request) {
+		selection, err := selectFilteredPaths(ctx, tx, resources, storage.PathQuery{Filter: request.Filter, Tags: request.Tags, Limit: math.MaxInt})
+		if err != nil {
+			return pathSelection{}, err
+		}
+		result.Total = selection.Total
+		if result.Total == 0 {
+			if request.ListAttributeKeys {
+				result.Matched = []pathPair{}
+			}
+			return result, nil
+		}
+		if request.ListAttributeKeys {
+			result.Matched = selection.Pairs
+		}
+		matched = make([]string, len(selection.Pairs))
+		for index, pair := range selection.Pairs {
+			matched[index] = strconv.FormatInt(pair.StoragePK, 10) + "/" + pair.Path
+		}
+		request.Tags = nil
+		request.Filter.TagsMissing = nil
+		request.Filter.Condition = nil
+	}
 	var population strings.Builder
 	populationArguments := []any{}
 	appendSortPopulation(&population, &populationArguments, ranked, request)
-
-	// sqlc cannot express the dynamically composed population filter.
-	countStatement := "SELECT count(*)\nFROM " + population.String()
-	if err := tx.QueryRowContext(ctx, countStatement, populationArguments...).Scan(&result.Total); err != nil {
-		return pathSelection{}, classify(err)
+	if matched != nil {
+		population.WriteString("\n    AND paths.storage_pk || '/' || paths.path IN (SELECT value FROM json_each(?))")
+		populationArguments = append(populationArguments, jsonArgument(matched))
+	} else {
+		// sqlc cannot express the dynamically composed population filter.
+		countStatement := "SELECT count(*)\nFROM " + population.String()
+		if err := tx.QueryRowContext(ctx, countStatement, populationArguments...).Scan(&result.Total); err != nil {
+			return pathSelection{}, classify(err)
+		}
 	}
 
 	statement, arguments := sortPageStatement(ranked, request, population.String(), populationArguments)
@@ -201,22 +240,18 @@ func newSortResource(resource selectedStorage) sortResource {
 }
 
 // appendSortKindConditions writes the conditions of the resources of one
-// kind: the ancestor, the filter's path for a resource without a scope, and
-// the conditions whose above rule depends on the kind.
+// kind: the ancestor, and the filter's path for a resource without a scope.
 func appendSortKindConditions(statement *strings.Builder, arguments *[]any, kind extid.Type, request storage.PathQuery) {
 	filter := request.Filter
 	statement.WriteString("(resource.resource_kind = ?")
 	*arguments = append(*arguments, string(kind))
-	if filter.Ancestor != nil {
-		appendAncestorCondition(statement, arguments, kind, *filter.Ancestor)
-	}
+	appendFilterAncestor(statement, arguments, kind, filter)
 	if path := filter.Path; path != nil && *path != "" {
 		statement.WriteString(" AND (resource.resource_scope IS NOT NULL OR (1")
 		unscoped := selectedStorage{ID: extid.StorageID{ID: extid.ID{Type: kind}}}
 		appendResourceConditions(statement, arguments, unscoped, storage.PathFilter{Path: path})
 		statement.WriteString("))")
 	}
-	appendKindConditions(statement, arguments, kind, filter.TagsMissing, request.Tags)
 	statement.WriteString(")")
 }
 
@@ -231,12 +266,8 @@ func filesystemSubtreeOf(value string) string {
 func sortPageStatement(ranked []selectedStorage, request storage.PathQuery, population string, populationArguments []any) (string, []any) {
 	column := sortKeyColumns[request.SortField]
 	direction, operator := "ASC", ">"
-	tieDirection, tieOperator := "ASC", ">"
 	if request.Filter.Descending {
 		direction, operator = "DESC", "<"
-		if request.SortField == storage.PathQuerySortStorageSlug {
-			tieDirection, tieOperator = direction, operator
-		}
 	}
 
 	// sqlc cannot express the dynamically composed population, sort, and cursor clauses.
@@ -254,10 +285,15 @@ FROM (
   FROM ` + population + `
 ) AS ranked`)
 	arguments := populationArguments
+	if request.SortField == storage.PathQuerySortAttribute {
+		// The key's placeholder comes before the population's.
+		arguments = append([]any{request.SortKey}, populationArguments...)
+	}
 
 	if request.AfterStorage != nil {
 		cursorRank := sortCursorRank(ranked, *request.AfterStorage)
-		tie := "(storage_rank " + tieOperator + " ? OR (storage_rank = ? AND path " + tieOperator + " ?))"
+		// Ties are in storage and path order, ascending either way.
+		tie := "(storage_rank > ? OR (storage_rank = ? AND path > ?))"
 		tieArguments := []any{cursorRank, cursorRank, request.AfterPath}
 		cursorValue, cursorNull := sortCursorValue(request.AfterKey)
 		if cursorNull {
@@ -273,8 +309,8 @@ FROM (
 	statement.WriteString(`
 ORDER BY
   sort_key ` + direction + ` NULLS LAST,
-  storage_rank ` + tieDirection + `,
-  path ` + tieDirection + `
+  storage_rank ASC,
+  path ASC
 LIMIT ?`)
 	arguments = append(arguments, request.Limit+1)
 
@@ -299,8 +335,8 @@ func sortCursorRank(ranked []selectedStorage, after extid.StorageID) float64 {
 }
 
 func sortCursorValue(key storage.PathQuerySortKey) (any, bool) {
-	if key.Slug != nil {
-		return *key.Slug, false
+	if key.Value != nil {
+		return key.Value, false
 	}
 	if key.Number != nil {
 		return *key.Number, false
@@ -318,12 +354,18 @@ func scannedSortKey(field storage.PathQuerySortField, raw any) (storage.PathQuer
 	}
 
 	switch field {
-	case storage.PathQuerySortStorageSlug:
+	case storage.PathQuerySortAttribute:
+		switch value := raw.(type) {
+		case int64:
+			return storage.PathQuerySortKey{Value: float64(value)}, nil
+		case float64:
+			return storage.PathQuerySortKey{Value: value}, nil
+		}
 		value, valid := nullableString(raw)
 		if !valid {
-			return storage.PathQuerySortKey{}, errors.New("database contains invalid storage slug sort key")
+			return storage.PathQuerySortKey{}, errors.New("database contains invalid attribute sort value")
 		}
-		return storage.PathQuerySortKey{Slug: &value}, nil
+		return storage.PathQuerySortKey{Value: value}, nil
 	case storage.PathQuerySortSize, storage.PathQuerySortStatsCount, storage.PathQuerySortSizeBytes, storage.PathQuerySortAllocatedBytes, storage.PathQuerySortShownBytes, storage.PathQuerySortFileCount:
 		value, valid := raw.(int64)
 		if !valid {

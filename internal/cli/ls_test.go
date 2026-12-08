@@ -535,12 +535,12 @@ func TestListSortFlags(t *testing.T) {
 		{"name", "", "name"},
 		{"path", "path", ""},
 		{"kind", "kind", "kind"},
-		{"size", "shown_bytes", "shown_bytes"},
-		{"on-disk", "shown_bytes", "shown_bytes"},
-		{"file-size", "size_bytes", "size_bytes"},
-		{"files", "file_count", "file_count"},
-		{"modified", "last_modified_at", "last_modified_at"},
-		{"registered", "registered_at", "registered_at"},
+		{"size", "size", "shown_bytes"},
+		{"on_disk", "on_disk", "allocated_bytes"},
+		{"file_size", "file_size", "size_bytes"},
+		{"files", "files", "file_count"},
+		{"modified", "modified", "last_modified_at"},
+		{"registered", "registered", "registered_at"},
 		{"issue", "", "issue"},
 		{"allocated", "", ""},
 		{"tags", "tags", "tags"},
@@ -608,14 +608,14 @@ func TestListSortPropagatesAcrossPages(t *testing.T) {
 		route:                      {ok(first), ok(noPaths)},
 	})
 
-	_, stderr, exit := runCommand(t, []string{"paths", "work:", "--nearest", "--all", "--sort", "file-size", "--reverse", "-o", "tsv", "--endpoint", server.URL})
+	_, stderr, exit := runCommand(t, []string{"paths", "work:", "--nearest", "--all", "--sort", "file_size", "--reverse", "-o", "tsv", "--endpoint", server.URL})
 	if exit != 0 {
 		t.Fatalf("exit %d, stderr %q, want success", exit, stderr)
 	}
 
 	checkListingQueries(t, stand.queries(route),
-		"direction=desc&nearest_descendants=true&sort=size_bytes&under_path=",
-		"cursor=c2&direction=desc&nearest_descendants=true&sort=size_bytes&under_path=",
+		"direction=desc&nearest_descendants=true&sort=file_size&under_path=",
+		"cursor=c2&direction=desc&nearest_descendants=true&sort=file_size&under_path=",
 	)
 }
 

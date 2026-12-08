@@ -8,27 +8,32 @@ properties:
     type: array
     description: >-
       The parts of the result to fill: `items` the page of paths,
-      `groups` the groups of `group_by`. Absent means `items`.
-      The value `groups` is experimental, as `group_by` is.
+      `groups` the groups of `group_by`, `attribute_keys` the
+      attribute keys of the matching paths
+      (`PathQueryResult.attribute_keys`), `summary` the figures of
+      every matching path (`PathQueryResult.summary`). Absent means
+      `items`. The values `groups`, `attribute_keys` and `summary`
+      are experimental.
     uniqueItems: true
     minItems: 1
     items:
       type: string
-      enum: [items, groups]
+      enum: [items, groups, attribute_keys, summary]
   sort:
     allOf:
       - $ref: 'PathSort.yaml'
+    description: "What to order the paths by. Absent: `path`."
+  item_attributes:
+    type: array
+    x-experimental: true
     description: >-
-      What to order the paths by. Absent: `path`, except in a
-      search, a request whose filter has `terms`. A search that
-      names no `sort` is ordered by the slug of each path's
-      storage (`storage_slug` of an item), comparing bytes, a
-      storage that has no slug before every other; then by
-      storage ID; then by path. That order is the default of a
-      search and has no word of its own: a search that sets
-      `sort: path` is ordered by storage ID and then by path, as
-      every other request is. `direction` turns the default of a
-      search round as it does any order.
+      Experimental. Return only the attributes of these keys in each
+      item's `attributes`; an empty list returns none. Absent returns
+      them all. Filters, sorts and groups still read every attribute.
+    uniqueItems: true
+    maxItems: 64
+    items:
+      $ref: 'Key.yaml'
   direction:
     $ref: 'Direction.yaml'
   limit:
@@ -55,8 +60,8 @@ properties:
       What to order each key's values by, largest first.
 
       The full rules are in spec/api/schemas/PathQuery.md#group_sort, beside this file.
-    enum: [shown_bytes, allocated_bytes, size_bytes, file_count, path_count]
-    default: shown_bytes
+    enum: [size, on_disk, file_size, files, paths]
+    default: size
   group_limit:
     type: integer
     x-experimental: true
@@ -70,15 +75,49 @@ properties:
     x-experimental: true
     description: >-
       With `group_by`. Count each key of `group_by`
-      without the filter's own condition on that key, so that the
-      groups show the values the other conditions leave.
+      without the filter's own conditions on that key, those at the
+      top level of `query` that read it alone, so that the groups
+      show the values the other conditions leave.
       Experimental.
+  group_attributes:
+    type: array
+    x-experimental: true
+    description: >-
+      Experimental, with `group_by` or `summary`. Attribute keys whose
+      values each value of a group, and the summary, add up, in
+      `PathGroupValue.attributes`.
+    uniqueItems: true
+    minItems: 1
+    maxItems: 4
+    items:
+      $ref: 'Key.yaml'
+  group_figures:
+    type: string
+    x-experimental: true
+    description: |
+      Experimental, with `group_by` or `summary`. Where the sizes of a
+      group and of the summary come from: `all` as `PathGroup` says,
+      `record` from the record alone, reading no inventory.
+
+      The full rules are in spec/api/schemas/PathQuery.md#group_figures, beside this file.
+    enum: [all, record]
+    default: all
+  group_columns:
+    allOf:
+      - $ref: 'Key.yaml'
+    x-experimental: true
+    description: |
+      Experimental, with `group_by` naming one other key, and this
+      key at most besides. Group the paths of each value of that key
+      again by their effective value of this key, in
+      `PathGroupValue.columns`, for a table of two keys.
+
+      The full rules are in spec/api/schemas/PathQuery.md#group_columns, beside this file.
 example:
   filter:
-    effective_tags:
-      project: [atlas]
+    query: 'project:atlas'
   include: [items, groups]
-  sort: size_bytes
+  sort: file_size
   direction: desc
   limit: 50
   group_by: [retention]

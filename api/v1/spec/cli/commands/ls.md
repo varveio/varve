@@ -147,9 +147,10 @@ An entry that is no registered path has no such time and is last, either way rou
 `issue` is the entry's `issue`: an entry with none is last, either way round.
 `varve ls work: --sort issue` sends `sort=issue`.
 
-`size` and `on-disk` both send `sort=shown_bytes`.
+`size` sends `sort=shown_bytes`.
 This orders entries by space on disk in a Filesystem and by length in a Bucket.
-`file-size` is the length (`size_bytes`).
+`on_disk` sends `sort=allocated_bytes`, the space on disk alone, so a Bucket's entries, which have none, come last.
+`file_size` is the length (`size_bytes`).
 
 `tags` compares the tags that apply (`effective_tags`), inherited ones included, by the rule of [`EntrySort`](../../api/schemas/EntrySort.md).
 Compare tag by tag in key order, the key and then the value.
@@ -163,8 +164,9 @@ Follow the [sort rules](#sort-the-contents) and send these values for sort.
 | Word | Value |
 |---|---|
 | name, kind, issue, tags | The word itself |
-| size, on-disk | shown_bytes |
-| file-size | size_bytes |
+| size | shown_bytes |
+| on_disk | allocated_bytes |
+| file_size | size_bytes |
 | files | file_count |
 | modified | last_modified_at |
 | registered | registered_at |

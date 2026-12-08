@@ -17,6 +17,7 @@ sql:
       - queries/inventories.sql
       - queries/inventory_delete.sql
       - queries/query_tags.sql
+      - queries/query_attributes.sql
       - queries/status.sql
       - queries/inventory_retention.sql
       - queries/inventory_attempt.sql

@@ -21,6 +21,7 @@ import { Detail, ExactDetails, observationFacts } from "./Observation";
 import { OpenEditorsContext } from "./openEditors";
 import { ExactTime, RelativeTime } from "./RelativeTime";
 import { TagsField } from "./TagsField";
+import { retentionCommand } from "../storage/InventoryRetentionNote";
 
 /** InspectorStorage identifies the Filesystem or Bucket that holds an inspected path. */
 export type InspectorStorage = {
@@ -50,8 +51,8 @@ type PathInspectorProps = {
   filesystems?: Filesystem[];
   /** exactOpen opens Exact details at once, as the header's coverage reason does. */
   exactOpen?: boolean;
-  /** At a root, the inventory date, if available, and its inventories page. */
-  inventory?: { publishedAt?: string; href: string };
+  /** At a root, the inventory date, if available, its inventories page, and how many inventories it keeps. */
+  inventory?: { publishedAt?: string; href: string; retention?: { value: string; storageRef: string } };
   /**
    * At the root of a Mac's boot Data volume, where its machine shows it and where it is scanned:
    * its boot volume group's root and its locator's path.
@@ -186,6 +187,7 @@ function InspectorDetails({ capabilities, exactOpen, filesystems, inventory, pat
       {placement && <Detail label="Machine path" value={<PathText value={placement.machinePath} />} />}
       {placement && <Detail label="Scan location" value={<PathText value={placement.scanLocation} />} />}
       {inventory && <Detail label={inventory.publishedAt ? vocabulary["inventory-date"].term : vocabulary["inventory"].term} value={<>{inventory.publishedAt ? <RelativeTime value={inventory.publishedAt} /> : "None"} · <LocationLink href={inventory.href}>All inventories</LocationLink></>} />}
+      {inventory?.retention && <Detail label="Inventory retention" value={<>{inventory.retention.value}. Change it with <code>{retentionCommand(inventory.retention.storageRef)}</code>.</>} />}
       {stableHref && <Detail label="Stable link" value={<StableLink href={stableHref} />} />}
     </dl>
     {row.registered && <>

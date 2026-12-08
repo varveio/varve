@@ -1,0 +1,125 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+// sentQuery runs args against a stand-in server and returns the body of
+// the one queryPaths request they send, and its filter.query.
+func sentQuery(t *testing.T, args ...string) (string, string) {
+	t.Helper()
+	server, stand := serveRoutes(t, map[string][]standInAnswer{
+		"POST /api/v1/paths/query": {ok(`{"items":[],"total":0,"next_cursor":null,"groups":{}}`)},
+	})
+
+	got := runAgainst(t, server, args...)
+	if got.exit != exitDone || len(stand.sent) != 1 {
+		t.Fatalf("%v: exit %d, %d requests: %s", args, got.exit, len(stand.sent), got.stderr)
+	}
+	var body struct {
+		Filter struct {
+			Query string `json:"query"`
+		} `json:"filter"`
+	}
+	if err := json.Unmarshal([]byte(stand.sent[0].body), &body); err != nil {
+		t.Fatal(err)
+	}
+
+	return stand.sent[0].body, body.Filter.Query
+}
+
+// TestFindFlagsWriteQueryText checks the filter.query the filter flags
+// write: their terms first, in the order of the flags, each value quoted,
+// then --query, in parentheses when its top level is joined by OR.
+func TestFindFlagsWriteQueryText(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"find", "--query", "env:prod -stage:tmp"}, `env:prod -stage:tmp`},
+		{[]string{"find", "-q", "-area:work"}, `-area:work`},
+		{[]string{"find", "-q=-area:work"}, `-area:work`},
+		{[]string{"find", "--tag", "team=core"}, `team:"core"`},
+		{[]string{"find", "--tag", "team=core", "--tag", "env=prod", "--tag", "team=ops"}, `team:"core","ops" env:"prod"`},
+		{[]string{"find", "--tag", `owner=Diaz, "A"`}, `owner:"Diaz, \"A\""`},
+		{[]string{"find", "--tag", "size=big"}, `"size":"big"`},
+		{[]string{"find", "--direct-tag", "owner=dana"}, `direct:owner:"dana"`},
+		{[]string{"find", "--missing-tag", "owner", "--missing-tag", "stage"}, `-owner:* -stage:*`},
+		{[]string{"find", "--refresh-status", "never", "--refresh-status", "absent"}, `refresh:never,absent`},
+		{[]string{"find", "--min-size", "1K", "--max-file-size", "2K"}, `size:>=1024 file_size:<=2048`},
+		{[]string{"find", "--registered-since", "2026-01-02T03:04:05Z", "--modified-before", "2026-02-01T00:00:00Z"}, `registered:>=2026-01-02T03:04:05Z modified:<2026-02-01T00:00:00Z`},
+		{[]string{"find", "--tag", "team=core", "-q", "env:prod OR env:dev"}, `team:"core" (env:prod OR env:dev)`},
+		{[]string{"find", "--tag", "team=core", "-q", "(env:prod OR env:dev) x"}, `team:"core" (env:prod OR env:dev) x`},
+		{[]string{"search", "atlas", "env:prod"}, `"atlas" "env:prod"`},
+		{[]string{"search", "s3://atlas/x", `say "hi"`, "--tag", "team=core", "-q", "a:b"}, `"s3://atlas/x" "say \"hi\"" team:"core" a:b`},
+	} {
+		if _, got := sentQuery(t, append([]string{test.args[0], "-o", "json"}, test.args[1:]...)...); got != test.want {
+			t.Errorf("%q: query = %s, want %s", test.args, got, test.want)
+		}
+	}
+
+	if body, query := sentQuery(t, "find", "-o", "json", "--include-varve"); query != "" || !strings.Contains(body, `"include_varve":true`) {
+		t.Errorf("--include-varve alone sends %s", body)
+	}
+}
+
+// TestFindRefusesFlagsTheQueryWouldMisread refuses, before any request, a
+// key, a value or a status that would read as something else once written
+// into the query: a negation, free text, another condition, or a tag
+// that matches nothing.
+func TestFindRefusesFlagsTheQueryWouldMisread(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--tag", "-owner=-tmp"}, `--tag: "-owner" is not a key`},
+		{[]string{"--tag", "a b=v"}, `--tag: "a b" is not a key`},
+		{[]string{"--direct-tag", "Owner=dana"}, `--direct-tag: "Owner" is not a key`},
+		{[]string{"--missing-tag", "threads:2"}, `--missing-tag: "threads:2" is not a key`},
+		{[]string{"--tag", "owner="}, `--tag: a value of "owner" is empty`},
+		{[]string{"--direct-tag", "owner=dana", "--direct-tag", "stage="}, `--direct-tag: a value of "stage" is empty`},
+		{[]string{"--refresh-status", "full OR owner:-tmp"}, `--refresh-status needs never, absent, truncated or full, got "full OR owner:-tmp"`},
+		// A time is sent in UTC, where these fall outside 0000 to 9999.
+		{[]string{"--registered-since", "0000-01-01T00:00:00+01:00"}, `--registered-since needs TIME`},
+		{[]string{"--modified-before", "9999-12-31T23:30:00-01:00"}, `--modified-before needs TIME`},
+	} {
+		server, stand := serveRoutes(t, nil)
+		got := runAgainst(t, server, append([]string{"find"}, test.args...)...)
+		if got.exit != exitUsage || len(stand.sent) != 0 || !strings.Contains(got.stderr, test.want) {
+			t.Errorf("%q: exit %d, %d requests, stderr %q; want %q", test.args, got.exit, len(stand.sent), got.stderr, test.want)
+		}
+	}
+}
+
+// TestFindQueryErrorIsOfWhatWasTyped refuses a --query that cannot be read
+// with where it goes wrong in the text typed, whatever the other flags
+// write before it.
+func TestFindQueryErrorIsOfWhatWasTyped(t *testing.T) {
+	for _, args := range [][]string{
+		{"find", "-q", `café "x`, "-o", "json"},
+		{"find", "--tag", "owner=x", "--min-size", "1K", "-q", `café "x`, "-o", "json"},
+		{"search", "word", "-q", `café "x`, "-o", "json"},
+	} {
+		server, stand := serveRoutes(t, nil)
+		got := runAgainst(t, server, args...)
+		var answer struct {
+			Error struct {
+				Code    string         `json:"code"`
+				Message string         `json:"message"`
+				Details map[string]any `json:"details"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(got.stderr), &answer); err != nil || len(stand.sent) != 0 {
+			t.Fatalf("%q: exit %d, %d requests, stderr %q", args, got.exit, len(stand.sent), got.stderr)
+		}
+		if answer.Error.Code != "INVALID_REQUEST" || answer.Error.Details["field"] != "filter.query" ||
+			answer.Error.Details["start"] != 5.0 || answer.Error.Details["end"] != 7.0 || !strings.Contains(answer.Error.Message, "(at character 6)") {
+			t.Errorf("%q: %+v, want the quote at character 6", args, answer.Error)
+		}
+	}
+}

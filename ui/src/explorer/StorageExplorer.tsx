@@ -15,7 +15,8 @@ import { registerPath, listedAnew, refreshPath, registrationOf } from "../api/v1
 import type { EntryPage } from "../api/v1/contents";
 import { APIFailure } from "../api/v1/request";
 import { AppError } from "../app/App";
-import { absolutePath, ADD_STORAGE_HREF, browseState, contentsSort, inventoriesHref, machineAddressPath, machineHref, pathComponents, recordHref, recordSort, resourceHref, withRecordTags, type ContentsSort, type MountedAt, type RecordSearch } from "../navigation";
+import { tagField, valuesTerm } from "../record/query";
+import { absolutePath, ADD_STORAGE_HREF, browseState, contentsSort, inventoriesHref, machineAddressPath, machineHref, pathComponents, recordHref, recordSort, resourceHref, type ContentsSort, type MountedAt, type RecordSearch } from "../navigation";
 import { DescriptionField } from "../paths/DescriptionField";
 import type { LocationSegment, LocationSegmentPart } from "../paths/LocationBreadcrumb";
 import { APPARENT_SIZE, apparentSizeFact, formatBytes, lengthLabel, ON_DISK, sizeFacts, sizeHeading } from "../paths/metrics";
@@ -31,6 +32,7 @@ import { isActive, listsFromHere, refreshPlan, type RefreshSource } from "../inv
 import { refreshedExclusions } from "../paths/coverage";
 import { HeaderLine, ReadGaps, type AttachedRun, type ListingToggle, type UsageFigures, type RefreshPress } from "../paths/Observation";
 import { MeaningLine } from "../paths/MeaningLine";
+import { HeaderFacts } from "../attributes/AttributeValue";
 import { OutsideInventory, outsideInventoryScope, scopeAddress, useAncestorScope } from "../inventories/scope";
 import { useOverviewFigures } from "../overview/StorageOverview";
 import { bounded, costFact, filesLabel, sizeLabel, UsdText } from "../overview/cost";
@@ -53,7 +55,7 @@ import { type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, 
  * live_listing is false where Varve may not list the storage live.
  * byID marks a page reached by the storage's ID, whose links keep that ID.
  */
-export type StorageResource = { aws_profile?: string | null; byID?: boolean; cloud_account_id?: string | null; filesystems?: Filesystem[]; id: string; live_listing?: boolean; liveSupported?: boolean; inventory_id?: string | null; locator?: string; machine?: string | null; mountedAt?: MountedAt; provider?: BucketProvider; slug: string | null; storage_account?: string | null };
+export type StorageResource = { aws_profile?: string | null; byID?: boolean; cloud_account_id?: string | null; filesystems?: Filesystem[]; id: string; inventory_retention?: string; live_listing?: boolean; liveSupported?: boolean; inventory_id?: string | null; locator?: string; machine?: string | null; mountedAt?: MountedAt; provider?: BucketProvider; slug: string | null; storage_account?: string | null };
 
 /** locationSegments renders the one breadcrumb of a location page; `search` is the current view's state, kept while walking up. */
 export function locationSegments(kind: "filesystem" | "bucket", resource: StorageResource, relativePath: string, search: RecordSearch = {}): LocationSegment[] {
@@ -573,9 +575,11 @@ function RegisteredLocation(props: LocationProps & { current: PathRow; figures: 
     {refresh.failure}
     {props.below}
     <MeaningLine
-      description={<DescriptionField canEdit={canEditDescription} description={current.description} path={relativePath} storageID={resource.id} />}
+      description={<DescriptionField canEdit={canEditDescription} clamp description={current.description} path={relativePath} storageID={resource.id} />}
       tags={<TagsField canEdit={canEditTags} effective={current.tags} entryNote={kind === "filesystem" && <FilesystemsBelowLine filesystems={resource.filesystems} path={relativePath} storageID={resource.id} />} offersAdd path={relativePath} storageID={resource.id} />}
     />
+    {/* A storage's root is described by its own header; its attributes hold provenance and display settings. */}
+    {!root && <HeaderFacts attributes={current.attributes} storageID={resource.id} />}
     <HeaderLine
       listing={root ? props.listing : undefined}
       // A breadcrumb that names the machine says it once; the line then does not.
@@ -593,7 +597,7 @@ function RegisteredLocation(props: LocationProps & { current: PathRow; figures: 
       capabilities={capabilities}
       exactOpen={exactOpen}
       finalFocus={detailsRef}
-      inventory={root && props.inventoriesHref ? { publishedAt: props.run?.publishedAt, href: props.inventoriesHref } : undefined}
+      inventory={root && props.inventoriesHref ? { publishedAt: props.run?.publishedAt, href: props.inventoriesHref, retention: resource.inventory_retention ? { value: resource.inventory_retention, storageRef: resource.slug ?? resource.id } : undefined } : undefined}
       onOpenChange={(open) => { setInspecting(open); if (!open) setExactOpen(false); }}
       open={inspecting}
       placement={root ? bootPlacement(resource) : undefined}
@@ -734,7 +738,7 @@ function BrowseList({ capabilities, here, items, kind, lead, pinned, relativePat
                 linkSearch={linkSearch}
                 note={note("path-description")}
                 onOpen={() => inspector.open(row.child)}
-                onTag={(key, value) => navigate(withRecordTags({ inventory: state.inventory, view: "paths" }, { [key]: [value] }))}
+                onTag={(key, value) => navigate({ inventory: state.inventory, q: valuesTerm(tagField(key), [value]), view: "paths" })}
                 row={{ ...row.child, selectorRef: rowAddress(resource, row.child.path), storageName: storageName(resource), storageRef: linkAddress(resource, row.child.path) }}
                 selected={inspector.isSelected(row.child)}
                 terms={[]}

@@ -25,8 +25,6 @@ func TestRemovedOptionsAreRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name, method, target, contentType, body, field, control string
 	}{
-		{"query sort kind", http.MethodPost, "/api/v1/paths/query", "application/json", `{"sort":"kind"}`, "sort", `{"sort":"size_bytes"}`},
-		{"query sort tags", http.MethodPost, "/api/v1/paths/query", "application/json", `{"sort":"tags"}`, "sort", ""},
 		{"create keep_previous", http.MethodPost, "/api/v1/storage/work/inventories", "application/json", `{"keep_previous":false}`, "keep_previous", ""},
 		{"patch refresh_source", http.MethodPatch, "/api/v1/storage/work", "application/merge-patch+json", `{"refresh_source":"live"}`, "refresh_source", `{"live_listing":true}`},
 	} {

@@ -158,11 +158,20 @@ function renderRoot(root?: Record<string, unknown>, search: RecordSearch = { vie
     return Response.json({ items: [], total: 0, next_cursor: null });
   })));
   const capabilities = ["filesystems.read", "filesystems.usage", "inventories.read", "paths.sparse", "tags.direct"];
-  const location = { kind: "filesystem" as const, relativePath: "", resource: { filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null } };
+  const location = { kind: "filesystem" as const, relativePath: "", resource: { filesystems, id: filesystemID, inventory_retention: "two", locator: "file:///people/alice", machine: null, mountedAt, slug: null } };
   const page = createRootRoute({ component: () => <LocationPage capabilities={capabilities} location={location} now={Date.now} search={search} /> });
   const router = createRouter({ routeTree: page, history: createMemoryHistory({ initialEntries: ["/"] }) });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>);
 }
+
+it("says a root's inventory retention in its Details, not on the page", async () => {
+  renderRoot(liveRoot);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByText("Inventory retention").nextElementSibling?.textContent).toBe(`two. Change it with varve storage edit ${filesystemID} --inventory-retention RETENTION.`);
+  expect(screen.getAllByText(/Inventory retention/)).toHaveLength(1);
+});
 
 it("opens the attached inventory's details from the header line of a root measured live, and closes them", async () => {
   renderRoot(liveRoot);
@@ -182,9 +191,9 @@ it("says the Overview's figures in the header line while Overview is the view, a
   renderRoot(liveRoot, { view: "overview" });
 
   await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toBe("This storage has no inventory in use."));
-  // Overview's measure switch ends the view row.
+  // Overview's measure switch follows the view tabs, at the row's end.
   const views = screen.getByRole("navigation", { name: "Location views" });
-  expect(within(views.parentElement!).getByRole("group", { name: "Size or files" }).previousElementSibling).toBe(views);
+  expect(within(views.parentElement!).getByRole("group", { name: "Size or files" }).parentElement!.previousElementSibling).toBe(views);
 
   cleanup();
   renderRoot(liveRoot);

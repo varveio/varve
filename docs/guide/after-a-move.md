@@ -117,11 +117,11 @@ Unregistered archive:runs/42/
 
 ### 4. Check the new address
 
-Find the run by its own project tag. Only the new address should appear.
+Find the run by the project tag set on it directly. Only the new address should appear.
 
 <!-- example: continue -->
 ```console
-$ varve find --own-tag project=atlas --all
+$ varve find --direct-tag project=atlas --all
 PATH           KIND  FILES  SIZE  REFRESHED
 cold:runs/42/  —         —     —  never
 ```

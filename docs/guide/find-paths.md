@@ -42,7 +42,7 @@ record. For why `--tag` can match a value set on a parent, see
 | To match by | Use |
 | --- | --- |
 | A tag that applies | `--tag project=atlas` |
-| A tag set on the path itself | `--own-tag project=atlas` |
+| A tag set on the path itself | `--direct-tag project=atlas` |
 | A missing tag key | `--missing-tag owner` |
 | The size shown in the row | `--min-size 1KiB` or `--max-size 1KiB` |
 | The size of the files | `--min-file-size 1KiB` or `--max-file-size 1KiB` |
@@ -51,7 +51,62 @@ record. For why `--tag` can match a value set on a parent, see
 - [Size and space on disk](../concepts/sizes.md)
 - [Find filters, times and sort options](../reference/cli/find.md)
 
-## 2. Search by words you remember
+## 2. Write a query
+
+Each filter flag is shorthand for a condition. With `-q` you write the
+conditions yourself, and Varve joins them with the flags you give.
+
+<!-- example: continue -->
+```console
+$ varve find ./lab/runs -q 'project:atlas @seed:>5 -owner:*' --all
+PATH                KIND       FILES  ON DISK  REFRESHED
+work:…/lab/runs/42  directory      1  …        0s ago
+```
+
+Run 42 has the project tag, a seed above 5 and no owner. A condition
+names a field and what to match:
+
+| Condition | Matches |
+| --- | --- |
+| `project:atlas` | a tag that applies, the same as `--tag project=atlas` |
+| `direct:project:atlas` | a tag set on the path itself, the same as `--direct-tag project=atlas` |
+| `@seed:>5` | an attribute |
+| `size:>1GiB`, `file_size:<=1MiB`, `files:>100` | a figure of the last refresh |
+| `modified:<now-90d`, `registered:>=2026-01-01T00:00:00Z` | a time |
+| `-owner:*` | the paths without an owner, the same as `--missing-tag owner` |
+| `env:prod,dev` | any of the values |
+| `stage:raw OR stage:tmp` | either condition; group them with parentheses |
+
+A word without a colon is free text, found in the path, the
+description, a tag value set on the path, or an attribute. The built-in
+words, such as `size`, `modified` and `registered`, are the words of
+`--sort` too: `--sort file_size` orders by the size of the files, and
+`--sort project` by the project tag. A built-in word never holds a dot,
+so a key such as `my-core.pipeline` is always a tag. Quote a key that
+is a built-in word to mean the tag: `"size":large`.
+
+These characters mean something in a query. Quote a value, or put `\`
+before the character, to take it to the letter:
+
+| Character | Means | To the letter |
+| --- | --- | --- |
+| space, tab, newline | ends a condition | `owner:"Ana Diaz"` or `owner:Ana\ Diaz` |
+| `,` in a match | any of | `owner:"Diaz, Ana"` or `owner:Diaz\,\ Ana` |
+| `*` in a match | any characters | `note:"5*"` or `note:5\*` |
+| `..` in a match | a range | `note:"a..b"` |
+| `>` `>=` `<` `<=` first in a match | a comparison | `note:">5"` |
+| `(` `)` | a group | in quotes, or `\(` |
+| `"` | starts and ends text taken to the letter | `\"` |
+| `\` | takes the next character to the letter | `\\` |
+| `-` first in a condition | leaves it out | quote the word: `"-tmp"` |
+| `OR`, `AND` alone | join conditions | `"OR"` |
+
+If you know Datadog's search: a comma here means "or", where Datadog
+reads it as part of the value.
+
+[The full syntax](../../api/v1/spec/api/schemas/PathFilter.md#query)
+
+## 3. Search by words you remember
 
 Run `varve search` with words from the description or path. Varve checks
 the record for every term, and `--in` keeps the search inside the folder.
@@ -66,7 +121,7 @@ work:…/lab/runs/43  directory      0  …        0s ago
 Search also matches directly set tag values, attribute keys and text
 attribute values. [Search fields and filters](../reference/cli/search.md)
 
-## 3. List what you registered under a folder
+## 4. List what you registered under a folder
 
 Run `varve paths` to check registrations in one place. With `--nearest`,
 Varve includes only the first registered path on each branch below the folder.
@@ -82,7 +137,7 @@ work:…/lab/runs/43  Follow-up run
 Drop `--nearest` to include deeper registrations and the folder itself
 if you registered it.
 
-## 4. Match a numeric attribute
+## 5. Match a numeric attribute
 
 Pipe the JSON from `find --all` to `jq`. The filter checks every returned
 registration for the number `7` in `seed` and prints its address.

@@ -8,6 +8,9 @@ import { resourceHref, type RecordSearch, type StorageAddress } from "../navigat
 import { sizeLabel } from "../overview/cost";
 import { APPARENT_SIZE, apparentSizeFact, formatBytes, onDiskText, savedSizeBound, sizeFacts, sizeHeading, swathRunSuffix } from "../paths/metrics";
 import { compactAge, exactTime } from "../paths/RelativeTime";
+import { factLabel, formatAttribute, type LinkResolver } from "../attributes/format";
+import { ValueLink } from "../attributes/AttributeValue";
+import { keyLeaf, type Field } from "../record/fields";
 import { kindLabels } from "../paths/kindLabels";
 import { matchRanges, rowFiles, rowModifiedAt, rowSize, rowDisplaySize, rowTags, type RecordListSort } from "../record/model";
 import { useMediaQuery } from "../lib/use-mobile";
@@ -30,6 +33,8 @@ export type RowColumns = {
   project: boolean;
   refreshed: boolean;
   registered: boolean;
+  /** Tag and attribute keys shown as columns, in order, after the promoted tags. */
+  fields: Field[];
 };
 
 /** PromotedTags says which promoted tag keys any row sets on itself. */
@@ -46,7 +51,7 @@ export function promotedTags(rows: Pick<PathRow, "tags">[]): PromotedTags {
  * rowColumns picks the tracks from the list display choices; a list across storages names its path
  * column Location, and only a list holding Filesystems (`filesystems`) has an Apparent size column.
  */
-export function rowColumns(display: ListDisplay, crossStorage: boolean, promoted: PromotedTags, filesystems: boolean): RowColumns {
+export function rowColumns(display: ListDisplay, crossStorage: boolean, promoted: PromotedTags, filesystems: boolean, fields: Field[] = []): RowColumns {
   return {
     apparentSize: filesystems && display.apparentSize,
     kind: display.kind,
@@ -56,6 +61,7 @@ export function rowColumns(display: ListDisplay, crossStorage: boolean, promoted
     project: promoted.project && display.project,
     refreshed: display.refreshed,
     registered: display.registered,
+    fields,
   };
 }
 
@@ -212,8 +218,10 @@ export function tagCountLabel(count: number) {
  * alone, the last part in bold. The DOM follows the visual order, so Tab walks path, copy, tags,
  * the cells, then Details.
  */
-export function PathListRow({ columns, compact = false, detailsRef, display, linkSearch = {}, note, onOpen, onTag, row, selected, terms, visiblePath }: {
+export function PathListRow({ columns, compact = false, detailsRef, display, linkSearch = {}, links, note, onOpen, onTag, row, selected, terms, visiblePath }: {
   columns: RowColumns; compact?: boolean; detailsRef?: Ref<HTMLButtonElement>; display: ListDisplay; linkSearch?: RecordSearch;
+  /** Places storage URLs in attribute cells; a path in one is placed in the row's own storage. */
+  links?: LinkResolver;
   /** One quiet line under the description, such as what lies in volumes inside the path. */
   note?: ReactNode;
   onOpen?(): void; onTag(key: string, value: string): void; row: PathListRowData; selected?: boolean; terms: string[]; visiblePath: string;
@@ -285,6 +293,7 @@ export function PathListRow({ columns, compact = false, detailsRef, display, lin
     </div>
     {columns.kindTag && <div className="tag-cell kind-tag-cell">{kindTag && <TagChip tagKey={kindTag.key} showKey={false} value={kindTag.value} onClick={() => filterTag(kindTag)} ariaLabel={tagLabel(kindTag)} />}</div>}
     {columns.project && <div className="tag-cell project-cell">{projectTag && <ProjectValue tag={projectTag} onClick={() => filterTag(projectTag)} />}</div>}
+    {columns.fields.map((field) => <KeyCell field={field} key={`${field.kind}:${field.key}`} links={{ ...links, path: (value) => resourceHref(kind, row.storageRef, value) }} onTag={onTag} row={row} />)}
     {columns.kind && <span className="optional-cell" data-label="Observed kind" aria-label={row.kind === null ? "not refreshed yet" : `kind ${row.kind}`}>{row.kind === null ? "—" : kindLabels[row.kind]}</span>}
     <span className="numeric-cell" data-label="Size"><span aria-label={`${facts.size}; subtree or entry size`} title={facts.sizeTitle}><SizeText value={facts.size} /></span></span>
     {columns.apparentSize && <span className="numeric-cell" data-label={APPARENT_SIZE}>{facts.apparentSize !== null && <SizeText value={facts.apparentSize} />}</span>}
@@ -294,6 +303,38 @@ export function PathListRow({ columns, compact = false, detailsRef, display, lin
     {columns.refreshed && (observed ? <AgeCell age={observed} href={href} /> : <span className="numeric-cell dim" data-label="Observed" aria-label="not refreshed yet">—</span>)}
     {onOpen && <Button ref={detailsRef} variant="ghost" size="icon-xs" className="row-details" aria-haspopup="dialog" aria-label={`Details for ${pathName}`} title="Details" onClick={onOpen}><PanelRight /></Button>}
   </li>;
+}
+
+/**
+ * KeyCell is one key column's cell: a tag's effective value, dim when inherited, which filters to
+ * it; or an attribute set on the path, formatted by its key, numbers at the end.
+ */
+function KeyCell({ field, links, onTag, row }: { field: Field; links: LinkResolver; onTag(key: string, value: string): void; row: PathListRowData }) {
+  if (field.kind === "tag") {
+    const tag = row.tags?.[field.key];
+    return <div className="tag-cell key-cell" data-label={field.key}>{tag && <button type="button" className={tag.inherited_from === null ? "project-value" : "project-value dim"} aria-label={`Filter to ${field.key}: ${tag.value}`} title={tag.inherited_from === null ? tag.value : `${tag.value}, from ${tag.inherited_from || "the storage root"}`} onClick={() => onTag(field.key, tag.value)}>{tag.value}</button>}</div>;
+  }
+
+  const value = formatAttribute(field.key, row.attributes?.[field.key], links);
+  return <span className={value.numeric ? "numeric-cell key-cell" : "optional-cell key-cell"} data-label={field.key} title={value.title ?? value.text}><ValueLink value={value} /></span>;
+}
+
+/**
+ * KeyHeading is a key column's heading: the key's last part, less a unit its cells already show
+ * (`realtime`, not `realtime-s`), the whole key in its title, sorting by an attribute.
+ */
+function KeyHeading({ field, sort }: { field: Field; sort?: PathListSort }) {
+  const leaf = field.kind === "attribute" ? factLabel(field.key) : keyLeaf(field.key);
+  const label = <>{leaf.split(/(?<=-)/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>)}</>;
+  if (field.kind === "tag" || !sort) return <span className={field.kind === "tag" ? "tag-cell key-heading" : "key-heading"} title={field.key}>{label}</span>;
+
+  const descending = sort.selected === `a:${field.key}:desc`;
+  const active = descending || sort.selected === `a:${field.key}:asc`;
+  return <span className="sort-header key-heading" data-field={field.key}>
+    <button type="button" className={active ? "sort-control active" : "sort-control"} aria-label={`Sort by ${field.key}, ${active && descending ? "ascending" : "descending"}`} title={field.key} onClick={() => sort.onSelect(`a:${field.key}:${active && descending ? "asc" : "desc"}`)}>
+      <span>{label}</span>{active && (descending ? <ArrowDown size={14} aria-hidden /> : <ArrowUp size={14} aria-hidden />)}
+    </button>
+  </span>;
 }
 
 /** ProjectValue is a project tag as plain text that filters to it. */
@@ -427,6 +468,8 @@ export function pathListStyle(columns: RowColumns): CSSProperties {
     width === "wide" ? "minmax(320px, 1fr)" : width === "narrow" ? "minmax(240px, 1fr)" : "minmax(200px, 1fr)",
     columns.kindTag ? width === "wide" ? "minmax(88px, 120px)" : "88px" : null,
     columns.project && width !== "compact" ? width === "wide" ? "minmax(112px, 160px)" : "112px" : null,
+    // A key column is as wide as its widest value up to the cell's cap, and never narrower than 64 px.
+    ...columns.fields.map(() => "minmax(64px, max-content)"),
     columns.kind ? "max-content" : null,
     // Size and files grow to their widest value, so the gap always parts them.
     "minmax(96px, max-content)",
@@ -478,11 +521,12 @@ export type PathListSort = { disabled(field: HeaderSortField): boolean; onSelect
 
 /** PathListHeader keeps every mandatory fact sortable even when phone rows fold vertically. */
 export function PathListHeader({ bandProps, columns, kind, sort }: { kind?: "filesystem" | "bucket"; bandProps?: Record<string, unknown>; columns: RowColumns; sort?: PathListSort }) {
-  const column = (field: HeaderSortField, label: string, hint?: string) => sort ? <SortHeader byLocation={field === "path" && columns.location} disabled={sort.disabled(field)} field={field} label={label} hint={hint} onSelect={sort.onSelect} selected={sort.selected} /> : <span title={hint}>{label}</span>;
+  const column = (field: HeaderSortField, label: string, hint?: string) => sort ? <SortHeader<HeaderSort> byLocation={field === "path" && columns.location} disabled={sort.disabled(field)} field={field} label={label} hint={hint} onSelect={sort.onSelect} selected={sort.selected as HeaderSort} /> : <span title={hint}>{label}</span>;
   return <div {...bandProps} className="path-subgrid path-list-header">
     {column("path", columns.location ? "Location" : "Path")}
     {columns.kindTag && <span className="tag-cell" title="The kind tag">Kind</span>}
     {columns.project && <span className="tag-cell project-cell" title="The project tag">Project</span>}
+    {columns.fields.map((field) => <KeyHeading field={field} key={`${field.kind}:${field.key}`} sort={sort} />)}
     {columns.kind && <span className="optional-cell" title="What the last refresh found at this path">Observed kind</span>}
     {column("size", sizeHeading(kind), kind === undefined ? "On-disk space for Filesystems, size for Buckets" : undefined)}
     {columns.apparentSize && <span title="The length of a Filesystem's files, which `varve du -o wide` calls apparent size">{APPARENT_SIZE}</span>}

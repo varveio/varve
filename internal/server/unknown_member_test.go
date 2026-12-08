@@ -5,6 +5,8 @@ package server
 
 import (
 	"net/http"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -22,7 +24,8 @@ func TestRequestBodyMemberRefusals(t *testing.T) {
 		{"/api/v1/storage/review/paths/batch", `{"items":[{"path":"a","zebra":1}],"aardvark":2}`, "items[0].zebra"},
 		{"/api/v1/paths/query", `{"zebra":1}`, "zebra"},
 		{"/api/v1/paths/query", `{"filter":{"bogus":1}}`, "filter.bogus"},
-		{"/api/v1/paths/query", `{"filter":{"size_bytes":{"bogus":1}}}`, "filter.size_bytes.bogus"},
+		{"/api/v1/paths/query", `{"filter":{"size_bytes":{"gte":1}}}`, "filter.size_bytes"},
+		{"/api/v1/paths/query", `{"filter":{"machine":{"id":"m","bogus":1}}}`, "filter.machine.bogus"},
 		{"/api/v1/paths/query", `{"filter":{"zebra":1},"aardvark":2}`, "filter.zebra"},
 		{"/api/v1/paths/query", `{"":1}`, ""},
 		{"/api/v1/storage/review/path/refresh?path=a", `{"zebra":1}`, "zebra"},
@@ -53,6 +56,21 @@ func TestRequestBodyMemberRefusals(t *testing.T) {
 		}
 		if got := envelope.Error.Details["field"]; got != tc.field || len(envelope.Error.Details) != 1 {
 			t.Errorf("POST %s %s: details %v, want field %q", tc.target, tc.body, envelope.Error.Details, tc.field)
+		}
+	}
+}
+
+// TestContractNamesNoRemovedMember finds none of the removed filter and
+// sort members of queryPaths in the contract's prose: what they meant
+// is written as a query now.
+func TestContractNamesNoRemovedMember(t *testing.T) {
+	contract, err := os.ReadFile("../../api/v1/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, member := range []string{"observation_status", "missing_tags", "sort_attribute"} {
+		if strings.Contains(string(contract), member) {
+			t.Errorf("api/v1/openapi.yaml names %s, which queryPaths no longer has", member)
 		}
 	}
 }

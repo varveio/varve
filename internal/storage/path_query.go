@@ -30,8 +30,8 @@ const OwnContentsTag = contentsTag
 // CheckReadKey refuses a key a request reads or filters by when it is
 // outside the key grammar. Reading a key that begins varve. is allowed.
 func CheckReadKey(key string) error {
-	if !keyGrammar.MatchString(key) || len(key) > maxKeyLength {
-		return apierr.New(apierr.CodeInvalidKey, fmt.Sprintf(`"%s" is not a key: a key is at most %d lowercase letters, digits, '.', '_' and '-', starting with a letter or digit`, key, maxKeyLength), map[string]any{
+	if !keyGrammar.MatchString(key) || len(key) > MaxKeyLength {
+		return apierr.New(apierr.CodeInvalidKey, fmt.Sprintf(`"%s" is not a key: a key is at most %d lowercase letters, digits, '.', '_' and '-', starting with a letter or digit`, key, MaxKeyLength), map[string]any{
 			"key":    key,
 			"reason": "grammar",
 		})
@@ -181,6 +181,9 @@ type GroupMember struct {
 	Observation  *ObservationRecord
 	Own          *GroupOwn
 	Values       []*string
+	// Attributes are its values of the query's attribute keys, in their
+	// order: a float64, string or bool, nil for a key it does not carry.
+	Attributes []any
 
 	// InventoryID is the inventory Own was read from, nil when it was read
 	// from none.
@@ -244,6 +247,9 @@ type PathGroupValue struct {
 	LeftOut
 	SizeUnknownCount       int64
 	AllocationUnknownCount int64
+	// Attributes are the figures of the query's attribute keys, in their
+	// order; nil when it names none.
+	Attributes []AttributeFigures
 
 	// shownBytes is what GroupSortShownBytes orders by: the known part
 	// of the figure each adding path is shown by, added up.
@@ -294,6 +300,7 @@ func GroupPaths(members []GroupMember, keyIndex int, order GroupSort, limit int)
 		if err := total.add(member, figure); err != nil {
 			return PathGroup{}, err
 		}
+		total.addAttributes(member.Attributes)
 		if adds[at] && !group.Overlaps {
 			group.Overlaps = overlapsAbove(index, members, adds, at, keyIndex)
 		}
@@ -312,6 +319,29 @@ func GroupPaths(members []GroupMember, keyIndex int, order GroupSort, limit int)
 	}
 	if group.Values == nil {
 		group.Values = []PathGroupValue{}
+	}
+
+	return group, nil
+}
+
+// SummarizePaths is the figures of every member together, by the rules
+// of one value of GroupPaths whatever the members' values: each object
+// once, and each member's attributes once. It is a group of that one
+// value, with the members' storages. attributeKeys is how many
+// attribute keys the members carry, so the figures of no member have
+// them too.
+func SummarizePaths(members []GroupMember, attributeKeys int) (PathGroup, error) {
+	whole := make([]GroupMember, len(members))
+	for at, member := range members {
+		member.Values = []*string{nil}
+		whole[at] = member
+	}
+	group, err := GroupPaths(whole, 0, GroupSortPathCount, 1)
+	if err != nil {
+		return PathGroup{}, err
+	}
+	if len(group.Values) == 0 {
+		group.Values = []PathGroupValue{{Attributes: make([]AttributeFigures, attributeKeys)}}
 	}
 
 	return group, nil
@@ -481,6 +511,43 @@ func (total *PathGroupValue) add(member GroupMember, figure *subtreeFigure) erro
 	}
 
 	return total.addFigure(member.StorageID, *figure, &member.Observation.ObservedAt, nil)
+}
+
+// AttributeFigures are the values of one attribute key on a value's
+// paths, each path counted once whatever its storage's rule: Count paths
+// with a number, whose sum, least and greatest are Sum, Min and Max, and
+// OtherCount paths with a string or boolean.
+type AttributeFigures struct {
+	Count      int64
+	OtherCount int64
+	Sum        float64
+	Min        float64
+	Max        float64
+}
+
+// addAttributes adds one member's values of the query's attribute keys.
+// A stored number is at most 2^53 in size, so no sum overflows.
+func (total *PathGroupValue) addAttributes(values []any) {
+	if values != nil && total.Attributes == nil {
+		total.Attributes = make([]AttributeFigures, len(values))
+	}
+	for at, value := range values {
+		figures := &total.Attributes[at]
+		switch number := value.(type) {
+		case nil:
+		case float64:
+			if figures.Count == 0 || number < figures.Min {
+				figures.Min = number
+			}
+			if figures.Count == 0 || number > figures.Max {
+				figures.Max = number
+			}
+			figures.Count++
+			figures.Sum += number
+		default:
+			figures.OtherCount++
+		}
+	}
 }
 
 // addUnknown counts a path with no figure to add, whose cost and sizes are

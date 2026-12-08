@@ -50,7 +50,7 @@ stdin stdout
 exec jq -S .
 cmp stdout wire.json
 
-exec jq -n --arg id $BK '{filter: {storage_ids: [$id], under_path: "", effective_tags: {project: ["atlas"]}}}'
+exec jq -n --arg id $BK '{filter: {storage_ids: [$id], under_path: "", query: "project:atlas"}}'
 cp stdout query.json
 exec sh call.sh POST /paths/query - query.json
 stdout '^200$'

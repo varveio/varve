@@ -1055,7 +1055,7 @@ export interface components {
          *
          *     | Code | Status | When | Details |
          *     |---|---|---|---|
-         *     | `INVALID_REQUEST` | 400; 405 for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md), 413 for a body longer than 1 MiB | A body or parameter is malformed or breaks a rule stated on its schema; or a body has a member, or the query string a parameter, that the operation does not take (*Unknown members and parameters*); or an object of a body gives one member name twice (*A member given twice*); or a body is longer than 1 MiB (*The size of a body*); or a patch of a Bucket whose protocol, or one of whose stored settings, this server does not know (`updateStorage`), or of a cloud account whose provider, or one of whose stored settings, it does not know (`updateCloudAccount`) | `field` when one member or parameter is at fault: its name, and for one the operation does not take, the name as it was sent; for a member given twice, the name with the members that hold it (`tags.team`). `limit_bytes`, 1048576, for a body that is too long, and then no `field`. No `field` for a patch of a Bucket or a cloud account the server does not change |
+         *     | `INVALID_REQUEST` | 400; 405 for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md), 413 for a body longer than 1 MiB | A body or parameter is malformed or breaks a rule stated on its schema; or a body has a member, or the query string a parameter, that the operation does not take (*Unknown members and parameters*); or an object of a body gives one member name twice (*A member given twice*); or a body is longer than 1 MiB (*The size of a body*); or a patch of a Bucket whose protocol, or one of whose stored settings, this server does not know (`updateStorage`), or of a cloud account whose provider, or one of whose stored settings, it does not know (`updateCloudAccount`) | `field` when one member or parameter is at fault: its name, and for one the operation does not take, the name as it was sent; for a member given twice, the name with the members that hold it (`tags.team`). `limit_bytes`, 1048576, for a body that is too long, and then no `field`. No `field` for a patch of a Bucket or a cloud account the server does not change. For `filter.query`, `start` and `end` when one part of the text is at fault: the first character at fault and the one after its last, counted in characters (Unicode code points) from 0 |
          *     | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
          *     | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
          *     | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
@@ -1771,17 +1771,13 @@ export interface components {
          * @description A question about the registered paths of the record.
          * @example {
          *       "filter": {
-         *         "effective_tags": {
-         *           "project": [
-         *             "atlas"
-         *           ]
-         *         }
+         *         "query": "project:atlas"
          *       },
          *       "include": [
          *         "items",
          *         "groups"
          *       ],
-         *       "sort": "size_bytes",
+         *       "sort": "file_size",
          *       "direction": "desc",
          *       "limit": 50,
          *       "group_by": [
@@ -1791,10 +1787,12 @@ export interface components {
          */
         PathQuery: {
             filter?: components["schemas"]["PathFilter"];
-            /** @description The parts of the result to fill: `items` the page of paths, `groups` the groups of `group_by`. Absent means `items`. The value `groups` is experimental, as `group_by` is. */
-            include?: ("items" | "groups")[];
-            /** @description What to order the paths by. Absent: `path`, except in a search, a request whose filter has `terms`. A search that names no `sort` is ordered by the slug of each path's storage (`storage_slug` of an item), comparing bytes, a storage that has no slug before every other; then by storage ID; then by path. That order is the default of a search and has no word of its own: a search that sets `sort: path` is ordered by storage ID and then by path, as every other request is. `direction` turns the default of a search round as it does any order. */
+            /** @description The parts of the result to fill: `items` the page of paths, `groups` the groups of `group_by`, `attribute_keys` the attribute keys of the matching paths (`PathQueryResult.attribute_keys`), `summary` the figures of every matching path (`PathQueryResult.summary`). Absent means `items`. The values `groups`, `attribute_keys` and `summary` are experimental. */
+            include?: ("items" | "groups" | "attribute_keys" | "summary")[];
+            /** @description What to order the paths by. Absent: `path`. */
             sort?: components["schemas"]["PathSort"];
+            /** @description Experimental. Return only the attributes of these keys in each item's `attributes`; an empty list returns none. Absent returns them all. Filters, sorts and groups still read every attribute. */
+            item_attributes?: components["schemas"]["Key"][];
             direction?: components["schemas"]["Direction"];
             /** @default 100 */
             limit?: number;
@@ -1806,55 +1804,68 @@ export interface components {
              *     What to order each key's values by, largest first.
              *
              *     The full rules are in spec/api/schemas/PathQuery.md#group_sort, beside this file.
-             * @default shown_bytes
+             * @default size
              * @enum {string}
              */
-            group_sort?: "shown_bytes" | "allocated_bytes" | "size_bytes" | "file_count" | "path_count";
+            group_sort?: "size" | "on_disk" | "file_size" | "files" | "paths";
             /**
              * @description Experimental, with `group_by`. The most values to return for each key; `total_values` says how many there are.
              * @default 100
              */
             group_limit?: number;
             /**
-             * @description With `group_by`. Count each key of `group_by` without the filter's own condition on that key, so that the groups show the values the other conditions leave. Experimental.
+             * @description With `group_by`. Count each key of `group_by` without the filter's own conditions on that key, those at the top level of `query` that read it alone, so that the groups show the values the other conditions leave. Experimental.
              * @default false
              */
             group_unfiltered_keys?: boolean;
+            /** @description Experimental, with `group_by` or `summary`. Attribute keys whose values each value of a group, and the summary, add up, in `PathGroupValue.attributes`. */
+            group_attributes?: components["schemas"]["Key"][];
+            /**
+             * @description Experimental, with `group_by` or `summary`. Where the sizes of a
+             *     group and of the summary come from: `all` as `PathGroup` says,
+             *     `record` from the record alone, reading no inventory.
+             *
+             *     The full rules are in spec/api/schemas/PathQuery.md#group_figures, beside this file.
+             * @default all
+             * @enum {string}
+             */
+            group_figures?: "all" | "record";
+            /**
+             * @description Experimental, with `group_by` naming one other key, and this
+             *     key at most besides. Group the paths of each value of that key
+             *     again by their effective value of this key, in
+             *     `PathGroupValue.columns`, for a table of two keys.
+             *
+             *     The full rules are in spec/api/schemas/PathQuery.md#group_columns, beside this file.
+             */
+            group_columns?: components["schemas"]["Key"];
         };
         /**
-         * @description What to order paths by.
+         * @description What to order paths by: a field as `PathFilter.query` names it. One
+         *     of `path`, `size`, `file_size`, `on_disk`, `files`, `modified`,
+         *     `registered`, `refreshed`; or, experimental, `KEY` for a tag's
+         *     effective value and `@KEY` for an attribute.
          *
          *     The full rules are in spec/api/schemas/PathSort.md, beside this file.
          * @default path
-         * @example size_bytes
-         * @enum {string}
+         * @example size
          */
-        PathSort: "path" | "registered_at" | "observed_at" | "size_bytes" | "file_count" | "last_modified_at" | "allocated_bytes" | "shown_bytes";
+        PathSort: string;
         /**
-         * @description Experimental. What `listPaths` orders paths by: a `PathSort` value, ordering as it does, or one of two more. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
+         * @description Experimental. What `listPaths` orders paths by: a `PathSort` built-in word, ordering as it does, or one of two more; a tag or attribute reference is not taken here. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
          * @default path
-         * @example size_bytes
+         * @example size
          * @enum {string}
          */
-        PathListSort: "path" | "registered_at" | "observed_at" | "size_bytes" | "file_count" | "last_modified_at" | "allocated_bytes" | "shown_bytes" | "kind" | "tags";
+        PathListSort: "path" | "registered" | "refreshed" | "size" | "file_size" | "on_disk" | "files" | "modified" | "kind" | "tags";
         /**
-         * @description Which registered paths to match. Every member given must hold. All of it is answered from the record.
+         * @description Which registered paths to ask about, and which of them match. `storage_ids`, `under_path`, `machine` and `include_varve` say where; `query` says which. All of it is answered from the record.
          * @example {
          *       "storage_ids": [
          *         "fs_d6jc2s8fctc5g3p2m7g0"
          *       ],
          *       "under_path": "atlas",
-         *       "effective_tags": {
-         *         "project": [
-         *           "atlas"
-         *         ]
-         *       },
-         *       "missing_tags": [
-         *         "owner"
-         *       ],
-         *       "size_bytes": {
-         *         "gte": 10737418240
-         *       }
+         *       "query": "project:atlas -owner:* file_size:>=10GiB"
          *     }
          */
         PathFilter: {
@@ -1868,33 +1879,29 @@ export interface components {
              *     The full rules are in spec/api/schemas/PathFilter.md#under_path, beside this file.
              */
             under_path?: string;
+            /**
+             * @description Experimental. With `under_path`, leave out the path it names,
+             *     keeping only the paths under it.
+             *
+             *     The full rules are in spec/api/schemas/PathFilter.md#strictly_under, beside this file.
+             * @default false
+             */
+            strictly_under?: boolean;
             machine?: components["schemas"]["MachineScope"];
-            /** @description Text to search for. Every term must be found in the path, the description, a tag value set on the path, or an attribute key or string value; different terms may be found in different places. A term is taken literally, never as a pattern, and ASCII letters match in either case. */
-            terms?: string[];
-            /** @description Tags that apply to the path, inherited ones included. */
-            effective_tags?: components["schemas"]["TagFilter"];
-            /** @description Tags set on the path itself. */
-            tags?: components["schemas"]["TagFilter"];
-            /** @description Keys for which the path has no effective value. Every key listed must be missing. */
-            missing_tags?: components["schemas"]["Key"][];
-            /** @description `never`: not refreshed yet. `absent`: the last refresh found nothing there. `truncated`, `full`: something is there, measured with that coverage. Any of those listed may hold. */
-            observation_status?: ("never" | "absent" | "truncated" | "full")[];
-            registered_at?: components["schemas"]["TimeRange"];
-            /** @description When the path was last refreshed. A path never refreshed does not match. */
-            observed_at?: components["schemas"]["TimeRange"];
-            /** @description The newest modification time the last refresh found: the entry's for a file or object, the subtree's otherwise. A path with none does not match. */
-            last_modified_at?: components["schemas"]["TimeRange"];
-            /** @description The length the last refresh found: the entry's for a file or object, the subtree's otherwise. A path with none, or with a null one, does not match. Each bound given is compared with the length the refresh measured, whatever the `coverage` of the observation: a path measured in part is matched by the size it has so far, which is a lower bound of its size and is said to be one by its `coverage`, not by the filter. The path is returned with that observation as it is, its `coverage` `truncated`. A folder that a stopped read left at 28 bytes, `truncated`, matches `{"filter":{"size_bytes":{"gte":28,"lt":100}}}`. */
-            size_bytes?: components["schemas"]["SizeRange"];
             /**
              * @description Match Varve's own paths as well, in a query that names neither `storage_ids` nor a `machine` with a `path`. Such a query leaves them out otherwise; a query that names one shows them whatever this says. spec/api/wire-rules.md says which paths they are.
              * @default false
              */
             include_varve?: boolean;
-            /** @description Only paths whose observed space on disk is in the range. It has the rules `size_bytes` has in this filter: the entry's figure for a file and the subtree's otherwise; a path with none, or with a null one, does not match, as a path of a Bucket, which takes no space on disk, or a path of a Filesystem whose space on disk is not known; and each bound given is compared with the figure the refresh measured whatever the `coverage` of the observation, which the path returned keeps. */
-            allocated_bytes?: components["schemas"]["SizeRange"];
-            /** @description Only paths whose figure is in the range: the observed space on disk of a path of a Filesystem, and the length of a path of a Bucket, the figure each is shown by. It has the rules `allocated_bytes` has in this filter, and a path of a Bucket is matched by its length. */
-            shown_bytes?: components["schemas"]["SizeRange"];
+            /**
+             * @description Conditions in Varve's search syntax, the text of the UI's search
+             *     bar and of `varve find --query`:
+             *     `env:prod @task.exit-code:137,143 -stage:tmp size:>10GiB`. It is
+             *     the only way to send a condition.
+             *
+             *     The full rules are in spec/api/schemas/PathFilter.md#query, beside this file.
+             */
+            query?: string;
         };
         /**
          * @description Only paths of one machine's Filesystems, and with `path` only those at or under that absolute path on the machine, whichever Filesystem holds them. It cannot be combined with `storage_ids` or `under_path`. Which Filesystem a machine's path belongs to, and which path inside it, is settled by one rule, *Placing a machine's path* in `FilesystemSettings`. A path that no recorded Filesystem of the machine holds matches nothing.
@@ -1922,29 +1929,6 @@ export interface components {
          */
         TagFilter: {
             [key: string]: components["schemas"]["TagValue"][];
-        };
-        /**
-         * @description A span of time, from `gte` up to but not including `lt`. Either end may be left open.
-         * @example {
-         *       "gte": "2026-11-01T00:00:00Z",
-         *       "lt": "2026-12-01T00:00:00.000000000Z"
-         *     }
-         */
-        TimeRange: {
-            gte?: components["schemas"]["TimestampInput"];
-            lt?: components["schemas"]["TimestampInput"];
-        };
-        /**
-         * @description A span of sizes in bytes, from `gte` up to but not including `lt`. Either end may be left open.
-         * @example {
-         *       "gte": 10737418240
-         *     }
-         */
-        SizeRange: {
-            /** Format: int64 */
-            gte?: number;
-            /** Format: int64 */
-            lt?: number;
         };
         /**
          * @description The answer to a `PathQuery`.
@@ -2019,6 +2003,10 @@ export interface components {
             groups?: {
                 [key: string]: components["schemas"]["PathGroup"];
             };
+            /** @description Experimental. With `attribute_keys` in `include`, every attribute key set on a matching path, in key order comparing bytes. Absent otherwise. */
+            attribute_keys?: components["schemas"]["AttributeKeySummary"][];
+            /** @description Experimental. With `summary` in `include`, the figures of every matching path together. Absent otherwise. */
+            summary?: components["schemas"]["PathSummary"];
         };
         /**
          * @description A registered path as a query returns it, with where the search terms were found.
@@ -2071,7 +2059,7 @@ export interface components {
          *     }
          */
         PathQueryItem: components["schemas"]["Path"] & {
-            /** @description Where the terms matched; null when the query has no `terms`. */
+            /** @description Where the free text of `filter.query` matched; null when it has none. */
             match: (components["schemas"]["PathMatch"] | components["schemas"]["NullValue"]) | null;
             /** @description The slug of the path's storage. Experimental. */
             storage_slug?: (components["schemas"]["Slug"] | components["schemas"]["NullValue"]) | null;
@@ -2273,6 +2261,164 @@ export interface components {
             oldest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /** @description The newest of the same reads. */
             newest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
+            /** @description Experimental, with `group_attributes`: the values of each of its keys on this value's paths. Absent without it. */
+            attributes?: {
+                [key: string]: components["schemas"]["PathGroupAttribute"];
+            };
+            /** @description Experimental, with `group_columns`: this value's paths grouped by their effective value of that key. Absent without it, and in the group of that key itself. */
+            columns?: components["schemas"]["PathGroup"];
+        };
+        /**
+         * @description Experimental, with `group_attributes`. The values one attribute key has on the paths of a group's value. Each path counts once, nested or not, whatever rule its storage uses for sizes.
+         * @example {
+         *       "count": 12,
+         *       "other_count": 0,
+         *       "sum": 5400.5,
+         *       "min": 12.5,
+         *       "max": 1800
+         *     }
+         */
+        PathGroupAttribute: {
+            /**
+             * Format: int64
+             * @description The paths whose value is a number. Their mean is `sum` divided by this.
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description The paths that carry the key with a string or a boolean, which add nothing.
+             */
+            other_count: number;
+            /**
+             * Format: double
+             * @description The number values added up; null when `count` is 0.
+             */
+            sum: number | null;
+            /**
+             * Format: double
+             * @description The least number value; null when `count` is 0.
+             */
+            min: number | null;
+            /**
+             * Format: double
+             * @description The greatest number value; null when `count` is 0.
+             */
+            max: number | null;
+        };
+        /**
+         * @description Experimental. The figures of every matching path together, by the
+         *     rules of one value of a `PathGroup` that all of them have, and the
+         *     rule and prices each storage used. Each figure means what the member
+         *     of the same name of `PathGroupValue` means, over every matching path.
+         *
+         *     The full rules are in spec/api/schemas/PathQuery.md#summary.
+         * @example {
+         *       "basis": "subtree",
+         *       "storages": [
+         *         {
+         *           "storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
+         *           "basis": "subtree",
+         *           "pricing": null
+         *         }
+         *       ],
+         *       "path_count": 2,
+         *       "file_count": 6514,
+         *       "size_bytes": 266892181016,
+         *       "allocated_bytes": 266893434880,
+         *       "unsized_files": 0,
+         *       "unmeasured_entries": 0,
+         *       "size_unknown_count": 0,
+         *       "allocation_unknown_count": 0,
+         *       "estimated_storage_cost": null,
+         *       "cost_unknown_count": 2,
+         *       "last_modified_at": "2026-11-24T22:15:03.000000000Z",
+         *       "unobserved_count": 0,
+         *       "truncated_count": 0,
+         *       "oldest_observed_at": "2026-11-25T16:48:41.192735911Z",
+         *       "newest_observed_at": "2026-11-25T16:48:43.007311250Z"
+         *     }
+         */
+        PathSummary: {
+            /**
+             * @description As `PathGroup.basis`.
+             * @enum {string}
+             */
+            basis: "partition" | "subtree" | "mixed";
+            /** @description Each storage that has a matching path, with the rule it used and the prices its paths were priced with, in order of storage ID. */
+            storages: components["schemas"]["PathGroupStorage"][];
+            /**
+             * Format: int64
+             * @description The matching paths, `total`.
+             */
+            path_count: number;
+            /** Format: int64 */
+            file_count: number | null;
+            /** Format: int64 */
+            size_bytes: number | null;
+            /** Format: int64 */
+            allocated_bytes: number | null;
+            /** Format: int64 */
+            unsized_files: number;
+            /** Format: int64 */
+            unmeasured_entries: number;
+            /** Format: int64 */
+            size_unknown_count: number;
+            /** Format: int64 */
+            allocation_unknown_count: number;
+            /** @description Null only when no matching path has a known cost, which is when `cost_unknown_count` equals `path_count`; `storages` gives the prices. */
+            estimated_storage_cost: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
+            /** Format: int64 */
+            cost_unknown_count: number;
+            last_modified_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
+            /** Format: int64 */
+            unobserved_count: number;
+            /** Format: int64 */
+            truncated_count: number;
+            oldest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
+            newest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
+            /** @description Experimental, with `group_attributes`: the values of each of its keys on the matching paths. Absent without it. */
+            attributes?: {
+                [key: string]: components["schemas"]["PathGroupAttribute"];
+            };
+        };
+        /**
+         * @description Experimental. One attribute key set on a matching path, and the types of its values. Tag keys are listed by `listTagKeys`.
+         * @example {
+         *       "key": "task.realtime-s",
+         *       "path_count": 1437,
+         *       "number_count": 1437,
+         *       "string_count": 0,
+         *       "min": 0.5,
+         *       "max": 86400
+         *     }
+         */
+        AttributeKeySummary: {
+            key: components["schemas"]["Key"];
+            /**
+             * Format: int64
+             * @description The matching paths that carry the key. The rest of them whose value is not a number or a string hold a boolean.
+             */
+            path_count: number;
+            /**
+             * Format: int64
+             * @description Those of them whose value is a number.
+             */
+            number_count: number;
+            /**
+             * Format: int64
+             * @description Those of them whose value is a string.
+             */
+            string_count: number;
+            /**
+             * Format: double
+             * @description The least number value; null when no value is a number.
+             */
+            min: number | null;
+            /**
+             * Format: double
+             * @description The greatest number value; null when no value is a number.
+             */
+            max: number | null;
         };
         /**
          * @description One page of the tag keys in use.
@@ -4833,7 +4979,7 @@ export interface components {
             measurements: {
                 /**
                  * Format: int64
-                 * @description Of the paths `counts.registered_path_count` counts, those with no observation: the `observation_status` `never` of `queryPaths`.
+                 * @description Of the paths `counts.registered_path_count` counts, those with no observation: the paths `refresh:never` matches in `PathFilter.query`.
                  */
                 never_refreshed_path_count: number;
                 /**

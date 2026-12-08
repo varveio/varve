@@ -46,7 +46,6 @@ const filesystemSubtreeCondition = "(path COLLATE BINARY = ? OR (path COLLATE BI
 // storage resource.
 func appendCandidateConditions(statement *strings.Builder, arguments *[]any, resource selectedStorage, filter storage.PathFilter) {
 	appendResourceConditions(statement, arguments, resource, filter)
-	appendKindConditions(statement, arguments, resource.ID.Type, filter.TagsMissing, nil)
 	appendSharedConditions(statement, arguments, filter)
 }
 
@@ -57,9 +56,7 @@ func appendResourceConditions(statement *strings.Builder, arguments *[]any, reso
 		statement.WriteString(" AND NOT " + filesystemSubtreeCondition)
 		*arguments = append(*arguments, own, own, own)
 	}
-	if filter.Ancestor != nil {
-		appendAncestorCondition(statement, arguments, resource.ID.Type, *filter.Ancestor)
-	}
+	appendFilterAncestor(statement, arguments, resource.ID.Type, filter)
 	if resource.Scope != nil {
 		appendScopeConditions(statement, arguments, resource.Scope)
 	} else if path := filter.Path; path != nil && *path != "" {
@@ -74,18 +71,6 @@ func appendResourceConditions(statement *strings.Builder, arguments *[]any, reso
 			statement.WriteString(" AND path COLLATE BINARY = ?")
 			*arguments = append(*arguments, *path)
 		}
-	}
-}
-
-// appendKindConditions writes the conditions whose above rule depends on
-// the storage kind: the keys that must be missing, and the effective tags.
-// Each binds one JSON value, whatever the number of keys and values.
-func appendKindConditions(statement *strings.Builder, arguments *[]any, resourceType extid.Type, missing []string, effective map[string][]string) {
-	if len(missing) > 0 {
-		appendTagMissingCondition(statement, arguments, resourceType, missing)
-	}
-	if len(effective) > 0 {
-		appendEffectiveTagCondition(statement, arguments, resourceType, effective)
 	}
 }
 
@@ -114,6 +99,7 @@ func appendSharedConditions(statement *strings.Builder, arguments *[]any, filter
 	appendByteRange(statement, arguments, sizeBytesExpression, filter.SizeBytes)
 	appendByteRange(statement, arguments, allocatedBytesExpression, filter.AllocatedBytes)
 	appendByteRange(statement, arguments, shownBytesExpression, filter.ShownBytes)
+	appendByteRange(statement, arguments, fileCountExpression, filter.FileCount)
 	if filter.ObservedAt.Given {
 		statement.WriteString(" AND observed_at IS NOT NULL")
 	}
@@ -156,22 +142,6 @@ func appendObservedCondition(statement *strings.Builder, states []storage.Observ
 		conditions[index] = observedStateConditions[state]
 	}
 	statement.WriteString(" AND (" + strings.Join(conditions, " OR ") + ")")
-}
-
-// appendTagMissingCondition admits rows with no effective value for any of
-// keys: no tag with one of them on the row itself or any ancestor.
-func appendTagMissingCondition(statement *strings.Builder, arguments *[]any, resourceType extid.Type, keys []string) {
-	statement.WriteString(`
-    AND NOT EXISTS (
-      SELECT 1
-      FROM path_tags AS nearest
-      WHERE nearest.storage_pk = paths.storage_pk
-        AND nearest.key IN (SELECT value FROM json_each(?))
-        AND (
-        ` + nearestTagAncestry(resourceType) + `
-        )
-    )`)
-	*arguments = append(*arguments, jsonArgument(keys))
 }
 
 // appendDirectTagCondition matches, for every key of tags, one of its

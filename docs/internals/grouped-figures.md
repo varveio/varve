@@ -73,3 +73,44 @@ and count omissions.
 
 An observation alone supplies no price. A value with no known cost retains a null cost.
 [TestGroupBySubtree, TestGroupBySubtreeWithAbsentParent and TestGroupBySubtreeWithUnknownLength](../../internal/storage/path_query_test.go)
+
+## From the record alone
+
+`group_figures: record` sets `GroupRecordOnly`, and `selectGroupMembers` then skips
+`inventoryInUse`. Every storage uses the subtree rule above with its stored
+observations. No listing is read and nothing is priced.
+[TestGroupAttributesOnPartitionAndRecordAlone](../../internal/service/inventory_group_attributes_test.go)
+
+## Attribute figures
+
+`group_attributes` gives each member its values of those keys, read once per storage
+(`loadGroupAttributes`). `addAttributes` adds each member to its value once, nested or
+not, so the ownership rules above do not apply. A number counts in `count`, `sum`,
+`min` and `max`; any other value counts in `other_count`. A stored number is at most
+2^53 in size, so a sum cannot overflow.
+[Group members](../../internal/sqlite/query_paths.go) ·
+[addAttributes](../../internal/storage/path_query.go)
+
+## Columns
+
+`group_columns` adds its key to the record's group keys when `group_by` does not name
+it. `groupColumns` then groups each value of the one other key again by that key, with
+at most `group_limit` values and never more than 50.
+
+Only the keys of `group_by` are unfiltered (`GroupUnfilteredKeys`). A hidden key of the
+columns keeps its condition, so it admits no GroupOnly member and reads no other
+inventory.
+
+A group states the basis of its own storages: `groupFromDomain` counts the partitioned
+ones among them. A cell finds overlaps among its row's paths alone, so a column's cells
+are not checked against each other.
+[groupColumns](../../internal/server/query.go) ·
+[TestHiddenGroupColumnsReadNoOtherPaths and TestGroupBasisCountsItsOwnStorages](../../internal/service/inventory_group_columns_test.go)
+
+## Summary
+
+`include: summary` sets `Summary`, so the record reads the members even without
+`group_by`. `SummarizePaths` gives every member the null value and calls `GroupPaths`,
+so the summary follows the rules above as one value. A GroupOnly member is left out.
+[SummarizePaths](../../internal/storage/path_query.go) ·
+[TestSummaryIsTheOneValueOfAllPaths](../../internal/service/inventory_group_attributes_test.go)

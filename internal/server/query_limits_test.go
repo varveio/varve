@@ -12,9 +12,9 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// TestQueryPathsLongFilters answers filters with more values and keys than
-// SQLite takes bound values or expression depth for, sorted by path and by
-// a value across a Filesystem and a Bucket, and keeps each tag rule.
+// TestQueryPathsLongFilters answers the longest queries filter.query
+// takes, with as many values and keys as fit, sorted by path and by a
+// value across a Filesystem and a Bucket, and keeps each tag rule.
 func TestQueryPathsLongFilters(t *testing.T) {
 	record := newQueryRecord(t)
 	slug, region := "archive", "us-east-1"
@@ -24,34 +24,41 @@ func TestQueryPathsLongFilters(t *testing.T) {
 	record.register(t, "archive", "runs/", `,"tags":{"project":"atlas","stage":"raw"},"refresh":false`)
 	record.register(t, "archive", "runs/42", `,"refresh":false`)
 
-	values := make([]string, 40000)
-	for index := range values {
-		values[index] = fmt.Sprintf(`"v%d"`, index)
+	// values are as many values as fit in length characters.
+	values := func(length int) string {
+		var list []string
+		for index := 0; len(strings.Join(list, ","))+8 < length; index++ {
+			list = append(list, fmt.Sprintf("v%d", index))
+		}
+		return strings.Join(list, ",")
 	}
-	list := strings.Join(values, ",")
-	keys := make([]string, 1500)
-	tags := make([]string, 1500)
-	for index := range keys {
-		keys[index] = fmt.Sprintf(`"k%d"`, index)
-		tags[index] = fmt.Sprintf(`"k%d":["a"]`, index)
+	terms := func(format string) string {
+		list := make([]string, 31)
+		for index := range list {
+			list[index] = fmt.Sprintf(format, index)
+		}
+		return strings.Join(list, " ")
 	}
 
-	for _, sort := range []string{"path", "size_bytes"} {
-		for filter, want := range map[string]string{
-			`"effective_tags":{"project":[` + list + `,"atlas"]},"tags":{"stage":[` + list + `,"raw"]}`: "atlas,runs/",
-			`"effective_tags":{"project":[` + list + `,"atlas"]}`:                                       "atlas,runs/,runs/42",
-			`"missing_tags":[` + strings.Join(keys, ",") + `,"stage"]`:                                  ",",
-			`"tags":{` + strings.Join(tags, ",") + `,"stage":["raw"]}`:                                  "",
-			`"effective_tags":{` + strings.Join(tags, ",") + `,"project":["atlas"]}`:                    "",
+	for _, sort := range []string{"path", "file_size"} {
+		for query, want := range map[string]string{
+			"project:" + values(2000) + ",atlas direct:stage:" + values(2000) + ",raw": "atlas,runs/",
+			"project:" + values(4080) + ",atlas":                                       "atlas,runs/,runs/42",
+			terms("-k%d:*") + " -stage:*":                                              ",",
+			terms("direct:k%d:a") + " direct:stage:raw":                                "",
+			terms("k%d:a") + " project:atlas":                                          "",
 		} {
-			got := record.query(t, `{"filter":{`+filter+`},"sort":"`+sort+`"}`)
+			if len(query) > 4096 {
+				t.Fatalf("a query of %d characters", len(query))
+			}
+			got := record.query(t, `{"filter":{"query":"`+query+`"},"sort":"`+sort+`"}`)
 			listed := []string{}
 			for _, item := range got.Items {
 				listed = append(listed, item.Path)
 			}
 			slices.Sort(listed)
 			if strings.Join(listed, ",") != want {
-				t.Fatalf("sort %s, filter %.80s = %v", sort, filter, listed)
+				t.Fatalf("sort %s, query %.80s = %v", sort, query, listed)
 			}
 		}
 	}
@@ -66,12 +73,9 @@ func TestQueryPathsAcrossManyStorages(t *testing.T) {
 		slug := fmt.Sprintf("archive-%d", index)
 		addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Region: &region})
 	}
-	terms := make([]string, 32)
-	for index := range terms {
-		terms[index] = `"t"`
-	}
+	terms := strings.TrimSpace(strings.Repeat("t ", 32))
 
-	got := record.query(t, `{"filter":{"terms":[`+strings.Join(terms, ",")+`]},"sort":"size_bytes"}`)
+	got := record.query(t, `{"filter":{"query":"`+terms+`"},"sort":"file_size"}`)
 	if got.Total != 0 {
 		t.Fatalf("total %d", got.Total)
 	}

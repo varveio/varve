@@ -3,12 +3,14 @@ import { Button } from "../components/ui/button";
 import { Hint } from "../components/ui/hint";
 import { type ReactNode, useState } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { BELOW_TRIGGER, Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { useMediaQuery } from "../lib/use-mobile";
-import { recordDirectTagFilters, recordTagFilters, withRecordDirectTags, withRecordTags, type RecordSearch } from "../navigation";
+import { recordDirectTagFilters, withoutFilters, withQuery, withRecordDirectTags, type RecordSearch } from "../navigation";
+import { formatBytes } from "../paths/metrics";
 import { FilterPicker, type FilterStep } from "./FilterPicker";
 import { ValueRows } from "./RecordShortcuts";
-import { activeRecordFilterCount, modifiedWindowLabel, refreshChoices, refreshedWindowLabel, registeredWindowLabel, sizeRangeLabel, type RecordFilters, type RefreshState, type ScopeRow } from "./model";
+import { activeRecordFilterCount, refreshChoices, type RecordFilters, type RefreshState, type ScopeRow } from "./model";
+import { sizeBytes, fieldTerms, plainTerm, presenceTerm, tagField, termValues, tokenizeQuery, withoutToken, withTerms, type QueryToken } from "./query";
 
 /** MachineChoice is one choice of the Machine filter: its words and its `machine` URL value. */
 export type MachineChoice = { label: string; token: string };
@@ -18,7 +20,11 @@ type RecordFilterBarProps = {
   /** machineGroups are the Machine filter's choices; the filter is hidden without them. */
   machineGroups?: MachineChoice[];
   onNavigate(next: RecordSearch, focusList?: boolean): void;
+  /** onSelectQuery focuses the search bar with part of its text selected. */
+  onSelectQuery(start: number, end: number): void;
   previousVisitAt?: string;
+  /** The server's message about the query, shown under the bar. */
+  queryProblem?: ReactNode;
   scopeRow?: ScopeRow;
   search: RecordSearch;
   searchField: ReactNode;
@@ -29,28 +35,50 @@ type RecordFilterBarProps = {
   valueRowKeys?: string[];
 };
 
-function cutoffLabel(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.valueOf())) return value;
-
-  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-}
-
 /** FilterChip is one active filter: a button that edits it, when it can be edited, and its remove control. */
 function FilterChip({ label, onDelete, onClick, "aria-label": name, title }: { label: string; onDelete(): void; onClick?(): void; "aria-label"?: string; title?: string }) {
   return <span className="active-filter" title={title}>{onClick ? <button type="button" aria-label={name} onClick={onClick}>{label}</button> : <span aria-label={name}>{label}</span>}<button type="button" aria-label={`Remove filter ${label}`} onClick={onDelete}><X size={14} aria-hidden /></button></span>;
 }
 
-/** WindowChip is one range filter's chip. */
-function WindowChip({ label, onDelete, onEdit }: { label: string; onDelete(): void; onEdit(): void }) {
-  return <FilterChip aria-label={`Edit filter ${label}`} label={label} onClick={onEdit} onDelete={onDelete} />;
+/** valuesLabel says a term's values for a chip: a value with a comma, a quote or spaces at its ends is quoted, so `succ,eeded` never reads as two values. */
+export function valuesLabel(values: string[]) {
+  return values.map((value) => /[,"]|^\s|\s$|^$/.test(value) ? JSON.stringify(value) : value).join(", ");
 }
 
-function capitalize(text: string) {
-  return text.slice(0, 1).toUpperCase() + text.slice(1);
+const comparisons: Record<string, string> = { ">": ">", ">=": "≥", "<": "<", "<=": "≤" };
+
+/**
+ * tokenLabel says one item of the query in a chip's words: `env: prod, dev`, `not stage: tmp`,
+ * `has @error`, `size ≥ 1.0 GiB`, `modified < now-90d`; free text in quotes and a group as typed.
+ */
+export function tokenLabel(text: string, token: QueryToken) {
+  if (token.kind === "group") return text.slice(token.start, token.end);
+  if (token.kind === "word") return JSON.stringify(token.text);
+  const { field, match } = token;
+  if (match === "*") return `${token.negated ? "no" : "has"} ${field}`;
+  const shown = (value: string) => field === "size" && sizeBytes(value) !== undefined ? formatBytes(sizeBytes(value)!) : value;
+  const not = token.negated ? "not " : "";
+  const comparison = /^([<>]=?)(.+)$/.exec(match);
+  if (comparison) return `${not}${field} ${comparisons[comparison[1]]} ${shown(comparison[2])}`;
+  const values = termValues(match);
+  const range = values ? undefined : /^([^"*\\]+?)\.\.([^"*\\]+)$/.exec(match);
+  if (range) return `${not}${field} ${shown(range[1])} – ${shown(range[2])}`;
+  return `${not}${field}: ${values ? valuesLabel(values) : match}`;
 }
 
-type TagEntry = { key: string; direct: boolean; label: string; summary: string; onDelete(): void };
+/**
+ * tokenStep is the picker step that edits a term, where one can show it: a tag's values or its
+ * absence, an attribute's values, bounds or presence, and a size or time window. Anything else is
+ * edited in the bar.
+ */
+function tokenStep(token: QueryToken): FilterStep | undefined {
+  // No picker step shows a direct tag's term, so it is edited in the bar.
+  if (token.kind !== "term" || token.direct) return undefined;
+  const { key, match, negated, on } = token;
+  if (on === "builtin") return (key === "size" || key === "registered" || key === "refreshed" || key === "modified") && !negated ? { kind: key } : undefined;
+  if (on === "attribute") return plainTerm(token) || match === "*" || (!negated && /^(?:>=|<)[^=]/.test(match)) ? { kind: "attribute", key } : undefined;
+  return plainTerm(token) || presenceTerm(token, true) ? { kind: "tag", key } : undefined;
+}
 
 /** machineSummary names the selected machine filter, or its raw URL value when no group matches it. */
 function machineSummary(groups: MachineChoice[], machine: string) {
@@ -71,7 +99,7 @@ function MachineSelect({ groups, onNavigate, search }: { groups: MachineChoice[]
         <span className="filter-select-value">{summary}</span>
         {!search.machine && <ChevronDown aria-hidden />}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" aria-label="Machine">
+      <DropdownMenuContent align="start" aria-label="Machine" collisionAvoidance={BELOW_TRIGGER}>
         <DropdownMenuRadioGroup aria-label="Machine" value={search.machine ?? ""} onValueChange={(value) => onNavigate({ ...search, machine: value || undefined }, true)}>
           <DropdownMenuRadioItem value="">All</DropdownMenuRadioItem>
           {groups.map((group) => <DropdownMenuRadioItem key={group.token} value={group.token}>{group.label}</DropdownMenuRadioItem>)}
@@ -83,12 +111,13 @@ function MachineSelect({ groups, onNavigate, search }: { groups: MachineChoice[]
 }
 
 /**
- * RecordFilterBar renders the search, Filter picker, since-last-visit, Sort and Columns
- * controls; from 768 px a row of values for each of the most useful tag keys; and one line
- * of removable, editable chips for every other active filter. Each filter shows once, where
- * it is changed: a value picked in a row shows pressed there, not again as a chip.
+ * RecordFilterBar renders the search bar, Filter picker, since-last-visit, Sort and Columns
+ * controls; the server's message about the query; from 768 px a row of values of the most useful
+ * tag key; and one line of removable, editable chips: one for each item of the query, and one
+ * for each filter outside it. Each filter shows once, where it is changed: a value picked in a row
+ * shows pressed there, not again as a chip.
  */
-export function RecordFilterBar({ columnsMenu, filters, machineGroups, onNavigate, previousVisitAt, scopeRow, search, searchField, sortMenu, valueRowKeys }: RecordFilterBarProps) {
+export function RecordFilterBar({ columnsMenu, filters, machineGroups, onNavigate, onSelectQuery, previousVisitAt, queryProblem, scopeRow, search, searchField, sortMenu, valueRowKeys }: RecordFilterBarProps) {
   const [filterButton, setFilterButton] = useState<HTMLButtonElement | null>(null);
   // The picker anchors to the control that opened it; a chip opens it from the Filter button, since a chip unmounts when its last value is cleared.
   const [opener, setOpener] = useState<HTMLElement | null>(null);
@@ -96,9 +125,10 @@ export function RecordFilterBar({ columnsMenu, filters, machineGroups, onNavigat
   const compact = useMediaQuery("(max-width: 599px)");
   const rowsHidden = useMediaQuery("(max-width: 767px)");
   const rowKeys = !rowsHidden ? valueRowKeys ?? [] : [];
-  const tags = recordTagFilters(search);
   const directTags = recordDirectTagFilters(search);
   const anchor = opener?.isConnected ? opener : filterButton;
+  const query = search.q ?? "";
+  const { tokens } = tokenizeQuery(query);
 
   function openStep(next: FilterStep, from: HTMLElement | null = filterButton) {
     setOpener(from);
@@ -106,12 +136,6 @@ export function RecordFilterBar({ columnsMenu, filters, machineGroups, onNavigat
   }
 
   const selectedRefresh = (search.refresh?.split(",").filter(Boolean) ?? []) as RefreshState[];
-
-  function removeTagKey(key: string) {
-    const nextTags = { ...tags };
-    delete nextTags[key];
-    onNavigate(withRecordTags(search, nextTags));
-  }
 
   function removeDirectTagKey(key: string) {
     const nextTags = { ...directTags };
@@ -121,43 +145,36 @@ export function RecordFilterBar({ columnsMenu, filters, machineGroups, onNavigat
 
   function clearAll() {
     setStep(null);
-    onNavigate({ q: search.q, sort: search.sort, view: search.view }, true);
+    onNavigate(withoutFilters(search), true);
   }
 
-  const tagEntries: Array<TagEntry & { missing?: boolean }> = [
-    ...Object.entries(tags).map(([key, values]) => ({ key, direct: false, label: `${key}: ${values.join(", ")}`, summary: values.length > 1 ? `${values[0]} +${values.length - 1}` : values[0], onDelete: () => removeTagKey(key) })),
-    ...Object.entries(directTags).map(([key, values]) => ({ key, direct: true, label: `${key} (direct): ${values.join(", ")}`, summary: `Direct ${values.length > 1 ? `${values[0]} +${values.length - 1}` : values[0]}`, onDelete: () => removeDirectTagKey(key) })),
-    ...(search.missing ? [{ key: search.missing, direct: false, missing: true, label: `${search.missing}: not tagged`, summary: "none", onDelete: () => onNavigate({ ...search, missing: undefined }) }] : []),
-  ];
-  // A value picked in a row shows pressed there, so it is not repeated as a chip.
-  const chipEntries = tagEntries.filter((entry) => entry.direct || entry.missing || !rowKeys.includes(entry.key));
+  // A value picked in a row shows pressed there, so its term is not repeated as a chip.
+  const rowFields = rowKeys.map(tagField);
+  const chipTokens = tokens.filter((token) => !(plainTerm(token) && rowFields.includes(token.field)));
+  const directEntries = Object.entries(directTags).map(([key, values]) => ({ key, label: `${key} (direct): ${valuesLabel(values)}` }));
 
-  const sinceDisabled = !search.since && !previousVisitAt;
+  // Since last visit is the registration time of this browser's previous visit, `registered:>=INSTANT`.
+  const since = fieldTerms(tokens, "registered", (token) => !token.negated && /^>=\d{4}-\d\d-\d\dT/.test(token.match));
+  const sinceDisabled = !since.length && !previousVisitAt;
   const sinceExplanation = sinceDisabled ? "Since last visit is unavailable until this browser has visited the record home once." : undefined;
   const activeFilterCount = activeRecordFilterCount({ ...search, path: undefined, storage: undefined });
   // A real toggle button: pressed shows the selected fill; unavailable stays focusable with its reason.
   const sinceControl = <Button
     aria-describedby={sinceDisabled ? "since-last-visit-help" : undefined}
     aria-disabled={sinceDisabled || undefined}
-    aria-label={search.since ? "Remove since last visit filter" : "Filter to paths registered since last visit"}
-    aria-pressed={Boolean(search.since)}
+    aria-label={since.length ? "Remove since last visit filter" : "Filter to paths registered since last visit"}
+    aria-pressed={since.length > 0}
     onClick={() => {
       if (sinceDisabled) return;
-      if (search.since) onNavigate({ ...search, since: undefined }, true);
-      else if (previousVisitAt) onNavigate({ ...search, registered: undefined, since: previousVisitAt }, true);
+      if (since.length) onNavigate(withQuery(search, withTerms(query, since, [])), true);
+      else if (previousVisitAt) onNavigate(withQuery(search, withTerms(query, fieldTerms(tokens, "registered", (token) => !token.negated), [`registered:>=${previousVisitAt}`])), true);
     }}
     className={sinceDisabled ? "since-unavailable" : undefined}
     variant="outline"
   ><History />Since last visit</Button>;
-  const registeredLabel = search.since
-    ? search.since === previousVisitAt ? "Registered since last visit" : `Registered since ${cutoffLabel(search.since)}`
-    : registeredWindowLabel(search.registered);
-  const refreshedLabel = refreshedWindowLabel(search.refreshed);
-  const modifiedLabel = modifiedWindowLabel(search.modified);
-  const sizeLabel = sizeRangeLabel(search.size);
   // Below 600 px the Machine control sits in More options, so an active machine also shows as a chip.
   const machineChip = compact && machineGroups && search.machine ? machineSummary(machineGroups, search.machine) : undefined;
-  const showChips = Boolean(machineChip) || chipEntries.length > 0 || activeFilterCount >= 2 || Boolean(registeredLabel || refreshedLabel || modifiedLabel || sizeLabel) || selectedRefresh.length > 0;
+  const showChips = Boolean(machineChip) || chipTokens.length > 0 || directEntries.length > 0 || activeFilterCount >= 2 || selectedRefresh.length > 0;
   const refreshLabel = selectedRefresh.map((value) => refreshChoices.find((choice) => choice.value === value)?.label ?? value).join(", ");
 
   return <section aria-label="Record filters" className="record-filters">
@@ -168,7 +185,7 @@ export function RecordFilterBar({ columnsMenu, filters, machineGroups, onNavigat
           <Button aria-expanded={Boolean(step)} aria-haspopup="dialog" aria-label="Filter" onClick={(event) => openStep({ kind: "keys" }, event.currentTarget)} ref={setFilterButton} size="icon" variant="outline"><ListFilter /></Button>
           <Popover>
             <PopoverTrigger render={<Button aria-label="More options" size="icon" variant="outline" />}><Ellipsis /></PopoverTrigger>
-            <PopoverContent align="end" aria-label="More options" className="record-overflow">
+            <PopoverContent align="end" aria-label="More options" className="record-overflow" collisionAvoidance={BELOW_TRIGGER}>
               {machineGroups && <MachineSelect groups={machineGroups} onNavigate={onNavigate} search={search} />}
               {sinceExplanation ? <Hint title={sinceExplanation}>{sinceControl}</Hint> : sinceControl}
               {columnsMenu}
@@ -183,15 +200,28 @@ export function RecordFilterBar({ columnsMenu, filters, machineGroups, onNavigat
         </>}
       {sinceExplanation && <span className="visually-hidden" id="since-last-visit-help">{sinceExplanation}</span>}
     </div>
+    {queryProblem}
     {rowKeys.length > 0 && <ValueRows filters={filters} keys={rowKeys} onMore={(key, from) => openStep({ kind: "tag", key }, from)} onNavigate={onNavigate} search={search} />}
     {showChips && <div className="active-filters" aria-label="Active record filters">
       {machineChip && <FilterChip label={`Machine: ${machineChip}`} onDelete={() => onNavigate({ ...search, machine: undefined })} />}
-      {chipEntries.map((entry) => <FilterChip
+      {chipTokens.map((token) => {
+        const label = token.kind === "term" && since.includes(token) && token.match === `>=${previousVisitAt}` ? "registered since last visit" : tokenLabel(query, token);
+        const edit = tokenStep(token);
+        return <FilterChip
+          aria-label={`Edit filter ${label}`}
+          key={`${token.start}:${token.end}`}
+          label={label}
+          onClick={() => edit ? openStep(edit) : onSelectQuery(token.start, token.end)}
+          onDelete={() => onNavigate(withQuery(search, withoutToken(query, token)))}
+          title={query.slice(token.start, token.end)}
+        />;
+      })}
+      {directEntries.map((entry) => <FilterChip
         aria-label={`Edit filter ${entry.label}`}
-        key={`${entry.direct ? "direct" : "tag"}:${entry.key}`}
+        key={`direct:${entry.key}`}
         label={entry.label}
-        onClick={() => openStep({ kind: "tag", key: entry.key, direct: entry.direct })}
-        onDelete={entry.onDelete}
+        onClick={() => openStep({ kind: "tag", key: entry.key, direct: true })}
+        onDelete={() => removeDirectTagKey(entry.key)}
       />)}
       {selectedRefresh.length > 0 && <FilterChip
         aria-label={`Edit filter refresh state: ${refreshLabel}`}
@@ -199,10 +229,6 @@ export function RecordFilterBar({ columnsMenu, filters, machineGroups, onNavigat
         onClick={() => openStep({ kind: "refresh" })}
         onDelete={() => onNavigate({ ...search, refresh: undefined })}
       />}
-      {registeredLabel && <WindowChip label={registeredLabel} onDelete={() => onNavigate({ ...search, registered: undefined, since: undefined })} onEdit={() => openStep({ kind: "registered" })} />}
-      {refreshedLabel && <WindowChip label={refreshedLabel} onDelete={() => onNavigate({ ...search, refreshed: undefined })} onEdit={() => openStep({ kind: "refreshed" })} />}
-      {modifiedLabel && <WindowChip label={modifiedLabel} onDelete={() => onNavigate({ ...search, modified: undefined })} onEdit={() => openStep({ kind: "modified" })} />}
-      {sizeLabel && <WindowChip label={sizeLabel} onDelete={() => onNavigate({ ...search, size: undefined })} onEdit={() => openStep({ kind: "size" })} />}
       {activeFilterCount >= 2 && <Button className="active-filters-clear" onClick={clearAll} variant="ghost">Clear all</Button>}
     </div>}
 

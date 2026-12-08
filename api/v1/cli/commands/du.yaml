@@ -54,10 +54,10 @@
         help: Show N levels below TARGET (default 1). Use 0 for TARGET alone
       - name: sort
         value: FIELD
-        one_of: [size, file-size, cost, files, name]
+        one_of: [size, file_size, cost, files, name]
         sends: 'Orders the rows below each folder by the chosen measure or name. [Rules](spec/cli/commands/du-columns.md#the-sort-flag).'
         experimental: true
-        help: 'Sort the rows under each folder by size, file-size, cost, files or name'
+        help: 'Sort the rows under each folder by size, file_size, cost, files or name'
       - name: by
         value: WHAT
         one_of: [class]

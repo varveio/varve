@@ -1,0 +1,330 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package pathquery
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/varveio/varve/internal/storage"
+)
+
+func TestGlob(t *testing.T) {
+	cases := []struct {
+		pattern string
+		text    string
+		want    bool
+	}{
+		{pattern: "*", text: "", want: true},
+		{pattern: "*", text: "a/b", want: true},
+		{pattern: "runs/*", text: "runs/a/b", want: true},
+		{pattern: "runs/*", text: "run", want: false},
+		{pattern: "*.log", text: "a/b.log", want: true},
+		{pattern: "*.log", text: "a/b.log.gz", want: false},
+		{pattern: "*tmp*", text: "a/tmp/b", want: true},
+		{pattern: "runs/*/work/*.log", text: "runs/a/b/work/c/d.log", want: true},
+		{pattern: "runs/*/work/*.log", text: "runs/work/d.log", want: false},
+		{pattern: "a*a", text: "a", want: false},
+		{pattern: "a*a", text: "aa", want: true},
+		{pattern: "ab*ba", text: "aba", want: false},
+		{pattern: "a**b", text: "ab", want: true},
+		{pattern: "*a*b*", text: "ba", want: false},
+		{pattern: "*a*b*", text: "bab", want: true},
+		{pattern: "é*ö", text: "éxö", want: true},
+	}
+	for _, test := range cases {
+		if got := newGlob(strings.Split(test.pattern, "*")).matches(test.text); got != test.want {
+			t.Errorf("%q matches %q = %v, want %v", test.pattern, test.text, got, test.want)
+		}
+	}
+}
+
+// TestGlobAgreesWithRegexp checks the glob against the equivalent regular
+// expression, over every short pattern and text of a small alphabet.
+func TestGlobAgreesWithRegexp(t *testing.T) {
+	words := []string{"", "a", "b", "/", "ab", "ba", "aa", "a/"}
+	texts := []string{""}
+	shorter := texts
+	for range 5 {
+		var longer []string
+		for _, text := range shorter {
+			longer = append(longer, text+"a", text+"b", text+"/")
+		}
+		texts, shorter = append(texts, longer...), longer
+	}
+
+	var patterns [][]string
+	for _, first := range words {
+		for _, last := range words {
+			patterns = append(patterns, []string{first, last})
+			for _, middle := range words {
+				patterns = append(patterns, []string{first, middle, last})
+				for _, second := range words {
+					patterns = append(patterns, []string{first, middle, second, last})
+				}
+			}
+		}
+	}
+
+	for _, parts := range patterns {
+		quoted := make([]string, len(parts))
+		for index, part := range parts {
+			quoted[index] = regexp.QuoteMeta(part)
+		}
+		expression := regexp.MustCompile("(?s)^" + strings.Join(quoted, ".*") + "$")
+		pattern := newGlob(parts)
+		for _, text := range texts {
+			if got, want := pattern.matches(text), expression.MatchString(text); got != want {
+				t.Fatalf("%q matches %q = %v, the regexp %v", strings.Join(parts, "*"), text, got, want)
+			}
+		}
+	}
+}
+
+// TestGlobIsLinear matches patterns that would take a backtracking
+// matcher exponential time; the test would time out.
+func TestGlobIsLinear(t *testing.T) {
+	text := strings.Repeat("a", 4096)
+	stars := strings.Split(strings.Repeat("a*", 200)+"a", "*")
+	if !newGlob(stars).matches(text) {
+		t.Error("a*…*a does not match a…a")
+	}
+	stars = strings.Split("*"+strings.Repeat("a*", 200)+"b*", "*")
+	if newGlob(stars).matches(text) {
+		t.Error("*a*…*b* matches a…a")
+	}
+}
+
+func TestConditionHolds(t *testing.T) {
+	tag := func(key string) field { return field{kind: fieldTag, key: key} }
+	attribute := func(key string) field { return field{kind: fieldAttribute, key: key} }
+	path := field{kind: fieldPath}
+	row := &storage.ConditionRow{
+		Path:       "runs/a/task-17",
+		Tags:       map[string]string{"folder.kind": "task", "pipeline": "sigma", "size": "big"},
+		Attributes: map[string]any{"task.exit-code": 137.0, "name": "align", "cached": true, "labels": []any{"x"}},
+	}
+
+	cases := []struct {
+		node    node
+		printed string
+		holds   bool
+	}{
+		{&presence{tag("pipeline")}, `pipeline exists`, true},
+		{&presence{tag("owner")}, `owner exists`, false},
+		{&presence{path}, `path exists`, true},
+		{&oneOf{tag("size"), []any{"big"}}, `"size" = "big"`, true},
+		{&oneOf{attribute("task.exit-code"), []any{137.0, "137"}}, `@task.exit-code in [137, "137"]`, true},
+		{&oneOf{attribute("task.exit-code"), []any{"137"}}, `@task.exit-code = "137"`, false},
+		{&oneOf{attribute("name"), []any{150.0, "150"}}, `@name in [150, "150"]`, false},
+		{&oneOf{attribute("cached"), []any{true, "true"}}, `@cached in [true, "true"]`, true},
+		{&oneOf{attribute("labels"), []any{"x", 1.0, true}}, `@labels in ["x", 1, true]`, false},
+		{&oneOf{attribute("task.exit-code"), []any{newGlob([]string{"1", ""})}}, `@task.exit-code = glob "1*"`, false},
+		{&oneOf{attribute("name"), []any{newGlob([]string{"a", "n"})}}, `@name = glob "a*n"`, true},
+		{&oneOf{path, []any{newGlob([]string{"runs/", "/task-", ""})}}, `path = glob "runs/*/task-*"`, true},
+		{&oneOf{path, []any{newGlob([]string{`a*\`, ""})}}, `path = glob "a\\*\\\\*"`, false},
+		{&comparison{attribute("task.exit-code"), ">", 100.0}, `@task.exit-code > 100`, true},
+		{&comparison{attribute("task.exit-code"), "<=", 137.5}, `@task.exit-code <= 137.5`, true},
+		{&comparison{attribute("task.exit-code"), "<", 137.0}, `@task.exit-code < 137`, false},
+		{&comparison{attribute("name"), ">", 100.0}, `@name > 100`, false},
+		{&comparison{attribute("name"), ">=", "a"}, `@name >= "a"`, true},
+		{&comparison{attribute("task.exit-code"), ">=", "1"}, `@task.exit-code >= "1"`, false},
+		{&comparison{attribute("missing"), "<", 1.0}, `@missing < 1`, false},
+
+		// A key the row lacks meets no leaf, and so meets its negation.
+		{&oneOf{tag("owner"), []any{"x"}}, `owner = "x"`, false},
+		{&negation{&oneOf{tag("owner"), []any{"x"}}}, `NOT owner = "x"`, true},
+		{&negation{&presence{attribute("owner")}}, `NOT @owner exists`, true},
+
+		{
+			&junction{or: true, items: []node{&oneOf{tag("owner"), []any{"x"}}, &oneOf{tag("pipeline"), []any{"sigma"}}}},
+			`owner = "x" OR pipeline = "sigma"`, true,
+		},
+		{
+			&junction{items: []node{&oneOf{tag("pipeline"), []any{"sigma"}}, &oneOf{tag("owner"), []any{"x"}}}},
+			`pipeline = "sigma" AND owner = "x"`, false,
+		},
+		{
+			&negation{&junction{items: []node{&presence{tag("pipeline")}, &presence{tag("owner")}}}},
+			`NOT (pipeline exists AND owner exists)`, true,
+		},
+		{
+			&junction{items: []node{
+				&junction{or: true, items: []node{&presence{tag("owner")}, &presence{tag("folder.kind")}}},
+				&comparison{attribute("task.exit-code"), ">=", 10.0},
+			}},
+			`(owner exists OR folder.kind exists) AND @task.exit-code >= 10`, true,
+		},
+	}
+	for _, test := range cases {
+		condition := newCondition([]node{test.node})
+		if got := printed(condition); got != test.printed {
+			t.Errorf("printed %s, want %s", got, test.printed)
+		}
+		if got := test.node.holds(row); got != test.holds {
+			t.Errorf("%s holds = %v, want %v", test.printed, got, test.holds)
+		}
+	}
+}
+
+// TestConditionMatches reads queries against one path: a key the path
+// lacks meets no term on it, and a value of another type is no match,
+// never an error.
+func TestConditionMatches(t *testing.T) {
+	path := goldenPathOf{
+		Path:       "runs/a/task-17",
+		Tags:       map[string]string{"folder.kind": "task", "pipeline": "sigma", "reads": "10000000000000000001"},
+		Attributes: map[string]any{"task.exit-code": 137.0, "name": "align", "cached": true},
+	}
+
+	cases := []struct {
+		query   string
+		matched bool
+	}{
+		{query: `folder.kind:task @task.exit-code:137,143`, matched: true},
+		{query: `@task.exit-code:>100 @task.exit-code:<137.5`, matched: true},
+		{query: `@task.exit-code:137`, matched: true},
+		{query: `@cached:true`, matched: true},
+		{query: `@cached:false`},
+		{query: `pipeline:sigma OR pipeline:rnaseq`, matched: true},
+		{query: `-pipeline:rnaseq`, matched: true},
+		{query: `path:runs/* path:*/task-*`, matched: true},
+
+		// A key the path lacks.
+		{query: `owner:x`},
+		{query: `-owner:x`, matched: true},
+		{query: `owner:* -owner:x`},
+		{query: `owner:x OR pipeline:sigma`, matched: true},
+		{query: `pipeline:sigma OR owner:x`, matched: true},
+		{query: `@owner:*`},
+
+		// A value of another type.
+		{query: `@name:>100`},
+		{query: `owner:* OR @name:>100`},
+		{query: `@name:150`},
+		{query: `@task.exit-code:"137"`},
+		{query: `@task.exit-code:>=100`, matched: true},
+		{query: `@name:>=100`},
+		{query: `@name:>=a`, matched: true},
+		{query: `@name:al*`, matched: true},
+		{query: `@task.exit-code:13*`},
+
+		// A tag's number compares exactly, past what a float64 holds.
+		{query: `reads:>9999999999999999999`, matched: true},
+		{query: `reads:<=10000000000000000000`},
+		{query: `reads:10000000000000000001..1e20`, matched: true},
+	}
+	for _, test := range cases {
+		query, err := Parse(test.query, time.Now())
+		if err != nil {
+			t.Fatalf("Parse(%s): %v", test.query, err)
+		}
+		if matched := holds(query, path); matched != test.matched {
+			t.Errorf("%s = %v, want %v", test.query, matched, test.matched)
+		}
+	}
+}
+
+func TestConditionKeys(t *testing.T) {
+	query, err := Parse(`-b:x a:y* @n:>1 -@m:*`, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := query.Condition.TagKeys(); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("TagKeys = %v", got)
+	}
+	if got := query.Condition.AttributeKeys(); !slices.Equal(got, []string{"m", "n"}) {
+		t.Errorf("AttributeKeys = %v", got)
+	}
+
+	if query.Condition.ReadsFacts() || len(query.Condition.DirectTagKeys()) > 0 {
+		t.Errorf("the condition reads facts or direct tags")
+	}
+
+	query, err = Parse(`-direct:c:x (direct:"size":y OR -size:>1G)`, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := query.Condition.DirectTagKeys(); !slices.Equal(got, []string{"c", "size"}) || !query.Condition.ReadsFacts() || len(query.Condition.TagKeys()) > 0 {
+		t.Errorf("DirectTagKeys = %v, ReadsFacts = %v", got, query.Condition.ReadsFacts())
+	}
+
+	query, err = Parse(`a:x`, time.Now())
+	if err != nil || query.Condition != nil {
+		t.Errorf("a:x has the condition %v, %v; want it lowered to Tags", query.Condition, err)
+	}
+}
+
+// TestQueryRefusesManyKeys counts the keys of the whole query, however
+// each term is read: a key once however often it is named, and once as
+// an effective tag, once set on the path and once as an attribute.
+func TestQueryRefusesManyKeys(t *testing.T) {
+	for _, test := range []struct {
+		forms []string
+		// shared names each key in every form in turn.
+		shared bool
+	}{
+		{forms: []string{"-k%d:x"}},
+		{forms: []string{"k%d:x"}},
+		{forms: []string{"direct:k%d:x"}},
+		{forms: []string{"-k%d:*"}},
+		{forms: []string{"@k%d:x"}},
+		{forms: []string{"k%d:x", "-k%d:*", "k%d:x*"}},
+		{forms: []string{"k%d:x", "direct:k%d:x", "@k%d:x"}, shared: true},
+	} {
+		forms := test.forms
+		var terms []string
+		for index := range maxKeys + 1 {
+			key := index
+			if test.shared {
+				key = index / len(forms)
+			}
+			term := fmt.Sprintf(forms[index%len(forms)], key)
+			terms = append(terms, term, term)
+		}
+		var named []string
+		for _, term := range terms {
+			if !slices.Contains(named, term) {
+				named = append(named, term)
+			}
+		}
+		if len(named) != maxKeys+1 {
+			t.Fatalf("%v names %d keys", forms, len(named))
+		}
+
+		if _, err := Parse(strings.Join(terms[:2*maxKeys], " "), time.Now()); err != nil {
+			t.Errorf("%v, %d keys: %v", forms, maxKeys, err)
+		}
+		_, err := Parse(strings.Join(terms, " "), time.Now())
+		var invalid *Error
+		if !errors.As(err, &invalid) || invalid.start != -1 || !strings.Contains(invalid.message, fmt.Sprintf("at most %d keys, not %d", maxKeys, maxKeys+1)) {
+			t.Errorf("%v, %d keys: %v; want an *Error with no offsets", forms, maxKeys+1, err)
+		}
+	}
+}
+
+// TestConditionPrintsTagNumbersExactly prints a tag's bound as the exact
+// number it is compared to, not as the nearest float64.
+func TestConditionPrintsTagNumbersExactly(t *testing.T) {
+	for query, want := range map[string]string{
+		"reads:>9999999999999999999": "reads > 9999999999999999999",
+		"reads:>1e19":                "reads > 10000000000000000000",
+		"reads:>=0.1":                "reads >= 0.1",
+		"reads:<1.25e-3":             "reads < 0.00125",
+		"reads:<-7":                  "reads < -7",
+	} {
+		read, err := Parse(query, time.Now())
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		if got := printed(read.Condition); got != want {
+			t.Errorf("%s prints %q, want %q", query, got, want)
+		}
+	}
+}

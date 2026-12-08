@@ -138,7 +138,7 @@ func groupedPart(t *testing.T, location string) string {
 
 func (fixture groupedCacheFixture) query() *httptest.ResponseRecorder {
 	request := httptest.NewRequest("POST", "/api/v1/paths/query", strings.NewReader(
-		`{"filter":{},"include":["groups"],"group_by":["team"],"group_sort":"path_count","group_limit":20}`))
+		`{"filter":{},"include":["groups"],"group_by":["team"],"group_sort":"paths","group_limit":20}`))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	fixture.handler.ServeHTTP(response, request)

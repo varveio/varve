@@ -5,11 +5,13 @@ import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
 import { LoadingRegion, Notice } from "../components/ui/region";
 import type { StorageResource } from "../explorer/StorageExplorer";
-import { resourceHref, withRecordTags, type RecordSearch } from "../navigation";
+import { resourceHref, type RecordSearch } from "../navigation";
+import { tagField, valuesTerm } from "../record/query";
 import { useAddTag } from "../paths/addTag";
 import { pathFilter, rankTagKeys, type PathGroupValue } from "../record/model";
 import { recordKeys, tagKeysQuery } from "../record/reads";
 import { linkAddress } from "../storage/addresses";
+import { useStorageDisplay } from "../views/model";
 import { Panel } from "./charts";
 import { bounded, costFact, descending, filesLabel, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
 
@@ -75,8 +77,11 @@ function valueTitle(value: PathGroupValue, kind: "filesystem" | "bucket") {
   ].filter((fact) => fact !== undefined).join(" · ");
 }
 
-/** Hrefs opens this location's Registered paths, filtered by one key's value or by its absence. */
-type Hrefs = { paths: string; value(key: string, value: string | null): string };
+/**
+ * Hrefs opens this location's Registered paths, filtered by one key's value or by its absence, or
+ * grouped by the key's values.
+ */
+type Hrefs = { paths: string; value(key: string, value: string | null): string; group(key: string): string };
 
 /**
  * TagBlock is one key's values among the registered paths here, the leading ones by the measure,
@@ -90,7 +95,7 @@ function TagBlock({ group, hrefs, kind, measure, tagKey }: { group: TagGroup; hr
   const shortlist = (measure !== "bytes" || kind === "filesystem") && (group.unresolved || group.values.length < group.total_values);
 
   return <section aria-label={`Tag ${tagKey}`} className="overview-tag">
-    <h3 className="overview-tag-key">{tagKey}</h3>
+    <h3 className="overview-tag-key"><LocationLink className="overview-link" href={hrefs.group(tagKey)} title={`Group the registered paths by ${tagKey}`}>{tagKey}</LocationLink></h3>
     <ul className="overview-tag-values">
       {values.slice(0, TAG_ROWS).map((value, step) => <li className="overview-tag-value" key={value.value} title={valueTitle(value, kind)}>
         <span aria-hidden className="overview-key" data-step={step || undefined} />
@@ -99,7 +104,7 @@ function TagBlock({ group, hrefs, kind, measure, tagKey }: { group: TagGroup; hr
       </li>)}
     </ul>
     {(more > 0 || none) && <p className="overview-note">
-      {more > 0 && `${group.unresolved ? "at least " : ""}${count(more, "more value")}${shortlist ? `, ordered among the ${group.values.length.toLocaleString()} largest` : ""}`}
+      {more > 0 && <><LocationLink className="overview-link" href={hrefs.group(tagKey)}>{`${group.unresolved ? "at least " : ""}${count(more, "more value")}`}</LocationLink>{shortlist ? `, ordered among the ${group.values.length.toLocaleString()} largest` : ""}</>}
       {more > 0 && none && " · "}
       {none && <LocationLink className="overview-link" href={hrefs.value(tagKey, null)} title={valueTitle(none, kind)}>No value: <AmountText kind={kind} measure={measure} value={none} /></LocationLink>}
     </p>}
@@ -165,10 +170,12 @@ function withoutLocation(group: PathGroup, own: PathQueryResult["items"][number]
  * also asks the first path by name, which is `path`'s own where it is registered, to leave it out
  * where `location` is one storage's; across a machine's storages none is the location's own.
  */
-function useTagGroups(storageIDs: string[], path: string, location: boolean) {
+function useTagGroups(storageIDs: string[], path: string, location: boolean, featured: string[]) {
   const tagKeys = useQuery(tagKeysQuery);
-  const keys = rankTagKeys((tagKeys.data ?? []).map((item) => item.key));
-  const filter = pathFilter({ storageIDs, pathPrefix: path || undefined, tags: {} })!;
+  const ranked = rankTagKeys((tagKeys.data ?? []).map((item) => item.key));
+  // The owner's featured keys lead, in their order.
+  const keys = [...featured.filter((key) => ranked.includes(key)), ...ranked.filter((key) => !featured.includes(key))];
+  const filter = pathFilter({ storageIDs, pathPrefix: path || undefined })!;
   const chunks = Array.from({ length: Math.ceil(keys.length / KEYS_PER_READ) }, (_, index) => keys.slice(index * KEYS_PER_READ, (index + 1) * KEYS_PER_READ));
   const reads = useQueries({
     queries: chunks.map((chunk) => {
@@ -187,6 +194,11 @@ function useTagGroups(storageIDs: string[], path: string, location: boolean) {
   return { failed, groups };
 }
 
+/** groupMeasure is the Group lens's measure for the Overview's: files or cost, else its default. */
+export function groupMeasure(measure: OverviewMeasure) {
+  return measure === "objects" ? "files" : measure === "cost" ? "cost" : undefined;
+}
+
 /**
  * TagScope widens the Tags to the registered paths of several storages, as a machine's Overview
  * counts its Filesystems: `paths` opens their own Registered paths with a filter.
@@ -201,11 +213,13 @@ export type TagScope = { paths(state: RecordSearch): string; storageIDs: string[
  */
 export function TagsPanel({ kind, measure, path, resource, scope, search }: { kind: "filesystem" | "bucket"; measure: OverviewMeasure; path: string; resource: StorageResource; scope?: TagScope; search: RecordSearch }) {
   const [expanded, setExpanded] = useState(false);
-  const { failed, groups } = useTagGroups(scope?.storageIDs ?? [resource.id], path, !scope);
+  const { featuredTags } = useStorageDisplay(scope ? undefined : resource.id);
+  const { failed, groups } = useTagGroups(scope?.storageIDs ?? [resource.id], path, !scope, featuredTags);
   const location = (state: RecordSearch) => scope ? scope.paths(state) : resourceHref(kind, linkAddress(resource, path), path, { inventory: search.inventory, view: "paths", ...state });
   const hrefs: Hrefs = {
     paths: location({}),
-    value: (key, value) => location(value === null ? { missing: key } : withRecordTags({}, { [key]: [value] })),
+    value: (key, value) => location({ q: value === null ? `-${tagField(key)}:*` : valuesTerm(tagField(key), [value]) }),
+    group: (key) => location({ group: `t:${key}`, measure: groupMeasure(measure) }),
   };
 
   if (failed) return <Panel id="overview-tags" title="Tags"><Notice kind="error">{failed.message}</Notice></Panel>;

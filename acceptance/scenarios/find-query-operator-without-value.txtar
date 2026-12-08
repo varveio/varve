@@ -1,0 +1,33 @@
+# find-query-operator-without-value: a comparison with nothing after its
+# operator, as env:>= or env:>, is refused as a missing value at the
+# operator, not read as the text >= or >. With the value quoted, as
+# env:>"=", it compares.
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/runs --tag 'env=>='
+
+! varve find -q 'env:>='
+status 1
+empty stdout
+stderr '\Aerror: filter\.query: a value is missing \(at character 5\)\n\z'
+
+! varve find -q 'env:>=' -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "filter.query" and .error.details.start == 4 and .error.details.end == 6'
+
+! varve find -q 'env:>' -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "filter.query" and .error.details.start == 4 and .error.details.end == 5'
+
+# The tag's value, >=, sorts after the text = by its bytes.
+varve find -q 'env:>"="' -o json
+stdin stdout
+exec jq -e '[.items[].path | split("/") | last] == ["runs"]'
+
+-- lab/runs/notes.txt --
+notes

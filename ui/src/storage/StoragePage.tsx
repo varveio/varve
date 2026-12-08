@@ -12,7 +12,6 @@ import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
 import { LoadingRegion, Notice } from "../components/ui/region";
 import { resolveMachinePath } from "./addresses";
-import { InventoryRetentionNote } from "./InventoryRetentionNote";
 import { MachinePage } from "./MachinePage";
 import { machineFilesystems, storageResource, useRecordMachine } from "./machines";
 import { MarkerNotice } from "./marker";
@@ -85,7 +84,6 @@ function StorageAt({ pathname, search, segment, storage }: { pathname: string; s
   return <>
     {filesystem && <NormalizedAddress canonical={resourceHref("filesystem", segment, relativePath)} pathname={pathname} />}
     {filesystem && relativePath === "" && <MarkerNotice id={storage.id} />}
-    {relativePath === "" && <InventoryRetentionNote storage={storage} />}
     <StorageLocationPage location={location} now={Date.now} search={search} />
   </>;
 }
@@ -137,7 +135,6 @@ function MachinePath({ machine, pathname, search, segment }: { machine: Machine;
   return <>
     {normalized}
     {found.relativePath === "" && <MarkerNotice id={opened.id} />}
-    {found.relativePath === "" && <InventoryRetentionNote storage={opened} />}
     <StorageLocationPage location={location} now={Date.now} search={search} />
   </>;
 }

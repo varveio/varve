@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/pathquery"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -98,5 +99,25 @@ func TestQueryDirectTagsOnBucket(t *testing.T) {
 
 	if paged := rowPaths(queryPages(t, store, storage.PathQuery{Filter: filter}, 1, 2)); !reflect.DeepEqual(paged, want) {
 		t.Fatalf("direct filtered seek walk = %q, want %q", paged, want)
+	}
+
+	// A direct tag read by a condition is the value set on the row, as the
+	// member matches it, and never one the row inherits.
+	for _, test := range []struct {
+		query string
+		want  []string
+	}{
+		{`direct:project:alpha OR zz:x`, []string{"a/", "shared"}},
+		{`direct:project:a* OR zz:x`, []string{"a/", "shared"}},
+		{`project:* -direct:project:*`, []string{"a/b"}},
+		{`-direct:team:core`, []string{"", "shared"}},
+	} {
+		query, err := pathquery.Parse(test.query, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := paths(storage.PathQuery{Filter: storage.PathFilter{Condition: query.Condition}}); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("%s = %q, want %q", test.query, got, test.want)
+		}
 	}
 }

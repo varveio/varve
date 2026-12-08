@@ -61,7 +61,7 @@ function shareText(part: Amount, overview: PathUsage, measure: OverviewMeasure, 
  * value's hover. The analysis lists a key's leading values by size, so under Files or Cost they are
  * ordered by their own figures among those listed, and with more values the note says so.
  */
-function TagBlock({ kind, links, measure, overview, tag }: { kind: Kind; links: FilterLinks; measure: OverviewMeasure; overview: PathUsage; tag: FileTag }) {
+function TagBlock({ groupHref, kind, links, measure, overview, tag }: { groupHref?(key: string): string; kind: Kind; links: FilterLinks; measure: OverviewMeasure; overview: PathUsage; tag: FileTag }) {
   const values = [...tag.values].sort((left, right) => descending(amount(left, measure, kind) ?? undefined, amount(right, measure, kind) ?? undefined));
   const truncated = savedSizeBound(overview);
   const parts: StripPart[] = values.slice(0, 4).flatMap((value, step) => {
@@ -75,11 +75,12 @@ function TagBlock({ kind, links, measure, overview, tag }: { kind: Kind; links: 
   if (unlisted !== null && unlisted > 0) parts.push({ key: "other", label: "Other values", muted: true, step: 3, value: unlisted });
   if (withoutTag !== null && withoutTag > 0) parts.push({ key: "none", label: `${NO_VALUE}: ${measureText(tag.none.subtree, kind, truncated)}`, muted: true, step: 0, value: withoutTag });
   const more = tag.distinct - TAG_ROWS;
+  const moreText = `${more.toLocaleString()} more ${more === 1 ? "value" : "values"}`;
   const shortlist = measure !== "bytes" && tag.distinct > tag.values.length;
   const untagged = tag.none.subtree.file_count !== null && tag.none.subtree.file_count > 0;
 
   return <section aria-label={`Tag ${tag.key}`} className="overview-tag">
-    <h3 className="overview-tag-key">{tag.key}</h3>
+    <h3 className="overview-tag-key">{groupHref ? <LocationLink className="overview-link" href={groupHref(tag.key)} title={`Group the registered paths by ${tag.key}`}>{tag.key}</LocationLink> : tag.key}</h3>
     <Strip parts={parts} />
     <ul className="overview-tag-values">
       {values.slice(0, TAG_ROWS).map((value, step) => <li className="overview-tag-value" key={value.value} title={otherTitle(value, measure, truncated, kind)}>
@@ -90,7 +91,7 @@ function TagBlock({ kind, links, measure, overview, tag }: { kind: Kind; links: 
       </li>)}
     </ul>
     {(more > 0 || untagged) && <p className="overview-note">
-      {more > 0 && `${more.toLocaleString()} more ${more === 1 ? "value" : "values"}${shortlist ? `, ordered among the ${tag.values.length.toLocaleString()} largest by size` : ""}`}
+      {more > 0 && <>{groupHref ? <LocationLink className="overview-link" href={groupHref(tag.key)}>{moreText}</LocationLink> : moreText}{shortlist ? `, ordered among the ${tag.values.length.toLocaleString()} largest by size` : ""}</>}
       {more > 0 && untagged && " · "}
       {untagged && <LocationLink className="overview-link" href={links.filter(`o.t.${tag.key}`, "")}>{shareText(tag.none, overview, measure, kind)} no value</LocationLink>}
     </p>}
@@ -118,8 +119,16 @@ function NoTags({ paths }: { paths: string }) {
  * file shares into one line, or, when no file carries a tag, offers to add one. `paths` is this
  * location's Registered paths.
  */
-export function FileTags({ kind, links, measure, overview, paths, tags }: { kind: Kind; links: FilterLinks; measure: OverviewMeasure; overview: PathUsage; paths: string; tags: FileTag[] }) {
+export function FileTags({ featured = [], groupHref, kind, links, measure, overview, paths, tags: listed }: {
+  /** Keys the storage's owner features, which lead in their order. */
+  featured?: string[];
+  /** Opens Registered paths grouped by a key's values. */
+  groupHref?(key: string): string;
+  kind: Kind; links: FilterLinks; measure: OverviewMeasure; overview: PathUsage; paths: string; tags: FileTag[];
+}) {
   const [expanded, setExpanded] = useState(false);
+  const rank = (tag: FileTag) => featured.includes(tag.key) ? featured.indexOf(tag.key) : featured.length;
+  const tags = [...listed].sort((left, right) => rank(left) - rank(right));
   const splitting = tags.filter((tag) => tag.distinct > 1 || tag.none.subtree.file_count !== null && tag.none.subtree.file_count > 0);
   const uniform = tags.filter((tag) => tag.distinct === 1 && tag.none.subtree.file_count === 0);
   const shown = expanded ? splitting : splitting.slice(0, TAG_KEYS);
@@ -129,7 +138,7 @@ export function FileTags({ kind, links, measure, overview, paths, tags }: { kind
   if (!tagged) return <Panel id="overview-tags" title="Tags"><NoTags paths={paths} /></Panel>;
 
   return <Panel id="overview-tags" title="Tags">
-    {shown.map((tag) => <TagBlock key={tag.key} kind={kind} links={links} measure={measure} overview={overview} tag={tag} />)}
+    {shown.map((tag) => <TagBlock groupHref={groupHref} key={tag.key} kind={kind} links={links} measure={measure} overview={overview} tag={tag} />)}
     {hidden > 0 && <button className="overview-more" onClick={() => setExpanded(!expanded)} type="button">
       {expanded ? "Show fewer" : `Show ${hidden} more ${hidden === 1 ? "tag" : "tags"}`}
     </button>}

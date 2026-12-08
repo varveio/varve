@@ -1,6 +1,6 @@
 # inheritance-find: find's filters and groups read the tags that apply.
 # --tag matches a path that inherits the value and not one that overrides
-# it, --own-tag only where the value is set, and --group-by counts each
+# it, --direct-tag only where the value is set, and --group-by counts each
 # path under the value that applies to it.
 
 cp $SCENARIO_HELPERS/lab-path.sh lab-path.sh
@@ -28,10 +28,10 @@ stdin stdout
 exec jq -S -f page.jq
 cmpvars stdout want/find-scratch.json LAB
 
-varve find lab --own-tag retention=keep -o json
+varve find lab --direct-tag retention=keep -o json
 stdin stdout
 exec jq -S -f page.jq
-cmpvars stdout want/find-own-keep.json LAB
+cmpvars stdout want/find-direct-keep.json LAB
 
 # The sizes, and the order they put the values in, are for the scenario
 # local; here the values are compared in the order of their names.
@@ -83,7 +83,7 @@ if has("items") and has("total") and has("next_cursor") and has("groups") then .
   ],
   "total": 1
 }
--- want/find-own-keep.json --
+-- want/find-direct-keep.json --
 {
   "groups": {},
   "next_cursor": null,

@@ -6,6 +6,9 @@ import { Button } from "../components/ui/button";
 import { AddEntryButton, CompactField, MetadataForm } from "./MetadataForm";
 import { useReportOpenEditor } from "./openEditors";
 import { applyPathWrite } from "./pathMetadataCache";
+import { formatAttribute, useLinkResolver } from "../attributes/format";
+import { ValueLink } from "../attributes/AttributeValue";
+import { isReservedKey } from "../record/useKeys";
 
 const collapsedValueLength = 160;
 
@@ -45,7 +48,9 @@ export function AttributesField({ attributes, canEdit = false, path = "", storag
   const addRef = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(editorOpen);
   const queryClient = useQueryClient();
-  const entries = Object.entries(attributes ?? {}).sort(([left], [right]) => left.localeCompare(right));
+  // The UI's own display settings (`ui.`) are not facts about the path.
+  const entries = Object.entries(attributes ?? {}).filter(([key]) => !isReservedKey(key)).sort(([left], [right]) => left.localeCompare(right));
+  const links = useLinkResolver(storageID || undefined);
   const mutationKey = [...pathKeys.path(storageID, path), "attributes"];
   const pending = useIsMutating({ mutationKey }) > 0;
   const mutation = useMutation({
@@ -120,7 +125,8 @@ export function AttributesField({ attributes, canEdit = false, path = "", storag
   }}>
     {entries.length > 0 && <dl className="metadata-rows">
       {entries.map(([key, rawValue]) => {
-        const value = formatAttributeValue(rawValue);
+        const formatted = formatAttribute(key, rawValue, links);
+        const value = formatted.text;
         const isLong = value.length > collapsedValueLength;
         const isExpanded = expanded.has(key);
         const displayedValue = isLong && !isExpanded ? `${value.slice(0, collapsedValueLength)}…` : value;
@@ -134,8 +140,9 @@ export function AttributesField({ attributes, canEdit = false, path = "", storag
                 setOpened(key);
                 setEditorOpen(true);
                 load(key, rawValue);
-              }} className="metadata-value whitespace-pre-wrap">{displayedValue}</button>
-              : <span className="metadata-value whitespace-pre-wrap">{displayedValue}</span>}
+              }} className="metadata-value whitespace-pre-wrap" title={formatted.title}>{displayedValue}</button>
+              : <span className="metadata-value whitespace-pre-wrap" title={formatted.title}>{formatted.href ? <ValueLink value={formatted} /> : displayedValue}</span>}
+            {canEdit && formatted.href && <ValueLink value={{ ...formatted, text: "Open" }} />}
             {isLong && <Button
               aria-expanded={isExpanded}
               aria-label={`${isExpanded ? "Show less" : "Show more"} for attribute ${key}`}

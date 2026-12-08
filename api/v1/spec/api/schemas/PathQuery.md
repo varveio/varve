@@ -2,15 +2,67 @@
 
 ## group_sort
 
-`shown_bytes` adds up the figure each path that adds is
-shown by, the known part of each: a Filesystem path's space
-on disk and a Bucket path's length, so it orders a value
-with paths of both kinds too, whose `allocated_bytes` is
-null. `size_bytes` is the length of the files, and
-`allocated_bytes` the value's `allocated_bytes`, the space
-on disk alone. A value whose figure is null comes after
-every value that has one; under `shown_bytes` that is a
-value to which no path adds, and under `path_count` there
-is none. Values equal in it,
-and those null in it, are ordered by value, comparing bytes,
-the null value last. `group_limit` is applied after the order is settled.
+`size` adds up the figure each path that adds is shown by, the known
+part of each: a Filesystem path's space on disk and a Bucket path's
+length, so it orders a value with paths of both kinds too, whose
+`allocated_bytes` is null. `file_size` is the length of the files
+(`size_bytes`), `on_disk` the value's `allocated_bytes`, the space on
+disk alone, `files` its `file_count` and `paths` its `path_count`. A
+value whose figure is null comes after every value that has one; under
+`size` that is a value to which no path adds, and under `paths` there
+is none. Values equal in it, and those null in it, are ordered by
+value, comparing bytes, the null value last. `group_limit` is applied
+after the order is settled.
+
+## group_figures
+
+Experimental. Under `record`, every storage uses the `subtree` rule of
+`PathGroup` with its paths' last refreshes, and no inventory is read,
+so `pricing` is null and no value has a known cost. Path counts and
+`PathGroupValue.attributes` are the same under either word.
+
+## group_unfiltered_keys
+
+Experimental. The group of each key of `group_by` leaves out every
+condition at the top level of `filter.query` that reads that tag key
+alone, however it is written: `env:prod`, `direct:env:prod`,
+`-env:tmp`, `env:prod*`, `env:*`, `-env:*`, `env:>2`, `env:1..10` or
+`(env:prod OR direct:env:dev)`. Parentheses around conditions joined
+by `AND` change nothing: `(env:prod team:core)` is `env:prod team:core`,
+at any depth. A condition that reads anything else too, as
+`(env:prod OR team:core)` or `-(env:prod team:core)`, stays. A path that fails the
+conditions of two keys counts in neither group. Conditions on the key
+that cannot all hold, as `env:prod env:dev`, leave no items and no
+other group any path, and leave this key's group the paths the other
+conditions keep.
+
+## group_columns
+
+Experimental. `group_by` names one other key, the key of the rows, and
+may name this key too. Any other `group_by` is `INVALID_REQUEST` with
+the field `group_columns`, and so is `group_columns` without `group_by`.
+
+Each value of the key of the rows has its paths grouped again by the
+effective value of this key, in `PathGroupValue.columns`. That group
+follows the rules of `PathGroup`, `group_sort` and `group_attributes`
+over those paths alone. It holds at most `group_limit` values and never
+more than 50; its `total_values` counts them all.
+
+A table of two keys reads its rows from the group of the key of the
+rows, its cells from each row's `columns`, and the totals of its
+columns from the group of this key, when `group_by` names it. Under
+`group_unfiltered_keys`, each of those two groups leaves out only its
+own key's condition, so a column's total can differ from the sum of its
+cells. This key keeps its condition when `group_by` does not name it.
+
+## summary
+
+Experimental. With `summary` in `include`, `PathQueryResult.summary` is
+the figures of every matching path as one value of `PathGroup` that
+all of them have: its rules, `group_figures` and `group_attributes`
+apply, so each object counts once and each path's attributes once.
+`path_count` is `total`. `basis` and `storages` are those of such a
+group, so each storage's `pricing` is beside the cost. Under `group_unfiltered_keys`, a path that
+counts only in the group of its key is left out. A request with
+`group_attributes` or `group_figures` but neither `group_by` nor
+`summary` is `INVALID_REQUEST`, with that member as the field.

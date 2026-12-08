@@ -107,7 +107,7 @@ func TestQueryPathsReturnsSamePathAsListPaths(t *testing.T) {
 	}
 
 	listed := readItem(http.MethodGet, "/api/v1/storage/work/paths?under_path=atlas", "")
-	queried := readItem(http.MethodPost, "/api/v1/paths/query", `{"filter":{"tags":{"project":["atlas"]}}}`)
+	queried := readItem(http.MethodPost, "/api/v1/paths/query", `{"filter":{"query":"direct:project:atlas"}}`)
 	delete(queried, "match")
 	delete(queried, "storage_slug")
 
@@ -127,7 +127,7 @@ func TestQueryPathsFiltersAndPages(t *testing.T) {
 	record.register(t, "work", "atlas-old", `,"tags":{"project":"atlas"},"refresh":false`)
 	scope := fmt.Sprintf(`"storage_ids":[%q]`, record.id.String())
 
-	inherited := record.query(t, `{"filter":{"effective_tags":{"project":["atlas"]}}}`)
+	inherited := record.query(t, `{"filter":{"query":"project:atlas"}}`)
 	if paths(inherited) != "atlas,atlas-old,atlas/runs,atlas/runs/42" || inherited.Total != 4 || inherited.NextCursor != nil {
 		t.Fatalf("effective tags = %s, total %d", paths(inherited), inherited.Total)
 	}
@@ -138,35 +138,35 @@ func TestQueryPathsFiltersAndPages(t *testing.T) {
 		t.Fatalf("a query without terms or groups = %+v", inherited)
 	}
 
-	own := record.query(t, `{"filter":{"tags":{"project":["atlas"]}}}`)
-	if paths(own) != "atlas,atlas-old" {
-		t.Fatalf("own tags = %s", paths(own))
+	direct := record.query(t, `{"filter":{"query":"direct:project:atlas"}}`)
+	if paths(direct) != "atlas,atlas-old" {
+		t.Fatalf("direct tags = %s", paths(direct))
 	}
 	under := record.query(t, `{"filter":{`+scope+`,"under_path":"atlas"}}`)
 	if paths(under) != "atlas,atlas/runs,atlas/runs/42" {
 		t.Fatalf("under atlas = %s", paths(under))
 	}
-	missing := record.query(t, `{"filter":{`+scope+`,"missing_tags":["project"]}}`)
+	missing := record.query(t, `{"filter":{`+scope+`,"query":"-project:*"}}`)
 	if paths(missing) != "" {
 		t.Fatalf("missing project = %s", paths(missing))
 	}
-	never := record.query(t, `{"filter":{`+scope+`,"under_path":"atlas","observation_status":["never"]},"direction":"desc"}`)
+	never := record.query(t, `{"filter":{`+scope+`,"under_path":"atlas","query":"refresh:never"},"direction":"desc"}`)
 	if paths(never) != "atlas/runs/42,atlas/runs" {
 		t.Fatalf("never refreshed, descending = %s", paths(never))
 	}
 
-	body := `{"filter":{"effective_tags":{"project":["atlas"]}},"limit":3}`
+	body := `{"filter":{"query":"project:atlas"},"limit":3}`
 	first := record.query(t, body)
 	if paths(first) != "atlas,atlas-old,atlas/runs" || first.Total != 4 || first.NextCursor == nil {
 		t.Fatalf("first page = %s, total %d", paths(first), first.Total)
 	}
 	cursor := *first.NextCursor
-	second := record.query(t, `{"filter":{"effective_tags":{"project":["atlas"]}},"limit":3,"cursor":"`+cursor+`"}`)
+	second := record.query(t, `{"filter":{"query":"project:atlas"},"limit":3,"cursor":"`+cursor+`"}`)
 	if paths(second) != "atlas/runs/42" || second.Total != 4 || second.NextCursor != nil {
 		t.Fatalf("second page = %s, total %d", paths(second), second.Total)
 	}
-	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"filter":{"tags":{"project":["atlas"]}},"limit":3,"cursor":"`+cursor+`"}`, apierr.CodeInvalidCursor, nil)
-	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"sort":"size_bytes","filter":{"effective_tags":{"project":["atlas"]}},"limit":3,"cursor":"`+cursor+`"}`, apierr.CodeInvalidCursor, nil)
+	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"filter":{"query":"direct:project:atlas"},"limit":3,"cursor":"`+cursor+`"}`, apierr.CodeInvalidCursor, nil)
+	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"sort":"file_size","filter":{"query":"project:atlas"},"limit":3,"cursor":"`+cursor+`"}`, apierr.CodeInvalidCursor, nil)
 	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"cursor":"not a cursor"}`, apierr.CodeInvalidCursor, nil)
 }
 
@@ -182,25 +182,25 @@ func TestQueryPathsSortsByWhatWasMeasured(t *testing.T) {
 	scope := fmt.Sprintf(`"filter":{"storage_ids":[%q],"under_path":"atlas"}`, record.id.String())
 
 	// atlas holds both files, 19 and 12 bytes; README.md is the 19.
-	descending := record.query(t, `{`+scope+`,"sort":"size_bytes","direction":"desc"}`)
+	descending := record.query(t, `{`+scope+`,"sort":"file_size","direction":"desc"}`)
 	if paths(descending) != "atlas,atlas/README.md,atlas/runs/42,atlas/drafts" {
 		t.Fatalf("by size, descending = %s", paths(descending))
 	}
-	ascending := record.query(t, `{`+scope+`,"sort":"size_bytes"}`)
+	ascending := record.query(t, `{`+scope+`,"sort":"file_size"}`)
 	if paths(ascending) != "atlas/runs/42,atlas/README.md,atlas,atlas/drafts" {
 		t.Fatalf("by size = %s", paths(ascending))
 	}
-	files := record.query(t, `{`+scope+`,"sort":"file_count","direction":"desc"}`)
+	files := record.query(t, `{`+scope+`,"sort":"files","direction":"desc"}`)
 	if paths(files) != "atlas,atlas/README.md,atlas/runs/42,atlas/drafts" {
 		t.Fatalf("by file count = %s", paths(files))
 	}
-	sized := record.query(t, `{"filter":{"storage_ids":[`+fmt.Sprintf("%q", record.id.String())+`],"size_bytes":{"gte":12,"lt":31}}}`)
+	sized := record.query(t, `{"filter":{"storage_ids":[`+fmt.Sprintf("%q", record.id.String())+`],"query":"file_size:12..30"}}`)
 	if paths(sized) != "atlas/README.md,atlas/runs/42" {
 		t.Fatalf("12 to 31 bytes = %s", paths(sized))
 	}
 
-	paged := record.query(t, `{`+scope+`,"sort":"size_bytes","direction":"desc","limit":3}`)
-	rest := record.query(t, `{`+scope+`,"sort":"size_bytes","direction":"desc","limit":3,"cursor":"`+*paged.NextCursor+`"}`)
+	paged := record.query(t, `{`+scope+`,"sort":"file_size","direction":"desc","limit":3}`)
+	rest := record.query(t, `{`+scope+`,"sort":"file_size","direction":"desc","limit":3,"cursor":"`+*paged.NextCursor+`"}`)
 	if paths(rest) != "atlas/drafts" || rest.NextCursor != nil {
 		t.Fatalf("after the measured paths = %s", paths(rest))
 	}
@@ -217,10 +217,10 @@ func TestQueryPathsEmptyRangeAsksForTheValue(t *testing.T) {
 	if all := record.query(t, `{"filter":{`+scope+`}}`); paths(all) != "atlas,atlas/drafts" {
 		t.Fatalf("no range = %s", paths(all))
 	}
-	for _, member := range []string{"observed_at", "last_modified_at", "size_bytes"} {
-		got := record.query(t, `{"filter":{`+scope+`,"`+member+`":{}}}`)
+	for _, field := range []string{"refreshed", "modified", "file_size"} {
+		got := record.query(t, `{"filter":{`+scope+`,"query":"`+field+`:*"}}`)
 		if paths(got) != "atlas" || got.Total != 1 {
-			t.Fatalf("%s: {} = %s, total %d", member, paths(got), got.Total)
+			t.Fatalf("%s:* = %s, total %d", field, paths(got), got.Total)
 		}
 	}
 }
@@ -250,11 +250,11 @@ func TestQueryPathsBucketPrefixIsLiteral(t *testing.T) {
 		}
 	}
 
-	literal := record.query(t, `{"filter":{`+scope+`,"terms":["A_"]}}`)
+	literal := record.query(t, `{"filter":{`+scope+`,"query":"A_"}}`)
 	if paths(literal) != "a_/b" || literal.Items[0].Match == nil || fmt.Sprint(literal.Items[0].Match.Fields) != "[path]" {
 		t.Fatalf("term A_ = %s", paths(literal))
 	}
-	nul := record.query(t, `{"filter":{`+scope+`,"terms":["a\u0000"]}}`)
+	nul := record.query(t, `{"filter":{`+scope+`,"query":"a\u0000"}}`)
 	if nul.Total != 0 || len(nul.Items) != 0 {
 		t.Fatalf("a term with U+0000 = %s", paths(nul))
 	}
@@ -267,7 +267,7 @@ func TestQueryPathsSaysWhereTermsMatched(t *testing.T) {
 	record.register(t, "work", "atlas", `,"description":"Atlas // retrieval","tags":{"owner":"ml//dana"},"attributes":{"rng.seed":7,"note":"Dana's"}`)
 	record.register(t, "work", "atlas/runs", `,"refresh":false`)
 
-	found := record.query(t, `{"filter":{"terms":["ATLAS","rng.","ML//DANA"]}}`)
+	found := record.query(t, `{"filter":{"query":"ATLAS rng. ML//DANA"}}`)
 	if paths(found) != "atlas" || found.Total != 1 {
 		t.Fatalf("found = %s", paths(found))
 	}
@@ -276,11 +276,11 @@ func TestQueryPathsSaysWhereTermsMatched(t *testing.T) {
 		t.Fatalf("match = %+v", match)
 	}
 
-	inherited := record.query(t, `{"filter":{"terms":["ml//dana","runs"]}}`)
+	inherited := record.query(t, `{"filter":{"query":"ml//dana runs"}}`)
 	if inherited.Total != 0 {
 		t.Fatalf("a tag value only inherited matched: %s", paths(inherited))
 	}
-	value := record.query(t, `{"filter":{"terms":["dana's"]}}`)
+	value := record.query(t, `{"filter":{"query":"dana's"}}`)
 	if paths(value) != "atlas" || fmt.Sprint(value.Items[0].Match.Fields) != "[attributes]" || fmt.Sprint(value.Items[0].Match.Keys) != "[note]" {
 		t.Fatalf("attribute value = %+v", value.Items)
 	}
@@ -446,11 +446,11 @@ func TestGroupsAddUpBySubtree(t *testing.T) {
 		t.Fatalf("stage, which no path sets = %+v", stage)
 	}
 
-	byPaths := record.query(t, `{`+scope+`,"include":["groups"],"group_by":["retention"],"group_sort":"path_count","group_limit":1}`)
+	byPaths := record.query(t, `{`+scope+`,"include":["groups"],"group_by":["retention"],"group_sort":"paths","group_limit":1}`)
 	if len(byPaths.Items) != 0 || byPaths.Total != 4 || byPaths.Groups["retention"].TotalValues != 2 || len(byPaths.Groups["retention"].Values) != 1 {
 		t.Fatalf("groups alone, one value = %+v", byPaths)
 	}
-	none := record.query(t, `{"filter":{"tags":{"retention":["none"]}},"include":["groups"],"group_by":["retention"]}`)
+	none := record.query(t, `{"filter":{"query":"direct:retention:none"},"include":["groups"],"group_by":["retention"]}`)
 	if group := none.Groups["retention"]; group.Basis != apiv1.PathGroupBasisSubtree || len(group.Storages) != 0 || group.Overlaps || group.TotalValues != 0 || len(group.Values) != 0 {
 		t.Fatalf("a group of no path = %+v", group)
 	}
@@ -471,16 +471,21 @@ func TestQueryPathsRefusals(t *testing.T) {
 		{"a machine the record does not have", `{"filter":{"machine":{"id":"mch_d6jc2rofctc5g3p2m7f0"}}}`, apierr.CodeMachineNotFound, map[string]any{"machine": "mch_d6jc2rofctc5g3p2m7f0"}},
 		{"a relative machine path", `{"filter":{"machine":{"id":"mch_d6jc2rofctc5g3p2m7f0","path":"mnt"}}}`, apierr.CodeInvalidPath, map[string]any{"path": "mnt"}},
 		{"a storage ID that is not one", `{"filter":{"storage_ids":["work"]}}`, apierr.CodeInvalidRequest, map[string]any{"field": "filter.storage_ids"}},
-		{"a key outside the grammar", `{"filter":{"effective_tags":{"Project":["atlas"]}}}`, apierr.CodeInvalidKey, map[string]any{"key": "Project", "reason": "grammar"}},
-		{"a tag filter with no value", `{"filter":{"tags":{"project":[]}}}`, apierr.CodeInvalidRequest, map[string]any{"field": "filter.tags"}},
 		{"group_by without groups", `{"group_by":["project"]}`, apierr.CodeInvalidRequest, map[string]any{"field": "group_by"}},
 		{"groups without group_by", `{"include":["groups"]}`, apierr.CodeInvalidRequest, map[string]any{"field": "group_by"}},
 		{"a key named twice", `{"include":["groups"],"group_by":["project","project"]}`, apierr.CodeInvalidRequest, map[string]any{"field": "group_by"}},
-		{"a sort that is not one", `{"sort":"size"}`, apierr.CodeInvalidRequest, map[string]any{"field": "sort"}},
+		{"a sort by refresh", `{"sort":"refresh"}`, apierr.CodeInvalidRequest, map[string]any{"field": "sort"}},
+		{"a sort by a direct tag", `{"sort":"direct:k"}`, apierr.CodeInvalidRequest, map[string]any{"field": "sort"}},
+		{"a sort that is no field", `{"sort":"nope!"}`, apierr.CodeInvalidRequest, map[string]any{"field": "sort"}},
+		{"a sort by the response's name", `{"sort":"size_bytes"}`, apierr.CodeInvalidRequest, map[string]any{"field": "sort"}},
+		{"an empty sort", `{"sort":""}`, apierr.CodeInvalidRequest, map[string]any{"field": "sort"}},
+		{"sort_attribute", `{"sort_attribute":"seed"}`, apierr.CodeInvalidRequest, map[string]any{"field": "sort_attribute"}},
+		{"group_attributes without group_by", `{"group_attributes":["run.hours"]}`, apierr.CodeInvalidRequest, map[string]any{"field": "group_attributes"}},
+		{"five group_attributes", `{"include":["groups"],"group_by":["team"],"group_attributes":["a","b","c","d","e"]}`, apierr.CodeInvalidRequest, map[string]any{"field": "group_attributes"}},
+		{"group_figures that is not one", `{"include":["groups"],"group_by":["team"],"group_figures":"inventory"}`, apierr.CodeInvalidRequest, map[string]any{"field": "group_figures"}},
 		{"a limit above the most", `{"limit":1001}`, apierr.CodeInvalidRequest, map[string]any{"field": "limit"}},
-		{"a negative size", `{"filter":{"size_bytes":{"gte":-1}}}`, apierr.CodeInvalidRequest, map[string]any{"field": "filter.size_bytes"}},
-		{"a status twice", `{"filter":{"observation_status":["full","full"]}}`, apierr.CodeInvalidRequest, map[string]any{"field": "filter.observation_status"}},
-		{"no terms", `{"filter":{"terms":[]}}`, apierr.CodeInvalidRequest, map[string]any{"field": "filter.terms"}},
+		{"a removed condition member", `{"filter":{"effective_tags":{"project":["atlas"]}}}`, apierr.CodeInvalidRequest, map[string]any{"field": "filter.effective_tags"}},
+		{"free text as terms", `{"filter":{"terms":["atlas"]}}`, apierr.CodeInvalidRequest, map[string]any{"field": "filter.terms"}},
 		{"an unknown member", `{"filter":{"storage":"work"}}`, apierr.CodeInvalidRequest, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -498,7 +503,7 @@ func TestQueryCursorInsideEqualCountsAndNullTail(t *testing.T) {
 		record.register(t, "work", path, `,"refresh":false`)
 	}
 	for _, direction := range []string{"asc", "desc"} {
-		base := fmt.Sprintf(`{"filter":{"storage_ids":[%q],"under_path":"atlas"},"sort":"file_count","direction":%q,"limit":1`, record.id.String(), direction)
+		base := fmt.Sprintf(`{"filter":{"storage_ids":[%q],"under_path":"atlas"},"sort":"files","direction":%q,"limit":1`, record.id.String(), direction)
 		body := base + "}"
 		for i, want := range []string{"atlas/README.md", "atlas/runs/42", "atlas/drafts", "atlas/empty"} {
 			page := record.query(t, body)

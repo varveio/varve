@@ -1,0 +1,24 @@
+# find-sort-tag: --sort by a tag orders its values as numbers where they
+# read as one, so 2 comes before 16, and puts the paths with no value,
+# the storage's folder lab and c, last in either direction.
+
+varve machine edit --slug devbox
+varve storage add lab --slug work
+varve register lab/a --tag threads=16 --no-refresh
+varve register lab/b --tag threads=2 --no-refresh
+varve register lab/c --no-refresh
+
+varve find lab/ --sort threads -o json
+stdin stdout
+exec jq -e '[.items[].path | split("/") | last] == ["b", "a", "lab", "c"]'
+
+varve find lab/ --sort threads --reverse -o json
+stdin stdout
+exec jq -e '[.items[].path | split("/") | last] == ["a", "b", "lab", "c"]'
+
+-- lab/a/x.txt --
+a
+-- lab/b/x.txt --
+b
+-- lab/c/x.txt --
+c

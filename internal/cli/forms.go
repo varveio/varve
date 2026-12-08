@@ -7,9 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
-	"math/big"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +14,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/varveio/varve/internal/pathquery"
 )
 
 // The words a flag's value is read as (cli.yaml, `values`).
@@ -40,6 +39,13 @@ func stringFlag(command *cobra.Command, target *string, name, short, form, help 
 func arrayFlag(command *cobra.Command, target *[]string, name, short, form, help string) {
 	command.Flags().StringArrayVarP(target, name, short, nil, help)
 	setForm(command.Flags().Lookup(name), form)
+}
+
+// wordArrayFlag is arrayFlag for a flag whose values are each one of
+// words.
+func wordArrayFlag(command *cobra.Command, target *[]string, name, value string, words []string, help string) {
+	arrayFlag(command, target, name, "", value, help)
+	command.Flags().Lookup(name).Annotations[oneOfAnnotation] = words
 }
 
 // wordFlag is stringFlag for a flag whose value is one of words.
@@ -157,8 +163,6 @@ func parseN(text string) (int64, error) {
 	return strconv.ParseInt(text, 10, 64)
 }
 
-var sizePattern = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?) ?(B|[KMGT]|[KMGT]iB|[KMGT]B)?$`)
-
 // parseSize reads a SIZE as its whole bytes, rounded down.
 func parseSize(text string) (int64, error) {
 	whole, _, err := sizeBytes(text)
@@ -166,65 +170,24 @@ func parseSize(text string) (int64, error) {
 	return whole, err
 }
 
-// sizeBytes reads a number and a unit exactly: K, M, G, T and KiB… are
-// powers of 1024; KB, MB, GB, TB powers of 1000; no unit or B is bytes.
-// It answers the whole bytes and whether a fraction of a byte is left,
-// as 1.1K, 1126.4 bytes, leaves one. A size above the largest int64 is
-// refused.
+// sizeBytes is pathquery.ParseSize, any error errForm.
 func sizeBytes(text string) (int64, bool, error) {
-	match := sizePattern.FindStringSubmatch(text)
-	if match == nil {
+	whole, fraction, err := pathquery.ParseSize(text)
+	if err != nil {
 		return 0, false, errForm
 	}
 
-	size, ok := new(big.Rat).SetString(match[1])
-	if !ok {
-		return 0, false, errForm
-	}
-	if unit := match[2]; unit != "" && unit != "B" {
-		base := int64(1024)
-		if len(unit) == 2 {
-			base = 1000
-		}
-		exponent := int64(strings.IndexByte("KMGT", unit[0]) + 1)
-		scale := new(big.Int).Exp(big.NewInt(base), big.NewInt(exponent), nil)
-		size.Mul(size, new(big.Rat).SetInt(scale))
-	}
-
-	whole := new(big.Int).Quo(size.Num(), size.Denom())
-	if !whole.IsInt64() || whole.Int64() == math.MaxInt64 && !size.IsInt() {
-		return 0, false, errForm
-	}
-
-	return whole.Int64(), !size.IsInt(), nil
+	return whole, fraction, nil
 }
 
-var durationPart = regexp.MustCompile(`^([0-9]+)([smhd])`)
-
-// parseDuration adds whole-number parts with units s, m, h or d, for a
-// total of at least one second.
+// parseDuration is pathquery.ParseDuration, any error errForm.
 func parseDuration(text string) (time.Duration, error) {
-	units := map[string]time.Duration{"s": time.Second, "m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}
-	var total time.Duration
-	for text != "" {
-		part := durationPart.FindStringSubmatch(text)
-		if part == nil {
-			return 0, errForm
-		}
-
-		count, err := strconv.ParseInt(part[1], 10, 64)
-		unit := units[part[2]]
-		if err != nil || count > int64((math.MaxInt64-total)/unit) {
-			return 0, errForm
-		}
-		total += time.Duration(count) * unit
-		text = text[len(part[0]):]
-	}
-	if total == 0 {
+	duration, err := pathquery.ParseDuration(text)
+	if err != nil {
 		return 0, errForm
 	}
 
-	return total, nil
+	return duration, nil
 }
 
 // parseTime reads a DURATION, meaning that long before now, or an RFC 3339
@@ -235,7 +198,8 @@ func parseTime(now time.Time, text string) (time.Time, error) {
 	}
 
 	at, err := time.Parse(time.RFC3339Nano, text)
-	if err != nil {
+	// The time is sent in UTC, as RFC 3339 writes years 0000 to 9999 only.
+	if err != nil || at.UTC().Year() < 0 || at.UTC().Year() > 9999 {
 		return time.Time{}, errForm
 	}
 

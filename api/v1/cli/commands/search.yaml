@@ -9,14 +9,11 @@
       assigned tag values, or attribute names and text values. It reads
       the record and accepts the same filters as find. Use --in to
       search at or below a path.
-
-      By default Varve sorts by storage slug (storages without one
-      first), then by storage ID and path.
     arguments:
       - name: TERM
         repeatable: true
         help: Text to look for, taken to the letter
-        sends: filter.terms
+        sends: 'each as quoted free text in filter.query'
     flags_from: find
     flags_without: [group-by, group-sort, group-limit]
     flags:

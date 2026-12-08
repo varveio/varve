@@ -59,10 +59,11 @@ func (ops *operations) ListPaths(ctx context.Context, request apiv1.ListPathsReq
 func pathList(id extid.StorageID, params apiv1.ListPathsParams) (storage.PathList, listRequest, error) {
 	list := storage.PathList{Storage: id, Sort: storage.PathSortPath}
 	if params.Sort != nil {
-		if !params.Sort.Valid() {
-			return storage.PathList{}, listRequest{}, invalidParameter("sort", "sort is not a field paths are ordered by")
+		sort, err := listSortFromWire(*params.Sort)
+		if err != nil {
+			return storage.PathList{}, listRequest{}, err
 		}
-		list.Sort = storage.PathSort(*params.Sort)
+		list.Sort = sort
 	}
 	if params.Direction != nil {
 		if !params.Direction.Valid() {

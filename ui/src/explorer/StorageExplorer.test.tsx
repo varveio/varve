@@ -1457,7 +1457,7 @@ it("lists Browse rows with the registered-path list's columns, sorts, and tag fi
   await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "size", view: "browse" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Filter to lifecycle: durable" }));
-  await waitFor(() => expect(router.state.location.search).toEqual({ "t.lifecycle": "durable", view: "paths" }));
+  await waitFor(() => expect(router.state.location.search).toEqual({ q: "lifecycle:durable", view: "paths" }));
 });
 
 it("keeps the Bucket's selected inventory when sorting Browse", async () => {

@@ -216,14 +216,15 @@ components:
     PathFilter: {$ref: components/schemas/PathFilter.yaml}
     MachineScope: {$ref: components/schemas/MachineScope.yaml}
     TagFilter: {$ref: components/schemas/TagFilter.yaml}
-    TimeRange: {$ref: components/schemas/TimeRange.yaml}
-    SizeRange: {$ref: components/schemas/SizeRange.yaml}
     PathQueryResult: {$ref: components/schemas/PathQueryResult.yaml}
     PathQueryItem: {$ref: components/schemas/PathQueryItem.yaml}
     PathMatch: {$ref: components/schemas/PathMatch.yaml}
     PathGroup: {$ref: components/schemas/PathGroup.yaml}
     PathGroupStorage: {$ref: components/schemas/PathGroupStorage.yaml}
     PathGroupValue: {$ref: components/schemas/PathGroupValue.yaml}
+    PathGroupAttribute: {$ref: components/schemas/PathGroupAttribute.yaml}
+    PathSummary: {$ref: components/schemas/PathSummary.yaml}
+    AttributeKeySummary: {$ref: components/schemas/AttributeKeySummary.yaml}
     TagKeyPage: {$ref: components/schemas/TagKeyPage.yaml}
     TagKeySummary: {$ref: components/schemas/TagKeySummary.yaml}
     TagValuePage: {$ref: components/schemas/TagValuePage.yaml}

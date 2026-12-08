@@ -8,10 +8,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -22,12 +21,18 @@ import (
 
 // The bounds the contract puts on a query and a page.
 const (
-	defaultLimit   = 100
-	maxLimit       = 1000
-	maxGroupKeys   = 16
-	maxTerms       = 32
-	maxTermLength  = 256
-	defaultSortKey = apiv1.PathSortPath
+	defaultLimit  = 100
+	maxLimit      = 1000
+	maxGroupKeys  = 16
+	maxTerms      = 32
+	maxTermLength = 256
+
+	maxProjectedKeys   = 64
+	maxGroupAttributes = 4
+
+	// maxColumnValues bounds the values of each value's columns, which
+	// group_limit bounds too.
+	maxColumnValues = 50
 )
 
 // pathQuery is a queryPaths request as the record reads it, with what the
@@ -35,46 +40,41 @@ const (
 type pathQuery struct {
 	request     storage.PathQuery
 	items       bool
-	terms       []string
 	groupKeys   []string
 	groupSort   storage.GroupSort
 	groupLimit  int
 	fingerprint string
-}
-
-// sortFields are the record's orderings of the contract's sorts.
-var sortFields = map[apiv1.PathSort]storage.PathQuerySortField{
-	apiv1.PathSortPath:           storage.PathQuerySortPath,
-	apiv1.PathSortRegisteredAt:   storage.PathQuerySortRegisteredAt,
-	apiv1.PathSortObservedAt:     storage.PathQuerySortObservedAt,
-	apiv1.PathSortSizeBytes:      storage.PathQuerySortSizeBytes,
-	apiv1.PathSortAllocatedBytes: storage.PathQuerySortAllocatedBytes,
-	apiv1.PathSortShownBytes:     storage.PathQuerySortShownBytes,
-	apiv1.PathSortFileCount:      storage.PathQuerySortFileCount,
-	apiv1.PathSortLastModifiedAt: storage.PathQuerySortModifiedAt,
-}
-
-// observationStates are the record's refresh states of the contract's.
-var observationStates = map[apiv1.PathFilterObservationStatus]storage.ObservedState{
-	apiv1.PathFilterObservationStatusNever:     storage.ObservedNever,
-	apiv1.PathFilterObservationStatusAbsent:    storage.ObservedAbsent,
-	apiv1.PathFilterObservationStatusTruncated: storage.ObservedTruncated,
-	apiv1.PathFilterObservationStatusFull:      storage.ObservedFull,
+	// itemAttributes, when not nil, are the only attributes an item returns.
+	itemAttributes map[string]bool
+	// columnKey is the key each value of the other groups is grouped by
+	// again, "" for none.
+	columnKey string
+	// now is the instant the filter's query reads as now, which every page
+	// of one request reads the same; readsNow is set when it reads it.
+	now      time.Time
+	readsNow bool
 }
 
 // pathQueryFromWire checks every member of a queryPaths body against the
-// contract and returns it as the record reads it.
-func pathQueryFromWire(body apiv1.PathQuery) (pathQuery, error) {
-	query := pathQuery{request: storage.PathQuery{IncludeTags: true}}
+// contract and returns it as the record reads it. now is what the filter's
+// query reads as now, unless the cursor carries the instant its first page
+// read.
+func pathQueryFromWire(body apiv1.PathQuery, now time.Time) (pathQuery, error) {
+	// The cursor is refused after the rest of the body, whose own
+	// refusals come first.
+	cursor, now, cursorErr := decodePathCursor(body.Cursor, now)
+	query := pathQuery{request: storage.PathQuery{IncludeTags: true}, now: now}
 	query.request.Filter.LeaveOutOwn = true
+	var filter pathFilter
 	if body.Filter != nil {
-		filter, err := filterFromWire(*body.Filter)
+		var err error
+		filter, err = filterFromWire(*body.Filter, query.now)
 		if err != nil {
 			return pathQuery{}, err
 		}
 		query.request.Filter = filter.filter
 		query.request.Tags = filter.effectiveTags
-		query.terms = filter.filter.Terms
+		query.readsNow = filter.readsNow
 	}
 	if err := query.readInclude(body); err != nil {
 		return pathQuery{}, err
@@ -85,10 +85,19 @@ func pathQueryFromWire(body apiv1.PathQuery) (pathQuery, error) {
 	if err := query.readGroups(body); err != nil {
 		return pathQuery{}, err
 	}
+	// A query that cannot hold matches no path, which the record need
+	// not read, unless a key's group leaves out its own conditions: the
+	// query's condition then says which paths none of the rest holds for.
+	if filter.matchesNothing && len(query.request.GroupUnfilteredKeys) == 0 {
+		query.request.Filter.MatchNoStorage = true
+	}
 
 	query.fingerprint = queryFingerprint(body.Filter, query)
-	if body.Cursor != nil {
-		if err := query.readCursor(*body.Cursor); err != nil {
+	if cursorErr != nil {
+		return pathQuery{}, cursorErr
+	}
+	if cursor != nil {
+		if err := query.readCursor(*cursor); err != nil {
 			return pathQuery{}, err
 		}
 	}
@@ -116,6 +125,8 @@ func (query *pathQuery) readInclude(body apiv1.PathQuery) error {
 		groups = groups || part == apiv1.PathQueryIncludeGroups
 	}
 	query.request.SkipItems = !query.items
+	query.request.ListAttributeKeys = seen[apiv1.PathQueryIncludeAttributeKeys]
+	query.request.Summary = seen[apiv1.PathQueryIncludeSummary]
 	if groups != (body.GroupBy != nil) {
 		return invalidQueryMember("group_by", "group_by and groups in include go together")
 	}
@@ -124,23 +135,33 @@ func (query *pathQuery) readInclude(body apiv1.PathQuery) error {
 }
 
 func (query *pathQuery) readPage(body apiv1.PathQuery) error {
-	sort := defaultSortKey
+	query.request.SortField = storage.PathQuerySortPath
 	if body.Sort != nil {
-		sort = *body.Sort
+		field, key, err := sortFromWire("sort", *body.Sort)
+		if err != nil {
+			return err
+		}
+		query.request.SortField, query.request.SortKey = field, key
 	}
-	field, known := sortFields[sort]
-	if !known {
-		return invalidQueryMember("sort", fmt.Sprintf(`"%s" is not a sort`, sort))
-	}
-	if body.Sort == nil && len(query.terms) > 0 {
-		field = storage.PathQuerySortStorageSlug
-	}
-	query.request.SortField = field
 	if body.Direction != nil {
 		if !body.Direction.Valid() {
 			return invalidQueryMember("direction", fmt.Sprintf(`"%s" is not a direction`, *body.Direction))
 		}
 		query.request.Filter.Descending = *body.Direction == apiv1.DirectionDesc
+	}
+
+	if body.ItemAttributes != nil {
+		keys := *body.ItemAttributes
+		if len(keys) > maxProjectedKeys {
+			return invalidQueryMember("item_attributes", fmt.Sprintf("item_attributes names at most %d keys", maxProjectedKeys))
+		}
+		if err := checkReadKeys("item_attributes", keys); err != nil {
+			return err
+		}
+		query.itemAttributes = make(map[string]bool, len(keys))
+		for _, key := range keys {
+			query.itemAttributes[key] = true
+		}
 	}
 
 	limit, err := pageLimit("limit", body.Limit)
@@ -151,16 +172,30 @@ func (query *pathQuery) readPage(body apiv1.PathQuery) error {
 func (query *pathQuery) readGroups(body apiv1.PathQuery) error {
 	query.groupSort = storage.GroupSortShownBytes
 	if body.GroupSort != nil {
-		if !body.GroupSort.Valid() {
+		sort, known := groupSorts[*body.GroupSort]
+		if !known {
 			return invalidQueryMember("group_sort", fmt.Sprintf(`"%s" is not a group sort`, *body.GroupSort))
 		}
-		query.groupSort = storage.GroupSort(*body.GroupSort)
+		query.groupSort = sort
 	}
 	limit, err := pageLimit("group_limit", body.GroupLimit)
 	if err != nil {
 		return err
 	}
 	query.groupLimit = limit
+	if body.GroupBy == nil {
+		switch {
+		case body.GroupAttributes != nil && !query.request.Summary:
+			return invalidQueryMember("group_attributes", "group_attributes goes with group_by or summary")
+		case body.GroupFigures != nil && !query.request.Summary:
+			return invalidQueryMember("group_figures", "group_figures goes with group_by or summary")
+		case body.GroupColumns != nil:
+			return invalidQueryMember("group_columns", "group_columns goes with group_by")
+		}
+	}
+	if err := query.readGroupFigures(body); err != nil {
+		return err
+	}
 	if body.GroupBy == nil {
 		return nil
 	}
@@ -174,34 +209,80 @@ func (query *pathQuery) readGroups(body apiv1.PathQuery) error {
 	}
 	query.groupKeys = keys
 	query.request.GroupKeys = keys
-	query.request.GroupUnfilteredKeys = body.GroupUnfilteredKeys != nil && *body.GroupUnfilteredKeys
+	if body.GroupUnfilteredKeys != nil && *body.GroupUnfilteredKeys {
+		query.request.GroupUnfilteredKeys = keys
+	}
+
+	return query.readGroupColumns(body.GroupColumns, keys)
+}
+
+// readGroupFigures reads which attributes and which figures each group
+// adds up.
+func (query *pathQuery) readGroupFigures(body apiv1.PathQuery) error {
+	if body.GroupAttributes != nil {
+		keys := *body.GroupAttributes
+		if len(keys) == 0 || len(keys) > maxGroupAttributes {
+			return invalidQueryMember("group_attributes", fmt.Sprintf("group_attributes names 1 to %d keys", maxGroupAttributes))
+		}
+		if err := checkReadKeys("group_attributes", keys); err != nil {
+			return err
+		}
+		query.request.GroupAttributes = keys
+	}
+	if figures := body.GroupFigures; figures != nil {
+		if !figures.Valid() {
+			return invalidQueryMember("group_figures", fmt.Sprintf(`"%s" is not all or record`, *figures))
+		}
+		query.request.GroupRecordOnly = *figures == apiv1.PathQueryGroupFiguresRecord
+	}
+
+	return nil
+}
+
+// readGroupColumns reads the key each value of the other group is grouped
+// by again, given the keys of group_by.
+func (query *pathQuery) readGroupColumns(column *string, keys []string) error {
+	if column == nil {
+		return nil
+	}
+	if err := storage.CheckReadKey(*column); err != nil {
+		return err
+	}
+	// The key of the rows is the one other key; the key of the columns
+	// may be named too, for the totals of the columns. A hidden key of
+	// the columns is never unfiltered, so it reads no other paths.
+	others := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return key == *column })
+	if len(others) != 1 {
+		return invalidQueryMember("group_columns", "group_columns goes with group_by naming one other key, and that key itself at most")
+	}
+	query.columnKey = *column
+	if !slices.Contains(keys, *column) {
+		query.request.GroupKeys = append(slices.Clip(keys), *column)
+	}
 
 	return nil
 }
 
 // pathFilter is a filter as the record reads it: effectiveTags apart,
-// since the record applies them after the rest.
+// since the record applies them after the rest. readsNow is set when its
+// query reads the time now, and matchesNothing when its conditions cannot
+// all hold.
 type pathFilter struct {
-	filter        storage.PathFilter
-	effectiveTags map[string][]string
+	filter         storage.PathFilter
+	effectiveTags  map[string][]string
+	readsNow       bool
+	matchesNothing bool
 }
 
-func filterFromWire(wire apiv1.PathFilter) (pathFilter, error) {
+func filterFromWire(wire apiv1.PathFilter, now time.Time) (pathFilter, error) {
 	var result pathFilter
 	if err := result.readPlace(wire); err != nil {
 		return pathFilter{}, err
 	}
-	if err := result.readText(wire); err != nil {
-		return pathFilter{}, err
-	}
-	if err := result.readTags(wire); err != nil {
-		return pathFilter{}, err
-	}
-	if err := result.readObservation(wire); err != nil {
+	if err := result.readQuery(wire, now); err != nil {
 		return pathFilter{}, err
 	}
 
-	result.filter.RegisteredAt = timeRange(wire.RegisteredAt)
 	return result, nil
 }
 
@@ -225,6 +306,12 @@ func (result *pathFilter) readPlace(wire apiv1.PathFilter) error {
 			return invalidPath(ancestor)
 		}
 		result.filter.Ancestor = &ancestor
+	}
+	if wire.StrictlyUnder != nil && *wire.StrictlyUnder {
+		if wire.UnderPath == nil {
+			return invalidQueryMember("filter.strictly_under", "strictly_under needs under_path")
+		}
+		result.filter.StrictlyUnder = true
 	}
 	if wire.Machine != nil {
 		if wire.StorageIds != nil || wire.UnderPath != nil {
@@ -281,137 +368,6 @@ func machineScope(wire apiv1.MachineScope) (storage.MachineScope, error) {
 	return scope, nil
 }
 
-// readText reads the search terms. A term is taken literally; one that
-// holds U+0000 can be found in nothing the record holds, so it matches
-// nothing rather than being cut short where the database reads it.
-func (result *pathFilter) readText(wire apiv1.PathFilter) error {
-	if wire.Terms == nil {
-		return nil
-	}
-
-	terms := *wire.Terms
-	if len(terms) == 0 || len(terms) > maxTerms {
-		return invalidQueryMember("filter.terms", fmt.Sprintf("terms has 1 to %d terms", maxTerms))
-	}
-	for _, term := range terms {
-		if term == "" || utf8.RuneCountInString(term) > maxTermLength || !utf8.ValidString(term) {
-			return invalidQueryMember("filter.terms", fmt.Sprintf("a term is 1 to %d characters of UTF-8", maxTermLength))
-		}
-		if strings.ContainsRune(term, '\x00') {
-			result.filter.MatchNoStorage = true
-		}
-	}
-	result.filter.Terms = terms
-
-	return nil
-}
-
-func (result *pathFilter) readTags(wire apiv1.PathFilter) error {
-	if wire.EffectiveTags != nil {
-		tags, err := tagFilter("filter.effective_tags", *wire.EffectiveTags)
-		if err != nil {
-			return err
-		}
-		result.effectiveTags = tags
-	}
-	if wire.Tags != nil {
-		tags, err := tagFilter("filter.tags", *wire.Tags)
-		if err != nil {
-			return err
-		}
-		result.filter.DirectTags = tags
-	}
-	if wire.MissingTags != nil {
-		keys := *wire.MissingTags
-		if len(keys) == 0 {
-			return invalidQueryMember("filter.missing_tags", "missing_tags names at least one key")
-		}
-		if err := checkReadKeys("filter.missing_tags", keys); err != nil {
-			return err
-		}
-		result.filter.TagsMissing = keys
-	}
-
-	return nil
-}
-
-// tagFilter checks a tag filter: each key in the key grammar, with at
-// least one value, each a tag value. Values are matched as written.
-func tagFilter(member string, wire apiv1.TagFilter) (map[string][]string, error) {
-	filter := make(map[string][]string, len(wire))
-	for key, values := range wire {
-		if err := storage.CheckReadKey(key); err != nil {
-			return nil, err
-		}
-		if len(values) == 0 {
-			return nil, invalidQueryMember(member, fmt.Sprintf(`"%s" lists no value`, key))
-		}
-		for _, value := range values {
-			if value == "" || strings.ContainsRune(value, '\x00') {
-				return nil, invalidQueryMember(member, fmt.Sprintf(`a value of "%s" is empty or holds U+0000`, key))
-			}
-		}
-		filter[key] = values
-	}
-
-	return filter, nil
-}
-
-func (result *pathFilter) readObservation(wire apiv1.PathFilter) error {
-	if wire.ObservationStatus != nil {
-		statuses := *wire.ObservationStatus
-		if len(statuses) == 0 {
-			return invalidQueryMember("filter.observation_status", "observation_status names at least one status")
-		}
-		seen := map[apiv1.PathFilterObservationStatus]bool{}
-		for _, status := range statuses {
-			state, known := observationStates[status]
-			if !known || seen[status] {
-				return invalidQueryMember("filter.observation_status", fmt.Sprintf(`"%s" is not a status, or is named twice`, status))
-			}
-			seen[status] = true
-			result.filter.Observed = append(result.filter.Observed, state)
-		}
-	}
-	if size := wire.SizeBytes; size != nil {
-		if (size.Gte != nil && *size.Gte < 0) || (size.Lt != nil && *size.Lt < 0) {
-			return invalidQueryMember("filter.size_bytes", "a size is not negative")
-		}
-		result.filter.SizeBytes = storage.ByteRange{GTE: size.Gte, LT: size.Lt, Given: true}
-	}
-	if size := wire.AllocatedBytes; size != nil {
-		if (size.Gte != nil && *size.Gte < 0) || (size.Lt != nil && *size.Lt < 0) {
-			return invalidQueryMember("filter.allocated_bytes", "a size is not negative")
-		}
-		result.filter.AllocatedBytes = storage.ByteRange{GTE: size.Gte, LT: size.Lt, Given: true}
-	}
-	if size := wire.ShownBytes; size != nil {
-		if (size.Gte != nil && *size.Gte < 0) || (size.Lt != nil && *size.Lt < 0) {
-			return invalidQueryMember("filter.shown_bytes", "a size is not negative")
-		}
-		result.filter.ShownBytes = storage.ByteRange{GTE: size.Gte, LT: size.Lt, Given: true}
-	}
-	result.filter.ObservedAt = timeRange(wire.ObservedAt)
-	result.filter.ModifiedAt = timeRange(wire.LastModifiedAt)
-
-	return nil
-}
-
-func timeRange(wire *apiv1.TimeRange) storage.TimeRange {
-	if wire == nil {
-		return storage.TimeRange{}
-	}
-
-	instant := func(at *apiv1.Timestamp) *time.Time {
-		if at == nil {
-			return nil
-		}
-		value := at.Time
-		return &value
-	}
-	return storage.TimeRange{GTE: instant(wire.Gte), LT: instant(wire.Lt), Given: true}
-}
-
 // checkReadKeys checks keys a request reads by: each in the key grammar,
 // none named twice.
 func checkReadKeys(member string, keys []string) error {
@@ -450,8 +406,9 @@ func invalidQueryMember(member, message string) error {
 
 // queryFingerprint names what a cursor of this query is valid with: the
 // whole request as checked but the cursor, its defaults filled in, so a
-// page continues only the request that issued the page before. The groups
-// are keyed by name, so the order of group_by does not count.
+// page continues only the request that issued the page before. group_by,
+// group_attributes and item_attributes name keys, whose order does not
+// count.
 func queryFingerprint(wire *apiv1.PathFilter, query pathQuery) string {
 	var filter apiv1.PathFilter
 	if wire != nil {
@@ -460,19 +417,36 @@ func queryFingerprint(wire *apiv1.PathFilter, query pathQuery) string {
 	if filter.IncludeVarve == nil {
 		filter.IncludeVarve = new(bool)
 	}
+	if filter.StrictlyUnder == nil {
+		filter.StrictlyUnder = new(bool)
+	}
 
 	groupKeys := slices.Sorted(slices.Values(query.groupKeys))
+	groupAttributes := slices.Sorted(slices.Values(query.request.GroupAttributes))
+	// Absent, every attribute of an item; empty, none.
+	var itemAttributes *[]string
+	if query.itemAttributes != nil {
+		itemAttributes = new(slices.Sorted(maps.Keys(query.itemAttributes)))
+	}
 	data, _ := json.Marshal(struct {
 		Filter              apiv1.PathFilter           `json:"filter"`
 		Sort                storage.PathQuerySortField `json:"sort"`
+		SortKey             string                     `json:"sort_key,omitempty"`
 		Descending          bool                       `json:"descending"`
 		Limit               int                        `json:"limit"`
 		Items               bool                       `json:"items"`
+		ItemAttributes      *[]string                  `json:"item_attributes,omitempty"`
+		Summary             bool                       `json:"summary,omitempty"`
+		AttributeKeys       bool                       `json:"attribute_keys,omitempty"`
 		GroupBy             []string                   `json:"group_by"`
 		GroupSort           storage.GroupSort          `json:"group_sort"`
 		GroupLimit          int                        `json:"group_limit"`
 		GroupUnfilteredKeys bool                       `json:"group_unfiltered_keys,omitempty"`
-	}{filter, query.request.SortField, query.request.Filter.Descending, query.request.Limit, query.items, groupKeys, query.groupSort, query.groupLimit, query.request.GroupUnfilteredKeys})
+		GroupAttributes     []string                   `json:"group_attributes,omitempty"`
+		GroupRecordOnly     bool                       `json:"group_record_only,omitempty"`
+		GroupColumns        string                     `json:"group_columns,omitempty"`
+	}{filter, query.request.SortField, query.request.SortKey, query.request.Filter.Descending, query.request.Limit, query.items, itemAttributes, query.request.Summary, query.request.ListAttributeKeys,
+		groupKeys, query.groupSort, query.groupLimit, query.request.GroupUnfilteredKeys != nil, groupAttributes, query.request.GroupRecordOnly, query.columnKey})
 	sum := sha256.Sum256(data)
 
 	return base64.RawURLEncoding.EncodeToString(sum[:])

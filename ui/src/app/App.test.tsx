@@ -44,3 +44,21 @@ it.each([
 
   await vi.waitFor(() => expect(document.title).toBe(title));
 });
+
+it("keeps focus where it is when a typed address loses its trailing slash, and moves it to a new page", async () => {
+  window.history.replaceState(null, "", "/s/root/");
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ matches: false, media, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }));
+  fakeAPI(storyAnswers());
+  const root = createRootRoute({ component: App });
+  const page = createRoute({ getParentRoute: () => root, path: "/$", component: () => <input aria-label="Columns" /> });
+  const router = createRouter({ routeTree: root.addChildren([page]), history: createMemoryHistory({ initialEntries: ["/s/root/"] }) });
+  const view = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ColorSchemeProvider><TooltipProvider><RouterProvider router={router} /></TooltipProvider></ColorSchemeProvider></QueryClientProvider>);
+
+  const input = await view.findByRole("textbox", { name: "Columns" });
+  input.focus();
+  await router.navigate({ href: "/s/root?view=paths" });
+  expect(document.activeElement).toBe(input);
+  await router.navigate({ href: "/s/other" });
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("main-content"));
+});

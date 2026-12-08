@@ -27,7 +27,7 @@ Two commands can show different figures for one folder. See [The source of a fig
 | What one folder holds, registered or not | `varve ls` | [Browse a folder](browse-a-folder.md) |
 | The paths you registered at or below a folder | `varve paths` | [Find registered paths](find-paths.md) |
 | Registered paths that match tags, size or age | `varve find` | [Find registered paths](find-paths.md) |
-| Registered paths whose path, description or own tag values hold your words | `varve search` | [Find registered paths](find-paths.md) |
+| Registered paths whose path, description or direct tag values hold your words | `varve search` | [Find registered paths](find-paths.md) |
 
 ## Add storage and list it
 

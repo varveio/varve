@@ -1,8 +1,12 @@
 type: string
 description: |
-  What to order paths by.
+  What to order paths by: a field as `PathFilter.query` names it. One
+  of `path`, `size`, `file_size`, `on_disk`, `files`, `modified`,
+  `registered`, `refreshed`; or, experimental, `KEY` for a tag's
+  effective value and `@KEY` for an attribute.
 
   The full rules are in spec/api/schemas/PathSort.md, beside this file.
-enum: [path, registered_at, observed_at, size_bytes, file_count, last_modified_at, allocated_bytes, shown_bytes]
+minLength: 1
+maxLength: 130
 default: path
-example: size_bytes
+example: size

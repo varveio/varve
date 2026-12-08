@@ -26,7 +26,7 @@ func TestPathCursorStaysWithItsRequest(t *testing.T) {
 	for _, path := range []string{"atlas", "atlas/runs", "notes"} {
 		record.register(t, "work", path, `,"tags":{"retention":"keep"},"refresh":false`)
 	}
-	members := `"include":["items","groups"],"group_by":["retention","stage"],"group_sort":"path_count","group_limit":5,"limit":1`
+	members := `"include":["items","groups"],"group_by":["retention","stage"],"group_sort":"paths","group_limit":5,"limit":1`
 	first := record.query(t, `{`+members+`}`)
 	if first.NextCursor == nil {
 		t.Fatal("the first page has no cursor")
@@ -58,7 +58,7 @@ func TestPathCursorStaysWithItsRequest(t *testing.T) {
 		"limit":       strings.Replace(members, `"limit":1`, `"limit":2`, 1),
 		"include":     strings.Replace(members, `["items","groups"]`, `["groups"]`, 1),
 		"group_by":    strings.Replace(members, `["retention","stage"]`, `["retention"]`, 1),
-		"group_sort":  strings.Replace(members, `"path_count"`, `"file_count"`, 1),
+		"group_sort":  strings.Replace(members, `"paths"`, `"files"`, 1),
 		"group_limit": strings.Replace(members, `"group_limit":5`, `"group_limit":6`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -170,8 +170,8 @@ func TestCursorKeepsItsSortValue(t *testing.T) {
 	scope := fmt.Sprintf(`"filter":{"storage_ids":[%q],"under_path":"atlas"},"direction":"desc"`, record.id.String())
 
 	for _, test := range []struct{ sort, member string }{
-		{"size_bytes", "n"},
-		{"observed_at", "t"},
+		{"file_size", "n"},
+		{"refreshed", "t"},
 	} {
 		t.Run(test.sort, func(t *testing.T) {
 			body := `{` + scope + `,"sort":"` + test.sort + `","limit":1`
@@ -192,7 +192,7 @@ func TestCursorKeepsItsSortValue(t *testing.T) {
 		})
 	}
 
-	body := `{` + scope + `,"sort":"size_bytes","limit":4`
+	body := `{` + scope + `,"sort":"file_size","limit":4`
 	measured := record.query(t, body+`}`)
 	if paths(measured) != "atlas,atlas/README.md,atlas/runs/42,atlas/drafts" || measured.NextCursor == nil {
 		t.Fatalf("a page ending at the first null = %s", paths(measured))
@@ -247,11 +247,21 @@ func TestCursorIsReadOnlyAsIssued(t *testing.T) {
 		"no path":        reissue(t, *ending.NextCursor, func(members map[string]any) { delete(members, "p") }),
 		"no storage":     reissue(t, *ending.NextCursor, func(members map[string]any) { delete(members, "s") }),
 		"unknown member": reissue(t, *ending.NextCursor, func(members map[string]any) { members["x"] = "y" }),
+		"now no instant": reissue(t, *ending.NextCursor, func(members map[string]any) { members["now"] = "yesterday" }),
+		"now added":      reissue(t, *ending.NextCursor, func(members map[string]any) { members["now"] = "2026-12-08T00:00:00.000000000Z" }),
 	} {
 		t.Run(name, func(t *testing.T) {
 			record.refused(t, http.MethodPost, "/api/v1/paths/query", `{`+all+`,"cursor":"`+cursor+`"}`, apierr.CodeInvalidCursor, nil)
 		})
 	}
+	reading := `"filter":{"storage_ids":["` + record.id.String() + `"],"query":"registered:<=now"},"limit":2`
+	timed := record.query(t, `{`+reading+`}`)
+	if timed.NextCursor == nil {
+		t.Fatalf("a page of a query that reads now = %s", paths(timed))
+	}
+	record.query(t, `{`+reading+`,"cursor":"`+*timed.NextCursor+`"}`)
+	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{`+reading+`,"cursor":"`+reissue(t, *timed.NextCursor, func(members map[string]any) { delete(members, "now") })+`"}`, apierr.CodeInvalidCursor, nil)
+
 	unknown := reissue(t, *values.NextCursor, func(members map[string]any) { members["x"] = "y" })
 	record.refused(t, http.MethodGet, "/api/v1/tag-keys/note/values?limit=1&cursor="+unknown, "", apierr.CodeInvalidCursor, nil)
 
