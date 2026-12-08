@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -92,6 +93,43 @@ func TestShowBucketCostFromInventory(t *testing.T) {
 		params, err := url.ParseQuery(query)
 		if err != nil || params.Get("depth") != "0" || params.Get("path") != "mix/" {
 			t.Fatalf("usage report query = %q", query)
+		}
+	}
+}
+
+// TestShowCostOfUnreadEntriesOnly prints bare, rounded once, the cost of
+// an answer whose only shortfall is entries it could not read, as du does,
+// with the unread note once for the command whether or not the path's
+// observation also has one, and as a lower bound without the note only
+// where the coverage is truncated without unread_entries_only.
+func TestShowCostOfUnreadEntriesOnly(t *testing.T) {
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+	const path = "/api/v1/storage/" + id
+	const usage = `{"path":"mix/","kind":"directory","observed_at":"2026-11-24T03:10:00.000000000Z","coverage":"truncated",%s
+		"pricing":{"service":"aws-s3","rates_as_of":"2026-11-23"},
+		"estimated_storage_cost":{"monthly_usd":"171.600000","billable_bytes":7516192768}}`
+	const observed = `,"observation":{"kind":"directory","coverage":"truncated","unread_entries_only":1,"source":"inventory",
+		"observed_at":"2026-11-24T03:10:00.000000000Z","subtree":{"file_count":18,"size_bytes":40960}}`
+	const note = "note: 1 entry could not be read in this inventory\n"
+	for _, c := range []struct {
+		name, member, observation, want string
+		notes                           int
+	}{
+		{"unread entries only, never refreshed", `"unread_entries":1,"unread_entries_only":1,`, "", "Cost:           $172 a month", 1},
+		{"unread entries only, observed", `"unread_entries":1,"unread_entries_only":1,`, observed, "Cost:           $172 a month", 1},
+		{"truncated", `"unread_entries":1,`, "", "Cost:           at least $171 a month", 0},
+	} {
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive": {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
+			"GET " + path + "/path":       {ok(`{"path":"mix/","registered_at":"2026-11-24T03:10:00.000000000Z"` + c.observation + `}`)},
+			"GET " + path + "/usage":      {ok(fmt.Sprintf(usage, c.member))},
+		})
+		got := runAgainst(t, server, "show", "archive:mix/")
+		if got.exit != 0 || !strings.Contains(got.stdout, c.want+", storage only.") {
+			t.Errorf("%s: show = %+v; want %q", c.name, got, c.want)
+		}
+		if n := strings.Count(got.stderr, note); n != c.notes || strings.Count(got.stderr, "could not be read") != c.notes {
+			t.Errorf("%s: stderr = %q; want %d of %q", c.name, got.stderr, c.notes, note)
 		}
 	}
 }
