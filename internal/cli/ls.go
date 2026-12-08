@@ -94,19 +94,6 @@ func (a *app) newLs() *cobra.Command {
 	return command
 }
 
-var lsEntrySort = map[string]apiv1.EntrySort{
-	"name":       apiv1.EntrySortName,
-	"kind":       apiv1.EntrySortKind,
-	"size":       apiv1.EntrySortShownBytes,
-	"on_disk":    apiv1.EntrySortAllocatedBytes,
-	"file_size":  apiv1.EntrySortSizeBytes,
-	"files":      apiv1.EntrySortFileCount,
-	"modified":   apiv1.EntrySortLastModifiedAt,
-	"registered": apiv1.EntrySortRegisteredAt,
-	"issue":      apiv1.EntrySortIssue,
-	"tags":       apiv1.EntrySortTags,
-}
-
 // listEntries is ls: one level of what the storage holds, at the target
 // word typed.
 func (s *session) listEntries(ctx context.Context, at resolved, word string, flags lsFlags, projection lsProjection) error {
@@ -117,7 +104,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 		params.Source = &source
 	}
 	if flags.sort != "" {
-		sort := lsEntrySort[flags.sort]
+		sort := apiv1.EntrySort(flags.sort)
 		params.Sort = &sort
 	}
 	if flags.reverse {

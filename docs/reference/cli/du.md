@@ -20,6 +20,17 @@ On a terminal, Varve can show a tree of the largest items. Use
 --depth for folder totals or --by class for Bucket storage
 classes.
 
+--query counts only the files that meet every condition, each
+FIELD:MATCH, as find --query reads them:
+
+    project:atlas ext:bam file_size:>=1GiB modified:<now-90d
+
+Fields: KEY, the tag's value at the file; size, file_size,
+on_disk, modified and ext, the extension. Matches: v; a,b for any
+of them; * for any characters; KEY:* for present; >v, >=v, <v,
+<=v; low..high, both ends included. -COND leaves out what
+matches, so -ext:* keeps the files with no extension.
+
 ## Usage
 
 ```text
@@ -41,9 +52,11 @@ varve du TARGET
 | `-d, --depth N` | Show N levels below TARGET (default 1). Use 0 for TARGET alone. Experimental. |
 | `--live` | Answer from storage now and save nothing. |
 | `--max-duration DURATION` | Stop a live listing after this long. |
+| `-q, --query QUERY` | Count only the files that meet a query: ext:bam modified:<now-90d. Experimental. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |
 | `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |
-| `--sort FIELD` | Sort the rows under each folder by size, file_size, cost, files or name. Experimental. One of `size`, `file_size`, `cost`, `files` or `name`. |
+| `--sort FIELD` | Sort the rows under each folder by size, file_size, on_disk, cost, files or name. Experimental. One of `size`, `file_size`, `on_disk`, `cost`, `files` or `name`. |
+| `-t, --tag KEY=VALUE` | Count only the files the tag applies to. Repeatable. Experimental. |
 
 - `--anonymous` and `--refresh` cannot be used together.
 - `--by` and `--depth` cannot be used together.
@@ -69,7 +82,8 @@ varve du TARGET
 
 - `TARGET`: Selects the folder or prefix to total.
 - `--by`: Groups Bucket totals by storage class.
-- `--sort`: Orders the rows below each folder by the chosen measure or name.
+- `--query`: query, after the terms --tag writes.
+- `--sort`: sort: FIELD, as typed.
 
 ## Output
 
@@ -115,6 +129,7 @@ varve du archive:
 varve du archive:atlas/ -d 2
 varve du archive: --by class
 varve du ./runs --sort files -o wide
+varve du archive:atlas/ -t owner=ana -q ext:bam
 ```
 
 See also: [`varve help targets`](../topics/targets.md).

@@ -29,6 +29,7 @@ import (
 type memoryInventory struct {
 	objects     map[string]int64
 	classes     map[string]string
+	modified    map[string]time.Time
 	publishedAt time.Time
 }
 
@@ -62,21 +63,28 @@ func (inventory memoryInventory) ScanBatches(_ context.Context, prefix []byte, _
 	for _, key := range batch.keys {
 		batch.sizes = append(batch.sizes, inventory.objects[key])
 		batch.classes = append(batch.classes, inventory.classes[key])
+		batch.modified = append(batch.modified, inventory.modified[key])
 	}
 
 	return fn(batch)
 }
 
 type memoryBatch struct {
-	keys    []string
-	sizes   []int64
-	classes []string
+	keys     []string
+	sizes    []int64
+	classes  []string
+	modified []time.Time
 }
 
-func (batch memoryBatch) Len() int                 { return len(batch.keys) }
-func (batch memoryBatch) Key(i int) []byte         { return []byte(batch.keys[i]) }
-func (batch memoryBatch) Size(i int) int64         { return batch.sizes[i] }
-func (memoryBatch) LastModified(int) (int64, bool) { return 0, false }
+func (batch memoryBatch) Len() int         { return len(batch.keys) }
+func (batch memoryBatch) Key(i int) []byte { return []byte(batch.keys[i]) }
+func (batch memoryBatch) Size(i int) int64 { return batch.sizes[i] }
+
+// LastModified is the object's time, none when it has the zero time.
+func (batch memoryBatch) LastModified(i int) (int64, bool) {
+	at := batch.modified[i]
+	return at.UnixMicro(), !at.IsZero()
+}
 func (batch memoryBatch) StorageClass(i int) ([]byte, bool) {
 	class := batch.classes[i]
 	return []byte(class), class != ""
@@ -212,6 +220,15 @@ func memoryBucketClient(t *testing.T, objects map[string]int64) (*apiv1.ClientWi
 
 func memoryBucketClientWithClasses(t *testing.T, objects map[string]int64, classes map[string]string) (*apiv1.ClientWithResponses, extid.StorageID, extid.Payload, time.Time) {
 	t.Helper()
+	backend, bucket, inventory, finished := memoryBucketBackend(t, memoryInventory{objects: objects, classes: classes})
+	return localClient(t, backend), bucket, inventory, finished
+}
+
+// memoryBucketBackend serves the Bucket "archive", whose inventory in use
+// holds the objects of inventory, published as the listing of
+// 2026-11-24T03:10:00Z, which finished at the time it returns.
+func memoryBucketBackend(t *testing.T, objects memoryInventory) (Backend, extid.StorageID, extid.Payload, time.Time) {
+	t.Helper()
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
 	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
@@ -228,10 +245,10 @@ func memoryBucketClientWithClasses(t *testing.T, objects map[string]int64, class
 	}
 
 	repository := inventoryInUse{Store: record.backend.Store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ManifestSHA256: manifest, ListingFinishedAt: &finished}}
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: memoryInventory{publishedAt: published, objects: objects, classes: classes}}, nil, nil)
-	client := localClient(t, Backend{Service: service, Store: record.backend.Store})
+	objects.publishedAt = published
+	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: objects}, nil, nil)
 
-	return client, bucket, inventory, finished
+	return Backend{Service: service, Store: record.backend.Store}, bucket, inventory, finished
 }
 
 // TestGetUsageLargest answers view=largest with the list largest: the
@@ -378,7 +395,7 @@ func (objectWithoutLengthInventory) InventoryBucketObject(_ context.Context, _ e
 func TestUsageFileCountSortPlacesUnknownAfterZero(t *testing.T) {
 	known := apiv1.Measure{FileCount: new(int64(0))}
 	unknown := apiv1.Measure{}
-	if got := compareUsageMeasures(apiv1.UsageSortFileCount, known, unknown, nil, nil); got >= 0 {
+	if got := compareUsageMeasures(apiv1.UsageSortFiles, known, unknown, nil, nil); got >= 0 {
 		t.Fatalf("comparing measured zero with unknown = %d, want measured zero first", got)
 	}
 }
@@ -388,8 +405,26 @@ func TestUsageAllocationSortPlacesZeroBeforeUnknown(t *testing.T) {
 	positive := apiv1.Measure{AllocatedBytes: new(int64(4096)), SizeBytes: new(int64(1))}
 	unknown := apiv1.Measure{}
 	for _, pair := range [][2]apiv1.Measure{{positive, zero}, {zero, unknown}} {
-		if got := compareUsageMeasures(apiv1.UsageSortAllocatedBytes, pair[0], pair[1], nil, nil); got >= 0 {
+		if got := compareUsageMeasures(apiv1.UsageSortOnDisk, pair[0], pair[1], nil, nil); got >= 0 {
 			t.Errorf("allocated_bytes comparison = %d, want the left row first", got)
+		}
+	}
+}
+
+// TestUsageSizeOrdersByTheShownFigure orders rows by size as each storage
+// shows them: by space on disk in a Filesystem and by length in a Bucket.
+func TestUsageSizeOrdersByTheShownFigure(t *testing.T) {
+	children := func() []apiv1.UsageChild {
+		return []apiv1.UsageChild{
+			{Path: new("long/"), Subtree: apiv1.Measure{SizeBytes: new(int64(1000)), AllocatedBytes: new(int64(4096))}},
+			{Path: new("dense/"), Subtree: apiv1.Measure{SizeBytes: new(int64(10)), AllocatedBytes: new(int64(8192))}},
+		}
+	}
+	for filesystem, want := range map[bool]string{true: "dense/", false: "long/"} {
+		body := apiv1.PathUsage{Children: children()}
+		sortUsage(&body, apiv1.UsageSortSize, filesystem)
+		if got := *body.Children[0].Path; got != want {
+			t.Errorf("filesystem %t: first row %s, want %s", filesystem, got, want)
 		}
 	}
 }

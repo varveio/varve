@@ -246,6 +246,25 @@ func (records *registry) allowedSlots(filters []TagFilter) []bool {
 	return allowed
 }
 
+// slotTags are the effective values of keys at each slot, a key without
+// one absent from its slot's map; a slot with none has a nil map.
+func (records *registry) slotTags(keys []string) []map[string]string {
+	tags := make([]map[string]string, len(records.rows)+1)
+	for _, key := range keys {
+		for slot, value := range records.tagValues(key) {
+			if value == "" {
+				continue
+			}
+			if tags[slot] == nil {
+				tags[slot] = map[string]string{}
+			}
+			tags[slot][key] = value
+		}
+	}
+
+	return tags
+}
+
 // tagBreakdowns partitions the objects by every tag key, most even split first.
 // Evenness is the entropy of the byte shares, with no value as one group: a key
 // that divides the bytes tells more than one that labels them all the same.
@@ -338,12 +357,19 @@ func groupByValue(values []string, owners []Measure, ownerClasses []classSplit) 
 }
 
 func breakdownOf(key string, grouped map[string]*valueCounts, classes *classIndex, total Measure) (TagBreakdown, float64) {
-	score := 0.0
+	// The shares are summed smallest first, not in the map's order, so
+	// keys that split the bytes alike score alike and rank by key.
+	sizes := make([]int64, 0, len(grouped))
 	for _, counts := range grouped {
 		if counts.Bytes > 0 {
-			share := float64(counts.Bytes) / float64(total.Bytes)
-			score -= share * math.Log2(share)
+			sizes = append(sizes, counts.Bytes)
 		}
+	}
+	slices.Sort(sizes)
+	score := 0.0
+	for _, held := range sizes {
+		share := float64(held) / float64(total.Bytes)
+		score -= share * math.Log2(share)
 	}
 
 	breakdown := TagBreakdown{Key: key}

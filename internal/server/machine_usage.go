@@ -24,9 +24,7 @@ func (ops *operations) GetMachineUsage(ctx context.Context, request apiv1.GetMac
 
 	params := request.Params
 	asked, err := usageAskedOf(apiv1.GetUsageParams{
-		Depth: params.Depth, Sort: params.Sort, View: params.View, Include: params.Include,
-		Tag: params.Tag, SizeBand: params.SizeBand, Extension: params.Extension,
-		ModifiedAtGte: params.ModifiedAtGte, ModifiedAtLt: params.ModifiedAtLt,
+		Depth: params.Depth, Sort: params.Sort, View: params.View, Include: params.Include, Query: params.Query,
 		Resolution: (*apiv1.GetUsageParamsResolution)(params.Resolution),
 	})
 	if err != nil {
@@ -87,7 +85,7 @@ func machineUsageFromDomain(id extid.MachineID, summary storage.MachineUsageSumm
 	if figures.InventoryID == nil {
 		return machineUsageResponse{}, unanswerable("inventory_id")
 	}
-	sortUsage(&figures, asked.sort)
+	sortUsage(&figures, asked.sort, true)
 	body := apiv1.MachineUsage{
 		MachineID:         id.String(),
 		Path:              figures.Path,

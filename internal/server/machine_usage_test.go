@@ -15,7 +15,7 @@ func TestMachineUsageRouteDecodesPathOnce(t *testing.T) {
 
 	for _, path := range []string{"%2Fworkspaces%2Fa%20%2520b", "workspaces", "%2Fa%2F%2Fb", "%2Fa%2F.%2Fb", "%2Fa%2F"} {
 		t.Run(path, func(t *testing.T) {
-			target := "/api/v1/machines/" + filesystemSettings(t, filesystem).MachineID + "/usage?sort=file_count&path=" + path
+			target := "/api/v1/machines/" + filesystemSettings(t, filesystem).MachineID + "/usage?sort=files&path=" + path
 			want := http.StatusBadRequest
 			if path == "%2Fworkspaces%2Fa%20%2520b" {
 				want = http.StatusConflict

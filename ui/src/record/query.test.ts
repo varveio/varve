@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import golden from "../../../api/v1/spec/api/filter-query.golden.json";
+import fileGolden from "../../../api/v1/spec/api/usage-query.golden.json";
 import { BUILTINS, fieldValues, hasMissing, quoteValue, queryReady, queryWords, sizeBytes, tagField, termValues, tokenizeQuery, utf16Offset, valuesTerm, withFieldValues, withMissing, withoutField, withoutToken, withTerms } from "./query";
 
 type GoldenRow = { query: string; tokens?: Array<{ start: number; end: number; kind: string; field?: string; negated?: boolean }>; error?: { start: number; end: number } };
@@ -12,6 +13,9 @@ function codePointOffset(text: string, offset: number) {
 /** BROWSER_REFUSALS are the golden table's refused queries that the browser refuses too, as it cannot split them. */
 const BROWSER_REFUSALS = ["(a:b", "a:b)", "\"unclosed"];
 
+/** goldenRows are the rows of both golden tables, of paths queries and of a usage report's, which split alike. */
+const goldenRows = [...golden.rows, ...fileGolden.rows] as GoldenRow[];
+
 // A word the server reserves and the browser does not know would be read as a tag's key here.
 it("reserves the words the server does", () => {
   expect([...BUILTINS].sort()).toEqual(golden.words);
@@ -19,14 +23,14 @@ it("reserves the words the server does", () => {
 
 describe("tokenizeQuery", () => {
   // The golden table's offsets are characters (code points), as the server's are; the browser's are UTF-16.
-  it.each((golden.rows as GoldenRow[]).filter((row) => row.tokens).map((row) => [row.query, row] as const))("splits %j as the server does", (query, row) => {
+  it.each(goldenRows.filter((row) => row.tokens).map((row) => [row.query, row] as const))("splits %j as the server does", (query, row) => {
     const { tokens, problem } = tokenizeQuery(query);
     expect(problem).toBeUndefined();
     expect(tokens.map((token) => ({ start: codePointOffset(query, token.start), end: codePointOffset(query, token.end), kind: token.kind, ...(token.kind === "term" ? { field: token.field } : {}), ...(token.kind !== "word" && token.negated ? { negated: true } : {}) }))).toEqual(row.tokens);
   });
 
   // Only an unclosed quote or parenthesis, or a lone \, stops the browser; where it does, it points where the server does.
-  const refused = (golden.rows as GoldenRow[]).filter((row) => row.error);
+  const refused = goldenRows.filter((row) => row.error);
   it("refuses the golden table's queries it can tell are unsplit, and only those", () => {
     expect(refused.filter((row) => tokenizeQuery(row.query).problem).map((row) => row.query)).toEqual(BROWSER_REFUSALS);
   });

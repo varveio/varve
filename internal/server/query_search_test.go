@@ -204,7 +204,7 @@ func TestQueryPathsCursorNamesTheRequest(t *testing.T) {
 }
 
 // TestQueryPathsRefusesRemovedMembers refuses a filter's attributes and
-// expression members, which filter.query replaced, as unknown members.
+// expression members as unknown members: filter.query carries a condition.
 func TestQueryPathsRefusesRemovedMembers(t *testing.T) {
 	record := newAttributeRecord(t)
 	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"filter":{"attributes":[{"key":"task.status","present":true}]}}`, apierr.CodeInvalidRequest, nil)

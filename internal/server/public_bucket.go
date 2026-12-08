@@ -57,7 +57,7 @@ func (ops *operations) GetPublicBucketUsage(ctx context.Context, request apiv1.G
 	if err != nil {
 		return nil, err
 	}
-	sortUsage(&body, asked.sort)
+	sortUsage(&body, asked.sort, false)
 	return apiv1.GetPublicBucketUsage200JSONResponse{PathUsage: body, URI: p.URI, StorageID: id, S3Region: read.Region()}, nil
 }
 

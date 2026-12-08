@@ -1592,7 +1592,7 @@ function renderThresholdPage(count: number, search: Record<string, string> = {})
     }],
   };
   const { fetcher } = renderOverview({
-    [`/api/v1/storage/${archive.id}/usage`]: (url: URL) => requestedParts(url, url.searchParams.has("tag") ? selected : plain, {
+    [`/api/v1/storage/${archive.id}/usage`]: (url: URL) => requestedParts(url, url.searchParams.has("query") ? selected : plain, {
       ...panels,
       timeline: { ...panelsOf().timeline, resolution: url.searchParams.get("resolution") ?? "day" },
     }),
@@ -1603,7 +1603,7 @@ function renderThresholdPage(count: number, search: Record<string, string> = {})
   return {
     patterns: () => requests().filter((url) => url.pathname === bucketPatterns),
     usage: () => requests().filter((url) => url.pathname.endsWith("/usage")).map((url) => [
-      url.searchParams.get("include"), url.searchParams.get("tag"),
+      url.searchParams.get("include"), url.searchParams.get("query"),
     ]),
   };
 }
@@ -1650,12 +1650,12 @@ it("uses the unfiltered count for a big prefix with a small filtered result", as
   const { patterns, usage } = renderThresholdPage(bigCount, { "o.t.kind": "dataset" });
   await screen.findByRole("link", { name: "dataset" });
   expect(screen.getByRole("region", { name: "Totals" }).textContent).toContain("10files");
-  expect(usage()).toEqual([[null, null], [initialBigParts, "kind=dataset"]]);
+  expect(usage()).toEqual([[null, null], [initialBigParts, "kind:dataset"]]);
   expect(screen.getByText(/Too many objects here/)).toBeTruthy();
   expect(patterns()).toHaveLength(0);
   await userEvent.click(screen.getByRole("button", { name: "Types" }));
   await screen.findByRole("link", { name: "No extension" });
-  expect(usage().at(-1)).toEqual(["types", "kind=dataset"]);
+  expect(usage().at(-1)).toEqual(["types", "kind:dataset"]);
   expect(patterns()).toHaveLength(0);
 });
 
@@ -1694,7 +1694,7 @@ it("waits for Types to open again after clearing a big prefix's filter", async (
   await userEvent.click(types);
   await userEvent.click(screen.getByRole("link", { name: "Clear all" }));
   await waitFor(() => expect(screen.getByRole("region", { name: "Totals" }).textContent).toContain("1,000,001files"));
-  expect(usage().filter(([include]) => include === "types")).toEqual([["types", "kind=dataset"]]);
+  expect(usage().filter(([include]) => include === "types")).toEqual([["types", "kind:dataset"]]);
 });
 
 it("reads a new resolution inside an open big prefix's Last modified panel", async () => {
@@ -1742,7 +1742,7 @@ it("reads Types again on return after a tag changes in the same inventory", asyn
   let tagged = 10;
   const { router } = renderOverview({
     [bucketUsage]: (url: URL) => {
-      const overview = url.searchParams.has("tag") ? thresholdUsage(tagged) : plain;
+      const overview = url.searchParams.has("query") ? thresholdUsage(tagged) : plain;
       return requestedParts(url, overview, {
         types: { top: [{ label: "", subtree: overview.subtree }], other: measure(0, 0), distinct: 1, capped: false },
       });
@@ -1780,7 +1780,7 @@ function showFilteredTotals() {
 }
 
 function filteredUsage(url: URL) {
-  return url.pathname === bucketUsage && url.searchParams.has("tag");
+  return url.pathname === bucketUsage && url.searchParams.has("query");
 }
 
 it("keeps filtered totals and the filter share loading during both reads on return", async () => {
@@ -1968,7 +1968,7 @@ it.each(["full", "truncated", "failed scope"] as const)("uses the inspection sco
       if (url.searchParams.get("path") === "data/deep/") {
         return coverage === "failed scope" ? new Failure(500, "INTERNAL") : { ...plain, path: "data/deep/" };
       }
-      return requestedParts(url, url.searchParams.has("tag") ? level(filtered) : level(plain), {
+      return requestedParts(url, url.searchParams.has("query") ? level(filtered) : level(plain), {
         inspection: { no_description: [inspected], no_recent_writes: [], many_small_files: [], capped: false },
       });
     },
@@ -2134,13 +2134,9 @@ it("sends active filters to the server and offers a way to remove each", async (
   expect(within(bar).getAllByRole("link").map((link) => link.getAttribute("aria-label") ?? link.textContent)).not.toContain("Remove filter part-N.log");
 
   const [url] = analysisCalls(fetcher);
-  expect(url.searchParams.getAll("tag")).toEqual(["kind=dataset"]);
+  expect(url.searchParams.get("query")).toBe("kind:dataset file_size:>=64MiB -ext:* modified:>=2026-10-01T00:00:00Z modified:<2026-11-01T00:00:00Z");
   expect(url.searchParams.get("include")).toBe(pageParts.join(","));
-  expect(url.searchParams.get("size_band")).toBe("64_mib_and_over");
-  expect(url.searchParams.get("modified_at_gte")).toBe("2026-10-01T00:00:00Z");
-  expect(url.searchParams.get("modified_at_lt")).toBe("2026-11-01T00:00:00Z");
   expect(url.searchParams.get("resolution")).toBe("day");
-  expect(url.searchParams.get("extension")).toBe("");
   expect(url.searchParams.get("path")).toBe("atlas/");
   // The plain read gives the unfiltered count before the filtered parts read.
   const reads = fetcher.mock.calls.map((call) => new URL(String(call[0]), "http://varve.test")).filter((read) => read.pathname.endsWith("/usage"));
@@ -2257,7 +2253,7 @@ it("keeps a failed filtered machine read on the machine even when the root volum
 
   expect(await screen.findByText("NOT_IMPLEMENTED:")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Totals" })).toBeNull();
-  expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([`${machineOverviewURL}?extension=`, `${machineOverviewURL}?${parts}&extension=`]);
+  expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([`${machineOverviewURL}?query=-ext%3A*`, `${machineOverviewURL}?${parts}&query=-ext%3A*`]);
 });
 
 it("says about for both machine estimates, preserving zero and leaving null empty", async () => {
@@ -2286,7 +2282,7 @@ it("keeps a filtered Overview on a machine's page, and clears its filters there"
   // A machine's files are a Filesystem's: the filtered size is their space on disk, their apparent size its hover.
   expect((await totalsCells())[0]).toBe("16 KiBon disk · filtered");
   expect(screen.getByRole("region", { name: "Totals" }).querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: 16 KiB · Apparent size: 400 B");
-  expect(analysisCalls(fetcher).map((url) => url.search)).toEqual([`?${parts}&tag=stage%3Dactive&tag=team%3Dml&resolution=day`]);
+  expect(analysisCalls(fetcher).map((url) => url.search)).toEqual([`?${parts}&query=stage%3Aactive+team%3Aml&resolution=day`]);
   expect((await screen.findByRole("link", { name: "dataset" })).getAttribute("href")).toBe("/s/devbox?view=overview&o.res=day&o.t.kind=dataset&o.t.stage=active&o.t.team=ml");
   const bar = screen.getByRole("group", { name: "Active filters" });
   expect(within(bar).getByRole("link", { name: "Clear all" }).getAttribute("href")).toBe("/s/devbox?view=overview");
@@ -2486,25 +2482,22 @@ it("gives a tag value with no price a dash for its share under Cost, not 0%", as
   expect(within(kind).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["dataset100%$2$2.00", "scratch——"]);
 });
 
-it("refuses a bookmarked tag key holding the separator, rather than send a condition the server splits elsewhere", async () => {
-  const { fetcher } = renderAnalysed({}, { "o.t.a=b": "x=y" });
+it("refuses a bookmarked size that names no band, rather than read the files unfiltered", async () => {
+  const { fetcher } = renderAnalysed({}, { "o.size": "1 B" });
 
-  expect(await screen.findByText('the tag key "a=b" holds "=", which no tag key can')).toBeTruthy();
-  expect(within(screen.getByRole("group", { name: "Active filters" })).getByRole("link", { name: "Remove filter a=b = x=y" })).toBeTruthy();
+  expect(await screen.findByText('"1 B" is not a size band')).toBeTruthy();
   expect(analysisCalls(fetcher)).toEqual([]);
   expect(screen.queryByRole("region", { name: "Totals" })).toBeNull();
 });
 
-it("refuses a tag key holding the separator reached in the page, though a valid filter's read spells the same query", async () => {
-  // Key `a` with value `b=x=y` and key `a=b` with value `x=y` both ask `tag=a=b=x=y`.
+it("sends a filter's tag key and value each in its own place, so two filters never ask the same", async () => {
+  // Key `a` with value `b=x=y` and key `a=b` with value `x=y` once both asked `tag=a=b=x=y`.
   const { fetcher, router } = renderAnalysed({}, { "o.t.a": "b=x=y" });
   expect(await screen.findByRole("region", { name: "Totals" })).toBeTruthy();
-  expect(analysisCalls(fetcher)).toHaveLength(1);
 
   await router.navigate({ href: `/s/archive/atlas/?${new URLSearchParams({ "o.t.a=b": "x=y" })}` });
-  expect(await screen.findByText('the tag key "a=b" holds "=", which no tag key can')).toBeTruthy();
-  expect(screen.queryByRole("region", { name: "Totals" })).toBeNull();
-  expect(analysisCalls(fetcher)).toHaveLength(1);
+  await waitFor(() => expect(analysisCalls(fetcher)).toHaveLength(2));
+  expect(analysisCalls(fetcher).map((url) => url.searchParams.get("query"))).toEqual(["a:b=x=y", "a=b:x=y"]);
 });
 
 it("names a modified range by its two ends where a calendar name would cover another period", async () => {

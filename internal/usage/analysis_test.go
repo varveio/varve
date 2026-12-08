@@ -30,7 +30,7 @@ func TestUsageAnalysisFilteredSubtreeAllocation(t *testing.T) {
 			other := listing.Entry{Kind: listing.KindFile, Size: new(int64(8)), AllocatedBytes: new(int64(512)),
 				Links: new(uint32(1)), Device: new(uint64(1)), Inode: new(uint64(3)), Key: []byte("data/c.csv")}
 			run := Run{Objects: WalkedLengths(entryWalker{link, alias, other}, nil)}
-			request := Request{Parts: AllParts, Scope: "data/", Components: true, FilesystemMeasures: true, Filter: Filter{Type: new("txt")}}
+			request := Request{Parts: AllParts, Scope: "data/", Components: true, FilesystemMeasures: true, Filter: Filter{Types: []string{"txt"}}}
 			got, err := Compute(t.Context(), run, request)
 			if err != nil {
 				t.Fatal(err)

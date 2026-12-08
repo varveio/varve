@@ -1399,7 +1399,7 @@ it("orders Contents on the server, keeping the server's order for the first page
   requests = mockContentsPages({ "": children(items) });
   renderExplorer({ search: { sort: "size-desc", view: "contents" } });
   await screen.findByRole("row", { name: /gamma/ });
-  expect(requests[0].searchParams.get("sort")).toBe("allocated_bytes");
+  expect(requests[0].searchParams.get("sort")).toBe("size");
   expect(requests[0].searchParams.get("direction")).toBe("desc");
 });
 
@@ -2861,15 +2861,15 @@ it("shows a live listing's sort on its column, and sorts it from the headers wit
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
   await screen.findByText(/^Listed live at /);
   const live = requests.filter((url) => url.searchParams.get("source") === "live");
-  expect(live.map((url) => [url.searchParams.get("sort"), url.searchParams.get("direction")])).toEqual([["allocated_bytes", "desc"]]);
+  expect(live.map((url) => [url.searchParams.get("sort"), url.searchParams.get("direction")])).toEqual([["size", "desc"]]);
   expect(screen.getByRole("columnheader", { name: /^Sorted by on disk, largest first/ }).getAttribute("aria-sort")).toBe("descending");
 
   // A header sorts the live listing at the folder's address, and the listing stays live.
   fireEvent.click(screen.getByRole("button", { name: /^Sort by modified/ }));
   await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "modified-desc" }));
   expect(router.state.location.state.liveListing).toBeDefined();
-  // It reads storage again in the new order; the test's legacy route spells `last_modified_at` as `modified_at`.
-  await waitFor(() => expect(requests.filter((url) => url.searchParams.get("source") === "live").map((url) => [url.searchParams.get("sort"), url.searchParams.get("direction")])).toEqual([["allocated_bytes", "desc"], ["modified_at", "desc"]]));
+  // It reads storage again in the new order; the test's legacy route spells `modified` as `modified_at`.
+  await waitFor(() => expect(requests.filter((url) => url.searchParams.get("source") === "live").map((url) => [url.searchParams.get("sort"), url.searchParams.get("direction")])).toEqual([["size", "desc"], ["modified_at", "desc"]]));
 });
 
 it("appends each next live page to the ones read, counts them together and shows a repeated entry once", async () => {

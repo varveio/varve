@@ -789,7 +789,7 @@ func TestInventoryChildrenSortedHoldTheSameRows(t *testing.T) {
 
 	for _, scope := range []string{"", "a/"} {
 		source := storage.EntrySourceInventory
-		sorted, err := harness.inventories.ListEntries(context.Background(), id, scope, storage.EntriesRequest{Source: &source, Sort: storage.EntrySortLastModifiedAt, Descending: true, Limit: 200})
+		sorted, err := harness.inventories.ListEntries(context.Background(), id, scope, storage.EntriesRequest{Source: &source, Sort: storage.EntrySortModified, Descending: true, Limit: 200})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -807,7 +807,7 @@ func TestInventoryChildrenSortedHoldTheSameRows(t *testing.T) {
 
 	// The grouped prefix bulk/ sorts by its listed total, first, instead of
 	// last as a row without a size.
-	sized, err := harness.inventories.ListEntries(context.Background(), id, "", storage.EntriesRequest{Sort: storage.EntrySortSizeBytes, Descending: true, Limit: 200})
+	sized, err := harness.inventories.ListEntries(context.Background(), id, "", storage.EntriesRequest{Sort: storage.EntrySortFileSize, Descending: true, Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}

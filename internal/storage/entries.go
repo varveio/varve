@@ -310,7 +310,7 @@ func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path stri
 	}
 
 	var sortTags TagSortIndex
-	joinBeforeSort := request.Sort == EntrySortRegisteredAt || request.Sort == EntrySortTags
+	joinBeforeSort := request.Sort == EntrySortRegistered || request.Sort == EntrySortTags
 	if joinBeforeSort {
 		tags, err := s.joinRegistrations(ctx, id, read.entries)
 		if err != nil {

@@ -142,9 +142,6 @@ type usageSource struct {
 
 func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery, selected usageSource) (Summary, error) {
 	live, budget := selected.live, selected.budget
-	if err := query.validate(); err != nil {
-		return Summary{}, err
-	}
 	if err := validatePath(id, path); err != nil {
 		return Summary{}, invalidEntriesPath(path)
 	}

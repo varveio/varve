@@ -1,0 +1,40 @@
+# ext in a du query: no file has the extension "", so ext:"" matches no
+# file, in parentheses or not, and a list with "" in it matches only its
+# other values. -ext:* is how to count the files with no extension.
+#
+# The bucket is example-lake, served by provider.py from bucket.json:
+# one .bam, one .txt and two files with no extension.
+
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+env TZ=UTC
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+varve inventory create lake
+
+varve du lake: -q 'ext:""' -o json
+stdin stdout
+exec jq -e '.subtree.file_count == 0'
+
+varve du lake: -q '(ext:"")' -o json
+stdin stdout
+exec jq -e '.subtree.file_count == 0'
+
+varve du lake: -q '-ext:*' -o json
+stdin stdout
+exec jq -e '.subtree.file_count == 2 and .subtree.size_bytes == 300'
+
+varve du lake: -q 'ext:bam,""' -o json
+stdin stdout
+exec jq -e '.subtree.file_count == 1 and .subtree.size_bytes == 1000'
+
+-- bucket.json --
+{
+  "a.bam": [1000, "STANDARD", "2026-04-01T00:00:00.000Z"],
+  "notes.txt": [30, "STANDARD", "2026-04-01T00:00:00.000Z"],
+  "README": [100, "STANDARD", "2026-04-01T00:00:00.000Z"],
+  "runs/LICENSE": [200, "STANDARD", "2026-04-01T00:00:00.000Z"]
+}

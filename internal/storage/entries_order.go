@@ -26,25 +26,25 @@ const (
 	EntrySortName EntrySort = "name"
 	// EntrySortKind orders by EntryKind, in the order of its constants.
 	EntrySortKind EntrySort = "kind"
-	// EntrySortSizeBytes orders by length: the entry's of a file or
+	// EntrySortFileSize orders by length: the entry's of a file or
 	// object, the subtree's of any other kind.
-	EntrySortSizeBytes EntrySort = "size_bytes"
-	// EntrySortFileCount orders by files: 1 for a file or object, the
+	EntrySortFileSize EntrySort = "file_size"
+	// EntrySortFiles orders by files: 1 for a file or object, the
 	// subtree's count for any other kind.
-	EntrySortFileCount EntrySort = "file_count"
-	// EntrySortLastModifiedAt orders by the time of the entry of a file or
+	EntrySortFiles EntrySort = "files"
+	// EntrySortModified orders by the time of the entry of a file or
 	// object, and of the subtree of any other kind.
-	EntrySortLastModifiedAt EntrySort = "last_modified_at"
-	// EntrySortRegisteredAt orders by registration time.
-	EntrySortRegisteredAt EntrySort = "registered_at"
+	EntrySortModified EntrySort = "modified"
+	// EntrySortRegistered orders by registration time.
+	EntrySortRegistered EntrySort = "registered"
 	// EntrySortIssue orders by the contract's entry issue order.
 	EntrySortIssue EntrySort = "issue"
-	// EntrySortAllocatedBytes orders by space on disk; a Bucket's entries
+	// EntrySortOnDisk orders by space on disk; a Bucket's entries
 	// take none and have no value.
-	EntrySortAllocatedBytes EntrySort = "allocated_bytes"
-	// EntrySortShownBytes orders by the figure an entry is shown by: space
+	EntrySortOnDisk EntrySort = "on_disk"
+	// EntrySortSize orders by the figure an entry is shown by: space
 	// on disk in a Filesystem, and length in a Bucket.
-	EntrySortShownBytes EntrySort = "shown_bytes"
+	EntrySortSize EntrySort = "size"
 	// EntrySortTags orders by effective tag pairs.
 	EntrySortTags EntrySort = "tags"
 )
@@ -75,7 +75,7 @@ func sortKey(entry Entry, field EntrySort) entrySortKey {
 	single := entry.Kind == EntryKindFile || entry.Kind == EntryKindObject
 
 	switch field {
-	case EntrySortRegisteredAt:
+	case EntrySortRegistered:
 		if entry.Registration != nil {
 			key.At = &entry.Registration.RegisteredAt
 		}
@@ -85,12 +85,12 @@ func sortKey(entry Entry, field EntrySort) entrySortKey {
 				key.Value = &order
 			}
 		}
-	case EntrySortShownBytes:
+	case EntrySortSize:
 		if entry.Kind == EntryKindObject || entry.Kind == EntryKindPrefix || entry.Kind == EntryKindObjectAndPrefix {
-			return sortKey(entry, EntrySortSizeBytes)
+			return sortKey(entry, EntrySortFileSize)
 		}
-		return sortKey(entry, EntrySortAllocatedBytes)
-	case EntrySortAllocatedBytes:
+		return sortKey(entry, EntrySortOnDisk)
+	case EntrySortOnDisk:
 		if single && entry.Exact != nil {
 			key.Value = entry.Exact.AllocatedBytes
 		} else if !single && entry.Subtree != nil {
@@ -99,13 +99,13 @@ func sortKey(entry Entry, field EntrySort) entrySortKey {
 	case EntrySortKind:
 		order := entryKindOrder[entry.Kind]
 		key.Value = &order
-	case EntrySortSizeBytes:
+	case EntrySortFileSize:
 		if single && entry.Exact != nil {
 			key.Value = entry.Exact.SizeBytes
 		} else if !single && entry.Subtree != nil {
 			key.Value = entry.Subtree.SizeBytes
 		}
-	case EntrySortFileCount:
+	case EntrySortFiles:
 		if single {
 			one := int64(1)
 			key.Value = &one
@@ -113,7 +113,7 @@ func sortKey(entry Entry, field EntrySort) entrySortKey {
 			files := entry.Subtree.Files
 			key.Value = &files
 		}
-	case EntrySortLastModifiedAt:
+	case EntrySortModified:
 		if single && entry.Exact != nil {
 			key.At = entry.Exact.ModifiedAt
 		} else if !single && entry.Subtree != nil {
@@ -321,7 +321,7 @@ func validPosition(after entrySortKey, field EntrySort) bool {
 	switch field {
 	case EntrySortName:
 		return after.Value == nil && after.At == nil && len(after.Tags) == 0
-	case EntrySortLastModifiedAt, EntrySortRegisteredAt:
+	case EntrySortModified, EntrySortRegistered:
 		return after.Value == nil && len(after.Tags) == 0
 	case EntrySortTags:
 		return after.Value == nil && after.At == nil

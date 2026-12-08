@@ -41,7 +41,7 @@ func TestListEntriesSortsByWholeTimes(t *testing.T) {
 	}
 	client := localClient(t, record.backend)
 
-	path, sort, limit := "dated", apiv1.EntrySortLastModifiedAt, 1
+	path, sort, limit := "dated", apiv1.EntrySortModified, 1
 	if want := []string{"early-too", "early", "later"}; !slices.Equal(walkEntries(t, client, apiv1.ListEntriesParams{Source: new(apiv1.SourceLive), Path: &path, Sort: &sort, Limit: &limit}), want) {
 		t.Fatalf("by time, want %v", want)
 	}

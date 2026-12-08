@@ -164,6 +164,25 @@ func TestTagsRankByEvennessAndHintNamesFolders(t *testing.T) {
 	}
 }
 
+// TestTagsThatSplitAlikeRankByKey ranks keys that split the bytes alike
+// in the order of their keys, however their values are summed: the
+// entropy of one split is one number.
+func TestTagsThatSplitAlikeRankByKey(t *testing.T) {
+	registrations := []Registration{
+		{Path: "a/", Tags: map[string]string{"zeta": "1", "alpha": "1"}},
+		{Path: "b/", Tags: map[string]string{"zeta": "2", "alpha": "2"}},
+		{Path: "c/", Tags: map[string]string{"zeta": "3", "alpha": "3"}},
+		{Path: "d/", Tags: map[string]string{"zeta": "4", "alpha": "4"}},
+	}
+	rows := []testRow{row("a/x", 1, 0, ""), row("b/x", 2, 0, ""), row("c/x", 3, 0, ""), row("d/x", 4, 0, ""), row("e/x", 5, 0, "")}
+	for range 50 {
+		result := compute(t, Request{Parts: AllParts, Registrations: registrations}, rows...)
+		if len(result.Tags) != 2 || result.Tags[0].Key != "alpha" || result.Tags[1].Key != "zeta" {
+			t.Fatalf("tags = %s, %s; want alpha, zeta", result.Tags[0].Key, result.Tags[1].Key)
+		}
+	}
+}
+
 func TestTagBreakdownFoldsValuesBeyondItsRows(t *testing.T) {
 	registrations := make([]Registration, 0, tagValueRows+2)
 	rows := make([]testRow, 0, tagValueRows+3)
@@ -202,10 +221,10 @@ func TestFiltersNarrowEveryPanelAndCombine(t *testing.T) {
 		want   int64
 	}{
 		{"tag", Filter{Tags: []TagFilter{{Key: "kind", Value: "first"}}}, 2},
-		{"size", Filter{Size: pointer("1-64 MiB")}, 2},
-		{"modified", Filter{ModifiedFrom: pointer(published.Add(-11 * day)), ModifiedBefore: pointer(published.Add(-5 * day))}, 1},
-		{"type", Filter{Type: pointer("parquet")}, 2},
-		{"both", Filter{Tags: []TagFilter{{Key: "kind", Value: "first"}}, Type: pointer("parquet")}, 1},
+		{"size", Filter{FileSize: &Range[int64]{GTE: pointer(int64(1 << 20)), LT: pointer(int64(64 << 20))}}, 2},
+		{"modified", Filter{Modified: &Range[time.Time]{GTE: pointer(published.Add(-11 * day)), LT: pointer(published.Add(-5 * day))}}, 1},
+		{"type", Filter{Types: []string{"parquet"}}, 2},
+		{"both", Filter{Tags: []TagFilter{{Key: "kind", Value: "first"}}, Types: []string{"parquet"}}, 1},
 		{"no value", Filter{Tags: []TagFilter{{Key: "kind", Value: ""}}}, 0},
 		{"either value of a key", Filter{Tags: []TagFilter{{Key: "kind", Value: "first"}, {Key: "kind", Value: "second"}}}, 3},
 		{"and another key", Filter{Tags: []TagFilter{{Key: "kind", Value: "first"}, {Key: "kind", Value: "second"}, {Key: "team", Value: "ana"}}}, 0},
@@ -236,22 +255,20 @@ func TestFiltersNarrowEveryPanelAndCombine(t *testing.T) {
 func TestFilterDoesNotMoveTheCollapsedScope(t *testing.T) {
 	rows := []testRow{row("top/a/x", 1, 0, ""), row("top/b/y.log", 2, 0, "")}
 
-	result := compute(t, Request{Parts: AllParts, CollapseSingleChild: true, Filter: Filter{Type: pointer("log")}}, rows...)
+	result := compute(t, Request{Parts: AllParts, CollapseSingleChild: true, Filter: Filter{Types: []string{"log"}}}, rows...)
 
 	if result.Scope != "top/" || len(result.Children) != 1 || result.Children[0].Label != "b/" {
 		t.Fatalf("scope = %q, children = %+v", result.Scope, result.Children)
 	}
 }
 
-func TestComputeRejectsAnUnknownFilter(t *testing.T) {
-	invalid := map[string]Filter{
-		"size":     {Size: pointer("huge")},
-		"modified": {ModifiedFrom: pointer(published), ModifiedBefore: pointer(published)},
-	}
-	for name, filter := range invalid {
-		if _, err := Compute(context.Background(), writeRun(t, []testRow{row("a", 1, 0, "")}), Request{Parts: AllParts, Filter: filter}); err == nil {
-			t.Fatalf("%s: no error", name)
-		}
+// TestEmptyRangeKeepsNothing reads a modification range that no time
+// meets, which keeps no file and is no error.
+func TestEmptyRangeKeepsNothing(t *testing.T) {
+	filter := Filter{Modified: &Range[time.Time]{GTE: pointer(published), LT: pointer(published)}}
+	result := compute(t, Request{Parts: AllParts, Filter: filter}, row("a", 1, 0, ""))
+	if result.Total.Objects != 0 || result.Scoped.Objects != 1 {
+		t.Fatalf("Total = %+v, Scoped = %+v", result.Total, result.Scoped)
 	}
 }
 

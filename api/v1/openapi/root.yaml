@@ -124,12 +124,8 @@ components:
     UsageSortParam: {$ref: components/parameters.yaml#/UsageSortParam}
     UsageViewParam: {$ref: components/parameters.yaml#/UsageViewParam}
     MachinePathParam: {$ref: components/parameters.yaml#/MachinePathParam}
-    UsageTagFilterParam: {$ref: components/parameters.yaml#/UsageTagFilterParam}
+    UsageQueryParam: {$ref: components/parameters.yaml#/UsageQueryParam}
     UsageIncludeParam: {$ref: components/parameters.yaml#/UsageIncludeParam}
-    UsageSizeBandParam: {$ref: components/parameters.yaml#/UsageSizeBandParam}
-    UsageExtensionParam: {$ref: components/parameters.yaml#/UsageExtensionParam}
-    UsageModifiedAtGteParam: {$ref: components/parameters.yaml#/UsageModifiedAtGteParam}
-    UsageModifiedAtLtParam: {$ref: components/parameters.yaml#/UsageModifiedAtLtParam}
     UsageResolutionParam: {$ref: components/parameters.yaml#/UsageResolutionParam}
     PathSortParam: {$ref: components/parameters.yaml#/PathSortParam}
     PathDirectionParam: {$ref: components/parameters.yaml#/PathDirectionParam}

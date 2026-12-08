@@ -4,16 +4,7 @@ These rules specify the fields in the fixed folder and storage class tables. The
 
 ## The sort flag
 
-Apply the [fixed table ordering](du.md#print-the-fixed-folder-table). Send the following sort value.
-
-| Sort word | Filesystem | Bucket |
-|---|---|---|
-| size | allocated_bytes | size_bytes |
-| file_size | size_bytes | size_bytes |
-| cost | monthly_usd | monthly_usd |
-| files | file_count | file_count |
-| name | name | name |
-| Flag omitted | allocated_bytes | Omit the sort parameter and keep the answer's order. |
+Apply the [fixed table ordering](du.md#print-the-fixed-folder-table). Send the word as `sort` (`UsageSort` takes the words `--sort` takes), and without the flag send none.
 
 ## The class flag
 

@@ -46,7 +46,7 @@ type QueryProblem = { start: number; end: number; message: string };
  * of these keys is written `"key":`. The golden table's `words` are the server's list.
  */
 export const BUILTINS = [
-  "path", "size", "file_size", "on_disk", "files", "modified", "registered", "refreshed", "refresh", "direct", "cost", "is", "has",
+  "path", "size", "file_size", "on_disk", "files", "modified", "registered", "refreshed", "refresh", "ext", "direct", "cost", "is", "has",
   "shown_bytes", "size_bytes", "allocated_bytes", "file_count", "last_modified_at", "registered_at", "observed_at",
   "file-size", "on-disk",
 ];

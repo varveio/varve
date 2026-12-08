@@ -1,0 +1,18 @@
+# A du query the server would refuse is refused before any request, in
+# the CLI's own error form: under -o json the JSON error, with the field
+# and where in the text it goes wrong. A TARGET that is a command-line
+# mistake is reported before a query that cannot be read.
+
+! varve du ./data -q 'files:>10' -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details == {"field": "query", "start": 0, "end": 6}'
+
+! varve du ftp://data -q 'files:>10'
+status 2
+empty stdout
+stderr '\Aerror: ftp://data has a scheme Varve does not read\n'
+
+-- data/a.bam --
+a

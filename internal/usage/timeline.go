@@ -151,22 +151,26 @@ func (counts *modifiedCounts) timeline(reference time.Time, filter Filter, reque
 		return result
 	}
 
+	var from, before *time.Time
+	if filter.Modified != nil {
+		from, before = filter.Modified.GTE, filter.Modified.LT
+	}
 	last := reference
-	if filter.ModifiedBefore != nil {
-		if before := time.UnixMicro(ceilMicro(*filter.ModifiedBefore)).UTC(); !before.After(reference) {
-			last = before.Add(-time.Microsecond)
+	if before != nil {
+		if end := time.UnixMicro(ceilMicro(*before)).UTC(); !end.After(reference) {
+			last = end.Add(-time.Microsecond)
 		}
 	}
 	hourFloor := reference.Truncate(time.Hour).Add(-(hourSlots - 1) * time.Hour)
 	first, padded := counts.oldest(reference, false), requested == ResolutionAuto
-	if filter.ModifiedFrom != nil {
-		first, padded = time.UnixMicro(ceilMicro(*filter.ModifiedFrom)).UTC(), false
+	if from != nil {
+		first, padded = time.UnixMicro(ceilMicro(*from)).UTC(), false
 	}
 	if first.After(last) {
 		first = last
 	}
 	if requested == ResolutionAuto {
-		result.Resolution, first = counts.autoWindow(reference, first, last, hourFloor, filter.ModifiedFrom == nil)
+		result.Resolution, first = counts.autoWindow(reference, first, last, hourFloor, from == nil)
 	}
 
 	// Hours exist only for the last hourSlots; a window that ends before them

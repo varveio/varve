@@ -49,7 +49,7 @@ UsageSortParam:
     `UsageSort` says how each choice orders them.
   schema:
     $ref: 'schemas/UsageSort.yaml'
-  example: size_bytes
+  example: size
 UsageViewParam:
   name: view
   in: query
@@ -72,25 +72,40 @@ MachinePathParam:
   schema:
     type: string
   example: /data
-UsageTagFilterParam:
-  name: tag
+UsageQueryParam:
+  name: query
   in: query
-  explode: true
   x-experimental: true
   description: |
-    Experimental.
-    Keep the files by their effective tags, each condition as
-    `KEY=VALUE` (`tag=project=atlas`), split at the first `=`: KEY
-    is a `Key` and VALUE a `TagValue`, by those grammars and no
-    other, so a value may hold any character a tag value may.
+    Experimental. Which files the usage counts, as conditions in Varve's
+    search syntax (`PathFilter.query`), read for a file:
+    `project:atlas ext:bam file_size:>=1GiB modified:<now-90d`.
 
-    The full rules are in spec/api/schemas/UsageTagFilterParam.md, beside this file.
+    Conditions separated by spaces must all hold; each is
+    `FIELD:MATCH`, and there is no free text.
+
+    - Fields: `KEY`, the tag's effective value at the file; `size`
+      (the shown size), `file_size`, `on_disk`, `modified` and `ext`,
+      the extension in lower case. A built-in word used as a tag key
+      is quoted: `"size":large`.
+    - Matches: `v`; `a,b`, any of them; `*`, any characters; `KEY:*`,
+      present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both ends
+      included. Sizes as `10GiB` (1024s) or `10GB` (1000s); times as
+      `now-90d`, `2026-01-31` (the UTC day) or an RFC 3339 instant,
+      its `+` sent as `%2B`.
+    - `-COND` leaves out what matches, so it keeps a file with no
+      value: `-owner:*` keeps the files no owner applies to, and
+      `-ext:*` those with no extension.
+    - `a:x OR b:y`; beside other conditions, in parentheses:
+      `ext:bam (owner:ana OR owner:bo)`. `"..."` takes text to the
+      letter.
+
+    The full rules are in spec/api/schemas/UsageQueryParam.md, beside this file.
   schema:
-    type: array
-    items:
-      type: string
-      minLength: 2
-  example: [project=atlas]
+    type: string
+    minLength: 1
+    maxLength: 4096
+  example: 'project:atlas ext:bam file_size:>=1GiB modified:<now-90d'
 UsageIncludeParam:
   name: include
   in: query
@@ -107,44 +122,6 @@ UsageIncludeParam:
     items:
       $ref: 'schemas/UsagePart.yaml'
   example: [tags, timeline]
-UsageSizeBandParam:
-  name: size_band
-  in: query
-  x-experimental: true
-  description: >-
-    Experimental. Keep the files of one size band, by its key
-    (`UsageSizeBandGroup.band`).
-  schema:
-    $ref: 'schemas/UsageSizeBand.yaml'
-UsageExtensionParam:
-  name: extension
-  in: query
-  allowEmptyValue: true
-  x-experimental: true
-  description: >-
-    Experimental.
-    Keep the files of one extension, a label of `UsageParts.types`.
-    Given empty, it keeps the files with no extension.
-  schema:
-    type: string
-UsageModifiedAtGteParam:
-  name: modified_at_gte
-  in: query
-  x-experimental: true
-  description: >-
-    Experimental.
-    Keep the files last modified at or after this instant, at or
-    before the listing's end. A file with no modification time is
-    kept by neither `modified_at_gte` nor `modified_at_lt`.
-  schema:
-    $ref: 'schemas/TimestampInput.yaml'
-UsageModifiedAtLtParam:
-  name: modified_at_lt
-  in: query
-  x-experimental: true
-  description: Experimental. Keep the files last modified before this instant.
-  schema:
-    $ref: 'schemas/TimestampInput.yaml'
 UsageResolutionParam:
   name: resolution
   in: query

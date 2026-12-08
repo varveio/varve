@@ -269,7 +269,7 @@ commands:
       - name: sort
         value: FIELD
         one_of: [name, kind, size, on_disk, file_size, files, modified, registered, issue, tags]
-        sends: 'Orders the entries by the chosen field. [Rules](spec/cli/commands/ls.md#the-sort-flag).'
+        sends: 'sort: FIELD, as typed. [Rules](spec/cli/commands/ls.md#the-sort-flag).'
         help: 'Sort by name, kind, size, on_disk, file_size, files, modified, registered, issue or tags'
       - name: reverse
         sends: 'direction: desc'
@@ -445,6 +445,22 @@ commands:
       Without an inventory, Varve adds saved path measurements.
       Overlapping paths can count a file more than once, and missing
       measurements can leave totals incomplete.
+
+      --query takes conditions separated by spaces, all of which must
+      hold. Each is FIELD:MATCH, or a bare word that searches the path,
+      its description and the text set on it:
+
+          my-core.pipeline:sigma @task.exit-code:137,143 -area:work size:>10GiB
+
+      Fields: KEY, a tag's value, set or inherited; direct:KEY, a tag
+      set on the path; @KEY, an attribute; path, size, file_size,
+      on_disk, files, modified, registered, refreshed and refresh.
+      Quote a built-in word used as a tag key: "size":large.
+      Matches: v; a,b for any of them; * for any characters; KEY:* for
+      present; >v, >=v, <v, <=v; low..high, both ends included.
+      -COND leaves out what matches, so -area:work keeps the paths with
+      no area. a:x OR b:y goes in parentheses beside other conditions:
+      a:x (b:y OR c:z). "..." takes text to the letter.
     arguments:
       - name: TARGET
         optional: true
@@ -652,6 +668,17 @@ commands:
       On a terminal, Varve can show a tree of the largest items. Use
       --depth for folder totals or --by class for Bucket storage
       classes.
+
+      --query counts only the files that meet every condition, each
+      FIELD:MATCH, as find --query reads them:
+
+          project:atlas ext:bam file_size:>=1GiB modified:<now-90d
+
+      Fields: KEY, the tag's value at the file; size, file_size,
+      on_disk, modified and ext, the extension. Matches: v; a,b for any
+      of them; * for any characters; KEY:* for present; >v, >=v, <v,
+      <=v; low..high, both ends included. -COND leaves out what
+      matches, so -ext:* keeps the files with no extension.
     arguments:
       - name: TARGET
         help: A folder or key prefix, registered or not
@@ -683,16 +710,29 @@ commands:
         help: Show N levels below TARGET (default 1). Use 0 for TARGET alone
       - name: sort
         value: FIELD
-        one_of: [size, file_size, cost, files, name]
-        sends: 'Orders the rows below each folder by the chosen measure or name. [Rules](spec/cli/commands/du-columns.md#the-sort-flag).'
+        one_of: [size, file_size, on_disk, cost, files, name]
+        sends: 'sort: FIELD, as typed. [Rules](spec/cli/commands/du-columns.md#the-sort-flag).'
         experimental: true
-        help: 'Sort the rows under each folder by size, file_size, cost, files or name'
+        help: 'Sort the rows under each folder by size, file_size, on_disk, cost, files or name'
       - name: by
         value: WHAT
         one_of: [class]
         sends: 'Groups Bucket totals by storage class. [Rules](spec/cli/commands/du-columns.md#the-class-flag).'
         experimental: true
         help: 'Use class to show totals by Bucket storage class. Choose --by or --depth'
+      - name: tag
+        short: t
+        value: KEY=VALUE
+        repeatable: true
+        sends: 'the term KEY:"VALUE" in query; the values given for one key in one term'
+        experimental: true
+        help: Count only the files the tag applies to
+      - name: query
+        short: q
+        value: QUERY
+        sends: 'query, after the terms --tag writes. [Rules](spec/cli/commands/du.md#filter-the-files).'
+        experimental: true
+        help: 'Count only the files that meet a query: ext:bam modified:<now-90d'
     excludes:
       - [anonymous, refresh]
       - [by, depth]
@@ -724,6 +764,7 @@ commands:
       - varve du archive:atlas/ -d 2
       - 'varve du archive: --by class'
       - varve du ./runs --sort files -o wide
+      - varve du archive:atlas/ -t owner=ana -q ext:bam
 
   - name: summary
     group: paths

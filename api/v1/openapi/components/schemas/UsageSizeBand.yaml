@@ -6,5 +6,9 @@ description: >-
   bytes alone, `under_16_kib` those of 1 byte up to 16 KiB,
   `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib`
   from 1 MiB up to 64 MiB, and `64_mib_and_over` the rest; each
-  band but the last ends before its upper size.
+  band but the last ends before its upper size. In a usage query
+  (`UsageQueryParam`) the bands are `file_size:0`,
+  `file_size:>0 file_size:<16KiB`, `file_size:>=16KiB
+  file_size:<1MiB`, `file_size:>=1MiB file_size:<64MiB` and
+  `file_size:>=64MiB`.
 enum: [empty, under_16_kib, 16_kib_to_1_mib, 1_mib_to_64_mib, 64_mib_and_over]

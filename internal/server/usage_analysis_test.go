@@ -36,11 +36,11 @@ var everyUsagePart = []apiv1.UsagePart{
 
 func TestStorageUsageRouteDecodesPathAndQuery(t *testing.T) {
 	client, _, _, _ := memoryBucketClient(t, map[string]int64{"a %20b/plain": 5, "a %20b/file.txt": 10})
-	path, empty := "a %20b/", ""
-	tags := []string{"kind=", "team="}
+	path := "a %20b/"
+	query := "-kind:* -team:* -ext:*"
 	resolution := apiv1.GetUsageParamsResolution("day")
-	sort := apiv1.UsageSortFileCount
-	params := &apiv1.GetUsageParams{Include: &everyUsagePart, Path: &path, Tag: &tags, Extension: &empty, Resolution: &resolution, Sort: &sort}
+	sort := apiv1.UsageSortFiles
+	params := &apiv1.GetUsageParams{Include: &everyUsagePart, Path: &path, Query: &query, Resolution: &resolution, Sort: &sort}
 	response, err := client.GetUsageWithResponse(t.Context(), "archive", params)
 	if err != nil || response.JSON200 == nil {
 		t.Fatalf("analysis = %v, %v", response, err)
@@ -51,7 +51,7 @@ func TestStorageUsageRouteDecodesPathAndQuery(t *testing.T) {
 		t.Fatalf("analysis = %s", response.Body)
 	}
 
-	params.Extension = nil
+	query = "-kind:* -team:*"
 	response, err = client.GetUsageWithResponse(t.Context(), "archive", params)
 	if err != nil || response.JSON200 == nil || response.JSON200.Subtree.FileCount == nil || *response.JSON200.Subtree.FileCount != 2 {
 		t.Fatalf("analysis with absent type = %v, %v", response, err)
@@ -71,7 +71,7 @@ func TestUsageAnswersThePartsAskedFor(t *testing.T) {
 	}{
 		{"path=a/", nil},
 		{"path=a/&include=", nil},
-		{"path=a/&include=tags,median_bytes&tag=kind=none", []string{"tags", "median_bytes"}},
+		{"path=a/&include=tags,median_bytes&query=kind:none", []string{"tags", "median_bytes"}},
 	} {
 		response, err := client.GetUsageWithResponse(t.Context(), "archive", nil, func(_ context.Context, request *http.Request) error {
 			request.URL.RawQuery = test.query
@@ -111,7 +111,7 @@ func TestUsageRefusesPartsOfAnObject(t *testing.T) {
 func TestStorageUsageRejectsInvalidAnalysisQuery(t *testing.T) {
 	client, _, _, _ := memoryBucketClient(t, nil)
 
-	for _, query := range []string{"sort=size", "unknown=1", "from=2026-03-01T00:00:00Z", "name=x", "name_pattern=x", "type=txt", "include=scope", "include=names", "include=tags,top_percent_bytes", "include=tags,", "include=tags,,timeline", "size_band=0+B", "modified_at_gte=yesterday", "modified_at_lt=2026-03-01T00:00:00Z&modified_at_lt=2026-03-02T00:00:00Z", "resolution=decade", "extension=&extension=txt", "tag=kind", "tag=%3Dx", "size_band=huge"} {
+	for _, query := range []string{"sort=size_bytes", "sort=shown_bytes", "unknown=1", "from=2026-03-01T00:00:00Z", "name=x", "name_pattern=x", "type=txt", "include=scope", "include=names", "include=tags,top_percent_bytes", "include=tags,", "include=tags,,timeline", "resolution=decade", "tag=a=b", "size_band=empty", "extension=txt", "modified_at_gte=2026-03-01T00:00:00Z", "modified_at_lt=2026-03-01T00:00:00Z", "query=", "query=a&query=b", "query=a:b&tag=a=b"} {
 		t.Run(query, func(t *testing.T) {
 			_, err := client.GetUsageWithResponse(t.Context(), "archive", nil, func(_ context.Context, request *http.Request) error {
 				request.URL.RawQuery = query
@@ -119,10 +119,23 @@ func TestStorageUsageRejectsInvalidAnalysisQuery(t *testing.T) {
 			})
 			failure := wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
 			switch query {
-			case "size_band=huge", "size_band=0+B":
-				wantFailureDetails(t, failure, map[string]any{"field": "size_band"})
 			case "include=scope", "include=names", "include=tags,top_percent_bytes", "include=tags,", "include=tags,,timeline":
 				wantFailureDetails(t, failure, map[string]any{"field": "include"})
+			case "tag=a=b", "size_band=empty", "extension=txt", "modified_at_gte=2026-03-01T00:00:00Z", "modified_at_lt=2026-03-01T00:00:00Z", "query=a:b&tag=a=b":
+				// query is the one filter: a parameter that names a tag, a
+				// size, an extension or a time is unknown, beside query too.
+				wantFailureDetails(t, failure, map[string]any{"field": strings.Split(strings.TrimPrefix(query, "query=a:b&"), "=")[0]})
+			case "query=", "query=a&query=b":
+				wantFailureDetails(t, failure, map[string]any{"field": "query"})
+			case "sort=size_bytes":
+				// A response's name is refused with the word to write.
+				if want := "sort: size_bytes is the response's name; write file_size"; failure.Message() != want {
+					t.Errorf("message %q, want %q", failure.Message(), want)
+				}
+			case "sort=shown_bytes":
+				if want := "sort: shown_bytes is the response's name; write size"; failure.Message() != want {
+					t.Errorf("message %q, want %q", failure.Message(), want)
+				}
 			}
 		})
 	}
@@ -132,19 +145,6 @@ func TestStorageUsageRejectsInvalidAnalysisQuery(t *testing.T) {
 		return nil
 	})
 	wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
-}
-
-func TestStorageUsageRejectsTagGrammarViolations(t *testing.T) {
-	client, _, _, _ := memoryBucketClient(t, nil)
-
-	for _, tag := range []string{"Kind=data", "kind=raw\x00data", "kind=\xff"} {
-		t.Run(tag, func(t *testing.T) {
-			tags := []string{tag}
-			_, err := client.GetUsageWithResponse(t.Context(), "archive", &apiv1.GetUsageParams{Include: &everyUsagePart, Tag: &tags})
-			failure := wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
-			wantFailureDetails(t, failure, map[string]any{"field": "tag"})
-		})
-	}
 }
 
 func TestStorageUsageJoinsRegistrationsAndTags(t *testing.T) {
@@ -190,8 +190,8 @@ func TestStorageUsageFiltersEveryPanelByTag(t *testing.T) {
 		t.Fatalf("register = %v, %v", response, err)
 	}
 
-	tags := []string{"kind=data=set"}
-	analysis, err := client.GetUsageWithResponse(t.Context(), "archive", &apiv1.GetUsageParams{Include: &everyUsagePart, Path: &path, Tag: &tags})
+	query := `kind:"data=set"`
+	analysis, err := client.GetUsageWithResponse(t.Context(), "archive", &apiv1.GetUsageParams{Include: &everyUsagePart, Path: &path, Query: &query})
 	if err != nil || analysis.JSON200 == nil {
 		t.Fatalf("analysis = %v, %v", analysis, err)
 	}
@@ -210,8 +210,8 @@ func TestStorageUsageFiltersEveryPanelByTag(t *testing.T) {
 		t.Fatalf("filtered panels = %s", analysis.Body)
 	}
 
-	tags = []string{"kind=data=set", "team=ana"}
-	analysis, err = client.GetUsageWithResponse(t.Context(), "archive", &apiv1.GetUsageParams{Include: &everyUsagePart, Path: &path, Tag: &tags})
+	query = `kind:"data=set" team:ana`
+	analysis, err = client.GetUsageWithResponse(t.Context(), "archive", &apiv1.GetUsageParams{Include: &everyUsagePart, Path: &path, Query: &query})
 	if err != nil || analysis.JSON200 == nil || analysis.JSON200.Subtree.FileCount == nil || *analysis.JSON200.Subtree.FileCount != 0 {
 		t.Fatalf("empty analysis = %v, %v", analysis, err)
 	}
@@ -221,6 +221,36 @@ func TestStorageUsageFiltersEveryPanelByTag(t *testing.T) {
 	}
 	if string(fields["median_bytes"]) != "null" || string(fields["largest_one_percent_size_bytes"]) != "null" {
 		t.Fatalf("empty estimates = %s", analysis.Body)
+	}
+}
+
+// TestUsageQueryEmptyExtensionMatchesNothing checks that ext:"" means the
+// same at the top level as in a group: no file has an empty extension,
+// and -ext:* is how to ask for a file with none.
+func TestUsageQueryEmptyExtensionMatchesNothing(t *testing.T) {
+	client, _, _, _ := memoryBucketClient(t, map[string]int64{"a/one.bam": 5, "a/noext": 7, "a/two.txt": 11})
+	path := "a/"
+	for query, want := range map[string]int64{
+		`ext:""`:           0,
+		`(ext:"")`:         0,
+		`ext:bam,""`:       1,
+		`(ext:bam,"")`:     1,
+		`ext:"" -ext:*`:    0,
+		`-ext:*`:           1,
+		`-(ext:"")`:        3,
+		`-ext:""`:          3,
+		`-ext:"",bam`:      2,
+		`ext:"" OR -ext:*`: 1,
+	} {
+		t.Run(query, func(t *testing.T) {
+			analysis, err := client.GetUsageWithResponse(t.Context(), "archive", &apiv1.GetUsageParams{Path: &path, Query: &query})
+			if err != nil || analysis.JSON200 == nil {
+				t.Fatalf("usage report = %v, %v", analysis, err)
+			}
+			if got := analysis.JSON200.Subtree.FileCount; got == nil || *got != want {
+				t.Fatalf("want file_count %d: %s", want, analysis.Body)
+			}
+		})
 	}
 }
 
@@ -258,8 +288,8 @@ func TestUsageAnalysisInheritedTagKeepsFileUnregistered(t *testing.T) {
 	if err != nil || response.StatusCode() >= 300 {
 		t.Fatalf("register = %v, %v", response, err)
 	}
-	path, tag := "data/", []string{"team=red"}
-	analysis, err := client.GetUsageWithResponse(t.Context(), "archive", &apiv1.GetUsageParams{Include: &everyUsagePart, Path: &path, Tag: &tag})
+	path, query := "data/", "team:red"
+	analysis, err := client.GetUsageWithResponse(t.Context(), "archive", &apiv1.GetUsageParams{Include: &everyUsagePart, Path: &path, Query: &query})
 	if err != nil || analysis.JSON200 == nil {
 		t.Fatalf("analysis = %v, %v", analysis, err)
 	}
@@ -475,7 +505,7 @@ func TestFilesystemUsageSpace(t *testing.T) {
 	repository.handle.Space = &usage.FilesystemSpace{
 		TotalBytes: 994610155520, FreeBytes: 185973387264, AvailableBytes: 180000000000, MeasuredAt: measured,
 	}
-	response, err = client.GetUsageWithResponse(t.Context(), "work", &apiv1.GetUsageParams{Include: &everyUsagePart, Extension: new("missing")})
+	response, err = client.GetUsageWithResponse(t.Context(), "work", &apiv1.GetUsageParams{Include: &everyUsagePart, Query: new("ext:missing")})
 	if err != nil || response.JSON200 == nil {
 		t.Fatalf("analysis = %v, %v", response, err)
 	}

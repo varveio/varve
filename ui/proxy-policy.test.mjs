@@ -857,13 +857,17 @@ async function wireScreener() {
   return { status: (wire) => wireStatus(port, wire), close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-test("a machine's overview accepts its parts, repeatable tags and one resolution", () => {
+test("a machine's overview accepts its parts, one query and one resolution, and no other filter", () => {
   const target = "/api/v1/machines/devbox/usage";
   const route = apiRoute("GET", target);
   assert.ok(route, "a machine's overview needs a GET route");
-  const query = target + "?include=tags%2Chints&tag=project%3Datlas&tag=owner%3Dana&resolution=day";
+  const query = target + "?include=tags%2Chints&query=project%3Aatlas+owner%3Aana&resolution=day";
   assert.equal(isAllowedQuery(query, route.shape, route.v1), true);
   assert.equal(isAllowedQuery(query + "&resolution=week", route.shape, route.v1), false);
+  assert.equal(isAllowedQuery(query + "&query=ext%3Abam", route.shape, route.v1), false);
+  for (const unknown of ["tag=project%3Datlas", "size_band=empty", "modified_at_gte=2026-01-01T00%3A00%3A00Z"]) {
+    assert.equal(isAllowedQuery(`${target}?${unknown}`, route.shape, route.v1), false, unknown);
+  }
 });
 
 test("the proxy agrees with the bridge on every shared case", async () => {

@@ -67,7 +67,7 @@ varve ls [TARGET]
 - for an unrecorded Bucket URI with --anonymous: [`listPublicBucketEntries`](../api.md#listpublicbucketentries)
 
 - `TARGET`: Selects the folder or key prefix to list.
-- `--sort`: Orders the entries by the chosen field.
+- `--sort`: sort: FIELD, as typed.
 
 ## Output
 

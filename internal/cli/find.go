@@ -135,35 +135,54 @@ func (f *findFlags) query(now time.Time, words ...string) apiv1.PathQuery {
 // and a --query that cannot be read. Each is checked alone, before any is
 // written into the text, so a refusal names what was typed and where.
 func (f *findFlags) check(now time.Time) error {
-	for _, tagFlag := range []struct {
-		name  string
-		pairs []string
-	}{{"tag", f.tags}, {"direct-tag", f.directTags}} {
-		for _, pair := range tagFlag.pairs {
-			key, value, _ := parseKeyValue(pair)
-			if err := checkKey(tagFlag.name, key); err != nil {
-				return err
-			}
-			if value == "" {
-				return mistakef(`--%s: a value of "%s" is empty`, tagFlag.name, key)
-			}
-		}
+	if err := checkTags("tag", f.tags); err != nil {
+		return err
+	}
+	if err := checkTags("direct-tag", f.directTags); err != nil {
+		return err
 	}
 	for _, key := range f.missingTags {
 		if err := checkKey("missing-tag", key); err != nil {
 			return err
 		}
 	}
-	if f.queryText == "" {
+
+	return checkQuery("filter.query", f.queryText, now, pathquery.Parse)
+}
+
+// checkQuery refuses a query text that read cannot read, at its place in
+// member. An empty text is no query.
+func checkQuery[Query any](member, text string, now time.Time, read func(string, time.Time) (Query, error)) error {
+	if text == "" {
 		return nil
 	}
-	_, err := pathquery.Parse(f.queryText, now)
+	_, err := read(text, now)
 	var invalid *pathquery.Error
 	if errors.As(err, &invalid) {
-		return invalid.Refused("filter.query", f.queryText)
+		return invalid.Refused(member, text)
 	}
 
 	return err
+}
+
+// checkTags refuses a flag's KEY=VALUE pair whose key the record does not
+// read, or whose value no tag holds: empty, or with U+0000.
+func checkTags(flag string, pairs []string) error {
+	for _, pair := range pairs {
+		key, value, _ := parseKeyValue(pair)
+		if err := checkKey(flag, key); err != nil {
+			return err
+		}
+		switch {
+		case value == "":
+			return mistakef(`--%s: a value of "%s" is empty`, flag, key)
+		case strings.ContainsRune(value, 0):
+			// No tag holds one; the flag refuses text that is not UTF-8.
+			return mistakef(`--%s: a value of "%s" holds U+0000`, flag, key)
+		}
+	}
+
+	return nil
 }
 
 // checkKey refuses a flag's key that the record does not read.

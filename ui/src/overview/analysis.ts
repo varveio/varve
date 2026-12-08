@@ -3,6 +3,7 @@ import { usageKeys } from "../api/v1/usage";
 import { get, type Route, route } from "../api/v1/request";
 import type { components } from "../api/v1.gen";
 import type { OverviewFilters } from "../navigation";
+import { tagField, valuesTerm, withTerm } from "../record/query";
 
 /** UsagePart names a part a usage read asks for in `include` (`UsageParts`). */
 export type UsagePart = components["schemas"]["UsagePart"];
@@ -16,33 +17,40 @@ export const pageParts: readonly UsagePart[] = [
   "largest_one_percent_size_bytes", "median_bytes", "described", "inspection", "tags", "hints", "space",
 ];
 
-/** sizeBandKeys are the keys of the size bands (`UsageSizeBand`) by the label a filter link carries. */
-const sizeBandKeys: Record<string, components["schemas"]["UsageSizeBand"]> = {
-  "0 B": "empty", "<16 KiB": "under_16_kib", "16 KiB-1 MiB": "16_kib_to_1_mib", "1-64 MiB": "1_mib_to_64_mib", ">=64 MiB": "64_mib_and_over",
+/**
+ * sizeBandQueries are the conditions that keep the files of a size band, by the label a filter
+ * link carries: two terms on one field narrow to one half-open range, as the band is.
+ */
+const sizeBandQueries: Record<string, string> = {
+  "0 B": "file_size:0",
+  "<16 KiB": "file_size:>0 file_size:<16KiB",
+  "16 KiB-1 MiB": "file_size:>=16KiB file_size:<1MiB",
+  "1-64 MiB": "file_size:>=1MiB file_size:<64MiB",
+  ">=64 MiB": "file_size:>=64MiB",
 };
 
 /**
  * overviewParameters are the query parameters of an Overview read of `parts` under the page's
- * filters and timeline unit: `include`, one `tag` for each tag filter, as `KEY=VALUE`, and one
- * parameter for each other filter set, the timeline unit only with parts. An empty type is kept,
- * since it asks for the files with none.
+ * filters and timeline unit: `include`, one `query` that holds every filter set, and the timeline
+ * unit only with parts. An empty tag value or type keeps the files with none. A size that names
+ * no band is refused without a read (`partsQuery`), so it adds no condition here.
  */
 export function overviewParameters(parts: readonly UsagePart[], filters: OverviewFilters) {
   const parameters = new URLSearchParams();
   if (parts.length > 0) parameters.set("include", parts.join(","));
-  for (const tag of filters.tags) parameters.append("tag", `${tag.key}=${tag.value}`);
 
-  const single: [string, string | undefined][] = [
-    ["size_band", filters.size === undefined ? undefined : sizeBandKeys[filters.size] ?? filters.size],
-    ["extension", filters.type],
-    ["modified_at_gte", filters.modifiedFrom],
-    ["modified_at_lt", filters.modifiedBefore],
-    ["resolution", parts.length > 0 ? filters.resolution : undefined],
-  ];
-  for (const [name, value] of single) {
-    if (value !== undefined) parameters.set(name, value);
+  let query = "";
+  for (const tag of filters.tags) {
+    query = withTerm(query, tag.value === "" ? `-${tagField(tag.key)}:*` : valuesTerm(tagField(tag.key), [tag.value]));
   }
+  const band = filters.size === undefined ? undefined : sizeBandQueries[filters.size];
+  if (band !== undefined) query = withTerm(query, band);
+  if (filters.type !== undefined) query = withTerm(query, filters.type === "" ? "-ext:*" : valuesTerm("ext", [filters.type]));
+  if (filters.modifiedFrom !== undefined) query = withTerm(query, `modified:>=${filters.modifiedFrom}`);
+  if (filters.modifiedBefore !== undefined) query = withTerm(query, `modified:<${filters.modifiedBefore}`);
+  if (query) parameters.set("query", query);
 
+  if (parts.length > 0 && filters.resolution !== undefined) parameters.set("resolution", filters.resolution);
   return parameters;
 }
 
@@ -50,27 +58,25 @@ export function overviewParameters(parts: readonly UsagePart[], filters: Overvie
  * partsQuery reads `endpoint` with `parts` under the page's filters, its key that of the read
  * without them (`key`) followed by the query it sends, under the prefix a path write invalidates;
  * a read with neither has that key alone, so it shares the plain read's (`usageQuery`).
- * A tag filter whose key holds `=` is refused without a read: the server splits a condition at its
- * first `=`, so it would filter by another key and value. A refused filter has a key of its own:
- * its parameters can spell another, valid filter's.
+ * A size that names no band is refused without a read. A refused filter has a key of its own:
+ * its parameters are those of the read without it.
  */
 function partsQuery<T>(key: readonly unknown[], endpoint: () => Route, path: string | undefined, parts: readonly UsagePart[], filters: OverviewFilters) {
-  const split = filters.tags.find((tag) => tag.key.includes("="));
+  const unknownBand = filters.size !== undefined && !(filters.size in sizeBandQueries) ? filters.size : undefined;
   const parameters = overviewParameters(parts, filters);
   if (path !== undefined) parameters.set("path", path);
   const asked = parameters.toString();
   const plain = [...parameters.keys()].every((name) => name === "path");
 
   return queryOptions({
-    queryKey: split ? [...key, asked, { refused: split.key }] : plain ? key : [...key, asked],
+    queryKey: unknownBand !== undefined ? [...key, asked, { refused: unknownBand }] : plain ? key : [...key, asked],
     queryFn: ({ signal }) => {
-      if (split) return Promise.reject(new Error(`the tag key "${split.key}" holds "=", which no tag key can`));
+      if (unknownBand !== undefined) return Promise.reject(new Error(`"${unknownBand}" is not a size band`));
 
-      // `tag` repeats, which a `Query` cannot hold, so the checked route takes the query as built here.
-      return get<T>((asked ? `${endpoint()}?${asked}` : endpoint()) as Route, undefined, signal);
+      return get<T>(endpoint(), Object.fromEntries(parameters), signal);
     },
     staleTime: 0,
-    ...(split ? { retry: false } : {}),
+    ...(unknownBand !== undefined ? { retry: false } : {}),
   });
 }
 

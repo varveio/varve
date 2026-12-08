@@ -38,9 +38,26 @@ func ParseSort(text string) (sort storage.PathQuerySortField, key string, err er
 		return "", "", noPosition("%s", insteadOf(key, builtin.instead, builtin.dashed))
 	case !builtin.ready:
 		return "", "", noPosition(`%s is reserved for a later version; quote it, as "%s", for the tag`, key, key)
+	case builtin.refusal(pathsTable) != "":
+		return "", "", noPosition(`%s is a file's field; quote it, as "%s", to order by the tag`, key, key)
 	case builtin.sort == "":
 		return "", "", noPosition(`"%s" orders nothing; sort by path, size, file_size, on_disk, files, modified, registered, refreshed, a tag KEY or @KEY`, key)
 	}
 
 	return builtin.sort, "", nil
+}
+
+// SortWord is the word a closed list of orders (EntrySort, UsageSort)
+// takes in place of name, a response's name for a figure, or "" when
+// name is none. monthly_usd, the cost's name, is one for a sort alone: a
+// query reads it as a tag.
+func SortWord(name string) string {
+	if name == "monthly_usd" {
+		return "cost"
+	}
+	if word := builtins[name]; !word.dashed {
+		return word.instead
+	}
+
+	return ""
 }

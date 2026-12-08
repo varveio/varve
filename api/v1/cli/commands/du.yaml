@@ -23,6 +23,17 @@
       On a terminal, Varve can show a tree of the largest items. Use
       --depth for folder totals or --by class for Bucket storage
       classes.
+
+      --query counts only the files that meet every condition, each
+      FIELD:MATCH, as find --query reads them:
+
+          project:atlas ext:bam file_size:>=1GiB modified:<now-90d
+
+      Fields: KEY, the tag's value at the file; size, file_size,
+      on_disk, modified and ext, the extension. Matches: v; a,b for any
+      of them; * for any characters; KEY:* for present; >v, >=v, <v,
+      <=v; low..high, both ends included. -COND leaves out what
+      matches, so -ext:* keeps the files with no extension.
     arguments:
       - name: TARGET
         help: A folder or key prefix, registered or not
@@ -54,16 +65,29 @@
         help: Show N levels below TARGET (default 1). Use 0 for TARGET alone
       - name: sort
         value: FIELD
-        one_of: [size, file_size, cost, files, name]
-        sends: 'Orders the rows below each folder by the chosen measure or name. [Rules](spec/cli/commands/du-columns.md#the-sort-flag).'
+        one_of: [size, file_size, on_disk, cost, files, name]
+        sends: 'sort: FIELD, as typed. [Rules](spec/cli/commands/du-columns.md#the-sort-flag).'
         experimental: true
-        help: 'Sort the rows under each folder by size, file_size, cost, files or name'
+        help: 'Sort the rows under each folder by size, file_size, on_disk, cost, files or name'
       - name: by
         value: WHAT
         one_of: [class]
         sends: 'Groups Bucket totals by storage class. [Rules](spec/cli/commands/du-columns.md#the-class-flag).'
         experimental: true
         help: 'Use class to show totals by Bucket storage class. Choose --by or --depth'
+      - name: tag
+        short: t
+        value: KEY=VALUE
+        repeatable: true
+        sends: 'the term KEY:"VALUE" in query; the values given for one key in one term'
+        experimental: true
+        help: Count only the files the tag applies to
+      - name: query
+        short: q
+        value: QUERY
+        sends: 'query, after the terms --tag writes. [Rules](spec/cli/commands/du.md#filter-the-files).'
+        experimental: true
+        help: 'Count only the files that meet a query: ext:bam modified:<now-90d'
     excludes:
       - [anonymous, refresh]
       - [by, depth]
@@ -95,3 +119,4 @@
       - varve du archive:atlas/ -d 2
       - 'varve du archive: --by class'
       - varve du ./runs --sort files -o wide
+      - varve du archive:atlas/ -t owner=ana -q ext:bam

@@ -89,7 +89,7 @@ func TestComputeFilterKeepsFiles(t *testing.T) {
 		entryRow("a/y", "file", 100, 7),
 	})
 
-	result, err := Compute(context.Background(), run, Request{Parts: AllParts, Components: true, Filter: Filter{Type: pointer("")}})
+	result, err := Compute(context.Background(), run, Request{Parts: AllParts, Components: true, Filter: Filter{Types: []string{""}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestWalkedLinksLengthsLeavesOutWhatTheListingCannotIdentify(t *testing.T) {
 	}
 	slices.SortFunc(entries, func(left, right listing.Entry) int { return bytes.Compare(left.Key, right.Key) })
 
-	for _, filter := range []Filter{{}, {Type: pointer("tmp")}} {
+	for _, filter := range []Filter{{}, {Types: []string{"tmp"}}} {
 		run := Run{Objects: WalkedLinksLengths(entries, NewBounds(entries, &device)), ID: "run", PublishedAt: published, RootAllocatedBytes: pointer(int64(0))}
 		request := Request{Parts: AllParts, FilesystemMeasures: true, Components: true, Ranking: RankByAllocation, Filter: filter}
 		result, err := Compute(t.Context(), run, request)
@@ -386,7 +386,7 @@ func TestWalkedLinksLengthsLeavesOutWhatTheListingCannotIdentify(t *testing.T) {
 		if result.UncountedEntries != 2 {
 			t.Errorf("filter %+v: uncounted entries = %d, want the locked file and the unknown entry", filter, result.UncountedEntries)
 		}
-		if filter.Type != nil {
+		if filter.Types != nil {
 			if result.Total != (Measure{}) {
 				t.Errorf("total of the .tmp files = %+v, want none counted", result.Total)
 			}

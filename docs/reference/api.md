@@ -270,11 +270,7 @@ Body: `PathQuery`
 | `sort` | query | no |
 | `view` | query | no |
 | `include` | query | no |
-| `tag` | query | no |
-| `size_band` | query | no |
-| `extension` | query | no |
-| `modified_at_gte` | query | no |
-| `modified_at_lt` | query | no |
+| `query` | query | no |
 | `resolution` | query | no |
 
 | Status | Answer |
@@ -466,11 +462,7 @@ Body: `MachinePatch`
 | `sort` | query | no |
 | `view` | query | no |
 | `include` | query | no |
-| `tag` | query | no |
-| `size_band` | query | no |
-| `extension` | query | no |
-| `modified_at_gte` | query | no |
-| `modified_at_lt` | query | no |
+| `query` | query | no |
 | `resolution` | query | no |
 
 | Status | Answer |

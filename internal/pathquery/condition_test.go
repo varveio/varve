@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
 )
 
 func TestGlob(t *testing.T) {
@@ -167,7 +168,7 @@ func TestConditionHolds(t *testing.T) {
 		if got := printed(condition); got != test.printed {
 			t.Errorf("printed %s, want %s", got, test.printed)
 		}
-		if got := test.node.holds(row); got != test.holds {
+		if got := test.node.holds((*pathRow)(row)); got != test.holds {
 			t.Errorf("%s holds = %v, want %v", test.printed, got, test.holds)
 		}
 	}
@@ -325,6 +326,37 @@ func TestConditionPrintsTagNumbersExactly(t *testing.T) {
 		}
 		if got := printed(read.Condition); got != want {
 			t.Errorf("%s prints %q, want %q", query, got, want)
+		}
+	}
+}
+
+// TestConditionMatchesAFile reads a usage report's conditions against
+// one file: a figure, time or extension the file has none of meets no
+// term on it, so a negated term keeps the file.
+func TestConditionMatchesAFile(t *testing.T) {
+	size, modified := int64(2048), time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	bam := usage.FileRow{Tags: map[string]string{"owner": "ana"}, FileSize: &size, Size: &size, Modified: &modified, Ext: "bam"}
+	bare := usage.FileRow{}
+	for _, test := range []struct {
+		query     string
+		bam, bare bool
+	}{
+		{"(ext:bam OR owner:bo)", true, false},
+		{"(ext:BA* OR -owner:*)", true, true},
+		{"(ext:* OR file_size:>1G)", true, false},
+		{"-(on_disk:* OR modified:<2026-03-02)", false, true},
+		{"(file_size:2KiB OR size:0)", true, false},
+		{"(-file_size:<1K OR -ext:bam)", true, true},
+	} {
+		query, err := ParseFiles(test.query, time.Now())
+		if err != nil {
+			t.Fatalf("%s: %v", test.query, err)
+		}
+		if got := query.Condition.MatchesFile(bam); got != test.bam {
+			t.Errorf("%s on a BAM file: %t", test.query, got)
+		}
+		if got := query.Condition.MatchesFile(bare); got != test.bare {
+			t.Errorf("%s on a file with nothing known: %t", test.query, got)
 		}
 	}
 }

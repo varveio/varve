@@ -248,9 +248,6 @@ type machineUsageSource interface {
 // SummarizeMachine counts the selected machine's inventory tree at path,
 // with the panels and filters query asks for in the same read.
 func (s *Service) SummarizeMachine(ctx context.Context, id extid.MachineID, path string, query UsageQuery) (MachineUsageSummary, error) {
-	if err := query.validate(); err != nil {
-		return MachineUsageSummary{}, err
-	}
 	scope, valid := storagepath.MachineScopePath(path)
 	if !valid {
 		return MachineUsageSummary{}, apierr.New(apierr.CodeInvalidPath, "invalid absolute machine path", map[string]any{"path": path})

@@ -313,12 +313,15 @@ function Unreadable() {
   return <span className="secondary" title="The listing could not read this entry, so it has no figures">unreadable</span>;
 }
 
-/** contentsOrder maps a Storage contents URL sort to the listing's order; name ascending is its default. */
-function contentsOrder(sort: ContentsSort, kind: "filesystem" | "bucket"): ContentsOrder {
+/**
+ * contentsOrder maps a Storage contents URL sort to the listing's order; name ascending is its
+ * default. size is the figure an entry is shown by: space on disk in a Filesystem, length in a Bucket.
+ */
+function contentsOrder(sort: ContentsSort): ContentsOrder {
   const field = sort.replace(/-desc$/, "");
   const direction = sort.endsWith("-desc") ? "desc" : "asc";
   if (field === "path") return direction === "asc" ? {} : { direction, sort: "name" };
-  return { direction, sort: field === "size" ? (kind === "filesystem" ? "allocated_bytes" : "size_bytes") : "last_modified_at" };
+  return { direction, sort: field === "size" ? "size" : "modified" };
 }
 
 /** listingSourceLine names where a contents listing came from and how old it is. */
@@ -1057,7 +1060,7 @@ function ContentsList({ canRegister, capabilities, controls, here, kind, live, n
   const [display, setDisplay] = useListDisplay();
   // A Filesystem's listing can add its entries' lengths beside their space on disk; a Bucket's one size is its length.
   const apparent = kind === "filesystem" && display.apparentSize;
-  const order = contentsOrder(sort, kind);
+  const order = contentsOrder(sort);
   const inventory = useInfiniteQuery({ ...contentsPagesQuery(resource.id, relativePath, order), enabled: !live });
   // The pages are kept until an inventory put in use rereads them, so the inventory they were
   // listed through is remembered for the next page that reads which one is in use.
@@ -1282,7 +1285,7 @@ function BrowseFolderView({ base, capabilities = [], hasRun, inventoryView, kind
   const router = useRouter();
   const href = useRouterState({ select: (current) => current.location.href });
   const listingLive = useRouterState({ select: (current) => current.location.state.liveListing === liveListingOf }) && canLive;
-  const read = useInfiniteQuery({ ...contentsPagesQuery(resource.id, relativePath, contentsOrder(sort, kind), "live"), enabled: listingLive });
+  const read = useInfiniteQuery({ ...contentsPagesQuery(resource.id, relativePath, contentsOrder(sort), "live"), enabled: listingLive });
 
   // This view keeps observing the live read after it closes, so the read is dropped then by hand:
   // each press, and Back or Forward to it, reads storage again.
@@ -1290,8 +1293,8 @@ function BrowseFolderView({ base, capabilities = [], hasRun, inventoryView, kind
   useEffect(() => {
     if (!listingLive) return;
 
-    return () => queryClient.removeQueries({ queryKey: contentsPagesQuery(resource.id, relativePath, contentsOrder(sort, kind), "live").queryKey, exact: true });
-  }, [kind, listingLive, relativePath, queryClient, resource.id, sort]);
+    return () => queryClient.removeQueries({ queryKey: contentsPagesQuery(resource.id, relativePath, contentsOrder(sort), "live").queryKey, exact: true });
+  }, [listingLive, relativePath, queryClient, resource.id, sort]);
 
   const live = listingLive ? read : undefined;
   const openLive = (open: boolean, to = href) => void router.navigate({ href: to, state: open ? { liveListing: liveListingOf } : {} });

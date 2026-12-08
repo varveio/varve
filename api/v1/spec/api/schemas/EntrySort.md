@@ -2,21 +2,21 @@
 
 `name` compares the bytes of the
 entries' names, the raw bytes where `path` is null. `kind` follows
-the order of `EntryKind`'s list. `size_bytes` and
-`last_modified_at` use the entry of a `file` or `object` and the
-subtree of any other kind; `file_count` is 1 for a `file` or
-`object` and the subtree's count for any other kind. An entry with
-no value for the field sorts last in either direction, and a
-`size_bytes` that is null is no value. Entries
+the order of `EntryKind`'s list. `file_size`, the length
+(`size_bytes`), and `modified` (`last_modified_at`) use the entry of
+a `file` or `object` and the subtree of any other kind; `files` is
+1 for a `file` or `object` and the subtree's `file_count` for any
+other kind. An entry with no value for the field sorts last in
+either direction, and a length that is null is no value. Entries
 equal in the field are ordered as `name` orders them, ascending in
 either direction.
-`allocated_bytes` uses the space on disk as `size_bytes` uses the
-length: an entry of a Bucket, which takes no space on disk, has
-no value, nor has an entry of a Filesystem whose space on disk is
-null. `shown_bytes` uses the figure an entry is shown by: the
-space on disk in a Filesystem, with no value where it is null,
+`on_disk` uses the space on disk (`allocated_bytes`) as
+`file_size` uses the length: an entry of a Bucket, which takes no
+space on disk, has no value, nor has an entry of a Filesystem whose
+space on disk is null. `size` uses the figure an entry is shown by:
+the space on disk in a Filesystem, with no value where it is null,
 and the length in a Bucket.
-`registered_at` is `registration.registered_at`: an
+`registered` is `registration.registered_at`: an
 entry that is no registered path has no value. `issue` follows
 the order of `EntryIssue`'s list: an entry with no issue has no
 value.
@@ -40,4 +40,11 @@ is not compared.
 `direction=desc` the four are the other way round and the
 entries with no tag are last all the same.
 
-`registered_at`, `issue` and `tags` are experimental.
+`registered`, `issue` and `tags` are experimental.
+
+The words are those of a query's fields (`PathFilter.query`). A
+response's name for a figure (`size_bytes`, `allocated_bytes`,
+`shown_bytes`, `file_count`, `last_modified_at`, `registered_at`)
+is `INVALID_REQUEST` with `details.field` `sort`, naming the word
+to write: `sort: size_bytes is the response's name; write
+file_size`.

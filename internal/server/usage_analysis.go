@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strings"
-	"unicode/utf8"
+	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/pathquery"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -45,7 +45,7 @@ var usageEngineParts = map[apiv1.UsagePart]usage.Parts{
 }
 
 // usageSizeBands are the keys of the engine's size bands, in the order
-// of Result.Sizes and usage report.SizeBandLabels.
+// of Result.Sizes.
 var usageSizeBands = [...]apiv1.UsageSizeBand{
 	apiv1.UsageSizeBandEmpty,
 	apiv1.UsageSizeBandUnder16Kib,
@@ -59,7 +59,7 @@ var usageResolutions = [...]string{"auto", "hour", "day", "week", "month", "quar
 // usageAskedOf reads the parameters getUsage and getMachineUsage
 // share, refusing any it cannot read before anything is looked up.
 func usageAskedOf(params apiv1.GetUsageParams) (usageAsked, error) {
-	asked := usageAsked{query: storage.UsageQuery{Depth: 1}, sort: apiv1.UsageSortSizeBytes, parts: usageParts{}}
+	asked := usageAsked{query: storage.UsageQuery{Depth: 1}, sort: apiv1.UsageSortSize, parts: usageParts{}}
 	if params.Depth != nil {
 		asked.query.Depth = *params.Depth
 		if asked.query.Depth < 0 {
@@ -69,7 +69,7 @@ func usageAskedOf(params apiv1.GetUsageParams) (usageAsked, error) {
 	if params.Sort != nil {
 		asked.sort = *params.Sort
 		if !asked.sort.Valid() {
-			return usageAsked{}, invalidParameter("sort", "sort is not a field usage report rows are ordered by")
+			return usageAsked{}, sortRefusal(asked.sort, "sort is not a field usage report rows are ordered by")
 		}
 	}
 	if params.View != nil {
@@ -110,44 +110,63 @@ func usageAskedOf(params apiv1.GetUsageParams) (usageAsked, error) {
 	return asked, nil
 }
 
-// usageFilter is the filters of a usage report request, every one of
-// which a file must match.
+// usageFilter is the filter of a usage report request: its query,
+// read as its request's time; no query keeps every file.
 func usageFilter(params apiv1.GetUsageParams) (usage.Filter, error) {
-	filter := usage.Filter{Type: params.Extension}
-	if params.SizeBand != nil {
-		labels := usage.SizeBandLabels()
-		for index, band := range usageSizeBands {
-			if *params.SizeBand == band {
-				filter.Size = &labels[index]
-			}
+	if params.Query == nil {
+		return usage.Filter{}, nil
+	}
+	query, err := readQueryText("query", *params.Query, time.Now(), pathquery.ParseFiles)
+	if err != nil {
+		return usage.Filter{}, err
+	}
+
+	return fileFilter(query), nil
+}
+
+// fileFilter is the usage report's filter a query lowers to. No tag has
+// an empty value, so a key that allows only that keeps no file, and
+// neither does a key both given and missing.
+func fileFilter(query pathquery.FileQuery) usage.Filter {
+	filter := usage.Filter{
+		FileSize: usageRange(query.FileSize),
+		OnDisk:   usageRange(query.OnDisk),
+		Size:     usageRange(query.Size),
+		Types:    query.Ext,
+		Nothing:  query.MatchesNothing,
+	}
+	if query.Modified.Given {
+		filter.Modified = &usage.Range[time.Time]{GTE: query.Modified.GTE, LT: query.Modified.LT}
+	}
+	for key, values := range query.Tags {
+		values = slices.DeleteFunc(slices.Clone(values), func(value string) bool { return value == "" })
+		if len(values) == 0 || slices.Contains(query.Missing, key) {
+			filter.Nothing = true
 		}
-		if filter.Size == nil {
-			return usage.Filter{}, invalidParameter("size_band", "size_band is not a size band of a usage report")
-		}
-	}
-	if params.ModifiedAtGte != nil {
-		filter.ModifiedFrom = &params.ModifiedAtGte.Time
-	}
-	if params.ModifiedAtLt != nil {
-		filter.ModifiedBefore = &params.ModifiedAtLt.Time
-	}
-	if params.Tag != nil {
-		for _, tag := range *params.Tag {
-			if !utf8.ValidString(tag) {
-				return usage.Filter{}, invalidParameter("tag", "tag must be valid UTF-8")
-			}
-			key, value, found := strings.Cut(tag, "=")
-			if !found || storage.CheckReadKey(key) != nil {
-				return usage.Filter{}, invalidParameter("tag", "tag must be KEY=VALUE with a valid key")
-			}
-			if strings.ContainsRune(value, '\x00') {
-				return usage.Filter{}, invalidParameter("tag", "tag value must not contain U+0000")
-			}
+		for _, value := range values {
 			filter.Tags = append(filter.Tags, usage.TagFilter{Key: key, Value: value})
 		}
 	}
+	for _, key := range query.Missing {
+		if _, given := query.Tags[key]; !given {
+			filter.Tags = append(filter.Tags, usage.TagFilter{Key: key})
+		}
+	}
+	// A nil *Condition in the interface would not be nil.
+	if query.Condition != nil {
+		filter.Condition = query.Condition
+	}
 
-	return filter, nil
+	return filter
+}
+
+// usageRange is a usage report's range of a figure, nil when not given.
+func usageRange(given storage.ByteRange) *usage.Range[int64] {
+	if !given.Given {
+		return nil
+	}
+
+	return &usage.Range[int64]{GTE: given.GTE, LT: given.LT}
 }
 
 func writeUsageResponse(w http.ResponseWriter, body any) error {

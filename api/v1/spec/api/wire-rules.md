@@ -93,7 +93,7 @@ An order or a filter by either is by that figure alone, wherever it is offered.
 
 Either figure is null where unknown, never a guess and never a 0 standing for an unknown value.
 A path's shown size is its space on disk on a Filesystem and its length on a Bucket.
-The key for that size is `size` in `PathSort`, `PathListSort`, `PathFilter.query` and the ranking of group values (`group_sort`), and `shown_bytes` in `EntrySort`.
+The key for that size is `size` in `PathSort`, `PathListSort`, `EntrySort`, `UsageSort`, `PathFilter.query` and the ranking of group values (`group_sort`).
 
 A size that is a sum follows the rule of a `Measure` ([*A sum of what is known*](schemas/Measure.md)).
 A listing of names alone records no length, so where it lists a file its `size_bytes` is null.

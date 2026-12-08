@@ -4,6 +4,7 @@
   "allocated_bytes",
   "cost",
   "direct",
+  "ext",
   "file-size",
   "file_count",
   "file_size",
@@ -143,6 +144,42 @@
     "effective_tags": {
      "size": [
       "big"
+     ]
+    }
+   }
+  },
+  {
+   "query": "\"ext\":bam",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 9,
+     "kind": "term",
+     "field": "\"ext\""
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "ext": [
+      "bam"
+     ]
+    }
+   }
+  },
+  {
+   "query": "direct:\"ext\":bam",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 16,
+     "kind": "term",
+     "field": "direct:\"ext\""
+    }
+   ],
+   "filter": {
+    "direct_tags": {
+     "ext": [
+      "bam"
      ]
     }
    }
@@ -1010,6 +1047,13 @@
       "30"
      ]
     }
+   }
+  },
+  {
+   "query": "ext:bam",
+   "error": {
+    "start": 0,
+    "end": 4
    }
   },
   {
@@ -2441,6 +2485,54 @@
    "error": {
     "start": 2,
     "end": 14
+   }
+  },
+  {
+   "query": "size:\u003e=1GiB size:\u003c1MiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "size"
+    },
+    {
+     "start": 12,
+     "end": 22,
+     "kind": "term",
+     "field": "size"
+    }
+   ],
+   "filter": {
+    "shown_bytes": {
+     "gte": 1073741824,
+     "lt": 1048576
+    },
+    "matches_nothing": true
+   }
+  },
+  {
+   "query": "modified:\u003e=2026-03-02 modified:\u003c2026-03-01",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 21,
+     "kind": "term",
+     "field": "modified"
+    },
+    {
+     "start": 22,
+     "end": 42,
+     "kind": "term",
+     "field": "modified"
+    }
+   ],
+   "filter": {
+    "last_modified_at": {
+     "gte": "2026-03-02T00:00:00Z",
+     "lt": "2026-03-01T00:00:00Z"
+    },
+    "matches_nothing": true
    }
   }
  ]

@@ -98,7 +98,7 @@ export const pricedLivePage: EntryPage = {
   warnings: [],
 };
 
-const legacySorts: Record<string, string> = { name: "path", size_bytes: "bytes", last_modified_at: "modified_at" };
+const legacySorts: Record<string, string> = { name: "path", file_size: "bytes", modified: "modified_at" };
 
 function legacyPath(path: string) {
   return path === "" ? "" : `/${path.split("/").map(encodeURIComponent).join("/")}`;

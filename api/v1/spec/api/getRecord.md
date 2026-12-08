@@ -15,7 +15,9 @@ status of zero counts. `location`, `include`, `under` and `tag`
 belong to the view, and one given without `view=status` is
 `INVALID_REQUEST` with `details.field` its name. Only the
 placement examples (`conventions`) are scoped by `under` and
-`tag`. The server is sent no address a person typed: the client
+`tag`. A repeated `tag` is read as `TagFilter` reads a map, as
+`KEY:a,b` matches in `PathFilter.query`: `tag=project=atlas&tag=project=orion&tag=owner=ana`
+keeps the paths of either project that are ana's. The server is sent no address a person typed: the client
 resolves it to exact identities before it asks (`location`,
 `under`), and the answer names every place by its storage's ID
 and its exact path (`StoragePath`), with optional display data

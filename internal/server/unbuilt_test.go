@@ -59,9 +59,9 @@ func TestMachineAnalysisRequiresAttachedInventory(t *testing.T) {
 	}
 
 	var failure apiv1.Error
-	refreshRequestJSON(t, serve, http.MethodGet, target+"tag=project=atlas&tag=owner", "", http.StatusBadRequest, &failure)
+	refreshRequestJSON(t, serve, http.MethodGet, target+"query=project:atlas+owner", "", http.StatusBadRequest, &failure)
 	if failure.Error.Code != apiv1.ErrorCodeINVALIDREQUEST {
-		t.Fatalf("invalid repeated tag answered %q, want INVALID_REQUEST", failure.Error.Code)
+		t.Fatalf("invalid query answered %q, want INVALID_REQUEST", failure.Error.Code)
 	}
 }
 
@@ -70,7 +70,7 @@ func TestStorageAnalysisRequiresAttachedInventory(t *testing.T) {
 	filesystem := addRefreshFilesystem(t, serve, "archive", t.TempDir(), false)
 
 	const target = "/api/v1/storage/archive/usage?include=tags"
-	const tagged = target + "&tag=kind=raw"
+	const tagged = target + "&query=kind:raw"
 	want := map[string]any{"storage_id": filesystem.ID, "reason": "no_inventory"}
 	for _, path := range []string{target, tagged, "/api/v1/storage/archive/usage"} {
 		var failure apiv1.Error

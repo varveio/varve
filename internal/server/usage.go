@@ -64,7 +64,7 @@ func (ops *operations) GetUsage(ctx context.Context, request apiv1.GetUsageReque
 		return nil, err
 	}
 
-	sortUsage(&body, asked.sort)
+	sortUsage(&body, asked.sort, id.Type == extid.Filesystem)
 	parts, estimates := asked.parts.fromDomain(summary, id.Type == extid.Filesystem, nil)
 	body.PanelPath, body.Unfiltered, body.Timeline, body.Ages = parts.PanelPath, parts.Unfiltered, parts.Timeline, parts.Ages
 	body.SizeBands, body.Types, body.LargestFiles = parts.SizeBands, parts.Types, parts.LargestFiles
@@ -274,7 +274,16 @@ func lowerBoundMeasure(value apiv1.Measure) apiv1.Measure {
 	return value
 }
 
-func sortUsage(body *apiv1.PathUsage, order apiv1.UsageSort) {
+// sortUsage orders a usage report's children and classes. size is the
+// figure a row is shown by: space on disk in a Filesystem, length in a
+// Bucket.
+func sortUsage(body *apiv1.PathUsage, order apiv1.UsageSort, filesystem bool) {
+	if order == apiv1.UsageSortSize {
+		order = apiv1.UsageSortFileSize
+		if filesystem {
+			order = apiv1.UsageSortOnDisk
+		}
+	}
 	sortUsageChildren(body.Children, order)
 	slices.SortFunc(body.Classes, func(left, right apiv1.UsageClass) int {
 		return cmp.Or(compareUsageMeasures(order, left.Subtree, right.Subtree, &left.EstimatedStorageCost, &right.EstimatedStorageCost),
@@ -294,19 +303,19 @@ func sortUsageChildren(children []apiv1.UsageChild, order apiv1.UsageSort) {
 
 func compareUsageMeasures(order apiv1.UsageSort, left, right apiv1.Measure, leftCost, rightCost *apiv1.EstimatedStorageCost) int {
 	switch order {
-	case apiv1.UsageSortSizeBytes:
+	case apiv1.UsageSortFileSize:
 		return comparePresent(left.SizeBytes, right.SizeBytes, func(left, right int64) int {
 			return cmp.Compare(right, left)
 		})
-	case apiv1.UsageSortAllocatedBytes:
+	case apiv1.UsageSortOnDisk:
 		return comparePresent(left.AllocatedBytes, right.AllocatedBytes, func(left, right int64) int {
 			return cmp.Compare(right, left)
 		})
-	case apiv1.UsageSortFileCount:
+	case apiv1.UsageSortFiles:
 		return comparePresent(left.FileCount, right.FileCount, func(left, right int64) int {
 			return cmp.Compare(right, left)
 		})
-	case apiv1.UsageSortMonthlyUsd:
+	case apiv1.UsageSortCost:
 		return comparePresent(monthlyAmount(leftCost), monthlyAmount(rightCost), func(left, right string) int {
 			// Formatted amounts are nonnegative with six decimal places.
 			return cmp.Or(cmp.Compare(len(right), len(left)), cmp.Compare(right, left))

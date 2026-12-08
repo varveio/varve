@@ -186,7 +186,7 @@ func TestListEntriesSortsAndPages(t *testing.T) {
 	client := localClient(t, record.backend)
 	ctx := t.Context()
 
-	path, sort, direction, limit := "sorted", apiv1.EntrySortSizeBytes, apiv1.DirectionDesc, 1
+	path, sort, direction, limit := "sorted", apiv1.EntrySortFileSize, apiv1.DirectionDesc, 1
 	params := apiv1.ListEntriesParams{Source: new(apiv1.SourceLive), Path: &path, Sort: &sort, Direction: &direction, Limit: &limit}
 	var names []string
 	var first string
@@ -350,6 +350,8 @@ func TestListEntriesRefusals(t *testing.T) {
 		{"limit above the most", "work", apiv1.ListEntriesParams{Limit: number(1001)}, apierr.CodeInvalidRequest, 400, map[string]any{"field": "limit"}},
 		{"no time to read", "work", apiv1.ListEntriesParams{MaxDurationSeconds: number(0)}, apierr.CodeInvalidRequest, 400, map[string]any{"field": "max_duration_seconds"}},
 		{"unknown sort", "work", apiv1.ListEntriesParams{Sort: &badSort}, apierr.CodeInvalidRequest, 400, map[string]any{"field": "sort"}},
+		{"a response's name for a sort", "work", apiv1.ListEntriesParams{Sort: new(apiv1.EntrySort("last_modified_at"))}, apierr.CodeInvalidRequest, 400, map[string]any{"field": "sort"}},
+		{"the cost, which entries are not ordered by", "work", apiv1.ListEntriesParams{Sort: new(apiv1.EntrySort("monthly_usd"))}, apierr.CodeInvalidRequest, 400, map[string]any{"field": "sort"}},
 		{"no inventory in use", "work", apiv1.ListEntriesParams{Source: &inventory}, apierr.CodeInventoryRequired, 409, map[string]any{"storage_id": record.id.String(), "reason": "no_inventory"}},
 		{"a file", "work", apiv1.ListEntriesParams{Source: new(apiv1.SourceLive), Path: text("atlas/README.md")}, apierr.CodeInvalidPath, 400, map[string]any{"path": "atlas/README.md", "reason": "not_a_folder"}},
 		{"nothing there", "work", apiv1.ListEntriesParams{Source: new(apiv1.SourceLive), Path: text("atlas/missing")}, apierr.CodeInvalidPath, 400, map[string]any{"path": "atlas/missing"}},
@@ -375,6 +377,12 @@ func TestListEntriesRefusals(t *testing.T) {
 					t.Fatalf("object refusal message = %q, request ID = %v", failure.Message(), failure.RequestID())
 				}
 				return
+			}
+			if want := map[string]string{
+				"a response's name for a sort":               "sort: last_modified_at is the response's name; write modified",
+				"the cost, which entries are not ordered by": "sort is not a field entries are ordered by",
+			}[test.name]; want != "" && failure.Message() != want {
+				t.Fatalf("message %q, want %q", failure.Message(), want)
 			}
 			for key, value := range test.details {
 				if failure.Details()[key] != value {
@@ -421,9 +429,9 @@ func TestListEntriesRestoredSorts(t *testing.T) {
 		direction apiv1.Direction
 		want      string
 	}{
-		{apiv1.EntrySortRegisteredAt, apiv1.DirectionDesc, "b,a,c,d"},
+		{apiv1.EntrySortRegistered, apiv1.DirectionDesc, "b,a,c,d"},
 		{apiv1.EntrySortTags, apiv1.DirectionDesc, "a,c,d,b"},
-		{apiv1.EntrySortAllocatedBytes, apiv1.DirectionDesc, "a,b,c,d"},
+		{apiv1.EntrySortOnDisk, apiv1.DirectionDesc, "a,b,c,d"},
 		{apiv1.EntrySortIssue, apiv1.DirectionDesc, "a,b,c,d"},
 	} {
 		t.Run(string(tc.sort), func(t *testing.T) {
