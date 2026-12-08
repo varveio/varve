@@ -26,9 +26,11 @@ type Condition struct {
 	// parts are the conditions root joins by and, its groups by and
 	// opened, and owners the tag key each reads alone, effective or set
 	// on the path, or "".
-	parts  []node
-	owners []string
-	keys   keySet // each list sorted, distinct
+	parts     []node
+	owners    []string
+	keys      keySet // each list sorted, distinct
+	conjuncts []storage.AttributeTerm
+	whole     bool
 }
 
 // keySet is what a condition reads of a row: the keys of its effective
@@ -54,6 +56,7 @@ func newCondition(parts []node) *Condition {
 		}
 	}
 	condition.root.keys(&condition.keys)
+	condition.whole = attributeConjuncts(condition.root, &condition.conjuncts)
 	for _, keys := range []*[]string{&condition.keys.tags, &condition.keys.direct, &condition.keys.attributes} {
 		slices.Sort(*keys)
 		*keys = slices.Compact(*keys)
@@ -117,6 +120,57 @@ func (condition *Condition) MatchesWithout(row storage.ConditionRow, key string)
 			return false
 		}
 	}
+
+	return true
+}
+
+// AttributeConjuncts are the tests on attributes the condition's leaves
+// joined by its top-level AND make, and whether those leaves are all of
+// it.
+func (condition *Condition) AttributeConjuncts() ([]storage.AttributeTerm, bool) {
+	return condition.conjuncts, condition.whole
+}
+
+// attributeConjuncts adds to terms the attribute leaves n is an AND of,
+// and reports whether n is nothing else.
+func attributeConjuncts(n node, terms *[]storage.AttributeTerm) bool {
+	switch n := n.(type) {
+	case *junction:
+		if n.or {
+			return false
+		}
+		whole := true
+		for _, item := range n.items {
+			whole = attributeConjuncts(item, terms) && whole
+		}
+		return whole
+	case *presence:
+		return n.field.attributeTerm(terms, storage.AttributeTerm{})
+	case *comparison:
+		return n.field.attributeTerm(terms, storage.AttributeTerm{Operator: n.operator, Bound: n.bound})
+	case *oneOf:
+		var term storage.AttributeTerm
+		for _, value := range n.values {
+			if pattern, isGlob := value.(glob); isGlob {
+				term.Globs = append(term.Globs, pattern)
+			} else {
+				term.Values = append(term.Values, value)
+			}
+		}
+		return len(n.values) > 0 && n.field.attributeTerm(terms, term)
+	}
+
+	return false
+}
+
+// attributeTerm adds term, on the field's key, to terms when the field is
+// an attribute, and reports whether it is one.
+func (f field) attributeTerm(terms *[]storage.AttributeTerm, term storage.AttributeTerm) bool {
+	if f.kind != fieldAttribute {
+		return false
+	}
+	term.Key = f.key
+	*terms = append(*terms, term)
 
 	return true
 }

@@ -180,7 +180,7 @@ func selectGroupMembers(ctx context.Context, tx *sql.Tx, resources []selectedSto
 		result.GroupOnly = make(map[int]string)
 	}
 	for _, resource := range resources {
-		direct, err := loadFilterTags(ctx, tx, resource, loadFilter, resource.scopePath(request.Filter))
+		tags, err := resource.readTags(ctx, tx, loadFilter, request.Filter)
 		if err != nil {
 			return err
 		}
@@ -189,7 +189,7 @@ func selectGroupMembers(ctx context.Context, tx *sql.Tx, resources []selectedSto
 			return err
 		}
 		first := len(result.GroupMembers)
-		err = drainGroupMembers(rows, resource, groupTags, request.Filter.Condition, request.GroupKeys, direct, result)
+		err = drainGroupMembers(rows, resource, groupTags, goCondition(request.Filter.Condition), request.GroupKeys, tags, result)
 		if err != nil {
 			return err
 		}
@@ -271,7 +271,7 @@ func groupCandidateFilters(request storage.PathQuery) (storage.PathFilter, group
 // drainGroupMembers has no transaction handle by design: it must exhaust
 // and close the candidate cursor before the caller issues another
 // statement.
-func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter groupTagFilter, condition storage.PathCondition, keys []string, direct directTagIndex, result *storage.PathQueryResult) (err error) {
+func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter groupTagFilter, condition storage.PathCondition, keys []string, tags *storageTags, result *storage.PathQueryResult) (err error) {
 	defer func() {
 		if closeErr := rows.Close(); err == nil && closeErr != nil {
 			err = classify(closeErr)
@@ -280,7 +280,7 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 
 	// Each row is scanned into the same values, read before the next row.
 	var columnValues candidateValues
-	scan := newGroupCandidateScan(candidateColumns{condition}.destinations(&columnValues)...)
+	scan := newGroupCandidateScan(candidateColumns{condition: condition}.destinations(&columnValues)...)
 	for rows.Next() {
 		candidate, err := scan.next(rows, resource.ID.Type)
 		if err != nil {
@@ -288,17 +288,17 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 		}
 		only := ""
 		if result.GroupOnly == nil {
-			if !filter.effective.matches(resource.ID.Type, candidate.Path, direct) {
+			if !filter.effective.matches(candidate.Path, tags) {
 				continue
 			}
 		} else {
 			var allowed bool
-			if only, allowed = filter.match(resource.ID.Type, candidate.Path, direct); !allowed {
+			if only, allowed = filter.match(candidate.Path, tags); !allowed {
 				continue
 			}
 		}
 		if condition != nil {
-			row, err := conditionRow(condition, resource.ID.Type, candidate.Path, direct, &columnValues)
+			row, err := conditionRow(condition, candidate.Path, tags, &columnValues)
 			if err != nil {
 				return err
 			}
@@ -313,7 +313,7 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 
 		values := make([]*string, len(keys))
 		for index, key := range keys {
-			if value, found := effectiveTagValue(resource.ID.Type, candidate.Path, direct, key); found {
+			if value, found := tags.value(candidate.Path, key); found {
 				values[index] = &value
 			}
 		}
@@ -331,7 +331,7 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 
 // match admits a row to every group if its filters all match, or
 // to just the group whose key owns every unsatisfied condition.
-func (filter groupTagFilter) match(kind extid.Type, path string, direct directTagIndex) (string, bool) {
+func (filter groupTagFilter) match(path string, tags *storageTags) (string, bool) {
 	var only string
 	allowMismatch := func(key string) bool {
 		if only != "" {
@@ -345,12 +345,12 @@ func (filter groupTagFilter) match(kind extid.Type, path string, direct directTa
 	}
 
 	for _, condition := range filter.effective {
-		if !condition.holds(kind, path, direct) && !allowMismatch(condition.Key) {
+		if !condition.holds(path, tags) && !allowMismatch(condition.Key) {
 			return "", false
 		}
 	}
 	for _, condition := range filter.direct {
-		value, found := direct[path][condition.Key]
+		value, found := tags.direct[path][condition.Key]
 		_, accepted := condition.Accepted[value]
 		if (!found || !accepted) && !allowMismatch(condition.Key) {
 			return "", false

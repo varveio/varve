@@ -18,9 +18,9 @@ import (
 	"github.com/varveio/varve/internal/testtemp"
 )
 
-// More storages than SQLite's expression depth limit of 1000 must not make
-// the value sort's population expression deeper.
-func TestQueryValueSortAcrossMoreStoragesThanExpressionDepth(t *testing.T) {
+// Many storages, each read by its own statement, merge into one order, and
+// a cursor at one of them seeks into the next.
+func TestQueryValueSortAcrossManyStorages(t *testing.T) {
 	if raceEnabled {
 		t.Skip("a limit test; the race detector adds nothing")
 	}
@@ -29,7 +29,7 @@ func TestQueryValueSortAcrossMoreStoragesThanExpressionDepth(t *testing.T) {
 	store := testStore(t)
 	base := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
-	const count = 1001
+	const count = 2000
 	ids := make([]extid.StorageID, count)
 	for index := range count {
 		createdAt := base
@@ -126,10 +126,10 @@ func TestQueryValueSortKeepsEachStorageScope(t *testing.T) {
 	}
 }
 
-// A machine scope gives each of more Filesystems than SQLite's expression
-// depth limit its own subtree: roots at /a, /a/a, and so on, scoped to the
-// deepest, which only the deepest root's own row is in.
-func TestQueryValueSortScopesMoreStoragesThanExpressionDepth(t *testing.T) {
+// A machine scope gives each of many Filesystems its own subtree: roots at
+// /a, /a/a, and so on, scoped to the deepest, which only the deepest root's
+// own row is in.
+func TestQueryValueSortScopesManyStorages(t *testing.T) {
 	if raceEnabled {
 		t.Skip("a limit test; the race detector adds nothing")
 	}
@@ -172,69 +172,5 @@ func TestQueryValueSortScopesMoreStoragesThanExpressionDepth(t *testing.T) {
 	record := page.Records[0]
 	if record.StorageID.String() != deepest.String() || record.Path != "" {
 		t.Fatalf("first row %s:%q, want %s root", record.StorageID, record.Path, deepest)
-	}
-}
-
-// At two bound values per storage, 16,382 storages and the statement's own
-// values exceed SQLite's limit of 32,766 variables; the value sort must bind
-// no value per storage.
-func TestQueryValueSortAcrossMoreStoragesThanVariableLimit(t *testing.T) {
-	if raceEnabled {
-		t.Skip("a limit test; the race detector adds nothing")
-	}
-
-	ctx := context.Background()
-	store := testStore(t)
-	base := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-
-	// Inline PRAGMA, which sqlc does not take: this checks a query, not the
-	// durability of 16,382 commits, each of which flushes the file to disk
-	// on Windows. The store's one connection keeps the setting.
-	if _, err := store.db.ExecContext(ctx, "PRAGMA synchronous=OFF"); err != nil {
-		t.Fatal(err)
-	}
-
-	const count = 16382
-	// The store reads no folder, so the locators name folders below one.
-	disk := testtemp.NewDisk(t)
-	ids := make([]extid.StorageID, count)
-	for index := range count {
-		createdAt := base
-		if index == count-1 {
-			createdAt = base.Add(-time.Hour)
-		}
-		slug := fmt.Sprintf("wide-%05d", index)
-		address := testtemp.DiskAddress(filepath.Join(disk.Path, slug))
-		locator := address.String()
-		record := storage.FilesystemRecord{
-			ID:              extid.Payload{byte(index>>8) + 1, byte(index)},
-			Slug:            new(slug),
-			DeclaredLocator: locator,
-			CurrentLocator:  locator,
-			CreatedAt:       createdAt,
-			UpdatedAt:       createdAt,
-		}
-		if _, _, err := store.CreateFilesystem(ctx, record, testOwnMachine); err != nil {
-			t.Fatal(err)
-		}
-		ids[index] = extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: record.ID}}
-	}
-
-	query := storage.PathQuery{Limit: 1, SortField: storage.PathQuerySortRegisteredAt}
-	want := []extid.StorageID{ids[count-1], ids[0]}
-	for _, wantID := range want {
-		page, err := store.QueryPaths(ctx, query)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if page.Total != count || !page.HasMore || len(page.Records) != 1 {
-			t.Fatalf("page total %d, more %v, records %d; want %d, true, 1", page.Total, page.HasMore, len(page.Records), count)
-		}
-
-		record := page.Records[0]
-		if record.StorageID.String() != wantID.String() || record.Path != "" {
-			t.Fatalf("first row %s:%q, want %s root", record.StorageID, record.Path, wantID)
-		}
-		query.AfterStorage, query.AfterPath, query.AfterKey = &wantID, record.Path, page.LastKey
 	}
 }

@@ -43,40 +43,12 @@ func appendScopeConditions(statement *strings.Builder, arguments *[]any, subtree
 const filesystemSubtreeCondition = "(path COLLATE BINARY = ? OR (path COLLATE BINARY >= ? || '/' AND path COLLATE BINARY < ? || '0'))"
 
 // appendCandidateConditions writes every condition of filter for one
-// storage resource.
+// storage resource, in a statement that reads that resource's rows alone.
 func appendCandidateConditions(statement *strings.Builder, arguments *[]any, resource selectedStorage, filter storage.PathFilter) {
 	appendResourceConditions(statement, arguments, resource, filter)
-	appendSharedConditions(statement, arguments, filter)
-}
 
-// appendResourceConditions writes the conditions that belong to one
-// storage resource: its own paths left out, the ancestor, and the scope.
-func appendResourceConditions(statement *strings.Builder, arguments *[]any, resource selectedStorage, filter storage.PathFilter) {
-	for _, own := range resource.Own {
-		statement.WriteString(" AND NOT " + filesystemSubtreeCondition)
-		*arguments = append(*arguments, own, own, own)
-	}
-	appendFilterAncestor(statement, arguments, resource.ID.Type, filter)
-	if resource.Scope != nil {
-		appendScopeConditions(statement, arguments, resource.Scope)
-	} else if path := filter.Path; path != nil && *path != "" {
-		if resource.ID.Type == extid.Filesystem {
-			statement.WriteString(" AND " + filesystemSubtreeCondition)
-			*arguments = append(*arguments, *path, *path, *path)
-		} else if strings.HasSuffix(*path, "/") {
-			upper := (*path)[:len(*path)-1] + "0"
-			statement.WriteString(" AND path COLLATE BINARY >= ? AND path COLLATE BINARY < ?")
-			*arguments = append(*arguments, *path, upper)
-		} else {
-			statement.WriteString(" AND path COLLATE BINARY = ?")
-			*arguments = append(*arguments, *path)
-		}
-	}
-}
-
-// appendSharedConditions writes the conditions that read the row alone and
-// so hold the same in every storage resource.
-func appendSharedConditions(statement *strings.Builder, arguments *[]any, filter storage.PathFilter) {
+	// The conditions from here to the terms read the row alone, and so
+	// hold the same in every storage resource.
 	if filter.RegisteredAt.GTE != nil {
 		statement.WriteString(" AND registered_at >= ?")
 		*arguments = append(*arguments, formatTime(*filter.RegisteredAt.GTE))
@@ -122,14 +94,44 @@ func appendSharedConditions(statement *strings.Builder, arguments *[]any, filter
 		statement.WriteString(" AND " + modifiedSortExpression + " < ?")
 		*arguments = append(*arguments, formatTime(*filter.ModifiedAt.LT))
 	}
-	for _, term := range filter.Terms {
-		appendTermCondition(statement, arguments, escapedLikePattern(term))
-	}
 	if len(filter.Observed) > 0 {
 		appendObservedCondition(statement, filter.Observed)
 	}
+
+	for _, term := range filter.Terms {
+		appendTermCondition(statement, arguments, resource.StoragePK, escapedLikePattern(term))
+	}
 	if len(filter.DirectTags) > 0 {
-		appendDirectTagCondition(statement, arguments, filter.DirectTags)
+		appendDirectTagCondition(statement, arguments, resource.StoragePK, filter.DirectTags)
+	}
+	appendAttributeConjuncts(statement, arguments, resource.StoragePK, filter.Condition)
+	if resource.spans != nil {
+		appendTagSpans(statement, arguments, resource.StoragePK, resource.spans)
+	}
+}
+
+// appendResourceConditions writes the conditions that belong to one
+// storage resource: its own paths left out, the ancestor, and the scope.
+func appendResourceConditions(statement *strings.Builder, arguments *[]any, resource selectedStorage, filter storage.PathFilter) {
+	for _, own := range resource.Own {
+		statement.WriteString(" AND NOT " + filesystemSubtreeCondition)
+		*arguments = append(*arguments, own, own, own)
+	}
+	appendFilterAncestor(statement, arguments, resource.ID.Type, filter)
+	if resource.Scope != nil {
+		appendScopeConditions(statement, arguments, resource.Scope)
+	} else if path := filter.Path; path != nil && *path != "" {
+		if resource.ID.Type == extid.Filesystem {
+			statement.WriteString(" AND " + filesystemSubtreeCondition)
+			*arguments = append(*arguments, *path, *path, *path)
+		} else if strings.HasSuffix(*path, "/") {
+			upper := (*path)[:len(*path)-1] + "0"
+			statement.WriteString(" AND path COLLATE BINARY >= ? AND path COLLATE BINARY < ?")
+			*arguments = append(*arguments, *path, upper)
+		} else {
+			statement.WriteString(" AND path COLLATE BINARY = ?")
+			*arguments = append(*arguments, *path)
+		}
 	}
 }
 
@@ -145,22 +147,26 @@ func appendObservedCondition(statement *strings.Builder, states []storage.Observ
 }
 
 // appendDirectTagCondition matches, for every key of tags, one of its
-// values on the exact path row.
-func appendDirectTagCondition(statement *strings.Builder, arguments *[]any, tags map[string][]string) {
+// values on the exact path row of the storage. The paths that hold a
+// wanted value of every key are one uncorrelated set, read from the keys'
+// index once, however many keys there are.
+func appendDirectTagCondition(statement *strings.Builder, arguments *[]any, storagePK int64, tags map[string][]string) {
 	statement.WriteString(`
-    AND NOT EXISTS (
-      SELECT 1
+    AND paths.path IN (
+      SELECT direct.path
       FROM json_each(?) AS wanted
-      WHERE NOT EXISTS (
-        SELECT 1
-        FROM path_tags AS direct
-        WHERE direct.storage_pk = paths.storage_pk
-          AND direct.path = paths.path
-          AND direct.key = wanted.key
-          AND direct.value IN (SELECT value FROM json_each(wanted.value))
-      )
+      CROSS JOIN path_tags AS direct
+      WHERE direct.key = wanted.key
+        AND direct.storage_pk = ?
+        AND (direct.key, direct.value) IN (
+          SELECT tag.key, value.value
+          FROM json_each(?) AS tag, json_each(tag.value) AS value
+        )
+      GROUP BY direct.path
+      HAVING count(*) = ?
     )`)
-	*arguments = append(*arguments, jsonArgument(tags))
+	wanted := jsonArgument(tags)
+	*arguments = append(*arguments, wanted, storagePK, wanted, len(tags))
 }
 
 // jsonArgument is value as one JSON text, bound once whatever its length
@@ -172,24 +178,24 @@ func jsonArgument(value any) string {
 }
 
 // appendTermCondition matches one literal term against the fields
-// SearchPathCandidates admits, so the query filter and search agree.
-func appendTermCondition(statement *strings.Builder, arguments *[]any, pattern string) {
+// SearchPathCandidates admits, so the query filter and search agree. The
+// storage's tags and attributes are each one uncorrelated set of paths,
+// read once rather than probed for every row.
+func appendTermCondition(statement *strings.Builder, arguments *[]any, storagePK int64, pattern string) {
 	statement.WriteString(`
     AND (
       paths.path LIKE ? ESCAPE char(92)
       OR paths.description LIKE ? ESCAPE char(92)
-      OR EXISTS (
-        SELECT 1
+      OR paths.path IN (
+        SELECT term_tags.path
         FROM path_tags AS term_tags
-        WHERE term_tags.storage_pk = paths.storage_pk
-          AND term_tags.path = paths.path
+        WHERE term_tags.storage_pk = ?
           AND term_tags.value LIKE ? ESCAPE char(92)
       )
-      OR EXISTS (
-        SELECT 1
+      OR paths.path IN (
+        SELECT term_attributes.path
         FROM path_attributes AS term_attributes
-        WHERE term_attributes.storage_pk = paths.storage_pk
-          AND term_attributes.path = paths.path
+        WHERE term_attributes.storage_pk = ?
           AND (
             term_attributes.key LIKE ? ESCAPE char(92)
             OR (
@@ -200,7 +206,7 @@ func appendTermCondition(statement *strings.Builder, arguments *[]any, pattern s
           )
       )
     )`)
-	*arguments = append(*arguments, pattern, pattern, pattern, pattern, pattern)
+	*arguments = append(*arguments, pattern, pattern, storagePK, pattern, storagePK, pattern, pattern)
 }
 
 func appendPathOrder(statement *strings.Builder, descending bool) {
