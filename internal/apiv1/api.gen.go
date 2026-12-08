@@ -188,38 +188,38 @@ func (e EntryKind) Valid() bool {
 
 // Defines values for EntrySort.
 const (
-	EntrySortAllocatedBytes EntrySort = "allocated_bytes"
-	EntrySortFileCount      EntrySort = "file_count"
-	EntrySortIssue          EntrySort = "issue"
-	EntrySortKind           EntrySort = "kind"
-	EntrySortLastModifiedAt EntrySort = "last_modified_at"
-	EntrySortName           EntrySort = "name"
-	EntrySortRegisteredAt   EntrySort = "registered_at"
-	EntrySortShownBytes     EntrySort = "shown_bytes"
-	EntrySortSizeBytes      EntrySort = "size_bytes"
-	EntrySortTags           EntrySort = "tags"
+	EntrySortFileSize   EntrySort = "file_size"
+	EntrySortFiles      EntrySort = "files"
+	EntrySortIssue      EntrySort = "issue"
+	EntrySortKind       EntrySort = "kind"
+	EntrySortModified   EntrySort = "modified"
+	EntrySortName       EntrySort = "name"
+	EntrySortOnDisk     EntrySort = "on_disk"
+	EntrySortRegistered EntrySort = "registered"
+	EntrySortSize       EntrySort = "size"
+	EntrySortTags       EntrySort = "tags"
 )
 
 // Valid indicates whether the value is a known member of the EntrySort enum.
 func (e EntrySort) Valid() bool {
 	switch e {
-	case EntrySortAllocatedBytes:
+	case EntrySortFileSize:
 		return true
-	case EntrySortFileCount:
+	case EntrySortFiles:
 		return true
 	case EntrySortIssue:
 		return true
 	case EntrySortKind:
 		return true
-	case EntrySortLastModifiedAt:
+	case EntrySortModified:
 		return true
 	case EntrySortName:
 		return true
-	case EntrySortRegisteredAt:
+	case EntrySortOnDisk:
 		return true
-	case EntrySortShownBytes:
+	case EntrySortRegistered:
 		return true
-	case EntrySortSizeBytes:
+	case EntrySortSize:
 		return true
 	case EntrySortTags:
 		return true
@@ -1433,25 +1433,28 @@ func (e UsageSizeBand) Valid() bool {
 
 // Defines values for UsageSort.
 const (
-	UsageSortAllocatedBytes UsageSort = "allocated_bytes"
-	UsageSortFileCount      UsageSort = "file_count"
-	UsageSortMonthlyUsd     UsageSort = "monthly_usd"
-	UsageSortName           UsageSort = "name"
-	UsageSortSizeBytes      UsageSort = "size_bytes"
+	UsageSortCost     UsageSort = "cost"
+	UsageSortFileSize UsageSort = "file_size"
+	UsageSortFiles    UsageSort = "files"
+	UsageSortName     UsageSort = "name"
+	UsageSortOnDisk   UsageSort = "on_disk"
+	UsageSortSize     UsageSort = "size"
 )
 
 // Valid indicates whether the value is a known member of the UsageSort enum.
 func (e UsageSort) Valid() bool {
 	switch e {
-	case UsageSortAllocatedBytes:
+	case UsageSortCost:
 		return true
-	case UsageSortFileCount:
+	case UsageSortFileSize:
 		return true
-	case UsageSortMonthlyUsd:
+	case UsageSortFiles:
 		return true
 	case UsageSortName:
 		return true
-	case UsageSortSizeBytes:
+	case UsageSortOnDisk:
+		return true
+	case UsageSortSize:
 		return true
 	default:
 		return false
@@ -3814,6 +3817,28 @@ type PathFilter struct {
 	// `env:prod @task.exit-code:137,143 -stage:tmp size:>10GiB`. It is
 	// the only way to send a condition.
 	//
+	// Conditions separated by spaces must all hold. Each is
+	// `FIELD:MATCH`, or a bare word, which searches the path, its
+	// description and the text set on it.
+	//
+	// - Fields: `KEY`, a tag's effective value, set or inherited;
+	//   `direct:KEY`, a tag set on the path; `@KEY`, an attribute;
+	//   `path`, `size` (the shown size), `file_size`, `on_disk`,
+	//   `files`, `modified`, `registered`, `refreshed` and `refresh`.
+	//   A built-in word used as a tag key is quoted: `"size":large`.
+	// - Matches: `v`; `a,b`, any of them; `*`, any characters;
+	//   `KEY:*`, present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both
+	//   ends included. Sizes as `10GiB` (1024s) or `10GB` (1000s);
+	//   times as `now-90d`, `2026-01-31` (the UTC day) or an RFC 3339
+	//   instant.
+	// - `-COND` leaves out what matches, so it keeps a path with no
+	//   value: `-area:work` keeps those with no `area`, and
+	//   `-owner:*` those with no owner.
+	// - `a:x OR b:y`; beside other conditions, in parentheses:
+	//   `a:x (b:y OR c:z)`. `"..."` takes text to the letter.
+	// - There is no `NOT`, `IN` or `has:`: write `-env:prod`,
+	//   `env:prod,dev` and `owner:*`.
+	//
 	// The full rules are in spec/api/schemas/PathFilter.md#query, beside this file.
 	Query *string `json:"query,omitempty"`
 
@@ -5264,11 +5289,6 @@ type Tags map[string]TagValue
 // Example: 2026-11-25T16:48:41.192735911Z
 type Timestamp = wire.Time
 
-// TimestampInput An instant in a request: an RFC 3339 date-time with `Z` or a numeric offset, `T` and `Z` in either case, and up to nine fractional digits or none, read as the instant it names in UTC; `2026-11-01T02:00:00+02:00` is `2026-11-01T00:00:00.000000000Z`. Anything else is refused with `INVALID_REQUEST`: more than nine fractional digits, so that no instant is rounded; a leap second (`:60`); and an instant whose year in UTC is outside 0000 to 9999.
-//
-// Example: 2026-11-01T00:00:00Z
-type TimestampInput = wire.Time
-
 // UnchangedPath A registered path that a refresh served and left as it was.
 //
 // Example: {"path":"atlas/2027/","reason":"registered_later"}
@@ -5726,12 +5746,12 @@ type UsageRollup struct {
 	Top []UsageGroup `json:"top"`
 }
 
-// UsageSizeBand Experimental. A band of file sizes, by a key that does not change with how the band is shown: `empty` is the files of 0 bytes alone, `under_16_kib` those of 1 byte up to 16 KiB, `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib` from 1 MiB up to 64 MiB, and `64_mib_and_over` the rest; each band but the last ends before its upper size.
+// UsageSizeBand Experimental. A band of file sizes, by a key that does not change with how the band is shown: `empty` is the files of 0 bytes alone, `under_16_kib` those of 1 byte up to 16 KiB, `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib` from 1 MiB up to 64 MiB, and `64_mib_and_over` the rest; each band but the last ends before its upper size. In a usage query (`UsageQueryParam`) the bands are `file_size:0`, `file_size:>0 file_size:<16KiB`, `file_size:>=16KiB file_size:<1MiB`, `file_size:>=1MiB file_size:<64MiB` and `file_size:>=64MiB`.
 type UsageSizeBand string
 
 // UsageSizeBandGroup Experimental. The files of one size band: its key, `band`, and its `label` for showing, `0 B`, `<16 KiB`, `16 KiB-1 MiB`, `1-64 MiB` or `>=64 MiB` in the order of the keys.
 type UsageSizeBandGroup struct {
-	// Band Experimental. A band of file sizes, by a key that does not change with how the band is shown: `empty` is the files of 0 bytes alone, `under_16_kib` those of 1 byte up to 16 KiB, `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib` from 1 MiB up to 64 MiB, and `64_mib_and_over` the rest; each band but the last ends before its upper size.
+	// Band Experimental. A band of file sizes, by a key that does not change with how the band is shown: `empty` is the files of 0 bytes alone, `under_16_kib` those of 1 byte up to 16 KiB, `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib` from 1 MiB up to 64 MiB, and `64_mib_and_over` the rest; each band but the last ends before its upper size. In a usage query (`UsageQueryParam`) the bands are `file_size:0`, `file_size:>0 file_size:<16KiB`, `file_size:>=16KiB file_size:<1MiB`, `file_size:>=1MiB file_size:<64MiB` and `file_size:>=64MiB`.
 	Band  UsageSizeBand `json:"band"`
 	Label string        `json:"label"`
 
@@ -5745,9 +5765,9 @@ type UsageSizeBandGroup struct {
 	Subtree Measure `json:"subtree"`
 }
 
-// UsageSort Experimental. What `children`, at every level, and `classes` are ordered by. `size_bytes` puts the largest `subtree.size_bytes` first and `file_count` the largest `subtree.file_count`; `monthly_usd` puts the largest amount of `estimated_storage_cost` first. `allocated_bytes` uses the space on disk as `size_bytes` uses the length. A null comes after every figure, and a cost without an amount after every amount. `name` is the order of the paths, and of the classes' names with the null class last, comparing bytes: the bytes of a child's path, and its raw bytes where its `path` is null (`UsageAddress`). Items that are equal in the chosen figure are in the order of `name`.
+// UsageSort Experimental. What `children`, at every level, and `classes` are ordered by. `size`, the default, puts the largest shown figure first: the space on disk (`subtree.allocated_bytes`) in a Filesystem and the length (`subtree.size_bytes`) in a Bucket. `file_size` puts the largest length first in either, `on_disk` the largest space on disk, `files` the largest `subtree.file_count`, and `cost` the largest amount of `estimated_storage_cost`. A null comes after every figure, and a cost without an amount after every amount. `name` is the order of the paths, and of the classes' names with the null class last, comparing bytes: the bytes of a child's path, and its raw bytes where its `path` is null (`UsageAddress`). Items that are equal in the chosen figure are in the order of `name`. A response's name for a figure (`size_bytes`, `allocated_bytes`, `file_count`, `monthly_usd`) is `INVALID_REQUEST` with `details.field` `sort`, naming the word to write.
 //
-// Example: size_bytes
+// Example: size
 type UsageSort string
 
 // UsageTag Experimental. The files by one tag key's effective value: `values`, the leading five by bytes, `other` and `none`, the files with no value, sum to the files the filters keep. `values` has the most bytes (`subtree.size_bytes`) first, and values equal in it in the order of the values, comparing bytes.
@@ -5991,35 +6011,19 @@ type UnderPathParam = string
 // UsageDepthParam defines model for UsageDepthParam.
 type UsageDepthParam = int
 
-// UsageExtensionParam defines model for UsageExtensionParam.
-type UsageExtensionParam = string
-
 // UsageIncludeParam defines model for UsageIncludeParam.
 type UsageIncludeParam = []UsagePart
 
-// UsageModifiedAtGteParam An instant in a request: an RFC 3339 date-time with `Z` or a numeric offset, `T` and `Z` in either case, and up to nine fractional digits or none, read as the instant it names in UTC; `2026-11-01T02:00:00+02:00` is `2026-11-01T00:00:00.000000000Z`. Anything else is refused with `INVALID_REQUEST`: more than nine fractional digits, so that no instant is rounded; a leap second (`:60`); and an instant whose year in UTC is outside 0000 to 9999.
-//
-// Example: 2026-11-01T00:00:00Z
-type UsageModifiedAtGteParam = TimestampInput
-
-// UsageModifiedAtLtParam An instant in a request: an RFC 3339 date-time with `Z` or a numeric offset, `T` and `Z` in either case, and up to nine fractional digits or none, read as the instant it names in UTC; `2026-11-01T02:00:00+02:00` is `2026-11-01T00:00:00.000000000Z`. Anything else is refused with `INVALID_REQUEST`: more than nine fractional digits, so that no instant is rounded; a leap second (`:60`); and an instant whose year in UTC is outside 0000 to 9999.
-//
-// Example: 2026-11-01T00:00:00Z
-type UsageModifiedAtLtParam = TimestampInput
+// UsageQueryParam defines model for UsageQueryParam.
+type UsageQueryParam = string
 
 // UsageResolutionParam defines model for UsageResolutionParam.
 type UsageResolutionParam string
 
-// UsageSizeBandParam Experimental. A band of file sizes, by a key that does not change with how the band is shown: `empty` is the files of 0 bytes alone, `under_16_kib` those of 1 byte up to 16 KiB, `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib` from 1 MiB up to 64 MiB, and `64_mib_and_over` the rest; each band but the last ends before its upper size.
-type UsageSizeBandParam = UsageSizeBand
-
-// UsageSortParam Experimental. What `children`, at every level, and `classes` are ordered by. `size_bytes` puts the largest `subtree.size_bytes` first and `file_count` the largest `subtree.file_count`; `monthly_usd` puts the largest amount of `estimated_storage_cost` first. `allocated_bytes` uses the space on disk as `size_bytes` uses the length. A null comes after every figure, and a cost without an amount after every amount. `name` is the order of the paths, and of the classes' names with the null class last, comparing bytes: the bytes of a child's path, and its raw bytes where its `path` is null (`UsageAddress`). Items that are equal in the chosen figure are in the order of `name`.
+// UsageSortParam Experimental. What `children`, at every level, and `classes` are ordered by. `size`, the default, puts the largest shown figure first: the space on disk (`subtree.allocated_bytes`) in a Filesystem and the length (`subtree.size_bytes`) in a Bucket. `file_size` puts the largest length first in either, `on_disk` the largest space on disk, `files` the largest `subtree.file_count`, and `cost` the largest amount of `estimated_storage_cost`. A null comes after every figure, and a cost without an amount after every amount. `name` is the order of the paths, and of the classes' names with the null class last, comparing bytes: the bytes of a child's path, and its raw bytes where its `path` is null (`UsageAddress`). Items that are equal in the chosen figure are in the order of `name`. A response's name for a figure (`size_bytes`, `allocated_bytes`, `file_count`, `monthly_usd`) is `INVALID_REQUEST` with `details.field` `sort`, naming the word to write.
 //
-// Example: size_bytes
+// Example: size
 type UsageSortParam = UsageSort
-
-// UsageTagFilterParam defines model for UsageTagFilterParam.
-type UsageTagFilterParam = []string
 
 // UsageViewParam Experimental. What a usage report is asked for besides the members it always has. `largest` asks for `PathUsage.largest`.
 //
@@ -6082,26 +6086,31 @@ type GetMachineUsageParams struct {
 	// Include Experimental. The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
 	Include *UsageIncludeParam `form:"include,omitempty" json:"include,omitempty"`
 
-	// Tag Experimental.
-	// Keep the files by their effective tags, each condition as
-	// `KEY=VALUE` (`tag=project=atlas`), split at the first `=`: KEY
-	// is a `Key` and VALUE a `TagValue`, by those grammars and no
-	// other, so a value may hold any character a tag value may.
+	// Query Experimental. Which files the usage counts, as conditions in Varve's
+	// search syntax (`PathFilter.query`), read for a file:
+	// `project:atlas ext:bam file_size:>=1GiB modified:<now-90d`.
 	//
-	// The full rules are in spec/api/schemas/UsageTagFilterParam.md, beside this file.
-	Tag *UsageTagFilterParam `form:"tag,omitempty" json:"tag,omitempty"`
-
-	// SizeBand Experimental. Keep the files of one size band, by its key (`UsageSizeBandGroup.band`).
-	SizeBand *UsageSizeBandParam `form:"size_band,omitempty" json:"size_band,omitempty"`
-
-	// Extension Experimental. Keep the files of one extension, a label of `UsageParts.types`. Given empty, it keeps the files with no extension.
-	Extension *UsageExtensionParam `form:"extension,omitempty" json:"extension,omitempty"`
-
-	// ModifiedAtGte Experimental. Keep the files last modified at or after this instant, at or before the listing's end. A file with no modification time is kept by neither `modified_at_gte` nor `modified_at_lt`.
-	ModifiedAtGte *UsageModifiedAtGteParam `form:"modified_at_gte,omitempty" json:"modified_at_gte,omitempty"`
-
-	// ModifiedAtLt Experimental. Keep the files last modified before this instant.
-	ModifiedAtLt *UsageModifiedAtLtParam `form:"modified_at_lt,omitempty" json:"modified_at_lt,omitempty"`
+	// Conditions separated by spaces must all hold; each is
+	// `FIELD:MATCH`, and there is no free text.
+	//
+	// - Fields: `KEY`, the tag's effective value at the file; `size`
+	//   (the shown size), `file_size`, `on_disk`, `modified` and `ext`,
+	//   the extension in lower case. A built-in word used as a tag key
+	//   is quoted: `"size":large`.
+	// - Matches: `v`; `a,b`, any of them; `*`, any characters; `KEY:*`,
+	//   present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both ends
+	//   included. Sizes as `10GiB` (1024s) or `10GB` (1000s); times as
+	//   `now-90d`, `2026-01-31` (the UTC day) or an RFC 3339 instant,
+	//   its `+` sent as `%2B`.
+	// - `-COND` leaves out what matches, so it keeps a file with no
+	//   value: `-owner:*` keeps the files no owner applies to, and
+	//   `-ext:*` those with no extension.
+	// - `a:x OR b:y`; beside other conditions, in parentheses:
+	//   `ext:bam (owner:ana OR owner:bo)`. `"..."` takes text to the
+	//   letter.
+	//
+	// The full rules are in spec/api/schemas/UsageQueryParam.md, beside this file.
+	Query *UsageQueryParam `form:"query,omitempty" json:"query,omitempty"`
 
 	// Resolution Experimental. The calendar unit of `UsageParts.timeline`'s bins. `auto`, the default, chooses the finest that shows the dates in a few dozen bins.
 	Resolution *GetMachineUsageParamsResolution `form:"resolution,omitempty" json:"resolution,omitempty"`
@@ -6179,7 +6188,7 @@ type GetRecordParams struct {
 	// Under With `view=status`: limit the examples to one place and what is under it, as JSON (`RecordScope`), by exact identity: the client resolves what a person typed before it asks, as it does for `location`. Implies conventions. Experimental.
 	Under *RecordScope `form:"under,omitempty" json:"under,omitempty"`
 
-	// Tag With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, read as `UsageTagFilterParam` reads a repeated `tag` and so as `TagFilter` matches: KEY is a `Key` and VALUE a `TagValue`, by those grammars and no other, the values given for one key are alternatives, and every key given must be matched. `KEY=`, which only the usage takes, is `INVALID_REQUEST` here with `details.field` `tag`. Implies conventions. Experimental.
+	// Tag With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, split at the first `=`, as `TagFilter` matches: KEY is a `Key` and VALUE a non-empty `TagValue`, by those grammars and no other, the values given for one key are alternatives, and every key given must be matched. Any other condition is `INVALID_REQUEST` with `details.field` `tag`. Implies conventions. Experimental.
 	Tag *[]string `form:"tag,omitempty" json:"tag,omitempty"`
 }
 
@@ -6336,26 +6345,31 @@ type GetUsageParams struct {
 	// Include Experimental. The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
 	Include *UsageIncludeParam `form:"include,omitempty" json:"include,omitempty"`
 
-	// Tag Experimental.
-	// Keep the files by their effective tags, each condition as
-	// `KEY=VALUE` (`tag=project=atlas`), split at the first `=`: KEY
-	// is a `Key` and VALUE a `TagValue`, by those grammars and no
-	// other, so a value may hold any character a tag value may.
+	// Query Experimental. Which files the usage counts, as conditions in Varve's
+	// search syntax (`PathFilter.query`), read for a file:
+	// `project:atlas ext:bam file_size:>=1GiB modified:<now-90d`.
 	//
-	// The full rules are in spec/api/schemas/UsageTagFilterParam.md, beside this file.
-	Tag *UsageTagFilterParam `form:"tag,omitempty" json:"tag,omitempty"`
-
-	// SizeBand Experimental. Keep the files of one size band, by its key (`UsageSizeBandGroup.band`).
-	SizeBand *UsageSizeBandParam `form:"size_band,omitempty" json:"size_band,omitempty"`
-
-	// Extension Experimental. Keep the files of one extension, a label of `UsageParts.types`. Given empty, it keeps the files with no extension.
-	Extension *UsageExtensionParam `form:"extension,omitempty" json:"extension,omitempty"`
-
-	// ModifiedAtGte Experimental. Keep the files last modified at or after this instant, at or before the listing's end. A file with no modification time is kept by neither `modified_at_gte` nor `modified_at_lt`.
-	ModifiedAtGte *UsageModifiedAtGteParam `form:"modified_at_gte,omitempty" json:"modified_at_gte,omitempty"`
-
-	// ModifiedAtLt Experimental. Keep the files last modified before this instant.
-	ModifiedAtLt *UsageModifiedAtLtParam `form:"modified_at_lt,omitempty" json:"modified_at_lt,omitempty"`
+	// Conditions separated by spaces must all hold; each is
+	// `FIELD:MATCH`, and there is no free text.
+	//
+	// - Fields: `KEY`, the tag's effective value at the file; `size`
+	//   (the shown size), `file_size`, `on_disk`, `modified` and `ext`,
+	//   the extension in lower case. A built-in word used as a tag key
+	//   is quoted: `"size":large`.
+	// - Matches: `v`; `a,b`, any of them; `*`, any characters; `KEY:*`,
+	//   present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both ends
+	//   included. Sizes as `10GiB` (1024s) or `10GB` (1000s); times as
+	//   `now-90d`, `2026-01-31` (the UTC day) or an RFC 3339 instant,
+	//   its `+` sent as `%2B`.
+	// - `-COND` leaves out what matches, so it keeps a file with no
+	//   value: `-owner:*` keeps the files no owner applies to, and
+	//   `-ext:*` those with no extension.
+	// - `a:x OR b:y`; beside other conditions, in parentheses:
+	//   `ext:bam (owner:ana OR owner:bo)`. `"..."` takes text to the
+	//   letter.
+	//
+	// The full rules are in spec/api/schemas/UsageQueryParam.md, beside this file.
+	Query *UsageQueryParam `form:"query,omitempty" json:"query,omitempty"`
 
 	// Resolution Experimental. The calendar unit of `UsageParts.timeline`'s bins. `auto`, the default, chooses the finest that shows the dates in a few dozen bins.
 	Resolution *GetUsageParamsResolution `form:"resolution,omitempty" json:"resolution,omitempty"`
@@ -9882,57 +9896,9 @@ func NewGetMachineUsageRequest(server string, machine MachineOrOwnParam, params 
 
 		}
 
-		if params.Tag != nil {
+		if params.Query != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "tag", *params.Tag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.SizeBand != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "size_band", *params.SizeBand, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Extension != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "extension", *params.Extension, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.ModifiedAtGte != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "modified_at_gte", *params.ModifiedAtGte, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.ModifiedAtLt != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "modified_at_lt", *params.ModifiedAtLt, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "query", *params.Query, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -11828,57 +11794,9 @@ func NewGetUsageRequest(server string, storage StorageParam, params *GetUsagePar
 
 		}
 
-		if params.Tag != nil {
+		if params.Query != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "tag", *params.Tag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.SizeBand != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "size_band", *params.SizeBand, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Extension != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "extension", *params.Extension, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.ModifiedAtGte != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "modified_at_gte", *params.ModifiedAtGte, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.ModifiedAtLt != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "modified_at_lt", *params.ModifiedAtLt, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "query", *params.Query, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -18402,67 +18320,15 @@ func (siw *ServerInterfaceWrapper) GetMachineUsage(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// ------------- Optional query parameter "tag" -------------
+	// ------------- Optional query parameter "query" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "tag", r.URL.Query(), &params.Tag, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", r.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "tag"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "query"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tag", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "size_band" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "size_band", r.URL.Query(), &params.SizeBand, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "size_band"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "size_band", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "extension" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "extension", r.URL.Query(), &params.Extension, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "extension"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "extension", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "modified_at_gte" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "modified_at_gte", r.URL.Query(), &params.ModifiedAtGte, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "modified_at_gte"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "modified_at_gte", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "modified_at_lt" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "modified_at_lt", r.URL.Query(), &params.ModifiedAtLt, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "modified_at_lt"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "modified_at_lt", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "query", Err: err})
 		}
 		return
 	}
@@ -19881,67 +19747,15 @@ func (siw *ServerInterfaceWrapper) GetUsage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// ------------- Optional query parameter "tag" -------------
+	// ------------- Optional query parameter "query" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "tag", r.URL.Query(), &params.Tag, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", r.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "tag"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "query"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tag", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "size_band" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "size_band", r.URL.Query(), &params.SizeBand, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "size_band"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "size_band", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "extension" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "extension", r.URL.Query(), &params.Extension, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "extension"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "extension", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "modified_at_gte" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "modified_at_gte", r.URL.Query(), &params.ModifiedAtGte, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "modified_at_gte"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "modified_at_gte", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "modified_at_lt" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "modified_at_lt", r.URL.Query(), &params.ModifiedAtLt, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "modified_at_lt"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "modified_at_lt", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "query", Err: err})
 		}
 		return
 	}

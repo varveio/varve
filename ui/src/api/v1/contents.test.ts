@@ -33,9 +33,9 @@ it("lists one level with the session, by path, source, sort and direction", asyn
   const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => Response.json(page([config], null)));
   vi.stubGlobal("fetch", fetcher);
 
-  await expect(listEntries("work", { path: "atlas/runs", source: "live", sort: "size_bytes", direction: "desc" })).resolves.toEqual(page([config], null));
+  await expect(listEntries("work", { path: "atlas/runs", source: "live", sort: "file_size", direction: "desc" })).resolves.toEqual(page([config], null));
   expect(fetcher).toHaveBeenCalledTimes(1);
-  expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/storage/work/entries?path=atlas%2Fruns&source=live&sort=size_bytes&direction=desc");
+  expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/storage/work/entries?path=atlas%2Fruns&source=live&sort=file_size&direction=desc");
   expect(fetcher.mock.calls[0]?.[1]?.method).toBeUndefined();
   expect(fetcher.mock.calls[0]?.[1]?.headers).toMatchObject({ accept: "application/json", "X-Varve-UI-Session": "session" });
 });

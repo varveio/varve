@@ -92,4 +92,4 @@ See [what the stability promise covers](stability.md) and [which parts are exper
 
 ## Parameter rules
 
-- [`UsageTagFilterParam`](schemas/UsageTagFilterParam.md)
+- [`UsageQueryParam`](schemas/UsageQueryParam.md)

@@ -463,7 +463,7 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 
 	t.Run("empty extension filter has measured zero allocation", func(t *testing.T) {
 		got, err := record.usage(t.Context(), disk.ID, apiv1.GetUsageParams{
-			Path: new(scope), Extension: new("txt"),
+			Path: new(scope), Query: new("ext:txt"),
 		})
 		if err != nil {
 			t.Fatal(err)

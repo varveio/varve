@@ -38,36 +38,70 @@ type scanPlan struct {
 	tagValues          [][]string
 }
 
-// objectFilter is a Filter resolved for the hot loop. allowed is nil with no tag
-// filter, and size is negative when unset. A modification range keeps objects
-// modified from from up to before, in Unix microseconds.
+// objectFilter is a Filter resolved for the hot loop. allowed is nil when
+// no tag or condition on tags filters, and otherwise says which slots
+// pass them: a tag is constant within a slot. A modification range keeps
+// objects modified from from up to before, in Unix microseconds. types is
+// nil when no extension filters. condition is the Filter's when it reads
+// more than tags, with slotTags the values of its tags at each slot.
 type objectFilter struct {
-	allowed    []bool
-	size       int
-	modified   bool
-	from       int64
-	before     int64
-	fileType   []byte
-	filterType bool
+	allowed                []bool
+	nothing                bool
+	fileSize, onDisk, size *Range[int64]
+	modified               bool
+	from, before           int64
+	types                  [][]byte
+	condition              FileCondition
+	slotTags               []map[string]string
 }
 
 func newObjectFilter(filter Filter, records *registry) objectFilter {
-	resolved := objectFilter{allowed: records.allowedSlots(filter.Tags), size: -1, from: math.MinInt64, before: math.MaxInt64}
-	if filter.Size != nil {
-		resolved.size = slices.Index(sizeLabels[:], *filter.Size)
+	resolved := objectFilter{
+		allowed: records.allowedSlots(filter.Tags), nothing: filter.Nothing,
+		fileSize: filter.FileSize, onDisk: filter.OnDisk, size: filter.Size,
+		from: math.MinInt64, before: math.MaxInt64,
 	}
-	if filter.ModifiedFrom != nil {
-		resolved.modified, resolved.from = true, ceilMicro(*filter.ModifiedFrom)
+	if modified := filter.Modified; modified != nil {
+		resolved.modified = true
+		if modified.GTE != nil {
+			resolved.from = ceilMicro(*modified.GTE)
+		}
+		if modified.LT != nil {
+			resolved.before = ceilMicro(*modified.LT)
+		}
 	}
-	if filter.ModifiedBefore != nil {
-		resolved.modified, resolved.before = true, ceilMicro(*filter.ModifiedBefore)
+	if filter.Types != nil {
+		resolved.types = make([][]byte, len(filter.Types))
+		for index, label := range filter.Types {
+			resolved.types[index] = []byte(label)
+		}
 	}
-	if filter.Type != nil {
-		resolved.fileType = []byte(*filter.Type)
-		resolved.filterType = true
+	if condition := filter.Condition; condition != nil {
+		slotTags := records.slotTags(condition.TagKeys())
+		if condition.ReadsFacts() {
+			resolved.condition, resolved.slotTags = condition, slotTags
+		} else {
+			resolved.allowed = allowedBy(resolved.allowed, condition, slotTags)
+		}
 	}
 
 	return resolved
+}
+
+// allowedBy narrows allowed, nil for every slot, to the slots whose tags
+// meet a condition that reads nothing else, evaluated once for each.
+func allowedBy(allowed []bool, condition FileCondition, slotTags []map[string]string) []bool {
+	if allowed == nil {
+		allowed = make([]bool, len(slotTags))
+		for slot := range allowed {
+			allowed[slot] = true
+		}
+	}
+	for slot, tags := range slotTags {
+		allowed[slot] = allowed[slot] && condition.MatchesFile(FileRow{Tags: tags})
+	}
+
+	return allowed
 }
 
 func newScanPlan(run Run, request Request, records *registry, scope string) *scanPlan {
@@ -82,7 +116,7 @@ func newScanPlan(run Run, request Request, records *registry, scope string) *sca
 		filter:             newObjectFilter(request.Filter, records),
 		unfiltered:         request.Filter.IsEmpty(),
 	}
-	plan.dated = plan.parts&(PartAges|PartTimeline) != 0 || plan.filter.modified
+	plan.dated = plan.parts&(PartAges|PartTimeline) != 0 || plan.filter.modified || plan.filter.condition != nil
 	if scanner, ok := run.Objects.(interface{ PanelPath(string) string }); ok {
 		plan.panelPath = scanner.PanelPath
 	}
@@ -277,25 +311,70 @@ func (counts *tally) classify(item object) int {
 }
 
 // passes reports whether a row survives the filter.
-func (counts *tally) passes(item object, leaf []byte, slot, age int) bool {
+func (counts *tally) passes(item object, leaf []byte, slot int) bool {
 	filter := &counts.plan.filter
-	if filter.allowed != nil && !filter.allowed[slot] {
+	if filter.nothing || filter.allowed != nil && !filter.allowed[slot] {
 		return false
 	}
-	if filter.size >= 0 && (item.size == unknownLength || sizeBand(item.size) != filter.size) {
+	fileSize, onDisk, size := counts.figures(item)
+	if !fileSize.within(filter.fileSize) || !onDisk.within(filter.onDisk) || !size.within(filter.size) {
 		return false
 	}
-	if filter.modified && (age >= ageUnknown || item.modified < filter.from || item.modified >= filter.before) {
+	if filter.modified && (!item.dated || item.modified < filter.from || item.modified >= filter.before) {
 		return false
 	}
-	if filter.filterType {
-		counts.scratch = appendLower(counts.scratch[:0], fileType(leaf))
-		if !bytes.Equal(counts.scratch, filter.fileType) {
-			return false
-		}
+	if filter.types == nil && filter.condition == nil {
+		return true
 	}
 
-	return true
+	counts.scratch = appendLower(counts.scratch[:0], fileType(leaf))
+	if filter.types != nil && !slices.ContainsFunc(filter.types, func(label []byte) bool { return bytes.Equal(label, counts.scratch) }) {
+		return false
+	}
+	if filter.condition == nil {
+		return true
+	}
+	row := FileRow{Tags: filter.slotTags[slot], FileSize: fileSize.pointer(), OnDisk: onDisk.pointer(), Size: size.pointer(), Ext: string(counts.scratch)}
+	if item.dated {
+		modified := time.UnixMicro(item.modified).UTC()
+		row.Modified = &modified
+	}
+
+	return filter.condition.MatchesFile(row)
+}
+
+// figureOf is one of a file's figures, and whether the file has it.
+type figureOf struct {
+	value int64
+	known bool
+}
+
+// figures are a file's length, its space on disk and the figure it is
+// shown by: its space on disk under FilesystemMeasures, its length
+// otherwise.
+func (counts *tally) figures(item object) (fileSize, onDisk, size figureOf) {
+	fileSize = figureOf{item.size, item.size != unknownLength}
+	onDisk = figureOf{item.identity.allocation.Bytes, item.identity.allocation.Known > 0}
+	if counts.plan.filesystemMeasures {
+		return fileSize, onDisk, onDisk
+	}
+
+	return fileSize, onDisk, fileSize
+}
+
+// within reports whether the figure is in a range; with no range, any
+// figure is, known or not.
+func (f figureOf) within(bounds *Range[int64]) bool {
+	return bounds == nil || f.known && (bounds.GTE == nil || f.value >= *bounds.GTE) && (bounds.LT == nil || f.value < *bounds.LT)
+}
+
+// pointer is the figure, nil when the file has none.
+func (f figureOf) pointer() *int64 {
+	if !f.known {
+		return nil
+	}
+
+	return &f.value
 }
 
 // first reports whether the figure kind and label has yet to count item:
@@ -373,7 +452,7 @@ func (counts *tally) add(item object) {
 	if counts.first(item, figureScoped, nil) {
 		counts.scoped.merge(item.measure(1))
 	}
-	if !counts.passes(item, leaf, slot, age) {
+	if !counts.passes(item, leaf, slot) {
 		return
 	}
 	if counts.heaviest != nil {

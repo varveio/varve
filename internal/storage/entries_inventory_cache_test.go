@@ -75,7 +75,7 @@ func TestInventoryFolderCache(t *testing.T) {
 		t.Errorf("two pages read the folder %d times, want 1", p.reads)
 	}
 
-	for _, sort := range []EntrySort{EntrySortName, EntrySortKind, EntrySortSizeBytes, EntrySortFileCount, EntrySortLastModifiedAt} {
+	for _, sort := range []EntrySort{EntrySortName, EntrySortKind, EntrySortFileSize, EntrySortFiles, EntrySortModified} {
 		for _, descending := range []bool{false, true} {
 			req := EntriesRequest{Sort: sort, Descending: descending, Limit: 1}
 			first := list(t.Context(), "", req)

@@ -14,9 +14,6 @@ import (
 	"github.com/varveio/varve/internal/pathquery"
 )
 
-// maxQueryLength is filter.query's bound, in characters.
-const maxQueryLength = 4096
-
 // readQuery reads filter.query into the filter the record applies: the
 // members it lowers to, and a condition for what they cannot express.
 func (result *pathFilter) readQuery(wire apiv1.PathFilter, now time.Time) error {
@@ -25,15 +22,7 @@ func (result *pathFilter) readQuery(wire apiv1.PathFilter, now time.Time) error 
 	}
 
 	const member = "filter.query"
-	text := *wire.Query
-	if text == "" || utf8.RuneCountInString(text) > maxQueryLength || !utf8.ValidString(text) {
-		return invalidQueryMember(member, fmt.Sprintf("query is 1 to %d characters of UTF-8", maxQueryLength))
-	}
-	query, err := pathquery.Parse(text, now)
-	var invalid *pathquery.Error
-	if errors.As(err, &invalid) {
-		return invalid.Refused(member, text)
-	}
+	query, err := readQueryText(member, *wire.Query, now, pathquery.Parse)
 	if err != nil {
 		return err
 	}
@@ -64,6 +53,38 @@ func (result *pathFilter) readQuery(wire apiv1.PathFilter, now time.Time) error 
 	}
 
 	return nil
+}
+
+// readQueryText reads text, the value of member, with read: a paths
+// query or a usage report's. Text out of the bounds of a query is refused,
+// and a query read refuses is refused as the API states it, at its
+// position in characters.
+func readQueryText[Query any](member, text string, now time.Time, read func(string, time.Time) (Query, error)) (Query, error) {
+	var none Query
+	if text == "" || utf8.RuneCountInString(text) > pathquery.MaxLength || !utf8.ValidString(text) {
+		return none, invalidQueryMember(member, fmt.Sprintf("query is 1 to %d characters of UTF-8", pathquery.MaxLength))
+	}
+	query, err := read(text, now)
+	var invalid *pathquery.Error
+	if errors.As(err, &invalid) {
+		return none, invalid.Refused(member, text)
+	}
+
+	return query, err
+}
+
+// sortRefusal refuses a sort its closed list does not take: a response's
+// name for a figure with the word to write, where the list takes that
+// word, and any other text as fallback says.
+func sortRefusal[Sort interface {
+	~string
+	Valid() bool
+}](text Sort, fallback string) error {
+	if word := pathquery.SortWord(string(text)); word != "" && Sort(word).Valid() {
+		return invalidParameter("sort", fmt.Sprintf("sort: %s is the response's name; write %s", text, word))
+	}
+
+	return invalidParameter("sort", fallback)
 }
 
 // readTerms reads the query's free text, within the bounds of terms. A

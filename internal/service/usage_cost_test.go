@@ -384,9 +384,9 @@ func TestGetUsageSort(t *testing.T) {
 		children []string
 		classes  []string
 	}{
-		{apiv1.UsageSortSizeBytes, []string{"z/", "a/", "m/"}, []string{"GLACIER_IR", "STANDARD", "OUTPOSTS", ""}},
-		{apiv1.UsageSortFileCount, []string{"m/", "z/", "a/"}, []string{"GLACIER_IR", "", "OUTPOSTS", "STANDARD"}},
-		{apiv1.UsageSortMonthlyUsd, []string{"a/", "z/", "m/"}, []string{"STANDARD", "GLACIER_IR", "OUTPOSTS", ""}},
+		{apiv1.UsageSortFileSize, []string{"z/", "a/", "m/"}, []string{"GLACIER_IR", "STANDARD", "OUTPOSTS", ""}},
+		{apiv1.UsageSortFiles, []string{"m/", "z/", "a/"}, []string{"GLACIER_IR", "", "OUTPOSTS", "STANDARD"}},
+		{apiv1.UsageSortCost, []string{"a/", "z/", "m/"}, []string{"STANDARD", "GLACIER_IR", "OUTPOSTS", ""}},
 		{apiv1.UsageSortName, []string{"a/", "m/", "z/"}, []string{"GLACIER_IR", "OUTPOSTS", "STANDARD", ""}},
 	} {
 		t.Run(string(test.order), func(t *testing.T) {

@@ -83,7 +83,7 @@ func TestMachineUsageCombinesItsFilesystems(t *testing.T) {
 	read := func(relative string) apiv1.MachineUsage {
 		t.Helper()
 		scope := filepath.Join(root, relative)
-		response, err := record.client.GetMachineUsageWithResponse(t.Context(), machine, &apiv1.GetMachineUsageParams{Path: &scope, Sort: new(apiv1.UsageSortFileCount)})
+		response, err := record.client.GetMachineUsageWithResponse(t.Context(), machine, &apiv1.GetMachineUsageParams{Path: &scope, Sort: new(apiv1.UsageSortFiles)})
 		if err != nil || response.JSON200 == nil {
 			t.Fatalf("machine usage report of %q = %+v, %v", scope, response, err)
 		}
@@ -339,11 +339,11 @@ func TestMachineAnalysisCombinesVisiblePanels(t *testing.T) {
 		}
 	}
 
-	read := func(scope string, tags ...string) (*apiv1.MachineUsage, []byte) {
+	read := func(scope string, query ...string) (*apiv1.MachineUsage, []byte) {
 		t.Helper()
 		params := apiv1.GetMachineUsageParams{Path: &scope, Include: &everyPart, Resolution: new(apiv1.GetMachineUsageParamsResolution("day"))}
-		if len(tags) > 0 {
-			params.Tag = &tags
+		if len(query) > 0 {
+			params.Query = &query[0]
 		}
 		response, err := record.client.GetMachineUsageWithResponse(t.Context(), filesystemSettings(t, disk).MachineID, &params)
 		if err != nil || response.JSON200 == nil {
@@ -393,7 +393,7 @@ func TestMachineAnalysisCombinesVisiblePanels(t *testing.T) {
 		t.Fatalf("omissions = %+v", got.UncountedFilesystems)
 	}
 
-	filtered, _ := read(root, "project=late")
+	filtered, _ := read(root, "project:late")
 	if *filtered.Subtree.FileCount != 9 || *filtered.Unfiltered.FileCount != 119 ||
 		!reflect.DeepEqual(filtered.Inputs, got.Inputs) || !reflect.DeepEqual(filtered.Kinds, got.Kinds) ||
 		filtered.ObservedFrom.StorageID != disk.ID || !filtered.ObservedAt.Equal(earlyFinish) ||
@@ -401,14 +401,14 @@ func TestMachineAnalysisCombinesVisiblePanels(t *testing.T) {
 		t.Fatalf("newer-only filter lost totals, unfiltered input facts or common reference: %+v", filtered)
 	}
 
-	file, _ := read(filepath.Join(lateRoot, "newa.latea"), "project=absent")
+	file, _ := read(filepath.Join(lateRoot, "newa.latea"), "project:absent")
 	if file.Kind == nil || *file.Kind != apiv1.EntryKindFile ||
 		file.Entry == nil || *file.Entry.SizeBytes != 1000 ||
 		file.ObservedFrom.StorageID != volume.ID {
 		t.Fatalf("filtered file lost the owning inventory or exact entry: %+v", file)
 	}
 
-	_, body := read(root, "project=absent")
+	_, body := read(root, "project:absent")
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil {
 		t.Fatal(err)
@@ -542,6 +542,30 @@ func TestMachineUsageUsesOldestListingFinish(t *testing.T) {
 	result, contributors, ref, err = source.computeMounted(t.Context(), mounted, []usageListing{lease}, mounts, []int{0, 1}, usage.Request{Components: true, FilesystemMeasures: true, Parts: usage.AllParts}, func(key string) string { return "/" + key })
 	if err != nil || len(contributors) != 1 || ref != 1 || len(result.Ages) < 2 || result.Ages[1].Label != "7-30 days" || result.Ages[1].Objects != 6 || result.Ages[0].Objects != 0 {
 		t.Fatalf("reference %d, contributors %v, ages %+v, error %v", ref, contributors, result.Ages, err)
+	}
+}
+
+// TestMachineUsageQueryKeepsFilesDatedAfterTheOldestListing reads modified
+// of a file dated after the oldest listing's end, which a machine's report
+// takes as its reference, as the file's own time.
+func TestMachineUsageQueryKeepsFilesDatedAfterTheOldestListing(t *testing.T) {
+	record, _ := openInventoryTestRecord(t)
+	parent := t.TempDir()
+	// The fixture's files were modified on 18 November.
+	earlyFinish := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
+	lateFinish := earlyFinish.AddDate(0, 0, 8)
+	early := importMachineListing(t, record, parent, "early", earlyFinish, earlyFinish, false)
+	importMachineListing(t, record, parent, "late", lateFinish, lateFinish, false)
+
+	scope := storagepath.NativeMachinePath(parent)
+	for _, query := range []string{"modified:*", "modified:>=2026-11-18", "(modified:* OR file_size:<0)"} {
+		response, err := record.client.GetMachineUsageWithResponse(t.Context(), filesystemSettings(t, early).MachineID, &apiv1.GetMachineUsageParams{Path: &scope, Query: &query})
+		if err != nil || response.JSON200 == nil {
+			t.Fatalf("%s: machine usage report = %+v, %v", query, response, err)
+		}
+		if got := response.JSON200.Subtree.FileCount; got == nil || *got != 12 {
+			t.Errorf("%s: want the 12 files of both listings: %s", query, response.Body)
+		}
 	}
 }
 

@@ -30,7 +30,8 @@ path, ascending in either direction. The order is settled before
 order that issued it.
 
 Any other text is `INVALID_REQUEST` with the field `sort`: `refresh`,
-`direct`, `cost`, `is` and `has` order nothing, and the response's
+`direct`, `cost`, `is` and `has` order nothing; `ext` is a file's field,
+so `"ext"` orders by the tag `ext`; and the response's
 names `shown_bytes`, `size_bytes`, `allocated_bytes`, `file_count`,
 `last_modified_at`, `registered_at` and `observed_at`, and `file-size`
 and `on-disk`, are refused with the word to write instead, as in a query.

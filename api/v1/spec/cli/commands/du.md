@@ -20,6 +20,14 @@ A Filesystem folder still counts its own blocks. An empty Bucket has `0 B`.
 
 See [Du table columns and grouping](du-columns.md) for individual fields.
 
+## Filter the files
+
+`--tag KEY=VALUE` and `--query QUERY` count only the files that meet a query, sent as `getUsage`'s `query` ([its rules](../../api/schemas/UsageQueryParam.md)).
+Every row and total is of those files alone.
+`--tag` writes the term `KEY:"VALUE"`, the values given for one key in one term, before the text of `--query`, as `find` does.
+A key the record does not read, an empty value or a query the server would refuse is refused before any request, at its place in the text.
+With an unrecorded Bucket URI, either flag is refused: `getPublicBucketUsage` takes no query.
+
 ## Refresh before reading
 
 `--refresh` refreshes the target and reads from the updated managed
@@ -137,8 +145,8 @@ A folder on another disk has `(on another disk)` after its path and `—` in FIL
 
 `--depth 0` prints the first row alone.
 `--sort` orders the rows under each folder and never moves the first row.
-Without it, the order is by `subtree.allocated_bytes` for a Filesystem, the figure under ON DISK. For a Bucket it is by `subtree.size_bytes`, the answer's own order.
-`--sort size` uses the displayed figure in every format: ON DISK for a Filesystem and SIZE for a Bucket.
+Without it, the order is the answer's own, by the displayed figure, as `--sort size` orders in every format: ON DISK for a Filesystem and SIZE for a Bucket.
+`--sort on_disk` is space on disk alone: a Bucket's rows have none and keep the order of `name`.
 In tsv the columns are the wire fields, unchanged.
 In tsv and JSON nothing is rounded. `monthly_usd` is the six-place string.
 

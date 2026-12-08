@@ -1,0 +1,760 @@
+{
+ "now": "2026-12-07T12:00:00Z",
+ "rows": [
+  {
+   "query": "project:atlas,orion owner:ana",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 19,
+     "kind": "term",
+     "field": "project"
+    },
+    {
+     "start": 20,
+     "end": 29,
+     "kind": "term",
+     "field": "owner"
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "owner": [
+      "ana"
+     ],
+     "project": [
+      "atlas",
+      "orion"
+     ]
+    }
+   }
+  },
+  {
+   "query": "-owner:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 8,
+     "kind": "term",
+     "field": "owner",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "missing_tags": [
+     "owner"
+    ]
+   }
+  },
+  {
+   "query": "(-owner:* OR owner:ana)",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 23,
+     "kind": "group"
+    }
+   ],
+   "filter": {
+    "condition": "NOT owner exists OR owner = \"ana\""
+   }
+  },
+  {
+   "query": "\"ext\":x",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 7,
+     "kind": "term",
+     "field": "\"ext\""
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "ext": [
+      "x"
+     ]
+    }
+   }
+  },
+  {
+   "query": "file_size:0",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "file_size"
+    }
+   ],
+   "filter": {
+    "size_bytes": {
+     "gte": 0,
+     "lt": 1
+    }
+   }
+  },
+  {
+   "query": "file_size:\u003e0 file_size:\u003c16KiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 12,
+     "kind": "term",
+     "field": "file_size"
+    },
+    {
+     "start": 13,
+     "end": 29,
+     "kind": "term",
+     "field": "file_size"
+    }
+   ],
+   "filter": {
+    "size_bytes": {
+     "gte": 1,
+     "lt": 16384
+    }
+   }
+  },
+  {
+   "query": "file_size:\u003e=16KiB file_size:\u003c1MiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 17,
+     "kind": "term",
+     "field": "file_size"
+    },
+    {
+     "start": 18,
+     "end": 33,
+     "kind": "term",
+     "field": "file_size"
+    }
+   ],
+   "filter": {
+    "size_bytes": {
+     "gte": 16384,
+     "lt": 1048576
+    }
+   }
+  },
+  {
+   "query": "file_size:\u003e=1MiB file_size:\u003c64MiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 16,
+     "kind": "term",
+     "field": "file_size"
+    },
+    {
+     "start": 17,
+     "end": 33,
+     "kind": "term",
+     "field": "file_size"
+    }
+   ],
+   "filter": {
+    "size_bytes": {
+     "gte": 1048576,
+     "lt": 67108864
+    }
+   }
+  },
+  {
+   "query": "file_size:\u003e=64MiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 17,
+     "kind": "term",
+     "field": "file_size"
+    }
+   ],
+   "filter": {
+    "size_bytes": {
+     "gte": 67108864
+    }
+   }
+  },
+  {
+   "query": "on_disk:\u003e1GiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 13,
+     "kind": "term",
+     "field": "on_disk"
+    }
+   ],
+   "filter": {
+    "allocated_bytes": {
+     "gte": 1073741825
+    }
+   }
+  },
+  {
+   "query": "size:\u003c=4KiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "size"
+    }
+   ],
+   "filter": {
+    "shown_bytes": {
+     "lt": 4097
+    }
+   }
+  },
+  {
+   "query": "file_size:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "file_size"
+    }
+   ],
+   "filter": {
+    "size_bytes": {
+     "present": true
+    }
+   }
+  },
+  {
+   "query": "ext:bam",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 7,
+     "kind": "term",
+     "field": "ext"
+    }
+   ],
+   "filter": {
+    "extensions": [
+     "bam"
+    ]
+   }
+  },
+  {
+   "query": "ext:BAM",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 7,
+     "kind": "term",
+     "field": "ext"
+    }
+   ],
+   "filter": {
+    "extensions": [
+     "bam"
+    ]
+   }
+  },
+  {
+   "query": "ext:bam,cram",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 12,
+     "kind": "term",
+     "field": "ext"
+    }
+   ],
+   "filter": {
+    "extensions": [
+     "bam",
+     "cram"
+    ]
+   }
+  },
+  {
+   "query": "-ext:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 6,
+     "kind": "term",
+     "field": "ext",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "extensions": [
+     ""
+    ]
+   }
+  },
+  {
+   "query": "ext:\"\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 6,
+     "kind": "term",
+     "field": "ext"
+    }
+   ],
+   "filter": {
+    "matches_nothing": true,
+    "condition": "ext in []"
+   }
+  },
+  {
+   "query": "ext:bam,\"\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 10,
+     "kind": "term",
+     "field": "ext"
+    }
+   ],
+   "filter": {
+    "extensions": [
+     "bam"
+    ]
+   }
+  },
+  {
+   "query": "(ext:\"\")",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 8,
+     "kind": "group"
+    }
+   ],
+   "filter": {
+    "condition": "ext = \"\""
+   }
+  },
+  {
+   "query": "(ext:bam,\"\")",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 12,
+     "kind": "group"
+    }
+   ],
+   "filter": {
+    "condition": "ext in [\"bam\", \"\"]"
+   }
+  },
+  {
+   "query": "ext:\"\" -ext:*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 6,
+     "kind": "term",
+     "field": "ext"
+    },
+    {
+     "start": 7,
+     "end": 13,
+     "kind": "term",
+     "field": "ext",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "extensions": [
+     ""
+    ],
+    "matches_nothing": true,
+    "condition": "ext in []"
+   }
+  },
+  {
+   "query": "-ext:\"\"",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 7,
+     "kind": "term",
+     "field": "ext",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT ext = \"\""
+   }
+  },
+  {
+   "query": "-ext:\"\",bam",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 11,
+     "kind": "term",
+     "field": "ext",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT ext in [\"\", \"bam\"]"
+   }
+  },
+  {
+   "query": "ext:fast*",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 9,
+     "kind": "term",
+     "field": "ext"
+    }
+   ],
+   "filter": {
+    "condition": "ext = glob \"fast*\""
+   }
+  },
+  {
+   "query": "ext:bam ext:cram",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 7,
+     "kind": "term",
+     "field": "ext"
+    },
+    {
+     "start": 8,
+     "end": 16,
+     "kind": "term",
+     "field": "ext"
+    }
+   ],
+   "filter": {
+    "extensions": [
+     "bam"
+    ],
+    "matches_nothing": true,
+    "condition": "ext in []"
+   }
+  },
+  {
+   "query": "modified:\u003e=2026-03-01T00:00:00Z",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 31,
+     "kind": "term",
+     "field": "modified"
+    }
+   ],
+   "filter": {
+    "last_modified_at": {
+     "gte": "2026-03-01T00:00:00Z"
+    }
+   }
+  },
+  {
+   "query": "modified:\u003e=2026-11-01T02:00:00+02:00 modified:\u003c2026-12-01T00:00:00.5Z",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 36,
+     "kind": "term",
+     "field": "modified"
+    },
+    {
+     "start": 37,
+     "end": 69,
+     "kind": "term",
+     "field": "modified"
+    }
+   ],
+   "filter": {
+    "last_modified_at": {
+     "gte": "2026-11-01T00:00:00Z",
+     "lt": "2026-12-01T00:00:00.5Z"
+    }
+   }
+  },
+  {
+   "query": "modified:2026-03-01",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 19,
+     "kind": "term",
+     "field": "modified"
+    }
+   ],
+   "filter": {
+    "last_modified_at": {
+     "gte": "2026-03-01T00:00:00Z",
+     "lt": "2026-03-02T00:00:00Z"
+    }
+   }
+  },
+  {
+   "query": "modified:\u003cnow-90d",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 17,
+     "kind": "term",
+     "field": "modified"
+    }
+   ],
+   "filter": {
+    "last_modified_at": {
+     "lt": "2026-09-08T12:00:00Z"
+    }
+   }
+  },
+  {
+   "query": "modified:\u003e=2026-03-02 modified:\u003c2026-03-01",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 21,
+     "kind": "term",
+     "field": "modified"
+    },
+    {
+     "start": 22,
+     "end": 42,
+     "kind": "term",
+     "field": "modified"
+    }
+   ],
+   "filter": {
+    "last_modified_at": {
+     "gte": "2026-03-02T00:00:00Z",
+     "lt": "2026-03-01T00:00:00Z"
+    },
+    "matches_nothing": true
+   }
+  },
+  {
+   "query": "-modified:\u003cnow-90d",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 18,
+     "kind": "term",
+     "field": "modified",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT modified \u003c 2026-09-08T12:00:00Z"
+   }
+  },
+  {
+   "query": "env:prod (ext:bam OR file_size:\u003e1GiB) -modified:\u003cnow-365d",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 8,
+     "kind": "term",
+     "field": "env"
+    },
+    {
+     "start": 9,
+     "end": 37,
+     "kind": "group"
+    },
+    {
+     "start": 38,
+     "end": 57,
+     "kind": "term",
+     "field": "modified",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "effective_tags": {
+     "env": [
+      "prod"
+     ]
+    },
+    "condition": "(ext = \"bam\" OR file_size \u003e= 1073741825) AND NOT modified \u003c 2025-12-07T12:00:00Z"
+   }
+  },
+  {
+   "query": "sigma",
+   "error": {
+    "start": 0,
+    "end": 5
+   }
+  },
+  {
+   "query": "ext:bam sigma",
+   "error": {
+    "start": 8,
+    "end": 13
+   }
+  },
+  {
+   "query": "path:runs/*",
+   "error": {
+    "start": 0,
+    "end": 5
+   }
+  },
+  {
+   "query": "files:\u003e10",
+   "error": {
+    "start": 0,
+    "end": 6
+   }
+  },
+  {
+   "query": "registered:\u003enow-7d",
+   "error": {
+    "start": 0,
+    "end": 11
+   }
+  },
+  {
+   "query": "refreshed:*",
+   "error": {
+    "start": 0,
+    "end": 10
+   }
+  },
+  {
+   "query": "refresh:never",
+   "error": {
+    "start": 0,
+    "end": 8
+   }
+  },
+  {
+   "query": "direct:owner:ana",
+   "error": {
+    "start": 0,
+    "end": 13
+   }
+  },
+  {
+   "query": "direct:\"ext\":bam",
+   "error": {
+    "start": 0,
+    "end": 13
+   }
+  },
+  {
+   "query": "@task.exit-code:137",
+   "error": {
+    "start": 0,
+    "end": 16
+   }
+  },
+  {
+   "query": "size_bytes:\u003e1",
+   "error": {
+    "start": 0,
+    "end": 11
+   }
+  },
+  {
+   "query": "file-size:\u003e1",
+   "error": {
+    "start": 0,
+    "end": 10
+   }
+  },
+  {
+   "query": "cost:\u003e1",
+   "error": {
+    "start": 0,
+    "end": 5
+   }
+  },
+  {
+   "query": "Ext:bam",
+   "error": {
+    "start": 0,
+    "end": 4
+   }
+  },
+  {
+   "query": "ext:",
+   "error": {
+    "start": 3,
+    "end": 4
+   }
+  },
+  {
+   "query": "ext:\u003eb",
+   "error": {
+    "start": 0,
+    "end": 6
+   }
+  },
+  {
+   "query": "a:😀 path:x",
+   "error": {
+    "start": 4,
+    "end": 9
+   }
+  },
+  {
+   "query": "ext:bam registered:\u003enow-7d",
+   "error": {
+    "start": 8,
+    "end": 19
+   }
+  },
+  {
+   "query": "file_size:\u003e=1MiB file_size:\u003c1KiB",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 16,
+     "kind": "term",
+     "field": "file_size"
+    },
+    {
+     "start": 17,
+     "end": 32,
+     "kind": "term",
+     "field": "file_size"
+    }
+   ],
+   "filter": {
+    "size_bytes": {
+     "gte": 1048576,
+     "lt": 1024
+    },
+    "matches_nothing": true
+   }
+  },
+  {
+   "query": "file_count:\u003e10",
+   "error": {
+    "start": 0,
+    "end": 11
+   }
+  },
+  {
+   "query": "owner IN (ana, bo)",
+   "error": {
+    "start": 0,
+    "end": 18
+   }
+  },
+  {
+   "query": "ext:bam or ext:cram",
+   "error": {
+    "start": 8,
+    "end": 10
+   }
+  }
+ ]
+}

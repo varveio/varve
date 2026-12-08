@@ -3,7 +3,38 @@
 
 package pathquery
 
-import "strings"
+import (
+	"errors"
+	"strings"
+	"time"
+)
+
+// refusal is why a usage report's query refuses the term a hint would
+// suggest, read and lowered as the query is, so the hint never offers
+// it; nil when the query takes the term, and in a paths query. Its
+// offsets are in the suggestion.
+func (reader *parser) refusal(suggestion string) *Error {
+	if reader.table != filesTable {
+		return nil
+	}
+	var invalid *Error
+	if _, err := lower(suggestion, time.Now(), reader.table); errors.As(err, &invalid) {
+		return invalid
+	}
+
+	return nil
+}
+
+// refusedHint is the refusal, at start..end, of the term a hint would
+// suggest when a usage report's query refuses that term too; nil when
+// the query takes it, and in a paths query.
+func (reader *parser) refusedHint(suggestion string, start, end int) error {
+	if invalid := reader.refusal(suggestion); invalid != nil {
+		return queryError(start, end, "%s", invalid.message)
+	}
+
+	return nil
+}
 
 // commaValues writes the values in the parentheses that open at
 // tokens[at] as a field takes them, joined by commas, for a query written

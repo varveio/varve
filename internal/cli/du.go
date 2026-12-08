@@ -10,15 +10,18 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/pathquery"
 )
 
 func (a *app) newDu() *cobra.Command {
-	var depth, sort, by string
+	var depth, sort, by, queryText string
+	var tags []string
 	var live liveReadFlags
 	command := &cobra.Command{
 		Use:   "du TARGET",
@@ -29,8 +32,10 @@ func (a *app) newDu() *cobra.Command {
 	setFormats(command, listFormats)
 	live.add(command)
 	stringFlag(command, &depth, "depth", "d", formN, "Print the folders down to N levels under TARGET")
-	wordFlag(command, &sort, "sort", "FIELD", []string{"size", "file_size", "cost", "files", "name"}, "Order the rows under each folder")
+	wordFlag(command, &sort, "sort", "FIELD", []string{"size", "file_size", "on_disk", "cost", "files", "name"}, "Order the rows under each folder")
 	wordFlag(command, &by, "by", "WHAT", []string{"class"}, "Print one row for each storage class")
+	arrayFlag(command, &tags, "tag", "t", formKeyValue, "Count only the files the tag applies to")
+	stringFlag(command, &queryText, "query", "q", "QUERY", "Count only the files that meet a query: ext:bam modified:<now-90d")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
 		if err := (rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: [][2]string{{"anonymous", "refresh"}, {"by", "depth"}}}).check(command); err != nil {
@@ -46,26 +51,36 @@ func (a *app) newDu() *cobra.Command {
 				return mistakef("--depth needs N, got %q", displayWord(depth))
 			}
 		}
-		params := apiv1.GetUsageParams{Depth: &levels}
-		if sort != "" {
-			order := map[string]apiv1.UsageSort{
-				"size":      apiv1.UsageSortSizeBytes,
-				"file_size": apiv1.UsageSortSizeBytes,
-				"cost":      apiv1.UsageSortMonthlyUsd,
-				"files":     apiv1.UsageSortFileCount,
-				"name":      apiv1.UsageSortName,
-			}[sort]
-			params.Sort = &order
-		}
 		typed, err := a.refreshReadTarget(args[0], live.refresh)
 		if err != nil {
 			return err
+		}
+		query, err := duQuery(a.now(), tags, queryText)
+		if err != nil {
+			return a.refused(command, err)
+		}
+		params := apiv1.GetUsageParams{Depth: &levels}
+		if query != "" {
+			params.Query = &query
+		}
+		if sort != "" {
+			params.Sort = new(apiv1.UsageSort(sort))
 		}
 
 		return a.run(command, refreshReadAccess(live.refresh), 0, func(ctx context.Context, s *session) error {
 			at, err := s.resolveBucketRead(ctx, typed, live.anonymous, live.region)
 			if err != nil {
 				return err
+			}
+			if at.public != nil && query != "" {
+				// getPublicBucketUsage takes no query.
+				switch {
+				case len(tags) > 0 && queryText != "":
+					return mistake("--tag and --query need recorded storage")
+				case queryText != "":
+					return mistake("--query needs recorded storage")
+				}
+				return mistake("--tag needs recorded storage")
 			}
 			if live.refresh {
 				if err := s.refreshBeforeRead(ctx, at, args[0]); err != nil {
@@ -76,11 +91,6 @@ func (a *app) newDu() *cobra.Command {
 			params.Source, params.MaxDurationSeconds, err = live.params(at)
 			if err != nil {
 				return err
-			}
-			// A Filesystem's rows are ordered by space on disk, the
-			// figure they show, with --sort size and without --sort.
-			if (sort == "size" || sort == "") && at.storage.Kind == apiv1.StorageKindFilesystem {
-				params.Sort = new(apiv1.UsageSortAllocatedBytes)
 			}
 			view := a.drawsDuView(depth, by, command.Flags().Changed("sort"))
 			if view {
@@ -148,6 +158,25 @@ func (a *app) newDu() *cobra.Command {
 	}
 
 	return command
+}
+
+// duQuery is the query --tag and --query send, the terms --tag writes
+// first, or "" for neither. A pair or a query the server would not read is
+// refused here, before any request.
+func duQuery(now time.Time, tags []string, text string) (string, error) {
+	if err := checkTags("tag", tags); err != nil {
+		return "", err
+	}
+	if err := checkQuery("query", text, now, pathquery.ParseFiles); err != nil {
+		return "", err
+	}
+
+	query := pathquery.And(strings.Join(tagTerms("", tags), " "), text)
+	if utf8.RuneCountInString(query) > pathquery.MaxLength {
+		return "", apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf("query is 1 to %d characters of UTF-8", pathquery.MaxLength), map[string]any{"field": "query"})
+	}
+
+	return query, nil
 }
 
 // duUsage asks getUsage for at, and refuses an answer that is not

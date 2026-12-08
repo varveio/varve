@@ -11,6 +11,10 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
+// MaxLength is the most characters a query's text holds, filter.query's
+// and a usage report's query alike.
+const MaxLength = 4096
+
 // Query is a query lowered to the filter members it means, which all
 // hold together. A condition the members cannot express is Condition.
 type Query struct {
@@ -43,12 +47,68 @@ type Query struct {
 	ReadsNow bool
 }
 
-// Parse reads a query, with now as the time that now means in it.
+// Parse reads a paths query, with now as the time that now means in it.
 // An error is an *Error.
 func Parse(text string, now time.Time) (Query, error) {
-	top, err := parse(text)
+	lw, err := lower(text, now, pathsTable)
 	if err != nil {
 		return Query{}, err
+	}
+
+	return lw.query, nil
+}
+
+// FileQuery is a usage report's query lowered as Query is, for one file
+// of a listing: the members it means, which all hold together, and a
+// condition for the rest. A file's tags are the effective tags of the
+// nearest registered path at or above it.
+type FileQuery struct {
+	// Tags are effective tags, each key holding one of its values.
+	Tags map[string][]string
+	// Missing are keys with no effective value.
+	Missing []string
+	// Size, FileSize and OnDisk are ranges of the figure a file is shown
+	// by, its length and its space on disk.
+	Size, FileSize, OnDisk storage.ByteRange
+	// Modified is a range of the file's modification time.
+	Modified storage.TimeRange
+	// Ext are the extensions one of which the file has, in lower case;
+	// "" is none.
+	Ext []string
+	// MatchesNothing is set when the conditions cannot all hold.
+	MatchesNothing bool
+	// Condition is the rest, or nil.
+	Condition *Condition
+}
+
+// ParseFiles reads a usage report's query, which takes the syntax of a
+// paths query with the fields of a file, with now as the time that now
+// means in it. An error is an *Error.
+func ParseFiles(text string, now time.Time) (FileQuery, error) {
+	lw, err := lower(text, now, filesTable)
+	if err != nil {
+		return FileQuery{}, err
+	}
+
+	query := lw.query
+	return FileQuery{
+		Tags:           query.Tags,
+		Missing:        query.Missing,
+		Size:           query.Size,
+		FileSize:       query.FileSize,
+		OnDisk:         query.OnDisk,
+		Modified:       query.Modified,
+		Ext:            lw.ext,
+		MatchesNothing: query.MatchesNothing,
+		Condition:      query.Condition,
+	}, nil
+}
+
+// lower reads text, a query of the table, and lowers it.
+func lower(text string, now time.Time, in table) (*lowering, error) {
+	top, err := parse(text, in)
+	if err != nil {
+		return nil, err
 	}
 
 	lw := &lowering{now: now}
@@ -56,14 +116,14 @@ func Parse(text string, now time.Time) (Query, error) {
 	if top.or {
 		condition, err := lw.condition(top)
 		if err != nil {
-			return Query{}, err
+			return nil, err
 		}
 		nodes = append(nodes, condition)
 	} else {
 		for _, it := range top.items {
 			condition, err := lw.member(it)
 			if err != nil {
-				return Query{}, err
+				return nil, err
 			}
 			if condition != nil {
 				nodes = append(nodes, condition)
@@ -79,10 +139,10 @@ func Parse(text string, now time.Time) (Query, error) {
 		lw.query.Condition = newCondition(nodes)
 	}
 	if keys := lw.query.keys(); keys > maxKeys {
-		return Query{}, noPosition("a query names at most %d keys, not %d", maxKeys, keys)
+		return nil, noPosition("a query names at most %d keys, not %d", maxKeys, keys)
 	}
 
-	return lw.query, nil
+	return lw, nil
 }
 
 // keys is how many keys the query names: each once as an effective tag,
@@ -105,6 +165,8 @@ func (query *Query) keys() int {
 type lowering struct {
 	now   time.Time
 	query Query
+	// ext is a usage report's FileQuery.Ext.
+	ext []string
 	// nothing are the fields whose terms at the top level cannot all
 	// hold.
 	nothing []field
@@ -129,10 +191,15 @@ func (lw *lowering) member(it item) (node, error) {
 	case *termNode:
 		switch {
 		case it.negated:
-			if it.kind == fieldTag && len(it.values) == 1 && it.values[0].star() {
+			switch {
+			case len(it.values) != 1 || !it.values[0].star():
+			case it.kind == fieldTag:
 				if !slices.Contains(lw.query.Missing, it.key) {
 					lw.query.Missing = append(lw.query.Missing, it.key)
 				}
+				return nil, nil
+			case it.kind == fieldExt:
+				lw.ext = lw.extensions(it, []string{""})
 				return nil, nil
 			}
 		case it.kind.isSize() || it.kind.isTime():
@@ -152,6 +219,16 @@ func (lw *lowering) member(it item) (node, error) {
 			return nil, nil
 		case it.kind == fieldDirectTag && plainValues(it):
 			lw.query.Direct = lw.tags(lw.query.Direct, it)
+			return nil, nil
+		case it.kind == fieldExt && plainValues(it):
+			// No file has the extension "", as in a condition: -ext:* asks
+			// for a file with none.
+			values := slices.DeleteFunc(distinct(it), func(value string) bool { return value == "" })
+			if len(values) == 0 {
+				lw.matchNothing(field{kind: fieldExt, key: it.key})
+				return nil, nil
+			}
+			lw.ext = lw.extensions(it, values)
 			return nil, nil
 		}
 	}
@@ -177,22 +254,39 @@ func plainValues(term *termNode) bool {
 // tags adds a tag term to tags, effective or direct; a key given twice
 // keeps the values both allow.
 func (lw *lowering) tags(tags map[string][]string, term *termNode) map[string][]string {
+	if tags == nil {
+		tags = map[string][]string{}
+	}
+	before, given := tags[term.key]
+	var held bool
+	if tags[term.key], held = both(before, distinct(term), given); !held {
+		lw.matchNothing(field{kind: term.kind, key: term.key})
+	}
+
+	return tags
+}
+
+// extensions are the extensions an ext term allows beside those before
+// it: "" for none.
+func (lw *lowering) extensions(term *termNode, values []string) []string {
+	ext, held := both(lw.ext, values, lw.ext != nil)
+	if !held {
+		lw.matchNothing(field{kind: fieldExt, key: term.key})
+	}
+
+	return ext
+}
+
+// distinct are the texts of a term's values, each once.
+func distinct(term *termNode) []string {
 	var values []string
 	for _, v := range term.values {
 		if !slices.Contains(values, v.text()) {
 			values = append(values, v.text())
 		}
 	}
-	if tags == nil {
-		tags = map[string][]string{}
-	}
-	before, given := tags[term.key]
-	var held bool
-	if tags[term.key], held = both(before, values, given); !held {
-		lw.matchNothing(field{kind: term.kind, key: term.key})
-	}
 
-	return tags
+	return values
 }
 
 // both is the values before and values allow: values when before was not

@@ -90,7 +90,7 @@ func entriesRequest(params apiv1.ListEntriesParams) (storage.EntriesRequest, err
 	}
 	if params.Sort != nil {
 		if !params.Sort.Valid() {
-			return storage.EntriesRequest{}, invalidParameter("sort", "sort is not a field entries are ordered by")
+			return storage.EntriesRequest{}, sortRefusal(*params.Sort, "sort is not a field entries are ordered by")
 		}
 		request.Sort = storage.EntrySort(*params.Sort)
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
 )
 
 // maxKeys is the most distinct tag and attribute keys one query may
@@ -18,9 +19,10 @@ import (
 // set on the path and once as an attribute.
 const maxKeys = 32
 
-// Condition is what a query's terms mean for one path beyond the filter's
-// other members. It is safe for concurrent use and implements
-// storage.PathCondition.
+// Condition is what a query's terms mean for one row beyond the filter's
+// other members: a path of a paths query, or a file of a usage report's.
+// It is safe for concurrent use and implements storage.PathCondition and
+// usage.FileCondition.
 type Condition struct {
 	root node
 	// parts are the conditions root joins by and, its groups by and
@@ -94,7 +96,14 @@ func (condition *Condition) ReadsFacts() bool {
 // decodes them: a string, float64 or bool is matched and compared; null,
 // a list or an object meets only a presence term.
 func (condition *Condition) Matches(row storage.ConditionRow) bool {
-	return condition.root.holds(&row)
+	return condition.root.holds((*pathRow)(&row))
+}
+
+// MatchesFile reports whether a file meets the condition of a usage
+// report's query. A tag the file has no value of is absent from its map,
+// and a figure or time it has none of is nil; either meets no term on it.
+func (condition *Condition) MatchesFile(row usage.FileRow) bool {
+	return condition.root.holds((*fileRow)(&row))
 }
 
 // conjuncts adds to to the nodes nodes are an and of, opening each
@@ -116,13 +125,26 @@ func conjuncts(nodes []node, to []node) []node {
 // they are written: a group's count under group_unfiltered_keys.
 func (condition *Condition) MatchesWithout(row storage.ConditionRow, key string) bool {
 	for index, part := range condition.parts {
-		if condition.owners[index] != key && !part.holds(&row) {
+		if condition.owners[index] != key && !part.holds((*pathRow)(&row)) {
 			return false
 		}
 	}
 
 	return true
 }
+
+// row is what a condition reads: a field's value, and whether the row
+// carries it. A tag, the path, an extension and the refresh state are
+// strings, a figure an int64 and a time a time.Time.
+type row interface {
+	value(f field) (any, bool)
+}
+
+// pathRow is a paths query's row.
+type pathRow storage.ConditionRow
+
+// fileRow is a usage report's row.
+type fileRow usage.FileRow
 
 // AttributeConjuncts are the tests on attributes the condition's leaves
 // joined by its top-level AND make, and whether those leaves are all of
@@ -178,7 +200,7 @@ func (f field) attributeTerm(terms *[]storage.AttributeTerm, term storage.Attrib
 // node is a part of a condition: a junction, a negation, or a leaf that
 // tests one field.
 type node interface {
-	holds(row *storage.ConditionRow) bool
+	holds(row row) bool
 	keys(to *keySet)
 }
 
@@ -202,7 +224,7 @@ type junction struct {
 	items []node
 }
 
-func (j *junction) holds(row *storage.ConditionRow) bool {
+func (j *junction) holds(row row) bool {
 	for _, child := range j.items {
 		if child.holds(row) == j.or {
 			return j.or
@@ -221,22 +243,19 @@ func (j *junction) keys(to *keySet) {
 // negation holds when its node does not.
 type negation struct{ of node }
 
-func (n *negation) holds(row *storage.ConditionRow) bool { return !n.of.holds(row) }
+func (n *negation) holds(row row) bool { return !n.of.holds(row) }
 
 func (n *negation) keys(to *keySet) { n.of.keys(to) }
 
 // field is what a leaf reads: a tag's effective value or its value set on
-// the path, an attribute, the path, or a built-in figure, time or state,
-// whose key is its word.
+// the path, an attribute, the path, or a built-in figure, time, state or
+// extension, whose key is its word.
 type field struct {
 	kind fieldKind
 	key  string
 }
 
-// of is the field's value for the row, and whether the row carries it: a
-// tag, the path and the refresh state are strings, a figure an int64 and
-// a time a time.Time.
-func (f field) of(row *storage.ConditionRow) (any, bool) {
+func (row *pathRow) value(f field) (any, bool) {
 	switch f.kind {
 	case fieldTag:
 		value, carried := row.Tags[f.key]
@@ -277,6 +296,26 @@ func (f field) of(row *storage.ConditionRow) (any, bool) {
 	return nil, false
 }
 
+func (row *fileRow) value(f field) (any, bool) {
+	switch f.kind {
+	case fieldTag:
+		value, carried := row.Tags[f.key]
+		return value, carried
+	case fieldSize:
+		return carried(row.Size)
+	case fieldFileSize:
+		return carried(row.FileSize)
+	case fieldOnDisk:
+		return carried(row.OnDisk)
+	case fieldModified:
+		return carried(row.Modified)
+	case fieldExt:
+		return row.Ext, row.Ext != ""
+	}
+
+	return nil, false
+}
+
 // carried is the value a pointer holds, and whether it holds one.
 func carried[T any](value *T) (any, bool) {
 	if value == nil {
@@ -304,8 +343,8 @@ func (f field) addKey(to *keySet) {
 // presence holds when the row carries the field.
 type presence struct{ field field }
 
-func (leaf *presence) holds(row *storage.ConditionRow) bool {
-	_, carried := leaf.field.of(row)
+func (leaf *presence) holds(row row) bool {
+	_, carried := row.value(leaf.field)
 	return carried
 }
 
@@ -319,8 +358,8 @@ type oneOf struct {
 	values []any
 }
 
-func (leaf *oneOf) holds(row *storage.ConditionRow) bool {
-	value, carried := leaf.field.of(row)
+func (leaf *oneOf) holds(row row) bool {
+	value, carried := row.value(leaf.field)
 	if !carried {
 		return false
 	}
@@ -356,8 +395,8 @@ type comparison struct {
 	bound    any
 }
 
-func (leaf *comparison) holds(row *storage.ConditionRow) bool {
-	value, carried := leaf.field.of(row)
+func (leaf *comparison) holds(row row) bool {
+	value, carried := row.value(leaf.field)
 	if !carried {
 		return false
 	}

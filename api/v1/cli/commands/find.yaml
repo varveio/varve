@@ -17,6 +17,22 @@
       Without an inventory, Varve adds saved path measurements.
       Overlapping paths can count a file more than once, and missing
       measurements can leave totals incomplete.
+
+      --query takes conditions separated by spaces, all of which must
+      hold. Each is FIELD:MATCH, or a bare word that searches the path,
+      its description and the text set on it:
+
+          my-core.pipeline:sigma @task.exit-code:137,143 -area:work size:>10GiB
+
+      Fields: KEY, a tag's value, set or inherited; direct:KEY, a tag
+      set on the path; @KEY, an attribute; path, size, file_size,
+      on_disk, files, modified, registered, refreshed and refresh.
+      Quote a built-in word used as a tag key: "size":large.
+      Matches: v; a,b for any of them; * for any characters; KEY:* for
+      present; >v, >=v, <v, <=v; low..high, both ends included.
+      -COND leaves out what matches, so -area:work keeps the paths with
+      no area. a:x OR b:y goes in parentheses beside other conditions:
+      a:x (b:y OR c:z). "..." takes text to the letter.
     arguments:
       - name: TARGET
         optional: true

@@ -34,7 +34,7 @@
       - name: sort
         value: FIELD
         one_of: [name, kind, size, on_disk, file_size, files, modified, registered, issue, tags]
-        sends: 'Orders the entries by the chosen field. [Rules](spec/cli/commands/ls.md#the-sort-flag).'
+        sends: 'sort: FIELD, as typed. [Rules](spec/cli/commands/ls.md#the-sort-flag).'
         help: 'Sort by name, kind, size, on_disk, file_size, files, modified, registered, issue or tags'
       - name: reverse
         sends: 'direction: desc'

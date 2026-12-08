@@ -30,7 +30,7 @@ func TestEntriesOrderWholeTimes(t *testing.T) {
 		file("first", at(2026, 100)),
 	}
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
-	request := EntriesRequest{Sort: EntrySortLastModifiedAt, Limit: 1}
+	request := EntriesRequest{Sort: EntrySortModified, Limit: 1}
 
 	ordered := sortEntries(entries, id, request.Sort, request.Descending, nil)
 	names := []string{}
@@ -70,8 +70,8 @@ func TestEntrySortUsesIssueOrderAndAllocatedSpace(t *testing.T) {
 	}{
 		{EntrySortIssue, false, "bac"},
 		{EntrySortIssue, true, "abc"},
-		{EntrySortAllocatedBytes, false, "abc"},
-		{EntrySortAllocatedBytes, true, "bac"},
+		{EntrySortOnDisk, false, "abc"},
+		{EntrySortOnDisk, true, "bac"},
 	} {
 		ordered := sortEntries(entries, extid.StorageID{}, tc.field, tc.descending, nil)
 		var got string
@@ -85,16 +85,15 @@ func TestEntrySortUsesIssueOrderAndAllocatedSpace(t *testing.T) {
 }
 
 // TestEntrySortShownUsesABucketsLength orders a Bucket's entries, which
-// take no space on disk, by their length under shown_bytes, the figure
-// they are shown by; under allocated_bytes none has a value, and they
-// stay in name order.
+// take no space on disk, by their length under size, the figure they are
+// shown by; under on_disk none has a value, and they stay in name order.
 func TestEntrySortShownUsesABucketsLength(t *testing.T) {
 	entries := []Entry{
 		{Name: []byte("a"), Kind: EntryKindObject, Exact: &EntryExact{SizeBytes: new(int64(5))}},
 		{Name: []byte("b"), Kind: EntryKindPrefix, Subtree: &EntrySubtree{SizeBytes: new(int64(50))}},
 		{Name: []byte("c"), Kind: EntryKindObjectAndPrefix, Subtree: &EntrySubtree{SizeBytes: new(int64(1))}},
 	}
-	for field, want := range map[EntrySort]string{EntrySortShownBytes: "bac", EntrySortAllocatedBytes: "abc"} {
+	for field, want := range map[EntrySort]string{EntrySortSize: "bac", EntrySortOnDisk: "abc"} {
 		ordered := sortEntries(entries, extid.StorageID{}, field, true, nil)
 		var got string
 		for _, item := range ordered {

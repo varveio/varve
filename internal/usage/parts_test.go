@@ -121,7 +121,7 @@ func TestEachPartIsCountedAlone(t *testing.T) {
 // TestLargestDatesOnlyTheFilesItCounts keeps no file under a filter: the
 // row of the scope counts none, so it has no modification time.
 func TestLargestDatesOnlyTheFilesItCounts(t *testing.T) {
-	result := compute(t, Request{Largest: true, Filter: Filter{Type: new("never")}}, row("a/x.txt", 10, time.Hour, ""), row("b.txt", 5, 0, ""))
+	result := compute(t, Request{Largest: true, Filter: Filter{Types: []string{"never"}}}, row("a/x.txt", 10, time.Hour, ""), row("b.txt", 5, 0, ""))
 
 	if result.Heaviest == nil || result.Heaviest.Newest != nil || result.Total.Objects != 0 {
 		t.Fatalf("largest with no file kept = %+v, total %+v, want no modification time", result.Heaviest, result.Total)

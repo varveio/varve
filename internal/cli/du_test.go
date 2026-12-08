@@ -111,8 +111,8 @@ func TestDu(t *testing.T) {
 		{"default depth", nil, folders, "1", ""},
 		{"depth two", []string{"-d", "2"}, nil, "2", ""},
 		{"classes", []string{"--by", "class"}, classes, "0", ""},
-		{"sort size", []string{"--sort", "size"}, folders, "1", "size_bytes"},
-		{"sort cost", []string{"--sort", "cost"}, nil, "1", "monthly_usd"},
+		{"sort size", []string{"--sort", "size"}, folders, "1", "size"},
+		{"sort cost", []string{"--sort", "cost"}, nil, "1", "cost"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			usageQuery = nil
@@ -131,6 +131,31 @@ func TestDu(t *testing.T) {
 			}
 			if !strings.Contains(stdout, "COST/MO") || strings.Count(stderr, " list prices, in USD; bills and savings may differ.") != 1 {
 				t.Fatalf("missing cost column or estimate note\n%s\n%s", stdout, stderr)
+			}
+		})
+	}
+
+	t.Run("query", func(t *testing.T) {
+		usageQuery = nil
+		success(t, "du", "archive:", "-t", "owner=ana", "-t", "ext=b o", "-t", "owner=bo", "-q", "ext:csv")
+		if got, want := usageQuery.Get("query"), `owner:"ana","bo" "ext":"b o" ext:csv`; got != want {
+			t.Fatalf("query = %q, want %q", got, want)
+		}
+	})
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-q", "ext:csv path:x"}, "path: is not read for files"},
+		{[]string{"-t", "owner="}, `--tag: a value of "owner" is empty`},
+		{[]string{"-t", "owner=a\x00b"}, `--tag: a value of "owner" holds U+0000`},
+		{[]string{"-t", "owner=a\xffb"}, `--tag needs KEY=VALUE, got "owner=a\xffb"`},
+	} {
+		t.Run("refused "+strings.Join(tc.args, " "), func(t *testing.T) {
+			usageQuery = nil
+			status, _, stderr := run(append([]string{"du", "archive:"}, tc.args...)...)
+			if status == 0 || !strings.Contains(stderr, tc.want) || usageQuery != nil {
+				t.Fatalf("exit %d, sent %v, stderr %q", status, usageQuery, stderr)
 			}
 		})
 	}

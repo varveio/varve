@@ -3,21 +3,13 @@
 
 package usage
 
-import (
-	"fmt"
-	"math/bits"
-	"slices"
-)
+import "math/bits"
 
 const microsecondsPerDay = 24 * 60 * 60 * 1_000_000
 
+// sizeLabels are the labels of the size bands, in the order of
+// Result.Sizes.
 var sizeLabels = [...]string{"0 B", "<16 KiB", "16 KiB-1 MiB", "1-64 MiB", ">=64 MiB"}
-
-// SizeBandLabels are the labels of the size bands in the order of
-// Result.Sizes: Filter.Size names a band by one of them.
-func SizeBandLabels() []string {
-	return slices.Clone(sizeLabels[:])
-}
 
 // sizeBand returns the index in sizeLabels of a size in bytes.
 //
@@ -97,24 +89,10 @@ func ageBand(days int) int {
 	return 4
 }
 
-// ErrUnknownSizeBand reports a filter that names an unknown size band.
-var ErrUnknownSizeBand = fmt.Errorf("%w: unknown size band", ErrInvalidRequest)
-
-// Validate reports a Filter that names no band of a Result.
-func (filter Filter) Validate() error {
-	if filter.Size != nil && !slices.Contains(sizeLabels[:], *filter.Size) {
-		return ErrUnknownSizeBand
-	}
-	if filter.ModifiedFrom != nil && filter.ModifiedBefore != nil && !filter.ModifiedFrom.Before(*filter.ModifiedBefore) {
-		return fmt.Errorf("%w: empty modification range", ErrInvalidRequest)
-	}
-
-	return nil
-}
-
 // IsEmpty reports whether the filter keeps every object.
 func (filter Filter) IsEmpty() bool {
-	return len(filter.Tags) == 0 && filter.Size == nil && filter.ModifiedFrom == nil && filter.ModifiedBefore == nil && filter.Type == nil
+	return len(filter.Tags) == 0 && filter.FileSize == nil && filter.OnDisk == nil && filter.Size == nil &&
+		filter.Modified == nil && filter.Types == nil && !filter.Nothing && filter.Condition == nil
 }
 
 // histogramBuckets holds every int64 size at subBuckets steps per power of two.

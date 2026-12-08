@@ -29,8 +29,8 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/loopback"
+	"github.com/varveio/varve/internal/pathquery"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/wire"
 )
 
 // SessionHeader carries the ephemeral browser-session authorization token.
@@ -260,16 +260,14 @@ type bridgeRoute struct {
 
 // v1Route is one api/v1 operation the browser calls: its method, its route
 // below /api/v1 with each parameter segment in braces, and the query keys the
-// contract gives it. A request admits each key at most once unless marked
-// repeatable and must carry every required key. A route with a body shape
+// contract gives it. A request admits each key at most once and must carry
+// every required key. A route with a body shape
 // checks the body against that shape.
 type v1Route struct {
 	method   string
 	pattern  string
 	required []string
 	optional []string
-	// repeatable is a query key allowed to carry more than one value.
-	repeatable string
 	// queryValue checks each value of a matched query key when set.
 	queryValue func(key, value string) bool
 	// body is one of the v1 body shapes for a route checked by its body, and
@@ -292,8 +290,7 @@ var v1Routes = []v1Route{
 	{
 		method:     http.MethodGet,
 		pattern:    "/storage/{storage}/usage",
-		optional:   []string{"path", "sort", "include", "tag", "size_band", "extension", "modified_at_gte", "modified_at_lt", "resolution"},
-		repeatable: "tag",
+		optional:   []string{"path", "sort", "include", "query", "resolution"},
 		queryValue: usageQueryValueAdmitted,
 		emptyBody:  true,
 	},
@@ -304,8 +301,7 @@ var v1Routes = []v1Route{
 	{
 		method:     http.MethodGet,
 		pattern:    "/machines/{machine_or_own}/usage",
-		optional:   []string{"path", "depth", "sort", "view", "include", "tag", "size_band", "extension", "modified_at_gte", "modified_at_lt", "resolution"},
-		repeatable: "tag",
+		optional:   []string{"path", "depth", "sort", "view", "include", "query", "resolution"},
 		queryValue: usageQueryValueAdmitted,
 		emptyBody:  true,
 	},
@@ -455,7 +451,7 @@ func v1Slug(segment string) bool {
 }
 
 // queryAdmitted reports whether a raw query carries the route's required keys
-// and only its allowed keys and values, each key once unless repeatable.
+// and only its allowed keys and values, each key once.
 func (route *v1Route) queryAdmitted(rawQuery string) bool {
 	values, err := url.ParseQuery(rawQuery)
 	if err != nil {
@@ -466,7 +462,7 @@ func (route *v1Route) queryAdmitted(rawQuery string) bool {
 		if !slices.Contains(route.required, key) && !slices.Contains(route.optional, key) {
 			return false
 		}
-		if len(list) != 1 && key != route.repeatable {
+		if len(list) != 1 {
 			return false
 		}
 		if route.queryValue != nil {
@@ -499,14 +495,11 @@ func usageQueryValueAdmitted(key, value string) bool {
 			}
 		}
 		return true
-	case "size_band":
-		return apiv1.UsageSizeBand(value).Valid()
-	case "tag":
-		tagKey, tagValue, found := strings.Cut(value, "=")
-		return found && v1TagKey.MatchString(tagKey) && utf8.ValidString(tagValue) && !strings.ContainsRune(tagValue, '\x00')
-	case "modified_at_gte", "modified_at_lt":
-		var timestamp wire.Time
-		return timestamp.UnmarshalText([]byte(value)) == nil
+	case "query":
+		// The server reads the query; the bridge checks its length, as
+		// UsageQueryParam gives it.
+		length := utf8.RuneCountInString(value)
+		return length >= 1 && length <= pathquery.MaxLength && utf8.ValidString(value)
 	default:
 		return true
 	}

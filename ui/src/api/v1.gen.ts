@@ -1899,6 +1899,28 @@ export interface components {
              *     `env:prod @task.exit-code:137,143 -stage:tmp size:>10GiB`. It is
              *     the only way to send a condition.
              *
+             *     Conditions separated by spaces must all hold. Each is
+             *     `FIELD:MATCH`, or a bare word, which searches the path, its
+             *     description and the text set on it.
+             *
+             *     - Fields: `KEY`, a tag's effective value, set or inherited;
+             *       `direct:KEY`, a tag set on the path; `@KEY`, an attribute;
+             *       `path`, `size` (the shown size), `file_size`, `on_disk`,
+             *       `files`, `modified`, `registered`, `refreshed` and `refresh`.
+             *       A built-in word used as a tag key is quoted: `"size":large`.
+             *     - Matches: `v`; `a,b`, any of them; `*`, any characters;
+             *       `KEY:*`, present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both
+             *       ends included. Sizes as `10GiB` (1024s) or `10GB` (1000s);
+             *       times as `now-90d`, `2026-01-31` (the UTC day) or an RFC 3339
+             *       instant.
+             *     - `-COND` leaves out what matches, so it keeps a path with no
+             *       value: `-area:work` keeps those with no `area`, and
+             *       `-owner:*` those with no owner.
+             *     - `a:x OR b:y`; beside other conditions, in parentheses:
+             *       `a:x (b:y OR c:z)`. `"..."` takes text to the letter.
+             *     - There is no `NOT`, `IN` or `has:`: write `-env:prod`,
+             *       `env:prod,dev` and `owner:*`.
+             *
              *     The full rules are in spec/api/schemas/PathFilter.md#query, beside this file.
              */
             query?: string;
@@ -2586,7 +2608,7 @@ export interface components {
          * @example name
          * @enum {string}
          */
-        EntrySort: "name" | "kind" | "size_bytes" | "file_count" | "last_modified_at" | "registered_at" | "issue" | "allocated_bytes" | "shown_bytes" | "tags";
+        EntrySort: "name" | "kind" | "size" | "file_size" | "on_disk" | "files" | "modified" | "registered" | "issue" | "tags";
         /** @description An unsigned live result identified by its requested URI. */
         PublicBucketUsage: {
             /** @description The provider URI including the requested prefix. */
@@ -3030,12 +3052,12 @@ export interface components {
             estimated_storage_cost: components["schemas"]["EstimatedStorageCost"];
         };
         /**
-         * @description Experimental. What `children`, at every level, and `classes` are ordered by. `size_bytes` puts the largest `subtree.size_bytes` first and `file_count` the largest `subtree.file_count`; `monthly_usd` puts the largest amount of `estimated_storage_cost` first. `allocated_bytes` uses the space on disk as `size_bytes` uses the length. A null comes after every figure, and a cost without an amount after every amount. `name` is the order of the paths, and of the classes' names with the null class last, comparing bytes: the bytes of a child's path, and its raw bytes where its `path` is null (`UsageAddress`). Items that are equal in the chosen figure are in the order of `name`.
-         * @default size_bytes
-         * @example size_bytes
+         * @description Experimental. What `children`, at every level, and `classes` are ordered by. `size`, the default, puts the largest shown figure first: the space on disk (`subtree.allocated_bytes`) in a Filesystem and the length (`subtree.size_bytes`) in a Bucket. `file_size` puts the largest length first in either, `on_disk` the largest space on disk, `files` the largest `subtree.file_count`, and `cost` the largest amount of `estimated_storage_cost`. A null comes after every figure, and a cost without an amount after every amount. `name` is the order of the paths, and of the classes' names with the null class last, comparing bytes: the bytes of a child's path, and its raw bytes where its `path` is null (`UsageAddress`). Items that are equal in the chosen figure are in the order of `name`. A response's name for a figure (`size_bytes`, `allocated_bytes`, `file_count`, `monthly_usd`) is `INVALID_REQUEST` with `details.field` `sort`, naming the word to write.
+         * @default size
+         * @example size
          * @enum {string}
          */
-        UsageSort: "size_bytes" | "allocated_bytes" | "file_count" | "monthly_usd" | "name";
+        UsageSort: "size" | "file_size" | "on_disk" | "files" | "cost" | "name";
         /**
          * @description Experimental. What a usage report is asked for besides the members it always has. `largest` asks for `PathUsage.largest`.
          * @example largest
@@ -3218,7 +3240,7 @@ export interface components {
             space?: components["schemas"]["MeasuredSpace"];
         };
         /**
-         * @description Experimental. A band of file sizes, by a key that does not change with how the band is shown: `empty` is the files of 0 bytes alone, `under_16_kib` those of 1 byte up to 16 KiB, `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib` from 1 MiB up to 64 MiB, and `64_mib_and_over` the rest; each band but the last ends before its upper size.
+         * @description Experimental. A band of file sizes, by a key that does not change with how the band is shown: `empty` is the files of 0 bytes alone, `under_16_kib` those of 1 byte up to 16 KiB, `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib` from 1 MiB up to 64 MiB, and `64_mib_and_over` the rest; each band but the last ends before its upper size. In a usage query (`UsageQueryParam`) the bands are `file_size:0`, `file_size:>0 file_size:<16KiB`, `file_size:>=16KiB file_size:<1MiB`, `file_size:>=1MiB file_size:<64MiB` and `file_size:>=64MiB`.
          * @enum {string}
          */
         UsageSizeBand: "empty" | "under_16_kib" | "16_kib_to_1_mib" | "1_mib_to_64_mib" | "64_mib_and_over";
@@ -6089,7 +6111,7 @@ export interface components {
         UsageDepthParam: number;
         /**
          * @description What to order `children`, at every level, and `classes` by; `UsageSort` says how each choice orders them.
-         * @example size_bytes
+         * @example size
          */
         UsageSortParam: components["schemas"]["UsageSort"];
         /**
@@ -6103,18 +6125,33 @@ export interface components {
          */
         MachinePathParam: string;
         /**
-         * @description Experimental.
-         *     Keep the files by their effective tags, each condition as
-         *     `KEY=VALUE` (`tag=project=atlas`), split at the first `=`: KEY
-         *     is a `Key` and VALUE a `TagValue`, by those grammars and no
-         *     other, so a value may hold any character a tag value may.
+         * @description Experimental. Which files the usage counts, as conditions in Varve's
+         *     search syntax (`PathFilter.query`), read for a file:
+         *     `project:atlas ext:bam file_size:>=1GiB modified:<now-90d`.
          *
-         *     The full rules are in spec/api/schemas/UsageTagFilterParam.md, beside this file.
-         * @example [
-         *       "project=atlas"
-         *     ]
+         *     Conditions separated by spaces must all hold; each is
+         *     `FIELD:MATCH`, and there is no free text.
+         *
+         *     - Fields: `KEY`, the tag's effective value at the file; `size`
+         *       (the shown size), `file_size`, `on_disk`, `modified` and `ext`,
+         *       the extension in lower case. A built-in word used as a tag key
+         *       is quoted: `"size":large`.
+         *     - Matches: `v`; `a,b`, any of them; `*`, any characters; `KEY:*`,
+         *       present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both ends
+         *       included. Sizes as `10GiB` (1024s) or `10GB` (1000s); times as
+         *       `now-90d`, `2026-01-31` (the UTC day) or an RFC 3339 instant,
+         *       its `+` sent as `%2B`.
+         *     - `-COND` leaves out what matches, so it keeps a file with no
+         *       value: `-owner:*` keeps the files no owner applies to, and
+         *       `-ext:*` those with no extension.
+         *     - `a:x OR b:y`; beside other conditions, in parentheses:
+         *       `ext:bam (owner:ana OR owner:bo)`. `"..."` takes text to the
+         *       letter.
+         *
+         *     The full rules are in spec/api/schemas/UsageQueryParam.md, beside this file.
+         * @example project:atlas ext:bam file_size:>=1GiB modified:<now-90d
          */
-        UsageTagFilterParam: string[];
+        UsageQueryParam: string;
         /**
          * @description Experimental. The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
          * @example [
@@ -6123,14 +6160,6 @@ export interface components {
          *     ]
          */
         UsageIncludeParam: components["schemas"]["UsagePart"][];
-        /** @description Experimental. Keep the files of one size band, by its key (`UsageSizeBandGroup.band`). */
-        UsageSizeBandParam: components["schemas"]["UsageSizeBand"];
-        /** @description Experimental. Keep the files of one extension, a label of `UsageParts.types`. Given empty, it keeps the files with no extension. */
-        UsageExtensionParam: string;
-        /** @description Experimental. Keep the files last modified at or after this instant, at or before the listing's end. A file with no modification time is kept by neither `modified_at_gte` nor `modified_at_lt`. */
-        UsageModifiedAtGteParam: components["schemas"]["TimestampInput"];
-        /** @description Experimental. Keep the files last modified before this instant. */
-        UsageModifiedAtLtParam: components["schemas"]["TimestampInput"];
         /** @description Experimental. The calendar unit of `UsageParts.timeline`'s bins. `auto`, the default, chooses the finest that shows the dates in a few dozen bins. */
         UsageResolutionParam: "auto" | "hour" | "day" | "week" | "month" | "quarter" | "year";
         /** @description What to order the paths by, as `PathQuery.sort` orders. Without it, path order. The order is settled over every path the request selects, after `under_path` and `nearest_descendants` have chosen them and before `limit` and `cursor` are applied: a page is a run of that one order, and no page is ordered by itself. Experimental. */
@@ -6723,7 +6752,7 @@ export interface operations {
                 depth?: components["parameters"]["UsageDepthParam"];
                 /**
                  * @description What to order `children`, at every level, and `classes` by; `UsageSort` says how each choice orders them.
-                 * @example size_bytes
+                 * @example size
                  */
                 sort?: components["parameters"]["UsageSortParam"];
                 /**
@@ -6936,7 +6965,7 @@ export interface operations {
                 depth?: components["parameters"]["UsageDepthParam"];
                 /**
                  * @description What to order `children`, at every level, and `classes` by; `UsageSort` says how each choice orders them.
-                 * @example size_bytes
+                 * @example size
                  */
                 sort?: components["parameters"]["UsageSortParam"];
                 /**
@@ -6953,26 +6982,33 @@ export interface operations {
                  */
                 include?: components["parameters"]["UsageIncludeParam"];
                 /**
-                 * @description Experimental.
-                 *     Keep the files by their effective tags, each condition as
-                 *     `KEY=VALUE` (`tag=project=atlas`), split at the first `=`: KEY
-                 *     is a `Key` and VALUE a `TagValue`, by those grammars and no
-                 *     other, so a value may hold any character a tag value may.
+                 * @description Experimental. Which files the usage counts, as conditions in Varve's
+                 *     search syntax (`PathFilter.query`), read for a file:
+                 *     `project:atlas ext:bam file_size:>=1GiB modified:<now-90d`.
                  *
-                 *     The full rules are in spec/api/schemas/UsageTagFilterParam.md, beside this file.
-                 * @example [
-                 *       "project=atlas"
-                 *     ]
+                 *     Conditions separated by spaces must all hold; each is
+                 *     `FIELD:MATCH`, and there is no free text.
+                 *
+                 *     - Fields: `KEY`, the tag's effective value at the file; `size`
+                 *       (the shown size), `file_size`, `on_disk`, `modified` and `ext`,
+                 *       the extension in lower case. A built-in word used as a tag key
+                 *       is quoted: `"size":large`.
+                 *     - Matches: `v`; `a,b`, any of them; `*`, any characters; `KEY:*`,
+                 *       present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both ends
+                 *       included. Sizes as `10GiB` (1024s) or `10GB` (1000s); times as
+                 *       `now-90d`, `2026-01-31` (the UTC day) or an RFC 3339 instant,
+                 *       its `+` sent as `%2B`.
+                 *     - `-COND` leaves out what matches, so it keeps a file with no
+                 *       value: `-owner:*` keeps the files no owner applies to, and
+                 *       `-ext:*` those with no extension.
+                 *     - `a:x OR b:y`; beside other conditions, in parentheses:
+                 *       `ext:bam (owner:ana OR owner:bo)`. `"..."` takes text to the
+                 *       letter.
+                 *
+                 *     The full rules are in spec/api/schemas/UsageQueryParam.md, beside this file.
+                 * @example project:atlas ext:bam file_size:>=1GiB modified:<now-90d
                  */
-                tag?: components["parameters"]["UsageTagFilterParam"];
-                /** @description Experimental. Keep the files of one size band, by its key (`UsageSizeBandGroup.band`). */
-                size_band?: components["parameters"]["UsageSizeBandParam"];
-                /** @description Experimental. Keep the files of one extension, a label of `UsageParts.types`. Given empty, it keeps the files with no extension. */
-                extension?: components["parameters"]["UsageExtensionParam"];
-                /** @description Experimental. Keep the files last modified at or after this instant, at or before the listing's end. A file with no modification time is kept by neither `modified_at_gte` nor `modified_at_lt`. */
-                modified_at_gte?: components["parameters"]["UsageModifiedAtGteParam"];
-                /** @description Experimental. Keep the files last modified before this instant. */
-                modified_at_lt?: components["parameters"]["UsageModifiedAtLtParam"];
+                query?: components["parameters"]["UsageQueryParam"];
                 /** @description Experimental. The calendar unit of `UsageParts.timeline`'s bins. `auto`, the default, chooses the finest that shows the dates in a few dozen bins. */
                 resolution?: components["parameters"]["UsageResolutionParam"];
             };
@@ -7261,7 +7297,7 @@ export interface operations {
                 include?: "conventions";
                 /** @description With `view=status`: limit the examples to one place and what is under it, as JSON (`RecordScope`), by exact identity: the client resolves what a person typed before it asks, as it does for `location`. Implies conventions. Experimental. */
                 under?: string;
-                /** @description With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, read as `UsageTagFilterParam` reads a repeated `tag` and so as `TagFilter` matches: KEY is a `Key` and VALUE a `TagValue`, by those grammars and no other, the values given for one key are alternatives, and every key given must be matched. `KEY=`, which only the usage takes, is `INVALID_REQUEST` here with `details.field` `tag`. Implies conventions. Experimental. */
+                /** @description With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, split at the first `=`, as `TagFilter` matches: KEY is a `Key` and VALUE a non-empty `TagValue`, by those grammars and no other, the values given for one key are alternatives, and every key given must be matched. Any other condition is `INVALID_REQUEST` with `details.field` `tag`. Implies conventions. Experimental. */
                 tag?: string[];
             };
             header?: never;
@@ -7412,7 +7448,7 @@ export interface operations {
                 depth?: components["parameters"]["UsageDepthParam"];
                 /**
                  * @description What to order `children`, at every level, and `classes` by; `UsageSort` says how each choice orders them.
-                 * @example size_bytes
+                 * @example size
                  */
                 sort?: components["parameters"]["UsageSortParam"];
                 /**
@@ -7429,26 +7465,33 @@ export interface operations {
                  */
                 include?: components["parameters"]["UsageIncludeParam"];
                 /**
-                 * @description Experimental.
-                 *     Keep the files by their effective tags, each condition as
-                 *     `KEY=VALUE` (`tag=project=atlas`), split at the first `=`: KEY
-                 *     is a `Key` and VALUE a `TagValue`, by those grammars and no
-                 *     other, so a value may hold any character a tag value may.
+                 * @description Experimental. Which files the usage counts, as conditions in Varve's
+                 *     search syntax (`PathFilter.query`), read for a file:
+                 *     `project:atlas ext:bam file_size:>=1GiB modified:<now-90d`.
                  *
-                 *     The full rules are in spec/api/schemas/UsageTagFilterParam.md, beside this file.
-                 * @example [
-                 *       "project=atlas"
-                 *     ]
+                 *     Conditions separated by spaces must all hold; each is
+                 *     `FIELD:MATCH`, and there is no free text.
+                 *
+                 *     - Fields: `KEY`, the tag's effective value at the file; `size`
+                 *       (the shown size), `file_size`, `on_disk`, `modified` and `ext`,
+                 *       the extension in lower case. A built-in word used as a tag key
+                 *       is quoted: `"size":large`.
+                 *     - Matches: `v`; `a,b`, any of them; `*`, any characters; `KEY:*`,
+                 *       present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both ends
+                 *       included. Sizes as `10GiB` (1024s) or `10GB` (1000s); times as
+                 *       `now-90d`, `2026-01-31` (the UTC day) or an RFC 3339 instant,
+                 *       its `+` sent as `%2B`.
+                 *     - `-COND` leaves out what matches, so it keeps a file with no
+                 *       value: `-owner:*` keeps the files no owner applies to, and
+                 *       `-ext:*` those with no extension.
+                 *     - `a:x OR b:y`; beside other conditions, in parentheses:
+                 *       `ext:bam (owner:ana OR owner:bo)`. `"..."` takes text to the
+                 *       letter.
+                 *
+                 *     The full rules are in spec/api/schemas/UsageQueryParam.md, beside this file.
+                 * @example project:atlas ext:bam file_size:>=1GiB modified:<now-90d
                  */
-                tag?: components["parameters"]["UsageTagFilterParam"];
-                /** @description Experimental. Keep the files of one size band, by its key (`UsageSizeBandGroup.band`). */
-                size_band?: components["parameters"]["UsageSizeBandParam"];
-                /** @description Experimental. Keep the files of one extension, a label of `UsageParts.types`. Given empty, it keeps the files with no extension. */
-                extension?: components["parameters"]["UsageExtensionParam"];
-                /** @description Experimental. Keep the files last modified at or after this instant, at or before the listing's end. A file with no modification time is kept by neither `modified_at_gte` nor `modified_at_lt`. */
-                modified_at_gte?: components["parameters"]["UsageModifiedAtGteParam"];
-                /** @description Experimental. Keep the files last modified before this instant. */
-                modified_at_lt?: components["parameters"]["UsageModifiedAtLtParam"];
+                query?: components["parameters"]["UsageQueryParam"];
                 /** @description Experimental. The calendar unit of `UsageParts.timeline`'s bins. `auto`, the default, chooses the finest that shows the dates in a few dozen bins. */
                 resolution?: components["parameters"]["UsageResolutionParam"];
             };

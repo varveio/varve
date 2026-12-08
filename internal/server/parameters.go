@@ -46,16 +46,8 @@ var queryParameters = map[string][]string{
 // usageQueryParameters are the parameters getUsage and
 // getMachineUsage share.
 var usageQueryParameters = []string{
-	"path", "depth", "sort", "view", "include",
-	"tag", "size_band", "extension", "modified_at_gte", "modified_at_lt", "resolution",
+	"path", "depth", "sort", "view", "include", "query", "resolution",
 }
-
-// singleValueQueryParameters are the query parameters refused when given
-// more than once. Each has a Bind method, which the oapi-codegen runtime
-// calls with the first value, dropping the rest, where it refuses any other
-// single value given more than once. A new TimestampInput query parameter
-// must be added here.
-var singleValueQueryParameters = []string{"modified_at_gte", "modified_at_lt"}
 
 func (mux parameterRouter) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
 	allowed := queryParameters[pattern]
@@ -66,13 +58,9 @@ func (mux parameterRouter) HandleFunc(pattern string, handler func(http.Response
 				invalidRequest(w, r, err)
 				return
 			}
-			for name, values := range params {
+			for name := range params {
 				if !slices.Contains(allowed, name) {
 					writeError(w, apierr.New(apierr.CodeInvalidRequest, "unknown query parameter", map[string]any{"field": name}))
-					return
-				}
-				if len(values) > 1 && slices.Contains(singleValueQueryParameters, name) {
-					writeError(w, apierr.New(apierr.CodeInvalidRequest, "query parameter given more than once", map[string]any{"field": name}))
 					return
 				}
 			}

@@ -35,7 +35,7 @@ func TestNamesOnlyInventoryEntryPages(t *testing.T) {
 	}
 
 	for _, direction := range []apiv1.Direction{apiv1.DirectionAsc, apiv1.DirectionDesc} {
-		params := apiv1.ListEntriesParams{Source: new(apiv1.SourceInventory), Limit: new(1), Sort: new(apiv1.EntrySortSizeBytes), Direction: &direction}
+		params := apiv1.ListEntriesParams{Source: new(apiv1.SourceInventory), Limit: new(1), Sort: new(apiv1.EntrySortFileSize), Direction: &direction}
 		for _, name := range []string{"empty", "a.txt"} {
 			response, err := record.client.ListEntriesWithResponse(ctx, id.String(), &params)
 			if err != nil {

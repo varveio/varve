@@ -63,16 +63,14 @@ get:
     - name: tag
       in: query
       x-experimental: true
-      # UsageTagFilterParam rules: spec/api/schemas/UsageTagFilterParam.md
       description: >-
         With `view=status`: limit the examples to the registered
         paths whose effective tags match, each condition as
-        `KEY=VALUE`, read as `UsageTagFilterParam` reads a
-        repeated `tag` and so as `TagFilter` matches: KEY is a `Key`
-        and VALUE a `TagValue`, by those grammars and no other, the
-        values given for one key are alternatives, and every key
-        given must be matched. `KEY=`, which only the usage
-        takes, is `INVALID_REQUEST` here with `details.field` `tag`.
+        `KEY=VALUE`, split at the first `=`, as `TagFilter` matches:
+        KEY is a `Key` and VALUE a non-empty `TagValue`, by those
+        grammars and no other, the values given for one key are
+        alternatives, and every key given must be matched. Any other
+        condition is `INVALID_REQUEST` with `details.field` `tag`.
         Implies conventions. Experimental.
       style: form
       explode: true

@@ -52,14 +52,13 @@ besides these, each the member of the answer that has the name
 of the token which asks for it (`UsagePart`, `UsageParts`):
 `include=tags,timeline` adds `tags` and `timeline`, and nothing
 is counted for a part not asked for, which the answer does not
-have. Asking for a part changes no other member. The filters
-`tag`, `size_band`, `extension`, `modified_at_gte` and
-`modified_at_lt` keep the files that match every one of them
-given; one not given keeps every file. Every
-count, size and cost of the answer is then of the files they
-keep, but for what the listing says whatever the filters keep:
+have. Asking for a part changes no other member. `query`
+keeps the files that meet it (`UsageQueryParam`); absent, it keeps
+every file. Every count, size and cost of the answer is then of
+the files it keeps, but for what the listing says whatever the
+query keeps:
 `inventory_id`, `observed_at`, `coverage`, `unread_entries`,
 `unread_entries_only`, `kind`, `entry`, and the parts
 `unfiltered`, `kinds` and `space`. A path of a Bucket that names
-one object (`kind`) takes neither: with a part or a filter it
+one object (`kind`) takes neither: with a part or a query it
 is `INVALID_PATH`.

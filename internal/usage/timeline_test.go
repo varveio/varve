@@ -25,8 +25,11 @@ func timeline(t *testing.T, request Request, rows ...testRow) Result {
 		}
 
 		modified := time.UnixMicro(*item.LastModified)
-		filter := request.Filter
-		if modified.After(published) || (filter.ModifiedFrom != nil && modified.Before(*filter.ModifiedFrom)) || (filter.ModifiedBefore != nil && !modified.Before(*filter.ModifiedBefore)) {
+		var window Range[time.Time]
+		if request.Filter.Modified != nil {
+			window = *request.Filter.Modified
+		}
+		if modified.After(published) || (window.GTE != nil && modified.Before(*window.GTE)) || (window.LT != nil && !modified.Before(*window.LT)) {
 			continue
 		}
 
@@ -110,7 +113,7 @@ func TestTimelineZoomsIntoAFilteredRange(t *testing.T) {
 	rows := []testRow{row("a", 1, 40*day, ""), row("b", 1, 400*day, ""), row("c", 1, 800*day, "")}
 	from, before := time.Date(2025, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2025, 11, 1, 0, 0, 0, 0, time.UTC)
 
-	result := timeline(t, Request{Parts: AllParts, Filter: Filter{ModifiedFrom: &from, ModifiedBefore: &before}}, rows...)
+	result := timeline(t, Request{Parts: AllParts, Filter: Filter{Modified: &Range[time.Time]{GTE: &from, LT: &before}}}, rows...)
 
 	bins := result.Timeline.Bins
 	if result.Timeline.Resolution != ResolutionDay || len(bins) != 31 || result.Total.Objects != 1 {
@@ -133,7 +136,7 @@ func TestTimelineShowsAnOldFilteredWindowByTheDay(t *testing.T) {
 	rows := []testRow{row("a", 1, 7*24*time.Hour, ""), row("b", 1, time.Hour, "")}
 	before := published.Add(-6 * 24 * time.Hour).Truncate(time.Hour)
 
-	result := timeline(t, Request{Parts: AllParts, Resolution: ResolutionHour, Filter: Filter{ModifiedBefore: &before}}, rows...)
+	result := timeline(t, Request{Parts: AllParts, Resolution: ResolutionHour, Filter: Filter{Modified: &Range[time.Time]{LT: &before}}}, rows...)
 
 	if result.Timeline.Resolution != ResolutionDay || result.Timeline.Older != (Measure{}) {
 		t.Fatalf("resolution = %v, older = %+v", result.Timeline.Resolution, result.Timeline.Older)
@@ -154,7 +157,7 @@ func TestTimelineCountsOnlyWholeBinsAtTheOldestDay(t *testing.T) {
 func TestTimelineKeepsAutoWithinItsBinsWhenTheFilterSetsTheStart(t *testing.T) {
 	from := time.Date(1930, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	result := timeline(t, Request{Parts: AllParts, Filter: Filter{ModifiedFrom: &from}}, row("a", 1, published.Sub(from), ""), row("b", 1, 0, ""))
+	result := timeline(t, Request{Parts: AllParts, Filter: Filter{Modified: &Range[time.Time]{GTE: &from}}}, row("a", 1, published.Sub(from), ""), row("b", 1, 0, ""))
 
 	if len(result.Timeline.Bins) > autoBins || result.Timeline.Older.Objects != 1 {
 		t.Fatalf("%d bins, older %+v", len(result.Timeline.Bins), result.Timeline.Older)
@@ -165,8 +168,8 @@ func TestModificationBoundsBetweenMicrosecondsKeepTheirRange(t *testing.T) {
 	at := published.Add(-24 * time.Hour)
 	before := at.Add(time.Nanosecond)
 
-	kept := timeline(t, Request{Parts: AllParts, Filter: Filter{ModifiedBefore: &before}}, row("a", 1, 24*time.Hour, ""))
-	dropped := timeline(t, Request{Parts: AllParts, Filter: Filter{ModifiedFrom: &before}}, row("a", 1, 24*time.Hour, ""))
+	kept := timeline(t, Request{Parts: AllParts, Filter: Filter{Modified: &Range[time.Time]{LT: &before}}}, row("a", 1, 24*time.Hour, ""))
+	dropped := timeline(t, Request{Parts: AllParts, Filter: Filter{Modified: &Range[time.Time]{GTE: &before}}}, row("a", 1, 24*time.Hour, ""))
 
 	if kept.Total.Objects != 1 || dropped.Total.Objects != 0 {
 		t.Fatalf("before kept %d, from kept %d", kept.Total.Objects, dropped.Total.Objects)

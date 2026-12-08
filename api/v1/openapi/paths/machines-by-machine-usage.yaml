@@ -25,11 +25,7 @@ get:
     - $ref: '../components/parameters.yaml#/UsageSortParam'
     - $ref: '../components/parameters.yaml#/UsageViewParam'
     - $ref: '../components/parameters.yaml#/UsageIncludeParam'
-    - $ref: '../components/parameters.yaml#/UsageTagFilterParam'
-    - $ref: '../components/parameters.yaml#/UsageSizeBandParam'
-    - $ref: '../components/parameters.yaml#/UsageExtensionParam'
-    - $ref: '../components/parameters.yaml#/UsageModifiedAtGteParam'
-    - $ref: '../components/parameters.yaml#/UsageModifiedAtLtParam'
+    - $ref: '../components/parameters.yaml#/UsageQueryParam'
     - $ref: '../components/parameters.yaml#/UsageResolutionParam'
   responses:
     '200':

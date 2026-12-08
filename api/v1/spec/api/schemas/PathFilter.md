@@ -59,14 +59,19 @@ or `FIELD:MATCH`:
 | `"key"`, `direct:"key"` | a tag whose key is a reserved word | text | as `key` and `direct:key` |
 
 A key is in the `Key` grammar. Keys are lower-case: an item that starts
-with letters, digits, `.`, `_` or `-`, holds a capital before its first
+with ASCII letters, digits, `.`, `_` or `-`, holds a capital before its first
 `:` and would be a condition in lower case is refused, as `Env:prod`;
 quote it, as `"Env:prod"`, to search for the text. Values keep their
 letter case.
 
 The reserved words are `path`, `size`, `file_size`, `on_disk`, `files`,
-`modified`, `registered`, `refreshed`, `refresh`, `direct`, `cost`, `is`
-and `has`. `cost`, `is` and `has` name nothing yet and are refused.
+`modified`, `registered`, `refreshed`, `refresh`, `ext`, `direct`,
+`cost`, `is` and `has`. `cost`, `is` and `has` name nothing yet and are
+refused. `ext` is a file's extension, which a usage report's `query`
+reads ([UsageQueryParam](UsageQueryParam.md)), with the same syntax and
+the fields of a file; a paths query refuses it, as `ext: is a file's
+extension, read in a usage report's query; quote it, as "ext":…, for the
+tag`.
 The response's names for the figures are refused too, each with the word
 to write: `shown_bytes` (`size`), `size_bytes` (`file_size`),
 `allocated_bytes` (`on_disk`), `file_count` (`files`),
@@ -85,9 +90,12 @@ A match is:
 - `VALUE`, or `VALUE,VALUE,…`, one of which the field has. An unquoted
   `*` in a value matches any characters, `/` included; a value that is
   `*` alone means the field is present. `FIELD:*` is presence for every
-  field but `refresh`. Only `refresh` and `path` take a list among the
-  built-in fields; sizes, counts and times take one value, a comparison
-  or a range.
+  field but `refresh`. Among the built-in fields, only `refresh` and
+  `path` take a list in a paths query, and `ext` in a usage report's
+  query; sizes, counts and times take one value, a comparison or a
+  range. `path` and `ext` take values and `*` patterns alone: a
+  comparison or a range is refused, as `path takes text or a pattern,
+  not a comparison`.
 - `>VALUE`, `>=VALUE`, `<VALUE` or `<=VALUE`, and `LOW..HIGH`, both ends
   included. On a tag, a bound that reads as a number and is not quoted
   meets only values that read as numbers, compared as numbers; any

@@ -11,18 +11,24 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
 )
 
-// goldenPath is the table of queries the UI's tokenizer is checked
-// against too (ui/src/record/query.test.ts).
-const goldenPath = "../../api/v1/spec/api/filter-query.golden.json"
+// goldenPath and fileGoldenPath are the tables of paths queries and of a
+// usage report's queries, which the UI's tokenizer is checked against
+// too (ui/src/record/query.test.ts).
+const (
+	goldenPath     = "../../api/v1/spec/api/filter-query.golden.json"
+	fileGoldenPath = "../../api/v1/spec/api/usage-query.golden.json"
+)
 
-var update = flag.Bool("update", false, "rewrite the words, tokens and filters of "+goldenPath)
+var update = flag.Bool("update", false, "rewrite the words, tokens and filters of the golden tables")
 
 // golden is the table: the reserved words of a query, sorted, which the
 // UI's list of them is checked against, and the queries. words is
@@ -74,6 +80,7 @@ type goldenFilter struct {
 	LastModifiedAt    *goldenRange[time.Time] `json:"last_modified_at,omitempty"`
 	RegisteredAt      *goldenRange[time.Time] `json:"registered_at,omitempty"`
 	ObservedAt        *goldenRange[time.Time] `json:"observed_at,omitempty"`
+	Extensions        []string                `json:"extensions,omitempty"`
 	MatchesNothing    bool                    `json:"matches_nothing,omitempty"`
 	Condition         string                  `json:"condition,omitempty"`
 }
@@ -121,9 +128,9 @@ type goldenFacts struct {
 	Refresh        string     `json:"refresh"`
 }
 
-func readGolden(t testing.TB) golden {
+func readGolden(t testing.TB, path string) golden {
 	t.Helper()
-	data, err := os.ReadFile(goldenPath)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,36 +142,53 @@ func readGolden(t testing.TB) golden {
 	return table
 }
 
-// TestQueryGolden checks each query of the shared table: where it is
-// refused, its top-level items, what it lowers to, and which paths it
-// matches; and the table's reserved words.
+// TestQueryGolden checks each query of the shared table of paths
+// queries: where it is refused, its top-level items, what it lowers to,
+// and which paths it matches; and the table's reserved words.
 func TestQueryGolden(t *testing.T) {
-	table := readGolden(t)
-	for index := range table.Rows {
-		row := &table.Rows[index]
-		t.Run(row.Query, func(t *testing.T) { checkGolden(t, table.Now, row) })
+	checkGoldenTable(t, goldenPath, pathsTable)
+}
+
+// TestFileQueryGolden checks each query of the shared table of a usage
+// report's queries: where it is refused, its top-level items and what it
+// lowers to.
+func TestFileQueryGolden(t *testing.T) {
+	checkGoldenTable(t, fileGoldenPath, filesTable)
+}
+
+// checkGoldenTable checks each row of the golden table at path, of
+// queries of the table in, or with -update rewrites its tokens and
+// filters, and the words of the paths queries' table.
+func checkGoldenTable(t *testing.T, path string, in table) {
+	golden := readGolden(t, path)
+	for index := range golden.Rows {
+		row := &golden.Rows[index]
+		t.Run(row.Query, func(t *testing.T) { checkGolden(t, golden.Now, row, in) })
 	}
+	// The words are of both tables, and listed once, with the paths queries.
 	words := slices.Sorted(maps.Keys(builtins))
-	if !*update && !slices.Equal(words, table.Words) {
-		t.Errorf("the reserved words are %q, the table has %q", words, table.Words)
+	if path == goldenPath && !*update && !slices.Equal(words, golden.Words) {
+		t.Errorf("the reserved words are %q, the table has %q", words, golden.Words)
 	}
 
 	if *update {
-		table.Words = words
-		data, err := json.MarshalIndent(table, "", " ")
+		if path == goldenPath {
+			golden.Words = words
+		}
+		data, err := json.MarshalIndent(golden, "", " ")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(goldenPath, append(data, '\n'), 0o644); err != nil {
+		if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-// checkGolden checks one row of the table, or with -update rewrites its
+// checkGolden checks one row of a table, or with -update rewrites its
 // tokens and filter.
-func checkGolden(t *testing.T, now time.Time, row *goldenRow) {
-	query, err := Parse(row.Query, now)
+func checkGolden(t *testing.T, now time.Time, row *goldenRow, in table) {
+	filter, query, err := readAs(row.Query, now, in)
 	if row.Error != nil {
 		var invalid *Error
 		if !errors.As(err, &invalid) {
@@ -179,8 +203,7 @@ func checkGolden(t *testing.T, now time.Time, row *goldenRow) {
 		t.Fatal(err)
 	}
 
-	tokens := topTokens(t, row.Query)
-	filter := lowered(query)
+	tokens := topTokens(t, row.Query, in)
 	if *update {
 		row.Tokens, row.Filter = tokens, filter
 	} else {
@@ -201,11 +224,38 @@ func checkGolden(t *testing.T, now time.Time, row *goldenRow) {
 	}
 }
 
+// readAs reads text as a query of the table in, into what the table
+// shows of it; query is the paths query, which the table's paths are
+// checked against.
+func readAs(text string, now time.Time, in table) (filter *goldenFilter, query Query, err error) {
+	if in == pathsTable {
+		query, err = Parse(text, now)
+		return lowered(query), query, err
+	}
+
+	files, err := ParseFiles(text, now)
+	filter = &goldenFilter{
+		EffectiveTags:  files.Tags,
+		MissingTags:    files.Missing,
+		ShownBytes:     rangeOf(files.Size.GTE, files.Size.LT, files.Size.Given),
+		SizeBytes:      rangeOf(files.FileSize.GTE, files.FileSize.LT, files.FileSize.Given),
+		AllocatedBytes: rangeOf(files.OnDisk.GTE, files.OnDisk.LT, files.OnDisk.Given),
+		LastModifiedAt: rangeOf(files.Modified.GTE, files.Modified.LT, files.Modified.Given),
+		Extensions:     files.Ext,
+		MatchesNothing: files.MatchesNothing,
+	}
+	if files.Condition != nil {
+		filter.Condition = printed(files.Condition)
+	}
+
+	return filter, Query{}, err
+}
+
 // topTokens are the items of the query's top level, their offsets in
 // characters; a top level joined by OR is one group.
-func topTokens(t *testing.T, text string) []goldenToken {
+func topTokens(t *testing.T, text string, in table) []goldenToken {
 	t.Helper()
-	top, err := parse(text)
+	top, err := parse(text, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,13 +434,16 @@ func TestOtherDialectsPointToTheSyntax(t *testing.T) {
 	}
 }
 
-// FuzzParse reads any UTF-8 text without panicking: a query it reads
-// prints and is checked without panicking, and one it refuses is refused
-// by an *Error at a span of the text, on rune boundaries with start
-// before end, or at no position (-1).
+// FuzzParse reads any UTF-8 text as a paths query and as a usage
+// report's without panicking: a query it reads prints and is checked
+// without panicking, and one it refuses is refused by an *Error at a span
+// of the text, on rune boundaries with start before end, or at no
+// position (-1).
 func FuzzParse(f *testing.F) {
-	for _, row := range readGolden(f).Rows {
-		f.Add(row.Query)
+	for _, path := range []string{goldenPath, fileGoldenPath} {
+		for _, row := range readGolden(f, path).Rows {
+			f.Add(row.Query)
+		}
 	}
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 	f.Fuzz(func(t *testing.T, text string) {
@@ -399,25 +452,40 @@ func FuzzParse(f *testing.F) {
 			t.Skip()
 		}
 		query, err := Parse(text, now)
-		if err == nil {
-			if query.Condition != nil {
-				_ = printed(query.Condition)
-				query.Condition.Matches(storage.ConditionRow{})
-			}
-			return
+		if err == nil && query.Condition != nil {
+			_ = printed(query.Condition)
+			query.Condition.Matches(storage.ConditionRow{})
 		}
-		var invalid *Error
-		if !errors.As(err, &invalid) {
-			t.Fatalf("%q: %T %v, want an *Error", text, err, err)
+		checkRefusal(t, text, err)
+
+		files, err := ParseFiles(text, now)
+		if err == nil && files.Condition != nil {
+			_ = printed(files.Condition)
+			files.Condition.MatchesFile(usage.FileRow{})
 		}
-		if invalid.start == -1 && invalid.end == -1 {
-			return
-		}
-		start, end := invalid.start, invalid.end
-		if start < 0 || start > end || end > len(text) || !runeBoundary(text, start) || !runeBoundary(text, end) {
-			t.Fatalf("%q: refused at %d..%d (%s)", text, start, end, invalid.message)
-		}
+		checkRefusal(t, text, err)
 	})
+}
+
+// checkRefusal checks that err, a refusal of text or nil, is an *Error at
+// a span of the text, on rune boundaries with start before end, or at no
+// position (-1).
+func checkRefusal(t *testing.T, text string, err error) {
+	t.Helper()
+	if err == nil {
+		return
+	}
+	var invalid *Error
+	if !errors.As(err, &invalid) {
+		t.Fatalf("%q: %T %v, want an *Error", text, err, err)
+	}
+	if invalid.start == -1 && invalid.end == -1 {
+		return
+	}
+	start, end := invalid.start, invalid.end
+	if start < 0 || start > end || end > len(text) || !runeBoundary(text, start) || !runeBoundary(text, end) {
+		t.Fatalf("%q: refused at %d..%d (%s)", text, start, end, invalid.message)
+	}
 }
 
 // runeBoundary says whether at is where a rune of text starts or text ends.
@@ -459,5 +527,94 @@ func TestRefreshedPointsToRefreshForAStateOnly(t *testing.T) {
 		if !errors.As(err, &invalid) || invalid.message != want {
 			t.Errorf("%s: got %v, want %q", query, err, want)
 		}
+	}
+}
+
+// TestEveryWordIsReadOrRefusedInEachTable reads each reserved word as a
+// field of a paths query and of a usage report's: in each it is read, or
+// refused at its head with a sentence that names it. The table below
+// lists every word, so one added for one table is decided for the other.
+func TestEveryWordIsReadOrRefusedInEachTable(t *testing.T) {
+	// reads says whether a paths query and a usage report's read a word.
+	reads := map[string][2]bool{
+		"path": {true, false}, "size": {true, true}, "file_size": {true, true}, "on_disk": {true, true},
+		"files": {true, false}, "modified": {true, true}, "registered": {true, false}, "refreshed": {true, false},
+		"refresh": {true, false}, "ext": {false, true},
+		"direct": {}, "cost": {}, "is": {}, "has": {},
+		"shown_bytes": {}, "size_bytes": {}, "allocated_bytes": {}, "file_count": {}, "last_modified_at": {},
+		"registered_at": {}, "observed_at": {}, "file-size": {}, "on-disk": {},
+	}
+	for word := range builtins {
+		if _, listed := reads[word]; !listed {
+			t.Errorf("%s is not in the table", word)
+		}
+	}
+	for word, read := range reads {
+		for in, name := range []string{"a paths query", "a usage report's query"} {
+			_, err := lower(word+":*", time.Now(), table(in))
+			var invalid *Error
+			refused := errors.As(err, &invalid) && invalid.start == 0 && invalid.end == len(word)+1
+			switch {
+			case refused == read[in]:
+				t.Errorf("%s in %s: read %t, got %v", word, name, read[in], err)
+			case refused && !strings.Contains(invalid.message, word):
+				t.Errorf("%s in %s: refused with %q, which does not name it", word, name, invalid.message)
+			}
+		}
+	}
+}
+
+// TestFileQueryRefusesWhatAFileHasNot refuses in a usage report's query
+// the fields of a registered path, and free text, saying where each is
+// read.
+func TestFileQueryRefusesWhatAFileHasNot(t *testing.T) {
+	for query, want := range map[string]string{
+		"sigma":              "free text is not read for files; write a condition, as ext:bam",
+		"-tmp":               "free text is not read for files; write a condition, as ext:bam",
+		"path:runs/*":        "path: is not read for files; the request's path says where to look",
+		"files:>10":          "files: counts a path's files; each row here is one file",
+		"registered:>now-1d": "registered: is of a registered path, not of a file; it is read in a paths query",
+		"direct:owner:ana":   "direct: is of a registered path; for a file write KEY:…, the tag that applies to it",
+		`direct:"ext":bam`:   "direct: is of a registered path; for a file write KEY:…, the tag that applies to it",
+		"@task.exit-code:1":  "an attribute is set on a registered path; a file has none",
+		"ext:>b":             "ext takes text or a pattern, not a comparison",
+		// A response's name points to a word the query reads, and a hint
+		// offers no free text.
+		"file_count:>10":     "file_count is the response's name for files; files: counts a path's files; each row here is one file",
+		"registered_at:<now": "registered_at is the response's name for registered; registered: is of a registered path, not of a file; it is read in a paths query",
+		"observed_at:*":      "observed_at is the response's name for refreshed; refreshed: is of a registered path, not of a file; it is read in a paths query",
+		"size_bytes:>1":      "size_bytes is the response's name; in a query write file_size",
+		"Ext:bam":            "keys are lower-case: write ext:bam",
+		// A hint offers no term a file's query refuses: it gives that
+		// term's refusal instead.
+		"PATH:x":           "path: is not read for files; the request's path says where to look",
+		"-FILES:>10":       "files: counts a path's files; each row here is one file",
+		"Registered:*":     "registered: is of a registered path, not of a file; it is read in a paths query",
+		"Direct:owner:ana": "direct: is of a registered path; for a file write KEY:…, the tag that applies to it",
+		"@Task:1":          "an attribute is set on a registered path; a file has none",
+		"direct:ana":       `direct: is of a registered path; for a file write KEY:…, the tag that applies to it; quote it, as "direct":…, for the tag`,
+		"path IN (a, b)":   "path: is not read for files; the request's path says where to look",
+		"files IN (1, 2)":  "files: counts a path's files; each row here is one file",
+		"NOT path:x":       "path: is not read for files; the request's path says where to look",
+		// Nor one it refuses on its value; a capital is still named.
+		"Ext:>b":       "keys are lower-case, as ext:; ext takes text or a pattern, not a comparison",
+		"NOT ext:>b":   "ext takes text or a pattern, not a comparison",
+		"Modified:abc": `keys are lower-case, as modified:; modified is a built-in field; for a tag named modified, write "modified":abc`,
+		// ext:a,>b is read: >b is the text of an extension.
+		"ext IN (a, >b)":      "a field's values follow a colon, joined by commas: write ext:a,>b",
+		"Size:1..":            "keys are lower-case, as size:; a value is missing",
+		"ext:bam or ext:cram": "write OR and AND in capitals, and - before a condition to leave it out",
+		"NOT ext:bam":         "to leave a condition out, write - before it: -ext:bam",
+		"owner IN (ana, bo)":  "a field's values follow a colon, joined by commas: write owner:ana,bo",
+	} {
+		_, err := ParseFiles(query, time.Now())
+		var invalid *Error
+		if !errors.As(err, &invalid) || invalid.message != want {
+			t.Errorf("%s: got %v, want %q", query, err, want)
+		}
+	}
+	_, err := Parse("ext:bam", time.Now())
+	if want := `ext: is a file's extension, read in a usage report's query; quote it, as "ext":…, for the tag`; err == nil || err.Error() != want {
+		t.Errorf("ext:bam in a paths query: got %v, want %q", err, want)
 	}
 }

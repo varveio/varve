@@ -646,19 +646,19 @@ func parityCases() []parityCase {
 	return []parityCase{
 		{name: "everything"},
 		{name: "scope", scope: "logs/"},
-		{name: "size", filter: Filter{Size: pointer("1-64 MiB")}, where: "size >= 1048576 AND size < 67108864"},
+		{name: "size", filter: Filter{FileSize: &Range[int64]{GTE: pointer(int64(1 << 20)), LT: pointer(int64(64 << 20))}}, where: "size >= 1048576 AND size < 67108864"},
 		{name: "modified", filter: modifiedFilter(30, 10), where: modifiedWhere(30, 10)},
-		{name: "type", filter: Filter{Type: pointer("log")}, where: `lower(regexp_extract(leaf, '\.([A-Za-z0-9]{1,8})(\.(gz|zst|bz2|xz|snappy))?$', 1)) = 'log'`},
+		{name: "type", filter: Filter{Types: []string{"log"}}, where: `lower(regexp_extract(leaf, '\.([A-Za-z0-9]{1,8})(\.(gz|zst|bz2|xz|snappy))?$', 1)) = 'log'`},
 	}
 }
 
 // modifiedFilter keeps objects modified from fromDays up to beforeDays days before
 // the run, and modifiedWhere is the same range in SQL.
 func modifiedFilter(fromDays, beforeDays int) Filter {
-	return Filter{
-		ModifiedFrom:   pointer(published.AddDate(0, 0, -fromDays)),
-		ModifiedBefore: pointer(published.AddDate(0, 0, -beforeDays)),
-	}
+	return Filter{Modified: &Range[time.Time]{
+		GTE: pointer(published.AddDate(0, 0, -fromDays)),
+		LT:  pointer(published.AddDate(0, 0, -beforeDays)),
+	}}
 }
 
 func modifiedWhere(fromDays, beforeDays int) string {
@@ -711,7 +711,7 @@ func TestDuckDBParity(t *testing.T) {
 		// refresh's rules, which internal/service's usage report tests check
 		// against a refresh; a filter that keeps every file of the fixture,
 		// all written before the run, leaves the files alone here.
-		everyFile := parityCase{filter: Filter{ModifiedBefore: pointer(input.run.PublishedAt.Add(time.Microsecond))}, where: "age_days >= 0"}
+		everyFile := parityCase{filter: Filter{Modified: &Range[time.Time]{LT: pointer(input.run.PublishedAt.Add(time.Microsecond))}}, where: "age_days >= 0"}
 		for _, scope := range []string{"", "dir/"} {
 			everyFile.scope = scope
 			compareResult(t, input, everyFile, queries)

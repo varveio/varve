@@ -27,6 +27,7 @@ func TestParseSort(t *testing.T) {
 		{text: `"direct"`, sort: storage.PathQuerySortTag, key: "direct"},
 		{text: `"size_bytes"`, sort: storage.PathQuerySortTag, key: "size_bytes"},
 		{text: `"file-size"`, sort: storage.PathQuerySortTag, key: "file-size"},
+		{text: `"ext"`, sort: storage.PathQuerySortTag, key: "ext"},
 		{text: "@task.peak-rss-bytes", sort: storage.PathQuerySortAttribute, key: "task.peak-rss-bytes"},
 		{text: "@size", sort: storage.PathQuerySortAttribute, key: "size"},
 	}
@@ -42,6 +43,10 @@ func TestParseSort(t *testing.T) {
 		if sort, key, err := ParseSort(text); !errors.As(err, &invalid) || invalid.start != -1 {
 			t.Errorf("ParseSort(%q) = %s %q, %v; want an *Error with no position", text, sort, key, err)
 		}
+	}
+	// A file's field is no order of paths; its key is a tag's, quoted.
+	if _, _, err := ParseSort("ext"); err == nil || err.Error() != `ext is a file's field; quote it, as "ext", to order by the tag` {
+		t.Errorf("ParseSort(ext) = %v", err)
 	}
 }
 
@@ -145,6 +150,21 @@ func TestDashedWordsPointToTheWord(t *testing.T) {
 		}
 		if got := TagField(name); got != `"`+name+`"` {
 			t.Errorf("TagField(%s) = %s, want it quoted", name, got)
+		}
+	}
+}
+
+// TestSortWordNamesTheWordForAResponsesName gives the word a closed sort
+// list takes for each response's name, the cost's included, and none for a
+// word, a dashed spelling or a tag.
+func TestSortWordNamesTheWordForAResponsesName(t *testing.T) {
+	for name, want := range map[string]string{
+		"shown_bytes": "size", "size_bytes": "file_size", "allocated_bytes": "on_disk", "file_count": "files",
+		"last_modified_at": "modified", "registered_at": "registered", "observed_at": "refreshed", "monthly_usd": "cost",
+		"size": "", "file-size": "", "owner": "",
+	} {
+		if got := SortWord(name); got != want {
+			t.Errorf("SortWord(%s) = %q, want %q", name, got, want)
 		}
 	}
 }

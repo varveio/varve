@@ -35,7 +35,7 @@ func TestBucketPrefixUnknownLengthKeepsCount(t *testing.T) {
 
 	uncounted := Entry{Name: []byte("0/"), Kind: EntryKindPrefix}
 	entries := []Entry{uncounted, entry}
-	ordered := sortEntries(entries, id, EntrySortFileCount, false, nil)
+	ordered := sortEntries(entries, id, EntrySortFiles, false, nil)
 	if got := string(ordered[0].entry.Name); got != "a/" {
 		t.Fatalf("first by file count = %q, want %q", got, "a/")
 	}

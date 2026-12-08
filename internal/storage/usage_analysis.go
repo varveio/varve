@@ -4,7 +4,6 @@
 package storage
 
 import (
-	"errors"
 	"math"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -35,19 +34,6 @@ type UsageQuery struct {
 // listing's end.
 func (query UsageQuery) panels() bool {
 	return query.Parts != 0 || query.PanelPath || !query.Filter.IsEmpty()
-}
-
-// validate refuses a filter that names no size band or an empty range.
-func (query UsageQuery) validate() error {
-	err := query.Filter.Validate()
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, usage.ErrUnknownSizeBand):
-		return apierr.Wrap(apierr.CodeInvalidRequest, "invalid usage report filter", map[string]any{"field": "size_band"}, err)
-	default:
-		return apierr.New(apierr.CodeInvalidRequest, "invalid usage report filter", nil)
-	}
 }
 
 // apply sets the query on input, with every child at each requested level.

@@ -457,15 +457,20 @@ func TestDuDrawsAFilesystemView(t *testing.T) {
 		})
 	}
 
-	// Without --sort a Filesystem's rows are ordered by space on disk too.
-	for _, args := range [][]string{{"--sort", "size"}, {"-d", "1"}} {
+	// Without --sort a Filesystem's rows are ordered by space on disk too:
+	// the server orders by size, the figure a row is shown by.
+	for _, test := range []struct {
+		args []string
+		sort string
+	}{{[]string{"--sort", "size"}, "size"}, {[]string{"-d", "1"}, ""}} {
+		args, sort := test.args, test.sort
 		terminal, written = openTerminal(t, 120)
 		*queries = nil
 		run(t, terminal, append([]string{"du", "lab:data"}, args...)...)
 		out = written()
 		asked = *queries
-		if len(asked) != 1 || asked[0].Has("view") || asked[0].Get("depth") != "1" || asked[0].Get("sort") != "allocated_bytes" {
-			t.Fatalf("du %v: usage report queries = %v, want one, at depth 1 sorted by allocated_bytes and with no view", args, asked)
+		if len(asked) != 1 || asked[0].Has("view") || asked[0].Get("depth") != "1" || asked[0].Get("sort") != sort {
+			t.Fatalf("du %v: usage report queries = %v, want one, at depth 1 sorted by %q and with no view", args, asked, sort)
 		}
 		if sparse, linked := strings.Index(out, "\nsparse "), strings.Index(out, "\nlinked "); sparse < 0 || linked <= sparse {
 			t.Fatalf("du %v: want the fixed table ordered by allocated bytes:\n%s", args, out)

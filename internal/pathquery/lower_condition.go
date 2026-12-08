@@ -37,8 +37,8 @@ func (lw *lowering) condition(it item) (node, error) {
 		condition, err = tagCondition(f, term)
 	case term.kind == fieldAttribute:
 		condition, err = attributeCondition(f, term)
-	case term.kind == fieldPath:
-		condition, err = pathCondition(f, term)
+	case term.kind == fieldPath || term.kind == fieldExt:
+		condition, err = patternCondition(f, term)
 	default:
 		condition, err = lw.factCondition(f, term)
 	}
@@ -69,16 +69,18 @@ func tagCondition(f field, term *termNode) (node, error) {
 	return textCondition(f, term), nil
 }
 
-func pathCondition(f field, term *termNode) (node, error) {
+// patternCondition is the path or an extension being one of the term's
+// values, each text or a glob.
+func patternCondition(f field, term *termNode) (node, error) {
 	if term.ordered() {
-		return nil, queryError(term.start, term.end, "path takes text or a pattern, not a comparison")
+		return nil, queryError(term.start, term.end, "%s takes text or a pattern, not a comparison", term.key)
 	}
 
 	return textCondition(f, term), nil
 }
 
-// textCondition is a tag or the path being one of the term's values, each
-// text or a glob; * alone is the field being present.
+// textCondition is a tag, the path or an extension being one of the
+// term's values, each text or a glob; * alone is the field being present.
 func textCondition(f field, term *termNode) node {
 	if len(term.values) == 1 && term.values[0].star() {
 		return &presence{f}

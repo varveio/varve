@@ -205,6 +205,22 @@ Without an inventory, Varve adds saved path measurements.
 Overlapping paths can count a file more than once, and missing
 measurements can leave totals incomplete.
 
+--query takes conditions separated by spaces, all of which must
+hold. Each is FIELD:MATCH, or a bare word that searches the path,
+its description and the text set on it:
+
+    my-core.pipeline:sigma @task.exit-code:137,143 -area:work size:>10GiB
+
+Fields: KEY, a tag's value, set or inherited; direct:KEY, a tag
+set on the path; @KEY, an attribute; path, size, file_size,
+on_disk, files, modified, registered, refreshed and refresh.
+Quote a built-in word used as a tag key: "size":large.
+Matches: v; a,b for any of them; * for any characters; KEY:* for
+present; >v, >=v, <v, <=v; low..high, both ends included.
+-COND leaves out what matches, so -area:work keeps the paths with
+no area. a:x OR b:y goes in parentheses beside other conditions:
+a:x (b:y OR c:z). "..." takes text to the letter.
+
 Usage:
   varve find [TARGET]
 
@@ -320,6 +336,17 @@ On a terminal, Varve can show a tree of the largest items. Use
 --depth for folder totals or --by class for Bucket storage
 classes.
 
+--query counts only the files that meet every condition, each
+FIELD:MATCH, as find --query reads them:
+
+    project:atlas ext:bam file_size:>=1GiB modified:<now-90d
+
+Fields: KEY, the tag's value at the file; size, file_size,
+on_disk, modified and ext, the extension. Matches: v; a,b for any
+of them; * for any characters; KEY:* for present; >v, >=v, <v,
+<=v; low..high, both ends included. -COND leaves out what
+matches, so -ext:* keeps the files with no extension.
+
 Usage:
   varve du TARGET
 
@@ -329,6 +356,7 @@ Examples:
   varve du archive:atlas/ -d 2
   varve du archive: --by class
   varve du ./runs --sort files -o wide
+  varve du archive:atlas/ -t owner=ana -q ext:bam
 
 Flags:
       --anonymous              Read this public Bucket live without credentials
@@ -336,9 +364,11 @@ Flags:
   -d, --depth N                Show N levels below TARGET (default 1). Use 0 for TARGET alone (experimental)
       --live                   Answer from storage now and save nothing
       --max-duration DURATION  Stop a live listing after this long
+  -q, --query QUERY            Count only the files that meet a query: ext:bam modified:<now-90d (experimental)
       --refresh                Refresh TARGET in the managed inventory in use, then read it
       --s3-region REGION       Use this AWS region for an unrecorded public S3 Bucket
-      --sort FIELD             Sort the rows under each folder by size, file_size, cost, files or name (experimental)
+      --sort FIELD             Sort the rows under each folder by size, file_size, on_disk, cost, files or name (experimental)
+  -t, --tag KEY=VALUE          Count only the files the tag applies to (repeatable) (experimental)
 
 Global flags:
       --allow-http-host HOST   Let a plain http:// endpoint name HOST, which is not loopback (repeatable)

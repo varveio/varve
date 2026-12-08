@@ -3,17 +3,20 @@ x-experimental: true
 description: >-
   Experimental.
   What `children`, at every level, and `classes` are ordered by.
-  `size_bytes` puts the largest `subtree.size_bytes` first and
-  `file_count` the largest `subtree.file_count`; `monthly_usd` puts
-  the largest amount of `estimated_storage_cost` first.
-  `allocated_bytes` uses the space on disk as `size_bytes` uses
-  the length. A null
-  comes after every figure, and a cost without an amount after
-  every amount. `name` is the order of the paths, and of the
-  classes' names with the null class last, comparing bytes: the
-  bytes of a child's path, and its raw bytes where its `path` is
-  null (`UsageAddress`). Items that are equal in the chosen figure are in the
-  order of `name`.
-enum: [size_bytes, allocated_bytes, file_count, monthly_usd, name]
-default: size_bytes
-example: size_bytes
+  `size`, the default, puts the largest shown figure first: the
+  space on disk (`subtree.allocated_bytes`) in a Filesystem and the
+  length (`subtree.size_bytes`) in a Bucket. `file_size` puts the
+  largest length first in either, `on_disk` the largest space on
+  disk, `files` the largest `subtree.file_count`, and `cost` the
+  largest amount of `estimated_storage_cost`. A null comes after
+  every figure, and a cost without an amount after every amount.
+  `name` is the order of the paths, and of the classes' names with
+  the null class last, comparing bytes: the bytes of a child's path,
+  and its raw bytes where its `path` is null (`UsageAddress`). Items
+  that are equal in the chosen figure are in the order of `name`.
+  A response's name for a figure (`size_bytes`, `allocated_bytes`,
+  `file_count`, `monthly_usd`) is `INVALID_REQUEST` with
+  `details.field` `sort`, naming the word to write.
+enum: [size, file_size, on_disk, files, cost, name]
+default: size
+example: size

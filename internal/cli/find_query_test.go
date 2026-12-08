@@ -5,6 +5,7 @@ package cli
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -121,5 +122,41 @@ func TestFindQueryErrorIsOfWhatWasTyped(t *testing.T) {
 			answer.Error.Details["start"] != 5.0 || answer.Error.Details["end"] != 7.0 || !strings.Contains(answer.Error.Message, "(at character 6)") {
 			t.Errorf("%q: %+v, want the quote at character 6", args, answer.Error)
 		}
+	}
+}
+
+// TestDuQueryErrorIsTheCLIs refuses a du --query that the server would
+// refuse before any request, in the CLI's JSON error form under -o json,
+// and after a TARGET that is a command-line mistake.
+func TestDuQueryErrorIsTheCLIs(t *testing.T) {
+	long := strings.Repeat("ext:bam ", 512) + "ext:bam"
+	for _, test := range []struct {
+		args    []string
+		details map[string]any
+	}{
+		{[]string{"du", "archive:", "-q", "files:>10", "-o", "json"}, map[string]any{"field": "query", "start": 0.0, "end": 6.0}},
+		{[]string{"du", "archive:", "-q", long, "-o", "json"}, map[string]any{"field": "query"}},
+	} {
+		server, stand := serveRoutes(t, nil)
+		got := runAgainst(t, server, test.args...)
+		var answer struct {
+			Error struct {
+				Code    string         `json:"code"`
+				Details map[string]any `json:"details"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(got.stderr), &answer); err != nil || got.exit != exitFailure || len(stand.sent) != 0 {
+			t.Errorf("%.40q: exit %d, %d requests, stderr %q", test.args, got.exit, len(stand.sent), got.stderr)
+			continue
+		}
+		if answer.Error.Code != "INVALID_REQUEST" || !reflect.DeepEqual(answer.Error.Details, test.details) {
+			t.Errorf("%.40q: %+v, want INVALID_REQUEST with %v", test.args, answer.Error, test.details)
+		}
+	}
+
+	server, stand := serveRoutes(t, nil)
+	got := runAgainst(t, server, "du", "ftp://x", "-q", "files:>10")
+	if got.exit != exitUsage || len(stand.sent) != 0 || !strings.Contains(got.stderr, "scheme") {
+		t.Errorf("a mistaken TARGET and query: exit %d, %d requests, stderr %q; want the TARGET's mistake", got.exit, len(stand.sent), got.stderr)
 	}
 }

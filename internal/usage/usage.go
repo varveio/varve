@@ -64,7 +64,7 @@ import (
 )
 
 // ErrInvalidRequest reports a request Compute cannot answer: no dataset, a
-// malformed scope, a negative limit, or a filter naming no band.
+// malformed scope or a negative limit.
 var ErrInvalidRequest = errors.New("usage: invalid request")
 
 const (
@@ -438,19 +438,51 @@ type TagFilter struct {
 	Value string
 }
 
-// Filter narrows the objects every panel counts. Nil fields do not filter. Size
-// is a label from Result.Sizes and Type a label from Result.Types, where ""
-// means no extension. ModifiedFrom and
-// ModifiedBefore keep objects last modified from the one up to, not including,
-// the other, and at or before the run; either alone keeps an open range, and
-// either keeps no object without a modification time. Filters combine with AND;
-// Tags given for one key are alternatives to each other.
+// Range keeps a figure or time in [GTE, LT), a nil bound open. A file with
+// no value is kept by no range, both bounds open included.
+type Range[T any] struct {
+	GTE, LT *T
+}
+
+// Filter narrows the objects every panel counts, its fields combining with
+// AND; a nil or empty field does not filter.
+//
+// Tags given for one key are alternatives to each other. FileSize, OnDisk
+// and Size keep a file by its length, its space on disk, and the figure it
+// is shown by: OnDisk's under FilesystemMeasures, FileSize's otherwise.
+// Modified keeps a file by its modification time, which an undated file
+// has none of; one dated after the run keeps its time. Types keeps a file whose
+// extension, a label of Result.Types, is one of them, "" for none.
+// Nothing keeps no file. Condition keeps the files it matches.
 type Filter struct {
-	Tags           []TagFilter
-	Size           *string
-	ModifiedFrom   *time.Time
-	ModifiedBefore *time.Time
-	Type           *string
+	Tags                   []TagFilter
+	FileSize, OnDisk, Size *Range[int64]
+	Modified               *Range[time.Time]
+	Types                  []string
+	Nothing                bool
+	Condition              FileCondition
+}
+
+// FileCondition is a condition on a file that a Filter's other fields
+// cannot express. TagKeys are the tags it reads, and ReadsFacts says it
+// reads more of a file than its tags. One that does not is evaluated once
+// for each registered path; one that does, for each file.
+type FileCondition interface {
+	TagKeys() []string
+	ReadsFacts() bool
+	MatchesFile(row FileRow) bool
+}
+
+// FileRow is what a FileCondition reads of one file: Tags, the effective
+// values of its TagKeys at the file; its length, space on disk and the
+// figure it is shown by; its modification time; and its extension, as
+// Result.Types labels it, "" for none. A figure or time the file has none
+// of is nil, and a tag it has no value of is absent.
+type FileRow struct {
+	Tags                   map[string]string
+	FileSize, OnDisk, Size *int64
+	Modified               *time.Time
+	Ext                    string
 }
 
 // Request selects the path to summarize. Scope is empty for the whole run or a
@@ -940,5 +972,5 @@ func validate(ctx context.Context, run Run, request Request) error {
 		return fmt.Errorf("%w: negative child depth", ErrInvalidRequest)
 	}
 
-	return request.Filter.Validate()
+	return nil
 }

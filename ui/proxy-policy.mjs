@@ -66,8 +66,7 @@ export const v1Routes = [
   {
     method: "GET",
     pattern: "/storage/{storage}/usage",
-    optional: ["path", "sort", "include", "tag", "size_band", "extension", "modified_at_gte", "modified_at_lt", "resolution"],
-    repeatable: "tag",
+    optional: ["path", "sort", "include", "query", "resolution"],
     queryValue: usageQueryValueAdmitted,
     emptyBody: true,
   },
@@ -78,8 +77,7 @@ export const v1Routes = [
   {
     method: "GET",
     pattern: "/machines/{machine_or_own}/usage",
-    optional: ["path", "depth", "sort", "view", "include", "tag", "size_band", "extension", "modified_at_gte", "modified_at_lt", "resolution"],
-    repeatable: "tag",
+    optional: ["path", "depth", "sort", "view", "include", "query", "resolution"],
     queryValue: usageQueryValueAdmitted,
     emptyBody: true,
   },
@@ -246,7 +244,7 @@ function queryKeyCounts(rawQuery, queryValue) {
   return counts;
 }
 
-/** v1QueryAdmitted reports whether a raw query carries the route's required keys and only its allowed keys and values, each key once unless repeatable. */
+/** v1QueryAdmitted reports whether a raw query carries the route's required keys and only its allowed keys and values, each key once. */
 function v1QueryAdmitted(rawQuery, v1) {
   const counts = queryKeyCounts(rawQuery, v1.queryValue);
   if (counts === null) return false;
@@ -255,7 +253,7 @@ function v1QueryAdmitted(rawQuery, v1) {
   const optional = v1.optional ?? [];
   for (const [key, count] of counts) {
     if (!required.includes(key) && !optional.includes(key)) return false;
-    if (count !== 1 && key !== v1.repeatable) return false;
+    if (count !== 1) return false;
   }
   return required.every((key) => counts.has(key));
 }
@@ -267,8 +265,7 @@ function queryBytes(escaped) {
 
 const usageQueryEnums = new Map([
   ["resolution", ["auto", "hour", "day", "week", "month", "quarter", "year"]],
-  ["sort", ["size_bytes", "allocated_bytes", "file_count", "monthly_usd", "name"]],
-  ["size_band", ["empty", "under_16_kib", "16_kib_to_1_mib", "1_mib_to_64_mib", "64_mib_and_over"]],
+  ["sort", ["size", "file_size", "on_disk", "files", "cost", "name"]],
 ]);
 
 const usageParts = [
@@ -276,32 +273,16 @@ const usageParts = [
   "largest_one_percent_size_bytes", "median_bytes", "described", "inspection", "tags", "hints", "kinds", "space",
 ];
 
-const usageTimestampPattern = /^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt](?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]{1,9})?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$/;
-
-function usageTimestampAdmitted(value) {
-  if (!usageTimestampPattern.test(value)) return false;
-
-  // Date can roll an impossible calendar day into the next month.
-  const day = value.slice(0, 10);
-  const date = new Date(day);
-  if (!Number.isFinite(date.getTime()) || !date.toISOString().startsWith(day)) return false;
-
-  // Millisecond precision suffices to check the UTC year. Forward the original value.
-  const year = new Date(value.toUpperCase()).getUTCFullYear();
-  return year >= 0 && year <= 9999;
-}
-
 function usageQueryValueAdmitted(key, escaped) {
   const allowed = usageQueryEnums.get(key);
   if (allowed) return allowed.includes(queryBytes(escaped).toString("utf8"));
   if (key === "include") return queryBytes(escaped).toString("utf8").split(",").every((part) => usageParts.includes(part));
-  if (key === "modified_at_gte" || key === "modified_at_lt") return usageTimestampAdmitted(queryBytes(escaped).toString("utf8"));
-  if (key === "tag") {
+  if (key === "query") {
+    // The server reads the query; the bridge checks its length, as UsageQueryParam gives it.
     const bytes = queryBytes(escaped);
     const value = bytes.toString("utf8");
-    const separator = value.indexOf("=");
-    return separator !== -1 && tagKeyPattern.test(value.slice(0, separator)) &&
-      !value.includes("\0") && bytes.equals(Buffer.from(value, "utf8"));
+    const length = [...value].length;
+    return length >= 1 && length <= 4096 && bytes.equals(Buffer.from(value, "utf8"));
   }
   return true;
 }

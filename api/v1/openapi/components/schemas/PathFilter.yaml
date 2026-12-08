@@ -50,6 +50,28 @@ properties:
       `env:prod @task.exit-code:137,143 -stage:tmp size:>10GiB`. It is
       the only way to send a condition.
 
+      Conditions separated by spaces must all hold. Each is
+      `FIELD:MATCH`, or a bare word, which searches the path, its
+      description and the text set on it.
+
+      - Fields: `KEY`, a tag's effective value, set or inherited;
+        `direct:KEY`, a tag set on the path; `@KEY`, an attribute;
+        `path`, `size` (the shown size), `file_size`, `on_disk`,
+        `files`, `modified`, `registered`, `refreshed` and `refresh`.
+        A built-in word used as a tag key is quoted: `"size":large`.
+      - Matches: `v`; `a,b`, any of them; `*`, any characters;
+        `KEY:*`, present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both
+        ends included. Sizes as `10GiB` (1024s) or `10GB` (1000s);
+        times as `now-90d`, `2026-01-31` (the UTC day) or an RFC 3339
+        instant.
+      - `-COND` leaves out what matches, so it keeps a path with no
+        value: `-area:work` keeps those with no `area`, and
+        `-owner:*` those with no owner.
+      - `a:x OR b:y`; beside other conditions, in parentheses:
+        `a:x (b:y OR c:z)`. `"..."` takes text to the letter.
+      - There is no `NOT`, `IN` or `has:`: write `-env:prod`,
+        `env:prod,dev` and `owner:*`.
+
       The full rules are in spec/api/schemas/PathFilter.md#query, beside this file.
 example:
   storage_ids: [fs_d6jc2s8fctc5g3p2m7g0]

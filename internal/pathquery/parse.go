@@ -4,6 +4,7 @@
 package pathquery
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -28,10 +29,14 @@ type parser struct {
 	tokens []token
 	at     int
 	depth  int
+	// table is what a row of the query is, which says the fields it
+	// reads.
+	table table
 }
 
-// parse reads text into the group of its top level.
-func parse(text string) (*groupNode, error) {
+// parse reads text, a query of the table, into the group of its top
+// level.
+func parse(text string, in table) (*groupNode, error) {
 	tokens, err := lex(text)
 	if err != nil {
 		return nil, err
@@ -40,7 +45,7 @@ func parse(text string) (*groupNode, error) {
 		return nil, noPosition("a query holds at least one condition")
 	}
 
-	reader := &parser{text: text, tokens: tokens}
+	reader := &parser{text: text, tokens: tokens, table: in}
 	top, err := reader.sequence()
 	if err != nil {
 		return nil, err
@@ -148,22 +153,36 @@ func (reader *parser) parenthesised(open token) (item, error) {
 func (reader *parser) item(tok token) (item, error) {
 	raw := reader.text[tok.start:tok.end]
 	if head := upperHead.FindString(raw); head != "" && strings.ToLower(head) != head {
-		return nil, queryError(tok.start, tok.start+len(head), "keys are lower-case: write %s%s; quote the text to search for it", strings.ToLower(head), raw[len(head):])
+		lowered := strings.ToLower(head) + raw[len(head):]
+		switch invalid := reader.refusal(lowered); {
+		case invalid == nil:
+		case reader.refusal(strings.ToLower(head)+"*") != nil:
+			// The field itself is refused, whatever its letter case.
+			return nil, queryError(tok.start, tok.start+len(head), "%s", invalid.message)
+		default:
+			return nil, queryError(tok.start, tok.start+len(head), "keys are lower-case, as %s; %s", strings.ToLower(head), invalid.message)
+		}
+		return nil, queryError(tok.start, tok.start+len(head), "keys are lower-case: write %s%s", lowered, reader.orSearch("quote the text to search for it"))
 	}
 
 	negated, kind, key, headLength := false, fieldTag, "", 0
+	head := func(format string, arguments ...any) error {
+		return queryError(tok.start, tok.start+headLength, format, arguments...)
+	}
 	if match := quotedTermHead.FindStringSubmatch(raw); match != nil {
 		negated, key, headLength = match[1] == "-", match[3], len(match[0])
 		if match[2] != "" {
 			kind = fieldDirectTag
 		}
+		if refusal := reader.ofPath(match[2] != "", false); refusal != "" {
+			return nil, head("%s", refusal)
+		}
 	} else if match := termHead.FindStringSubmatch(raw); match != nil {
 		negated, key, headLength = match[1] == "-", match[4], len(match[0])
-		head := func(format string, arguments ...any) error {
-			return queryError(tok.start, tok.start+headLength, format, arguments...)
-		}
 		builtin, reserved := builtins[key]
-		switch {
+		switch refusal := reader.ofPath(match[2] != "", match[3] == "@"); {
+		case refusal != "":
+			return nil, head("%s", refusal)
 		case match[2] != "" && match[3] == "@":
 			return nil, head("an attribute is always set on the path itself; write @%s:…", key)
 		case match[2] != "" && reserved:
@@ -172,12 +191,18 @@ func (reader *parser) item(tok token) (item, error) {
 			kind = fieldDirectTag
 		case match[3] == "@":
 			kind = fieldAttribute
+		case key == "direct" && reader.table == filesTable:
+			return nil, head("%s; quote it, as \"direct\":…, for the tag", reader.ofPath(true, false))
 		case key == "direct":
 			return nil, head("direct: takes KEY:VALUE, the tag set on the path itself; quote it, as \"direct\":…, for the tag")
+		case builtin.instead != "" && builtins[builtin.instead].refusal(reader.table) != "":
+			return nil, head("%s is the response's name for %s; %s", key, builtin.instead, builtins[builtin.instead].refusal(reader.table))
 		case builtin.instead != "":
 			return nil, head("%s", insteadOf(key, builtin.instead, builtin.dashed))
 		case reserved && !builtin.ready:
 			return nil, head("%s: is reserved for a later version; quote it, as \"%s\":…, for the tag", key, key)
+		case reserved && builtin.refusal(reader.table) != "":
+			return nil, head("%s", builtin.refusal(reader.table))
 		case reserved:
 			kind = builtin.kind
 		}
@@ -201,29 +226,56 @@ func (reader *parser) item(tok token) (item, error) {
 	if err := term.readMatch(raw[headLength:], tok.start+headLength); err != nil {
 		return nil, err
 	}
+	if kind == fieldExt {
+		// An extension is compared in lower case.
+		for _, v := range term.values {
+			for index := range v.parts {
+				v.parts[index] = strings.ToLower(v.parts[index])
+			}
+		}
+	}
 
 	return term, nil
+}
+
+// ofPath is the refusal, in a usage report's query, of a field a file
+// does not have: a tag set on a registered path itself, or an attribute;
+// "" in a paths query, or for any other field.
+func (reader *parser) ofPath(direct, attribute bool) string {
+	switch {
+	case reader.table != filesTable:
+		return ""
+	case direct:
+		return "direct: is of a registered path; for a file write KEY:…, the tag that applies to it"
+	case attribute:
+		return "an attribute is set on a registered path; a file has none"
+	}
+
+	return ""
 }
 
 // word reads free text, which is taken to the letter.
 func (reader *parser) word(tok token) (item, error) {
 	raw := reader.text[tok.start:tok.end]
+	search := reader.orSearch(fmt.Sprintf(`quote the word, as "%s", to search for it`, raw))
+	if err := reader.in(reader.at); err != nil {
+		return nil, err
+	}
 	switch raw {
 	case "NOT", "not":
 		if condition, end := reader.condition(reader.at + 1); condition != "" && condition[0] != '-' {
-			return nil, queryError(tok.start, end, `to leave a condition out, write - before it: -%s; quote the word, as "%s", to search for it`, condition, raw)
-		}
-	case "IN", "in":
-		if field, next := reader.at-1, reader.at+1; field >= 0 && next < len(reader.tokens) && reader.tokens[field].kind == tokenItem && reader.tokens[next].kind == tokenOpen {
-			key := reader.text[reader.tokens[field].start:reader.tokens[field].end]
-			if values, end := reader.commaValues(next); keyPattern.MatchString(key) && values != "" {
-				return nil, queryError(reader.tokens[field].start, end, "a field's values follow a colon, joined by commas: write %s:%s", key, values)
+			if err := reader.refusedHint("-"+condition, tok.start, end); err != nil {
+				return nil, err
 			}
+			return nil, queryError(tok.start, end, "to leave a condition out, write - before it: -%s%s", condition, search)
 		}
 	}
 	switch raw {
 	case "or", "and", "not", "NOT":
-		return nil, queryError(tok.start, tok.end, `write OR and AND in capitals, and - before a condition to leave it out; quote the word, as "%s", to search for it`, raw)
+		return nil, queryError(tok.start, tok.end, "write OR and AND in capitals, and - before a condition to leave it out%s", search)
+	}
+	if reader.table == filesTable {
+		return nil, queryError(tok.start, tok.end, "free text is not read for files; write a condition, as ext:bam")
 	}
 	if raw[0] == '-' {
 		return nil, queryError(tok.start, tok.end, `- leaves out a condition, not free text: write -path:*%s* to leave out paths that hold it, or quote it, as "%s", to search for it`, raw[1:], raw)
@@ -238,6 +290,38 @@ func (reader *parser) word(tok token) (item, error) {
 	}
 
 	return &wordNode{text: values[0].text(), start: tok.start, end: tok.end}, nil
+}
+
+// in refuses FIELD IN (…) when the item at field starts one, with the
+// term to write; nil when it does not. The field is read before IN, so a
+// usage report's query, which refuses it as free text, asks here first.
+func (reader *parser) in(field int) error {
+	word, open := field+1, field+2
+	if field < 0 || open >= len(reader.tokens) || reader.tokens[field].kind != tokenItem || reader.tokens[word].kind != tokenItem || reader.tokens[open].kind != tokenOpen {
+		return nil
+	}
+	if in := reader.text[reader.tokens[word].start:reader.tokens[word].end]; in != "IN" && in != "in" {
+		return nil
+	}
+	key := reader.text[reader.tokens[field].start:reader.tokens[field].end]
+	if values, end := reader.commaValues(open); keyPattern.MatchString(key) && values != "" {
+		if err := reader.refusedHint(key+":"+values, reader.tokens[field].start, end); err != nil {
+			return err
+		}
+		return queryError(reader.tokens[field].start, end, "a field's values follow a colon, joined by commas: write %s:%s", key, values)
+	}
+
+	return nil
+}
+
+// orSearch is "; " and how to search for text, in a paths query; "" in a
+// usage report's, which reads no free text.
+func (reader *parser) orSearch(how string) string {
+	if reader.table == filesTable {
+		return ""
+	}
+
+	return "; " + how
 }
 
 // readMatch reads what follows FIELD: an operator and one value, a range,

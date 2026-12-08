@@ -26,7 +26,7 @@ func oneValue(term *termNode) error {
 }
 
 // narrowRange narrows the range of a size, count or time by a built-in term; *
-// alone asks for a value.
+// alone asks for a value. A range left empty matches nothing.
 func (lw *lowering) narrowRange(term *termNode) error {
 	if err := oneValue(term); err != nil {
 		return err
@@ -50,6 +50,7 @@ func (lw *lowering) narrowRange(term *termNode) error {
 		target.GTE = tighter(target.GTE, gte, func(a, b int64) bool { return a > b })
 		target.LT = tighter(target.LT, lt, func(a, b int64) bool { return a < b })
 		target.Given = true
+		lw.query.MatchesNothing = lw.query.MatchesNothing || target.GTE != nil && target.LT != nil && *target.GTE >= *target.LT
 		return nil
 	}
 
@@ -69,6 +70,7 @@ func (lw *lowering) narrowRange(term *termNode) error {
 	target.GTE = tighter(target.GTE, gte, func(a, b time.Time) bool { return a.After(b) })
 	target.LT = tighter(target.LT, lt, func(a, b time.Time) bool { return a.Before(b) })
 	target.Given = true
+	lw.query.MatchesNothing = lw.query.MatchesNothing || target.GTE != nil && target.LT != nil && !target.GTE.Before(*target.LT)
 
 	return nil
 }
