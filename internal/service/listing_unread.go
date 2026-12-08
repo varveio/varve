@@ -282,15 +282,21 @@ func markPlaces(inventory swathsource.Lister, key []byte, items []storage.Filesy
 		}
 		for _, place := range found.Unread {
 			if bytes.Equal(place.Key, item.Key) {
-				issue := storage.EntryIssueIOError
-				if errors.Is(place.Reason, listing.ErrAuth) {
-					issue = storage.EntryIssuePermissionDenied
-				}
-				item.Issue = &issue
+				item.Issue = new(unreadIssue(place.Reason))
 				break
 			}
 		}
 	}
+}
+
+// unreadIssue is the issue of a place a listing could not read, by the
+// class of its reason: a refused access is permission_denied, and any
+// other is io_error.
+func unreadIssue(reason error) storage.EntryIssue {
+	if errors.Is(reason, listing.ErrAuth) {
+		return storage.EntryIssuePermissionDenied
+	}
+	return storage.EntryIssueIOError
 }
 
 // inventoryGaps is inventory's gap reader (localfs.GapReader), or nil

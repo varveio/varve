@@ -73,6 +73,11 @@ it("shows an operation the server has not built as one", async () => {
   expect(failure.status).toBe(501);
 });
 
+it("takes the server's body budget as the bridge's limit", () => {
+  // api/v1, *The size of a body*: 1 MiB as sent, the maxShapedBody of the Go bridge and ui/proxy-policy.mjs.
+  expect(BRIDGE_BODY_LIMIT).toBe(1048576);
+});
+
 it("sends a query of the bridge's limit and refuses one byte more before any request", async () => {
   const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => Response.json(firstPage));
   vi.stubGlobal("fetch", fetcher);

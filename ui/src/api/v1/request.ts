@@ -95,8 +95,9 @@ export async function get<T>(path: Route, query?: Query, signal?: AbortSignal): 
 /**
  * BRIDGE_BODY_LIMIT is the most UTF-8 bytes of body the browser's bridge reads to check a request:
  * `maxShapedBody` in internal/ui/handler.go and ui/proxy-policy.mjs, which refuse a longer body.
+ * It is the server's body budget of 1 MiB as sent (api/v1, *The size of a body*).
  */
-export const BRIDGE_BODY_LIMIT = 4096;
+export const BRIDGE_BODY_LIMIT = 1048576;
 
 /**
  * post sends one api/v1 request with a JSON body and the UI session, and throws an APIFailure for
