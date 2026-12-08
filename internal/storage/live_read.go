@@ -34,6 +34,11 @@ type LiveRead struct {
 	Entry    *EntryExact
 	Issue    *EntryIssue
 
+	// UnreadPlaces gives, by its path, the issue of each folder a live
+	// walk could not read that can be a child row of its answer. It is nil
+	// when there is none, and for a read that does not record places.
+	UnreadPlaces map[string]EntryIssue
+
 	// ObjectClass is the storage class returned by an exact Bucket lookup.
 	ObjectClass string
 }

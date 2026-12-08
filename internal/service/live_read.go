@@ -46,7 +46,7 @@ func (source *listingSource) LiveUsage(ctx context.Context, root *os.File, id ex
 		return usage.Result{}, facts, nil
 	}
 
-	walk := &liveUsageWalk{Lister: lister, budget: budget, facts: &facts}
+	walk := &liveUsageWalk{Lister: lister, budget: budget, facts: &facts, scope: path, depth: input.ChildDepth}
 	run := usage.Run{Objects: usage.WalkedLiveFilesystem(walk, rootFacts.Device), RootAllocatedBytes: rootFacts.AllocatedBytes}
 	input.Reference = time.Now().UTC()
 	result, err := usage.Compute(ctx, run, input)
@@ -62,10 +62,15 @@ func (source *listingSource) LiveUsage(ctx context.Context, root *os.File, id ex
 	return result, facts, ctx.Err()
 }
 
+// liveUsageWalk is a live walk of scope, which records in facts what it
+// could not read, with the place of each that can be a row of an answer of
+// depth levels below scope (storage.LiveRead.UnreadPlaces).
 type liveUsageWalk struct {
 	swathsource.Lister
 	budget time.Duration
 	facts  *storage.LiveRead
+	scope  string
+	depth  int
 }
 
 // Walk ends on the listing budget while leaving earlier deliveries available.
@@ -88,6 +93,7 @@ func (walk *liveUsageWalk) Walk(ctx context.Context, request listing.WalkRequest
 		for _, unread := range batch.Unread {
 			if !errors.Is(unread.Reason, listing.ErrOtherDevice) {
 				walk.facts.Unread++
+				walk.recordPlace(unread)
 			}
 		}
 		return emit(batch)
@@ -98,6 +104,35 @@ func (walk *liveUsageWalk) Walk(ctx context.Context, request listing.WalkRequest
 	}
 
 	return summary, err
+}
+
+// recordPlace keeps the issue of an unread place that is a folder row of
+// the answer: one at most depth levels below scope. The walk meets the
+// others too, but no row names them, and keeping them all would grow with
+// every unreadable entry of the walk. Swath's local walk keys a folder
+// with a trailing "/"; a place without one is a file it could not stat,
+// or an entry it could not type, which is no folder row.
+func (walk *liveUsageWalk) recordPlace(place listing.Unread) {
+	key, folder := strings.CutSuffix(string(place.Key), "/")
+	if !folder {
+		return
+	}
+	relative := key
+	if walk.scope != "" {
+		var under bool
+		relative, under = strings.CutPrefix(key, walk.scope+"/")
+		if !under {
+			return
+		}
+	}
+	if relative == "" || strings.Count(relative, "/") >= walk.depth {
+		return
+	}
+
+	if walk.facts.UnreadPlaces == nil {
+		walk.facts.UnreadPlaces = map[string]storage.EntryIssue{}
+	}
+	walk.facts.UnreadPlaces[key] = unreadIssue(place.Reason)
 }
 
 func listingContext(ctx context.Context, budget time.Duration) (context.Context, context.CancelFunc) {
