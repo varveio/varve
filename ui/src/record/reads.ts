@@ -1,12 +1,12 @@
 import { queryOptions } from "@tanstack/react-query";
 import { listTagKeys, queryPaths, type PathQuery, type PathQueryResult } from "../api/v1/query";
-import { recordPathQuery, tagGroupQuery, type RecordFilters, type RecordQuerySort, type TagGroup } from "./model";
+import { insideFilter, recordPathQuery, tagGroupQuery, type RecordFilters, type RecordQuerySort, type PathGroup } from "./model";
 
 /** noPaths is the answer to filters that match nothing, which are not asked. */
 const noPaths: PathQueryResult = { items: [], total: 0, next_cursor: null, groups: {} };
 
 /** noGroup is a key's group when no path matches, as the contract gives it. */
-const noGroup: TagGroup = { basis: "subtree", storages: [], overlaps: false, total_values: 0, values: [], first: null };
+const noGroup: PathGroup = { basis: "subtree", storages: [], overlaps: false, total_values: 0, values: [] };
 
 /**
  * recordKeys are the record page's query keys. `all` leads the list's and each key's values,
@@ -25,12 +25,6 @@ export async function recordPage(filters: RecordFilters, sort: RecordQuerySort, 
   return query ? queryPaths(query, signal) : noPaths;
 }
 
-/** recordPageQuery reads the list's first page. */
-export const recordPageQuery = (filters: RecordFilters, sort: RecordQuerySort) => queryOptions({
-  queryKey: recordKeys.page(filters, sort),
-  queryFn: ({ signal }) => recordPage(filters, sort, signal),
-});
-
 /**
  * tagGroupReadQuery reads one tag key's values among the filtered paths, leaving out that key's own
  * filters, with their path counts and sizes and the first path of the same answer (`queryPaths`
@@ -38,12 +32,12 @@ export const recordPageQuery = (filters: RecordFilters, sort: RecordQuerySort) =
  */
 export const tagGroupReadQuery = (filters: RecordFilters, key: string, sort: "size" | "count", limit: number) => queryOptions({
   queryKey: recordKeys.group(filters, key, sort, limit),
-  queryFn: async ({ signal }): Promise<TagGroup> => {
+  queryFn: async ({ signal }): Promise<PathGroup> => {
     const query = tagGroupQuery(filters, key, sort, limit);
     if (!query) return noGroup;
 
     const answer = await queryPaths(query, signal);
-    return { ...(answer.groups?.[key] ?? noGroup), first: answer.items[0] ?? null };
+    return answer.groups?.[key] ?? noGroup;
   },
 });
 
@@ -53,7 +47,7 @@ const GROUP_KEYS_MAX = 16;
 /** GroupBatch is the row reads waiting to be asked together: one request, each read's own key. */
 type GroupBatch = {
   query: PathQuery;
-  reads: Array<{ key: string; signal: AbortSignal; resolve(group: TagGroup): void; reject(reason: unknown): void }>;
+  reads: Array<{ key: string; signal: AbortSignal; resolve(group: PathGroup): void; reject(reason: unknown): void }>;
 };
 
 /** waitingGroups are the batches not yet asked, by their request without its keys. */
@@ -77,7 +71,7 @@ async function askGroupBatch({ query, reads }: GroupBatch) {
 
   try {
     const answer = await queryPaths({ ...query, group_by: [...new Set(reads.map((read) => read.key))] }, controller.signal);
-    for (const read of reads) read.resolve({ ...(answer.groups?.[read.key] ?? noGroup), first: answer.items[0] ?? null });
+    for (const read of reads) read.resolve(answer.groups?.[read.key] ?? noGroup);
   } catch (error) {
     for (const read of reads) read.reject(error);
   }
@@ -101,7 +95,7 @@ function askGroupTogether(query: PathQuery, key: string, signal: AbortSignal) {
     batch = created;
   }
 
-  const answer = new Promise<TagGroup>((resolve, reject) => batch.reads.push({ key, signal, resolve, reject }));
+  const answer = new Promise<PathGroup>((resolve, reject) => batch.reads.push({ key, signal, resolve, reject }));
   if (batch.reads.length === GROUP_KEYS_MAX) waitingGroups.delete(batchKey);
   return answer;
 }
@@ -113,9 +107,22 @@ function askGroupTogether(query: PathQuery, key: string, signal: AbortSignal) {
  */
 export const tagGroupRowQuery = (filters: RecordFilters, key: string, sort: "size" | "count", limit: number) => queryOptions({
   queryKey: recordKeys.group(filters, key, sort, limit),
-  queryFn: async ({ signal }): Promise<TagGroup> => {
+  queryFn: async ({ signal }): Promise<PathGroup> => {
     const query = tagGroupQuery(filters, key, sort, limit);
     return query ? askGroupTogether(query, key, signal) : noGroup;
+  },
+});
+
+/**
+ * scopeCountQuery counts the registered paths of a scope, with no query: inside a location, never
+ * the location itself, as its list shows them. The total of a one-path page is the count. It is
+ * keyed under the record's reads, which every registration marks stale.
+ */
+export const scopeCountQuery = (scope: RecordFilters) => queryOptions({
+  queryKey: [...recordKeys.all, "scope-count", insideFilter(scope)] as const,
+  queryFn: async ({ signal }) => {
+    const filter = insideFilter(scope);
+    return filter ? (await queryPaths({ filter, limit: 1 }, signal)).total : 0;
   },
 });
 

@@ -1,6 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { keyListSetting } from "../attributes/format";
 import { pathRecordQuery } from "../explorer/legacyRows";
+import { parseRecordSearch } from "../navigation";
+import { keyLeaf, parseColumns } from "../record/fields";
+import { grouping, groupingLabel } from "../record/group";
+import { tokenLabel } from "../record/pills";
+import { tokenizeQuery } from "../record/query";
+import { parseSort, sortKey, sortOn } from "../record/sort";
 
 /**
  * A storage's display settings are attributes on its root path, so they live in the record, are
@@ -16,7 +22,7 @@ import { pathRecordQuery } from "../explorer/legacyRows";
 export const VIEW_PREFIX = "ui.view.";
 
 /** VIEW_QUERY_MAX is the longest query a view keeps, in bytes. */
-export const VIEW_QUERY_MAX = 2048;
+export const VIEW_QUERY_MAX = 8192;
 
 /** PinnedView is one view pinned on a storage. */
 export type PinnedView = { slug: string; title: string; note?: string; order?: number; query: string };
@@ -79,4 +85,33 @@ export function useStorageDisplay(storageID: string | undefined) {
     takenSlugs: viewKeys(attributes),
     featuredTags: keyListSetting(attributes, "ui.featured-tags") ?? [],
   };
+}
+
+const VIEW_TABS = { paths: "Registered paths", files: "Files", overview: "Overview" } as const;
+
+/**
+ * viewSummary says what a view's address shows, a label and its value each: its tab, its tab's
+ * filter's items, the Overview's files query on the Overview, its grouping, whether it is nested,
+ * its order, its key columns and its value row's key. A view that sets none of them is the
+ * storage's page as it opens.
+ */
+export function viewSummary(query: string): [string, string][] {
+  const search = parseRecordSearch(Object.fromEntries(new URLSearchParams(query)));
+  const text = (search.view === "overview" ? search["o.q"] : search.q) ?? "";
+  const filter = tokenizeQuery(text).tokens.map((token) => tokenLabel(text, token)).join(" · ");
+  const group = grouping(search, false);
+  const sort = parseSort(search.sort);
+  const sortName = sort && (sortOn(sort.field) === "builtin" ? sort.field[0].toUpperCase() + sort.field.slice(1) : keyLeaf(sortKey(sort.field)));
+  const columns = parseColumns(search.cols).map((field) => keyLeaf(field.key)).join(", ");
+  const lines: [string, string | false | undefined | null][] = [
+    ["View", search.view && search.view in VIEW_TABS && VIEW_TABS[search.view as keyof typeof VIEW_TABS]],
+    ["Filter", filter],
+    ["Group", group && groupingLabel(group)],
+    ["Show", search.nest && "Nested"],
+    ["Sort", sort && `${sortName} ${sort.dir === "asc" ? "↑" : "↓"}`],
+    ["Columns", columns],
+    ["Row", search.row],
+  ];
+  const set = lines.filter((line): line is [string, string] => Boolean(line[1]));
+  return set.length ? set : [["View", "This storage's page as it opens"]];
 }

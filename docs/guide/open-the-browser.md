@@ -16,12 +16,13 @@ Keep the terminal open while you work.
 ## 2. Open your folder
 
 Click your folder’s path in the list on the **Record** page.
+A storage opens on **Registered paths** when it has any, and on **Files** when it has none.
 For a Bucket, the provider may charge the owner for LIST requests.
-In **Browse**, click **List this folder live** to see one level.
+In **Files**, click **List this folder live** to see one level.
 
 ## Check it worked
 
-Check that **Browse** shows your folder and its immediate contents.
+Check that **Files** shows your folder and its immediate contents.
 For an empty folder, look for **No contents at this level**.
 When you finish, press Ctrl-C in the terminal to stop the server.
 

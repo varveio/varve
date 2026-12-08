@@ -7,7 +7,7 @@ import { createInventory, inventoryQuery } from "../api/v1/inventories";
 import type { Machine } from "../api/v1/machines";
 import { observationOf, rootQuery, subtreeOf } from "../api/v1/paths";
 import { APIFailure } from "../api/v1/request";
-import { type Storage, storageListQuery, storageQuery, storageSettings } from "../api/v1/storage";
+import { type Storage, storageListQuery, storageSettings } from "../api/v1/storage";
 import { AppError } from "../app/App";
 import { BROWSER_CAPABILITIES } from "../app/capabilities";
 import { LocationLink } from "../components/LocationLink";
@@ -17,13 +17,13 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { LoadingRegion } from "../components/ui/region";
 import { pathRecordQuery, type PathRow } from "../explorer/legacyRows";
-import { BrowseView, type StorageResource, useRefresh } from "../explorer/StorageExplorer";
+import { FilesView, type StorageResource, useRefresh } from "../explorer/StorageExplorer";
 import { INVENTORY_DETAILS_ID, InventoryChipDetails, InventoryStrip } from "../inventories/InventoryBar";
 import { invalidateAfterUse } from "../inventories/InventoryPanel";
 import { formatElapsed } from "../inventories/ScanProgress";
-import { LocationTab } from "../location/LocationPage";
+import { LocationTab, TabCount } from "../location/LocationPage";
 import { machineHref, parseRecordSearch, pathsState, recordHref, type RecordSearch, resourceHref } from "../navigation";
-import { MeasureSwitch, StorageOverview, useMachineListing, useOverviewFigures } from "../overview/StorageOverview";
+import { MeasureSwitch, StorageOverview } from "../overview/StorageOverview";
 import { sizeLabel } from "../overview/cost";
 import { apparentSizeFact, savedSizeBound, sizeFacts, swathRunSuffix } from "../paths/metrics";
 import { LocationBreadcrumb, type LocationSegment } from "../paths/LocationBreadcrumb";
@@ -31,12 +31,12 @@ import { MeaningLine } from "../paths/MeaningLine";
 import { type AttachedRun, HeaderLine } from "../paths/Observation";
 import { relativeTime } from "../paths/RelativeTime";
 import { RecordPage } from "../record/RecordPage";
+import { scopeCountQuery } from "../record/reads";
 import { comparePaths, filesystemPageAddress } from "./addresses";
 import { count, followListing, hasFailed, listedSoFar, refusalSentence, RunRow, RunStrip, type RunState } from "./ListingRun";
 import { machineFilesystems, storageResource, useRecordMachine } from "./machines";
 import { MachineDescription, MachineTags } from "./MachineEditor";
 import { ScanNotice } from "./ScanNotice";
-import { namedStorage } from "./storageLabels";
 import { useSeen, useUnfailed } from "./volumes";
 
 /** filesystemsHref addresses the list of a machine's Filesystems. */
@@ -243,21 +243,21 @@ function filesystemCount(count: number) {
 }
 
 /** TreeView is a view of the machine as one tree from `/`. */
-type TreeView = "overview" | "browse" | "paths";
+type TreeView = "overview" | "files" | "paths";
 
 /** treeView is the view the URL names, or undefined for a bare address. */
 function treeView(search: RecordSearch): TreeView | undefined {
-  return search.view === "overview" || search.view === "browse" || search.view === "paths" ? search.view : undefined;
+  return search.view === "overview" || search.view === "files" || search.view === "paths" ? search.view : undefined;
 }
 
 /**
  * MachineTree is the machine as one tree from `/`: the header with its Filesystem at `/`'s root
  * line and Refresh, the machine's where offered, then the view control and the view, each in this
- * page's address. Browse is that Filesystem's at its root; Overview is the machine's own Overview,
+ * page's address. Files is that Filesystem's at its root; Overview is the machine's own Overview,
  * one tree and one total with each volume a folder that opens it, or, where the server answers
  * none, that Filesystem's Overview of its root, where every other Filesystem of the machine that
  * starts in `/` is a volume row with its own Overview's figures; Registered paths is every registered path on the machine. A bare address opens
- * Overview where that Filesystem has an inventory in use, else Browse, and names the view.
+ * Overview where that Filesystem has an inventory in use, else Files, and names the view.
  */
 function MachineTree({ count, features, machine, machineRefresh, own, search, storage, top }: {
   /** How many Filesystems the machine has. */
@@ -272,16 +272,17 @@ function MachineTree({ count, features, machine, machineRefresh, own, search, st
   top: Storage;
 }) {
   const router = useRouter();
-  const [population, setPopulation] = useState<number>();
   const hasInventory = top.inventory_id !== null;
-  const requested = treeView(search) ?? (hasInventory ? "overview" : "browse");
-  const view = requested === "overview" && !hasInventory ? "browse" : requested;
+  const requested = treeView(search) ?? (hasInventory ? "overview" : "files");
+  const view = requested === "overview" && !hasInventory ? "files" : requested;
   const base = machineHref(machine.slug);
   const filesystems = useMemo(() => machineFilesystems(storage, machine), [machine, storage]);
   const resource = { ...storageResource(top, [machine], own, features), filesystems };
   // Registered paths is narrowed to this machine's own Filesystems, never to a grouping of machines.
   const idsKey = filesystems.map((filesystem) => filesystem.id).join(" ");
   const machineScope = useMemo(() => ({ base, storageIDs: idsKey.split(" ") }), [base, idsKey]);
+  const registered = useQuery(scopeCountQuery({ storageIDs: machineScope.storageIDs }));
+  const where = { text: `On machine ${machine.slug}` };
 
   // The inventory's own read says when its listing ended; the root's line and Refresh are a
   // registered root's, so until it is read there are none.
@@ -304,8 +305,6 @@ function MachineTree({ count, features, machine, machineRefresh, own, search, st
         bootDisk={(storageSettings(top, "filesystem")?.boot_volume_group ?? null) !== null}
         count={<LocationLink href={filesystemsHref(machine.slug)}>{filesystemCount(count)}</LocationLink>}
         current={current}
-        machine={machine.id}
-        overview={view === "overview" ? search : undefined}
         refresh={refresh}
         resource={resource}
         run={run}
@@ -315,19 +314,19 @@ function MachineTree({ count, features, machine, machineRefresh, own, search, st
     <div className="flex min-w-0 flex-col gap-3">
       <div className="view-row">
         <nav aria-label="Machine views" className="segmented">
-          <LocationTab active={view === "browse"} href={recordHref({ view: "browse" }, base)}>Browse</LocationTab>
           <LocationTab active={view === "paths"} href={recordHref({ view: "paths" }, base)}>
             Registered paths
-            {population !== undefined && <span className="segment-count">{population.toLocaleString()}</span>}
+            <TabCount count={registered.data} />
           </LocationTab>
+          <LocationTab active={view === "files"} href={recordHref({ view: "files" }, base)}>Files</LocationTab>
           <LocationTab active={view === "overview"} href={recordHref({ view: "overview" }, base)}>Overview</LocationTab>
         </nav>
         {view === "overview" && <MeasureSwitch base={base} relativePath="" search={search} storageID={top.id} />}
       </div>
       <div className="min-w-0">
-        {view === "overview" && <BrowseView base={base} capabilities={BROWSER_CAPABILITIES} hasRun={hasInventory} kind="filesystem" relativePath="" resource={resource} search={search} inventoryView={(controls, noInventory) => <StorageOverview controls={controls} kind="filesystem" machine={machine.id} noInventory={noInventory} relativePath="" resource={resource} search={search} />} />}
-        {view === "browse" && <BrowseView base={base} capabilities={BROWSER_CAPABILITIES} hasRun={hasInventory} kind="filesystem" relativePath="" resource={resource} search={search} />}
-        {view === "paths" && <RecordPage machine={machineScope} now={Date.now} onPopulationCountChange={setPopulation} search={pathsState(search)} />}
+        {view === "overview" && <FilesView base={base} capabilities={BROWSER_CAPABILITIES} hasRun={hasInventory} kind="filesystem" relativePath="" resource={resource} search={search} where={where} inventoryView={(controls, noInventory) => <StorageOverview controls={controls} kind="filesystem" machine={machine.id} noInventory={noInventory} relativePath="" resource={resource} search={search} where={where} />} />}
+        {view === "files" && <FilesView base={base} capabilities={BROWSER_CAPABILITIES} hasRun={hasInventory} kind="filesystem" relativePath="" resource={resource} search={search} where={where} />}
+        {view === "paths" && <RecordPage machine={machineScope} now={Date.now} search={pathsState(search)} where={where} />}
       </div>
     </div>
   </>;
@@ -337,31 +336,26 @@ function MachineTree({ count, features, machine, machineRefresh, own, search, st
  * RootLine is the root of the Filesystem at `/` as its own page shows it above its views: its
  * header line, ending with the machine's count of its Filesystems, whose words naming the
  * inventory in use open the inventory's details; the strip while an inventory needs attention;
- * and a Refresh's failure or result. While Overview is the view the line is the inventory the
- * Overview counts, whether or not the root is registered. Otherwise a root not read, or not
- * registered, has the count alone for its line, and the strip still. Its title, Details,
+ * and a Refresh's failure or result. A root not read, or not registered, has the count alone for
+ * its line, and the strip still. Its title, Details,
  * description and tags stay on its own page, where the result's count of what the refresh could
  * not open and the Overview link lead. On a Mac's boot Data volume (`bootDisk`) one quiet line
  * under the root's says what its sizes leave out.
  */
-function RootLine({ bootDisk, count, current, machine, overview, refresh, resource, run }: {
+function RootLine({ bootDisk, count, current, refresh, resource, run }: {
   bootDisk: boolean;
   count: ReactNode;
   current: PathRow | undefined;
-  /** The machine's ID, whose own Overview the line names while Overview is the view. */
-  machine: string;
-  /** While Overview is the view, the page's search, which the Overview reads. */
-  overview: RecordSearch | undefined;
   refresh: ReturnType<typeof useRefresh>;
   resource: StorageResource;
   run: AttachedRun | undefined;
 }) {
   const [details, setDetails] = useState(false);
-  const figures = useOverviewFigures(resource.id, "", overview, machine);
-  const detailsOf = useListingDetails(resource, machine, overview, run);
+  // The inventory's details are the Filesystem at `/`'s, once its listing is read.
+  const detailsOf = run ? resource : undefined;
   // An inventory that needs attention is told whether or not the root's own read succeeded.
   const strip = <InventoryStrip kind="filesystem" resource={resource} />;
-  if (!current && !figures) return <><p className="header-line">{count}</p>{strip}</>;
+  if (!current) return <><p className="header-line">{count}</p>{strip}</>;
 
   const listed = Boolean(run) && current?.kind === null;
   const overviewHref = listed ? resourceHref("filesystem", filesystemPageAddress(resource), "", { view: "overview" }) : undefined;
@@ -370,7 +364,6 @@ function RootLine({ bootDisk, count, current, machine, overview, refresh, resour
     <HeaderLine
       end={count}
       listing={detailsOf ? { controls: INVENTORY_DETAILS_ID, expanded: details, onToggle: () => setDetails(!details) } : undefined}
-      overview={figures}
       overviewHref={overviewHref}
       row={current}
       refresh={refresh.press}
@@ -382,24 +375,6 @@ function RootLine({ bootDisk, count, current, machine, overview, refresh, resour
     {strip}
     {refresh.result}
   </>;
-}
-
-/**
- * useListingDetails is the Filesystem whose inventory in use the root's line opens the details of:
- * where the line is dated by the machine's own Overview (`machine` its ID, `overview` the page's
- * search while Overview is the view), the Filesystem whose listing dates it, while that listing is
- * still its inventory in use; otherwise the Filesystem at `/` (`resource`) once its inventory's
- * listing (`run`) is read. Otherwise there is none, so the date and the details always name one
- * listing.
- */
-function useListingDetails(resource: StorageResource, machine: string, overview: RecordSearch | undefined, run: AttachedRun | undefined): StorageResource | undefined {
-  const from = useMachineListing(machine, overview);
-  const filesystem = from && from.storage_id !== resource.id ? resource.filesystems?.find((item) => item.id === from.storage_id) : undefined;
-  const target = !from || from.storage_id === resource.id ? resource : filesystem && namedStorage(filesystem, resource.filesystems);
-  const storage = useQuery({ ...storageQuery(target?.id ?? ""), enabled: from !== undefined && target !== undefined });
-  if (!from) return run ? resource : undefined;
-
-  return storage.data && storage.data.inventory_id === from.inventory_id ? target : undefined;
 }
 
 /** PlacedFilesystem is a Filesystem of the machine with the path the machine shows it at. */

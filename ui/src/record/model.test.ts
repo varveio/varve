@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Path } from "../api/v1/paths";
-import { activeRecordFilterCount, pathFilter, recordPathQuery, rowFields, rowModifiedAt, sortRows, tagGroupQuery, withoutScopeRow, type RecordFilters, type RecordRow, type RowFields } from "./model";
+import { activeRecordFilterCount, modifiedPresetChoices, pathFilter, refreshedPresetChoices, registeredPresetChoices, recordPathQuery, rowFields, rowModifiedAt, sortRows, tagGroupQuery, type RecordFilters, type RecordRow, type RowFields } from "./model";
 
 describe("modified time", () => {
   const exact = { bytes: 1, modified_at: "2026-09-01T00:00:00Z" };
@@ -24,25 +24,23 @@ describe("modified time", () => {
       record("new", { kind: "file", exact }),
     ];
 
-    expect(sortRows(rows, "modified").map((row) => row.path)).toEqual(["old", "new", "unknown"]);
-    expect(sortRows(rows, "modified-desc").map((row) => row.path)).toEqual(["new", "old", "unknown"]);
+    expect(sortRows(rows, { field: "modified", dir: "asc" }).map((row) => row.path)).toEqual(["old", "new", "unknown"]);
+    expect(sortRows(rows, { field: "modified", dir: "desc" }).map((row) => row.path)).toEqual(["new", "old", "unknown"]);
   });
 });
 
-it("counts each item of the query and each direct value", () => {
-  expect(activeRecordFilterCount({ q: "project:alpha sigma (a:b OR c:d)", "dt.project": "alpha" })).toBe(4);
+it("counts each item of the query, and not the Overview's filters", () => {
+  expect(activeRecordFilterCount({ q: "project:alpha sigma (a:b OR c:d) direct:project:alpha", "o.q": "env:prod" })).toBe(4);
 });
 
 describe("the query the filters ask", () => {
   const work = "fs_d6jc2s8fctc5g3p2m7g0";
 
-  it("sends the scope and the query alone, the direct tags and refresh states as its last terms", () => {
+  it("sends the scope and the query alone", () => {
     const filters: RecordFilters = {
       pathPrefix: "atlas",
       storageIDs: [work],
-      directTags: { retention: ["keep"], empty: [] },
-      query: "project:atlas runs -owner:* size:>=1KiB modified:<now-30d",
-      observed: ["never", "truncated"],
+      query: "project:atlas runs -owner:* size:>=1KiB modified:<now-30d direct:retention:keep refresh:never,truncated",
     };
 
     expect(recordPathQuery(filters, { field: "file_size", dir: "desc" }, "c1")).toEqual({
@@ -64,11 +62,9 @@ describe("the query the filters ask", () => {
     expect(pathFilter({ machineID: "mch_d6jc2rofctc5g3p2m7f0", storageIDs: [work] })).toEqual({ storage_ids: [work] });
     // under_path needs exactly one storage.
     expect(pathFilter({ pathPrefix: "atlas" })).toEqual({});
-    // A query joined by OR goes in parentheses before the terms join it.
-    expect(pathFilter({ query: "a:b OR c:d", directTags: { "size": ["big one"] }, observed: ["full"] })).toEqual({ query: '(a:b OR c:d) direct:"size":"big one" refresh:full' });
     expect(pathFilter({ storageIDs: [] })).toBeNull();
-    // A query that cannot be split is asked with no terms after it, which it would read into itself.
-    expect(pathFilter({ query: "atlas \\", directTags: { kind: ["run"] } })).toBeNull();
+    // A query that cannot be split is not asked.
+    expect(pathFilter({ query: "atlas \\" })).toBeNull();
     expect(recordPathQuery({ storageIDs: [] }, { field: "path", dir: "asc" })).toBeNull();
   });
 
@@ -88,15 +84,12 @@ describe("the query the filters ask", () => {
     expect(tagGroupQuery({ query: "project:atlas" }, "project", "count", 20)?.filter).toEqual({});
   });
 
-  // A location's own row comes back in the same answer as the group it is part of.
-  it("asks the first path in path order when the filters name one storage", () => {
+  // The list leaves the location's own row out, so a value counts the paths choosing it lists.
+  it("counts the paths inside a location, never the location itself", () => {
     const work = "fs_d6jc2u0fctc5g3p2m7hg";
     expect(tagGroupQuery({ pathPrefix: "atlas", storageIDs: [work] }, "project", "count", 20)).toEqual({
-      filter: { storage_ids: [work], under_path: "atlas" },
-      include: ["groups", "items"],
-      sort: "path",
-      direction: "asc",
-      limit: 1,
+      filter: { storage_ids: [work], under_path: "atlas", strictly_under: true },
+      include: ["groups"],
       group_by: ["project"],
       group_sort: "paths",
       group_limit: 20,
@@ -147,96 +140,8 @@ it("reads a registered path into the row's shape", () => {
   expect(rowFields({ ...path, observation: null })).toMatchObject({ kind: null, coverage: null, exact: null, stats: null, observed_at: null, observation_source: null, exclusions: null });
 });
 
-describe("the location's own row in a key's values", () => {
-  const value = (name: string | null, paths: number, size: number) => ({
-    value: name, path_count: paths, file_count: paths * 10, size_bytes: size, allocated_bytes: null, last_modified_at: null,
-    unsized_files: 0, unmeasured_entries: 0, size_unknown_count: 0, allocation_unknown_count: 0,
-    estimated_storage_cost: null, cost_unknown_count: paths,
-    unobserved_count: 0, truncated_count: 0, oldest_observed_at: null, newest_observed_at: null,
-  });
-  const scope = { path: "atlas", kind: "directory" as const, coverage: "full" as const, stats: { bytes: 100, count: 10, modified_at: null }, tags: { project: { value: "atlas", inherited_from: null } } };
-  const group = (basis: "subtree" | "partition") => ({ basis, storages: [], overlaps: false, total_values: 2, values: [value("atlas", 3, 160), value("beta", 1, 40)] });
-
-  // served is the location's row as the group's own answer gives it, tagged project=atlas.
-  const served = (row: Pick<RowFields, "path" | "kind"> & Partial<Pick<RowFields, "coverage" | "exact" | "stats">>): Path => ({
-    storage_id: "bk_d6jc2u0fctc5g3p2m7hg",
-    path: row.path,
-    registered_at: "2026-11-19T12:00:00.000000000Z",
-    updated_at: "2026-11-19T12:00:00.000000000Z",
-    description: null,
-    tags: { project: "atlas" },
-    effective_tags: { project: { value: "atlas", inherited: false, inherited_from: null } },
-    attributes: {},
-    observation: row.kind ? {
-      observed_at: "2026-11-24T03:10:00.000000000Z",
-      source: "live",
-      inventory_id: null,
-      kind: row.kind,
-      coverage: row.coverage ?? "full",
-      entry: row.exact ? { size_bytes: row.exact.bytes, allocated_bytes: null, last_modified_at: row.exact.modified_at } : null,
-      subtree: row.stats ? { file_count: row.stats.count, size_bytes: row.stats.bytes, allocated_bytes: null, unsized_files: 0, unmeasured_entries: 0, last_modified_at: row.stats.modified_at } : null,
-      exclusions: null,
-    } : null,
-  });
-
-  // The measured folder's subtree stands in for its child's figure, here a child last found
-  // absent: what is left of the value is no measurement, not 0 files and 0 B.
-  it("leaves no figures for its value under the subtree rule", () => {
-    const answer = { ...group("subtree"), values: [{ ...value("atlas", 2, 100), file_count: 10 }, value("beta", 1, 40)], first: served(scope) };
-    expect(withoutScopeRow(answer, scope, {}, "project")).toEqual([
-      { ...value("atlas", 1, 100), file_count: null, size_bytes: null, cost_unknown_count: 2 },
-      value("beta", 1, 40),
-    ]);
-  });
-
-  it("keeps the figures of its value when it was never refreshed", () => {
-    const answer = { ...group("subtree"), values: [{ ...value("atlas", 2, 100), unobserved_count: 1 }], first: served({ ...scope, kind: null, stats: null }) };
-    expect(withoutScopeRow(answer, { ...scope, kind: null, stats: null }, {}, "project")).toEqual([
-      { ...value("atlas", 1, 100), file_count: 20, cost_unknown_count: 2 },
-    ]);
-  });
-
-  it("keeps only the remaining path count for the location's value under the partition rule", () => {
-    const answer = { ...group("partition"), first: served(scope) };
-    expect(withoutScopeRow(answer, scope, {}, "project")).toEqual([
-      { ...value("atlas", 2, 160), file_count: null, size_bytes: null, cost_unknown_count: 0 },
-      value("beta", 1, 40),
-    ]);
-  });
-
-  // A Bucket object named by a key without a closing slash is no path's parent: `runner` added
-  // its own 7 B beside it, so taking the object off leaves exactly that.
-  it("takes an object's own entry off its value", () => {
-    const object = { ...scope, path: "run", kind: "object" as const, stats: null, exact: { bytes: 3, modified_at: "2026-09-01T00:00:00Z" } };
-    const answer = { ...group("subtree"), values: [{ ...value("atlas", 2, 10), file_count: 2, last_modified_at: "2026-10-01T00:00:00Z" }], first: served(object) };
-    expect(withoutScopeRow(answer, object, {}, "project")).toEqual([
-      { ...value("atlas", 1, 7), file_count: 1, last_modified_at: "2026-10-01T00:00:00Z", cost_unknown_count: 2 },
-    ]);
-  });
-
-  // The page cached `run` at 3 B; a refresh since found 5 B, and the group added those 5 B
-  // beside runner's 7 B. What comes off is the row the group's own answer gives.
-  it("takes off the object as the group's answer found it, not as the page cached it", () => {
-    const cached = { ...scope, path: "run", kind: "object" as const, stats: null, exact: { bytes: 3, modified_at: null } };
-    const answer = { ...group("subtree"), values: [{ ...value("atlas", 2, 12), file_count: 2 }], first: served({ ...cached, exact: { bytes: 5, modified_at: null } }) };
-    expect(withoutScopeRow(answer, cached, {}, "project")).toEqual([
-      { ...value("atlas", 1, 7), file_count: 1, cost_unknown_count: 2 },
-    ]);
-  });
-
-  // A file refreshed where a folder was stood in for the 7 B measured under it, so its 11 B
-  // coming off leaves no known figure, not 0 B.
-  it("leaves no figures for a file that stood in for a path below it", () => {
-    const file = { ...scope, kind: "file" as const, stats: null, exact: { bytes: 11, modified_at: null } };
-    const answer = { ...group("subtree"), values: [{ ...value("atlas", 2, 11), file_count: 1 }], first: served(file) };
-    expect(withoutScopeRow(answer, file, {}, "project")).toEqual([
-      { ...value("atlas", 1, 11), file_count: null, size_bytes: null, cost_unknown_count: 2 },
-    ]);
-  });
-
-  // The answer's first path is the location's own only when the filters matched it.
-  it("leaves the values alone when the answer does not have its row", () => {
-    expect(withoutScopeRow({ ...group("subtree"), first: null }, scope, { query: "nowhere" }, "project")).toEqual(group("subtree").values);
-    expect(withoutScopeRow({ ...group("subtree"), first: served({ ...scope, path: "atlas/2026" }) }, scope, {}, "project")).toEqual(group("subtree").values);
-  });
+it("names every time field's windows in one wording", () => {
+  expect(registeredPresetChoices.map((choice) => choice.label)).toEqual(["In the last 24 hours", "In the last 7 days", "In the last 30 days"]);
+  expect(refreshedPresetChoices.map((choice) => choice.label)).toEqual(["In the last 24 hours", "In the last 7 days", "More than 7 days ago", "More than 30 days ago", "More than 90 days ago"]);
+  expect(modifiedPresetChoices.at(-1)).toEqual({ label: "More than 1 year ago", match: "<now-365d" });
 });

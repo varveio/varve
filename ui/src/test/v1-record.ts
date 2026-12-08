@@ -151,12 +151,32 @@ function groupOf(paths: Path[], key: string, sort: PathQuery["group_sort"], limi
   return { basis: "subtree", storages: [], overlaps: false, total_values: counted.length, values: counted.slice(0, limit) };
 }
 
+/** above says whether registered path `a` is above `b` in one storage of `kind` (spec/api/wire-rules.md, "Above and under"). */
+function above(kind: Storage["kind"], a: string, b: string) {
+  if (a === "") return b !== "";
+  return kind === "bucket" ? a.endsWith("/") && b.startsWith(a) && b.length > a.length : b.startsWith(`${a}/`);
+}
+
+/** listedPaths answers listPaths: one storage's paths at or under `under_path`, with `nearest_descendants` the first on each branch, a page at a time. */
+function listedPaths(paths: Path[], storage: Storage | undefined, parameters: URLSearchParams, pageSize?: number) {
+  const under = parameters.get("under_path") ?? "";
+  const own = paths.filter((path) => path.storage_id === storage?.id && (path.path === under || above(storage.kind, under, path.path)))
+    .sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+  const selected = parameters.get("nearest_descendants") === "true"
+    ? own.filter((path) => path.path !== under).filter((path, _, rest) => !rest.some((other) => above(storage!.kind, other.path, path.path)))
+    : own;
+  const start = Number(parameters.get("cursor")?.slice("c-".length) ?? 0);
+  const size = pageSize ?? Number(parameters.get("limit") ?? 100);
+  return { items: selected.slice(start, start + size), total: selected.length, next_cursor: start + size < selected.length ? `c-${start + size}` : null };
+}
+
 /** RecordAPIOptions changes the fake: a smaller page, a failed query, another storage list. */
 export type RecordAPIOptions = { pageSize?: number; queryFailure?: Failure; storage?: Storage[] };
 
 /**
  * fakeRecordAPI answers the record page's reads from `paths`: queryPaths by applying its filter,
- * sorting by path or size and paging with a cursor, and grouping by a key; listTagKeys from the
+ * sorting by path or size and paging with a cursor, and grouping by a key; listPaths with
+ * `under_path` and `nearest_descendants`; listTagKeys from the
  * keys set; the storage, machine and record reads from the contract's story. `queries` holds
  * each query body sent; a request it has no answer for is listed in `unexpected`.
  */
@@ -202,6 +222,8 @@ export function fakeRecordAPI(paths: Path[] = recordStory, options: RecordAPIOpt
       }
       return Response.json(result);
     }
+    const listed = /^\/api\/v1\/storage\/([^/]+)\/paths$/.exec(address);
+    if (listed) return Response.json(listedPaths(paths, storage.find((item) => item.id === listed[1] || item.slug === listed[1]), new URL(String(input), "http://varve.test").searchParams, options.pageSize));
     if (!(address in answers)) {
       unexpected.push(address);
       return Response.json({ error: { code: "NOT_FOUND", message: `no answer for ${address}`, details: {}, request_id: null } }, { status: 404 });
@@ -211,8 +233,8 @@ export function fakeRecordAPI(paths: Path[] = recordStory, options: RecordAPIOpt
   });
   vi.stubGlobal("fetch", fetcher);
 
-  /** listQueries are the list's own queries, not the grouped counts or the attribute key lists. */
-  const listQueries = () => queries.filter((query) => !query.include?.some((part) => part !== "items"));
+  /** listQueries are the list's own queries, not the scope's count, the grouped counts or the attribute key lists. */
+  const listQueries = () => queries.filter((query) => query.sort !== undefined && !query.include?.some((part) => part !== "items"));
 
   return { fetcher, listQueries, queries, unexpected };
 }

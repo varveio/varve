@@ -8,12 +8,14 @@ import type { StorageResource } from "../explorer/StorageExplorer";
 import { resourceHref, type RecordSearch } from "../navigation";
 import { tagField, valuesTerm } from "../record/query";
 import { useAddTag } from "../paths/addTag";
-import { pathFilter, rankTagKeys, type PathGroupValue } from "../record/model";
+import { keyOrder } from "../record/keyOrder";
+import { pathFilter, type PathGroupValue } from "../record/model";
 import { recordKeys, tagKeysQuery } from "../record/reads";
 import { linkAddress } from "../storage/addresses";
 import { useStorageDisplay } from "../views/model";
 import { Panel } from "./charts";
 import { bounded, costFact, descending, filesLabel, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
+import { sentence } from "../lib/utils";
 
 type PathQueryResult = Awaited<ReturnType<typeof queryPaths>>;
 type PathGroup = NonNullable<PathQueryResult["groups"]>[string];
@@ -166,15 +168,13 @@ function withoutLocation(group: PathGroup, own: PathQueryResult["items"][number]
 
 /**
  * useTagGroups reads every tag key's values among the registered paths below `path`, up to 16 keys
- * a read (`listTagKeys`, then `queryPaths` with `group_by`), in the order of the keys. Each read
+ * a read (`listTagKeys`, then `queryPaths` with `group_by`), in the key order (`record/keyOrder.ts`). Each read
  * also asks the first path by name, which is `path`'s own where it is registered, to leave it out
  * where `location` is one storage's; across a machine's storages none is the location's own.
  */
-function useTagGroups(storageIDs: string[], path: string, location: boolean, featured: string[]) {
+export function useTagGroups(storageIDs: string[], path: string, location: boolean, featured: string[]) {
   const tagKeys = useQuery(tagKeysQuery);
-  const ranked = rankTagKeys((tagKeys.data ?? []).map((item) => item.key));
-  // The owner's featured keys lead, in their order.
-  const keys = [...featured.filter((key) => ranked.includes(key)), ...ranked.filter((key) => !featured.includes(key))];
+  const keys = keyOrder(featured, (tagKeys.data ?? []).map((item) => ({ key: item.key, pathCount: item.path_count })));
   const filter = pathFilter({ storageIDs, pathPrefix: path || undefined })!;
   const chunks = Array.from({ length: Math.ceil(keys.length / KEYS_PER_READ) }, (_, index) => keys.slice(index * KEYS_PER_READ, (index + 1) * KEYS_PER_READ));
   const reads = useQueries({
@@ -222,7 +222,7 @@ export function TagsPanel({ kind, measure, path, resource, scope, search }: { ki
     group: (key) => location({ group: `t:${key}`, measure: groupMeasure(measure) }),
   };
 
-  if (failed) return <Panel id="overview-tags" title="Tags"><Notice kind="error">{failed.message}</Notice></Panel>;
+  if (failed) return <Panel id="overview-tags" title="Tags"><Notice kind="error">{sentence(failed.message)}</Notice></Panel>;
   if (!groups) return <Panel id="overview-tags" title="Tags"><LoadingRegion label="Reading tags" /></Panel>;
 
   const used = groups.filter(({ group }) => group.total_values > 1 || group.values[0]?.value != null);

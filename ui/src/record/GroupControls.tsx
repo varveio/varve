@@ -24,7 +24,7 @@ export function GroupByMenu({ filters, group, onChange }: { filters: RecordFilte
   const columns = group && slot === "columns";
 
   return <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) setSlot("rows"); }}>
-    <PopoverTrigger render={<Button aria-label={label ? `Group by: ${label}` : "Group by"} className="filter-select-trigger" variant="outline" />}>
+    <PopoverTrigger render={<Button aria-label={label ? `Group by: ${label}` : "Group by"} className="filter-select-trigger" size="sm" variant="ghost" />}>
       <Rows3 aria-hidden />
       <span className="filter-select-label">Group by</span>
       {label && <span className="filter-select-value">{label}</span>}
@@ -36,7 +36,7 @@ export function GroupByMenu({ filters, group, onChange }: { filters: RecordFilte
       </ToggleGroup>}
       <KeyPicker
         key={slot}
-        fields={{ label: columns ? "Columns" : "Rows", items: [{ kind: "field", key: "", label: columns ? "No columns" : "None (list the paths)" }] }}
+        fields={[{ label: columns ? "Columns" : "Rows", items: [{ kind: "field", key: "", label: columns ? "No columns" : "None (list the paths)" }] }]}
         keys={{ ...keys, attributes: [] }}
         listLabel={columns ? "Split columns by" : "Group by"}
         onEscape={() => setOpen(false)}
@@ -67,7 +67,7 @@ type ChoiceGroup = { label?: string; items: MeasureChoice[] };
 function ChoiceSelect({ fixed, groups, label, note, onChange, shown, value }: { fixed?: boolean; groups: ChoiceGroup[]; label: string; note?: string; onChange(value: string): void; shown?: string; value: string }) {
   const choices = groups.flatMap((group) => group.items);
   return <Select.Root items={choices} value={value} onValueChange={(next) => { if (next) onChange(next); }}>
-    <Select.Trigger aria-label={label} render={<Button className="filter-select-trigger" variant="outline" />}>
+    <Select.Trigger aria-label={label} render={<Button className="filter-select-trigger" size="sm" variant="ghost" />}>
       <Sigma aria-hidden />
       {!shown && <span className="filter-select-label">{label}</span>}
       <Select.Value className="filter-select-value">{shown ?? ((chosen: string) => choices.find((choice) => choice.value === chosen)?.label)}</Select.Value>

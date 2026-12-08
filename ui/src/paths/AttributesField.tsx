@@ -8,7 +8,7 @@ import { useReportOpenEditor } from "./openEditors";
 import { applyPathWrite } from "./pathMetadataCache";
 import { formatAttribute, useLinkResolver } from "../attributes/format";
 import { ValueLink } from "../attributes/AttributeValue";
-import { isReservedKey } from "../record/useKeys";
+import { isReservedKey } from "../record/keyOrder";
 
 const collapsedValueLength = 160;
 
@@ -132,7 +132,7 @@ export function AttributesField({ attributes, canEdit = false, path = "", storag
         const displayedValue = isLong && !isExpanded ? `${value.slice(0, collapsedValueLength)}…` : value;
 
         return <div key={key} className="metadata-row">
-          <dt>{key}</dt>
+          <dt title={key}>{key}</dt>
           <dd>
             {canEdit
               ? <button type="button" aria-label={`Edit attribute ${key}`} disabled={pending} onClick={() => {

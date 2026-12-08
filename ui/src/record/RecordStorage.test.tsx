@@ -101,6 +101,7 @@ it("never reads a Bucket again in the visit after its read failed, when its row 
   class FakeObserver {
     constructor(private readonly callback: IntersectionObserverCallback) {}
     observe(element: Element) { observed.set(element, this.callback); }
+    unobserve() {}
     disconnect() {}
   }
   vi.stubGlobal("IntersectionObserver", FakeObserver);

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../components/ui/tooltip";
@@ -61,7 +61,9 @@ function renderRecord({ basis, href, machine, partlyCounted = false, paths, scop
     validateSearch: parseRecordSearch,
     component: () => <RecordPage machine={machine} now={() => Date.parse("2026-11-26T12:00:00Z")} scope={scope} search={index.useSearch()} />,
   });
-  const router = createRouter({ routeTree: root.addChildren([index]), history: createMemoryHistory({ initialEntries: [href ?? recordHref(search)] }) });
+  // Another page to leave the list for, and come back from with Back.
+  const elsewhere = createRoute({ getParentRoute: () => root, path: "/elsewhere", component: () => <p>Elsewhere</p> });
+  const router = createRouter({ routeTree: root.addChildren([index, elsewhere]), history: createMemoryHistory({ initialEntries: [href ?? recordHref(search)] }) });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
   render(<QueryClientProvider client={queryClient}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
 
@@ -70,6 +72,11 @@ function renderRecord({ basis, href, machine, partlyCounted = false, paths, scop
 
 async function recordList() {
   return screen.findByRole("list", { name: "Registered path list" });
+}
+
+/** shownQuery is the applied query as the bar's pills hold it, one item each. */
+function shownQuery() {
+  return screen.queryAllByTestId("query-pill").map((pill) => pill.title).join(" ");
 }
 
 function rowNames() {
@@ -96,11 +103,26 @@ it("lists the whole record from one query, each path led by its machine and stor
   expect(unexpected).toEqual([]);
 });
 
+it("says in its scope strip where it looks, how many registered paths there are and how many a query matches", async () => {
+  renderRecord();
+  await recordList();
+  const strip = screen.getByTestId("scope-strip");
+  await waitFor(() => expect(strip.textContent).toMatch(/ · 4 registered paths · from the record, each as last refreshed$/));
+  // The record's Machine control sits after its where, and nowhere in the toolbar.
+  expect(strip.firstElementChild?.textContent).toBe("In all storage");
+  expect(within(strip).getByRole("button", { name: "Filter by machine" })).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Record filters" })).queryByRole("button", { name: "Filter by machine" })).toBeNull();
+
+  cleanup();
+  renderRecord({ search: { q: "atlas" } });
+  await waitFor(() => expect(screen.getByTestId("scope-strip").textContent).toMatch(/ · [1-3] of 4 registered paths · from the record/));
+});
+
 it("reads only the v1 routes", async () => {
   const { fetcher } = renderRecord();
 
   await recordList();
-  await screen.findByRole("group", { name: "Filter by project" });
+  await screen.findByRole("group", { name: "Filter by kind" });
   expect(fetcher.mock.calls.map(([input]) => String(input)).every((address) => address.startsWith("/api/v1/"))).toBe(true);
 });
 
@@ -122,13 +144,27 @@ it("lists a machine's page from the storage it names", async () => {
   expect(rowNames()).toEqual(["scratch"]);
 });
 
-it("sends the URL's query as the filter's query, the filters outside it as its last terms", async () => {
-  const query = "atlas runs project:atlas -owner:* size:>=1KiB";
-  const { listQueries } = renderRecord({ search: { q: query, "dt.kind": "run", refresh: "unrefreshed,missing" } });
+it("sends the URL's query as the filter's query", async () => {
+  const query = "atlas runs project:atlas -owner:* size:>=1KiB direct:kind:run refresh:never,absent";
+  const { listQueries } = renderRecord({ search: { q: query } });
 
-  await screen.findByText(/No paths match these filters|Registered paths/);
-  await waitFor(() => expect(listQueries().at(-1)?.filter).toEqual({ query: `${query} direct:kind:run refresh:never,absent` }));
-  expect((screen.getByRole("searchbox", { name: "Search and filter paths" }) as HTMLInputElement).value).toBe(query);
+  await screen.findByText(/No registered paths match|Registered paths/);
+  await waitFor(() => expect(listQueries().at(-1)?.filter).toEqual({ query }));
+  expect(shownQuery()).toBe(query);
+});
+
+it("folds an earlier address's filter parameters into the query", async () => {
+  const { listQueries } = renderRecord({ href: "/?t.project=atlas&missing=owner&size=1024..&modified=older-90d&dt.kind=run&refresh=unrefreshed&q=atlas+runs" });
+
+  await screen.findByText(/No registered paths match|Registered paths/);
+  await waitFor(() => expect(listQueries().at(-1)?.filter).toEqual({ query: "atlas runs project:atlas direct:kind:run -owner:* refresh:never size:>=1KiB modified:<now-90d" }));
+  expect(screen.getByRole("button", { name: "Edit filter kind (direct): run" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Edit filter refresh: never" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Edit filter project: atlas" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Edit filter no owner" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Edit filter size ≥ 1.0 KiB" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Edit filter modified < now-90d" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Edit filter \"runs\"" })).toBeTruthy();
 });
 
 it("says the server's message under the bar and selects the part of the query at fault", async () => {
@@ -142,34 +178,22 @@ it("says the server's message under the bar and selects the part of the query at
   expect(await screen.findByText(/The search cannot be read/)).toBeTruthy();
   const input = screen.getByRole("searchbox", { name: "Search and filter paths" }) as HTMLInputElement;
   expect(input.getAttribute("aria-invalid")).toBe("true");
-  fireEvent.click(within(problem).getByRole("button"));
+  expect(within(problem).queryByRole("button")).toBeNull();
+  fireEvent.click(problem);
   expect(document.activeElement).toBe(input);
   expect([input.selectionStart, input.selectionEnd]).toEqual([7, 9]);
   expect(input.value.slice(7, 9)).toBe("OR");
 });
 
-it("selects the refused part in the bar's own text when the filters' terms put it in parentheses", async () => {
-  const query = "café OR b";
-  renderRecord({ search: { q: query, "dt.kind": "run" } });
-  // The server reads `(café OR b) direct:kind:run`, where `b` is characters 9 to 10.
-  refuseQueries("café", "b is not a field (at character 10)", 9, 10);
-
-  const problem = await screen.findByRole("alert");
-  expect(problem.textContent).toBe("b is not a field");
-  const input = screen.getByRole("searchbox", { name: "Search and filter paths" }) as HTMLInputElement;
-  fireEvent.click(within(problem).getByRole("button"));
-  expect([input.selectionStart, input.selectionEnd]).toEqual([8, 9]);
-});
-
 it("asks nothing with a query the bar cannot split, and says why under it", async () => {
-  const { listQueries } = renderRecord({ search: { q: "atlas \\", "dt.kind": "run" } });
+  const { listQueries } = renderRecord({ search: { q: "atlas \\" } });
 
   const problem = await screen.findByRole("alert");
-  expect(problem.textContent).toBe("a \\ escapes the character after it, and none follows");
+  expect(problem.textContent).toBe("A \\ escapes the character after it, and none follows");
   expect(await screen.findByText(/The search cannot be read/)).toBeTruthy();
   expect(listQueries().filter((sent) => sent.filter?.query?.includes("atlas"))).toEqual([]);
   const input = screen.getByRole("searchbox", { name: "Search and filter paths" }) as HTMLInputElement;
-  fireEvent.click(within(problem).getByRole("button"));
+  fireEvent.click(problem);
   expect([input.selectionStart, input.selectionEnd]).toEqual([6, 7]);
 });
 
@@ -188,6 +212,94 @@ it("marks a query refused while it is typed without selecting its fault, and sel
   await waitFor(() => expect([input.selectionStart, input.selectionEnd]).toEqual([4, 6]));
 });
 
+it("keeps the last rows, dimmed and busy, while a typed query is refused", async () => {
+  const user = userEvent.setup();
+  renderRecord();
+  await recordList();
+  refuseQueries("OR", "the query mixes OR with terms side by side", 4, 6);
+  await user.type(screen.getByRole("searchbox", { name: "Search and filter paths" }), "a b OR c{Enter}");
+
+  expect((await screen.findByRole("alert")).textContent).toBe("The query mixes OR with terms side by side");
+  expect(screen.queryAllByTestId("query-pill")).toEqual([]);
+  expect(screen.getByTestId("record-list-panel").getAttribute("aria-busy")).toBe("true");
+  expect(screen.getByTestId("record-list-panel").hasAttribute("data-stale")).toBe(true);
+  expect(rowNames()).toHaveLength(4);
+});
+
+it("dims the old rows and marks the list busy while a new query is asked", async () => {
+  const user = userEvent.setup();
+  renderRecord();
+  await recordList();
+  // The new query's reads wait until they are let go.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const served = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) as { filter?: { query?: string } } : {};
+    if (body.filter?.query === "project:atlas") await held;
+    return served(input, init);
+  }));
+  await user.type(screen.getByRole("searchbox", { name: "Search and filter paths" }), "project:atlas{Enter}");
+
+  const panel = screen.getByTestId("record-list-panel");
+  await waitFor(() => expect(panel.getAttribute("aria-busy")).toBe("true"));
+  expect(panel.hasAttribute("data-stale")).toBe(true);
+  expect(rowNames()).toHaveLength(4);
+  release();
+  await waitFor(() => expect(panel.hasAttribute("data-stale")).toBe(false));
+  expect(panel.getAttribute("aria-busy")).toBeNull();
+});
+
+it("keeps the page still when a value is chosen at the top of the page", async () => {
+  renderRecord({ paths: fiveKeys });
+  await valueRows();
+  const scroll = vi.mocked(HTMLElement.prototype.scrollIntoView);
+  scroll.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: /^run/ }));
+  await waitFor(() => expect(shownQuery()).toBe("kind:run"));
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  expect(scroll).not.toHaveBeenCalled();
+});
+
+it("offers Group by and Sort in More options on a phone", async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ matches: media.includes("max-width"), media, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }));
+  renderRecord();
+  await recordList();
+  expect(screen.queryByRole("button", { name: /^Sort: / })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "More options" }));
+  const more = await screen.findByRole("dialog", { name: "More options" });
+  expect(within(more).getByRole("button", { name: /^Sort: / })).toBeTruthy();
+  expect(within(more).getByRole("button", { name: /^Group by/ })).toBeTruthy();
+});
+
+it("says no registered path matches with the query, and offers to clear it or search all storage", async () => {
+  const user = userEvent.setup();
+  const scope: RecordScope = { base: "/s/work/d", path: "d", selfRegistered: true, storageID: work.id };
+  const { router } = renderRecord({ scope, search: { q: "zzz-none:nothing" }, paths: [registered(work, "d")] });
+
+  expect(await screen.findByText("No registered paths match")).toBeTruthy();
+  expect(screen.getByText("zzz-none:nothing", { selector: ".record-empty-query" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Search all storage" }).getAttribute("href")).toBe(recordHref({ q: "zzz-none:nothing" }, "/"));
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+  await waitFor(() => expect(router.state.location.search.q).toBeUndefined());
+});
+
+it("restores the applied query on Escape, then leaves the bar on a second Escape", async () => {
+  const user = userEvent.setup();
+  const { router } = renderRecord({ search: { q: "atlas" } });
+
+  await recordList();
+  const input = screen.getByRole("searchbox", { name: "Search and filter paths" }) as HTMLInputElement;
+  await user.click(input);
+  await user.type(input, " project:");
+  await user.keyboard("{Escape}");
+  expect(input.value).toBe("atlas");
+  expect(document.activeElement).toBe(input);
+  await user.keyboard("{Escape}");
+  expect(document.activeElement).not.toBe(input);
+  expect(router.state.location.search.q).toBe("atlas");
+});
+
 it("adds one history entry for a typed search, so Back returns to the list before it", async () => {
   const user = userEvent.setup();
   const { router } = renderRecord();
@@ -200,55 +312,67 @@ it("adds one history entry for a typed search, so Back returns to the list befor
   await waitFor(() => expect(router.state.location.search.q).toBeUndefined());
 });
 
-it("applies a typed term once its value is there, and Enter applies the text as it stands", async () => {
+it("applies a typed term once typing pauses and its value is there, and Enter applies the text as it stands", async () => {
   const user = userEvent.setup();
   const { listQueries, router } = renderRecord();
 
   await recordList();
   const input = screen.getByRole("searchbox", { name: "Search and filter paths" });
   await user.type(input, "project:");
-  // `project` was free text; `project:` waits for its value.
-  await waitFor(() => expect(router.state.location.search.q).toBe("project"));
+  // `project:` waits for its value, however long typing pauses.
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(router.state.location.search.q).toBeUndefined();
+  expect(screen.queryByRole("alert")).toBeNull();
   await user.type(input, "atlas");
   await waitFor(() => expect(router.state.location.search.q).toBe("project:atlas"));
   await waitFor(() => expect(listQueries().at(-1)?.filter?.query).toBe("project:atlas"));
+  // Nothing in between was asked: the draft is applied once typing pauses.
+  expect(listQueries().map((query) => query.filter?.query).filter(Boolean)).toEqual(["project:atlas"]);
   await user.type(input, " kind:");
-  await waitFor(() => expect(router.state.location.search.q).toBe("project:atlas kind"));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(router.state.location.search.q).toBe("project:atlas");
   await user.type(input, "{Enter}");
   await waitFor(() => expect(router.state.location.search.q).toBe("project:atlas kind:"));
 });
 
-it("shows one chip for each item of the query: × cuts it from the text, and a term no picker shows is selected in the bar", async () => {
+it("shows one pill for each item of the query: × cuts it from the text, and a term no picker shows is selected in the bar", async () => {
   const user = userEvent.setup();
   const { router } = renderRecord({ search: { q: "-owner:* -stage:tmp (kind:run OR kind:checkpoint) runs" } });
 
-  await screen.findByText(/No paths match these filters|Registered paths/);
-  const chips = screen.getByLabelText("Active record filters");
-  expect(within(chips).getAllByRole("button", { name: /^Edit filter/ }).map((chip) => chip.textContent)).toEqual(["no owner", "not stage: tmp", "(kind:run OR kind:checkpoint)", "\"runs\""]);
+  await screen.findByText(/No registered paths match|Registered paths/);
+  const pills = () => screen.getByRole("group", { name: "Filters" });
+  expect(within(pills()).getAllByRole("button", { name: /^Edit filter/ }).map((pill) => [...pill.children].map((part) => part.textContent).join(" "))).toEqual(["no owner", "not stage: tmp", "(kind:run OR kind:checkpoint)", "\"runs\""]);
 
-  await user.click(within(chips).getByRole("button", { name: "Edit filter not stage: tmp" }));
+  await user.click(within(pills()).getByRole("button", { name: "Edit filter not stage: tmp" }));
   const input = screen.getByRole("searchbox", { name: "Search and filter paths" }) as HTMLInputElement;
   expect(document.activeElement).toBe(input);
+  expect(screen.getByTestId("query-bar").dataset.state).toBe("text");
   expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe("-stage:tmp");
+  await user.keyboard("{Escape}");
+  expect(screen.getByTestId("query-bar").dataset.state).toBe("pills");
 
-  await user.click(within(chips).getByRole("button", { name: "Remove filter (kind:run OR kind:checkpoint)" }));
+  await user.click(within(pills()).getByRole("button", { name: "Remove filter (kind:run OR kind:checkpoint)" }));
   await waitFor(() => expect(router.state.location.search.q).toBe("-owner:* -stage:tmp runs"));
-  await user.click(within(chips).getByRole("button", { name: "Edit filter no owner" }));
+  await user.click(within(pills()).getByRole("button", { name: "Edit filter no owner" }));
   expect(await screen.findByRole("dialog", { name: "Filter registered paths" })).toBeTruthy();
 });
 
-it("selects a direct tag's term in the bar, which no picker step shows", async () => {
+it("opens a direct tag's term in the tag step set to direct, and selects one no step shows in the bar", async () => {
   const user = userEvent.setup();
-  renderRecord({ search: { q: "direct:env:prod -direct:owner:*" } });
+  const { router } = renderRecord({ search: { q: "direct:env:prod -direct:owner:*" } });
 
-  await screen.findByText(/No paths match these filters|Registered paths/);
-  const chips = screen.getByLabelText("Active record filters");
+  await screen.findByText(/No registered paths match|Registered paths/);
   const input = screen.getByRole("searchbox", { name: "Search and filter paths" }) as HTMLInputElement;
-  for (const [chip, term] of [["direct:env: prod", "direct:env:prod"], ["no direct:owner", "-direct:owner:*"]]) {
-    await user.click(within(chips).getByRole("button", { name: `Edit filter ${chip}` }));
-    expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe(term);
-    expect(screen.queryByRole("dialog", { name: "Filter registered paths" })).toBeNull();
-  }
+  await user.click(screen.getByRole("button", { name: "Edit filter no owner (direct)" }));
+  expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe("-direct:owner:*");
+  expect(screen.queryByRole("dialog", { name: "Filter registered paths" })).toBeNull();
+  await user.keyboard("{Escape}");
+
+  await user.click(screen.getByRole("button", { name: "Edit filter env (direct): prod" }));
+  const picker = await screen.findByRole("dialog", { name: "Filter registered paths" });
+  expect(within(picker).getByRole("button", { name: "Only where it is set directly" }).getAttribute("aria-pressed")).toBe("true");
+  await user.click(within(picker).getByRole("button", { name: "Including inherited" }));
+  await waitFor(() => expect(router.state.location.search.q).toBe("-direct:owner:* env:prod"));
 });
 
 it("writes the picker's choices into the query: a size, a time window and an attribute", async () => {
@@ -274,7 +398,7 @@ it("writes the picker's choices into the query: a size, a time window and an att
   cleanup();
   vi.unstubAllGlobals();
   const attribute = renderRecord({ search: { q: "@task.exit-code:137" } });
-  await screen.findByText(/No paths match these filters|Registered paths/);
+  await screen.findByText(/No registered paths match|Registered paths/);
   await user.click(screen.getByRole("button", { name: "Edit filter @task.exit-code: 137" }));
   picker = await screen.findByRole("dialog", { name: "Filter registered paths" });
   await user.click(within(picker).getByRole("radio", { name: "Has no task.exit-code" }));
@@ -291,9 +415,14 @@ it("asks the server for the order chosen in the Sort menu", async () => {
   const size = screen.getByRole("button", { name: "Sort by size, largest first" });
   expect(size.textContent).toBe("Size");
   expect(size.getAttribute("title")).toBe("On-disk space for Filesystems, size for Buckets");
-  await user.click(screen.getByRole("button", { name: "Sort: Location" }));
-  await user.click(await screen.findByRole("menuitemradio", { name: "Largest first" }));
-  await waitFor(() => expect(router.state.location.search.sort).toBe("size-desc"));
+  const trigger = screen.getByRole("button", { name: "Sort: Location, A to Z" });
+  expect(trigger.textContent).toBe("Sort: Location ↑");
+  await user.click(trigger);
+  const menu = await screen.findByRole("dialog", { name: "Sort" });
+  expect(within(within(menu).getByRole("radiogroup", { name: "Sort by" })).getAllByRole("radio").map((radio) => radio.closest("label")?.textContent)).toEqual(["Location", "Size", "Files", "Modified", "Registered", "Refreshed"]);
+  await user.click(within(menu).getByRole("radio", { name: "Size" }));
+  await waitFor(() => expect(router.state.location.search.sort).toBe("-size"));
+  expect(screen.getByRole("button", { name: "Sort: Size, Largest first" }).textContent).toBe("Sort: Size ↓");
   await waitFor(() => expect(listQueries()).toEqual(expect.arrayContaining([
     expect.objectContaining({ sort: "file_size", direction: "desc", filter: { storage_ids: [archive.id] } }),
     expect.objectContaining({ sort: "on_disk", direction: "desc", filter: { storage_ids: [lab.id, work.id] } }),
@@ -303,13 +432,40 @@ it("asks the server for the order chosen in the Sort menu", async () => {
 
 it("shows an attribute it is sorted by as a column, and the order checked in the Sort menu", async () => {
   const user = userEvent.setup();
-  const { listQueries } = renderRecord({ search: { sort: "a:task.realtime-s:asc" } });
+  const { listQueries, router } = renderRecord({ href: "/?sort=%40task.realtime-s" });
 
   await recordList();
   expect(listQueries()[0]).toMatchObject({ sort: "@task.realtime-s", direction: "asc", item_attributes: ["task.realtime-s"] });
-  expect(screen.getByRole("button", { name: "Sort by task.realtime-s, descending" })).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Sort: realtime, ascending" }));
-  expect((await screen.findByRole("menuitemradio", { name: "realtime \u2191" })).getAttribute("aria-checked")).toBe("true");
+  // Ascending is the attribute's second direction, so the heading goes back to the path.
+  expect(screen.getByRole("button", { name: "Sort by task.realtime-s, A to Z" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Sort: task.realtime-s, Smallest first" }));
+  const menu = await screen.findByRole("dialog", { name: "Sort" });
+  expect((within(menu).getByRole("radio", { name: "task.realtime-s" }) as HTMLInputElement).checked).toBe(true);
+  await user.click(within(menu).getByRole("button", { name: "↓ Largest first" }));
+  await waitFor(() => expect(router.state.location.search.sort).toBe("-@task.realtime-s"));
+});
+
+it("sorts by a tag column from its heading, first A to Z, then Z to A, then by path", async () => {
+  const user = userEvent.setup();
+  const { listQueries, router } = renderRecord({ search: { cols: "t:project" } });
+
+  await recordList();
+  await user.click(screen.getByRole("button", { name: "Sort by project, A to Z" }));
+  await waitFor(() => expect(router.state.location.search.sort).toBe("project"));
+  await waitFor(() => expect(listQueries().at(-1)).toMatchObject({ sort: "project", direction: "asc" }));
+  expect(screen.getByRole("button", { name: "Sort by project, Z to A" }).closest("[aria-sort]")?.getAttribute("aria-sort")).toBe("ascending");
+  await user.click(screen.getByRole("button", { name: "Sort by project, Z to A" }));
+  await waitFor(() => expect(listQueries().at(-1)).toMatchObject({ sort: "project", direction: "desc" }));
+  await user.click(screen.getByRole("button", { name: "Sort by project, A to Z" }));
+  await waitFor(() => expect(router.state.location.search.sort).toBeUndefined());
+  expect(listQueries().at(-1)).toMatchObject({ sort: "path", direction: "asc" });
+});
+
+it("shows a tag it is sorted by as the last column", async () => {
+  renderRecord({ href: "/?sort=-team" });
+
+  await recordList();
+  expect(screen.getByRole("button", { name: "Sort by team, A to Z" }).closest("[aria-sort]")?.getAttribute("aria-sort")).toBe("descending");
 });
 
 it("pages with the cursor of the page before and the same query", async () => {
@@ -324,18 +480,44 @@ it("pages with the cursor of the page before and the same query", async () => {
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 });
 
-it("offers rows of tag values counted by a grouped query of the whole population", async () => {
+it("offers a row of the first key's values, counted by a grouped query of the whole population", async () => {
   const { queries, router } = renderRecord();
 
-  const project = await screen.findByRole("group", { name: "Filter by project" });
-  const atlas = await within(project).findByRole("button", { name: /^atlas/ });
-  expect(atlas.textContent).toContain("3");
-  const grouped = queries.filter((query) => query.group_by?.[0] === "project");
-  expect(grouped[0]).toEqual({ filter: {}, include: ["groups"], group_by: ["project", "kind"], group_sort: "paths", group_limit: 20 });
+  // kind and project are on three paths each, so the key order takes kind first.
+  const kind = await screen.findByRole("group", { name: "Filter by kind" });
+  const run = await within(kind).findByRole("button", { name: /^run/ });
+  expect(run.textContent).toContain("2");
+  const grouped = queries.filter((query) => query.group_by?.[0] === "kind");
+  expect(grouped[0]).toEqual({ filter: {}, include: ["groups"], group_by: ["kind", "project"], group_sort: "paths", group_limit: 20 });
 
-  fireEvent.click(atlas);
-  await waitFor(() => expect(router.state.location.search.q).toBe("project:atlas"));
-  await waitFor(() => expect(rowNames()).toHaveLength(3));
+  fireEvent.click(run);
+  await waitFor(() => expect(router.state.location.search.q).toBe("kind:run"));
+  await waitFor(() => expect(rowNames()).toHaveLength(2));
+  expect(run.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("shows the URL's row key, and its label switches the key, the first key of the order clearing it", async () => {
+  const user = userEvent.setup();
+  const { router } = renderRecord({ search: { row: "project" } });
+
+  expect(await screen.findByRole("button", { name: "Row of project values; choose another key" })).toBeTruthy();
+  await within(screen.getByRole("group", { name: "Filter by project" })).findByRole("button", { name: /^atlas/ });
+  await user.click(screen.getByRole("button", { name: "Row of project values; choose another key" }));
+  const keys = await screen.findByRole("listbox", { name: "Row keys" });
+  expect(within(keys).getAllByRole("option").map((option) => option.textContent)).toEqual(["kind3", "project"]);
+  await user.click(within(keys).getByRole("option", { name: /^kind/ }));
+  await waitFor(() => expect(router.state.location.search.row).toBeUndefined());
+  expect(await screen.findByRole("group", { name: "Filter by kind" })).toBeTruthy();
+
+  await user.click(screen.getByRole("button", { name: "Row of kind values; choose another key" }));
+  await user.click(within(await screen.findByRole("listbox", { name: "Row keys" })).getByRole("option", { name: /^project/ }));
+  await waitFor(() => expect(router.state.location.search.row).toBe("project"));
+});
+
+it("shows no value row on a grouped table", async () => {
+  renderRecord({ search: { group: "t:project" } });
+  await screen.findByRole("region", { name: "Grouped paths" });
+  expect(screen.queryByTestId("value-row")).toBeNull();
 });
 
 /** fiveKeys are paths carrying five tag keys, so the value row weighs five candidates and shows one. */
@@ -348,8 +530,8 @@ const fiveKeys = [
 
 /** valueRows are the value rows as a person reads them: each key and its buttons' names. */
 async function valueRows() {
-  const project = await screen.findByRole("group", { name: "Filter by project" });
-  await within(project).findByRole("button", { name: /^atlas/ });
+  const kind = await screen.findByRole("group", { name: "Filter by kind" });
+  await within(kind).findByRole("button", { name: /^run/ });
   return screen.getAllByRole("group", { name: /^Filter by / }).map((row) => [row.getAttribute("aria-label"), ...within(row).getAllByRole("button").map((button) => button.textContent)]);
 }
 
@@ -358,11 +540,44 @@ it("asks the home page's candidate keys in one grouped request and shows one row
   const { queries } = renderRecord({ paths: fiveKeys, staleTime: 15_000 });
 
   expect(await valueRows()).toEqual([
-    ["Filter by project", "atlas2", "beta2"],
+    ["Filter by kind", "kind", "run3", "checkpoint1"],
   ]);
+  // A value's name sets its count apart.
+  expect(screen.getByRole("button", { name: "run, 3" })).toBeTruthy();
   expect(queries.filter((query) => query.include?.includes("groups") && !query.group_figures)).toEqual([
-    { filter: {}, include: ["groups"], group_by: ["project", "kind", "team", "owner", "stage"], group_sort: "paths", group_limit: 20 },
+    { filter: {}, include: ["groups"], group_by: ["kind", "project", "team", "owner", "stage"], group_sort: "paths", group_limit: 20 },
   ]);
+});
+
+it("counts a value in the row as the paths choosing it lists, never the location's own row", async () => {
+  const paths = [
+    registered(work, "atlas", { tags: { kind: "run" }, observation: directory(100, 10) }),
+    registered(work, "atlas/a", { tags: { kind: "run" }, observation: directory(10, 1) }),
+    registered(work, "atlas/b", { tags: { kind: "run" }, observation: directory(20, 2) }),
+    registered(work, "atlas/c", { tags: { kind: "checkpoint" }, observation: directory(30, 3) }),
+  ];
+  // The page's base is the test's one route, so choosing a value stays on it.
+  const scope: RecordScope = { base: "/", path: "atlas", selfRegistered: true, storageID: work.id, kind: "directory", coverage: "full", registeredAt: paths[0].registered_at, tags: { kind: { value: "run", inherited_from: null } } };
+  renderRecord({ paths, scope });
+
+  expect(await valueRows()).toEqual([["Filter by kind", "kind", "run2", "checkpoint1"]]);
+  fireEvent.click(screen.getByRole("button", { name: /^run/ }));
+  await waitFor(() => expect(rowNames()).toEqual(["a", "b"]));
+  await waitFor(() => expect(screen.getByTestId("record-header-band").getAttribute("data-total")).toBe("2"));
+});
+
+it("keeps the row's values here, dimmed and uncounted, under a query that matches nothing", async () => {
+  renderRecord({ paths: fiveKeys, search: { q: "team:nobody" } });
+  expect(await valueRows()).toEqual([["Filter by kind", "kind", "run", "checkpoint"]]);
+  expect(screen.getByTestId("value-row").querySelector(".value-row-values")!.hasAttribute("data-stale")).toBe(true);
+});
+
+it("passes over a key for the row whose top value holds nine paths in ten", async () => {
+  const paths = Array.from({ length: 11 }, (_, index) => registered(work, `p${index}`, { tags: { area: index < 10 ? "results" : "inputs", team: index < 6 ? "ml" : "infra" }, observation: directory(10, 1) }));
+  renderRecord({ paths });
+  const team = await screen.findByRole("group", { name: "Filter by team" });
+  await within(team).findByRole("button", { name: /^ml/ });
+  expect(screen.queryByRole("group", { name: "Filter by area" })).toBeNull();
 });
 
 it("reads a key's values for the picker in a request of its own, as before", async () => {
@@ -373,7 +588,7 @@ it("reads a key's values for the picker in a request of its own, as before", asy
   fireEvent.click(await within(picker).findByRole("option", { name: "team" }));
   await within(picker).findByRole("option", { name: /^Filter to team: ml, 2 registered paths/ });
   expect(queries.filter((query) => query.include?.includes("groups") && !query.group_figures)).toEqual([
-    { filter: {}, include: ["groups"], group_by: ["project", "kind", "team", "owner", "stage"], group_sort: "paths", group_limit: 20 },
+    { filter: {}, include: ["groups"], group_by: ["kind", "project", "team", "owner", "stage"], group_sort: "paths", group_limit: 20 },
     { filter: {}, include: ["groups"], group_by: ["team"], group_sort: "paths", group_limit: 1000 },
   ]);
 });
@@ -527,7 +742,7 @@ it("filters by machine with the machine's ID, by Buckets with their storage, and
 
   cleanup();
   const unknown = renderRecord({ search: { machine: "gone" } });
-  expect(await screen.findByText(/No paths match these filters/)).toBeTruthy();
+  expect(await screen.findByText(/No registered paths match/)).toBeTruthy();
   expect(unknown.listQueries()).toEqual([]);
 });
 
@@ -565,7 +780,7 @@ it("merges mixed storage size order across server pages using the numbers shown"
       subtree: { file_count: 1, size_bytes: size, allocated_bytes: allocation, unsized_files: 0, unmeasured_entries: allocation === null ? 2 : 0, last_modified_at: null },
     } });
   };
-  const { listQueries } = renderRecord({ search: { sort: "size-desc" }, pageSize: 1, paths: [
+  const { listQueries } = renderRecord({ search: { sort: "-size" }, pageSize: 1, paths: [
     fs("large-on-disk", 10, 300),
     fs("small-on-disk", 1_000, 100),
     fs("unknown-on-disk", 2_000, null),
@@ -616,7 +831,7 @@ it("groups the list by a tag key into one table, with the All row first and each
   await within(table).findByRole("rowheader", { name: "All" });
   expect(within(table).getAllByRole("row")[1].textContent).toMatch(/^All/);
   // The table's own read counts its paths; no list or rows of values are read for it.
-  await waitFor(() => expect(screen.getByText("3 paths")).toBeTruthy());
+  await waitFor(() => expect(screen.getByTestId("scope-strip").textContent).toMatch(/ · 3 of \d+ registered paths · /));
   expect(listQueries()).toEqual([]);
   expect(queries.filter((query) => query.include?.includes("groups")).map((query) => query.group_by)).toEqual([["project", "kind"]]);
   expect(screen.getByRole("button", { name: "Group by: project × kind" })).toBeTruthy();
@@ -638,7 +853,7 @@ it("reads a grouped table once, for the machine its filter names", async () => {
 it("says no paths match a grouped scope that holds no storage, and shows no table", async () => {
   const { queries } = renderRecord({ search: { machine: "gone", group: "t:project", measure: "paths" } });
 
-  expect(await screen.findByText(/No paths match these filters/)).toBeTruthy();
+  expect(await screen.findByText(/No registered paths match/)).toBeTruthy();
   expect(screen.queryByRole("table")).toBeNull();
   expect(queries.filter((query) => query.group_by)).toEqual([]);
 });
@@ -676,13 +891,13 @@ it("says a grouped read failed with Retry, which asks again", async () => {
 it("says no paths match a grouped query that matches none, and shows no table", async () => {
   renderRecord({ search: { q: "nothing-is-named-this", group: "t:project", measure: "paths" } });
 
-  expect(await screen.findByText(/No paths match these filters/)).toBeTruthy();
+  expect(await screen.findByText(/No registered paths match/)).toBeTruthy();
   expect(screen.queryByRole("table")).toBeNull();
 });
 
 it("shows a grouped table being read for another scope, not the last scope's emptiness", async () => {
   const { router } = renderRecord({ search: { machine: "gone", group: "t:project", measure: "paths" } });
-  await screen.findByText(/No paths match these filters/);
+  await screen.findByText(/No registered paths match/);
 
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -691,7 +906,7 @@ it("shows a grouped table being read for another scope, not the last scope's emp
 
   const table = await screen.findByRole("table");
   expect(table.getAttribute("aria-busy")).toBe("true");
-  expect(screen.queryByText(/No paths match these filters/)).toBeNull();
+  expect(screen.queryByText(/No registered paths match/)).toBeNull();
   release();
   await within(table).findByRole("rowheader", { name: "All" });
 });
@@ -707,7 +922,7 @@ it("reads each missing key as its own term, in the chips and the picker", async 
   const user = userEvent.setup();
   const { listQueries, router } = renderRecord({ search: { q: "-owner:* -stage:*" } });
 
-  await screen.findByText(/No paths match these filters|Registered paths/);
+  await screen.findByText(/No registered paths match|Registered paths/);
   await waitFor(() => expect(listQueries().at(-1)?.filter).toEqual({ query: "-owner:* -stage:*" }));
   expect(screen.getByRole("button", { name: "Edit filter no owner" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Edit filter no stage" })).toBeTruthy();
@@ -726,12 +941,240 @@ it("reads each missing key as its own term, in the chips and the picker", async 
 it("counts a key's values in the picker without that key's own terms", async () => {
   const { queries } = renderRecord({ search: { q: "project:atlas -owner:*" } });
 
-  await screen.findByText(/No paths match these filters|Registered paths/);
+  await screen.findByText(/No registered paths match|Registered paths/);
   const picker = await openPicker();
   fireEvent.click(await within(picker).findByRole("option", { name: /^project/ }));
   await within(picker).findByRole("option", { name: /^Remove filter project: atlas/ });
   expect(queries.filter((query) => query.group_by?.[0] === "project" && query.group_limit === 1000).map((query) => query.filter)).toContainEqual({ query: "-owner:*" });
 
   fireEvent.click(await within(picker).findByRole("option", { name: /^Filter to project: beta/ }));
-  await waitFor(() => expect(screen.getByRole("searchbox", { name: "Search and filter paths" })).toHaveProperty("value", "project:atlas,beta -owner:*"));
+  await waitFor(() => expect(shownQuery()).toBe("project:atlas,beta -owner:*"));
+});
+
+it("offers List or Nested on a location's page, keeps the choice in nest=1, and disables it under a query, a grouping or another order", async () => {
+  const user = userEvent.setup();
+  const scope: RecordScope = { base: "/", path: "atlas", selfRegistered: true, storageID: work.id };
+  const { router } = renderRecord({ scope });
+  await recordList();
+
+  const control = within(screen.getByTestId("controls-row")).getByRole("group", { name: "Show registered paths as" });
+  expect(within(control).getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true");
+  await user.click(within(control).getByRole("button", { name: "Nested" }));
+  await waitFor(() => expect(router.state.location.href).toBe("/?nest=1"));
+  await user.click(within(screen.getByRole("group", { name: "Show registered paths as" })).getByRole("button", { name: "List" }));
+  await waitFor(() => expect(router.state.location.href).toBe("/"));
+
+  // Under List, no line, its live region held empty.
+  expect(screen.getByRole("status", { name: "" }).className).toBe("nest-note");
+  expect(document.querySelector(".nest-note")?.textContent).toBe("");
+
+  const blocks: [RecordSearch, string, string][] = [
+    [{ q: "atlas", nest: 1 }, "Showing matches as a list", "clear the search to use it"],
+    [{ group: "t:kind", nest: 1 }, "Showing groups, not nested", "stop grouping to use it"],
+    [{ sort: "-size", nest: 1 }, "Showing as a list in this order·Sort by path", "sort by path to use it"],
+  ];
+  for (const [search, line, tooltip] of blocks) {
+    cleanup();
+    const blockedPage = renderRecord({ scope, search });
+    const blocked = await screen.findByRole("group", { name: "Show registered paths as" });
+    expect(within(blocked).getByRole("button", { name: "Nested" }).hasAttribute("disabled")).toBe(true);
+    expect(within(blocked).getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true");
+    expect(blocked.getAttribute("tabindex")).toBe("0");
+    expect(blocked.getAttribute("aria-disabled")).toBe("true");
+    // Said on the page, for a tap that shows no tooltip, and in the tooltip.
+    expect(document.querySelector(".nest-note")?.textContent).toBe(line);
+    await user.hover(blocked);
+    expect((await screen.findByRole("tooltip")).textContent).toBe(`Nested shows every registered path in place; ${tooltip}`);
+    if (!search.sort) continue;
+    // The sort's own line puts the path order back, and Nested shows.
+    await user.click(screen.getByRole("button", { name: "Sort by path" }));
+    await waitFor(() => expect(blockedPage.router.state.location.href).toBe("/?nest=1"));
+    await waitFor(() => expect(document.querySelector(".nest-note")?.textContent).toBe(""));
+    expect(within(screen.getByRole("group", { name: "Show registered paths as" })).getByRole("button", { name: "Nested" }).getAttribute("aria-pressed")).toBe("true");
+  }
+
+  // The whole record has no Nested.
+  cleanup();
+  renderRecord();
+  await recordList();
+  expect(screen.queryByRole("group", { name: "Show registered paths as" })).toBeNull();
+});
+
+it("lists the nearest registered paths when nested, and opens a row's own in place, one read a level", async () => {
+  const user = userEvent.setup();
+  const paths = [
+    registered(work, "atlas", { observation: directory(300, 3) }),
+    registered(work, "atlas/runs/42", { description: "Run 42" }),
+    registered(work, "atlas/runs/42/ckpt/a"),
+    registered(work, "atlas/runs/43"),
+    registered(work, "notes.txt", { observation: { ...directory(10, 1), kind: "file", subtree: null } }),
+  ];
+  const scope: RecordScope = { base: "/", path: "", selfRegistered: false, storageID: work.id };
+  const { fetcher, listQueries, router } = renderRecord({ paths, scope, search: { nest: 1 } });
+  const levelReads = () => fetcher.mock.calls.map(([input]) => String(input)).filter((url) => url.startsWith(`/api/v1/storage/${work.id}/paths?`));
+
+  const list = await recordList();
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "notes.txt"]));
+  expect(levelReads()).toEqual([`/api/v1/storage/${work.id}/paths?under_path=&nearest_descendants=true&limit=1000`]);
+  // The list's own query is not asked; its totals row counts the location's paths.
+  expect(listQueries()).toEqual([]);
+  expect(screen.getByTestId("all-row").textContent).toContain("5 paths");
+
+  const toggle = await within(list).findByRole("button", { name: "Show the 3 registered paths under atlas" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(within(list).getAllByRole("listitem")[0].textContent).toContain("3 below");
+  // A path with nothing under it has the slot and no count.
+  const notes = within(list).getAllByRole("listitem")[1];
+  expect(notes.querySelector(".nest-slot")?.childElementCount).toBe(0);
+  expect(notes.textContent).not.toContain("below");
+
+  const href = router.state.location.href;
+  await user.click(toggle);
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "Run 42", "runs/43", "notes.txt"]));
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  const run = within(list).getAllByRole("listitem")[1];
+  expect(run.dataset.depth).toBe("1");
+  expect(run.style.getPropertyValue("--nest-depth")).toBe("1");
+  // The path from its parent row, the folder skipped between them as the dim part.
+  expect(run.querySelector(".path-link bdi")?.textContent).toBe("runs/42");
+  expect(run.querySelector(".path-parent")?.textContent).toBe("runs/");
+  // Its tooltip, the path from the location; its level, one under the root's.
+  expect(run.querySelector(".path-link")?.getAttribute("title")).toBe("atlas/runs/42");
+  expect(run.getAttribute("aria-level")).toBe("2");
+  expect(within(list).getAllByRole("listitem")[0].getAttribute("aria-level")).toBe("1");
+  // Its count follows its copy button, so the button does not move when the count comes.
+  expect(within(list).getAllByRole("listitem")[0].querySelector(".path-name > :last-child")?.className).toBe("nest-below");
+  expect(levelReads()).toHaveLength(2);
+  expect(levelReads()[1]).toBe(`/api/v1/storage/${work.id}/paths?under_path=atlas&nearest_descendants=true&limit=1000`);
+  expect(router.state.location.href).toBe(href);
+
+  // Right opens, Left closes, from the keyboard.
+  const inner = await within(list).findByRole("button", { name: "Show the 1 registered path under atlas/runs/42" });
+  inner.focus();
+  await user.keyboard("{ArrowRight}");
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "Run 42", "ckpt/a", "runs/43", "notes.txt"]));
+  expect(within(list).getAllByRole("listitem")[2].dataset.depth).toBe("2");
+  await user.keyboard("{ArrowLeft}");
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "Run 42", "runs/43", "notes.txt"]));
+
+  // A level closed and opened again is not read again.
+  await user.click(toggle);
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "notes.txt"]));
+  await user.click(toggle);
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "Run 42", "runs/43", "notes.txt"]));
+  expect(levelReads()).toHaveLength(3);
+  expect(listQueries()).toEqual([]);
+});
+
+it("finds the rows that were open, two levels down, after leaving the page and coming back with Back, reading no level again", async () => {
+  const user = userEvent.setup();
+  const paths = [registered(work, "atlas"), registered(work, "atlas/runs/42"), registered(work, "atlas/runs/42/ckpt/a"), registered(work, "beta")];
+  const scope: RecordScope = { base: "/", path: "", selfRegistered: false, storageID: work.id };
+  const { fetcher, router } = renderRecord({ paths, scope, search: { nest: 1 } });
+  const levelReads = () => fetcher.mock.calls.map(([input]) => String(input)).filter((url) => url.startsWith(`/api/v1/storage/${work.id}/paths?`));
+
+  const list = await recordList();
+  await user.click(await within(list).findByRole("button", { name: "Show the 2 registered paths under atlas" }));
+  await user.click(await within(list).findByRole("button", { name: "Show the 1 registered path under atlas/runs/42" }));
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "runs/42", "ckpt/a", "beta"]));
+  expect(levelReads()).toHaveLength(3);
+
+  act(() => router.history.push("/elsewhere"));
+  expect(await screen.findByText("Elsewhere")).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "Registered path list" })).toBeNull();
+  act(() => router.history.back());
+
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "runs/42", "ckpt/a", "beta"]));
+  const [atlas, run] = within(screen.getByRole("list", { name: "Registered path list" })).getAllByRole("listitem");
+  expect(within(atlas).getByRole("button", { name: /under atlas$/ }).getAttribute("aria-expanded")).toBe("true");
+  expect(within(run).getByRole("button", { name: /under atlas\/runs\/42$/ }).getAttribute("aria-expanded")).toBe("true");
+  expect(levelReads()).toHaveLength(3);
+});
+
+it("pages a nested level below the location with its own Load more, named by that level", async () => {
+  const user = userEvent.setup();
+  const paths = [registered(work, "atlas"), ...["a", "b", "c", "d", "e"].map((name) => registered(work, `atlas/${name}`)), registered(work, "beta")];
+  const scope: RecordScope = { base: "/", path: "", selfRegistered: false, storageID: work.id };
+  const { fetcher } = renderRecord({ pageSize: 2, paths, scope, search: { nest: 1 } });
+  const levelReads = () => fetcher.mock.calls.map(([input]) => String(input)).filter((url) => url.startsWith(`/api/v1/storage/${work.id}/paths?`));
+
+  const list = await recordList();
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "beta"]));
+  await user.click(await within(list).findByRole("button", { name: "Show the 5 registered paths under atlas" }));
+  // The level's line, which names no path, closes its rows.
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "a", "b", "", "beta"]));
+  const line = within(list).getByText("Showing 2 of 5 under atlas").closest("li")!;
+  expect(line.nextElementSibling?.textContent).toContain("beta");
+
+  const more = within(line).getByRole("button", { name: "Load more under atlas" });
+  await user.click(more);
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "a", "b", "c", "d", "", "beta"]));
+  expect(within(list).getByText("Showing 4 of 5 under atlas")).toBeTruthy();
+  // The same button, still focused, for the next page.
+  expect(document.activeElement).toBe(more);
+  expect(levelReads().at(-1)).toBe(`/api/v1/storage/${work.id}/paths?under_path=atlas&nearest_descendants=true&limit=1000&cursor=c-2`);
+  await user.click(more);
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "a", "b", "c", "d", "e", "beta"]));
+  expect(within(list).queryByRole("button", { name: /^Load more/ })).toBeNull();
+  expect(levelReads()).toHaveLength(4);
+});
+
+it("shows a query's matches as a list under nest=1, says so, and nests again once the query is cleared", async () => {
+  const user = userEvent.setup();
+  const paths = [registered(work, "atlas"), registered(work, "atlas/runs/42"), registered(work, "beta")];
+  const scope: RecordScope = { base: "/", path: "", selfRegistered: false, storageID: work.id };
+  const { listQueries, router } = renderRecord({ paths, scope, search: { nest: 1, q: "atlas" } });
+
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "atlas/runs/42"]));
+  expect(listQueries()).toHaveLength(1);
+  const note = screen.getByText("Showing matches as a list");
+  expect(note.getAttribute("role")).toBe("status");
+  // Under the controls row.
+  expect(note.previousElementSibling?.getAttribute("data-testid")).toBe("controls-row");
+  expect(screen.queryByRole("button", { name: /^Show the / })).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Clear the search" }));
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "beta"]));
+  expect(router.state.location.href).toBe("/?nest=1");
+  expect(screen.queryByText("Showing matches as a list")).toBeNull();
+  expect(await screen.findByRole("button", { name: "Show the 1 registered path under atlas" })).toBeTruthy();
+  expect(listQueries()).toHaveLength(1);
+});
+
+it("counts the paths under a nested row only once the row has stayed on screen, and none for a row scrolled past", async () => {
+  const observed = new Map<Element, IntersectionObserverCallback>();
+  class FakeObserver {
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe(element: Element) { observed.set(element, this.callback); }
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal("IntersectionObserver", FakeObserver);
+  const paths = [registered(work, "atlas"), registered(work, "atlas/runs/42"), registered(work, "beta"), registered(work, "beta/x")];
+  const scope: RecordScope = { base: "/", path: "", selfRegistered: false, storageID: work.id };
+  const { queries } = renderRecord({ paths, scope, search: { nest: 1 } });
+  const rowCounts = () => queries.filter((query) => query.limit === 1 && query.filter?.under_path).map((query) => query.filter?.under_path);
+
+  await waitFor(() => expect(rowNames()).toEqual(["atlas", "beta"]));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(rowCounts()).toEqual([]);
+  const [atlas, beta] = within(screen.getByRole("list", { name: "Registered path list" })).getAllByRole("listitem");
+  const shown = (row: HTMLElement, on: boolean) => {
+    const slot = row.querySelector(".nest-slot")!;
+    act(() => observed.get(slot)?.([{ isIntersecting: on, target: slot } as IntersectionObserverEntry], {} as IntersectionObserver));
+  };
+
+  // Both rows pass by quicker than the dwell: nothing is counted.
+  shown(atlas, true);
+  shown(beta, true);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  shown(atlas, false);
+  shown(beta, false);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(rowCounts()).toEqual([]);
+
+  // One that stays is.
+  shown(atlas, true);
+  expect(await within(atlas).findByRole("button", { name: "Show the 1 registered path under atlas" })).toBeTruthy();
+  expect(rowCounts()).toEqual(["atlas"]);
 });

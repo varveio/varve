@@ -115,7 +115,7 @@ export function page<T>(items: T[]) {
 
 /** Failure is an answer with the contract's error body. */
 export class Failure {
-  constructor(readonly status: number, readonly code: ErrorBody["code"], readonly message = `${code} answer`) {}
+  constructor(readonly status: number, readonly code: ErrorBody["code"], readonly message = `${code} answer`, readonly details: ErrorBody["details"] = {}) {}
 }
 
 /**
@@ -135,7 +135,7 @@ export function fakeAPI(answers: Record<string, unknown>) {
 
     const given = answers[path];
     const answer = typeof given === "function" ? given(new URL(String(input), "http://varve.test")) : given;
-    if (answer instanceof Failure) return Response.json({ error: { code: answer.code, message: answer.message, details: {}, request_id: null } }, { status: answer.status });
+    if (answer instanceof Failure) return Response.json({ error: { code: answer.code, message: answer.message, details: answer.details, request_id: null } }, { status: answer.status });
     return Response.json(answer);
   });
   vi.stubGlobal("fetch", fetcher);

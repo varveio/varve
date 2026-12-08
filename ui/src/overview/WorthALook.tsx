@@ -141,7 +141,7 @@ export function FolderLists({ href, kind, list, name, overview }: { href(path: s
             <th scope="col">Folder</th>
             <th className="overview-number" scope="col">{sizeHeading(kind)}</th>
             <th className="overview-number" scope="col">Files</th>
-            <th className="overview-number" scope="col">Last write</th>
+            <th className="overview-number" scope="col">Modified</th>
           </tr>
         </thead>
         <tbody>

@@ -25,13 +25,14 @@ export function observationFacts(row: PathRow) {
   const allocated = inclusive ? row.stats?.allocated_bytes : row.exact?.allocated_bytes;
   const measured = inclusive ? row.stats : row.exact;
   const files = inclusive ? row.stats?.count : null;
-  const observed = row.observed_at ? <><RelativeTime value={row.observed_at} />{swathRunSuffix(row.observation_source)}</> : row.kind === null ? "not refreshed yet" : null;
+  const source = row.observation_source === "inventory" ? " from the inventory" : row.observation_source === "live" ? ", read live" : "";
+  const refreshed = row.observed_at ? <><RelativeTime value={row.observed_at} />{source}</> : row.kind === null ? "never refreshed" : null;
 
   return [
     { contractLabel: inclusive ? "subtree.size_bytes" : "entry.size_bytes", label: lengthLabel(resourceKind(row.storage_id)), value: size === undefined || size === null ? null : <SizeText value={sizeLabel(size, bound)} /> },
     { contractLabel: "allocated_bytes", label: ON_DISK, value: typeof allocated === "number" ? <SizeText value={sizeLabel(allocated, bound)} /> : resourceKind(row.storage_id) === "filesystem" && measured ? "unavailable" : null },
     { contractLabel: "subtree.file_count", label: "Files", value: files === undefined || files === null ? null : files.toLocaleString() },
-    { contractLabel: "observed_at", label: "Observed", value: observed },
+    { contractLabel: "observed_at", label: "Refreshed", value: refreshed },
     { contractLabel: "coverage", label: "Coverage", value: row.coverage === "truncated" || row.coverage === "full" ? <CoveragePill coverage={row.coverage} /> : null },
   ];
 }
@@ -117,13 +118,6 @@ function newerRunWords(refresh: RefreshPress) {
   return `Refresh reads ${refresh.reads === "inventory" ? "that inventory" : "storage directly, not the inventory"}.`;
 }
 
-/**
- * UsageFigures are what the header says while Overview is the view: the inventory the Overview
- * counts, by its inventory date, `none` where there is no inventory, or `pending` while it is read.
- * The Overview's totals strip carries the figures.
- */
-export type UsageFigures = { publishedAt: string } | "none" | "pending";
-
 /** ListingToggle is the root's control over the attached inventory's details, which its words name. */
 export type ListingToggle = { controls: string; expanded: boolean; onToggle(): void };
 
@@ -132,9 +126,7 @@ type HeaderLineProps = {
   /** What ends the line after its source, such as a machine's count of its Filesystems. */
   end?: ReactNode;
   machine?: string;
-  /** While Overview is the view, the inventory the Overview counts, which the line names in place of the refresh's figures. */
-  overview?: UsageFigures;
-  /** The path's own read; without it the line says only the Overview's figures and `end`. */
+  /** The path's own read; without it the line says only `end`. */
   row?: PathRow;
   /** What the location's refresh button does, where it has one. */
   refresh?: RefreshPress;
@@ -150,12 +142,11 @@ type HeaderLineProps = {
  * measurement is its size, file count and age, ending at its source, its figures plain whatever
  * the refresh could not open. A root listed with no measurement says so; otherwise the path was
  * not refreshed. The line never mixes sources: when the attached run is newer than
- * the refresh, a second line says so. While Overview is the view, the line instead names the
- * inventory the Overview counts, with no figures: the Overview's totals strip has them.
+ * the refresh, a second line says so. It reads the same on every view.
  */
-export function HeaderLine({ end, listing, machine, overview, overviewHref, row, refresh, run }: HeaderLineProps) {
-  const newerRun = !overview && run && row?.observed_at && Date.parse(run.publishedAt) > Date.parse(row.observed_at) ? run : undefined;
-  const own = overview ? overviewParts(overview, listing) : row ? lineParts({ listing, overviewHref, row, refresh, run }) : [];
+export function HeaderLine({ end, listing, machine, overviewHref, row, refresh, run }: HeaderLineProps) {
+  const newerRun = run && row?.observed_at && Date.parse(run.publishedAt) > Date.parse(row.observed_at) ? run : undefined;
+  const own = row ? lineParts({ listing, overviewHref, row, refresh, run }) : [];
   const parts = [...own, ...(end ? [end] : [])];
 
   return <div className="flex min-w-0 flex-col gap-1">
@@ -173,18 +164,7 @@ function ListingWords({ children, listing }: { children: ReactNode; listing?: Li
   return <Button aria-controls={listing.controls} aria-expanded={listing.expanded} className="header-link" onClick={listing.onToggle} variant="link">{children}</Button>;
 }
 
-/** overviewParts name the inventory the Overview counts by its age and, at a root, its details. */
-function overviewParts(overview: UsageFigures, listing: ListingToggle | undefined): ReactNode[] {
-  if (overview === "pending") return [];
-  if (overview === "none") return ["This storage has no inventory in use."];
-
-  return [
-    <>Inventory as of <RelativeTime value={overview.publishedAt} /></>,
-    ...(listing ? [<ListingWords listing={listing}>Inventory details</ListingWords>] : []),
-  ];
-}
-
-function lineParts(props: Omit<HeaderLineProps, "end" | "machine" | "overview"> & { row: PathRow }): ReactNode[] {
+function lineParts(props: Omit<HeaderLineProps, "end" | "machine"> & { row: PathRow }): ReactNode[] {
   const { listing, row, run } = props;
   const parts = stateParts(props);
   // The attached inventory's details are always one click away from a root: a line that does not
@@ -194,9 +174,9 @@ function lineParts(props: Omit<HeaderLineProps, "end" | "machine" | "overview"> 
   return parts;
 }
 
-function stateParts({ listing, overviewHref, row, refresh, run }: Omit<HeaderLineProps, "end" | "machine" | "overview"> & { row: PathRow }): ReactNode[] {
+function stateParts({ listing, overviewHref, row, refresh, run }: Omit<HeaderLineProps, "end" | "machine"> & { row: PathRow }): ReactNode[] {
   const fromRun = row.observation_source === "inventory";
-  const observed = row.observed_at && <>observed <RelativeTime value={row.observed_at} /></>;
+  const observed = row.observed_at && <>refreshed <RelativeTime value={row.observed_at} /></>;
   const source = fromRun && <ListingWords listing={listing}>inventory</ListingWords>;
 
   if (row.kind === null) {
@@ -217,7 +197,7 @@ function stateParts({ listing, overviewHref, row, refresh, run }: Omit<HeaderLin
   const allocated = measured?.allocated_bytes ?? null;
   const filesystem = resourceKind(row.storage_id) === "filesystem";
   const files = inclusive ? row.stats?.count : null;
-  if (size === null && !(filesystem && allocated !== null)) return [<>Observed <RelativeTime value={row.observed_at ?? ""} /></>, source].filter(Boolean);
+  if (size === null && !(filesystem && allocated !== null)) return [<>Refreshed <RelativeTime value={row.observed_at ?? ""} /></>, source].filter(Boolean);
 
   const figure = filesystem ? <FilesystemSizeText length={size} onDisk={allocated} /> : <SizeText value={formatBytes(size)} />;
   return [
@@ -265,7 +245,7 @@ export function ExactDetails({ open = false, row }: { open?: boolean; row: PathR
     <dl className="facts-grid">
       <Detail contractLabel="storage_id" label="Storage ID" value={<code>{row.storage_id}</code>} />
       <Detail contractLabel="kind" label="Kind" value={observedKind(row)} />
-      <Detail contractLabel="observed_at" label="Observed at" value={row.observed_at ? <><ExactTime value={row.observed_at} />{swathRunSuffix(row.observation_source)}</> : "not refreshed yet"} />
+      <Detail contractLabel="observed_at" label="Observed at" value={row.observed_at ? <><ExactTime value={row.observed_at} />{swathRunSuffix(row.observation_source)}</> : "never refreshed"} />
       <Detail contractLabel="registered_at" label="Registered at" value={row.registered_at ? <ExactTime value={row.registered_at} /> : "unknown"} />
       {!(row.exact && row.stats) && modifiedAt && <Detail label="Modified at" value={<ExactTime value={modifiedAt} />} />}
       {coverageDetail(row) && <Detail label="Coverage" value={coverageDetail(row)} />}

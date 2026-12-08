@@ -306,7 +306,7 @@ function interruptedState(inventory: Inventory): InventoryState {
 function completedState(inventory: Inventory): InventoryState {
   const completed = { ...settled, startLabel: "List again" as const };
   if (inventory.in_use) {
-    return { ...completed, status: "In use", tone: "success", shown: "Browse and Overview read this inventory.", actions: ["browse", "start"] };
+    return { ...completed, status: "In use", tone: "success", shown: "Files and Overview read this inventory.", actions: ["browse", "start"] };
   }
 
   // Only imported listings of one prefix can be put in use.

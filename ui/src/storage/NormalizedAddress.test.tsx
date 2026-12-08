@@ -118,14 +118,14 @@ it.each([
   ["/s/archive/a%2500b", "a%00b"],
   ["/s/archive/runs/", "runs/"],
 ])("reads the Bucket at %s by the literal key its address spells, and leaves the address as it is", async (address, key) => {
-  const reads = await openBucket(`${address}?view=browse`);
+  const reads = await openBucket(`${address}?view=files`);
 
   expect(reads).toEqual([key]);
   expect(window.location.pathname).toBe(address);
 });
 
 it("reads a hand-typed // in a Bucket address as the router collapses it; the key a//b has its own address", async () => {
-  const reads = await openBucket("/s/archive/a//b?view=browse");
+  const reads = await openBucket("/s/archive/a//b?view=files");
 
   expect(reads).toEqual(["a/b"]);
   expect(window.location.pathname).toBe("/s/archive/a/b");
@@ -133,7 +133,7 @@ it("reads a hand-typed // in a Bucket address as the router collapses it; the ke
 
 it.each(["a//b", "a/./b", "a/../b", "/a", "a/", "./..", ""])("opens the Bucket key %j at its own address, which reads exactly that key and stays as it is", async (key) => {
   const address = resourceHref("bucket", "archive", key);
-  const reads = await openBucket(`${address}?view=browse`);
+  const reads = await openBucket(`${address}?view=files`);
 
   expect(reads).toEqual([key]);
   expect(window.location.pathname).toBe(address);

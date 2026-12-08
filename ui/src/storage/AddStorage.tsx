@@ -13,7 +13,7 @@ import { CommandLineOnly } from "../components/CommandLineOnly";
 import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
 import { LabeledInput } from "../components/ui/field";
-import { LoadingRegion, Notice } from "../components/ui/region";
+import { Notice } from "../components/ui/region";
 import { inventoriesHref, resourceHref, SETTINGS_HREF, SETUP_HREF, type StorageAddress } from "../navigation";
 import { invalidatePathReads } from "../paths/pathMetadataCache";
 import { filesystemPageAddress, rowAddress } from "./addresses";
@@ -328,7 +328,7 @@ function AddStorageForm({ capabilities, kinds }: { capabilities: string[]; kinds
     {(canList || canImport) && <fieldset className="add-storage-section" disabled={add.isPending}>
       <legend className="section-title">Its contents</legend>
       <div className="add-storage-choices">
-        {canList && <ContentsChoice checked={contents === "list"} label="List it now" note="Varve lists the storage for Browse and Overview. The listing can omit entries it could not read." onChoose={() => update({ contents: "list" })} />}
+        {canList && <ContentsChoice checked={contents === "list"} label="List it now" note="Varve lists the storage for Files and Overview. The listing can omit entries it could not read." onChoose={() => update({ contents: "list" })} />}
         {canImport && <ContentsChoice checked={contents === "existing"} label="Use an existing inventory" note={`A Swath listing of this ${noun} that already exists.`} onChoose={() => update({ contents: "existing" })} />}
         <ContentsChoice checked={contents === "none"} label="Nothing yet" note={`Add the ${noun} now and list it later.`} onChoose={() => update({ contents: "none" })} />
       </div>

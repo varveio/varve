@@ -17,13 +17,13 @@ function renderLink(href: string, current = "/") {
 }
 
 it("does not announce an ancestor or partial-search link as the current page", async () => {
-  renderLink("/", "/?view=browse");
+  renderLink("/", "/?view=files");
   const link = await screen.findByRole("link", { name: "Open location" });
   expect(link.hasAttribute("aria-current")).toBe(false);
 });
 
 it.each(["reports/", "a%2Fb", "space #?%/résumé", "a//b", "/leading/", "a///b/", "//", "a/./b", "a/../b"])("routes the Bucket key %s without changing its bytes", async (key) => {
-  const href = resourceHref("bucket", "archive", key, { view: "browse" });
+  const href = resourceHref("bucket", "archive", key, { view: "files" });
   const router = renderLink(href);
   const link = await screen.findByRole("link", { name: "Open location" });
   expect(link.getAttribute("href")).toBe(href);

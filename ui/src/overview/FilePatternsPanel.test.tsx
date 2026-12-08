@@ -57,7 +57,7 @@ function onDisk(answer: FilePatternSummary, allocated = (m: FilePatternSummary["
   return { ...answer, subtree: sized(answer.subtree), covered: sized(answer.covered), outside: sized(answer.outside), rows: answer.rows.map((r) => ({ ...r, matched: sized(r.matched) })) };
 }
 
-function renderPanel(answer: FilePatternSummary, overview: boolean, features = ["file-patterns"], kind: "bucket" | "filesystem" = "bucket", search: RecordSearch = {}) {
+function renderPanel(answer: FilePatternSummary, features = ["file-patterns"], kind: "bucket" | "filesystem" = "bucket", search: RecordSearch = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const usage = { ...atlasUsage, path: "runs/", subtree: answer.subtree };
   const { fetcher } = fakeAPI({ [url]: answer, [`/api/v1/storage/${archive.id}/usage`]: usage });
@@ -65,8 +65,8 @@ function renderPanel(answer: FilePatternSummary, overview: boolean, features = [
   client.setQueryData(machineKeys.record, { ...record, server: { features } });
   const wrap = (children: ReactNode) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const Panel = () => {
-    const plain = useQuery({ ...pageQuery(archive.id, "runs/"), enabled: overview });
-    return <FilePatternsPanel plain={plain.isFetchedAfterMount ? plain.data : undefined} kind={kind} overview={overview} relativePath="runs/" resource={{ id: archive.id, slug: archive.slug }} search={search} />;
+    const plain = useQuery(pageQuery(archive.id, "runs/"));
+    return <FilePatternsPanel filtered={Boolean(search["o.q"])} plain={plain.isFetchedAfterMount ? plain.data : undefined} kind={kind} relativePath="runs/" resource={{ id: archive.id, slug: archive.slug }} search={search} />;
   };
   const root = createRootRoute({ component: () => wrap(<Panel />) });
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) });
@@ -75,21 +75,21 @@ function renderPanel(answer: FilePatternSummary, overview: boolean, features = [
 }
 
 it("shows nothing and reads nothing when the record does not advertise file-patterns", async () => {
-  const fetcher = renderPanel(report([]), true, []);
+  const fetcher = renderPanel(report([]), []);
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(screen.queryByRole("region", { name: "File patterns" })).toBeNull();
   expect(fetcher.calls).toHaveLength(0);
 });
 
 it("shows nothing and reads nothing on an Overview address with filters the Overview refuses", async () => {
-  const fetcher = renderPanel(report([]), true, ["file-patterns"], "bucket", { "o.t.stage": "active", view: "overview" });
+  const fetcher = renderPanel(report([]), ["file-patterns"], "bucket", { "o.q": "stage:active", view: "overview" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(screen.queryByRole("region", { name: "File patterns" })).toBeNull();
   expect(fetcher.calls).toHaveLength(0);
 });
 
-it("is closed behind its disclosure on Browse and reads the layouts only once opened", async () => {
-  const fetcher = renderPanel(report([row("run-{1}.json", 1, 3, 72, [counter(1, "01", "03", 3, "complete")])]), false);
+it("is closed behind its disclosure on a Filesystem and reads the layouts only once opened", async () => {
+  const fetcher = renderPanel(report([row("run-{1}.json", 1, 3, 72, [counter(1, "01", "03", 3, "complete")])]), ["file-patterns"], "filesystem");
   const toggle = await screen.findByRole("button", { name: "File patterns" });
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(fetcher.calls).toHaveLength(0);
@@ -100,8 +100,8 @@ it("is closed behind its disclosure on Browse and reads the layouts only once op
   expect(fetcher.calls.map(([request]) => String(request))).toEqual([`${url}?path=runs%2F`]);
 });
 
-it("is open on Overview with one line a layout, and opens a line on its sample objects and Fields table", async () => {
-  const fetcher = renderPanel(report([row("run-{1}.json", 1, 3, 72, [counter(1, "01", "03", 3, "complete")])], { coverage: "truncated" }), true);
+it("is open on a Bucket with one line a layout, and opens a line on its sample objects and Fields table", async () => {
+  const fetcher = renderPanel(report([row("run-{1}.json", 1, 3, 72, [counter(1, "01", "03", 3, "complete")])], { coverage: "truncated" }));
   const toggle = await screen.findByRole("button", { name: "File patterns" });
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(fetcher.calls).toHaveLength(1);
@@ -135,7 +135,7 @@ it("shows one line a template in the answer's order, two templates of one group 
     row("run-{1}/part-{2}.parquet", 1, 6, 5400, [counter(1, "01", "06", 6, "complete"), counter(2, "1", "3", 3, "complete")]),
     row("other/x.txt", 2, 4, 40),
     row("run-{1}/log-{2}.txt", 1, 6, 540, [counter(1, "01", "06", 6, "complete"), counter(2, "1", "3", 3, "complete")]),
-  ]), true);
+  ]));
 
   const layouts = await screen.findByRole("list", { name: "Layouts" });
   const items = within(layouts).getAllByRole("listitem");
@@ -158,7 +158,7 @@ it("says once that the figures are lower bounds, and in the abstained case one s
       { name: "alignment", subtree: measure(2, 20), layout_confirmed: false },
     ],
     largest_files: [{ path: "big.bin", size_bytes: 900, allocated_bytes: null }],
-  }), true);
+  }));
 
   const panel = await screen.findByRole("region", { name: "File patterns" });
   const sentence = await within(panel).findByText(/No one layout describes this folder/);
@@ -174,7 +174,7 @@ it("shows the first six layouts, then all of them on request, and the branches n
   renderPanel(report(rows, {
     caps: ["model_limit", "depth_limit"],
     uncovered_branches: [{ name: "raw", subtree: measure(5, 900), covered: measure(0, 0), unexplained_bytes: 900 }],
-  }), true);
+  }));
 
   const layouts = await screen.findByRole("list", { name: "Layouts" });
   expect(within(layouts).getAllByRole("listitem")).toHaveLength(6);
@@ -197,7 +197,7 @@ it("fills the Fields table from the answer: names, lower bounds, the first three
     field(4, { type: "var", distinct: 3, min: "aaaaaaaaaaaaaaaaaaaaaaaaa1", max: "b", top_values: [{ value: "b", file_count: 1 }, { value: "c", file_count: 1 }] }),
     field(5, { type: "var", distinct: 3, same_as_field: 4 }),
     field(6, { type: "counter", distinct: 3, min: "11", max: "22", top_values: [{ value: "22", file_count: 2 }, { value: "11", file_count: 2 }, { value: "20", file_count: 1 }] }),
-  ])]), true);
+  ])]));
 
   const layouts = await screen.findByRole("list", { name: "Layouts" });
   expect([...layouts.querySelectorAll(".summary-field")].map((span) => span.getAttribute("title"))).toEqual([
@@ -221,7 +221,7 @@ it("fills the Fields table from the answer: names, lower bounds, the first three
 it("names a field of a type it does not know by the type's own word", async () => {
   const unknown = (placeholder: number, type: string, values: [string, string]) =>
     ({ ...counter(placeholder, ...values, 2, "complete"), type: type as Row["fields"][number]["type"], min: null, max: null, range_status: null });
-  renderPanel(report([row("{1}/{2}/reads.bam", 1, 5, 50, [unknown(1, "checksum", ["a1", "b2"]), unknown(2, "constructor", ["c1", "c2"])])]), true);
+  renderPanel(report([row("{1}/{2}/reads.bam", 1, 5, 50, [unknown(1, "checksum", ["a1", "b2"]), unknown(2, "constructor", ["c1", "c2"])])]));
 
   const line = await screen.findByText("{1}");
   expect(line.getAttribute("title")).toBe("Field 1: checksum");
@@ -237,7 +237,7 @@ it("names a field of a type it does not know by the type's own word", async () =
 it("renders layouts and omits sentences for unknown caps", async () => {
   renderPanel(report([row("reads.bam", 1, 5, 50)], {
     caps: ["constructor", "__proto__", "future_limit", "depth_limit"],
-  }), true);
+  }));
 
   expect(await screen.findByRole("list", { name: "Layouts" })).toBeTruthy();
   const known = screen.getByText("Names of more than 32 components take no part in the layouts.");
@@ -250,7 +250,7 @@ it("renders layouts and omits sentences for unknown caps", async () => {
 
 it("shares, sizes and counts outside a Filesystem's layouts by space on disk, not length", async () => {
   // Each file takes 4 KiB on disk whatever its length.
-  renderPanel(onDisk(report([row("run-{1}.json", 1, 3, 72)]), (m) => 4096 * (m.file_count ?? 0)), true, ["file-patterns"], "filesystem");
+  renderPanel(onDisk(report([row("run-{1}.json", 1, 3, 72)]), (m) => 4096 * (m.file_count ?? 0)), ["file-patterns"], "filesystem");
 
   const panel = await screen.findByRole("region", { name: "File patterns" });
   fireEvent.click(within(panel).getByRole("button", { name: "File patterns", expanded: false }));
@@ -267,7 +267,7 @@ it.each([
     row("run-{1}.json", 1, 3, 72, [counter(1, "01", "03", 3, "complete")]),
     row("run-{1}.json.sig", 1, 1, 8),
   ], { coverage: "truncated", caps: ["model_limit"] });
-  renderPanel(kind === "filesystem" ? onDisk(answer) : answer, true, ["file-patterns"], kind);
+  renderPanel(kind === "filesystem" ? onDisk(answer) : answer, ["file-patterns"], kind);
 
   const panel = await screen.findByRole("region", { name: "File patterns" });
   if (kind === "filesystem") fireEvent.click(within(panel).getByRole("button", { name: "File patterns", expanded: false }));
@@ -290,7 +290,7 @@ it.each([
   ["bucket", "objects"],
   ["filesystem", "files"],
 ] as const)("says a %s's empty folder lists no %s", async (kind, many) => {
-  renderPanel(report([], { abstained: true, subtree: measure(0, 0) }), true, ["file-patterns"], kind);
+  renderPanel(report([], { abstained: true, subtree: measure(0, 0) }), ["file-patterns"], kind);
   if (kind === "filesystem") fireEvent.click(await screen.findByRole("button", { name: "File patterns", expanded: false }));
   expect((await screen.findByText(/This inventory lists no/)).textContent).toBe(`This inventory lists no ${many} under this folder.`);
 });
@@ -311,7 +311,7 @@ it("shows a repeated folder's relative path field: its type, a key's name and th
       field(1, { name: "day", distinct: 2, fixed_width: 10, top_values: [{ value: "2026-11-24", file_count: 16 }, { value: "2026-11-25", file_count: 16 }] }),
       field(2, { type: "relative_path", distinct: 16, top_values: [{ value: "aaaa_report.aadw", file_count: 2 }] }),
     ]),
-  ]), true);
+  ]));
 
   const layouts = await screen.findByRole("list", { name: "Layouts" });
   expect([...layouts.querySelectorAll(".summary-field")].map((span) => span.getAttribute("title"))).toEqual([

@@ -52,6 +52,9 @@ out.dat  file      1
 
 `Listed live at` gives the time Varve read the folder. Here it found one file, `out.dat`.
 
+In the browser, the **Files** tab shows the same level. A bookmark marks a registered
+row and opens its details, and the **About** column holds its description.
+
 ## Next
 
 - [Register a path](register-a-path.md)

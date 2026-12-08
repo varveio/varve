@@ -89,7 +89,7 @@ it("says Intelligent-Tiering uses Frequent Access where a class of it prices obj
   const tiered = (files: number, bytes: number) => ({ storage_class: "INTELLIGENT_TIERING", subtree: measure(files, bytes), estimated_storage_cost: cost("0.023000", bytes) });
   const standard = { storage_class: "STANDARD", subtree: measure(1, 1 << 30), estimated_storage_cost: cost("0.023000", 1 << 30) };
 
-  expect(notes(overview([tiered(1, 1 << 30)]))).toBe("Estimated at 2026-11-24 list prices, in USD; bills and savings may differ. Requests, retrieval, egress, free allowances, discounts and taxes are outside the estimate. Intelligent-Tiering uses Frequent Access. A colder tier costs less.");
+  expect(notes(overview([tiered(1, 1 << 30)]))).toBe("Estimated at 24 Nov 2026 list prices, in USD; bills and savings may differ. Requests, retrieval, egress, free allowances, discounts and taxes are outside the estimate. Intelligent-Tiering uses Frequent Access. A colder tier costs less.");
   expect(notes(overview([standard, tiered(2, 256 * 1024)]))).toContain(costWords.tier);
   // No Intelligent-Tiering, small objects that stay at Frequent Access, or no amount: no note.
   expect(notes(overview([standard]))).not.toContain("Intelligent-Tiering");

@@ -1,24 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
 import { LocationLink } from "../components/LocationLink";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { inventoryQuery } from "../api/v1/inventories";
-import { queryPaths } from "../api/v1/query";
 import { storageListQuery, storageQuery } from "../api/v1/storage";
 import { BROWSER_CAPABILITIES } from "../app/capabilities";
 import { LoadingRegion } from "../components/ui/region";
+import { Skeleton } from "../components/ui/skeleton";
 import { pathRecordQuery } from "../explorer/legacyRows";
-import { BrowseView, LocationDetails, locationSegments, type StorageResource } from "../explorer/StorageExplorer";
-import { browseState, chosenView, inventoriesHref, rememberChosenView, overviewState, pathsState, recordHref, resourceHref, type LocationView, type RecordSearch } from "../navigation";
+import { FilesView, LocationDetails, locationSegments, type StorageResource } from "../explorer/StorageExplorer";
+import { filesState, inventoriesHref, legacyAddress, overviewState, pathsState, recordHref, resourceHref, tagsToOverview, tagsToPaths, type LocationView, type RecordSearch } from "../navigation";
 import { pathSelector } from "../components/PathRowParts";
 import { AddTagProvider } from "../paths/addTag";
 import type { AttachedRun } from "../paths/Observation";
 import { LocationBreadcrumb } from "../paths/LocationBreadcrumb";
 import { activeRecordFilterCount } from "../record/model";
 import { RecordPage } from "../record/RecordPage";
+import { locationWhere } from "./ScopeStrip";
+import { scopeCountQuery } from "../record/reads";
 import { RecordStorage } from "../record/RecordStorage";
 import { MeasureSwitch, StorageOverview } from "../overview/StorageOverview";
-import { FilePatternsPanel } from "../overview/FilePatternsPanel";
 import { INVENTORY_DETAILS_ID, InventoryChipDetails, InventoryStrip } from "../inventories/InventoryBar";
 import { MachineSetup } from "../storage/MachineSetup";
 import { linkAddress, rowAddress } from "../storage/addresses";
@@ -34,24 +35,22 @@ export type LocationTarget = {
 };
 
 /** LocationTab is one segment of a page's view control, a link that names its view. */
-export function LocationTab({ active, children, href, onChoose }: {
-  active: boolean;
-  children: ReactNode;
-  href: string;
-  /** Called when the person picks this view, which is what a bare location URL later opens. */
-  onChoose?(): void;
-}) {
-  return <LocationLink aria-current={active ? "page" : undefined} href={href} className="segment" onClick={onChoose}>{children}</LocationLink>;
+export function LocationTab({ active, children, href }: { active: boolean; children: ReactNode; href: string }) {
+  return <LocationLink aria-current={active ? "page" : undefined} href={href} className="segment">{children}</LocationLink>;
+}
+
+/** TabCount is a view tab's count badge, a skeleton of the same width until it is read, so the tabs do not move; its name is set apart, "Registered paths, 1,317". */
+export function TabCount({ count }: { count: number | undefined }) {
+  return count === undefined ? <Skeleton className="segment-count-skeleton" /> : <span className="segment-count"><span className="visually-hidden">, </span>{count.toLocaleString()}</span>;
 }
 
 /**
- * LocationPage renders one location: its breadcrumb, its own registered meaning, and one
- * of three views of what is inside. Browse, the default, walks one level; Registered paths
- * is the searchable flat population; Overview summarizes the attached run. Browse and
- * Overview keep themselves while walking; a Registered paths row opens its place in Browse.
- * A bare location URL opens the view the person last chose with the view control, or Browse
- * when that view has nothing to show here, and then names the view in the URL. The whole
- * record at `/` has only the flat population.
+ * LocationPage renders one location: its breadcrumb, its own registered meaning, and one of
+ * three views of what is inside. Registered paths is the searchable flat population; Files
+ * walks one level; Overview summarizes the attached run. Files and Overview keep themselves while
+ * walking; a Registered paths row opens its own location. A bare location URL opens Registered
+ * paths when it asks a query or anything is registered inside, else Files, and then names the
+ * view in the URL. The whole record at `/` has only the flat population.
  */
 export function LocationPage({ capabilities, location, now, search }: {
   capabilities: string[];
@@ -63,17 +62,9 @@ export function LocationPage({ capabilities, location, now, search }: {
   // address that leads back to this row.
   const address = location && linkAddress(location.resource, location.relativePath);
   const base = location ? resourceHref(location.kind, address!, location.relativePath) : "/";
-  const canBrowse = Boolean(location);
   const canOverview = Boolean(location) && capabilities.includes(location?.kind === "filesystem" ? "filesystems.usage" : "buckets.usage");
-  // A search or record filter in the URL belongs to Registered paths, whatever the view says.
-  const queried = Boolean(search.q?.trim() || search.group) || activeRecordFilterCount({ ...search, path: undefined, storage: undefined }) > 0;
-  const explicit: LocationView | undefined = !location
-    ? undefined
-    : search.view === "overview" && canOverview
-    ? "overview"
-    : search.view === "paths" || queried || !canBrowse ? "paths" : search.view ? "browse" : undefined;
 
-  // One storage's own read names its inventory in use, which decides what Browse lists unasked;
+  // One storage's own read names its inventory in use, which decides what Files lists unasked;
   // the inventory's own read says when its listing ended.
   const storage = useQuery({ ...storageQuery(location?.resource.id ?? ""), enabled: Boolean(location) });
   const inventoryID = storage.data ? storage.data.inventory_id : location?.resource.inventory_id ?? null;
@@ -81,64 +72,39 @@ export function LocationPage({ capabilities, location, now, search }: {
   const inventory = useQuery({ ...inventoryQuery(inventoryID ?? ""), enabled: hasRun });
   const listingEnded = inventory.data ? inventory.data.result?.listing_finished_at : undefined;
   const run: AttachedRun | undefined = hasRun && listingEnded ? { publishedAt: listingEnded } : undefined;
-  const current = useQuery({ ...pathRecordQuery(location?.resource.id ?? "", location?.relativePath ?? ""), enabled: canBrowse });
+  const current = useQuery({ ...pathRecordQuery(location?.resource.id ?? "", location?.relativePath ?? ""), enabled: Boolean(location) });
   // A storage's pinned views are kept on its root, which is `current` on the root's own page.
   const display = useStorageDisplay(location?.relativePath === "" ? location.resource.id : undefined);
-  // A storage's root with pinned views opens on the Overview, which lists them, unless the person
-  // chose a view for this storage; it waits for the root's read to know.
-  const ownChoice = location && explicit === undefined ? chosenView(location.resource.id, false) : undefined;
-  const viewsUnknown = location?.relativePath === "" && ownChoice === undefined && !display.settled;
-  const chosen = ownChoice ?? (location?.relativePath === "" && canOverview && display.views.length > 0 ? "overview" : location && explicit === undefined ? chosenView(location.resource.id) : undefined);
   // A record is empty only once its storage list has been read and is empty.
   const storageList = useQuery({ ...storageListQuery, enabled: !location });
   const noStorage = !location && storageList.isSuccess && storageList.data.length === 0;
+  // How many paths are registered inside, with no query: the tab's badge, and where a bare URL lands.
+  const count = useQuery({ ...scopeCountQuery({ pathPrefix: location?.relativePath, storageIDs: location && [location.resource.id] }), enabled: Boolean(location) });
 
-  const pathsSearch = location ? pathsState(search) : { ...search, source: undefined, view: undefined };
-  const countKey = recordHref({ ...pathsSearch, view: undefined }, base);
-  const [population, setPopulation] = useState<{ key: string; count: number | undefined }>();
-  // Another view keeps the count the registered list last reported; opened directly, it asks
-  // the record how many registered paths are at or under the location.
-  const reported = population?.key === countKey ? population.count : undefined;
-  // A location's count leaves out its own row, so it needs a definite answer about that row:
-  // a failed exact read is not evidence that the location is unregistered.
-  const selfKnown = !location || current.isSuccess;
-  // A bare URL follows the chosen view only once that view is known to have something here.
-  const entering = Boolean(location) && explicit === undefined;
-  const wanted = entering ? chosen ?? "browse" : undefined;
-  const elsewhere = explicit === "browse" || explicit === "overview" || wanted === "paths";
-  const countQuery = useQuery({
-    ...locationCountQuery(location?.resource.id ?? "", location?.relativePath ?? ""),
-    enabled: Boolean(location) && elsewhere && reported === undefined && selfKnown,
-  });
-  // The location's own row is in the server's total, but not in its list.
-  const fetchedCount = countQuery.data ? Math.max(0, countQuery.data.total - (location && current.data?.registered ? 1 : 0)) : undefined;
-  const populationCount = selfKnown ? reported ?? (elsewhere ? fetchedCount : undefined) : undefined;
-  const updatePopulationCount = useCallback((count: number | undefined) => {
-    setPopulation({ key: countKey, count });
-  }, [countKey]);
-
-  // Nothing to show, or no definite answer, opens Browse; the chosen view is left as it was.
-  const entry: LocationView | undefined = !entering || viewsUnknown
-    ? undefined
-    : wanted === "overview"
-    ? !canOverview || storage.isError || (storage.isSuccess && !hasRun) ? "browse" : hasRun ? "overview" : storage.fetchStatus === "idle" ? "browse" : undefined
-    : wanted === "paths"
-    ? countQuery.isError || current.isError ? "browse" : fetchedCount === undefined ? undefined : fetchedCount > 0 ? "paths" : "browse"
-    : "browse";
-  const requested = explicit ?? entry;
+  // A Filesystem with no inventory has no Overview to show.
   const inventoryKnown = location?.resource.inventory_id !== undefined || storage.isSuccess;
-  const view = requested === "overview" && location?.kind === "filesystem" && inventoryKnown && !hasRun ? "browse" : requested;
+  const overviewShown = canOverview && !(location?.kind === "filesystem" && inventoryKnown && !hasRun);
+  const explicit: LocationView | undefined = search.view === "paths" || search.view === "files" || (search.view === "overview" && overviewShown) ? search.view : undefined;
+  // A query or a record filter in the URL belongs to Registered paths, a files query alone to the Overview.
+  const queried = Boolean(search.q?.trim() || search.group) || activeRecordFilterCount({ ...search, path: undefined, storage: undefined }) > 0;
+  const landing: LocationView | undefined = queried ? "paths" : search["o.q"]?.trim() && overviewShown ? "overview" : count.isError ? "files" : count.data === undefined ? undefined : count.data > 0 ? "paths" : "files";
+  const view = location ? explicit ?? landing : "paths";
+  const pathsSearch = location ? pathsState(search) : { ...search, source: undefined, view: undefined };
   // A resource's root names its inventory in use in its header line, and what needs attention under it.
   const showsInventory = Boolean(location) && location?.relativePath === "" && capabilities.includes("inventories.read");
   const [inventoryDetails, setInventoryDetails] = useState(false);
   const [setup, setSetup] = useState({ held: false, dismissed: false });
   const router = useRouter();
+  // A bare address names its view once it is known; an address in an earlier spelling is written
+  // anew, once, in the current one.
+  const searchStr = router.state.location.searchStr;
+  const entry = location && !explicit ? landing : undefined;
   useEffect(() => {
-    if (entering && entry) void router.navigate({ href: recordHref({ ...search, view: entry }, base), replace: true });
-  }, [base, entering, entry, router, search]);
+    if (entry || legacyAddress(searchStr)) void router.navigate({ href: recordHref({ ...search, view: entry ?? search.view }, base), replace: true });
+  }, [base, entry, router, search, searchStr]);
 
   // Home has no trail: its one segment would only repeat the Record title beneath it.
-  const walking = view === "overview" ? overviewState(search) : view === "paths" ? pathsSearch : browseState(search);
+  const walking = view === "overview" ? overviewState(search) : view === "paths" ? pathsSearch : filesState(search);
   const breadcrumb = location
     ? <LocationBreadcrumb
       copyValue={pathSelector(location.kind, rowAddress(location.resource, location.relativePath), location.relativePath, location.resource.id)}
@@ -164,32 +130,33 @@ export function LocationPage({ capabilities, location, now, search }: {
 
   const paths = <RecordPage
     now={now}
-    onPopulationCountChange={updatePopulationCount}
     scope={location ? { attributes: current.data?.attributes, base, byID: location.resource.byID, coverage: current.data?.coverage, description: current.data?.description, kind: current.data?.kind, path: location.relativePath, exact: current.data?.exact, observedAt: current.data?.observed_at, registeredAt: current.data?.registered_at, selfRegistered: current.data?.registered ?? false, stats: current.data?.stats, storageID: location.resource.id, tags: current.data?.tags, otherMachine: Boolean(location.resource.machine) } : undefined}
     search={pathsSearch}
+    views={location?.relativePath === "" && !search.q && !search.group && (display.settled ? display.views.length > 0 && <ViewsStrip base={base} views={display.views} /> : <Skeleton className="views-strip-skeleton" />)}
+    where={location && locationWhere(location.kind, location.resource, location.relativePath)}
   />;
 
-  // Switching views starts the other view clean: each view's state is its own.
+  // A tab keeps the whole search, both queries included, so moving between views and back loses
+  // nothing; between Registered paths and the Overview the tag terms are copied across.
   const content = !location ? paths : <div className="flex min-w-0 flex-col gap-3">
     <div className="view-row">
       <nav aria-label="Location views" className="segmented">
-        {canBrowse && <LocationTab active={view === "browse"} href={recordHref({ inventory: search.inventory, view: "browse" }, base)} onChoose={() => rememberChosenView(location.resource.id, "browse")}>Browse</LocationTab>}
-        <LocationTab active={view === "paths"} href={recordHref({ inventory: search.inventory, view: "paths" }, base)} onChoose={() => rememberChosenView(location.resource.id, "paths")}>
+        <LocationTab active={view === "paths"} href={recordHref(pathsState(view === "paths" ? search : tagsToPaths(search)), base)}>
           Registered paths
-          {populationCount !== undefined && <span className="segment-count">{populationCount.toLocaleString()}</span>}
+          <TabCount count={count.data} />
         </LocationTab>
-        {canOverview && <LocationTab active={view === "overview"} href={recordHref({ inventory: search.inventory, view: "overview" }, base)} onChoose={() => rememberChosenView(location.resource.id, "overview")}>Overview</LocationTab>}
+        <LocationTab active={view === "files"} href={recordHref({ ...search, view: "files" }, base)}>Files</LocationTab>
+        {canOverview && <LocationTab active={view === "overview"} href={recordHref(overviewState(view === "overview" ? search : tagsToOverview(search)), base)}>Overview</LocationTab>}
       </nav>
       <div className="view-row-end">
         {view === "overview" && <MeasureSwitch base={base} relativePath={location.relativePath} search={search} storageID={location.resource.id} />}
-        {location.relativePath === "" && <ViewsMenu base={base} query={recordHref(walking, "").replace(/^\?/, "")} registered={display.registered} storageID={location.resource.id} taken={display.takenSlugs} views={display.views} />}
+        {location.relativePath === "" && <ViewsMenu base={base} query={recordHref({ ...walking, [view === "overview" ? "q" : "o.q"]: undefined }, "").replace(/^\?/, "")} registered={display.registered} storageID={location.resource.id} taken={display.takenSlugs} views={display.views} />}
       </div>
     </div>
 
     <div className="min-w-0">
-      {view === "overview" && location.relativePath === "" && display.views.length > 0 && <ViewsStrip base={base} views={display.views} />}
       {view === "overview"
-        ? <BrowseView
+        ? <FilesView
           {...location}
           capabilities={capabilities}
           hasRun={hasRun}
@@ -200,12 +167,11 @@ export function LocationPage({ capabilities, location, now, search }: {
         />
         : view === undefined
         ? <LoadingRegion label="Opening">Loading…</LoadingRegion>
-        : view === "browse"
+        : view === "files"
         ? storage.isPending && storage.fetchStatus !== "idle" && location.resource.inventory_id === undefined
           ? <LoadingRegion label="Loading storage">Loading…</LoadingRegion>
-          : <BrowseView capabilities={capabilities} hasRun={hasRun} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
+          : <FilesView capabilities={capabilities} hasRun={hasRun} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
         : paths}
-      {hasRun && view !== "overview" && <FilePatternsPanel key={location.kind === "filesystem" ? JSON.stringify([location.resource.id, location.relativePath, view]) : view} kind={location.kind} overview={false} relativePath={location.relativePath} resource={location.resource} search={search} />}
     </div>
   </div>;
 
@@ -222,7 +188,6 @@ export function LocationPage({ capabilities, location, now, search }: {
           kind={location.kind}
           inventoriesHref={showsInventory ? inventoriesHref(storageRef(location.resource)) : undefined}
           listing={showsInventory && run ? { controls: INVENTORY_DETAILS_ID, expanded: inventoryDetails, onToggle: () => setInventoryDetails((shown) => !shown) } : undefined}
-          overview={view === "overview" ? search : undefined}
           relativePath={location.relativePath}
           resource={location.resource}
           run={run}
@@ -238,18 +203,6 @@ export function LocationPage({ capabilities, location, now, search }: {
       {content}
     </div>
   </AddTagProvider>;
-}
-
-/**
- * locationCountQuery counts the registered paths at or under a location (`queryPaths`); the total
- * of a one-path page is the count. It is keyed under the record's reads, which every
- * registration marks stale.
- */
-function locationCountQuery(storageID: string, path: string) {
-  return {
-    queryKey: ["record", "location-count", storageID, path] as const,
-    queryFn: ({ signal }: { signal: AbortSignal }) => queryPaths({ filter: { storage_ids: [storageID], under_path: path || undefined }, limit: 1 }, signal),
-  };
 }
 
 /** HomePage is the whole-record location. */

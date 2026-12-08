@@ -34,11 +34,11 @@ if (location && (location.startsWith("/") || new URL(`/s/${location}`, base).pat
 }
 const storageSlug = location?.split("/")[0];
 const locationPages = [
-  ["location", `/s/${location}?view=browse`],
+  ["location", `/s/${location}?view=files`],
   ["paths", `/s/${storageSlug}?view=paths`],
-  ["contents", `/s/${location}?view=browse&source=live`],
-  ["contents-tags", `/s/${location}?view=browse&source=live`, { showTags: "true" }],
-  ["inspector-contents", `/s/${location}?view=browse&source=live`, null, 'table[aria-label="Contents"] tbody tr:last-child td:nth-child(2)'],
+  ["contents", `/s/${location}?view=files&source=live`],
+  ["contents-tags", `/s/${location}?view=files&source=live`, { showTags: "true" }],
+  ["inspector-contents", `/s/${location}?view=files&source=live`, null, 'table[aria-label="Contents"] tbody tr:last-child td:nth-child(2)'],
   ["location-360", `/s/${location}`, { showTags: "true" }, null, 360],
 ];
 const machinePages = [

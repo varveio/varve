@@ -2,21 +2,24 @@ import { Hint } from "../components/ui/hint";
 
 type RelativeTimeProps = { value: string };
 
-/** exactTime renders a timestamp as its exact local date and time, or undefined when it does not parse. */
-export function exactTime(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? undefined : absoluteTimestamp(date);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** utcMonth is a date's month in UTC, "Dec 2026". */
+export function utcMonth(date: Date) {
+  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 }
 
-function absoluteTimestamp(date: Date) {
-  return date.toLocaleString("en-US", {
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    month: "short",
-    second: "2-digit",
-    year: "numeric",
-  });
+/** utcDate is an instant's day in UTC, "6 Dec 2026", or undefined when it does not parse. */
+export function utcDate(value: string | Date) {
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? undefined : `${date.getUTCDate()} ${utcMonth(date)}`;
+}
+
+/** utcTime is an instant as "6 Dec 2026, 19:25 UTC", or undefined when it does not parse. */
+export function utcTime(value: string | Date) {
+  const date = new Date(value);
+  const clock = (part: number) => String(part).padStart(2, "0");
+  return Number.isNaN(date.valueOf()) ? undefined : `${utcDate(date)}, ${clock(date.getUTCHours())}:${clock(date.getUTCMinutes())} UTC`;
 }
 
 /** relativeTime renders a timestamp as its compact age, such as "3d ago", or the raw value when it does not parse. */
@@ -36,7 +39,7 @@ export function compactAge(value: string) {
   return Number.isNaN(date.valueOf()) ? value : ageOf(date);
 }
 
-/** ageOf is the one age ladder: it counts months until a whole year, so no age reads 0y. */
+/** ageOf is the one age ladder: it counts months up to 11, then years, so no age reads 12mo or 0y. */
 function ageOf(date: Date) {
   const elapsed = Math.max(0, Date.now() - date.valueOf());
   const minutes = Math.floor(elapsed / 60_000);
@@ -48,26 +51,27 @@ function ageOf(date: Date) {
   if (hours < 24) return `${hours}h`;
   if (days < 14) return `${days}d`;
   if (days < 60) return `${Math.floor(days / 7)}w`;
-  if (days < 365) return `${Math.floor(days / 30)}mo`;
+  if (days < 360) return `${Math.floor(days / 30)}mo`;
 
-  return `${Math.floor(days / 365)}y`;
+  return `${Math.max(1, Math.floor(days / 365))}y`;
 }
 
-/** RelativeTime renders a valid API timestamp compactly while retaining its exact local time. */
+/** RelativeTime renders a valid API timestamp compactly while retaining its exact time in UTC. */
 export function RelativeTime({ value }: RelativeTimeProps) {
   const date = new Date(value);
 
   if (Number.isNaN(date.valueOf())) return <span title={value}>{value}</span>;
 
-  return <Hint title={absoluteTimestamp(date)}><time dateTime={value} aria-label={`${relativeTimestamp(date)}, ${absoluteTimestamp(date)}`}>{relativeTimestamp(date)}</time></Hint>;
+  const exact = utcTime(date);
+  return <Hint title={exact}><time dateTime={value} aria-label={`${relativeTimestamp(date)}, ${exact}`}>{relativeTimestamp(date)}</time></Hint>;
 }
 
 /**
- * ExactTime renders a timestamp as its readable local date and time, with the raw RFC 3339
+ * ExactTime renders a timestamp as its date and time in UTC, with the raw RFC 3339
  * value in mono on hover and as the copied text.
  */
 export function ExactTime({ value }: RelativeTimeProps) {
-  const readable = exactTime(value);
+  const readable = utcTime(value);
   if (!readable) return <code>{value}</code>;
 
   return <Hint title={<code>{value}</code>}>

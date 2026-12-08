@@ -11,7 +11,8 @@ import type { PathGroupValue } from "../record/model";
 import type { Cost } from "./cost";
 import { pathRowFromRegistration, pathRecordQuery } from "../explorer/legacyRows";
 import type { StorageResource } from "../explorer/StorageExplorer";
-import type { RecordSearch } from "../navigation";
+import { parseRecordSearch, type RecordSearch } from "../navigation";
+import type { SizeBand } from "../record/query";
 import { StorageLocationPage } from "../location/LocationPage";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { AddTagProvider } from "../paths/addTag";
@@ -21,7 +22,7 @@ import { entryPage, folder } from "../test/overview-page";
 import { archive, archiveRoot, devbox, Failure, fakeAPI, page, record, work } from "../test/v1";
 import { archiveOverview, atlasUsage, directFiles, measure, usageChild, unpricedCost, workUsage as workUsageFixture } from "../test/v1-usage";
 import { registered } from "../test/v1-record";
-import { MeasureSwitch, StorageOverview, useOverviewFigures } from "./StorageOverview";
+import { MeasureSwitch, StorageOverview } from "./StorageOverview";
 
 const bucket = { id: archive.id, slug: "archive" } satisfies StorageResource;
 
@@ -87,7 +88,7 @@ function renderOverview(answers: Record<string, unknown>, {
     return header === undefined ? page : <AddTagProvider>{header}{page}</AddTagProvider>;
   };
   const query = new URLSearchParams(search).toString();
-  const router = createRouter({ routeTree: createRootRoute({ component: Page }), history: createMemoryHistory({ initialEntries: [`${address}${query ? `?${query}` : ""}`] }), trailingSlash: "preserve" });
+  const router = createRouter({ routeTree: createRootRoute({ component: Page, validateSearch: parseRecordSearch }), history: createMemoryHistory({ initialEntries: [`${address}${query ? `?${query}` : ""}`] }), trailingSlash: "preserve" });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
   if (filePatterns) client.setQueryData(machineKeys.record, { ...record, server: { features: ["file-patterns"] } });
   for (const [key, value] of cached) client.setQueryData(key, value);
@@ -131,6 +132,9 @@ it("reads a Bucket prefix's Overview and shows its totals, its folders by size w
     `/api/v1/storage/${archive.id}/path?path=`,
     // The Tags panel reads the Bucket root's featured keys.
     `/api/v1/storage/${archive.id}/path?path=`,
+    // In the record counts the registered paths here and reads the tag keys, which Tags reads again once stale.
+    "/api/v1/paths/query",
+    "/api/v1/tag-keys?limit=1000",
     `/api/v1/storage/${archive.id}/usage?${parts}&path=atlas%2F`,
     "/api/v1/tag-keys?limit=1000",
   ]));
@@ -324,8 +328,11 @@ it("gives a Bucket one size and no disk cell, even where its analysis answers wi
 });
 
 /** band is one age band of an analysis, by its label, file count, size and space on disk, none unless given. */
+/** BAND_KEYS are the size bands' keys by their labels; another label stands for a band of small files. */
+const BAND_KEYS: Record<string, SizeBand> = { "0 B": "empty", "<16 KiB": "under_16_kib", "16 KiB-1 MiB": "16_kib_to_1_mib", "1-64 MiB": "1_mib_to_64_mib", ">=64 MiB": "64_mib_and_over" };
+
 function band(label: string, files: number, bytes: number, allocated: number | null = null) {
-  return { label, subtree: measure(files, bytes, allocated) };
+  return { band: BAND_KEYS[label] ?? "under_16_kib", label, subtree: measure(files, bytes, allocated) };
 }
 
 /** totalsParts are the strip's cells, each as its large figure and its quiet lines. */
@@ -381,7 +388,7 @@ it("gives every Filesystem strip cell a large figure with a small unit and one q
 
   // Filtered, the size says so on its one line.
   cleanup();
-  renderSpaced({ ages, median_bytes: 100 }, { "o.t.kind": "dataset" });
+  renderSpaced({ ages, median_bytes: 100 }, { "o.q": "kind:dataset" });
   await waitFor(async () => expect((await totalsParts())[0]).toEqual(["2.0 KiB", "on disk · filtered"]));
 });
 
@@ -564,10 +571,10 @@ it.each([undefined, 1])("marks the types, sizes, timeline and tag amounts of a t
 
 it("says a filtered truncated Overview with no file found lists none, not that none is here", async () => {
   const none = { ...workUsage, coverage: "truncated", unread_entries: 0, subtree: measure(0, 0, 0), children: [] } satisfies PathUsage;
-  renderOverview({ [`/api/v1/storage/${work.id}/usage`]: analysisOf(none, {}) }, { kind: "filesystem", resource: workResource, search: { "o.type": "tmp" } });
+  renderOverview({ [`/api/v1/storage/${work.id}/usage`]: analysisOf(none, {}) }, { kind: "filesystem", resource: workResource, search: { "o.q": "ext:tmp" } });
 
-  expect(await screen.findByText("No files listed here match these filters.")).toBeTruthy();
-  expect(screen.queryByText("No files here match these filters.")).toBeNull();
+  expect(await screen.findByText(/^No files listed here match the filter\./)).toBeTruthy();
+  expect(screen.queryByText(/^No files here match/)).toBeNull();
 });
 
 it("shows a folder's tag value from the analysis as one whole chip after its name", async () => {
@@ -622,14 +629,18 @@ it("marks the totals, folders and registered rows of a truncated Overview as du 
     renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: overview });
 
     const totals = await screen.findByRole("region", { name: "Totals" });
-    const look = await screen.findByRole("region", { name: "Worth a look" });
+    const look = await screen.findByRole("region", { name: "Own size of registered paths" });
     // A lower bound rounds down, so it stays one.
     const [mark, size] = unread ? ["", "7.7 GiB"] : ["≥", "≥7.6 GiB"];
     expect(totals.querySelectorAll(".overview-total-value")[0].textContent).toBe(size);
     expect(totals.querySelectorAll(".overview-total-value")[1].textContent).toBe(`${mark}323`);
     expect(rows("Folders")[0][2]).toBe(size);
-    expect(rows("Worth a look")[0]).toEqual(["atlas/2026/", "", size, ">99%", size, `${mark}310`]);
+    expect(rows("Own size of registered paths")[0]).toEqual(["atlas/2026/", "", size, ">99%", size, `${mark}310`]);
     expect(look.textContent).toContain("Own size leaves out registered children");
+    // The own bar is its share of the whole here, as the Share beside it is, not of the largest row.
+    const width = parseFloat(look.querySelector<HTMLElement>("tbody tr .overview-fill:not([data-tone])")!.style.width);
+    expect(width).toBeGreaterThan(99);
+    expect(width).toBeLessThan(100);
     cleanup();
   }
 });
@@ -671,8 +682,8 @@ it.each([
   expect.soft(totals.querySelector(".overview-total-detail")?.textContent).toBe("on disk");
   expect.soft([...totals.querySelectorAll(".overview-total-value")].map((value) => value.textContent)).toContain(files);
   expect.soft(rows("Folders")[0][2]).toBe(size);
-  await screen.findByRole("region", { name: "Worth a look" });
-  expect.soft([rows("Worth a look")[0][2], rows("Worth a look")[0][4]]).toEqual([size, size]);
+  await screen.findByRole("region", { name: "Own size of registered paths" });
+  expect.soft([rows("Own size of registered paths")[0][2], rows("Own size of registered paths")[0][4]]).toEqual([size, size]);
   expect.soft(rows("Folders").filter(([name]) => name?.startsWith("mnt-"))).toEqual(
     Array.from({ length: mountCount }, (_, index) => [`mnt-${index}`, "", "on another disk", "", ""]),
   );
@@ -695,10 +706,9 @@ it("shows the unread entry once and measured folder figures without bounds", asy
 it("lists the registered paths here by their own size, with what they hold in all and what no registered path holds", async () => {
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: archiveOverview });
 
-  expect(await screen.findByRole("region", { name: "Worth a look" })).toBeTruthy();
-  const look = screen.getByRole("region", { name: "Worth a look" });
-  expect(within(look).getByRole("button", { name: "Own size of registered paths" }).getAttribute("aria-pressed")).toBe("true");
-  expect(rows("Worth a look")).toEqual([
+  expect(await screen.findByRole("region", { name: "Own size of registered paths" })).toBeTruthy();
+  const look = screen.getByRole("region", { name: "Own size of registered paths" });
+  expect(rows("Own size of registered paths")).toEqual([
     ["atlas/2026/", "", "7.7 GiB", ">99%", "7.7 GiB", "310"],
     ["Bucket root", "", "3.5 MiB", "<1%", "7.7 GiB", "13"],
   ]);
@@ -711,11 +721,11 @@ it("lists the registered paths here by their own size, with what they hold in al
 it("counts the registered paths' own files and files with children under the files measure, with headers that say so", async () => {
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: archiveOverview }, { search: { measure: "files" } });
 
-  await waitFor(() => expect(rows("Worth a look")).toEqual([
+  await waitFor(() => expect(rows("Own size of registered paths")).toEqual([
     ["atlas/2026/", "", "310", "96%", "310"],
     ["Bucket root", "", "13", "4%", "323"],
   ]));
-  const look = screen.getByRole("region", { name: "Worth a look" });
+  const look = screen.getByRole("region", { name: "Own size of registered paths" });
   expect(within(look).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Registered path", "Own files", "Share", "Files with children"]);
   expect(look.textContent).toContain("Own files leaves out registered children");
 });
@@ -732,9 +742,9 @@ it("ranks the registered paths by their own files under Files and by their own s
   } satisfies PathUsage;
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: manySmall }, { search: { measure: "files" } });
 
-  await waitFor(() => expect(rows("Worth a look").map((row) => row[0])).toEqual(["Bucket root", "atlas/2026/"]));
+  await waitFor(() => expect(rows("Own size of registered paths").map((row) => row[0])).toEqual(["Bucket root", "atlas/2026/"]));
   await userEvent.click(screen.getByRole("button", { name: "Size" }));
-  await waitFor(() => expect(rows("Worth a look").map((row) => row[0])).toEqual(["atlas/2026/", "Bucket root"]));
+  await waitFor(() => expect(rows("Own size of registered paths").map((row) => row[0])).toEqual(["atlas/2026/", "Bucket root"]));
 });
 
 it("names its inventory only in the page header and offers no live listing in place of the dashboard", async () => {
@@ -750,24 +760,24 @@ it("names a registered row that is the path itself", async () => {
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: overview }, { relativePath: "atlas/" });
 
   expect(await screen.findByRole("link", { name: "This folder" })).toBeTruthy();
-  expect(screen.getByRole("region", { name: "Worth a look" }).textContent).not.toContain("sits under no registered path");
+  expect(screen.getByRole("region", { name: "Own size of registered paths" }).textContent).not.toContain("sits under no registered path");
 });
 
 it("says what sits under no registered path when none is above the path", async () => {
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: atlasUsage }, { paths: { "": refusedAt("", null) }, relativePath: "atlas/" });
 
-  await waitFor(() => expect(screen.getByRole("region", { name: "Worth a look" }).textContent).toContain("3.5 MiB sits under no registered path."));
-  expect(rows("Worth a look")).toEqual([["2026/", "", "7.7 GiB", ">99%", "7.7 GiB", "310"]]);
+  await waitFor(() => expect(screen.getByRole("region", { name: "Own size of registered paths" }).textContent).toContain("3.5 MiB sits under no registered path."));
+  expect(rows("Own size of registered paths")).toEqual([["2026/", "", "7.7 GiB", ">99%", "7.7 GiB", "310"]]);
 });
 
 it("names the registered path above an unregistered folder as the owner of the files no registered path in it holds", async () => {
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: atlasUsage }, { paths: { "": registeredAt("", "Archive of record") }, relativePath: "atlas/" });
 
-  await waitFor(() => expect(rows("Worth a look")).toEqual([
+  await waitFor(() => expect(rows("Own size of registered paths")).toEqual([
     ["2026/", "", "7.7 GiB", ">99%", "7.7 GiB", "310"],
     ["Bucket root", "", "3.5 MiB", "<1%", "7.7 GiB", "12"],
   ]));
-  const look = screen.getByRole("region", { name: "Worth a look" });
+  const look = screen.getByRole("region", { name: "Own size of registered paths" });
   expect(within(look).getByText("Archive of record").className).toBe("overview-description");
   expect(look.textContent).not.toContain("sits under no registered path");
 });
@@ -780,8 +790,8 @@ it("names the nearest registered path above, out of the path, from the refusal o
     relativePath: folder,
   });
 
-  await waitFor(() => expect(rows("Worth a look")).toEqual([["pilot_data/", "", "7.7 GiB", "100%", "7.7 GiB", "322"]]));
-  const look = screen.getByRole("region", { name: "Worth a look" });
+  await waitFor(() => expect(rows("Own size of registered paths")).toEqual([["pilot_data/", "", "7.7 GiB", "100%", "7.7 GiB", "322"]]));
+  const look = screen.getByRole("region", { name: "Own size of registered paths" });
   expect(within(look).getByRole("link", { name: "pilot_data/" }).getAttribute("href")).toBe("/s/archive/pilot_data/?view=overview");
   expect(look.textContent).not.toContain("sits under no registered path");
 });
@@ -795,7 +805,7 @@ it("hides a cached owner during and after a failed ancestor refetch", async () =
     .mockImplementationOnce(registeredAt("", "Archive of record"))
     .mockReturnValue(refetch);
   const { client } = renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: atlasUsage }, { paths: { "": root }, relativePath: "atlas/" });
-  const look = await screen.findByRole("region", { name: "Worth a look" });
+  const look = await screen.findByRole("region", { name: "Own size of registered paths" });
   expect(await within(look).findByRole("link", { name: "Bucket root" })).toBeTruthy();
 
   const queryKey = [...pathKeys.path(archive.id, ""), "owner"];
@@ -820,12 +830,12 @@ it.each([
   ["malformed", 42],
 ])("leaves ownership unknown when the nearest registered path is %s", async (_, nearest) => {
   const { client } = renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: atlasUsage }, { paths: { "": refusedAt("", nearest) }, relativePath: "atlas/" });
-  const look = await screen.findByRole("region", { name: "Worth a look" });
+  const look = await screen.findByRole("region", { name: "Own size of registered paths" });
   const queryKey = [...pathKeys.path(archive.id, ""), "owner"];
 
   await waitFor(() => expect(client.getQueryState(queryKey)?.fetchStatus).toBe("idle"));
   expect(look.textContent).not.toContain("sits under no registered path");
-  expect(rows("Worth a look").map(([path]) => path)).toEqual(["2026/"]);
+  expect(rows("Own size of registered paths").map(([path]) => path)).toEqual(["2026/"]);
   expect(client.getQueryData(queryKey)).toBeUndefined();
 });
 
@@ -839,7 +849,7 @@ it("places a zero-byte owner ahead of an unknown size and displays the unknown a
   } satisfies PathUsage;
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: overview }, { paths: { "": registeredAt("", null) }, relativePath: "atlas/" });
 
-  await waitFor(() => expect(rows("Worth a look")).toEqual([
+  await waitFor(() => expect(rows("Own size of registered paths")).toEqual([
     ["Bucket root", "", "0 B", "—", "—", "12"],
     ["2026/", "", "—", "—", "—", "310"],
   ]));
@@ -855,8 +865,8 @@ it("names a Filesystem folder's registered parent as the owner of its files", as
     resource,
   });
 
-  await waitFor(() => expect(rows("Worth a look")).toEqual([["data/scratch", "", "2.0 KiB", "—", "—", "322"]]));
-  expect(screen.getByRole("region", { name: "Worth a look" }).textContent).not.toContain("sits under no registered path");
+  await waitFor(() => expect(rows("Own size of registered paths")).toEqual([["data/scratch", "", "2.0 KiB", "—", "—", "322"]]));
+  expect(screen.getByRole("region", { name: "Own size of registered paths" }).textContent).not.toContain("sits under no registered path");
 });
 
 it("measures by files where the URL asks, keeps the measure on every drill-down, and offers no Cost", async () => {
@@ -1118,35 +1128,6 @@ it("drops a folder's, a pinned volume's and the direct files' exact file count f
   expect(direct?.textContent).not.toContain(huge.toLocaleString());
 });
 
-/** Figures shows what useOverviewFigures gives, as the header line reads it. */
-function Figures({ search }: { search: RecordSearch | undefined }) {
-  const figures = useOverviewFigures(archive.id, "", search);
-  return <p>{figures === undefined ? "not the view" : typeof figures === "string" ? figures : `inventory ${figures.publishedAt}`}</p>;
-}
-
-function renderFigures(search: RecordSearch | undefined) {
-  const api = fakeAPI({ [`/api/v1/storage/${archive.id}/usage`]: archiveOverview });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Figures search={search} /></QueryClientProvider>);
-  return api;
-}
-
-it("names for the header when the listing of the inventory the Overview reads ended, and reads nothing away from Overview", async () => {
-  renderFigures({});
-  expect(await screen.findByText(`inventory ${archiveOverview.observed_at}`)).toBeTruthy();
-  cleanup();
-
-  const { fetcher } = renderFigures(undefined);
-  expect(screen.getByText("not the view")).toBeTruthy();
-  expect(fetcher).not.toHaveBeenCalled();
-});
-
-it("tells the header there is no inventory where the Overview needs one", async () => {
-  fakeAPI({ [`/api/v1/storage/${archive.id}/usage`]: new Failure(409, "INVENTORY_REQUIRED") });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Figures search={{}} /></QueryClientProvider>);
-
-  expect(await screen.findByText("none")).toBeTruthy();
-});
-
 /** usd is a cost with an amount, or none where `monthly_usd` is null. */
 function usd(monthly_usd: string | null, more: Partial<Cost> = {}): Cost {
   return { monthly_usd, billable_bytes: monthly_usd === null ? 0 : 1024, unpriced_objects: 0, unpriced_bytes: 0, price_basis: monthly_usd === null ? null : "provider", objects_at_minimum: 0, ...more };
@@ -1173,7 +1154,7 @@ it("adds a priced Bucket's monthly estimate to the totals, with du's notes, and 
   // Two unpriced files make the amount a lower bound, which rounds down.
   expect(within(totals).getByTitle("at least $12.60").textContent).toBe("≥$12at least $12.60");
   expect(totals.textContent).toContain("/ montheu-west-1 list price");
-  expect(screen.getByText(/^Estimated at \d{4}-/).textContent).toBe("Estimated at 2026-11-24 list prices, in USD; bills and savings may differ. Requests, retrieval, egress, free allowances, discounts and taxes are outside the estimate. 2 files, 1.0 KiB have no price.");
+  expect(screen.getByText(/^Estimated at \d+ \w{3} \d{4} /).textContent).toBe("Estimated at 24 Nov 2026 list prices, in USD; bills and savings may differ. Requests, retrieval, egress, free allowances, discounts and taxes are outside the estimate. 2 files, 1.0 KiB have no price.");
   expect(within(screen.getByRole("region", { name: "Folders" })).getByRole("link", { name: "2026/" }).closest("tr")?.getAttribute("title")).toBe("Size: 7.7 GiB · 310 files · $2.40 / month");
 
   const switcher = screen.getByRole("group", { name: "Measure" });
@@ -1227,8 +1208,8 @@ it("prices files directly inside the selected folder", async () => {
     ["Files directly hereSize: 1.0 KiB · 2 files · 2% share", "<$1$0.30", "2%"],
   ]);
   expect(within(screen.getByRole("group", { name: "Measure" })).getByRole("button", { name: "Cost" }).getAttribute("aria-pressed")).toBe("true");
-  // Registered paths have no cost, so Worth a look stays in size.
-  expect(within(screen.getByRole("region", { name: "Worth a look" })).getByRole("columnheader", { name: "Own size" })).toBeTruthy();
+  // Registered paths have no cost, so their own sizes stay in size.
+  expect(within(screen.getByRole("region", { name: "Own size of registered paths" })).getByRole("columnheader", { name: "Own size" })).toBeTruthy();
 });
 
 it("keeps the ten highest-cost folders and says Other's cost of several folders is not worked out", async () => {
@@ -1316,7 +1297,7 @@ it.each([
   } satisfies PathUsage;
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: overview }, { relativePath: "atlas/" });
 
-  expect(await screen.findByText(`Estimated at 2026-11-24 list prices, in USD; bills and savings may differ. Requests, retrieval, egress, free allowances, discounts and taxes are outside the estimate. ${sentence}`, { selector: "p.overview-note" })).toBeTruthy();
+  expect(await screen.findByText(`Estimated at 24 Nov 2026 list prices, in USD; bills and savings may differ. Requests, retrieval, egress, free allowances, discounts and taxes are outside the estimate. ${sentence}`, { selector: "p.overview-note" })).toBeTruthy();
   const totals = screen.getByRole("region", { name: "Totals" });
   expect(within(totals).getByTitle("$0.40").textContent).toBe("<$1$0.40");
 });
@@ -1327,7 +1308,7 @@ it("marks the figures of a truncated listing as lower bounds, rounded down", asy
   renderOverview(answers, { relativePath: "atlas/" });
 
   expect(await within(await screen.findByRole("region", { name: "Totals" })).findByTitle("at least $0.00")).toBeTruthy();
-  expect(screen.getByText(/^Estimated at \d{4}-/).textContent).toContain("≥2 files, ≥1.0 KiB have no price.");
+  expect(screen.getByText(/^Estimated at \d+ \w{3} \d{4} /).textContent).toContain("≥2 files, ≥1.0 KiB have no price.");
   expect(within(screen.getByRole("region", { name: "Folders" })).getByRole("link", { name: "2026/" }).closest("tr")?.getAttribute("title")).toBe("Size: ≥7.6 GiB · ≥310 files · at least $2.39 / month");
   cleanup();
 
@@ -1373,9 +1354,10 @@ it("groups the registered paths here by tag in one read, linking each value to R
 
   const project = await screen.findByRole("region", { name: "Tag project" });
   const tags = screen.getByRole("region", { name: "Tags" });
-  const posts = fetcher.mock.calls.filter((call) => String(call[0]).startsWith("/api/v1/paths/query"));
+  // In the record's count of the registered paths here asks no group.
+  const posts = fetcher.mock.calls.filter((call) => String(call[0]).startsWith("/api/v1/paths/query") && String((call as unknown as [string, RequestInit])[1].body).includes("group_by"));
   expect(posts.map((call) => JSON.parse(String((call as unknown as [string, RequestInit])[1].body)))).toEqual([
-    { filter: { storage_ids: [archive.id], under_path: "atlas/" }, include: ["groups", "items"], sort: "path", direction: "asc", limit: 1, group_by: ["project", "lifecycle", "owner"] },
+    { filter: { storage_ids: [archive.id], under_path: "atlas/" }, include: ["groups", "items"], sort: "path", direction: "asc", limit: 1, group_by: ["lifecycle", "project", "owner"] },
   ]);
 
   expect(within(project).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["beta4.9 KiB", "atlas≥1.0 KiB"]);
@@ -1389,6 +1371,24 @@ it("groups the registered paths here by tag in one read, linking each value to R
   expect(tags.textContent).not.toMatch(/%/);
   // The key opens Registered paths grouped by its values.
   expect(within(project).getByRole("link", { name: "project" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&group=t%3Aproject");
+});
+
+it("says in the record how many paths are registered here, and how many have no value for the first keys of the order", async () => {
+  renderOverview({
+    [`/api/v1/storage/${archive.id}/usage`]: atlasUsage,
+    "/api/v1/tag-keys": tagKeys,
+    "/api/v1/paths/query": tagGroups,
+  }, { relativePath: "atlas/" });
+
+  const record = await screen.findByTestId("in-the-record");
+  expect(within(record).getByRole("heading", { name: "In the record" })).toBeTruthy();
+  expect((await within(record).findByRole("link", { name: "3 registered paths" })).getAttribute("href")).toBe("/s/archive/atlas/?view=paths");
+  expect(within(record).getByRole("region", { name: "Own size of registered paths" })).toBeTruthy();
+  // A key no registered path here has is left out.
+  const empty = await within(record).findByRole("region", { name: "Tags with no value" });
+  expect(within(empty).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["lifecycle · 0% of registered paths have no value", "project · 25% of registered paths have no value"]);
+  expect(within(empty).getByRole("link", { name: "project" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&q=-project%3A*");
+  expect(within(screen.getByRole("region", { name: "Worth a look" })).queryByRole("button", { name: /No description|Own size of registered paths/ })).toBeNull();
 });
 
 it("lists the keys the storage's owner features first, in their order", async () => {
@@ -1514,7 +1514,7 @@ it("offers to tag a registered path when none here has a tag", async () => {
 
   expect(await screen.findByText("No tags on the registered paths below here yet.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Tag a registered path" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths");
-  expect(fetcher.mock.calls.filter((call) => String(call[0]).startsWith("/api/v1/paths/query"))).toHaveLength(1);
+  expect(fetcher.mock.calls.filter((call) => String(call[0]).startsWith("/api/v1/paths/query") && String((call as unknown as [string, RequestInit])[1].body).includes("group_by"))).toHaveLength(1);
 });
 
 /** tenFiles is atlas/ holding ten files, 1,000 B, with no storage class recorded. */
@@ -1576,7 +1576,7 @@ function thresholdUsage(files: number) {
 /** renderThresholdPage answers only the requested parts, with ten objects left when filtered. */
 function renderThresholdPage(count: number, search: Record<string, string> = {}) {
   const plain = thresholdUsage(count);
-  const selected = thresholdUsage(search["o.t.kind"] ? 10 : count);
+  const selected = thresholdUsage(search["o.q"] ? 10 : count);
   const { subtree } = selected;
   const tagged = Math.floor(subtree.file_count / 2);
   const panels = {
@@ -1646,8 +1646,15 @@ it("loads every part in one read after the plain read at the cutoff and opens Bu
   expect(usage()).toEqual([[null, null], [pageParts.join(","), null]]);
 });
 
+it("keeps File patterns when the address carries only the timeline's unit, which is no filter", async () => {
+  const { patterns } = renderThresholdPage(bigCount - 1, { "o.res": "year" });
+  const panel = await screen.findByRole("region", { name: "File patterns" });
+  await within(panel).findByText("No one layout describes this folder.");
+  expect(patterns()).toHaveLength(1);
+});
+
 it("uses the unfiltered count for a big prefix with a small filtered result", async () => {
-  const { patterns, usage } = renderThresholdPage(bigCount, { "o.t.kind": "dataset" });
+  const { patterns, usage } = renderThresholdPage(bigCount, { "o.q": "kind:dataset" });
   await screen.findByRole("link", { name: "dataset" });
   expect(screen.getByRole("region", { name: "Totals" }).textContent).toContain("10files");
   expect(usage()).toEqual([[null, null], [initialBigParts, "kind:dataset"]]);
@@ -1687,12 +1694,12 @@ it.each([false, true])("waits for the current plain read with a cached small cou
 });
 
 it("waits for Types to open again after clearing a big prefix's filter", async () => {
-  const { usage } = renderThresholdPage(bigCount, { "o.t.kind": "dataset" });
+  const { usage } = renderThresholdPage(bigCount, { "o.q": "kind:dataset" });
   const types = await screen.findByRole("button", { name: "Types", pressed: false });
   await userEvent.click(types);
   await screen.findByRole("link", { name: "No extension" });
   await userEvent.click(types);
-  await userEvent.click(screen.getByRole("link", { name: "Clear all" }));
+  await userEvent.click(screen.getByRole("button", { name: "Clear the filter" }));
   await waitFor(() => expect(screen.getByRole("region", { name: "Totals" }).textContent).toContain("1,000,001files"));
   expect(usage().filter(([include]) => include === "types")).toEqual([["types", "kind:dataset"]]);
 });
@@ -1747,7 +1754,7 @@ it("reads Types again on return after a tag changes in the same inventory", asyn
         types: { top: [{ label: "", subtree: overview.subtree }], other: measure(0, 0), distinct: 1, capped: false },
       });
     },
-  }, { address: "/s/archive/atlas/", relativePath: "atlas/", search: { "o.t.kind": "dataset" } });
+  }, { address: "/s/archive/atlas/", relativePath: "atlas/", search: { "o.q": "kind:dataset" } });
 
   const openTypes = async () => {
     await userEvent.click(await screen.findByRole("button", { name: "Types", pressed: false }));
@@ -1762,7 +1769,7 @@ it("reads Types again on return after a tag changes in the same inventory", asyn
   expect(await openTypes()).toMatch(/100%20$/);
 });
 
-const taggedVisit = { address: "/s/archive/atlas/", relativePath: "atlas/", search: { "o.t.kind": "dataset" } };
+const taggedVisit = { address: "/s/archive/atlas/", relativePath: "atlas/", search: { "o.q": "kind:dataset" } };
 
 /** holdResponse lets a test inspect one visit before a named response resolves. */
 function holdResponse() {
@@ -1775,8 +1782,9 @@ function totals() {
   return screen.queryByRole("region", { name: "Totals" })?.textContent ?? null;
 }
 
+/** showFilteredTotals is the scope strip, which says the filtered size and its share of the size here. */
 function showFilteredTotals() {
-  return screen.getByRole("group", { name: "Active filters" }).textContent;
+  return screen.getByTestId("scope-strip").textContent;
 }
 
 function filteredUsage(url: URL) {
@@ -1801,16 +1809,16 @@ it("keeps filtered totals and the filter share loading during both reads on retu
   returning = true;
   await act(() => router.navigate({ href: back }));
   expect.soft(totals(), "while the current unfiltered read is held").toBeNull();
-  expect.soft(showFilteredTotals()).not.toContain("of the size here");
+  expect.soft(showFilteredTotals()).not.toMatch(/%\)/);
 
   await act(() => plain.resolve());
   await waitFor(() => expect(analysisCalls(fetcher)).toHaveLength(2));
   expect.soft(totals(), "while the current filtered read is held").toBeNull();
-  expect.soft(showFilteredTotals()).not.toContain("of the size here");
+  expect.soft(showFilteredTotals()).not.toMatch(/%\)/);
 
   await act(() => filtered.resolve());
   await waitFor(() => expect(totals()).toContain("20files"));
-  expect(showFilteredTotals()).toContain("of the size here");
+  expect(showFilteredTotals()).toMatch(/ of .* \([<>]?\d+%\)/);
 });
 
 it("sends the initial parts once when returning from cached inventory A to B", async () => {
@@ -1899,7 +1907,7 @@ it("reconciles a filtered fallback from a replacement before showing its figures
   });
   expect.soft(freshPlain(), "the fallback should request a fresh unfiltered count").toHaveLength(2);
   expect.soft(totals(), "while the replacement's plain count is held").toBeNull();
-  expect.soft(showFilteredTotals()).not.toContain("of the size here");
+  expect.soft(showFilteredTotals()).not.toMatch(/%\)/);
   await act(() => reconcile.resolve());
   await waitFor(() => expect(totals()).toContain("20files"));
   expect(screen.queryByText(/Too many objects here/)).toBeNull();
@@ -1973,7 +1981,7 @@ it.each(["full", "truncated", "failed scope"] as const)("uses the inspection sco
       });
     },
   }, {
-    relativePath: "data/", search: { "o.t.kind": "dataset" },
+    relativePath: "data/", search: { "o.q": "kind:dataset" },
     hold: (url) => coverage === "failed scope" && url.pathname === bucketUsage && url.searchParams.get("path") === "data/deep/"
       ? deeper.promise
       : undefined,
@@ -1984,8 +1992,7 @@ it.each(["full", "truncated", "failed scope"] as const)("uses the inspection sco
     await act(() => deeper.resolve());
     await waitFor(() => expect(client.isFetching()).toBe(0));
   }
-  await userEvent.click(await screen.findByRole("button", { name: "No description" }));
-  const look = within(screen.getByRole("region", { name: "Worth a look" }));
+  const look = within(await screen.findByRole("region", { name: "Under a description" }));
   expect(await look.findByRole("link", { name: coverage === "failed scope" ? "data/deep/x/" : "x/" })).toBeTruthy();
   expect(analysisCalls(fetcher).map((url) => url.searchParams.get("include"))).toEqual([initialBigParts]);
 });
@@ -2082,21 +2089,20 @@ it("marks class and file-tag costs for truncated coverage only when it adds a bo
   }
 });
 
-it("zooms into a timeline bar and links the files older than the first", async () => {
+it("zooms into a timeline bar beside a bound typed, and links the files older than the first", async () => {
   const bins = [
     { start: "2026-09-01T00:00:00Z", end: "2026-10-01T00:00:00Z", subtree: measure(4, 400) },
     { start: "2026-10-01T00:00:00Z", end: "2026-11-01T00:00:00Z", subtree: measure(6, 600) },
   ];
-  const { router } = renderAnalysed({ timeline: { resolution: "month", bins, older: measure(2, 20), undated_count: 0 } });
+  const { router } = renderAnalysed({ timeline: { resolution: "month", bins, older: measure(2, 20), undated_count: 0 } }, { "o.q": "modified:<2026-10-15 modified:>=2020-01-01" });
 
   const columns = await screen.findByRole("group", { name: "Files by month of last modification" });
   const october = new URL(within(columns).getByRole("link", { name: /^Oct 2026/ }).getAttribute("href") ?? "", "http://test");
-  expect(october.searchParams.get("o.from")).toBe("2026-10-01T00:00:00Z");
-  expect(october.searchParams.get("o.before")).toBe("2026-11-01T00:00:00Z");
+  // The bar's files are those the bound typed leaves; the lower bound it lies inside goes.
+  expect(october.searchParams.get("o.q")).toBe("modified:<2026-10-15 modified:>=2026-10-01 modified:<2026-11-01");
 
   const older = new URL(screen.getByRole("link", { name: /^2 older files/ }).getAttribute("href") ?? "", "http://test");
-  expect(older.searchParams.get("o.before")).toBe("2026-09-01T00:00:00Z");
-  expect(older.searchParams.has("o.from")).toBe(false);
+  expect(older.searchParams.get("o.q")).toBe("modified:<2026-09-01 modified:>=2020-01-01");
 
   await userEvent.click(screen.getByRole("button", { name: "Resolution: Month · auto" }));
   await userEvent.click(await screen.findByRole("menuitemradio", { name: "Year" }));
@@ -2112,26 +2118,41 @@ it("leads with tags that split the files and folds the rest into one line", asyn
   expect(within(tags).queryByRole("heading", { name: "project" })).toBeNull();
 });
 
-it("filters by a tag with a link that stays on the dashboard", async () => {
+/** linkQuery is the Overview's query a link opens. */
+function linkQuery(link: HTMLElement) {
+  return new URL(link.getAttribute("href") ?? "", "http://test").searchParams.get("o.q");
+}
+
+it("filters by a tag with a link that stays on the dashboard, in place of the key's own term", async () => {
   renderAnalysed();
 
   const value = await screen.findByRole("link", { name: "dataset" });
   expect(value.getAttribute("href")).toContain("view=overview");
-  expect(value.getAttribute("href")).toContain("o.t.kind=dataset");
-  expect(screen.getByRole("link", { name: "10% no value" }).getAttribute("href")).toContain("o.t.kind=");
+  expect(linkQuery(value)).toBe("kind:dataset");
+  expect(linkQuery(screen.getByRole("link", { name: "10% of the size has no value" }))).toBe("-kind:*");
+
+  cleanup();
+  renderAnalysed({}, { "o.q": "ext:bam -kind:* file_size:>0" });
+  expect(linkQuery(await screen.findByRole("link", { name: "dataset" }))).toBe("ext:bam kind:dataset file_size:>0");
 });
 
-it("sends active filters to the server and offers a way to remove each", async () => {
-  const { fetcher } = renderAnalysed({ unfiltered: measure(100, 10000) }, { "o.t.kind": "dataset", "o.size": ">=64 MiB", "o.from": "2026-10-01T00:00:00Z", "o.before": "2026-11-01T00:00:00Z", "o.res": "day", "o.type": "", "o.name": "part-N.log" });
+it("writes a type into the query in place of the field's own, and a size band beside the sizes typed", async () => {
+  renderAnalysed({}, { "o.q": "kind:dataset ext:tmp file_size:<1GiB" });
 
-  await screen.findByText("10% of the size here:");
-  const bar = screen.getByRole("group", { name: "Active filters" });
-  expect(within(bar).getByRole("link", { name: "Remove filter kind = dataset" }).getAttribute("href")).not.toContain("o.t.kind");
-  expect(within(bar).getByRole("link", { name: "Remove filter No extension" })).toBeTruthy();
-  expect(within(bar).getByRole("link", { name: "Remove filter Modified Oct 2026" }).getAttribute("href")).not.toContain("o.from");
-  expect(within(bar).getByRole("link", { name: "Clear all" }).getAttribute("href")).not.toContain("o.");
+  expect(linkQuery(await screen.findByRole("link", { name: "No extension" }))).toBe("kind:dataset -ext:* file_size:<1GiB");
+  expect(linkQuery(screen.getByRole("link", { name: "≥64 MiB" }))).toBe("kind:dataset ext:tmp file_size:<1GiB file_size:>=64MiB");
+});
+
+it("sends the bar's query to the server, its terms the bar's pills, and drops one with its ×", async () => {
+  const query = "kind:dataset file_size:>=64MiB -ext:* modified:>=2026-10-01T00:00:00Z modified:<2026-11-01T00:00:00Z";
+  const { fetcher, router } = renderAnalysed({ unfiltered: measure(100, 10000) }, { "o.q": query, "o.res": "day", "o.name": "part-N.log" });
+
+  await waitFor(() => expect(screen.getByTestId("scope-strip").textContent).toContain("(10%)"));
+  const bar = screen.getByRole("region", { name: "Overview filters" });
+  expect(within(bar).getByRole("searchbox", { name: "Filter files" })).toBeTruthy();
+  expect(within(bar).getAllByTestId("query-pill").map((pill) => pill.title)).toEqual(query.split(" "));
   // The files by name are gone, and an address that still names one filters nothing.
-  expect(within(bar).getAllByRole("link").map((link) => link.getAttribute("aria-label") ?? link.textContent)).not.toContain("Remove filter part-N.log");
+  expect(bar.textContent).not.toContain("part-N.log");
 
   const [url] = analysisCalls(fetcher);
   expect(url.searchParams.get("query")).toBe("kind:dataset file_size:>=64MiB -ext:* modified:>=2026-10-01T00:00:00Z modified:<2026-11-01T00:00:00Z");
@@ -2144,33 +2165,55 @@ it("sends active filters to the server and offers a way to remove each", async (
     "?path=atlas%2F",
     url.search,
   ]);
+
+  await userEvent.click(within(bar).getByRole("button", { name: "Remove filter kind: dataset" }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ "o.q": query.slice("kind:dataset ".length), "o.res": "day" }));
+});
+
+it("reads an earlier address's filters as the bar's query, and asks the server the same", async () => {
+  const { fetcher } = renderAnalysed({}, { "o.t.kind": "dataset", "o.size": ">=64 MiB", "o.type": "", "o.from": "2026-10-01T00:00:00Z", "o.before": "2026-11-01T00:00:00Z" });
+
+  const query = "kind:dataset file_size:>=64MiB -ext:* modified:>=2026-10-01T00:00:00Z modified:<2026-11-01T00:00:00Z";
+  await waitFor(() => expect(analysisCalls(fetcher).map((url) => url.searchParams.get("query"))).toEqual([query]));
+  expect(screen.getAllByTestId("query-pill").map((pill) => pill.title)).toEqual(query.split(" "));
 });
 
 it("keeps filters when drilling into a folder", async () => {
-  renderAnalysed({}, { "o.t.kind": "dataset" });
+  renderAnalysed({}, { "o.q": "kind:dataset" });
 
-  expect((await screen.findByRole("link", { name: "2026/" })).getAttribute("href")).toContain("o.t.kind=dataset");
+  expect((await within(await screen.findByRole("region", { name: "Folders" })).findByRole("link", { name: "2026/" })).getAttribute("href")).toContain("o.q=kind%3Adataset");
 });
 
 it("keeps the Bucket's selected inventory when filtering and clearing", async () => {
-  renderAnalysed({}, { inventory: "inv_1", "o.size": ">=64 MiB" });
+  const { router } = renderAnalysed({}, { inventory: "inv_1", "o.q": "file_size:>=64MiB" });
 
   expect((await screen.findByRole("link", { name: "dataset" })).getAttribute("href")).toContain("inventory=inv_1");
-  expect(within(screen.getByRole("group", { name: "Active filters" })).getByRole("link", { name: "Clear all" }).getAttribute("href")).toContain("inventory=inv_1");
+  await userEvent.click(screen.getByRole("button", { name: "Clear the filter" }));
+  await waitFor(() => expect(router.state.location.search).toEqual({ inventory: "inv_1", view: "overview" }));
 });
 
-it("says so when no file matches the filters, and still shows Tags", async () => {
+it("says so when no file matches the filter, with a way to clear it, and offers no tag to add", async () => {
   const none = { ...tenFiles, subtree: measure(0, 0), children: [], direct: directFiles(measure(0, 0)) } satisfies PathUsage;
-  renderAnalysed({ tags: [] }, { "o.size": "0 B" }, none);
+  renderAnalysed({ tags: [] }, { "o.q": "file_size:0", "o.res": "day" }, none);
 
-  expect(await screen.findByText("No files here match these filters.")).toBeTruthy();
-  const tags = screen.getByRole("region", { name: "Tags" });
-  expect(within(tags).getByText("No tags on files here yet.")).toBeTruthy();
+  const notice = await screen.findByText(/^No files here match the filter\./);
+  expect(notice.textContent).toBe("No files here match the filter. Clear the filter");
+  const clear = new URL(within(notice).getByRole("link", { name: "Clear the filter" }).getAttribute("href")!, "http://test");
+  expect([clear.searchParams.has("o.q"), clear.searchParams.get("view")]).toEqual([false, "overview"]);
+  expect(screen.queryByRole("region", { name: "Tags" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add a tag" })).toBeNull();
+});
+
+it("says no matching file has a tag, rather than offering one, under a filter", async () => {
+  renderAnalysed({ tags: [] }, { "o.q": "ext:tmp" });
+  const tags = await screen.findByRole("region", { name: "Tags" });
+  expect(within(tags).getByText("No file that matches the filter has a tag.")).toBeTruthy();
+  expect(within(tags).queryByRole("button", { name: "Add a tag" })).toBeNull();
 });
 
 it("says filtered in the strip under a filter, with the filtered totals", async () => {
   // The filtered answer's totals differ from the ordinary read's 10 files and 1,000 B.
-  renderAnalysed({ unfiltered: measure(100, 10000) }, { "o.t.kind": "dataset" }, { ...tenFiles, subtree: measure(4, 400) });
+  renderAnalysed({ unfiltered: measure(100, 10000) }, { "o.q": "kind:dataset" }, { ...tenFiles, subtree: measure(4, 400) });
   expect((await totalsCells()).slice(0, 2)).toEqual(["400 Bsize · filtered", "4files · typical 100 B"]);
 
   cleanup();
@@ -2195,6 +2238,18 @@ const machineOverview = {
   observed_from: { storage_id: devroot.id, inventory_id: workUsage.inventory_id },
   uncounted_filesystems: [],
 };
+
+it("says the machine's size and files in the strip under a refused query, as the storage's page does", async () => {
+  renderOverview({
+    [machineOverviewURL]: (url: URL) => url.searchParams.has("query")
+      ? new Failure(400, "INVALID_REQUEST", "query: an attribute is set on a registered path; a file has none", { field: "query", start: 0, end: 5 })
+      : { ...machineOverview, ...panelsOf() },
+  }, { ...machinePage, search: { view: "overview", "o.q": "@cpu:>1" } });
+
+  expect((await screen.findByRole("alert")).textContent).toMatch(/^An attribute is set on a registered path; a file has none/);
+  await waitFor(() => expect(screen.getByTestId("scope-strip").textContent).toMatch(/ in 10 files · inventory of /));
+  expect(screen.getByText(/^This filter can't be applied to files/)).toBeTruthy();
+});
 
 it.each([2, 0, undefined])("uses the machine boundary count %s for the other-disks note", async (count) => {
   renderOverview({
@@ -2236,10 +2291,12 @@ it("draws machine panels and totals from the same analysis and links inspected f
 
   const requests = () => fetcher.mock.calls.map(([url]) => String(url));
   const entryReads = requests().filter((url) => url.includes("/entries"));
-  for (const tab of ["No recent writes", "Many small files", "No description"]) {
+  for (const tab of ["No recent writes", "Many small files"]) {
     await userEvent.click(look.getByRole("button", { name: tab }));
     expect(look.getByRole("link", { name: "quiet" }).getAttribute("href")).toBe("/s/bulk/quiet?view=overview");
   }
+  // In the record's folders open Files.
+  expect(within(screen.getByRole("region", { name: "Under a description" })).getByRole("link", { name: "quiet" }).getAttribute("href")).toBe("/s/bulk/quiet?view=files");
   expect(requests().filter((url) => url.includes("/entries"))).toEqual(entryReads);
   expect(requests().filter((url) => url.includes("/usage"))).toEqual([machineOverviewURL, `${machineOverviewURL}?${parts}`]);
 });
@@ -2275,17 +2332,17 @@ it("says about for both machine estimates, preserving zero and leaving null empt
 });
 
 it("keeps a filtered Overview on a machine's page, and clears its filters there", async () => {
-  const { fetcher } = renderOverview({
+  const { fetcher, router } = renderOverview({
     [machineOverviewURL]: { ...machineOverview, subtree: measure(4, 400, 16384), ...panelsOf() },
-  }, { ...machinePage, search: { view: "overview", "o.t.stage": "active", "o.t.team": "ml", "o.res": "day" } });
+  }, { ...machinePage, search: { view: "overview", "o.q": "stage:active team:ml", "o.res": "day" } });
 
   // A machine's files are a Filesystem's: the filtered size is their space on disk, their apparent size its hover.
   expect((await totalsCells())[0]).toBe("16 KiBon disk · filtered");
   expect(screen.getByRole("region", { name: "Totals" }).querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: 16 KiB · Apparent size: 400 B");
   expect(analysisCalls(fetcher).map((url) => url.search)).toEqual([`?${parts}&query=stage%3Aactive+team%3Aml&resolution=day`]);
-  expect((await screen.findByRole("link", { name: "dataset" })).getAttribute("href")).toBe("/s/devbox?view=overview&o.res=day&o.t.kind=dataset&o.t.stage=active&o.t.team=ml");
-  const bar = screen.getByRole("group", { name: "Active filters" });
-  expect(within(bar).getByRole("link", { name: "Clear all" }).getAttribute("href")).toBe("/s/devbox?view=overview");
+  expect((await screen.findByRole("link", { name: "dataset" })).getAttribute("href")).toBe("/s/devbox?view=overview&o.q=stage%3Aactive+team%3Aml+kind%3Adataset&o.res=day");
+  await userEvent.click(screen.getByRole("button", { name: "Clear the filter" }));
+  await waitFor(() => expect(router.state.location.href).toBe("/s/devbox?view=overview&o.res=day"));
 });
 
 it("puts Folders, with no age bars, legend or measure switch, beside Tags, then Last modified, led by its 30-day figure, File size and the types panel, without a click", async () => {
@@ -2297,22 +2354,23 @@ it("puts Folders, with no age bars, legend or measure switch, beside Tags, then 
   expect(within(folders).queryByRole("columnheader", { name: "Age" })).toBeNull();
   expect(within(folders).queryByRole("img", { name: /Bytes by age/ })).toBeNull();
   expect(within(folders).queryByRole("group", { name: "Measure" })).toBeNull();
-  const panels = [folders, ...[1, 2, 3, 4].map((step) => [...Array(step)].reduce((element: Element) => element.nextElementSibling!, folders))];
+  const panels = [folders, ...[1, 2, 3, 4, 5].map((step) => [...Array(step)].reduce((element: Element) => element.nextElementSibling!, folders))];
   expect(panels.map((panel) => [panel.getAttribute("aria-label"), panel.getAttribute("data-span")])).toEqual([
     ["Folders", "8"],
     ["Tags", null],
     ["Last modified", null],
     ["File size", null],
     ["What the files are", null],
+    ["In the record", "12"],
   ]);
   expect(panels[2].querySelector(".overview-panel-head")!.nextElementSibling!.textContent).toBe("400 B (40%) last modified in the past 30 days");
   expect(within(panels[3] as HTMLElement).getByText("Typical file ≈100 B")).toBeTruthy();
   const sizes = within(panels[3] as HTMLElement).getByRole("link", { name: "≥64 MiB" });
-  expect(new URL(sizes.getAttribute("href") ?? "", "http://test").searchParams.get("o.size")).toBe(">=64 MiB");
+  expect(linkQuery(sizes)).toBe("file_size:>=64MiB");
   const what = panels[4] as HTMLElement;
   expect(within(what).getAllByRole("button").map((tab) => [tab.textContent, tab.getAttribute("aria-pressed")])).toEqual([["Types", "true"]]);
   const noExtension = within(what).getByRole("link", { name: "No extension" });
-  expect(new URL(noExtension.getAttribute("href") ?? "", "http://test").searchParams.get("o.type")).toBe("");
+  expect(linkQuery(noExtension)).toBe("-ext:*");
   expect(within(what).getByText("By file extension, not verified formats.")).toBeTruthy();
   // The panel's strip of tabs stays on one line; jsdom lays nothing out, so its rules are read.
   expect(within(what).getByRole("group", { name: "What the files are" }).getAttribute("data-one-line")).toBe("true");
@@ -2353,56 +2411,92 @@ it("measures a Filesystem's totals, filter share, file tags and described size b
       described: measure(9, 900, 2000),
       tags: [{ key: "kind", distinct: 1, values: [{ value: "dataset", ...onDisk(9, 900, 3000) }], other: onDisk(0, 0, 0), none: onDisk(1, 100, 1000) }],
     })),
-  }, { kind: "filesystem", resource: workResource, search: { "o.t.kind": "dataset" } });
+  }, { kind: "filesystem", resource: workResource, search: { "o.q": "kind:dataset" } });
 
   const totals = await screen.findByRole("region", { name: "Totals" });
   expect(totals.querySelector(".overview-total")?.textContent).toBe("3.9 KiBon disk · filtered");
   expect(totals.querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: 3.9 KiB · Apparent size: 1,000 B");
-  expect(within(screen.getByRole("group", { name: "Active filters" })).getByText("50% of the size here:")).toBeTruthy();
+  expect(screen.getByTestId("scope-strip").textContent).toContain("(50%)");
 
   const tag = await screen.findByRole("region", { name: "Tag kind" });
   const dataset = within(tag).getByText("dataset").closest("li")!;
   expect([...dataset.querySelectorAll(".overview-number")].map((cell) => cell.textContent)).toEqual(["75%", "2.9 KiB"]);
-  expect(within(tag).getByRole("link", { name: /no value$/ }).textContent).toBe("25% no value");
+  expect(within(tag).getByRole("link", { name: /no value$/ }).textContent).toBe("25% of the space on disk has no value");
 
-  const look = screen.getByRole("region", { name: "Worth a look" });
-  await userEvent.click(within(look).getByRole("button", { name: "No description" }));
-  expect(within(look).getByText("2.0 KiB (50%) under a description")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Under a description" })).getByText("2.0 KiB (50%) under a description")).toBeTruthy();
 });
 
-it("says in Worth a look how much the largest 1% of files hold, and how much sits under a description", async () => {
+it("says in Worth a look how much the largest 1% of files hold, and in the record how much sits under a description", async () => {
   renderAnalysed();
 
   const look = await screen.findByRole("region", { name: "Worth a look" });
   expect(await within(look).findByText("The largest 1% of files hold about 80% of the size.")).toBeTruthy();
   expect(within(look).getByText("atlas/2026/big.bin").closest("tr")!.textContent).toContain("800 B");
-  await userEvent.click(within(look).getByRole("button", { name: "No description" }));
-  expect(within(look).getByText("900 B (90%) under a description")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Under a description" })).getByText("900 B (90%) under a description")).toBeTruthy();
 
   cleanup();
   renderAnalysed({ described: measure(0, 0) });
-  await userEvent.click(await within(await screen.findByRole("region", { name: "Worth a look" })).findByRole("button", { name: "No description" }));
-  expect(screen.getByText("0 B under a description")).toBeTruthy();
+  expect(await screen.findByText("0 B under a description")).toBeTruthy();
+
+  // Where all of it is under a description, as at a root described as a whole, no folder list follows.
+  cleanup();
+  renderAnalysed({ described: measure(10, 1000), inspection: { no_description: [], no_recent_writes: [], many_small_files: [], capped: false } });
+  const described = await screen.findByRole("region", { name: "Under a description" });
+  expect(within(described).getByText("All 1,000 B here is under a description")).toBeTruthy();
+  expect(within(described).queryByRole("table")).toBeNull();
+  expect(within(described).queryByText(/None of the folders/)).toBeNull();
 });
 
 it("lists the analysis's folders with no recent write under a filter, not those of every file", async () => {
   const quiet = { path: "atlas/drafts/", raw_key: null, display_name: "drafts/", subtree: measure(3, 300), last_modified_at: null };
-  renderAnalysed({ inspection: { no_description: [], no_recent_writes: [quiet], many_small_files: [], capped: false } }, { "o.size": ">=64 MiB" });
+  renderAnalysed({ inspection: { no_description: [], no_recent_writes: [quiet], many_small_files: [], capped: false } }, { "o.q": "file_size:>=64MiB" });
 
   const look = await screen.findByRole("region", { name: "Worth a look" });
   await userEvent.click(within(look).getByRole("button", { name: "No recent writes" }));
   const row = within(look).getByRole("link", { name: "drafts/" }).closest("tr")!;
   expect(within(row).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["drafts/", "300 B", "3", "—"]);
-  expect(within(row).getByRole("link", { name: "drafts/" }).getAttribute("href")).toContain("o.size=%3E%3D64+MiB");
+  expect(within(row).getByRole("link", { name: "drafts/" }).getAttribute("href")).toContain("o.q=file_size%3A%3E%3D64MiB");
 });
 
-it("shows neither Totals nor Folders when the filtered read fails, only its error under the filters", async () => {
+it("shows the server's refusal of the query in the bar, with its fault marked, and no figure as if it applied", async () => {
+  const { fetcher } = renderOverview({
+    [`/api/v1/storage/${archive.id}/usage`]: (url: URL) => url.searchParams.has("query")
+      ? new Failure(400, "INVALID_REQUEST", "query: an attribute is set on a registered path; a file has none (at character 9)", { field: "query", start: 8, end: 12 })
+      : tenFiles,
+  }, { address: "/s/archive/atlas/", relativePath: "atlas/", search: { view: "overview", "o.q": "ext:bam @cpu:>1" } });
+
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe("An attribute is set on a registered path; a file has none · Filter registered paths by it");
+  const moved = new URL(within(alert).getByRole("link", { name: "Filter registered paths by it" }).getAttribute("href")!, "http://test");
+  expect(Object.fromEntries(moved.searchParams)).toEqual({ view: "paths", q: "@cpu:>1", "o.q": "ext:bam" });
+  const field = screen.getByRole("searchbox", { name: "Filter files" }) as HTMLInputElement;
+  expect(field.value).toBe("ext:bam @cpu:>1");
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(document.querySelector(".q-fault")?.textContent).toBe("@cpu");
+  expect(screen.queryByRole("region", { name: "Totals" })).toBeNull();
+  // The strip says what is here with no filter.
+  await waitFor(() => expect(screen.getByTestId("scope-strip").textContent).toMatch(/ in 10 files · inventory of /));
+  expect(screen.getByRole("link", { name: "Clear the filter" }).getAttribute("href")).toBe("/s/archive/atlas/?view=overview");
+  expect(screen.getByText(/^This filter can't be applied to files, so nothing is shown\./)).toBeTruthy();
+  // The filtered read is not asked again by the fallback that stands in for a failed parts read.
+  expect(analysisCalls(fetcher)).toHaveLength(1);
+});
+
+it("asks nothing for a query the bar cannot split, and says why there", async () => {
+  const { fetcher } = renderAnalysed({}, { "o.q": "env:\"prod" });
+
+  expect((await screen.findByRole("alert")).textContent).toBe("A quote is not closed");
+  expect(analysisCalls(fetcher)).toEqual([]);
+  expect(fetcher.mock.calls.map(([url]) => String(url)).filter((url) => url.includes("query="))).toEqual([]);
+});
+
+it("shows neither Totals nor Folders when the filtered read fails, only its error under the bar", async () => {
   renderOverview({
     [`/api/v1/storage/${archive.id}/usage`]: new Failure(500, "INTERNAL", "the analysis failed"),
-  }, { address: "/s/archive/atlas/", relativePath: "atlas/", search: { "o.size": ">=64 MiB" } });
+  }, { address: "/s/archive/atlas/", relativePath: "atlas/", search: { "o.q": "file_size:>=64MiB" } });
 
   expect(await screen.findByText("the analysis failed")).toBeTruthy();
-  expect(screen.getByRole("group", { name: "Active filters" })).toBeTruthy();
+  expect(screen.getByRole("searchbox", { name: "Filter files" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Totals" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Folders" })).toBeNull();
 });
@@ -2411,35 +2505,34 @@ it("names a folder's last write as of all its files under a filter, since it com
   const entries = { [`/api/v1/storage/${archive.id}/entries`]: entryPage(tenFiles, [folder("atlas/2026/", "prefix", 310, 8246337208, "2026-11-20T00:00:00Z")]) };
   renderAnalysed({}, {}, tenFiles, { more: entries });
   const plain = await screen.findByRole("region", { name: "Folders" });
-  expect(within(plain).getByRole("columnheader", { name: "Last write" })).toBeTruthy();
+  expect(within(plain).getByRole("columnheader", { name: "Modified" })).toBeTruthy();
   await waitFor(() => expect(within(plain).getByText(/· last write \d/)).toBeTruthy());
 
   cleanup();
-  renderAnalysed({}, { "o.from": "2026-10-01T00:00:00Z", "o.before": "2026-11-01T00:00:00Z" }, tenFiles, { more: entries });
+  renderAnalysed({}, { "o.q": "modified:>=2026-10-01T00:00:00Z modified:<2026-11-01T00:00:00Z" }, tenFiles, { more: entries });
   const filtered = await screen.findByRole("region", { name: "Folders" });
-  expect(within(filtered).getByRole("columnheader", { name: "Last write, all files" })).toBeTruthy();
+  expect(within(filtered).getByRole("columnheader", { name: "Modified, all files" })).toBeTruthy();
   await waitFor(() => expect(within(filtered).getByText(/· last write of all files \d/)).toBeTruthy());
 });
 
 it("offers no folder lists of every file under a filter the analysis gives no inspection for", async () => {
-  renderAnalysed({ inspection: undefined }, { "o.size": ">=64 MiB" });
+  renderAnalysed({ inspection: undefined }, { "o.q": "file_size:>=64MiB" });
 
   const look = await screen.findByRole("region", { name: "Worth a look" });
-  expect(within(look).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["Largest files", "Own size of registered paths"]);
+  expect(within(look).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["Largest files"]);
 
   cleanup();
   renderAnalysed({ inspection: undefined });
   const plain = await screen.findByRole("region", { name: "Worth a look" });
   await within(plain).findByRole("button", { name: "Largest files" });
-  expect(within(plain).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["Largest files", "No recent writes", "Many small files", "Own size of registered paths"]);
+  expect(within(plain).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["Largest files", "No recent writes", "Many small files"]);
 });
 
 it("says an empty inspection list covers the folders it looked at, not every folder or file here", async () => {
-  renderAnalysed({ described: measure(0, 0) }, { "o.size": ">=64 MiB" });
+  renderAnalysed({ described: measure(0, 0) }, { "o.q": "file_size:>=64MiB" });
 
   const look = await screen.findByRole("region", { name: "Worth a look" });
-  await userEvent.click(within(look).getByRole("button", { name: "No description" }));
-  expect(within(look).getByText("None of the folders looked at holds a file with no description.")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Under a description" })).getByText("None of the folders looked at holds a file with no description.")).toBeTruthy();
   await userEvent.click(within(look).getByRole("button", { name: "No recent writes" }));
   expect(within(look).getByText("None of the folders looked at has gone 30 days without a write, leaving out any that hold a file with no date.")).toBeTruthy();
   expect(within(look).queryByText(/^Every (folder|file) here/)).toBeNull();
@@ -2480,46 +2573,6 @@ it("gives a tag value with no price a dash for its share under Cost, not 0%", as
 
   const kind = await screen.findByRole("region", { name: "Tag kind" });
   expect(within(kind).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["dataset100%$2$2.00", "scratch——"]);
-});
-
-it("refuses a bookmarked size that names no band, rather than read the files unfiltered", async () => {
-  const { fetcher } = renderAnalysed({}, { "o.size": "1 B" });
-
-  expect(await screen.findByText('"1 B" is not a size band')).toBeTruthy();
-  expect(analysisCalls(fetcher)).toEqual([]);
-  expect(screen.queryByRole("region", { name: "Totals" })).toBeNull();
-});
-
-it("sends a filter's tag key and value each in its own place, so two filters never ask the same", async () => {
-  // Key `a` with value `b=x=y` and key `a=b` with value `x=y` once both asked `tag=a=b=x=y`.
-  const { fetcher, router } = renderAnalysed({}, { "o.t.a": "b=x=y" });
-  expect(await screen.findByRole("region", { name: "Totals" })).toBeTruthy();
-
-  await router.navigate({ href: `/s/archive/atlas/?${new URLSearchParams({ "o.t.a=b": "x=y" })}` });
-  await waitFor(() => expect(analysisCalls(fetcher)).toHaveLength(2));
-  expect(analysisCalls(fetcher).map((url) => url.searchParams.get("query"))).toEqual(["a:b=x=y", "a=b:x=y"]);
-});
-
-it("names a modified range by its two ends where a calendar name would cover another period", async () => {
-  renderAnalysed({}, { "o.from": "2026-11-03T10:30:00Z", "o.before": "2026-11-03T11:30:00Z" });
-
-  const bar = await screen.findByRole("group", { name: "Active filters" });
-  expect(within(bar).getByRole("link", { name: "Remove filter Modified Nov 3, 2026, 10:30 UTC up to Nov 3, 2026, 11:30 UTC" })).toBeTruthy();
-
-  cleanup();
-  renderAnalysed({}, { "o.from": "2026-11-03T10:00:00Z", "o.before": "2026-11-03T11:00:00Z" });
-  expect(within(await screen.findByRole("group", { name: "Active filters" })).getByRole("link", { name: "Remove filter Modified Nov 3, 2026, 10:00 UTC" })).toBeTruthy();
-});
-
-it("names a modified range by its ends to the fraction of a second the address gives", async () => {
-  renderAnalysed({}, { "o.from": "2026-11-03T10:30:00.100Z", "o.before": "2026-11-03T10:30:00.900000001Z" });
-  const bar = await screen.findByRole("group", { name: "Active filters" });
-  expect(within(bar).getByRole("link", { name: "Remove filter Modified Nov 3, 2026, 10:30:00.1 UTC up to Nov 3, 2026, 10:30:00.900000001 UTC" })).toBeTruthy();
-
-  // A fraction under a millisecond keeps a range off the calendar hour.
-  cleanup();
-  renderAnalysed({}, { "o.from": "2026-11-03T10:00:00Z", "o.before": "2026-11-03T11:00:00.0000001Z" });
-  expect(within(await screen.findByRole("group", { name: "Active filters" })).getByRole("link", { name: "Remove filter Modified Nov 3, 2026, 10:00 UTC up to Nov 3, 2026, 11:00:00.0000001 UTC" })).toBeTruthy();
 });
 
 it("keeps What the files are's heading, with its tabs beside it", async () => {
@@ -2586,7 +2639,7 @@ it("keeps Own on disk and With children as separate single-figure cells", async 
   } satisfies PathUsage;
   renderOverview({ [`/api/v1/storage/${work.id}/usage`]: overview }, { kind: "filesystem", resource: { id: work.id, slug: "work" } });
 
-  const panel = await screen.findByRole("region", { name: "Worth a look" });
+  const panel = await screen.findByRole("region", { name: "Own size of registered paths" });
   expect(within(panel).getByRole("columnheader", { name: "Own on disk" })).toBeTruthy();
   expect(within(panel).getByRole("columnheader", { name: "With children" })).toBeTruthy();
   const cells = within(within(panel).getByRole("row", { name: /data/ })).getAllByRole("cell");
@@ -2623,7 +2676,7 @@ it.each([undefined, 1])("uses allocation and coverage in Filesystem inspection r
         quiet("unknown", 32768, null), quiet("small", 16384, 4096), quiet("large", 1024, 8192),
       ], many_small_files: [], capped: false },
     })),
-  }, { kind: "filesystem", resource: workResource, address: "/s/work", search: { "o.size": ">=64 MiB" } });
+  }, { kind: "filesystem", resource: workResource, address: "/s/work", search: { "o.q": "file_size:>=64MiB" } });
 
   const panel = await screen.findByRole("region", { name: "Worth a look" });
   expect.soft(rows("Worth a look").map((row) => row.slice(0, 2))).toEqual([["atlas/2026/big.bin", "—"]]);
@@ -2655,7 +2708,7 @@ it("lists a Filesystem's inspected folders by their length, under an Apparent si
   };
   const render = (allocated: (n: number) => number | null) => renderOverview({
     [`/api/v1/storage/${work.id}/usage`]: analysisOf(workUsage, panelsOf({ panel_path: "", inspection: inspection(allocated) })),
-  }, { kind: "filesystem", resource: workResource, address: "/s/work", search: { "o.size": ">=64 MiB" } });
+  }, { kind: "filesystem", resource: workResource, address: "/s/work", search: { "o.q": "file_size:>=64MiB" } });
 
   render((n) => n);
   expect(await quiet()).toEqual({ header: "On disk", rows: [["short", "8.0 KiB"], ["long", "4.0 KiB"]] });

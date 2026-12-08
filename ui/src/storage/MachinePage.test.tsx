@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type Machine, machineKeys, machineQuery } from "../api/v1/machines";
 import type { Storage } from "../api/v1/storage";
 import { archive, archiveRoot, devbox, Failure, fakeAPI, labbox, page, record, storyAnswers, work } from "../test/v1";
-import { archiveFailed, archiveInUse } from "../test/v1-inventories";
+import { archiveFailed } from "../test/v1-inventories";
 import { HOME, HOME_CACHE, inventoryOf, machineStorage, measuredRoot, NODE_MODULES, ROOT, rootInventory, serveMachine, SRV, unmeasuredRoot, USB, WORK, type MachineStory } from "../test/v1-machine";
 import { entryPage, folder } from "../test/overview-page";
 import { measure, workUsage } from "../test/v1-usage";
@@ -23,8 +23,8 @@ vi.mock("../explorer/StorageExplorer", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../explorer/StorageExplorer")>();
   return {
     ...actual,
-    BrowseView: (props: Parameters<typeof actual.BrowseView>[0]) => {
-      if (browse.real) return <actual.BrowseView {...props} />;
+    FilesView: (props: Parameters<typeof actual.FilesView>[0]) => {
+      if (browse.real) return <actual.FilesView {...props} />;
       const { base, capabilities, resource, inventoryView } = props;
       return inventoryView ? inventoryView(null, null) : <p data-capabilities={capabilities?.join(" ")}>{`browse ${resource.id} at ${base}`}</p>;
     },
@@ -265,9 +265,8 @@ it("opens a bare address on the Overview of its Filesystem at /, with every othe
   expect(screen.getByText("Separate volume · excluded from this total")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open filesystem bulk" }).getAttribute("href")).toBe("/s/bulk");
   expect(screen.getByText("a volume inside")).toBeTruthy();
-  // The header names the inventory the Overview counts and links the machine's Filesystems.
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^Inventory as of .+ ago · 3 filesystems$/));
-  expect(screen.getByRole("link", { name: "3 filesystems" }).getAttribute("href")).toBe("/s/devbox?view=filesystems");
+  // The header links the machine's Filesystems.
+  expect((await screen.findByRole("link", { name: "3 filesystems" })).getAttribute("href")).toBe("/s/devbox?view=filesystems");
   expect(screen.getByRole("group", { name: "Size or files" }).textContent).toBe("SizeFiles");
 });
 
@@ -350,16 +349,6 @@ it("names each Filesystem the machine's Overview left out, and why, in the Folde
   expect(folders.getByRole("link", { name: "work" }).getAttribute("href")).toBe("/s/work");
 });
 
-it("dates the header by the machine's own Overview, not by the inventory of its Filesystem at /", async () => {
-  const answers = machineAnswers();
-  const read = answers[`/api/v1/machines/${devbox.id}/usage`] as Record<string, unknown>;
-  answers[`/api/v1/machines/${devbox.id}/usage`] = { ...read, observed_at: "2026-11-28T09:00:00Z" };
-  renderMachine(devbox, answers, "/s/devbox?view=overview");
-
-  await waitFor(() => expect(screen.getByLabelText("Path facts").querySelector("time")?.getAttribute("dateTime")).toBe("2026-11-28T09:00:00Z"));
-  expect(screen.getByLabelText("Path facts").textContent).toMatch(/^Inventory as of .+ ago · 3 filesystems$/);
-});
-
 /** machineRead is machineAnswers's Overview of devbox, changed by `change`. */
 function withMachineRead(answers: Record<string, unknown>, change: Record<string, unknown>) {
   const address = `/api/v1/machines/${devbox.id}/usage`;
@@ -434,8 +423,9 @@ it("counts the tag of the root of a machine's only Filesystem in the machine's T
 it("offers no folder lists read from entries on the machine's own Overview", async () => {
   renderMachine(devbox, machineAnswers(), "/s/devbox?view=overview");
 
-  const look = within(await screen.findByRole("region", { name: "Worth a look" }));
-  expect(look.getAllByRole("button").map((tab) => tab.textContent)).toEqual(["Own size of registered paths"]);
+  // With nothing else to look at, Worth a look is left out; the registered paths are in the record.
+  expect(await screen.findByRole("region", { name: "Own size of registered paths" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Worth a look" })).toBeNull();
 });
 
 it("never folds a volume's folder into the smaller folders on the machine's own Overview", async () => {
@@ -447,63 +437,16 @@ it("never folds a volume's folder into the smaller folders on the machine's own 
   expect(panel.getByText("+ 1 smaller folder")).toBeTruthy();
 });
 
-it("opens the details of the inventory that dates the machine's own Overview", async () => {
-  const user = userEvent.setup();
-  const answers = withMachineRead({
-    ...machineAnswers(),
-    [`/api/v1/storage/${rootFS.id}`]: rootFS,
-    [`/api/v1/storage/${dataFS.id}`]: dataFS,
-    [`/api/v1/inventories/${rootFS.inventory_id}`]: { ...archiveInUse, id: rootFS.inventory_id, storage_id: rootFS.id },
-    [`/api/v1/inventories/${dataFS.inventory_id}`]: { ...archiveInUse, id: dataFS.inventory_id, storage_id: dataFS.id },
-  }, { observed_from: { storage_id: dataFS.id, inventory_id: dataFS.inventory_id } });
-  renderMachine(devbox, answers, "/s/devbox?view=overview");
-
-  await user.click(await screen.findByRole("button", { name: "Inventory details" }));
-  const details = await screen.findByRole("region", { name: "Inventory in use" });
-  await waitFor(() => expect(details.textContent).toContain(dataFS.inventory_id));
-  expect(details.textContent).not.toContain(rootFS.inventory_id);
-});
-
-it("opens the details of the inventory that dates the machine's own Overview where the inventory of the Filesystem at / cannot be read", async () => {
-  const user = userEvent.setup();
-  const answers = withMachineRead({
-    ...machineAnswers(),
-    [`/api/v1/storage/${dataFS.id}`]: dataFS,
-    [`/api/v1/inventories/${rootFS.inventory_id}`]: new Failure(500, "INTERNAL"),
-    [`/api/v1/inventories/${dataFS.inventory_id}`]: { ...archiveInUse, id: dataFS.inventory_id, storage_id: dataFS.id },
-  }, { observed_from: { storage_id: dataFS.id, inventory_id: dataFS.inventory_id } });
-  renderMachine(devbox, answers, "/s/devbox?view=overview");
-
-  await user.click(await screen.findByRole("button", { name: "Inventory details" }));
-  const details = await screen.findByRole("region", { name: "Inventory in use" });
-  await waitFor(() => expect(details.textContent).toContain(dataFS.inventory_id));
-});
-
-it("offers no inventory details where the Filesystem that dates the machine's own Overview has since switched inventories", async () => {
-  const answers = withMachineRead({
-    ...machineAnswers(),
-    [`/api/v1/storage/${rootFS.id}`]: rootFS,
-    [`/api/v1/storage/${dataFS.id}`]: { ...dataFS, inventory_id: "inv_d6jd41gfctc5g3p2m7p0" },
-    [`/api/v1/inventories/${rootFS.inventory_id}`]: { ...archiveInUse, id: rootFS.inventory_id, storage_id: rootFS.id },
-  }, { observed_from: { storage_id: dataFS.id, inventory_id: dataFS.inventory_id } });
-  const { fetcher } = renderMachine(devbox, answers, "/s/devbox?view=overview");
-
-  const about = await screen.findByLabelText("Path facts");
-  await waitFor(() => expect((fetcher.mock.calls as unknown as [string][]).some((call) => call[0].startsWith(`/api/v1/storage/${dataFS.id}`))).toBe(true));
-  await waitFor(() => expect(about.textContent).toMatch(/^Inventory as of /));
-  expect(within(about).queryByRole("button", { name: "Inventory details" })).toBeNull();
-});
-
-it("opens a bare address on Browse where its Filesystem at / has no inventory, and offers every view in its own address", async () => {
+it("opens a bare address on Files where its Filesystem at / has no inventory, and offers every view in its own address", async () => {
   const answers = { ...treeAnswers(), "/api/v1/storage": page([{ ...rootFS, inventory_id: null }, work]) };
   const { router } = renderMachine(devbox, answers);
 
   expect(await screen.findByText(`browse ${rootFS.id} at /s/devbox`)).toBeTruthy();
-  expect(router.state.location.search).toEqual({ view: "browse" });
+  expect(router.state.location.search).toEqual({ view: "files" });
   const views = screen.getByRole("navigation", { name: "Machine views" });
   expect(within(views).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
-    ["Browse", "/s/devbox?view=browse"],
     ["Registered paths", "/s/devbox?view=paths"],
+    ["Files", "/s/devbox?view=files"],
     ["Overview", "/s/devbox?view=overview"],
   ]);
   // Away from Overview the header's line is the count of the machine's Filesystems alone.
@@ -553,34 +496,32 @@ const everyRoot = Object.fromEntries(machineStorage.map((storage) => [storage.id
 /** refreshing is the record that lists a whole storage itself, so the machine's Refresh is offered. */
 const refreshing = ["inventory.create"];
 
-it("names the inventory in the root's line while Overview is the view, with its details, the totals in the strip, and the refresh's figures on Browse", async () => {
+it("keeps the refresh's figures in the root's line on the Overview, with the inventory's details, and the totals in the strip", async () => {
   const user = userEvent.setup();
   const inventory = { ...rootInventory, result: { ...rootInventory.result, file_count: 6, size_bytes: 6042 } };
   renderStory("/s/devbox?view=overview", { inventory, overview: { subtree: measure(6, 6042) } });
 
   const about = await treeHeader();
-  await waitFor(() => expect(within(about).getByLabelText("Path facts").textContent).toMatch(/^Inventory as of .+ ago · Inventory details · 7 filesystems$/));
+  await waitFor(() => expect(within(about).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 3 files · refreshed 3d ago · inventory listed .+ · 7 filesystems$/));
+  expect(screen.getByTestId("scope-strip").textContent).toMatch(/^On machine devbox · — in 6 files · inventory of \d+ \w{3} \d{4}, \d\d:\d\d UTC$/);
   // The strip has the totals of the Filesystem at /.
   const strip = await screen.findByRole("region", { name: "Totals" });
   await waitFor(() => expect([...strip.querySelectorAll(".overview-total-value")].slice(0, 2).map((cell) => cell.textContent)).toEqual(["—", "6"]));
   expect(strip.querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: unavailable · Apparent size: 5.9 KiB");
-  await user.click(within(about).getByRole("button", { name: "Inventory details" }));
+  await user.click(within(about).getByRole("button", { name: /^inventory listed/ }));
   const details = within(about).getByRole("region", { name: "Inventory in use" });
   await waitFor(() => expect(details.textContent).toContain(rootInventory.id));
   // The details count the inventory's files and give their space on disk, unknown here, with their apparent size in hover.
   await waitFor(() => expect([...details.querySelectorAll(".inventory-chip-fact-row")].map((row) => row.textContent)).toEqual(expect.arrayContaining(["Files6", "On disk—"])));
   expect(within(details).getByTitle("On disk: unavailable · Apparent size: 5.9 KiB").textContent).toBe("—");
-
-  await user.click(within(screen.getByRole("navigation", { name: "Machine views" })).getByRole("link", { name: "Browse" }));
-  await waitFor(() => expect(within(about).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 3 files · observed 3d ago · inventory listed .+ · 7 filesystems$/));
 });
 
 it("keeps the root's line of the Filesystem at / in the header, ending with the count, and Refresh in the title row", async () => {
   const user = userEvent.setup();
-  const { posts } = renderStory("/s/devbox?view=browse");
+  const { posts } = renderStory("/s/devbox?view=files");
 
   const about = await treeHeader();
-  await waitFor(() => expect(within(about).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 3 files · observed 3d ago · inventory listed .+ · 7 filesystems$/));
+  await waitFor(() => expect(within(about).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 3 files · refreshed 3d ago · inventory listed .+ · 7 filesystems$/));
   const line = within(about).getByLabelText("Path facts");
   expect(within(line).getByRole("link", { name: "7 filesystems" }).getAttribute("href")).toBe("/s/devbox?view=filesystems");
   // It follows the description and tags, and comes before the tree.
@@ -606,7 +547,7 @@ it("keeps the root's line of the Filesystem at / in the header, ending with the 
 
 it("shows an inventory that needs attention although the root's own read failed", async () => {
   const failed = { ...archiveFailed, id: "inv_00000000000000000003", storage_id: ROOT };
-  renderStory("/s/devbox?view=browse", { roots: { [ROOT]: new Failure(503, "UNAVAILABLE", "the record is busy") }, listed: [failed] });
+  renderStory("/s/devbox?view=files", { roots: { [ROOT]: new Failure(503, "UNAVAILABLE", "the record is busy") }, listed: [failed] });
 
   const about = await treeHeader();
   const strip = await within(about).findByRole("region", { name: "Inventory needing attention" });
@@ -618,27 +559,27 @@ it("shows an inventory that needs attention although the root's own read failed"
 });
 
 it("opens the Overview of the Filesystem at / from the root's line", async () => {
-  renderStory("/s/devbox?view=browse", { roots: { [ROOT]: unmeasuredRoot(ROOT) } });
+  renderStory("/s/devbox?view=files", { roots: { [ROOT]: unmeasuredRoot(ROOT) } });
 
   expect((await screen.findByRole("link", { name: "See sizes in Overview" })).getAttribute("href")).toBe("/s/root?view=overview");
 });
 
-it("keeps the root line's figures plain, and leaves what the listing could not read to Browse's own line", async () => {
+it("keeps the root line's figures plain, and leaves what the listing could not read to Files' own line", async () => {
   browse.real = true;
   const exclusions = { permission_denied: 0, nested_mount: 5, symlink: 0, over_budget: 0, io_error: 6 };
   const listing = { source: "inventory", inventory_id: rootInventory.id, observed_at: rootInventory.result.listing_finished_at, coverage: "truncated" } as const;
-  renderStory("/s/devbox?view=browse", {
+  renderStory("/s/devbox?view=files", {
     roots: { [ROOT]: measuredRoot(ROOT, 2048, { source: "inventory", inventory_id: rootInventory.id, coverage: "truncated", exclusions }) },
     entries: { [ROOT]: { items: [], total: 0, next_cursor: null, listing, warnings: [{ code: "unread_entries", count: 5 }] } },
   });
 
   const line = await treeHeader();
-  await waitFor(() => expect(within(line).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 3 files · observed .+ ago · inventory · 7 filesystems$/));
+  await waitFor(() => expect(within(line).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 3 files · refreshed .+ ago · inventory · 7 filesystems$/));
   // Its one hover is the figure's two sizes, plain, with nothing of the coverage.
   expect([...within(line).getByLabelText("Path facts").querySelectorAll("[title]")].map((node) => node.getAttribute("title"))).toEqual(["On disk: unavailable · Apparent size: 2.0 KiB"]);
-  // Browse's own line names what its listing could not read; nothing else does until a read says so.
-  expect(await screen.findByText("· 5 entries unreadable")).toBeTruthy();
-  expect(screen.queryByText(/could not|not counting|Couldn't open/)).toBeNull();
+  // Files' own line names what its listing could not read; nothing else does until a read says so.
+  expect(await screen.findByText("5 entries could not be read in this inventory.")).toBeTruthy();
+  expect(screen.queryByText(/could not open|not counting|Couldn't open/)).toBeNull();
 });
 
 it("names the saved root's mount exclusions once on its Filesystem row", async () => {
@@ -672,7 +613,7 @@ it("has no root line or Refresh where the page is the list", async () => {
 it("refreshes the whole machine: a new listing of each Filesystem with first run's progress without measured allocation, then each measured from its listing", async () => {
   const user = userEvent.setup();
   const running = { status: "running", progress: { entry_count: 412_318, size_bytes: 38 * 1024 ** 3, allocated_bytes: null, updated_at: "2026-11-25T10:00:00Z" } } as const;
-  const { posts, fetcher } = renderStory("/s/devbox?view=browse", {
+  const { posts, fetcher } = renderStory("/s/devbox?view=files", {
     features: refreshing,
     roots: everyRoot,
     scripts: { [HOME]: [running, {}] },
@@ -723,7 +664,7 @@ it("reads the Overview again once a machine refresh has listed and refreshed its
 it("counts a listing the server refuses to refresh from as a failure, never as refreshed", async () => {
   const user = userEvent.setup();
   const refused = (code: "INVALID_REQUEST" | "INVENTORY_NOT_USABLE", message: string, details = {}) => [{ in_use: false, use_error: { code, message, details, request_id: null } }] as const;
-  renderStory("/s/devbox?view=browse", {
+  renderStory("/s/devbox?view=files", {
     features: refreshing,
     roots: everyRoot,
     scripts: {
@@ -748,7 +689,7 @@ it("counts a listing the server refuses to refresh from as a failure, never as r
 
 it("says why a listing did not start in a fixed sentence, never the server's message", async () => {
   const user = userEvent.setup();
-  renderStory("/s/devbox?view=browse", {
+  renderStory("/s/devbox?view=files", {
     features: refreshing,
     roots: everyRoot,
     refused: { [HOME]: new Failure(503, "STORAGE_UNREACHABLE", "provider said: AccessDenied for arn:aws:iam::123") },
@@ -765,7 +706,7 @@ it("says why a listing did not start in a fixed sentence, never the server's mes
 
 it("never refreshes a Filesystem from an older inventory when its new listing is not in use", async () => {
   const user = userEvent.setup();
-  const { posts } = renderStory("/s/devbox?view=browse", {
+  const { posts } = renderStory("/s/devbox?view=files", {
     features: refreshing,
     roots: everyRoot,
     scripts: {
@@ -790,7 +731,7 @@ it("never refreshes a Filesystem from an older inventory when its new listing is
 }, 15_000);
 
 it("keeps the Filesystem at /'s Refresh where the record cannot list a whole storage, and none on another machine's page", async () => {
-  renderStory("/s/devbox?view=browse");
+  renderStory("/s/devbox?view=files");
   const title = await titleRow();
   expect(await within(title).findByRole("button", { name: "Refresh" })).toBeTruthy();
   expect(within(title).queryByRole("button", { name: "Refresh this machine" })).toBeNull();
@@ -805,7 +746,7 @@ it("keeps the Filesystem at /'s Refresh where the record cannot list a whole sto
 it("offers a new machine refresh only while the latest read of the record does, and keeps the last result shown", async () => {
   const user = userEvent.setup();
   const story: MachineStory = { features: refreshing, roots: everyRoot };
-  const { client, posts } = renderStory("/s/devbox?view=browse", story);
+  const { client, posts } = renderStory("/s/devbox?view=files", story);
   const title = await titleRow();
   const offered = () => within(title).queryByRole("button", { name: "Refresh this machine" });
 
@@ -848,7 +789,7 @@ it("shows allocated space in a Filesystem row, both labelled sizes and the sourc
 });
 
 it("browses the machine with the parts the Filesystem's own page offers: Register on each row, and the sizes of the disks inside a folder", async () => {
-  renderStory("/s/devbox?view=browse");
+  renderStory("/s/devbox?view=files");
 
   const offered = (await screen.findByText(`browse ${ROOT} at /s/devbox`)).getAttribute("data-capabilities")?.split(" ") ?? [];
   expect(offered).toEqual(expect.arrayContaining(["registration.manual-set", "paths.sparse", "descriptions.direct", "tags.direct"]));

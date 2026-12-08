@@ -3,7 +3,7 @@ import { usageKeys } from "../api/v1/usage";
 import { get, type Route, route } from "../api/v1/request";
 import type { components } from "../api/v1.gen";
 import type { OverviewFilters } from "../navigation";
-import { tagField, valuesTerm, withTerm } from "../record/query";
+import { tokenizeQuery } from "../record/query";
 
 /** UsagePart names a part a usage read asks for in `include` (`UsageParts`). */
 export type UsagePart = components["schemas"]["UsagePart"];
@@ -18,38 +18,14 @@ export const pageParts: readonly UsagePart[] = [
 ];
 
 /**
- * sizeBandQueries are the conditions that keep the files of a size band, by the label a filter
- * link carries: two terms on one field narrow to one half-open range, as the band is.
- */
-const sizeBandQueries: Record<string, string> = {
-  "0 B": "file_size:0",
-  "<16 KiB": "file_size:>0 file_size:<16KiB",
-  "16 KiB-1 MiB": "file_size:>=16KiB file_size:<1MiB",
-  "1-64 MiB": "file_size:>=1MiB file_size:<64MiB",
-  ">=64 MiB": "file_size:>=64MiB",
-};
-
-/**
  * overviewParameters are the query parameters of an Overview read of `parts` under the page's
- * filters and timeline unit: `include`, one `query` that holds every filter set, and the timeline
- * unit only with parts. An empty tag value or type keeps the files with none. A size that names
- * no band is refused without a read (`partsQuery`), so it adds no condition here.
+ * filters and timeline unit: `include`, the files query as `query`, and the timeline unit only
+ * with parts.
  */
 export function overviewParameters(parts: readonly UsagePart[], filters: OverviewFilters) {
   const parameters = new URLSearchParams();
   if (parts.length > 0) parameters.set("include", parts.join(","));
-
-  let query = "";
-  for (const tag of filters.tags) {
-    query = withTerm(query, tag.value === "" ? `-${tagField(tag.key)}:*` : valuesTerm(tagField(tag.key), [tag.value]));
-  }
-  const band = filters.size === undefined ? undefined : sizeBandQueries[filters.size];
-  if (band !== undefined) query = withTerm(query, band);
-  if (filters.type !== undefined) query = withTerm(query, filters.type === "" ? "-ext:*" : valuesTerm("ext", [filters.type]));
-  if (filters.modifiedFrom !== undefined) query = withTerm(query, `modified:>=${filters.modifiedFrom}`);
-  if (filters.modifiedBefore !== undefined) query = withTerm(query, `modified:<${filters.modifiedBefore}`);
-  if (query) parameters.set("query", query);
-
+  if (filters.query.trim()) parameters.set("query", filters.query);
   if (parts.length > 0 && filters.resolution !== undefined) parameters.set("resolution", filters.resolution);
   return parameters;
 }
@@ -58,25 +34,25 @@ export function overviewParameters(parts: readonly UsagePart[], filters: Overvie
  * partsQuery reads `endpoint` with `parts` under the page's filters, its key that of the read
  * without them (`key`) followed by the query it sends, under the prefix a path write invalidates;
  * a read with neither has that key alone, so it shares the plain read's (`usageQuery`).
- * A size that names no band is refused without a read. A refused filter has a key of its own:
- * its parameters are those of the read without it.
+ * A query the bar cannot split is refused without a read, as Registered paths does, under a key of
+ * its own; the bar says why.
  */
 function partsQuery<T>(key: readonly unknown[], endpoint: () => Route, path: string | undefined, parts: readonly UsagePart[], filters: OverviewFilters) {
-  const unknownBand = filters.size !== undefined && !(filters.size in sizeBandQueries) ? filters.size : undefined;
+  const problem = tokenizeQuery(filters.query).problem;
   const parameters = overviewParameters(parts, filters);
   if (path !== undefined) parameters.set("path", path);
   const asked = parameters.toString();
   const plain = [...parameters.keys()].every((name) => name === "path");
 
   return queryOptions({
-    queryKey: unknownBand !== undefined ? [...key, asked, { refused: unknownBand }] : plain ? key : [...key, asked],
+    queryKey: problem ? [...key, asked, { refused: problem.message }] : plain ? key : [...key, asked],
     queryFn: ({ signal }) => {
-      if (unknownBand !== undefined) return Promise.reject(new Error(`"${unknownBand}" is not a size band`));
+      if (problem) return Promise.reject(new Error(problem.message));
 
       return get<T>(endpoint(), Object.fromEntries(parameters), signal);
     },
     staleTime: 0,
-    ...(unknownBand !== undefined ? { retry: false } : {}),
+    ...(problem ? { retry: false } : {}),
   });
 }
 
@@ -84,7 +60,7 @@ function partsQuery<T>(key: readonly unknown[], endpoint: () => Route, path: str
  * overviewPartsQuery reads the Overview of a storage's path with `parts` under the page's filters;
  * the Overview page reads through this query and its plain form, `pageQuery`.
  */
-export function overviewPartsQuery(storageID: string, path: string, parts: readonly UsagePart[], filters: OverviewFilters = { tags: [] }) {
+export function overviewPartsQuery(storageID: string, path: string, parts: readonly UsagePart[], filters: OverviewFilters = { query: "" }) {
   return partsQuery<components["schemas"]["PathUsage"]>(usageKeys.one(storageID, path), () => route`/storage/${storageID}/usage`, path, parts, filters);
 }
 

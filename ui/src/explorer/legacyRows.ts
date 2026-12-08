@@ -227,7 +227,7 @@ export async function readContentsPage(storageID: string, path: string, order: C
 
 /**
  * contentsPagesQuery pages through one level in server order, from the inventory in use or live.
- * A live level is read only while a live listing is open: Browse drops it when the listing closes,
+ * A live level is read only while a live listing is open: Files drops it when the listing closes,
  * so the next press reads storage again, and it is never retried or refetched on its own.
  */
 export const contentsPagesQuery = (storageID: string, path: string, order: ContentsOrder, source: "inventory" | "live" = "inventory") => infiniteQueryOptions({

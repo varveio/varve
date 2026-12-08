@@ -22,6 +22,7 @@ import { OpenEditorsContext } from "./openEditors";
 import { ExactTime, RelativeTime } from "./RelativeTime";
 import { TagsField } from "./TagsField";
 import { retentionCommand } from "../storage/InventoryRetentionNote";
+import { sentence } from "../lib/utils";
 
 /** InspectorStorage identifies the Filesystem or Bucket that holds an inspected path. */
 export type InspectorStorage = {
@@ -142,7 +143,7 @@ function InspectorBody({ capabilities, exactOpen, filesystems, held, inventory, 
         {locationHref && <LocationLink className="inspector-open" href={locationHref}>Open location →</LocationLink>}
       </div>
       {!data && current.isPending && <LoadingRegion label="Loading path…" />}
-      {current.error && <Notice kind="error">{current.error.message}</Notice>}
+      {current.error && <Notice kind="error">{sentence(current.error.message)}</Notice>}
       {/* Each path owns its drafts; stepping is held while one is open, so a remount never drops one. */}
       {listingFacts}
       {data && <InspectorDetails key={JSON.stringify([storage.id, path])} capabilities={capabilities} exactOpen={exactOpen} filesystems={filesystems} inventory={inventory} path={path} placement={placement} row={data} stableHref={stableHref} storage={storage} />}
@@ -168,7 +169,7 @@ function InspectorDetails({ capabilities, exactOpen, filesystems, inventory, pat
   storage: InspectorStorage;
 }) {
   const facts = new Map(observationFacts(row).map((fact) => [fact.label, fact]));
-  const kind = row.kind === null ? "not refreshed yet" : row.kind === "absent" ? "missing when last refreshed" : kindLabels[row.kind];
+  const kind = row.kind === null ? "never refreshed" : <span title={row.kind}>{kindLabels[row.kind]}</span>;
   const fact = (label: string) => {
     const entry = facts.get(label);
     return <Detail contractLabel={entry?.contractLabel} label={label} value={entry?.value ?? "—"} />;
@@ -177,19 +178,24 @@ function InspectorDetails({ capabilities, exactOpen, filesystems, inventory, pat
   return <>
     <dl aria-label="Path facts" className="facts-grid">
       <Detail label="Storage" value={<>{storage.name} <span className="secondary">· {storageLabel(storage.kind, storage.provider)}</span></>} />
-      <Detail contractLabel="kind" label="Observed kind" value={kind} />
       <Detail contractLabel="registered_at" label="Registered" value={!row.registered ? "Not registered" : row.registered_at ? <ExactTime value={row.registered_at} /> : "unknown"} />
-      {fact("Observed")}
+      {fact("Refreshed")}
       {facts.get(ON_DISK)?.value && fact(ON_DISK)}
       {fact(lengthLabel(storage.kind))}
       {fact("Files")}
-      {fact("Coverage")}
       {placement && <Detail label="Machine path" value={<PathText value={placement.machinePath} />} />}
       {placement && <Detail label="Scan location" value={<PathText value={placement.scanLocation} />} />}
       {inventory && <Detail label={inventory.publishedAt ? vocabulary["inventory-date"].term : vocabulary["inventory"].term} value={<>{inventory.publishedAt ? <RelativeTime value={inventory.publishedAt} /> : "None"} · <LocationLink href={inventory.href}>All inventories</LocationLink></>} />}
       {inventory?.retention && <Detail label="Inventory retention" value={<>{inventory.retention.value}. Change it with <code>{retentionCommand(inventory.retention.storageRef)}</code>.</>} />}
       {stableHref && <Detail label="Stable link" value={<StableLink href={stableHref} />} />}
     </dl>
+    <section aria-label="Refresh details" className="inspector-section">
+      <h3>Refresh details</h3>
+      <dl className="facts-grid">
+        <Detail contractLabel="kind" label="Found as" value={kind} />
+        {fact("Coverage")}
+      </dl>
+    </section>
     {row.registered && <>
       <div className="inspector-section">
         <h3>Description</h3>

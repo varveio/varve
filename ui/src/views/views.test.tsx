@@ -3,8 +3,8 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { type PinnedView, pinnedViews, viewAttribute, viewKeys, viewSlug } from "./model";
-import { ViewsMenu } from "./Views";
+import { type PinnedView, pinnedViews, VIEW_QUERY_MAX, viewAttribute, viewKeys, viewSlug, viewSummary } from "./model";
+import { ViewsMenu, ViewsStrip } from "./Views";
 
 afterEach(() => {
   cleanup();
@@ -91,4 +91,43 @@ it("keeps a view's place among the others when it is edited", async () => {
 
   await waitFor(() => expect(fetcher).toHaveBeenCalled());
   expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ attributes: { "ui.view.old": "{\"title\":\"Renamed\",\"note\":\"Kept\",\"order\":0.5,\"query\":\"view=overview\"}" } });
+});
+
+it("says what a view shows, a line for each part it sets, from any spelling", () => {
+  expect(viewSummary("view=paths&ahas=nextflow.latest-status&dt.nextflow.run-outcome=failed&sort=-size&group=t:my-core.pipeline&across=t:area&cols=t:tool,a:task.cpu-hours&row=tool")).toEqual([
+    ["View", "Registered paths"],
+    ["Filter", "nextflow.run-outcome (direct): failed · has @nextflow.latest-status"],
+    ["Group", "pipeline × area"],
+    ["Sort", "Size ↓"],
+    ["Columns", "tool, cpu-hours"],
+    ["Row", "tool"],
+  ]);
+  expect(viewSummary("sort=my-core.pipeline")).toEqual([["Sort", "pipeline ↑"]]);
+  expect(viewSummary("view=paths&nest=1")).toEqual([["View", "Registered paths"], ["Show", "Nested"]]);
+  // An Overview's filter is its files query, an earlier address's filters read into it.
+  expect(viewSummary("view=overview&q=%40x%3A1&o.t.area=results&o.type=bam")).toEqual([["View", "Overview"], ["Filter", "area: results · ext: bam"]]);
+  expect(viewSummary("")).toEqual([["View", "This storage's page as it opens"]]);
+  expect(VIEW_QUERY_MAX).toBe(8192);
+});
+
+it("shows pinned views as one line of cards that open them in the current spelling", async () => {
+  const views = [{ slug: "failed", title: "Failed runs, largest first", note: "Latest attempt failed", query: "view=paths&dt.nextflow.run-outcome=failed&sort=-size" }];
+  const root = createRootRoute({ component: () => <ViewsStrip base="/s/b/" views={views} /> });
+  render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
+
+  const card = await within(await screen.findByTestId("views-strip")).findByRole("link", { name: "Failed runs, largest first" });
+  expect(card.getAttribute("title")).toBe("Failed runs, largest first\nLatest attempt failed");
+  expect(card.getAttribute("href")).toBe("/s/b/?view=paths&sort=-size&q=direct%3Anextflow.run-outcome%3Afailed");
+});
+
+it("sums up the view in the Pin dialog, with no raw address", async () => {
+  renderMenu(true, []);
+  await userEvent.click(await screen.findByRole("button", { name: "Views" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Pin this view…" }));
+  // A label and its value each, the labels dim.
+  const summary = (await screen.findByText("Registered paths", { selector: "dd" })).closest("dl")!;
+  expect(summary.getAttribute("aria-label")).toBe("What the view shows");
+  expect([...summary.querySelectorAll("dt, dd")].map((item) => item.textContent)).toEqual(["View", "Registered paths", "Group", "pipeline"]);
+  expect(screen.queryByText(/\?view=/)).toBeNull();
+  expect(screen.getByText(/sees its pinned views above its registered paths/)).toBeTruthy();
 });

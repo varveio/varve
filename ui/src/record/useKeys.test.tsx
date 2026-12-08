@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { FeaturedKeys } from "./keyOrder";
 import { recordKeys } from "./reads";
 import { attributeKeysQuery, prefetchKeys, useKeys } from "./useKeys";
 
@@ -24,6 +25,17 @@ it("reads the tag keys under the shared key and leaves out display settings", as
   expect(result.current.status).toBe("success");
   expect(result.current.tags).toEqual([{ kind: "tag", key: "project", pathCount: 3 }]);
   expect(result.current.attributes).toEqual([]);
+});
+
+it("lists the page's featured keys first, then the rest by paths", () => {
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(recordKeys.tagKeys, [{ key: "project", path_count: 3, value_count: 2 }, { key: "area", path_count: 1, value_count: 1 }, { key: "tool", path_count: 2, value_count: 1 }]);
+  queryClient.setQueryData(attributeKeysQuery({}).queryKey, []);
+  const Wrapper = wrapper(queryClient);
+
+  const { result } = renderHook(() => useKeys({}), { wrapper: ({ children }) => <Wrapper><FeaturedKeys value={["area"]}>{children}</FeaturedKeys></Wrapper> });
+
+  expect(result.current.tags.map((entry) => entry.key)).toEqual(["area", "project", "tool"]);
 });
 
 it("prefetches what a picker then reads without asking again, attribute keys of the scope alone", async () => {

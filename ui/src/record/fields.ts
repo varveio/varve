@@ -2,7 +2,7 @@
 /**
  * Fields name the keys a registered path can be listed, sorted and filtered by: a tag key, read
  * as its effective value, or an attribute key, read on the path itself. The URL spells a column
- * `t:KEY` or `a:KEY` in `cols` and an attribute order `a:KEY:desc` in `sort`. `:` is outside the
+ * `t:KEY` or `a:KEY` in `cols` and an attribute order `@KEY` in `sort`. `:` is outside the
  * key grammar, so a token never collides with a key. Conditions on keys are terms of the query
  * (`query.ts`).
  */

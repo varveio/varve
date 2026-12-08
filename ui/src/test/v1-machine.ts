@@ -98,6 +98,8 @@ export function serveMachine(story: MachineStory = {}) {
       ? Response.json({ error: { code: value.code, message: value.message, details: {}, request_id: null } }, { status: value.status })
       : Response.json(value);
 
+    // The record's query is a read sent as a POST: no registered path matches it.
+    if (path === "/paths/query") return answer({ items: [], total: 0, next_cursor: null });
     if (init?.method === "POST") {
       posts.push({ path, at: url.searchParams.get("path") });
       const listing = /^\/storage\/(fs_[^/]+)\/(inventories|path\/refresh)$/.exec(path);

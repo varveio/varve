@@ -1,13 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { parseSort, sortParam } from "../record/sort";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider, useRouterState } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { LocationSort } from "../navigation";
 import { AddTagProvider, useAddTag } from "../paths/addTag";
-import { exactTime } from "../paths/RelativeTime";
-import { BrowseView, LocationDetails, storageSegments } from "./StorageExplorer";
+import { utcTime } from "../paths/RelativeTime";
+import { FilesView, LocationDetails, storageSegments } from "./StorageExplorer";
 import { locatorPath, namedStorage } from "../storage/storageLabels";
 import { resolveMachinePath } from "../storage/addresses";
 import { MAC_DATA, macFilesystems } from "../test/fixtures/mac";
@@ -71,7 +71,7 @@ function children(items: Record<string, unknown>[] = []) {
   return { items, total: items.length, next_cursor: null };
 }
 
-function renderExplorer(props: Partial<ComponentProps<typeof LocationDetails>> & { inventoryView?: ComponentProps<typeof BrowseView>["inventoryView"]; queryClient?: QueryClient; search?: { inventory?: string; sort?: LocationSort; source?: "live"; view?: "contents" } } = {}) {
+function renderExplorer(props: Partial<ComponentProps<typeof LocationDetails>> & { inventoryView?: ComponentProps<typeof FilesView>["inventoryView"]; queryClient?: QueryClient; search?: { inventory?: string; sort?: string; source?: "live"; view?: "contents" } } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const { inventoryView, queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }), search, ...location } = props;
   const shared = {
@@ -85,11 +85,11 @@ function renderExplorer(props: Partial<ComponentProps<typeof LocationDetails>> &
   // Browse sorts and filters by navigating, so the explorer renders inside a router.
   const root = createRootRoute({ component: function Explorer() {
     // A sort Browse opens reaches it through the address, as on the location page.
-    const sort = useRouterState({ select: (state) => (state.location.search as { sort?: LocationSort }).sort }) ?? search?.sort;
+    const sort = sortParam(parseSort(useRouterState({ select: (state) => (state.location.search as { sort?: string }).sort }) ?? search?.sort));
 
     return <>
       <LocationDetails {...shared} />
-      <BrowseView {...shared} hasRun={search?.view === "contents"} inventoryView={inventoryView} search={{ inventory: search?.inventory, sort, source: search?.source }} />
+      <FilesView {...shared} hasRun={search?.view === "contents"} inventoryView={inventoryView} search={{ inventory: search?.inventory, sort, source: search?.source }} />
     </>;
   } });
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) });
@@ -166,14 +166,14 @@ it("uses the navigable fact precedence, its figures plain after a partial refres
 
   expect(await screen.findByRole("heading", { level: 1, name: "runs/current" })).toBeTruthy();
   // One line, ending at its source, plain: no bound, badge or tooltip; the newest write is in Details.
-  expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk in 5 files · observed 1d ago");
+  expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk in 5 files · refreshed 1d ago");
   // Its one hover is the figure's two sizes, plain: the apparent size is known, the space on disk is not.
   expect([...screen.getByLabelText("Path facts").querySelectorAll("[title]")].map((node) => node.getAttribute("title"))).toEqual(["On disk: unavailable · Apparent size: 1.0 KiB"]);
   expect(screen.queryByText("Partly refreshed")).toBeNull();
   expect(screen.queryByText("Registered")).toBeNull();
 });
 
-it("names the inventory in the header line while Overview is the view, with no size or files, and that there is none where there is none", async () => {
+it("says the refresh's facts in the header line, the same on every view, and opens the inventory's details from it", async () => {
   vi.spyOn(Date, "now").mockReturnValue(new Date("2026-11-10T15:00:00Z").valueOf());
   const run = { publishedAt: "2026-11-09T20:00:00Z" };
   let inventory = true;
@@ -196,26 +196,16 @@ it("names the inventory in the header line while Overview is the view, with no s
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} /></QueryClientProvider>);
   };
 
-  header({ overview: {} });
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toBe("Inventory as of 19h ago · Inventory details"));
-  fireEvent.click(screen.getByRole("button", { name: "Inventory details" }));
+  header({});
+  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk in 5 files · refreshed 2d ago · inventory"));
+  fireEvent.click(screen.getByRole("button", { name: "inventory" }));
   expect(onToggle).toHaveBeenCalledOnce();
 
-  // Browse and Registered paths keep the refresh's line.
+  // A folder that is not registered has no facts line on any view.
   cleanup();
-  header({});
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk in 5 files · observed 2d ago · inventory"));
-
-  // A folder that is not registered names the Overview's inventory under that line.
-  cleanup();
-  header({ overview: {}, relativePath: "data" });
+  header({ relativePath: "data" });
   await screen.findByText("This path is not registered");
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toBe("Inventory as of 19h ago"));
-
-  cleanup();
-  inventory = false;
-  header({ overview: {} });
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toBe("This storage has no inventory in use."));
+  expect(screen.queryByLabelText("Path facts")).toBeNull();
 });
 
 it("offers the page its header's tag editor where the header can add a tag, and nothing where it cannot", async () => {
@@ -273,11 +263,11 @@ it("keeps Browse's unread note on its listing's line, the one place a listing te
 
   renderExplorer({ search: { view: "contents" } });
 
-  expect(await screen.findByText("· 17 entries unreadable")).toBeTruthy();
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^— on disk in 5 files · observed .+ ago · inventory$/));
+  expect(await screen.findByText("17 entries could not be read in this inventory.")).toBeTruthy();
+  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^— on disk in 5 files · refreshed .+ ago · inventory$/));
   // The measurement's own count is in Details, not beside the listing's.
   expect(screen.queryByText(/18 entries/)).toBeNull();
-  expect(screen.queryByText(/could not/)).toBeNull();
+  expect(screen.queryByText(/could not open/)).toBeNull();
 });
 
 it("says once in a refresh's result what it could not open, its count opening Details at the coverage", async () => {
@@ -336,7 +326,7 @@ it("uses exact leaf facts and omits the invented entry count", async () => {
 
   await screen.findByRole("heading", { level: 1, name: "runs/result.json" });
   // A file has no file count, and complete coverage is not stated.
-  expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk · observed 1h ago");
+  expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk · refreshed 1h ago");
   expect(screen.queryByText("Complete")).toBeNull();
   expect(screen.queryByText("Partly refreshed")).toBeNull();
 });
@@ -374,8 +364,8 @@ it("titles and links a Filesystem without an alias by its machine and path", asy
   renderExplorer({ resource: { filesystems, id: filesystemID, locator: "file:///people/alice", mountedAt: { machine: "devbox", path: "/people/alice" }, slug: null }, search: { view: "contents" } });
 
   expect(await screen.findByRole("heading", { level: 1, name: "devbox:/people/alice" })).toBeTruthy();
-  expect((await screen.findByRole("link", { name: "Open path runs" })).getAttribute("href")).toBe("/s/devbox/people/alice/runs?view=browse");
-  expect(screen.getByRole("link", { name: "Open path a:b" }).getAttribute("href")).toBe("/s/devbox/people/alice/a%3Ab?view=browse");
+  expect((await screen.findByRole("link", { name: "Open path runs" })).getAttribute("href")).toBe("/s/devbox/people/alice/runs?view=files");
+  expect(screen.getByRole("link", { name: "Open path a:b" }).getAttribute("href")).toBe("/s/devbox/people/alice/a%3Ab?view=files");
 });
 
 const devbox = { id: "mch_00000000000000000000", name: "devbox" };
@@ -420,7 +410,7 @@ it("marks a listed folder where another Filesystem of the machine starts, and op
   expect(within(row).queryByText("Filesystem")).toBeNull();
   expect(within(row).queryByRole("button", { name: /Register/ })).toBeNull();
   // A Filesystem of another machine at the same path is not an edge here.
-  expect(screen.getByRole("link", { name: "Open path srv" }).getAttribute("href")).toBe("/s/devbox/srv?view=browse");
+  expect(screen.getByRole("link", { name: "Open path srv" }).getAttribute("href")).toBe("/s/devbox/srv?view=files");
   expect(screen.getByRole("link", { name: "Open path etc" })).toBeTruthy();
 });
 
@@ -473,10 +463,10 @@ it("keeps a page opened by its ID linking by that ID, while each row copies the 
   renderExplorer({ capabilities: ["children", "paths.sparse", "filesystems.read"], resource: { ...rootOfDevbox, byID: true } });
 
   const etc = await screen.findByRole("link", { name: "devbox:/etc" });
-  expect(etc.getAttribute("href")).toBe(`/s/${filesystemID}/etc?view=browse`);
+  expect(etc.getAttribute("href")).toBe(`/s/${filesystemID}/etc?view=files`);
   expect(screen.getByRole("button", { name: "Copy devbox:/etc" })).toBeTruthy();
   // A connecting folder of this page stays on its ID too.
-  expect(screen.getByRole("link", { name: "Open folder people" }).getAttribute("href")).toBe(`/s/${filesystemID}/people?view=browse`);
+  expect(screen.getByRole("link", { name: "Open folder people" }).getAttribute("href")).toBe(`/s/${filesystemID}/people?view=files`);
 });
 
 it("shows only the absent badge for a fully observed absent path", async () => {
@@ -485,7 +475,7 @@ it("shows only the absent badge for a fully observed absent path", async () => {
   renderExplorer();
 
   await screen.findByRole("heading", { level: 1 });
-  expect(screen.getByLabelText("Path facts").textContent).toMatch(/^Missing when last refreshed · observed .+ ago$/);
+  expect(screen.getByLabelText("Path facts").textContent).toMatch(/^Missing when last refreshed · refreshed .+ ago$/);
   expect(screen.queryByLabelText("Observation status")).toBeNull();
   expect(screen.queryByText("not refreshed yet")).toBeNull();
   expect(screen.queryByText("Partly refreshed")).toBeNull();
@@ -515,9 +505,9 @@ it("keeps exact evidence in one collapsed disclosure", async () => {
   expect(details?.hasAttribute("open")).toBe(true);
   expect(within(details!).getByText(bucketID)).toBeTruthy();
   // Timestamps read as local dates; the raw RFC 3339 value stays on the element.
-  expect(within(details!).getByText(exactTime("2026-08-25T10:00:00Z")!).getAttribute("datetime")).toBe("2026-08-25T10:00:00Z");
-  expect(within(details!).getByText(exactTime("2026-08-25T09:00:00Z")!)).toBeTruthy();
-  expect(within(details!).getAllByText(exactTime("2026-08-25T08:00:00Z")!)).toHaveLength(1);
+  expect(within(details!).getByText(utcTime("2026-08-25T10:00:00Z")!).getAttribute("datetime")).toBe("2026-08-25T10:00:00Z");
+  expect(within(details!).getByText(utcTime("2026-08-25T09:00:00Z")!)).toBeTruthy();
+  expect(within(details!).getAllByText(utcTime("2026-08-25T08:00:00Z")!)).toHaveLength(1);
   expect(within(details!).getByText("Partly refreshed. Known sizes and entry counts are lower bounds.")).toBeTruthy();
   expect(within(details!).getByText("Symlink: 2 · Budget: 1")).toBeTruthy();
   expect(within(details!).getByText("256 B")).toBeTruthy();
@@ -526,7 +516,7 @@ it("keeps exact evidence in one collapsed disclosure", async () => {
   expect(within(details!).getByLabelText("kind").textContent).toBe("Kind");
   expect(within(details!).getByLabelText("observed_at").textContent).toBe("Observed at");
   expect(within(details!).getByLabelText("registered_at").textContent).toBe("Registered at");
-  expect(within(details!).getByText(exactTime("2026-08-24T07:00:00Z")!).getAttribute("datetime")).toBe("2026-08-24T07:00:00Z");
+  expect(within(details!).getByText(utcTime("2026-08-24T07:00:00Z")!).getAttribute("datetime")).toBe("2026-08-24T07:00:00Z");
 });
 
 it("qualifies an inventory observation time as the Swath run's in Observation details", async () => {
@@ -545,7 +535,7 @@ it("qualifies an inventory observation time as the Swath run's in Observation de
 
   const details = within(await openDetails()).getByText("Observation details").closest("details");
   expect(within(details!).getByLabelText("observed_at").textContent).toBe("Observed at");
-  expect(within(details!).getByText((_, element) => element?.tagName === "DD" && element.textContent === `${exactTime("2026-08-25T10:00:00Z")} · inventory`)).toBeTruthy();
+  expect(within(details!).getByText((_, element) => element?.tagName === "DD" && element.textContent === `${utcTime("2026-08-25T10:00:00Z")} · inventory`)).toBeTruthy();
 });
 
 it("uses one empty-field affordance before opening each editor", async () => {
@@ -667,7 +657,8 @@ it("names a run's unreadable entries once on its source line, not as a warning a
 
   const note = await screen.findByText("1 entry could not be read in this inventory.");
   expect(note.getAttribute("title")).toMatch(/somewhere in this Filesystem.*The run does not record where/);
-  expect(screen.queryByRole("status")).toBeNull();
+  // The scope strip is a status of its own; no warning is.
+  expect(screen.queryAllByRole("status").filter((status) => status.dataset.testid !== "scope-strip")).toEqual([]);
   expect(screen.queryByText(/missing here/)).toBeNull();
 });
 
@@ -683,18 +674,18 @@ it("says unreadable across the figures of a row the listing could not read, and 
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
 
   for (const name of ["broken", "secret"]) {
-    const figures = within(await screen.findByRole("row", { name: new RegExp(name) })).getAllByRole("cell").slice(2, -1);
+    const figures = within(await screen.findByRole("row", { name: new RegExp(name) })).getAllByRole("cell").slice(3, -1);
     expect(figures.map((cell) => [cell.textContent, cell.getAttribute("colspan")])).toEqual([["unreadable", "3"]]);
   }
-  const figures = within(screen.getByRole("row", { name: /plain/ })).getAllByRole("cell").slice(2, -1);
+  const figures = within(screen.getByRole("row", { name: /plain/ })).getAllByRole("cell").slice(3, -1);
   expect(figures.map((cell) => cell.textContent)).toEqual(["—", "—", "—"]);
   const mount = screen.getByRole("row", { name: /mnt/ });
-  expect(within(mount).getAllByRole("cell").slice(2, -1).map((cell) => cell.textContent)).toEqual(["on another disk"]);
+  expect(within(mount).getAllByRole("cell").slice(3, -1).map((cell) => cell.textContent)).toEqual(["on another disk"]);
   expect(screen.queryByText("1 folder here is on another disk and is not counted")).toBeNull();
   expect(screen.getByRole("row", { name: /secret/ }).querySelector(".contents-mobile-facts")?.textContent).toBe("unreadable");
 });
 
-it("starts each row with a bookmark: a filled one opens a registered path, an outline one registers the folder, named by its path on the machine, and registration leaves the listing figures alone", async () => {
+it("marks a registered row with a bookmark that opens its details, offers Register on another, named by its path on the machine, and registration leaves the listing figures alone", async () => {
   let registered = false;
   const logs = () => registered
     ? child("logs", { registered: true, type: "directory", kind: "directory", coverage: "full", stats: { count: 3, bytes: 2048, modified_at: "2026-08-24T12:00:00Z" }, observed_at: "2026-08-25T10:00:00Z" })
@@ -712,22 +703,20 @@ it("starts each row with a bookmark: a filled one opens a registered path, an ou
 
   renderExplorer({ resource: { id: filesystemID, slug: "work", mountedAt: { machine: "devbox", path: "/workspaces" } }, search: { view: "contents" } });
 
-  const open = await screen.findByRole("link", { name: "Registered — open /workspaces/backups" });
-  expect(open.getAttribute("title")).toBe("Registered — open /workspaces/backups");
-  expect(open.getAttribute("href")).toBe(screen.getByRole("link", { name: "Open path backups" }).getAttribute("href"));
-  expect(open.querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
+  const open = await screen.findByRole("button", { name: "Details for backups/" });
+  expect(open.querySelector("svg.lucide-bookmark")?.getAttribute("fill")).toBe("currentColor");
+  expect(open.closest("td")?.classList.contains("contents-about")).toBe(true);
 
   const register = screen.getByRole("button", { name: "Register /workspaces/logs" });
-  expect(register.getAttribute("title")).toBe("Register /workspaces/logs");
-  expect(register.querySelector("svg")?.getAttribute("fill")).toBe("none");
-  expect(register.closest("td")).toBe(screen.getByRole("row", { name: /logs/ }).querySelector("td"));
+  expect(register.textContent).toBe("Register");
+  expect(register.closest("td")).toBe(screen.getByRole("row", { name: /logs/ }).querySelector("td.contents-about"));
   fireEvent.click(register);
   await screen.findByText("logs was registered.");
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === "PUT").map(([input]) => String(input))).toEqual([`/api/storage/id/${filesystemID}/registration/logs`]);
 
   // The registration is visible, while the inventory still has no figures for this folder.
-  await screen.findByRole("link", { name: "Registered — open /workspaces/logs" });
-  const figures = within(screen.getByRole("row", { name: /logs/ })).getAllByRole("cell").slice(2, -1);
+  await screen.findByRole("button", { name: "Details for logs/" });
+  const figures = within(screen.getByRole("row", { name: /logs/ })).getAllByRole("cell").slice(3, -1);
   expect(figures.map((cell) => cell.textContent)).toEqual(["—", "—", "—"]);
 });
 
@@ -759,8 +748,8 @@ it("separates provider facts from Varve's registration in Contents", async () =>
 
   renderExplorer({ search: { view: "contents" } });
 
-  expect((await screen.findByText(/^Inventory as of /)).getAttribute("title")).toMatch(/^Reads the inventory in use; nothing is refreshed or saved\. Listed /);
-  expect((await screen.findAllByRole("columnheader")).map((header) => (header.querySelector("button") ?? header).textContent)).toEqual(["Registered", "Name", "On disk", "Files", "Modified", "Details"]);
+  expect((await screen.findByText(/^inventory of /)).getAttribute("title")).toMatch(/^Reads the inventory in use; nothing is refreshed or saved\. Listed /);
+  expect((await screen.findAllByRole("columnheader")).map((header) => (header.querySelector("button") ?? header).textContent)).toEqual(["", "Name", "About", "On disk", "Files", "Modified", "Details"]);
   expect(screen.queryByRole("columnheader", { name: "In Varve" })).toBeNull();
 
   // The registration stays visible even when the listing has no folder totals.
@@ -768,92 +757,31 @@ it("separates provider facts from Varve's registration in Contents", async () =>
   const directoryCells = within(directoryRow).getAllByRole("cell");
   expect(within(directoryRow).getByRole("link", { name: "Open path reports" })).toBeTruthy();
   expect(within(directoryRow).getByText("Monthly reports")).toBeTruthy();
-  // Show tags is off by default: the description line counts the tags and opens them read-only.
-  expect(within(directoryRow).getByRole("button", { name: "Show all 1 tag" }).textContent).toBe("+1 tag");
+  // Files shows no tags: they are the registered path's, on its own page.
   expect(within(directoryRow).queryByText("finance")).toBeNull();
-  expect(directoryCells.slice(2, 5).map((cell) => cell.textContent)).toEqual(["—", "—", "—"]);
-  // The row starts with its filled bookmark, which opens it.
-  expect(within(directoryCells[0]).getByRole("link", { name: "Registered — open reports" })).toBeTruthy();
+  expect(within(directoryRow).queryByText(/\+\d+ tags?/)).toBeNull();
+  expect(directoryCells.slice(3, 6).map((cell) => cell.textContent)).toEqual(["—", "—", "—"]);
+  // About leads with the filled bookmark, which opens the row's details.
+  expect(within(directoryCells[2]).getByRole("button", { name: "Details for reports/" })).toBeTruthy();
+  expect(directoryCells[0].querySelector("svg.lucide-folder")).toBeTruthy();
 
   const unregisteredRow = screen.getByRole("row", { name: /raw\.csv/ });
   const unregisteredCells = within(unregisteredRow).getAllByRole("cell");
-  expect(unregisteredCells[2].textContent).toBe("—");
-  expect(unregisteredCells[2].querySelector("[title]")?.getAttribute("title")).toBe("From listing · On disk: unavailable · Apparent size: 0 B");
   expect(unregisteredCells[3].textContent).toBe("—");
-  expect(within(unregisteredCells[0]).getByRole("button", { name: "Register raw.csv" })).toBeTruthy();
+  expect(unregisteredCells[3].querySelector("[title]")?.getAttribute("title")).toBe("From listing · On disk: unavailable · Apparent size: 0 B");
+  expect(unregisteredCells[4].textContent).toBe("—");
+  expect(unregisteredCells[0].querySelector("svg.lucide-file")).toBeTruthy();
+  expect(within(unregisteredCells[2]).getByRole("button", { name: "Register raw.csv" })).toBeTruthy();
   expect(screen.queryByText("unknown", { exact: false })).toBeNull();
 
   // An object's Size is its listing, not Varve's observation; the row names a Swath run observation.
   const fileRow = screen.getByRole("row", { name: /summary\.txt/ });
   const fileCells = within(fileRow).getAllByRole("cell");
-  expect(fileCells[2].textContent).toBe("4.0 KiB");
-  expect(fileCells[2].querySelector("[title]")?.getAttribute("title")).toBe("From listing · On disk: 4.0 KiB · Apparent size: 25 B");
-  expect(fileCells[4].textContent).toBe("3h ago");
-  expect(within(fileCells[0]).getByRole("link", { name: "Registered — open summary.txt" })).toBeTruthy();
-});
-
-it("shows Storage contents tags on a third line of read-only chips when Show tags is on", async () => {
-  vi.spyOn(Date, "now").mockReturnValue(new Date("2026-08-25T12:00:00Z").valueOf());
-  mockReads(pathRow(), [
-    child("reports", {
-      registered: true,
-      description: "Monthly reports",
-      tags: {
-        kind: { value: "dataset", inherited_from: null },
-        project: { value: "finance", inherited_from: "" },
-        zone: { value: "west", inherited_from: null },
-        owner: { value: "platform", inherited_from: null },
-      },
-      type: "directory",
-    }),
-  ]);
-
-  renderExplorer({ search: { view: "contents" } });
-
-  const row = await screen.findByRole("row", { name: /reports/ });
-  fireEvent.click(screen.getByRole("button", { name: "Columns" }));
-  const menu = await screen.findByRole("menu", { name: "Columns" });
-  expect(within(menu).getAllByRole("menuitemcheckbox").map((item) => item.textContent)).toEqual(["Show tags", "Apparent size"]);
-  fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Show tags" }));
-  fireEvent.keyDown(menu, { key: "Escape" });
-
-  // Contents has no filter bar, so its chips are read-only, kind included, and say so. The
-  // project is set on the root, so it shows there, not on this row.
-  const line = await waitFor(() => row.querySelector<HTMLElement>(".contents-tag-line")!);
-  expect(within(row).queryByRole("button", { name: /^Filter to / })).toBeNull();
-  expect(row.querySelector(".contents-detail")?.textContent).toBe("Monthly reports");
-  expect([...line.querySelectorAll(".tag-chip")].map((chip) => chip.textContent)).toEqual(["kinddataset", "ownerplatform", "zonewest"]);
-  expect(within(row).queryByText("finance")).toBeNull();
-  await userEvent.setup().hover(within(line).getByText("dataset"));
-  expect((await screen.findByRole("tooltip")).textContent).toBe("Read-only here; open the path to filter by or edit its tags");
-  expect(window.localStorage.getItem("varve.list.showTags")).toBe("true");
-});
-
-it("shows a Storage contents row only the tags set on it, and no chip while Show tags is off", async () => {
-  mockReads(pathRow(), [
-    child("reports", {
-      registered: true,
-      description: null,
-      tags: {
-        kind: { value: "dataset", inherited_from: null },
-        project: { value: "finance", inherited_from: "" },
-        owner: { value: "platform", inherited_from: null },
-      },
-      type: "directory",
-    }),
-  ]);
-
-  renderExplorer({ search: { view: "contents" } });
-
-  // Without a description the count has the line to itself; it draws no chip.
-  const row = await screen.findByRole("row", { name: /reports/ });
-  expect(row.querySelector(".tag-chip")).toBeNull();
-  expect(within(row).getByRole("button", { name: "Show all 2 tags" }).textContent).toBe("+2 tags");
-  fireEvent.click(screen.getByRole("button", { name: "Columns" }));
-  fireEvent.click(within(await screen.findByRole("menu", { name: "Columns" })).getByRole("menuitemcheckbox", { name: "Show tags" }));
-
-  const line = await waitFor(() => row.querySelector<HTMLElement>(".contents-tag-line")!);
-  expect([...line.querySelectorAll(".tag-chip")].map((chip) => chip.textContent)).toEqual(["kinddataset", "ownerplatform"]);
+  expect(fileCells[3].textContent).toBe("4.0 KiB");
+  expect(fileCells[3].querySelector("[title]")?.getAttribute("title")).toBe("From listing · On disk: 4.0 KiB · Apparent size: 25 B");
+  expect(fileCells[5].textContent).toBe("3h ago");
+  expect(within(fileCells[2]).getByRole("button", { name: "Details for summary.txt" })).toBeTruthy();
+  expect(fileCells[2].textContent).toBe("Executive summary");
 });
 
 it("sizes, counts and dates folders from the inventory's totals, and leaves what it lacks empty", async () => {
@@ -884,20 +812,20 @@ it("sizes, counts and dates folders from the inventory's totals, and leaves what
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { view: "contents" } });
 
   const listed = within(await screen.findByRole("row", { name: /crawl-data/ })).getAllByRole("cell");
-  expect(listed[2].textContent).toBe("3.0 MiB");
-  expect(listed[2].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · Size: 3.0 MiB");
-  expect(listed[3].textContent).toBe("31,601");
+  expect(listed[3].textContent).toBe("3.0 MiB");
+  expect(listed[3].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · Size: 3.0 MiB");
+  expect(listed[4].textContent).toBe("31,601");
   // Modified for a folder is the newest time among what the inventory counted beneath it.
-  expect(listed[4].querySelector("[title]")?.getAttribute("title")).toMatch(/^From the inventory · /);
+  expect(listed[5].querySelector("[title]")?.getAttribute("title")).toMatch(/^From the inventory · /);
 
   const unsummed = within(screen.getByRole("row", { name: /projects/ })).getAllByRole("cell");
-  expect(unsummed[2].textContent).toBe("—");
   expect(unsummed[3].textContent).toBe("—");
   expect(unsummed[4].textContent).toBe("—");
+  expect(unsummed[5].textContent).toBe("—");
 
   // A folder the inventory counted without a newest time shows none, not its own observation's.
   const undated = within(screen.getByRole("row", { name: /undated/ })).getAllByRole("cell");
-  expect(undated[4].textContent).toBe("—");
+  expect(undated[5].textContent).toBe("—");
 });
 
 function servePricedRows(priced: boolean, truncated = false, unread?: number) {
@@ -930,19 +858,19 @@ it("marks a folder's figures under a truncated listing as ls -c does, and keeps 
     servePricedRows(true, true, unread);
     renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { view: "contents" } });
     const whole = within(await screen.findByRole("row", { name: /whole/ })).getAllByRole("cell");
-    expect(whole.slice(2, 4).map((cell) => cell.textContent)).toEqual(unread ? ["1.0 KiB", "3"] : ["≥1.0 KiB", "≥3"]);
+    expect(whole.slice(3, 5).map((cell) => cell.textContent)).toEqual(unread ? ["1.0 KiB", "3"] : ["≥1.0 KiB", "≥3"]);
     // A listed object's own size is exact under any listing, and an unknown figure stays a dash.
-    expect(within(screen.getByRole("row", { name: /notes\.csv/ })).getAllByRole("cell")[2].textContent).toBe("2.0 KiB");
-    expect(within(screen.getByRole("row", { name: /uncounted/ })).getAllByRole("cell").slice(2, 4).map((cell) => cell.textContent)).toEqual(["—", "—"]);
+    expect(within(screen.getByRole("row", { name: /notes\.csv/ })).getAllByRole("cell")[3].textContent).toBe("2.0 KiB");
+    expect(within(screen.getByRole("row", { name: /uncounted/ })).getAllByRole("cell").slice(3, 5).map((cell) => cell.textContent)).toEqual(["—", "—"]);
     expect(screen.queryByText("The listing is not complete.") !== null).toBe(!unread);
-    expect.soft(whole[4].querySelector("[aria-hidden]")?.textContent).toBe(unread ? "$1" : "≥$1");
-    expect.soft(whole[4].querySelector("[title]")?.getAttribute("title")).toBe(unread ? "$1.23" : "at least $1.23");
+    expect.soft(whole[5].querySelector("[aria-hidden]")?.textContent).toBe(unread ? "$1" : "≥$1");
+    expect.soft(whole[5].querySelector("[title]")?.getAttribute("title")).toBe(unread ? "$1.23" : "at least $1.23");
     const partial = within(screen.getByRole("row", { name: /partial/ })).getAllByRole("cell");
-    expect(partial[4].querySelector("[aria-hidden]")?.textContent).toBe("≥$0");
-    expect(partial[4].querySelector("[title]")?.getAttribute("title")).toBe("at least $0.49");
+    expect(partial[5].querySelector("[aria-hidden]")?.textContent).toBe("≥$0");
+    expect(partial[5].querySelector("[title]")?.getAttribute("title")).toBe("at least $0.49");
     if (unread) {
-      expect.soft(screen.queryAllByText(/entry could not be read in this inventory\.|entries unreadable/).map((note) => note.textContent?.trim())).toEqual([
-        unread === 1 ? "1 entry could not be read in this inventory." : "· 2 entries unreadable",
+      expect.soft(screen.queryAllByText(/could not be read in this inventory\./).map((note) => note.textContent)).toEqual([
+        unread === 1 ? "1 entry could not be read in this inventory." : "2 entries could not be read in this inventory.",
       ]);
     }
     cleanup();
@@ -955,8 +883,8 @@ it("says an empty page of a truncated listing lists nothing, not that the level 
       String(input).includes("/children") ? { ...children([]), listing: { coverage, observed_at: "2026-11-21T00:00:00Z", source: "inventory" } } : pathRow(),
     )));
     renderExplorer({ search: { view: "contents" } });
-    const heading = await screen.findByRole("heading", { name: /^No contents/ });
-    expect(heading.textContent).toBe(coverage === "full" ? "No contents at this level" : "No contents listed");
+    const heading = await screen.findByRole("heading", { name: /^No files/ });
+    expect(heading.textContent).toBe(coverage === "full" ? "No files at this level" : "No files listed");
     expect(screen.queryByText("The listing is not complete.") !== null).toBe(coverage === "truncated");
     cleanup();
   }
@@ -973,8 +901,8 @@ it("marks both sizes of a Filesystem folder under a truncated listing, and the f
   renderExplorer({ search: { view: "contents" } });
 
   const cells = within(await screen.findByRole("row", { name: /Open path d\b/ })).getAllByRole("cell");
-  expect(cells.slice(2, 4).map((cell) => cell.textContent)).toEqual(["≥3.1 MiB", "≥1"]);
-  expect(cells[2].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · On disk: ≥3.1 MiB · Apparent size: ≥9.6 MiB");
+  expect(cells.slice(3, 5).map((cell) => cell.textContent)).toEqual(["≥3.1 MiB", "≥1"]);
+  expect(cells[3].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · On disk: ≥3.1 MiB · Apparent size: ≥9.6 MiB");
   fireEvent.click(screen.getByRole("button", { name: "Details for d" }));
   const listed = await within(await screen.findByRole("dialog")).findByLabelText("Listed facts");
   expect(within(listed).getByText("On disk").parentElement?.textContent).toBe("On disk≥3.1 MiB From the inventory");
@@ -1012,7 +940,7 @@ it.each([
   renderExplorer({ kind, resource: { id: storageID, slug: "test" }, search: { view: "contents" } });
 
   const row = await screen.findByRole("row", { name: /data/ });
-  const size = within(row).getAllByRole("cell")[2];
+  const size = within(row).getAllByRole("cell")[3];
   expect(size.textContent).toBe(cell);
   expect(size.querySelector("[title]")?.getAttribute("title")).toBe(`${exact ? "From listing" : "From the inventory"} · ${hover}`);
   fireEvent.click(within(row).getByRole("button", { name: "Details for data" }));
@@ -1046,10 +974,10 @@ it.each([
   renderExplorer({ search: { view: "contents" } });
 
   const beside = await screen.findByRole("row", { name: /beside/ });
-  expect.soft(within(beside).getAllByRole("cell")[2].textContent).toBe(size);
-  expect.soft(within(screen.getByRole("row", { name: /exact\.csv/ })).getAllByRole("cell")[2].textContent).toBe("3.1 MiB");
+  expect.soft(within(beside).getAllByRole("cell")[3].textContent).toBe(size);
+  expect.soft(within(screen.getByRole("row", { name: /exact\.csv/ })).getAllByRole("cell")[3].textContent).toBe("3.1 MiB");
   const mount = screen.getByRole("row", { name: /mnt/ });
-  expect.soft(within(mount).getAllByRole("cell").slice(2, -1).map((cell) => cell.textContent)).toEqual(["on another disk"]);
+  expect.soft(within(mount).getAllByRole("cell").slice(3, -1).map((cell) => cell.textContent)).toEqual(["on another disk"]);
   expect.soft(screen.queryAllByText("1 folder here is on another disk and is not counted")).toHaveLength(1);
 });
 
@@ -1057,31 +985,31 @@ it("adds a Per month column only to a listing that prices its rows, in whole dol
   servePricedRows(true);
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { view: "contents" } });
 
-  const table = await screen.findByRole("table", { name: "Contents" });
-  // The bookmark column leads and the Name header also says the sort, so the columns are checked after them.
+  const table = await screen.findByRole("table", { name: "Files" });
+  // The icon column leads and the Name header also says the sort, so the columns are checked after them.
   const headers = within(table).getAllByRole("columnheader").slice(2).map((header) => header.textContent);
-  expect(headers).toEqual(["Size", "Files", "Per month", "Modified", "Details"]);
+  expect(headers).toEqual(["About", "Size", "Files", "Cost / month", "Modified", "Details"]);
   const priced = within(await within(table).findByRole("row", { name: /whole/ })).getAllByRole("cell");
-  expect(priced[4].querySelector("[aria-hidden]")?.textContent).toBe("$1");
-  expect(priced[4].querySelector(".visually-hidden")?.textContent).toBe("$1.23");
-  expect(priced[4].querySelector("[title]")?.getAttribute("title")).toBe("$1.23");
+  expect(priced[5].querySelector("[aria-hidden]")?.textContent).toBe("$1");
+  expect(priced[5].querySelector(".visually-hidden")?.textContent).toBe("$1.23");
+  expect(priced[5].querySelector("[title]")?.getAttribute("title")).toBe("$1.23");
   // An estimate that leaves objects unpriced is a lower bound, as the Overview marks one.
   const partial = within(screen.getByRole("row", { name: /partial/ })).getAllByRole("cell");
-  expect(partial[4].querySelector("[aria-hidden]")?.textContent).toBe("≥$0");
-  expect(partial[4].querySelector("[title]")?.getAttribute("title")).toBe("at least $0.49");
+  expect(partial[5].querySelector("[aria-hidden]")?.textContent).toBe("≥$0");
+  expect(partial[5].querySelector("[title]")?.getAttribute("title")).toBe("at least $0.49");
   expect(partial[1].querySelector(".contents-mobile-facts")?.textContent).toContain("at least $0.49 / month");
   const uncounted = within(screen.getByRole("row", { name: /uncounted/ })).getAllByRole("cell");
-  expect(uncounted[4].textContent).toBe("—");
+  expect(uncounted[5].textContent).toBe("—");
   // A listed object has its own price.
   const object = within(screen.getByRole("row", { name: /notes\.csv/ })).getAllByRole("cell");
-  expect(object[4].querySelector("[title]")?.getAttribute("title")).toBe("$2.50");
+  expect(object[5].querySelector("[title]")?.getAttribute("title")).toBe("$2.50");
   cleanup();
 
   servePricedRows(false);
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { view: "contents" } });
-  const unpricedTable = await screen.findByRole("table", { name: "Contents" });
+  const unpricedTable = await screen.findByRole("table", { name: "Files" });
   await within(unpricedTable).findByRole("row", { name: /whole/ });
-  expect(within(unpricedTable).getAllByRole("columnheader").slice(2).map((header) => header.textContent)).toEqual(["Size", "Files", "Modified", "Details"]);
+  expect(within(unpricedTable).getAllByRole("columnheader").slice(2).map((header) => header.textContent)).toEqual(["About", "Size", "Files", "Modified", "Details"]);
 });
 
 it("shows a priced object and a dash for an uncounted prefix on live Contents", async () => {
@@ -1094,8 +1022,8 @@ it("shows a priced object and a dash for an uncounted prefix on live Contents", 
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive", provider: "s3", live_listing: true } });
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
 
-  const table = await screen.findByRole("table", { name: "Contents" });
-  const header = await within(table).findByRole("columnheader", { name: "Per month" });
+  const table = await screen.findByRole("table", { name: "Files" });
+  const header = await within(table).findByRole("columnheader", { name: "Cost / month" });
   const column = within(table).getAllByRole("columnheader").indexOf(header);
   const prefix = within(table).getByRole("row", { name: /logs/ });
   expect(within(prefix).getAllByRole("cell")[column].textContent).toBe("—");
@@ -1103,11 +1031,11 @@ it("shows a priced object and a dash for an uncounted prefix on live Contents", 
   expect(within(object).getAllByRole("cell")[column].querySelector("[title]")?.getAttribute("title")).toBe("$0.02");
 });
 
-it("names the listing's source and age above the contents", async () => {
+it("says in the scope strip where the folder is, how many entries it holds and where the listing came from", async () => {
   vi.spyOn(Date, "now").mockReturnValue(new Date("2026-10-06T12:00:00Z").valueOf());
   const listings = [
-    [{ coverage: "full", observed_at: "2026-10-06T12:00:00Z", source: "live" }, "Listed live at 12:00 UTC · one level"],
-    [{ coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" }, "Inventory as of 18 Sept 2026, 09:00 UTC · 2w ago"],
+    [{ coverage: "full", observed_at: "2026-10-06T12:00:00Z", source: "live" }, "In work · 1 entry, 0 registered · read live, just now"],
+    [{ coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" }, "In work · 1 entry, 0 registered · inventory of 18 Sep 2026, 09:00 UTC"],
   ] as const;
   for (const [listing, line] of listings) {
     stubFetch(vi.fn(async (input: string | URL | Request) => new Response(
@@ -1116,7 +1044,7 @@ it("names the listing's source and age above the contents", async () => {
     )));
     renderExplorer({ search: listing.source === "inventory" ? { view: "contents" } : undefined });
     if (listing.source === "live") fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
-    expect(await screen.findByText(line)).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("scope-strip").textContent).toBe(line));
     cleanup();
   }
 });
@@ -1151,7 +1079,8 @@ it("renders the first 50 contents rows at once and loads later pages on request"
   await screen.findByRole("row", { name: /entry-049/ });
   expect(screen.getByText("Some listed entries have unknown sizes.")).toBeTruthy();
   expect(screen.getAllByRole("link", { name: /^Open path entry-/ })).toHaveLength(50);
-  expect(screen.getAllByText("First 50 entries")).toHaveLength(2);
+  expect(screen.getAllByText("First 50 entries")).toHaveLength(1);
+  await waitFor(() => expect(screen.getByTestId("scope-strip").textContent).toBe("In work · 50+ entries, 0 registered · inventory of 18 Sep 2026, 09:00 UTC"));
   expect(requests).toHaveLength(1);
   expect(requests[0].searchParams.get("limit")).toBe("50");
   expect(requests[0].searchParams.get("view")).toBe("contents");
@@ -1160,7 +1089,7 @@ it("renders the first 50 contents rows at once and loads later pages on request"
   await screen.findByRole("row", { name: /entry-059/ });
   expect(screen.getAllByRole("link", { name: /^Open path entry-/ })).toHaveLength(60);
   expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual([null, "page-2"]);
-  expect(screen.getByText("60 entries")).toBeTruthy();
+  expect(screen.getByTestId("scope-strip").textContent).toContain(" · 60 entries, 0 registered · ");
   expect(screen.getAllByText("Some listed entries have unknown sizes.")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 });
@@ -1289,8 +1218,7 @@ it("offers List live beside an attached inventory for an S3 bucket and an Azure 
   const capabilities = ["children", "children.live", "paths.sparse"];
 
   renderExplorer({ capabilities, kind: "bucket", resource: { id: bucketID, live_listing: true, provider: "s3", slug: "archive" }, search: { view: "contents" } });
-  expect(await screen.findByRole("button", { name: "List this folder live" })).toBeTruthy();
-  expect(screen.getByText(/Provider requests may be charged/)).toBeTruthy();
+  expect((await screen.findByRole("button", { name: "List this folder live" })).getAttribute("title")).toMatch(/Provider requests may be charged/);
 
   cleanup();
   renderExplorer({ capabilities, kind: "bucket", resource: { id: bucketID, live_listing: true, provider: "azblob", slug: "photos", storage_account: "mediastore" }, search: { view: "contents" } });
@@ -1317,11 +1245,11 @@ it("heads the location with name and actions, then description and tags on one l
   const refresh = screen.getByRole("button", { name: "Refresh" });
   const detailsButton = screen.getByRole("button", { name: "Details" });
   const facts = screen.getByLabelText("Path facts");
-  const children = screen.getByRole("region", { name: "Browse" });
+  const children = screen.getByRole("region", { name: "Files" });
 
   // One line, one fact.
   expect(facts.tagName).toBe("P");
-  expect(facts.textContent).toMatch(/^— on disk in 2 files · observed .+ ago$/);
+  expect(facts.textContent).toMatch(/^— on disk in 2 files · refreshed .+ ago$/);
   for (const part of [path, description, refresh, detailsButton, facts, tags]) expect(about.contains(part)).toBe(true);
   expect(within(description).queryByText("Description")).toBeNull();
   expect(within(tags).queryByText("Tags")).toBeNull();
@@ -1357,16 +1285,16 @@ it("heads the location with name and actions, then description and tags on one l
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Details" })));
 });
 
-it("starts every unregistered Contents row with its Register bookmark, just before its name in tab order", async () => {
+it("offers Register in an unregistered Contents row's About, just after its name in tab order", async () => {
   const user = userEvent.setup();
   mockReads(pathRow(), [child("logs", { type: "directory" })]);
 
   renderExplorer({ search: { view: "contents" } });
 
   const row = await screen.findByRole("row", { name: /logs/ });
-  within(row).getByRole("button", { name: "Register logs" }).focus();
+  within(row).getByRole("link", { name: "Open path logs" }).focus();
   await user.tab();
-  expect(document.activeElement).toBe(within(row).getByRole("link", { name: "Open path logs" }));
+  expect(document.activeElement).toBe(within(row).getByRole("button", { name: "Register logs" }));
 });
 
 it("orders Contents on the server, keeping the server's order for the first page", async () => {
@@ -1385,7 +1313,7 @@ it("orders Contents on the server, keeping the server's order for the first page
   expect(requests[0].searchParams.has("sort")).toBe(false);
 
   await user.click(screen.getByRole("button", { name: "Sort by on disk, largest first" }));
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "size-desc", view: "browse" }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "-size", view: "files" }));
   cleanup();
 
   requests = mockContentsPages({ "": children(items) });
@@ -1397,7 +1325,7 @@ it("orders Contents on the server, keeping the server's order for the first page
   cleanup();
 
   requests = mockContentsPages({ "": children(items) });
-  renderExplorer({ search: { sort: "size-desc", view: "contents" } });
+  renderExplorer({ search: { sort: "-size", view: "contents" } });
   await screen.findByRole("row", { name: /gamma/ });
   expect(requests[0].searchParams.get("sort")).toBe("size");
   expect(requests[0].searchParams.get("direction")).toBe("desc");
@@ -1410,8 +1338,8 @@ it("shows no bookmark on an unregistered row when registration is unavailable, a
 
   const row = await screen.findByRole("row", { name: /logs/ });
   expect(within(row).queryByRole("button", { name: /^Register/ })).toBeNull();
-  expect(within(row).getAllByRole("cell")[0].childElementCount).toBe(0);
-  expect(screen.getByRole("link", { name: "Registered — open reports" })).toBeTruthy();
+  expect(within(row).getAllByRole("cell")[2].childElementCount).toBe(0);
+  expect(screen.getByRole("button", { name: "Details for reports/" }).querySelector("svg.lucide-bookmark")).toBeTruthy();
 });
 
 it("shows next-level registered paths as rows and unregistered intermediate folders as navigation", async () => {
@@ -1430,7 +1358,7 @@ it("shows next-level registered paths as rows and unregistered intermediate fold
   const folder = screen.getByRole("link", { name: "Open folder runs" }).closest("li")!;
   const link = within(folder).getByRole("link", { name: "Open folder runs" });
   expect(link.textContent).toBe("runs/");
-  expect(link.getAttribute("href")).toBe("/s/work/runs?view=browse");
+  expect(link.getAttribute("href")).toBe("/s/work/runs?view=files");
   expect(within(folder).getByText("2 registered paths inside")).toBeTruthy();
   expect(within(folder).queryByText(/MiB|KiB|ago/)).toBeNull();
   expect(screen.queryByText("Run logs")).toBeNull();
@@ -1445,16 +1373,16 @@ it("lists Browse rows with the registered-path list's columns, sorts, and tag fi
   ]);
 
   window.localStorage.setItem("varve.list.showTags", "true");
-  const { router } = renderExplorer({ search: { sort: "size-desc" } });
+  const { router } = renderExplorer({ search: { sort: "-size" } });
 
-  const list = await screen.findByRole("list", { name: "Browse list" });
+  const list = await screen.findByRole("list", { name: "Files list" });
   // A measured sort puts folders, which have no facts, after the registered paths.
   expect(within(list).getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual(["work:big", "work:small", "Open folder runs"]);
   expect(screen.getByRole("button", { name: /^Sort by files/ })).toBeTruthy();
   expect(within(list).getAllByRole("listitem")[0].textContent).toContain("7");
 
   fireEvent.click(screen.getByRole("button", { name: "Sort by on disk, smallest first" }));
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "size", view: "browse" }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "size", view: "files" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Filter to lifecycle: durable" }));
   await waitFor(() => expect(router.state.location.search).toEqual({ q: "lifecycle:durable", view: "paths" }));
@@ -1462,11 +1390,11 @@ it("lists Browse rows with the registered-path list's columns, sorts, and tag fi
 
 it("keeps the Bucket's selected inventory when sorting Browse", async () => {
   mockReads(pathRow(), [child("big", { registered: true })]);
-  const { router } = renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { inventory: "inv_1", sort: "size-desc" } });
+  const { router } = renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { inventory: "inv_1", sort: "-size" } });
 
-  await screen.findByRole("list", { name: "Browse list" });
+  await screen.findByRole("list", { name: "Files list" });
   fireEvent.click(screen.getByRole("button", { name: "Sort by size, smallest first" }));
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ inventory: "inv_1", sort: "size", view: "browse" }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ inventory: "inv_1", sort: "size", view: "files" }));
 });
 
 it("opens a Browse row's details from the row, linking to its location and skipping folders when stepping", async () => {
@@ -1482,7 +1410,7 @@ it("opens a Browse row's details from the row, linking to its location and skipp
   await user.click(within(agent).getByText("Agent checkout"));
   const sheet = await screen.findByRole("dialog");
   expect(within(sheet).getByRole("heading", { name: "agent" })).toBeTruthy();
-  expect(within(sheet).getByRole("link", { name: "Open location →" }).getAttribute("href")).toBe("/s/work/agent?view=browse");
+  expect(within(sheet).getByRole("link", { name: "Open location →" }).getAttribute("href")).toBe("/s/work/agent?view=files");
 
   await user.click(within(sheet).getByRole("button", { name: "Next path" }));
   expect(within(sheet).getByRole("heading", { name: "tools" })).toBeTruthy();
@@ -1503,7 +1431,7 @@ it("groups Bucket keys by their next literal component", async () => {
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, relativePath: "study/" });
 
   expect(await screen.findByRole("link", { name: "archive:study/attempt.s1/" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Open folder study/noaa/" }).getAttribute("href")).toBe("/s/archive/study/noaa/?view=browse");
+  expect(screen.getByRole("link", { name: "Open folder study/noaa/" }).getAttribute("href")).toBe("/s/archive/study/noaa/?view=files");
 });
 it("treats an empty Bucket component as its own Browse level and copies each row's selector", async () => {
   mockReads(pathRow({ storage_id: bucketID, path: "" }), [
@@ -1532,7 +1460,7 @@ it("names the bucket in the Contents read notice", async () => {
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive", provider: "s3", live_listing: true } });
 
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
-  expect((await screen.findByText(/^Listed live at /)).getAttribute("title")).toMatch(/^Reads one level of this prefix and saves nothing\. Provider requests may be charged\. Listed /);
+  expect((await screen.findByText(/^read live, /)).getAttribute("title")).toMatch(/^Reads one level of this prefix and saves nothing\. Provider requests may be charged\. Listed /);
 });
 
 it("registers exactly one selected Contents row", async () => {
@@ -1581,7 +1509,7 @@ it("reads a Bucket path live on Refresh when an inventory is in use, and recalcu
   renderExplorer({ capabilities, kind: "bucket", relativePath: "runs/", resource: { id: bucketID, provider: "s3", slug: "archive" }, run });
   const below = await screen.findByRole("button", { name: "Refresh" });
   expect(below.getAttribute("title")).toBe("Reads storage live at runs/ and refreshes the observation of that path and the registered paths under it. It never runs on page load.");
-  // Only a root's button has words beside it.
+  // No button has words beside it; its weight is in its tooltip.
   expect(screen.queryByText(/^Lists the whole/)).toBeNull();
   fireEvent.click(below);
   await waitFor(() => expect(bodies).toEqual([{ path: "runs/", coverage_requirement: "allow_truncated", from: "live" }]));
@@ -1592,8 +1520,8 @@ it("reads a Bucket path live on Refresh when an inventory is in use, and recalcu
   const root = await screen.findByRole("button", { name: "Refresh" });
   // A root's refresh lists the whole storage anew (`refreshPath`), so it names no source.
   expect(root.getAttribute("title")).toBe("Lists the whole bucket again. Provider requests may be charged. It never runs on page load.");
-  // The weight of a root's Refresh is in the words beside it, not its name.
-  expect(within(root.parentElement!).getByText("Lists the whole bucket again. Provider requests may be charged.")).toBeTruthy();
+  // The weight of a root's Refresh is in its tooltip, not in words beside it.
+  expect(within(root.parentElement!).queryByText("Lists the whole bucket again. Provider requests may be charged.")).toBeNull();
   fireEvent.click(root);
   await waitFor(() => expect(rootBodies).toEqual([{ path: "", coverage_requirement: "allow_truncated" }]));
 });
@@ -1627,6 +1555,22 @@ it("refreshes a listable Bucket path from its inventory when its live listing is
   await waitFor(() => expect(refreshes()).toEqual([[`/api/v1/storage/${bucketID}/path/refresh?path=runs%2F`, JSON.stringify({ source: "inventory" })]]));
 });
 
+it("reads the inventory on Refresh below the root where the server does not read the storage live, whatever the storage allows", async () => {
+  const run = { publishedAt: "2026-11-09T20:00:00Z" };
+  stubRefresh("runs/");
+
+  renderExplorer({ capabilities: ["children", "paths.sparse", "buckets.refresh"], kind: "bucket", relativePath: "runs/", resource: { id: bucketID, live_listing: true, liveSupported: false, provider: "s3", slug: "archive" }, run });
+  const below = await screen.findByRole("button", { name: "Refresh" });
+  expect(below.getAttribute("title")).toMatch(/^Reads the inventory in use, not the bucket, for this path and the registered paths under it\. /);
+  expect(screen.queryByRole("button", { name: "List this folder live" })).toBeNull();
+
+  // With no inventory in use there is nothing it can read there, so there is no Refresh.
+  cleanup();
+  renderExplorer({ capabilities: ["children", "paths.sparse", "buckets.refresh"], kind: "bucket", relativePath: "runs/", resource: { id: bucketID, live_listing: true, liveSupported: false, provider: "s3", slug: "archive" } });
+  await screen.findByTestId("scope-strip");
+  expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+});
+
 it("reads a Filesystem path live on Refresh when an inventory is in use, and lists the whole disk at the root", async () => {
   const run = { publishedAt: "2026-11-09T20:00:00Z" };
   const capabilities = ["children", "paths.sparse", "filesystems.refresh"];
@@ -1644,7 +1588,7 @@ it("reads a Filesystem path live on Refresh when an inventory is in use, and lis
   renderExplorer({ capabilities, relativePath: "", run });
   const root = await screen.findByRole("button", { name: "Refresh" });
   expect(root.getAttribute("title")).toBe("Lists the whole disk again. It never runs on page load.");
-  expect(within(root.parentElement!).getByText("Lists the whole disk again.")).toBeTruthy();
+  expect(within(root.parentElement!).queryByText("Lists the whole disk again.")).toBeNull();
   // A root with an inventory in use was listed: the stated exception to "Not refreshed yet".
   expect(screen.getByLabelText("Path facts").textContent).toMatch(/^Listed .+ ago · no total yet$/);
   fireEvent.click(root);
@@ -1831,8 +1775,8 @@ it("opens a folder and a registered file in Browse, and leaves an unregistered f
   renderExplorer({ search: { view: "contents" } });
 
   await screen.findByRole("row", { name: /errors\.jsonl/ });
-  expect(screen.getByRole("link", { name: "Open path reports" }).getAttribute("href")).toBe("/s/work/reports?view=browse");
-  expect(screen.getByRole("link", { name: "Open path notes.md" }).getAttribute("href")).toBe("/s/work/notes.md?view=browse");
+  expect(screen.getByRole("link", { name: "Open path reports" }).getAttribute("href")).toBe("/s/work/reports?view=files");
+  expect(screen.getByRole("link", { name: "Open path notes.md" }).getAttribute("href")).toBe("/s/work/notes.md?view=files");
   expect(screen.queryByRole("link", { name: "Open path errors.jsonl" })).toBeNull();
   expect(screen.getByText("errors.jsonl")).toBeTruthy();
 });
@@ -1987,7 +1931,7 @@ it("retains a failed description draft, restores focus, and cancels cleanly befo
   await user.clear(draft);
   await user.type(draft, "Unsaved purpose");
   await user.click(screen.getByRole("button", { name: "Save description" }));
-  await screen.findByText("save failed");
+  await screen.findByText("Save failed");
   expect((draft as HTMLTextAreaElement).value).toBe("Unsaved purpose");
   await waitFor(() => expect(document.activeElement).toBe(draft));
 
@@ -2057,7 +2001,7 @@ it("shows the record alone with no run, and lists storage only from the explicit
   expect(await screen.findByText("Showing registered paths and connecting folders")).toBeTruthy();
   const list = screen.getByRole("button", { name: "List this folder live" });
   expect(list.getAttribute("href")).toBeNull();
-  expect(screen.getByText("Reads one level of this folder and saves nothing.")).toBeTruthy();
+  expect(list.getAttribute("title")).toBe("Reads one level of this folder and saves nothing.");
   // Nothing but the record's registered level was read.
   expect(requests.map((url) => url.searchParams.get("view"))).toEqual(["registered"]);
 });
@@ -2065,7 +2009,7 @@ it("shows the record alone with no run, and lists storage only from the explicit
 it("keeps live listing unavailable when the storage setting is off", async () => {
   const requests = mockContentsPages({ "": children([child("reports")]) });
   renderExplorer({ resource: { id: filesystemID, live_listing: false, slug: "work" }, search: { source: "live", view: "contents" } });
-  await screen.findByRole("table", { name: "Contents" });
+  await screen.findByRole("table", { name: "Files" });
   expect(screen.queryByRole("button", { name: "List this folder live" })).toBeNull();
   expect(requests.map((url) => url.searchParams.get("source"))).toEqual(["inventory"]);
 });
@@ -2077,6 +2021,30 @@ it("offers no live listing for a Filesystem on another machine and says why", as
 
   expect(await screen.findByText(/this Filesystem is on workstation, so it cannot be listed from here/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "List this folder live" })).toBeNull();
+});
+
+it("counts the registered paths under a registered folder, and links them, as an unregistered folder's", async () => {
+  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" };
+  const asked: unknown[] = [];
+  stubFetch(vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input), "http://varve.test");
+    if (url.pathname.endsWith("/paths/query")) {
+      const body = JSON.parse(String(init?.body)) as { filter: unknown };
+      asked.push(body.filter);
+      return Response.json({ items: [], total: 4, next_cursor: null });
+    }
+    if (!url.pathname.includes("/children")) return new Response(JSON.stringify(pathRow()), { status: 200 });
+    if (url.searchParams.get("view") === "registered") return new Response(JSON.stringify(children([child("reports", { registered: true })])), { status: 200 });
+    return new Response(JSON.stringify({ ...children([child("reports", { navigable: true, registered: true, type: "directory" }), child("notes.txt", { registered: true, type: "file" })]), listing }), { status: 200 });
+  }));
+
+  renderExplorer({ search: { view: "contents" } });
+
+  const reports = await screen.findByRole("row", { name: /reports/ });
+  const link = await within(reports).findByRole("link", { name: "4 registered" });
+  expect(link.getAttribute("href")).toBe("/s/work/reports?view=paths");
+  // A file has nothing under it, so nothing is asked for it.
+  expect(asked).toEqual([{ storage_ids: [expect.any(String)], under_path: "reports", strictly_under: true }]);
 });
 
 it("keeps registered paths the listing did not return as Record only rows once the level is loaded", async () => {
@@ -2094,12 +2062,12 @@ it("keeps registered paths the listing did not return as Record only rows once t
 
   const gone = await screen.findByRole("row", { name: /gone/ });
   expect(within(gone).getByText("Record only")).toBeTruthy();
-  expect(within(gone).getByRole("link", { name: "Open path gone" }).getAttribute("href")).toBe("/s/work/gone?view=browse");
-  expect(within(gone).getByRole("link", { name: "Registered — open gone" }).getAttribute("href")).toBe("/s/work/gone?view=browse");
+  expect(within(gone).getByRole("link", { name: "Open path gone" }).getAttribute("href")).toBe("/s/work/gone?view=files");
+  expect(within(gone).getAllByRole("button", { name: "Details for gone" })[0].querySelector("svg.lucide-bookmark")).toBeTruthy();
   // A folder that only leads to a registered path is kept too, with no bookmark of its own.
   const deep = screen.getByRole("row", { name: /deep/ });
-  expect(within(deep).getByText("Leads to 1 registered path")).toBeTruthy();
-  expect(within(deep).getAllByRole("cell")[0].childElementCount).toBe(0);
+  expect(within(deep).getByRole("link", { name: "1 registered" }).getAttribute("href")).toBe("/s/work/deep?view=paths");
+  expect(within(deep).queryByRole("button", { name: /^Details for/ })).toBeNull();
   // A listed registered path is not repeated.
   expect(screen.getAllByRole("row", { name: /reports/ })).toHaveLength(1);
   expect(within(screen.getByRole("row", { name: /reports/ })).queryByText("Record only")).toBeNull();
@@ -2474,15 +2442,15 @@ async function settled(queryClient: QueryClient, reads: string[], ids: string[])
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 }
 
-/** shownNames are the rows' names in order, in the Contents table or else the Browse list. */
+/** shownNames are the rows' names in order, in the Files table or else the Files list. */
 function shownNames() {
-  const rows = screen.queryByRole("table", { name: "Contents" })?.querySelectorAll("tbody tr") ?? screen.getByRole("list", { name: "Browse list" }).querySelectorAll(":scope > li");
+  const rows = screen.queryByRole("table", { name: "Files" })?.querySelectorAll("tbody tr") ?? screen.getByRole("list", { name: "Files list" }).querySelectorAll(":scope > li");
   return [...rows].map((row) => row.querySelector(".path-link")!.textContent);
 }
 
 /** cells are a Contents row's Size and Files as shown, after its bookmark and name. */
 function cells(row: HTMLElement) {
-  const [, , size, files] = [...row.querySelectorAll("td")].map((cell) => cell.textContent);
+  const [, , , size, files] = [...row.querySelectorAll("td")].map((cell) => cell.textContent);
   return { files, size };
 }
 
@@ -2515,7 +2483,7 @@ it("links to separate volumes with their own retained figures in Contents", asyn
 it("pins the rows where another Filesystem starts at the top in name order under every sort, each once, even one the listing and the record leave out", async () => {
   // /data is in neither the listing nor the registered paths; the rest keep the server's order.
   const listed = [folder("etc", 2048, 3), folder("cache", 0, 0), folder("workspaces", 0, 0), folder("big", 5 * GiB, 9)];
-  for (const sort of [undefined, "path-desc", "size", "size-desc", "modified-desc"] as const) {
+  for (const sort of [undefined, "-path", "size", "-size", "-modified"] as const) {
     const { resource } = serveVolumes(volumeFilesystems, listed);
     renderExplorer({ capabilities: volumeCapabilities, resource, search: { sort, view: "contents" } });
     await screen.findByRole("link", { name: "Open path etc" });
@@ -2525,10 +2493,10 @@ it("pins the rows where another Filesystem starts at the top in name order under
 
   // Browse of the record alone pins them the same way, a registered row at that place included.
   const registered = [child("etc", { registered: true, type: "directory", coverage: "full", stats: { bytes: 2048, count: 3, modified_at: null } }), child("workspaces", { registered: true, type: "directory" })];
-  for (const sort of [undefined, "path-desc", "size-desc", "files"] as const) {
+  for (const sort of [undefined, "-path", "-size", "files"] as const) {
     const { resource } = serveVolumes(volumeFilesystems, [], registered);
     renderExplorer({ capabilities: volumeCapabilities, resource, search: { sort } });
-    await screen.findByRole("list", { name: "Browse list" });
+    await screen.findByRole("list", { name: "Files list" });
     expect(shownNames().slice(0, 3)).toEqual(["cache/", "data/", "workspaces/"]);
     expect([...shownNames().slice(3)].sort()).toEqual(["etc", "people/"]);
     cleanup();
@@ -2542,7 +2510,7 @@ it("pins a volume from the listing's second page at the top of the first, and ke
   const { resource } = serveVolumes(volumeFilesystems, [first, [folder("workspaces", 0, 0)]], [], volumeRoots, 50);
   const pinned = ["cache/", "data/", "workspaces/"];
 
-  renderExplorer({ capabilities: volumeCapabilities, resource, search: { sort: "size-desc", view: "contents" } });
+  renderExplorer({ capabilities: volumeCapabilities, resource, search: { sort: "-size", view: "contents" } });
 
   await screen.findByRole("link", { name: "Open path f0" });
   expect(shownNames()).toEqual([...pinned, "f0/", "f1/", "f2/"]);
@@ -2561,6 +2529,7 @@ it("reads a volume's root once per row where it starts, only once that row is on
   class FakeObserver {
     constructor(private readonly callback: IntersectionObserverCallback) {}
     observe(element: Element) { observed.set(element, this.callback); }
+    unobserve() {}
     disconnect() {}
   }
   vi.stubGlobal("IntersectionObserver", FakeObserver);
@@ -2582,7 +2551,7 @@ it("reads a volume's root once per row where it starts, only once that row is on
   // A sort reads nothing off screen either, since the pinned rows' places never depend on their sizes.
   cleanup();
   const sorted = serveVolumes(volumeFilesystems, [folder("etc", 2048, 3), folder("workspaces", 0, 0), folder("cache", 0, 0)]);
-  renderExplorer({ capabilities: volumeCapabilities, resource, search: { sort: "size-desc" } });
+  renderExplorer({ capabilities: volumeCapabilities, resource, search: { sort: "-size" } });
   await screen.findByRole("link", { name: "Open filesystem work" });
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(sorted.reads).toEqual([]);
@@ -2602,6 +2571,7 @@ it("reads a volume's root once in the session: a failed read is not retried and 
   class FakeObserver {
     constructor(private readonly callback: IntersectionObserverCallback) {}
     observe(element: Element) { observed.set(element, this.callback); }
+    unobserve() {}
     disconnect() {}
   }
   vi.stubGlobal("IntersectionObserver", FakeObserver);
@@ -2725,7 +2695,7 @@ it("shows the row where another Filesystem starts in Browse of the record alone,
     renderExplorer({ capabilities: volumeCapabilities, resource: { ...resource, live_listing: true }, search });
     if ("source" in search) {
       fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
-      await screen.findByRole("table", { name: "Contents" });
+      await screen.findByRole("table", { name: "Files" });
     }
     const start = await screen.findByRole("link", { name: "Open filesystem work" });
     const row = (start.closest("tr") ?? start.closest("li"))!;
@@ -2843,30 +2813,30 @@ it("names where a Mac's boot Data volume is shown and where it is scanned in its
 
 it("reads one folder live on a press and restores its inventory sort at the same address", async () => {
   const requests = mockContentsPages({ "": { ...children([child("reports")]), listing: { observed_at: "2026-09-18T09:00:00Z", coverage: "full" } } });
-  const { router } = renderExplorer({ search: { source: "live", sort: "size-desc", view: "contents" } });
-  await screen.findByRole("table", { name: "Contents" });
+  const { router } = renderExplorer({ search: { source: "live", sort: "-size", view: "contents" } });
+  await screen.findByRole("table", { name: "Files" });
   const address = router.state.location.href;
   expect(requests.map((url) => url.searchParams.get("source"))).toEqual(["inventory"]);
   fireEvent.click(screen.getByRole("button", { name: "List this folder live" }));
   await waitFor(() => expect(requests.map((url) => url.searchParams.get("source"))).toEqual(["inventory", "live"]));
   fireEvent.click(screen.getByRole("button", { name: "Back to inventory" }));
   expect(router.state.location.href).toBe(address);
-  await screen.findByText(/^Inventory as of /);
+  await screen.findByText(/^inventory of /);
   expect((await screen.findByRole("columnheader", { name: /^Sorted by on disk, largest first/ })).getAttribute("aria-sort")).toBe("descending");
 });
 
 it("shows a live listing's sort on its column, and sorts it from the headers without leaving it", async () => {
   const requests = mockContentsPages({ "": children([child("reports", { listing_exact: { bytes: 4, modified_at: null } })]) });
-  const { router } = renderExplorer({ search: { sort: "size-desc", view: "contents" } });
+  const { router } = renderExplorer({ search: { sort: "-size", view: "contents" } });
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
-  await screen.findByText(/^Listed live at /);
+  await screen.findByText(/^read live, /);
   const live = requests.filter((url) => url.searchParams.get("source") === "live");
   expect(live.map((url) => [url.searchParams.get("sort"), url.searchParams.get("direction")])).toEqual([["size", "desc"]]);
   expect(screen.getByRole("columnheader", { name: /^Sorted by on disk, largest first/ }).getAttribute("aria-sort")).toBe("descending");
 
   // A header sorts the live listing at the folder's address, and the listing stays live.
   fireEvent.click(screen.getByRole("button", { name: /^Sort by modified/ }));
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "modified-desc" }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "-modified" }));
   expect(router.state.location.state.liveListing).toBeDefined();
   // It reads storage again in the new order; the test's legacy route spells `modified` as `modified_at`.
   await waitFor(() => expect(requests.filter((url) => url.searchParams.get("source") === "live").map((url) => [url.searchParams.get("sort"), url.searchParams.get("direction")])).toEqual([["size", "desc"], ["modified_at", "desc"]]));
@@ -2893,6 +2863,7 @@ it("appends each next live page to the ones read, counts them together and shows
   expect(requests.filter((url) => url.searchParams.get("source") === "live").map((url) => url.searchParams.get("cursor"))).toEqual([null, "page-2"]);
 });
 
+// It reads and draws 60 rows twice, inventory then live, which takes about 4 s alone.
 it("takes the coverage of every page read, as ls -c joins them: a later truncated page makes the listing truncated", async () => {
   for (const source of ["inventory", "live"] as const) {
     mockContentsPages({
@@ -2902,7 +2873,7 @@ it("takes the coverage of every page read, as ls -c joins them: a later truncate
     renderExplorer({ search: { view: "contents" } });
     if (source === "live") fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
     // A live listing gives a folder no figures, so only the inventory's rows show bounds.
-    const first = () => within(screen.getByRole("row", { name: /entry-000/ })).getAllByRole("cell").slice(2, 4).map((cell) => cell.textContent);
+    const first = () => within(screen.getByRole("row", { name: /entry-000/ })).getAllByRole("cell").slice(3, 5).map((cell) => cell.textContent);
     await screen.findByRole("row", { name: /entry-049/ });
     expect(screen.queryByText("The listing is not complete.")).toBeNull();
     expect(first()).toEqual(source === "inventory" ? ["4.0 KiB", "1"] : ["—", "—"]);
@@ -2913,18 +2884,18 @@ it("takes the coverage of every page read, as ls -c joins them: a later truncate
     expect(first()).toEqual(source === "inventory" ? ["≥4.0 KiB", "≥1"] : ["—", "—"]);
     cleanup();
   }
-});
+}, 15_000);
 
 it("steps Back from a live listing to the inventory of the same folder", async () => {
   const requests = mockContentsPages({ "": { ...children([child("reports")]), listing: { observed_at: "2026-09-18T09:00:00Z", coverage: "full" } } });
   const { router } = renderExplorer({ search: { view: "contents" } });
-  await screen.findByText(/^Inventory as of /);
+  await screen.findByText(/^inventory of /);
   const address = router.state.location.href;
   fireEvent.click(screen.getByRole("button", { name: "List this folder live" }));
-  await screen.findByText(/^Listed live at /);
+  await screen.findByText(/^read live, /);
 
   router.history.back();
-  await screen.findByText(/^Inventory as of /);
+  await screen.findByText(/^inventory of /);
   expect(router.state.location.href).toBe(address);
   expect(screen.getByRole("button", { name: "List this folder live" })).toBeTruthy();
   expect(requests.map((url) => url.searchParams.get("source"))).toEqual(["inventory", "live"]);
@@ -2942,9 +2913,9 @@ it("reads storage again on each press of List this folder live, never from the r
     return new Response(JSON.stringify({ ...children([child(name)]), listing: { observed_at: "2026-09-18T09:00:00Z", coverage: "full" } }), { status: 200 });
   }));
   renderExplorer({ search: { view: "contents" } });
-  await screen.findByText(/^Inventory as of /);
+  await screen.findByText(/^inventory of /);
   fireEvent.click(screen.getByRole("button", { name: "List this folder live" }));
-  await screen.findByText(/^Listed live at /);
+  await screen.findByText(/^read live, /);
   fireEvent.click(screen.getByRole("button", { name: "Back to inventory" }));
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
 
@@ -2973,7 +2944,7 @@ it("registers a row of a live listing without reading storage again", async () =
   }));
   renderExplorer({ search: { view: "contents" } });
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
-  await screen.findByText(/^Listed live at /);
+  await screen.findByText(/^read live, /);
   await waitFor(() => expect(registeredReads).toHaveLength(1));
 
   fireEvent.click(await screen.findByRole("button", { name: "Register logs" }));
@@ -2981,7 +2952,7 @@ it("registers a row of a live listing without reading storage again", async () =
   // The record is read again for the registration; storage is not.
   await waitFor(() => expect(registeredReads).toHaveLength(2));
   expect(live).toHaveLength(1);
-  await screen.findByRole("link", { name: "Registered — open logs" });
+  await screen.findByRole("button", { name: "Details for logs" });
 });
 
 it("keeps registered paths as Record only rows in a live listing opened from Overview", async () => {
@@ -2995,7 +2966,7 @@ it("keeps registered paths as Record only rows in a live listing opened from Ove
   }));
   renderExplorer({ search: { view: "contents" }, inventoryView: (controls) => <section aria-label="Overview">{controls}</section> });
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
-  await screen.findByText(/^Listed live at /);
+  await screen.findByText(/^read live, /);
 
   const gone = await screen.findByRole("row", { name: /gone/ });
   expect(within(gone).getByText("Record only")).toBeTruthy();
@@ -3005,7 +2976,7 @@ it("keeps registered paths as Record only rows in a live listing opened from Ove
 it("shows a file named like a raw key's Base64 beside the raw key it spells", async () => {
   mockContentsPages({ "": { ...children([child("gA=="), child("\uFFFD", { key_base64: "gA==" })]), listing: { observed_at: "2026-09-18T09:00:00Z", coverage: "full" } } });
   renderExplorer({ search: { view: "contents" } });
-  await screen.findByText(/^Inventory as of /);
+  await screen.findByText(/^inventory of /);
 
   expect(screen.getByRole("button", { name: "Register gA==" })).toBeTruthy();
   expect(within(screen.getByRole("row", { name: /\uFFFD/ })).getByText("Name is not valid text; Varve cannot record it")).toBeTruthy();
@@ -3041,7 +3012,7 @@ it("keeps registered paths a live listing did not return as Record only rows onc
   }));
   renderExplorer();
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
-  await screen.findByText(/^Listed live at /);
+  await screen.findByText(/^read live, /);
 
   const gone = await screen.findByRole("row", { name: /gone/ });
   expect(within(gone).getByText("Record only")).toBeTruthy();
@@ -3063,14 +3034,14 @@ it("adds a listed Filesystem entry's apparent size as a column from the Columns 
   const row = await screen.findByRole("row", { name: /sparse\.bin/ });
   const header = () => screen.getAllByRole("columnheader").map((cell) => cell.textContent);
   expect(header()).not.toContain("Apparent size");
-  expect(within(row).getAllByRole("cell")[2].textContent).toBe("16 KiB");
+  expect(within(row).getAllByRole("cell")[3].textContent).toBe("16 KiB");
 
   fireEvent.click(screen.getByRole("button", { name: "Columns" }));
   fireEvent.click(within(await screen.findByRole("menu", { name: "Columns" })).getByRole("menuitemcheckbox", { name: "Apparent size" }));
   await waitFor(() => expect(header()).toContain("Apparent size"));
   // The space on disk still leads; the length follows it in its own column and on the phone line.
   const cells = within(screen.getByRole("row", { name: /sparse\.bin/ })).getAllByRole("cell");
-  expect(cells.slice(2, 4).map((cell) => cell.textContent)).toEqual(["16 KiB", "200 MiB"]);
+  expect(cells.slice(3, 5).map((cell) => cell.textContent)).toEqual(["16 KiB", "200 MiB"]);
   expect(screen.getByRole("row", { name: /sparse\.bin/ }).querySelector(".contents-mobile-facts")?.textContent).toContain("Apparent size: 200 MiB");
   expect(window.localStorage.getItem("varve.list.apparentSize")).toBe("true");
 });
@@ -3115,10 +3086,10 @@ it("shows a listed Filesystem entry's two sizes in its Size cell, labelled, and 
   renderExplorer({ search: { view: "contents" } });
 
   const file = within(await screen.findByRole("row", { name: /one-byte\.dat/ })).getAllByRole("cell");
-  expect(file[2].textContent).toBe("4.0 KiB");
+  expect(file[3].textContent).toBe("4.0 KiB");
   const folder = within(screen.getByRole("row", { name: /reports/ })).getAllByRole("cell");
-  expect(folder[2].textContent).toBe("—");
-  expect(folder[2].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · On disk: unavailable · Apparent size: 2.0 KiB");
+  expect(folder[3].textContent).toBe("—");
+  expect(folder[3].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · On disk: unavailable · Apparent size: 2.0 KiB");
 });
 
 it("shows a listed Filesystem folder's known space on disk when its length is unknown", async () => {
@@ -3143,7 +3114,7 @@ it("shows a listed Filesystem folder's known space on disk when its length is un
   renderExplorer({ search: { view: "contents" } });
 
   const folder = within(await screen.findByRole("row", { name: /reports/ })).getAllByRole("cell");
-  expect(folder[2].textContent).toBe("4.0 KiB");
+  expect(folder[3].textContent).toBe("4.0 KiB");
 });
 
 it("leaves the tags an unregistered entry inherits off its row and shows them, read only, in its inspector", async () => {
@@ -3177,21 +3148,20 @@ it("shows no retained folder figures in a live listing", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
   expect(await screen.findByText("To see folder totals here, use a saved listing.")).toBeTruthy();
   const row = await screen.findByRole("row", { name: /reports/ });
-  expect(within(row).getAllByRole("cell").slice(2, -1).map((cell) => cell.textContent)).toEqual(["—", "—", "—"]);
+  expect(within(row).getAllByRole("cell").slice(3, -1).map((cell) => cell.textContent)).toEqual(["—", "—", "—"]);
 });
 
-it("lets the source line wrap at phone width and keeps a row's newer refresh note there", async () => {
+it("lets the source line wrap at phone width, and says a row's newer refresh in its About", async () => {
   const { readFileSync } = await vi.importActual<{ readFileSync(path: URL, encoding: "utf8"): string }>("node:fs");
   const { URL: NodeURL } = await vi.importActual<{ URL: typeof URL }>("node:url");
   const css = readFileSync(new NodeURL("../design.css", import.meta.url), "utf8");
   const phone = /@media \(max-width: 599px\) \{\n {2}\.contents-table \{[\s\S]*?\n\}/.exec(css)?.[0] ?? "";
   expect(phone).toContain(".contents-source-end { flex-wrap: wrap; white-space: normal; }");
-  expect(phone).toContain(".contents-detail:not(:has(.path-description)):not(.contents-newer)");
 
   mockReads(pathRow(), [child("reports", { registered: true, type: "directory", kind: "directory", coverage: "full", observed_at: "2026-09-19T09:00:00Z", listing_stats: { count: 1, bytes: 25, modified_at: null }, stats: { count: 8, bytes: 2048, modified_at: null } })]);
   renderExplorer({ search: { view: "contents" } });
   const note = await screen.findByRole("button", { name: "Newer refresh of this path" });
-  expect(note.closest(".contents-detail")?.classList.contains("contents-newer")).toBe(true);
+  expect(note.closest(".contents-note")?.closest("td")?.classList.contains("contents-about")).toBe(true);
 });
 
 it("opens a loaded newer descendant beside its unchanged inventory figure", async () => {
@@ -3208,7 +3178,7 @@ it("opens a loaded newer descendant beside its unchanged inventory figure", asyn
   renderExplorer({ search: { view: "contents" } });
   const row = await screen.findByRole("row", { name: /reports/ });
   const newer = await within(row).findByRole("button", { name: "Newer refresh inside: daily" });
-  expect(within(row).getAllByRole("cell")[2].textContent).toBe("4.0 KiB");
+  expect(within(row).getAllByRole("cell")[3].textContent).toBe("4.0 KiB");
   fireEvent.click(newer);
   expect(await screen.findByRole("dialog")).toBeTruthy();
 });
@@ -3230,7 +3200,7 @@ it("marks a listed row whose own measurement is newer than the listing, beside i
   renderExplorer({ search: { view: "contents" } });
   const row = await screen.findByRole("row", { name: /run-1/ });
   const newer = await within(row).findByRole("button", { name: "Newer refresh of this path" });
-  expect(within(row).getAllByRole("cell")[2].textContent).toBe("4.0 KiB");
+  expect(within(row).getAllByRole("cell")[3].textContent).toBe("4.0 KiB");
   expect(within(screen.getByRole("row", { name: /run-0/ })).queryByRole("button", { name: /Newer refresh/ })).toBeNull();
   fireEvent.click(newer);
   expect(await screen.findByRole("dialog")).toBeTruthy();
@@ -3262,7 +3232,7 @@ it("offers an inventory import from the registered paths when no inventory is in
   renderExplorer();
   expect(await screen.findByText("No inventory in use.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Import inventory" }).getAttribute("href")).toBe("/inventories/work#inventory-import-title");
-  expect(screen.getByRole("list", { name: "Browse list" })).toBeTruthy();
+  expect(screen.getByRole("list", { name: "Files list" })).toBeTruthy();
 });
 
 it("names what refreshing a registered path updated", async () => {
@@ -3339,7 +3309,7 @@ it("shows the scoped inventory's one leading row and lower-bound total above its
   renderImportedTree("");
 
   expect(await screen.findByText("Inventory covers work:lab")).toBeTruthy();
-  const contents = within(screen.getByRole("table", { name: "Contents" }));
+  const contents = within(screen.getByRole("table", { name: "Files" }));
   expect(contents.getAllByRole("row")).toHaveLength(2);
   expect(contents.getByRole("link", { name: "Open path lab" }).getAttribute("href")).toContain("/lab");
   expect(await screen.findByText("Storage total: ≥1 file · ≥12 B")).toBeTruthy();
@@ -3349,7 +3319,7 @@ it("links to the imported prefix from an outside path without showing a total or
   renderImportedTree("sibling");
 
   expect(await screen.findByText("Not covered by this inventory")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Browse work:lab" }).getAttribute("href")).toContain("/lab");
-  expect(screen.queryByText(/Storage total|No contents/)).toBeNull();
-  expect(screen.queryByRole("table", { name: "Contents" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Open work:lab" }).getAttribute("href")).toContain("/lab");
+  expect(screen.queryByText(/Storage total|No files/)).toBeNull();
+  expect(screen.queryByRole("table", { name: "Files" })).toBeNull();
 });
