@@ -10,6 +10,25 @@ and a separate record. See [The record](../concepts/record.md).
 3. [See sizes by folder](see-sizes.md) on your own storage.
 4. [Open the browser](open-the-browser.md) to explore your record.
 
+## Where a figure comes from
+
+| Source | What it is | How you can tell |
+| --- | --- | --- |
+| Live | What the storage holds when you ask | `Listed live at` above the table |
+| Inventory | A saved listing, readable with the storage out of reach | `Inventory as of` above the table |
+| Recorded measurement | The figure saved when a registered path was last measured | The `REFRESHED` column, or `Path measured` in `show` |
+
+Two commands can show different figures for one folder. See [The source of a figure](../concepts/source-of-a-figure.md).
+
+## Which command answers your question
+
+| To see | Run | Guide |
+| --- | --- | --- |
+| What one folder holds, registered or not | `varve ls` | [Browse a folder](browse-a-folder.md) |
+| The paths you registered at or below a folder | `varve paths` | [Find registered paths](find-paths.md) |
+| Registered paths that match tags, size or age | `varve find` | [Find registered paths](find-paths.md) |
+| Registered paths whose path, description or own tag values hold your words | `varve search` | [Find registered paths](find-paths.md) |
+
 ## Add storage and list it
 
 - [Add a bucket](add-a-bucket.md)

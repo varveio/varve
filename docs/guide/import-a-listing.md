@@ -8,10 +8,18 @@ Find your storage's slug and the listing's location. Keep `manifest.json` and
 all its parts together where the server can read them. A remote listing
 can stay at its cloud address. [Listing location rules](../../api/v1/spec/cli/commands/inventory-import.md).
 
+How you list one folder of a local disk depends on your system:
+
+- On Windows, list with `--metadata links`. A `--metadata stat` listing
+  imports with no files counted and its coverage truncated.
+- On macOS, Varve refuses a one-folder Swath listing on the Data volume,
+  such as a folder under `/Users`, because of path aliasing. Listings
+  that Varve makes are not affected.
+
 For the example, have `jq` on your path and use a fresh [practice record](../concepts/record.md#example).
 
 Varve includes the Swath lister. For the standalone command, follow the
-[Swath installation guide](https://swath.varve.io/docs/install.html).
+[Swath installation guide](https://varve.io/swath/docs/install/).
 
 The example writes one file and saves the names and sizes under run 42
 in a new `listing` folder. It reads only that run.
