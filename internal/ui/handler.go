@@ -24,6 +24,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/klauspost/compress/gzhttp"
+
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/loopback"
@@ -50,10 +52,13 @@ type handler struct {
 	now          func() time.Time
 	bootstrapMux sync.Mutex
 	used         bool
+	// compressed is route, gzipped for a client that accepts it where the
+	// answer is of a kind and size worth it.
+	compressed http.Handler
 }
 
 func newHandler(assets fs.FS, api http.Handler, hosts loopback.HostMatcher, bootstrap, session string, expires time.Time, now func() time.Time, authRequired bool) http.Handler {
-	return &handler{
+	handler := &handler{
 		assets:       assets,
 		api:          api,
 		hosts:        hosts,
@@ -63,6 +68,9 @@ func newHandler(assets fs.FS, api http.Handler, hosts loopback.HostMatcher, boot
 		expires:      expires,
 		now:          now,
 	}
+	handler.compressed = gzhttp.GzipHandler(http.HandlerFunc(handler.route))
+
+	return handler
 }
 
 func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Request) {
@@ -86,12 +94,15 @@ func (handler *handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 	// The session answer carries the session token, so it is never
 	// compressed: a compressed secret beside text a page chose can leak
 	// through the answer's length (BREACH).
-	if request.URL.Path != "/ui/session" {
-		var finish func()
-		response, finish = compressed(response, request)
-		defer finish()
+	if request.URL.Path == "/ui/session" {
+		handler.route(response, request)
+		return
 	}
+	handler.compressed.ServeHTTP(response, request)
+}
 
+// route answers a request whose Host and Origin are permitted.
+func (handler *handler) route(response http.ResponseWriter, request *http.Request) {
 	switch {
 	case request.URL.Path == "/ui/config":
 		handler.serveConfig(response, request)

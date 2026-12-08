@@ -88,31 +88,3 @@ func TestAnswersPassThroughUncompressed(t *testing.T) {
 		})
 	}
 }
-
-func TestAcceptsGzip(t *testing.T) {
-	for value, want := range map[string]bool{
-		"gzip":                true,
-		"deflate, GZIP":       true,
-		"*":                   true,
-		"br;q=1, gzip;q=0.1":  true,
-		"gzip;q=0":            false,
-		"gzip; q=0.0":         false,
-		"deflate, br":         false,
-		"":                    false,
-		"gzip;q=bad":          false,
-		"identity, *;q=0":     false,
-		"x-gzip, compress":    false,
-		"gzip;level=1;q=0.5":  true,
-		"gzip;level=1;q=0":    false,
-		"gzip ; q=0.5 , br":   true,
-		"br, gzip, identity ": true,
-	} {
-		header := http.Header{}
-		if value != "" {
-			header.Set("Accept-Encoding", value)
-		}
-		if got := acceptsGzip(header); got != want {
-			t.Errorf("acceptsGzip(%q) = %v, want %v", value, got, want)
-		}
-	}
-}
