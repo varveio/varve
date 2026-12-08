@@ -9,8 +9,10 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -637,21 +639,58 @@ func TestOpenReadOnlyRefusesARecordItWouldMigrate(t *testing.T) {
 func TestOpenReadOnlySaysWhatARecordNeeds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "varve.db")
 	leaveEmptyFile(t, path)
-	if _, _, err := OpenReadOnly(context.Background(), path); err == nil || !strings.Contains(err.Error(), "no open has finished") {
+	store, _, err := OpenReadOnly(context.Background(), path)
+	if store != nil {
+		t.Cleanup(func() { _ = store.Close() })
+	}
+	if err == nil || !strings.Contains(err.Error(), "no open has finished") {
 		t.Errorf("OpenReadOnly of an empty record = %v, want it to say no open has finished it", err)
 	}
 
-	if os.Geteuid() == 0 {
-		t.Skip("root writes a folder whatever its mode")
-	}
 	path = freshRecord(t)
-	folder := filepath.Dir(path)
-	if err := os.Chmod(folder, 0o500); err != nil {
-		t.Fatal(err)
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Lstat(path + suffix); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s beside a closed record: %v, want none", filepath.Base(path)+suffix, err)
+		}
 	}
-	t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
-	_, _, err := OpenReadOnly(context.Background(), path)
+	denyCreatingFiles(t, filepath.Dir(path))
+	store, _, err = OpenReadOnly(context.Background(), path)
+	if store != nil {
+		// Close before the folder is removed: Windows removes no open file.
+		t.Cleanup(func() { _ = store.Close() })
+	}
 	if err == nil || !strings.Contains(err.Error(), "varve.db-wal and varve.db-shm") {
 		t.Errorf("OpenReadOnly in a folder it cannot write = %v, want it to name the files a read-only open needs", err)
+	}
+}
+
+// denyCreatingFiles makes folder one that no file can be created in, until
+// the test ends. On Unix it removes the folder's write permission, which
+// does not stop root, so the test is skipped as root. Mode bits do nothing
+// to a Windows folder: there an entry of its access list denies everyone
+// adding a file, and leaves reading and traversal as they were.
+func denyCreatingFiles(t *testing.T, folder string) {
+	t.Helper()
+
+	if runtime.GOOS != "windows" {
+		skipAsRoot(t)
+		if err := os.Chmod(folder, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+	} else {
+		const everyone = "*S-1-1-0"
+		if output, err := exec.Command("icacls", folder, "/deny", everyone+":(WD)").CombinedOutput(); err != nil {
+			t.Fatalf("icacls: %v: %s", err, output)
+		}
+		t.Cleanup(func() { _ = exec.Command("icacls", folder, "/remove:d", everyone).Run() })
+	}
+
+	probe, err := os.OpenFile(filepath.Join(folder, "write-probe"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err == nil {
+		probe.Close()
+	}
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("creating a file in the denied folder = %v, want permission denied", err)
 	}
 }
