@@ -54,8 +54,9 @@ var (
 )
 
 // errEntryChanged declines a version in which an entry the read found has
-// another figure than the read's: it changed between the read's lookup of
-// it and the walk that wrote its row (versionMeasure.sameEntries).
+// another figure than the read's, or which has a row where the read found
+// nothing: it changed between the read's lookup of it and the walk that
+// wrote its row (versionMeasure.sameEntries).
 var errEntryChanged = errors.New("an entry changed between its lookup and the walk")
 
 // savedAtVersion is the first guard: saved is the figure of a directory

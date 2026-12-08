@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1335,6 +1336,87 @@ func TestFolderRefreshDeclinesAFolderThatBecameAFileBeforeTheWalk(t *testing.T) 
 	if !errors.Is(observer.declined, errEntryChanged) {
 		t.Fatalf("declined = %v, want errEntryChanged", observer.declined)
 	}
+}
+
+// TestFolderRefreshDeclinesAnEntryCreatedBeforeTheWalk: a registered path
+// at which the refresh's lookup found nothing, created after that lookup
+// and before the walk reached it, would be published absent, stamped with
+// a version whose rows list it, so the read is written into no version.
+// That holds for each kind of entry the walk meets, and for a registered
+// path under a folder that did not exist when it was looked up.
+func TestFolderRefreshDeclinesAnEntryCreatedBeforeTheWalk(t *testing.T) {
+	cases := []struct {
+		name   string
+		path   string
+		create func(t *testing.T, record versionedRecord)
+	}{
+		{"a file", "data/new", func(t *testing.T, record versionedRecord) {
+			record.write(t, "data/new", 3)
+		}},
+		{"a folder", "data/new", func(t *testing.T, record versionedRecord) {
+			if err := os.Mkdir(filepath.Join(record.work, "data", "new"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a symbolic link", "data/new", func(t *testing.T, record versionedRecord) {
+			if err := os.Symlink("a.txt", filepath.Join(record.work, "data", "new")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"another entry", "data/new", func(t *testing.T, record versionedRecord) {
+			if err := syscall.Mkfifo(filepath.Join(record.work, "data", "new"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a file in a new folder", "data/new/inner.txt", func(t *testing.T, record versionedRecord) {
+			record.write(t, "data/new/inner.txt", 3)
+		}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			record := newVersionedRecord(t)
+			record.register(t, test.path, false)
+
+			// The walk's hook runs once every lookup of the read has
+			// ended and before the walk starts.
+			createBeforeWalk := func(observer *versionObserver) {
+				capture := observer.armed.captured.(*localfs.FolderCapture)
+				walk := capture.Walk
+				capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+					test.create(t, record)
+					return walk(ctx, live, request, emit)
+				}
+			}
+			prepared, observer := driveVersion(t, record.lister, record.id, "data", createBeforeWalk, nil)
+			if prepared != nil {
+				record.publish(t, prepared)
+				row, err := record.lister.backend.Store.GetRegisteredPath(t.Context(), record.id.Owner(), test.path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				written := storage.InventoryVersion{InventoryID: prepared.Expected.InventoryID, ManifestSHA256: prepared.ManifestSHA256}
+				if saved := row.Observation; saved != nil && saved.Kind == reconcile.KindAbsent &&
+					saved.WrittenInto != nil && *saved.WrittenInto == written && record.listed(t, test.path) {
+					t.Fatalf("%s was published absent, written into the version %s that lists it", test.path, written.ManifestSHA256)
+				}
+				t.Fatalf("the read was written into a version, with %s created before the walk", test.path)
+			}
+			if !errors.Is(observer.declined, errEntryChanged) {
+				t.Fatalf("declined = %v, want errEntryChanged", observer.declined)
+			}
+		})
+	}
+}
+
+// listed reports whether the inventory in use lists an entry at path.
+func (record versionedRecord) listed(t *testing.T, path string) bool {
+	t.Helper()
+	for _, entry := range listFilesystemInventory(t, &v1Record{backend: record.lister.backend}, record.id, filepath.ToSlash(filepath.Dir(path)), 10) {
+		if string(entry.Key) == path {
+			return true
+		}
+	}
+	return false
 }
 
 // TestFolderRefreshOfAFolderThatBecameAFile: a folder of the inventory that
