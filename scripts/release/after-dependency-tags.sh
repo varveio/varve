@@ -61,16 +61,7 @@ seekparquet=github.com/varveio/seekparquet/go
 go get "$swath@$1" "$seekparquet@${2#go/}"
 go mod tidy
 
-# Use the selected module versions and the same targets as the release build.
-swath_version=$(go list -m -f '{{.Version}}' "$swath")
-seekparquet_version=$(go list -m -f '{{.Version}}' "$seekparquet")
-parquet=github.com/parquet-go/parquet-go
-parquet_version=$(go list -m -f '{{.Version}}' "$parquet")
-hard_links=docs/internals/hard-links.md
-sed -e "s|$swath@[^\`]*\`|$swath@$swath_version\`|" \
-    -e "s|$seekparquet@[^\`]*\`|$seekparquet@$seekparquet_version\`|" \
-    -e "s|$parquet@[^\`]*\`|$parquet@$parquet_version\`|" \
-    "$hard_links" > "$work/hard-links.md"
+# Use the same targets as the release build.
 npm ci --prefix ui
 make ui
 set --
@@ -81,6 +72,5 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 wi
 done
 ./scripts/release/notices.sh "$@" -- "$work/THIRD_PARTY_NOTICES" internal/ui/dist/npm-licenses.json
 cp "$work/THIRD_PARTY_NOTICES" THIRD_PARTY_NOTICES
-cp "$work/hard-links.md" "$hard_links"
 
-git --no-pager diff HEAD -- go.mod go.sum THIRD_PARTY_NOTICES "$hard_links"
+git --no-pager diff HEAD -- go.mod go.sum THIRD_PARTY_NOTICES
