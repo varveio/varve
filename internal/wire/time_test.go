@@ -75,3 +75,24 @@ func TestTimeRefusesYearRFC3339CannotWrite(t *testing.T) {
 		t.Fatalf("encoded %s", encoded)
 	}
 }
+
+// TestTimeBindsAParameterAsAnInstant binds a query parameter by the rules
+// of UnmarshalText: an offset is read to UTC, and a bare date or an empty
+// value, neither of which is an instant, is refused.
+func TestTimeBindsAParameterAsAnInstant(t *testing.T) {
+	var bound Time
+	if err := bound.Bind("2026-03-01T02:00:00+02:00"); err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	if !bound.Equal(want) || bound.Location() != time.UTC {
+		t.Errorf("bound %v, want %v", bound.Time, want)
+	}
+
+	for _, src := range []string{"2026-03-01", ""} {
+		var refused Time
+		if err := refused.Bind(src); err == nil {
+			t.Errorf("%q: bound %v", src, refused.Time)
+		}
+	}
+}

@@ -96,17 +96,35 @@ func (s *session) explainUnregisteredShow(ctx context.Context, at resolved, err 
 	return explained(failure, text)
 }
 
+// pathCost is show's Cost line, "" when the line is left out, with the
+// unread-only count of the inventory answer the line prints bare.
+type pathCost struct {
+	line string
+
+	// unreadEntriesOnly is the answer's unread_entries_only beside its
+	// truncated coverage, or nil.
+	unreadEntriesOnly *int64
+
+	// inInventory says that the count is an inventory's and the cost is of
+	// a path below what the inventory lists.
+	inInventory bool
+}
+
 // writePath writes a registered path as labelled lines (cli.yaml, show's
 // `lines`). Values are escaped here.
-func (s *session) writePath(writer io.Writer, at resolved, path apiv1.Path, cost string) error {
-	if err := writeFields(writer, s.pathFields(at, path, cost)); err != nil {
+func (s *session) writePath(writer io.Writer, at resolved, path apiv1.Path, cost pathCost) error {
+	if err := writeFields(writer, s.pathFields(at, path, cost.line)); err != nil {
 		return err
 	}
 	if observation := path.Observation; observation != nil && observation.Subtree != nil {
 		_, allocated, _ := observedSizes(observation)
 		s.noteMeasureLeftOut(printableTarget(at.at(path.Path)), observation.Subtree.UnsizedFiles, observation.Subtree.UnmeasuredEntries, allocated)
 	}
-	s.noteUnreadObservation(path)
+	// The unread note is printed once for the command
+	// (api/v1/spec/cli/output-coverage.md#unread-entries).
+	if !s.noteUnreadObservation(path) && cost.unreadEntriesOnly != nil {
+		s.app.noteUnreadEntries(s.command, *cost.unreadEntriesOnly, cost.inInventory)
+	}
 	if path.Observation != nil && path.Observation.Exclusions != nil {
 		s.app.noteOtherDisks(s.command, path.Observation.Exclusions.NestedMount)
 	}
@@ -137,11 +155,11 @@ func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field 
 	return lines
 }
 
-// readPathCost is the value of show's Cost line for the path at, whose
-// stored observation is observation, or "" when the line is left out.
-func (s *session) readPathCost(ctx context.Context, at resolved, observation *apiv1.Observation) string {
+// readPathCost is show's Cost line for the path at, whose stored
+// observation is observation.
+func (s *session) readPathCost(ctx context.Context, at resolved, observation *apiv1.Observation) pathCost {
 	if at.storage.Kind != apiv1.StorageKindBucket || at.storage.InventoryID == nil {
-		return ""
+		return pathCost{}
 	}
 
 	response, err := s.client.GetUsageWithResponse(ctx, string(at.storage.ID), &apiv1.GetUsageParams{Path: &at.path, Depth: new(0)})
@@ -153,23 +171,23 @@ func (s *session) readPathCost(ctx context.Context, at resolved, observation *ap
 	if errors.As(err, &refusal) && refusal.Code() == apierr.CodeInventoryNotUsable && refusal.Details()["reason"] == "outside_prefix" {
 		// The inventory in use is a listing of one prefix that does not
 		// cover the path, so it has no cost for it.
-		return ""
+		return pathCost{}
 	}
 	if err != nil {
 		s.app.warn(s.command, "the cost of "+printableTarget(at.address())+" could not be read: "+err.Error())
-		return ""
+		return pathCost{}
 	}
 
 	usage := response.JSON200
 	if measuredAfterUnlisted(usage, observation) {
-		return "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was measured after it"
+		return pathCost{line: "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was measured after it"}
 	}
 	cost := usage.EstimatedStorageCost
 	if !hasAmount(cost) {
-		return ""
+		return pathCost{}
 	}
 
-	bounded := cost.UnpricedObjects > 0 || usage.Coverage == apiv1.CoverageTruncated
+	bounded := cost.UnpricedObjects > 0 || usage.Coverage == apiv1.CoverageTruncated && usage.UnreadEntriesOnly == nil
 	line := lowerBound(costLabel(cost, bounded), bounded) + " a month, storage only. Inventory as of " + lineTime(usage.ObservedAt)
 	if unpriced := unpricedCostLabel(cost); unpriced != "" {
 		line += "; " + unpriced + " have no price"
@@ -178,7 +196,12 @@ func (s *session) readPathCost(ctx context.Context, at resolved, observation *ap
 		line += ". Estimated " + note
 	}
 
-	return line + "\n" + costQualifiers(usage)
+	result := pathCost{line: line + "\n" + costQualifiers(usage)}
+	if usage.Coverage == apiv1.CoverageTruncated && usage.UnreadEntriesOnly != nil {
+		result.unreadEntriesOnly = usage.UnreadEntriesOnly
+		result.inInventory = usage.Path != ""
+	}
+	return result
 }
 
 // costQualifiers are the lines under the first of show's Cost line: the
@@ -277,13 +300,16 @@ func observationIsLowerBound(observation *apiv1.Observation) bool {
 	return observation != nil && observation.Coverage == apiv1.CoverageTruncated && observation.UnreadEntriesOnly == nil
 }
 
-func (s *session) noteUnreadObservation(path apiv1.Path) {
+// noteUnreadObservation prints the unread note for the path's stored
+// observation, where its coverage calls for one, and reports whether it did.
+func (s *session) noteUnreadObservation(path apiv1.Path) bool {
 	observation := path.Observation
 	if observation == nil || observation.Coverage != apiv1.CoverageTruncated || observation.UnreadEntriesOnly == nil {
-		return
+		return false
 	}
 
 	s.app.noteUnreadEntries(s.command, *observation.UnreadEntriesOnly, observation.Source == apiv1.SourceInventory && path.Path != "")
+	return true
 }
 
 func exclusionCounts(exclusions *apiv1.Exclusions) string {

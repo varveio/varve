@@ -260,6 +260,7 @@ func groupListing(ctx context.Context, id extid.StorageID, selection storage.Gro
 	}
 
 	links := map[[2]uint64]groupLinkClaim{}
+	owners := groupOwners{id: id, own: own}
 	var kept []listing.Entry
 	scanScope := manifest
 	if id.Type == extid.Filesystem {
@@ -273,7 +274,7 @@ func groupListing(ctx context.Context, id extid.StorageID, selection storage.Gro
 		}
 		for _, entry := range entries {
 			entry.Key = translateInventoryKey(manifest, selection.Handle.ScopePrefix, entry.Key)
-			path, registered := markListed(id, own, entry)
+			path, registered := owners.mark(entry)
 			figure := own[path]
 			if bounds.Uncertain(entry) {
 				entry.AllocatedBytes = nil
@@ -392,6 +393,51 @@ func markListed(id extid.StorageID, own map[string]*storage.GroupOwn, entry list
 		}
 	}
 	return owner, registered
+}
+
+// groupOwners answers markListed for a walk in key order. Every name below
+// one parent shares that parent's ancestors, so their owner and listed marks
+// are worked out once per parent, not once per name.
+type groupOwners struct {
+	id         extid.StorageID
+	own        map[string]*storage.GroupOwn
+	parent     string
+	seen       bool
+	owner      string
+	registered bool
+}
+
+func (owners *groupOwners) mark(entry listing.Entry) (owner string, registered bool) {
+	path := groupEntryPath(owners.id, entry.Key)
+	ancestors := storage.AncestorsFor(owners.id.Type, path)
+	ancestors.Next() // the path itself
+	if figure, exists := owners.own[path]; exists {
+		owner, registered = path, true
+		if figure != nil {
+			figure.Listed = true
+		}
+	}
+	parent, ok := ancestors.Next()
+	if !ok {
+		return owner, registered
+	}
+	if !owners.seen || parent != owners.parent {
+		owners.parent, owners.seen = parent, true
+		owners.owner, owners.registered = "", false
+		for ancestor := parent; ok; ancestor, ok = ancestors.Next() {
+			figure, exists := owners.own[ancestor]
+			if exists && !owners.registered {
+				owners.owner, owners.registered = ancestor, true
+			}
+			if figure != nil {
+				figure.Listed = true
+			}
+		}
+	}
+	if registered {
+		return owner, registered
+	}
+	return owners.owner, owners.registered
 }
 
 type groupLinkClaim struct {

@@ -43,6 +43,10 @@ function licenseFiles(label, dir) {
     }
 }
 
+// A package with a license of its own, apart from its module's. The module's
+// files do not cover it, so each one Varve imports is named here.
+const packageLicenses = { "github.com/klauspost/compress": ["gzhttp"] };
+
 function addGoNotices(binaries) {
     const toolchain = go("env", "GOVERSION").trim();
     const modules = new Map();
@@ -70,6 +74,9 @@ function addGoNotices(binaries) {
     for (const label of [...modules.keys()].sort()) {
         const { Dir } = JSON.parse(go("mod", "download", "-json", modules.get(label)));
         licenseFiles(label, Dir);
+        for (const dir of packageLicenses[modules.get(label).split("@")[0]] ?? []) {
+            licenseFiles(`${label}, package ${dir}`, join(Dir, dir));
+        }
     }
     licenseFiles(`Go runtime and standard library ${toolchain}`, go("env", "GOROOT").trim());
 }

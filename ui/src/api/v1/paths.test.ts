@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { archiveRoot } from "../../test/v1";
 import { establishSession, resetSessionForTest } from "../session";
 import { registerPath, listPaths, refreshPath, updatePath, type Path, type PathWriteResult } from "./paths";
-import { APIFailure, type ErrorBody } from "./request";
+import { APIFailure, BRIDGE_BODY_LIMIT, type ErrorBody } from "./request";
 
 beforeEach(() => resetSessionForTest());
 afterEach(() => vi.unstubAllGlobals());
@@ -88,7 +88,7 @@ it("refuses an edit longer than the bridge reads before any request", async () =
   const fetcher = vi.fn();
   vi.stubGlobal("fetch", fetcher);
 
-  const failure = await failureOf(updatePath("archive", "atlas", { description: "é".repeat(2100) }));
+  const failure = await failureOf(updatePath("archive", "atlas", { description: "é".repeat(BRIDGE_BODY_LIMIT / 2) }));
   expect(failure.code).toBe("INVALID_REQUEST");
   expect(failure.status).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();

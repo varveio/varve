@@ -41,6 +41,9 @@ func TestMain(m *testing.M) {
 	// storage accounts of their own: every host resolves but those of
 	// .invalid, which never do.
 	swathsource.UseHostLookup(fixtureHosts)
+	// Fixtures serve S3 over plain HTTP; a CA bundle from the machine's
+	// environment would make the SDK refuse their client.
+	os.Unsetenv("AWS_CA_BUNDLE")
 	testtemp.Resolve()
 	if home := os.Getenv(listingHelperVariable); home != "" {
 		os.Exit(carryListingUntilKilled(Home(home)))

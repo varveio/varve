@@ -293,6 +293,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	summary := inventorySummary(path, handle, result, filesystem)
 	summary.Kind, summary.Entry, summary.Issue = facts.Kind, facts.Entry, facts.Issue
 	if live {
+		markUnreadChildren(summary.Children, facts.UnreadPlaces)
 		summary.UnreadEntries = facts.Unread
 		summary.Truncated = facts.Stopped || facts.Omitted || facts.Unread > 0
 		if !facts.Stopped && !facts.Omitted && facts.Unread > 0 {
@@ -540,6 +541,23 @@ func summaryChildren(folders []usage.Folder, scope string, filesystem bool) []Su
 		})
 	}
 	return children
+}
+
+// markUnreadChildren gives each child that is itself a place the read
+// could not read (places, by path) the issue of its class, when it has
+// none: its subtree counts nothing under it, and its 0 is no size. A
+// child that holds such a place deeper down keeps no issue.
+func markUnreadChildren(children []SummaryChild, places map[string]EntryIssue) {
+	if len(places) == 0 {
+		return
+	}
+	for index := range children {
+		child := &children[index]
+		if issue, ok := places[child.Path]; ok && child.Issue == nil {
+			child.Issue = &issue
+		}
+		markUnreadChildren(child.Children, places)
+	}
 }
 
 func summaryChildIssue(issue usage.FolderIssue) *EntryIssue {

@@ -4,7 +4,8 @@
 # itself registers nothing and asks the bucket nothing.
 #
 # provider.py lists example-layouts: see the scenario summary. runs/ holds
-# 61 of its 156 objects.
+# 61 of its 156 objects. The reports are compared without their age, which
+# can tick over between two runs.
 
 cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
 cp $SCENARIO_HELPERS/cost-summary-summary.jq summary.jq
@@ -22,8 +23,12 @@ varve inventory list kept -o json
 cp stdout list.json
 
 varve summary kept:
+stdin stdout
+exec sed -E '1s/ · [0-9]+s ago$//'
 cp stdout report.txt
 varve summary kept: --all
+stdin stdout
+exec sed -E '1s/ · [0-9]+s ago$//'
 cp stdout full-report.txt
 varve summary kept: -o json
 stdin stdout
@@ -34,8 +39,12 @@ varve register kept:runs/ --no-refresh
 stdout '^Registered kept:runs/$'
 
 varve summary kept:
+stdin stdout
+exec sed -E '1s/ · [0-9]+s ago$//'
 cmp stdout report.txt
 varve summary kept: --all
+stdin stdout
+exec sed -E '1s/ · [0-9]+s ago$//'
 cmp stdout full-report.txt
 varve summary kept: -o json
 stdin stdout

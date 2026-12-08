@@ -6,6 +6,7 @@ package service
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -143,5 +144,51 @@ func TestLiveUsageBudgetKeepsDeliveredRows(t *testing.T) {
 	result, err := usage.Compute(ctx, run, usage.Request{Components: true, FilesystemMeasures: true})
 	if err != nil || !facts.Stopped || result.Scoped.Objects != 1 || result.Scoped.Bytes != 3 || result.Scoped.Allocation.Bytes != 4096 {
 		t.Fatalf("after budget: result = %+v, stopped = %v, err = %v; want one delivered file", result.Scoped, facts.Stopped, err)
+	}
+}
+
+type unreadUsageWalk struct{ swathsource.Lister }
+
+func (unreadUsageWalk) Walk(_ context.Context, _ listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	batch := listing.WalkBatch{
+		Entries: []listing.Entry{
+			{Key: []byte("data/locked/"), Kind: listing.KindDir, Device: new(uint64(1))},
+			{Key: []byte("data/open/"), Kind: listing.KindDir, Device: new(uint64(1))},
+			{Key: []byte("data/open/deep/"), Kind: listing.KindDir, Device: new(uint64(1))},
+			{Key: []byte("data/mount/"), Kind: listing.KindDir, Device: new(uint64(2))},
+		},
+		Unread: []listing.Unread{
+			{Key: []byte("data/locked/"), Reason: listing.ErrAuth},
+			{Key: []byte("data/unstattable"), Reason: listing.ErrAuth},
+			{Key: []byte("data/open/deep/"), Reason: listing.ErrUnavailable},
+			{Key: []byte("data/mount/"), Reason: listing.ErrOtherDevice},
+			{Key: []byte("other/locked/"), Reason: listing.ErrAuth},
+		},
+	}
+	return listing.WalkSummary{Entries: int64(len(batch.Entries)), Unread: int64(len(batch.Unread))}, emit(batch)
+}
+
+// TestLiveUsageRecordsUnreadFolders keeps the issue of each folder a live
+// walk could not read that a row of the answer names (issue #14): a child
+// at the depth asked for, and not a nested mount, a deeper folder, one
+// outside the scope or a file it could not stat, which it still counts.
+func TestLiveUsageRecordsUnreadFolders(t *testing.T) {
+	for _, tc := range []struct {
+		depth int
+		want  map[string]storage.EntryIssue
+	}{
+		{depth: 0},
+		{depth: 1, want: map[string]storage.EntryIssue{"data/locked": storage.EntryIssuePermissionDenied}},
+		{depth: 2, want: map[string]storage.EntryIssue{"data/locked": storage.EntryIssuePermissionDenied, "data/open/deep": storage.EntryIssueIOError}},
+	} {
+		var facts storage.LiveRead
+		walk := &liveUsageWalk{Lister: unreadUsageWalk{}, facts: &facts, scope: "data", depth: tc.depth}
+		run := usage.Run{Objects: usage.WalkedLiveFilesystem(walk, new(uint64(1)))}
+		if _, err := usage.Compute(t.Context(), run, usage.Request{Scope: "data/", ChildDepth: tc.depth, FilesystemMeasures: true}); err != nil {
+			t.Fatal(err)
+		}
+		if facts.Unread != 4 || !maps.Equal(facts.UnreadPlaces, tc.want) {
+			t.Errorf("depth %d: unread = %d, places = %v; want 4 and %v", tc.depth, facts.Unread, facts.UnreadPlaces, tc.want)
+		}
 	}
 }
