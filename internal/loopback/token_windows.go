@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/big"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -119,7 +120,11 @@ func publishWindowsToken(home *os.File, user *windows.SID) error {
 	if err != nil {
 		return err
 	}
-	file, err := writeOwnerOnlyToken(home, user, "."+TokenFileName+"-", line)
+	suffix, err := randomTokenFileSuffix()
+	if err != nil {
+		return err
+	}
+	file, err := writeOwnerOnlyToken(home, user, "."+TokenFileName+"-"+hex.EncodeToString(suffix), line)
 	if err != nil {
 		return err
 	}
@@ -135,7 +140,8 @@ func publishWindowsToken(home *os.File, user *windows.SID) error {
 // createOwnTokenFile writes line, a listener's own token, to a new file in
 // folder, or in the system's temporary folder when folder is empty, with
 // the owner-only DACL of the home's token, checked before the token is
-// written, and returns its path.
+// written, and returns its path. The file's name is serve-token- and
+// decimal digits, as on Unix.
 func createOwnTokenFile(folder, line string) (string, error) {
 	if folder == "" {
 		folder = os.TempDir()
@@ -150,7 +156,11 @@ func createOwnTokenFile(folder, line string) (string, error) {
 	}
 	defer directory.Close()
 
-	file, err := writeOwnerOnlyToken(directory, user, TokenFileName+"-", line)
+	suffix, err := randomTokenFileSuffix()
+	if err != nil {
+		return "", err
+	}
+	file, err := writeOwnerOnlyToken(directory, user, TokenFileName+"-"+new(big.Int).SetBytes(suffix).String(), line)
 	if err != nil {
 		return "", err
 	}
@@ -162,21 +172,28 @@ func createOwnTokenFile(folder, line string) (string, error) {
 	return filepath.Join(absolute, name), nil
 }
 
-// writeOwnerOnlyToken creates in directory a new file whose name is prefix
-// and random hex digits, open to user alone (a protected DACL), checks that
-// the descriptor took effect, and only then writes line to it and syncs it.
+// randomTokenFileSuffix returns the random bytes a new token file's name
+// ends in, written as digits by its caller.
+func randomTokenFileSuffix() ([]byte, error) {
+	suffix := make([]byte, 16)
+	if _, err := rand.Read(suffix); err != nil {
+		return nil, fmt.Errorf("generate token file name: %w", err)
+	}
+
+	return suffix, nil
+}
+
+// writeOwnerOnlyToken creates in directory a new file called name, which
+// must not exist, open to user alone (a protected DACL), checks that the
+// descriptor took effect, and only then writes line to it and syncs it.
 // The file is returned open; on a failure it is deleted.
-func writeOwnerOnlyToken(directory *os.File, user *windows.SID, prefix, line string) (*os.File, error) {
+func writeOwnerOnlyToken(directory *os.File, user *windows.SID, name, line string) (*os.File, error) {
 	sid := user.String()
 	sd, err := windows.SecurityDescriptorFromString("O:" + sid + "D:P(A;;FA;;;" + sid + ")")
 	if err != nil {
 		return nil, fmt.Errorf("prepare token permissions: %w", err)
 	}
-	suffix := make([]byte, 16)
-	if _, err := rand.Read(suffix); err != nil {
-		return nil, fmt.Errorf("generate token file name: %w", err)
-	}
-	file, err := openWindowsToken(directory, prefix+hex.EncodeToString(suffix), windows.FILE_GENERIC_WRITE|windows.DELETE, windows.FILE_CREATE, sd)
+	file, err := openWindowsToken(directory, name, windows.FILE_GENERIC_WRITE|windows.DELETE, windows.FILE_CREATE, sd)
 	if err != nil {
 		return nil, fmt.Errorf("create token file: %w", err)
 	}

@@ -7,11 +7,16 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/varveio/varve/internal/localfs"
 )
+
+// ownTokenFileName is the name the contract gives a listener's own token
+// file: serve-token- followed by decimal digits.
+var ownTokenFileName = regexp.MustCompile(`^serve-token-[0-9]+$`)
 
 // TestAListenersOwnTokenFile makes a listener with a token of its own in
 // a folder: the file is in that folder with the owner-only DACL the home's
@@ -32,6 +37,9 @@ func TestAListenersOwnTokenFile(t *testing.T) {
 	path := listener.TokenPath()
 	if filepath.Dir(path) != folder {
 		t.Errorf("token file %s, want it in %s", path, folder)
+	}
+	if name := filepath.Base(path); !ownTokenFileName.MatchString(name) {
+		t.Errorf("token file is called %s, want serve-token- and digits", name)
 	}
 	directory, user, err := openTokenHome(folder)
 	if err != nil {
