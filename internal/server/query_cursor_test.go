@@ -248,11 +248,20 @@ func TestCursorIsReadOnlyAsIssued(t *testing.T) {
 		"no storage":     reissue(t, *ending.NextCursor, func(members map[string]any) { delete(members, "s") }),
 		"unknown member": reissue(t, *ending.NextCursor, func(members map[string]any) { members["x"] = "y" }),
 		"now no instant": reissue(t, *ending.NextCursor, func(members map[string]any) { members["now"] = "yesterday" }),
+		"now added":      reissue(t, *ending.NextCursor, func(members map[string]any) { members["now"] = "2026-12-08T00:00:00.000000000Z" }),
 	} {
 		t.Run(name, func(t *testing.T) {
 			record.refused(t, http.MethodPost, "/api/v1/paths/query", `{`+all+`,"cursor":"`+cursor+`"}`, apierr.CodeInvalidCursor, nil)
 		})
 	}
+	reading := `"filter":{"storage_ids":["` + record.id.String() + `"],"query":"registered:<=now"},"limit":2`
+	timed := record.query(t, `{`+reading+`}`)
+	if timed.NextCursor == nil {
+		t.Fatalf("a page of a query that reads now = %s", paths(timed))
+	}
+	record.query(t, `{`+reading+`,"cursor":"`+*timed.NextCursor+`"}`)
+	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{`+reading+`,"cursor":"`+reissue(t, *timed.NextCursor, func(members map[string]any) { delete(members, "now") })+`"}`, apierr.CodeInvalidCursor, nil)
+
 	unknown := reissue(t, *values.NextCursor, func(members map[string]any) { members["x"] = "y" })
 	record.refused(t, http.MethodGet, "/api/v1/tag-keys/note/values?limit=1&cursor="+unknown, "", apierr.CodeInvalidCursor, nil)
 

@@ -3,8 +3,9 @@
 
 package pathquery
 
-// item is a part of a query's tree: a word, a term or a group.
-type item interface{ span() (int, int) }
+// item is a part of a query's tree: a *wordNode, a *termNode or a
+// *groupNode.
+type item any
 
 // wordNode is free text, a filter term.
 type wordNode struct {
@@ -35,12 +36,6 @@ type groupNode struct {
 // ordered reports whether the term compares to its value or is a range,
 // rather than matching its values.
 func (term *termNode) ordered() bool { return term.operator != "" || term.isRange }
-
-func (word *wordNode) span() (int, int) { return word.start, word.end }
-
-func (term *termNode) span() (int, int) { return term.start, term.end }
-
-func (group *groupNode) span() (int, int) { return group.start, group.end }
 
 // value is one value of a term. parts are its text between the unquoted
 // stars, so one part is a value with no wildcard.

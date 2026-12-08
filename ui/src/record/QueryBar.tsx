@@ -3,8 +3,8 @@ import { type RefObject, useEffect, useState } from "react";
 import { Input } from "../components/ui/input";
 import { queryReady } from "./query";
 
-/** QUERY_MAX is the longest query the server takes, `PathFilter.query`'s maxLength. */
-const QUERY_MAX = 1024;
+/** QUERY_MAX is the longest query the server takes, `PathFilter.query`'s maxLength in code points. */
+export const QUERY_MAX = 4096;
 
 const PLACEHOLDER = "Search, or filter as env:prod @task.exit-code:137 size:>1GiB";
 

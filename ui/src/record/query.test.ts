@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import golden from "../../../api/v1/spec/api/filter-query.golden.json";
-import { fieldValues, hasMissing, quoteValue, queryReady, queryWords, sizeBytes, tagField, termValues, tokenizeQuery, utf16Offset, valuesTerm, withFieldValues, withMissing, withoutField, withoutToken, withTerms } from "./query";
+import { BUILTINS, fieldValues, hasMissing, quoteValue, queryReady, queryWords, sizeBytes, tagField, termValues, tokenizeQuery, utf16Offset, valuesTerm, withFieldValues, withMissing, withoutField, withoutToken, withTerms } from "./query";
 
 type GoldenRow = { query: string; tokens?: Array<{ start: number; end: number; kind: string; field?: string; negated?: boolean }>; error?: { start: number; end: number } };
 
@@ -11,6 +11,11 @@ function codePointOffset(text: string, offset: number) {
 
 /** BROWSER_REFUSALS are the golden table's refused queries that the browser refuses too, as it cannot split them. */
 const BROWSER_REFUSALS = ["(a:b", "a:b)", "\"unclosed"];
+
+// A word the server reserves and the browser does not know would be read as a tag's key here.
+it("reserves the words the server does", () => {
+  expect([...BUILTINS].sort()).toEqual(golden.words);
+});
 
 describe("tokenizeQuery", () => {
   // The golden table's offsets are characters (code points), as the server's are; the browser's are UTF-16.

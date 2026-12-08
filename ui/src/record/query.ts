@@ -42,8 +42,8 @@ type QueryProblem = { start: number; end: number; message: string };
 
 /**
  * BUILTINS are the reserved words of a query, the response's names for its figures and the two
- * fields once spelled with a dash, which the server refuses with the word to write; a tag with one
- * of these keys is written `"key":`.
+ * fields spelled with a dash, which the server refuses with the word to write; a tag with one
+ * of these keys is written `"key":`. The golden table's `words` are the server's list.
  */
 export const BUILTINS = [
   "path", "size", "file_size", "on_disk", "files", "modified", "registered", "refreshed", "refresh", "direct", "cost", "is", "has",

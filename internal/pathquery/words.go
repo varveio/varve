@@ -30,15 +30,15 @@ const (
 // one table of them, which the parser, ParseSort and TagField read. A
 // word that is not ready is reserved for a later version; direct is read
 // before the words are looked up. A response's name for a figure, and a
-// word once spelled with a dash, is refused with the word to write
-// instead. No word holds a dot, so a key with one is never reserved.
+// word spelled with a dash, is refused with the word to write instead.
+// No word holds a dot, so a key with one is never reserved.
 var builtins = map[string]struct {
 	kind  fieldKind
 	ready bool
 	// sort is the record's order by the field, "" for none.
 	sort    storage.PathQuerySortField
 	instead string
-	// dashed is a word the CLI once spelled with a dash.
+	// dashed is a word that spells its field with a dash.
 	dashed bool
 }{
 	"path":       {kind: fieldPath, ready: true, sort: storage.PathQuerySortPath},

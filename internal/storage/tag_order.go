@@ -59,8 +59,3 @@ func (a TagOrder) Compare(b TagOrder) int {
 
 	return strings.Compare(a.Text, b.Text)
 }
-
-// CompareTagValues orders two tag values as TagOrder.Compare does.
-func CompareTagValues(a, b string) int {
-	return NewTagOrder(a).Compare(NewTagOrder(b))
-}

@@ -16,7 +16,8 @@ type QueryRepository interface {
 	SearchPaths(context.Context, PathSearch) (PathSearchResult, error)
 }
 
-// PathFilter contains filters SQLite can apply without derived tag state.
+// PathFilter is what the rows of a query meet: the storages and place
+// they are in, and the conditions on each row.
 type PathFilter struct {
 	StorageIDs     []extid.StorageID
 	MatchNoStorage bool
@@ -245,7 +246,7 @@ const (
 	// bytes, a boolean as the string true or false, null without one.
 	PathQuerySortAttribute PathQuerySortField = "attribute"
 	// PathQuerySortTag orders by the effective value of the tag SortKey,
-	// as CompareTagValues does, null when no value of it applies.
+	// as TagOrder.Compare does, null when no value of it applies.
 	PathQuerySortTag PathQuerySortField = "tag"
 )
 

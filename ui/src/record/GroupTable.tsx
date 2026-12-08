@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useState } from "react";
 import { LocationLink } from "../components/LocationLink";
@@ -8,8 +8,8 @@ import { useOverflowsX } from "../lib/sticky";
 import type { RecordSearch } from "../navigation";
 import { Bar } from "../overview/charts";
 import { keyLeaf } from "./fields";
-import { additive, type Basis, COLUMN_VALUES_MAX, drilled, GROUP_COLUMNS, type GroupAnswer, groupTableQuery, type Grouping, measureLabel, measureText, measureTitle, measureValue, OTHER, otherText, storageMeasure, valueKey } from "./group";
-import type { PathGroupValue, RecordFilters } from "./model";
+import { additive, type Basis, COLUMN_VALUES_MAX, drilled, GROUP_COLUMNS, type GroupAnswer, type Grouping, measureLabel, measureText, measureTitle, measureValue, OTHER, otherText, storageMeasure, valueKey } from "./group";
+import type { PathGroupValue } from "./model";
 
 /** GroupSort is the table's order: by value, by the measure, or by paths, each either way. */
 type GroupSort = { by: "value" | "measure" | "paths"; desc: boolean };
@@ -77,14 +77,14 @@ function footnote(group: Grouping, { columns, rows }: GroupAnswer, shownColumns:
  * across the columns: the All row first, a bar per row for the measure, the header ordering the
  * rows. A value, or a cell, opens the list of its paths.
  */
-export function GroupTable({ basis, filters, group, hrefFor, search }: {
+export function GroupTable({ answer, basis, group, hrefFor, search }: {
+  /** The page's read of the table, which waits for what the page's filters wait for. */
+  answer: UseQueryResult<GroupAnswer | null>;
   basis: Basis;
-  filters: RecordFilters;
   group: Grouping;
   hrefFor(next: RecordSearch): string;
   search: RecordSearch;
 }) {
-  const answer = useQuery(groupTableQuery(filters, group));
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const scrolls = useOverflowsX(scroller);
   const [chosen, setSort] = useState<GroupSort>({ by: "measure", desc: true });

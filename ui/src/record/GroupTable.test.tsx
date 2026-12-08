@@ -1,10 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Grouping, PathGroup } from "./group";
+import { groupTableQuery, type Grouping, type PathGroup } from "./group";
 import { GroupTable } from "./GroupTable";
 import type { PathGroupValue } from "./model";
 
@@ -40,9 +40,10 @@ function renderTable(grouping: Grouping | ((setGrouping: (next: Grouping) => voi
   function Table() {
     const [chosen, setGrouping] = useState<Grouping>();
     const shown = chosen ?? (typeof grouping === "function" ? grouping(setGrouping) : grouping);
+    const answer = useQuery(groupTableQuery({ storageIDs: ["bk_1"] }, shown));
     return <>
       <button type="button" onClick={() => setGrouping({ ...shown, measure: { kind: "paths" } })}>Measure paths</button>
-      <GroupTable basis="length" filters={{ storageIDs: ["bk_1"] }} group={shown} hrefFor={() => "/"} search={{}} />
+      <GroupTable answer={answer} basis="length" group={shown} hrefFor={() => "/"} search={{}} />
     </>;
   }
   const root = createRootRoute({ component: Table });

@@ -322,10 +322,13 @@ func drainFilteredCandidatePaths(rows candidatePathRows, columns candidateColumn
 		}
 	}()
 
+	// Each row is scanned into the same values, which consider reads
+	// before the next row.
+	var path string
+	var values candidateValues
+	destinations := append([]any{&path}, columns.destinations(&values)...)
 	for rows.Next() {
-		var path string
-		var values candidateValues
-		if err := rows.Scan(append([]any{&path}, columns.destinations(&values)...)...); err != nil {
+		if err := rows.Scan(destinations...); err != nil {
 			return classify(err)
 		}
 		if err := consider(path, &values); err != nil {

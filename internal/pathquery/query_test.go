@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -21,11 +22,15 @@ import (
 // against too (ui/src/record/query.test.ts).
 const goldenPath = "../../api/v1/spec/api/filter-query.golden.json"
 
-var update = flag.Bool("update", false, "rewrite the tokens and filters of "+goldenPath)
+var update = flag.Bool("update", false, "rewrite the words, tokens and filters of "+goldenPath)
 
+// golden is the table: the reserved words of a query, sorted, which the
+// UI's list of them is checked against, and the queries. words is
+// checked, and rewritten by -update.
 type golden struct {
-	Now  time.Time   `json:"now"`
-	Rows []goldenRow `json:"rows"`
+	Now   time.Time   `json:"now"`
+	Words []string    `json:"words,omitempty"`
+	Rows  []goldenRow `json:"rows"`
 }
 
 // goldenRow is a query and what it means. query, error and paths are
@@ -54,9 +59,8 @@ type goldenToken struct {
 	Negated bool   `json:"negated,omitempty"`
 }
 
-// goldenFilter is how the server reads a query, in the names of the
-// filter members it once had; PathFilter.md says they are not wire
-// members.
+// goldenFilter is how the server reads a query: what it lowers to, under
+// the table's own names, which are not wire members.
 type goldenFilter struct {
 	Terms             []string                `json:"terms,omitempty"`
 	EffectiveTags     map[string][]string     `json:"effective_tags,omitempty"`
@@ -133,15 +137,20 @@ func readGolden(t testing.TB) golden {
 
 // TestQueryGolden checks each query of the shared table: where it is
 // refused, its top-level items, what it lowers to, and which paths it
-// matches.
+// matches; and the table's reserved words.
 func TestQueryGolden(t *testing.T) {
 	table := readGolden(t)
 	for index := range table.Rows {
 		row := &table.Rows[index]
 		t.Run(row.Query, func(t *testing.T) { checkGolden(t, table.Now, row) })
 	}
+	words := slices.Sorted(maps.Keys(builtins))
+	if !*update && !slices.Equal(words, table.Words) {
+		t.Errorf("the reserved words are %q, the table has %q", words, table.Words)
+	}
 
 	if *update {
+		table.Words = words
 		data, err := json.MarshalIndent(table, "", " ")
 		if err != nil {
 			t.Fatal(err)
@@ -162,7 +171,7 @@ func checkGolden(t *testing.T, now time.Time, row *goldenRow) {
 			t.Fatalf("got %v, want an *Error at %d..%d", err, row.Error.Start, row.Error.End)
 		}
 		if start, end := invalid.characters(row.Query); start != row.Error.Start || end != row.Error.End {
-			t.Errorf("refused at %d..%d (%s), want %d..%d", start, end, invalid.Message, row.Error.Start, row.Error.End)
+			t.Errorf("refused at %d..%d (%s), want %d..%d", start, end, invalid.message, row.Error.Start, row.Error.End)
 		}
 		return
 	}
@@ -201,14 +210,14 @@ func topTokens(t *testing.T, text string) []goldenToken {
 		t.Fatal(err)
 	}
 	if top.or {
-		start, _ := top.items[0].span()
-		_, end := top.items[len(top.items)-1].span()
+		start, _ := span(top.items[0])
+		_, end := span(top.items[len(top.items)-1])
 		return []goldenToken{{Start: characters(text, start), End: characters(text, end), Kind: "group"}}
 	}
 
 	var tokens []goldenToken
 	for _, item := range top.items {
-		byteStart, byteEnd := item.span()
+		byteStart, byteEnd := span(item)
 		start, end := characters(text, byteStart), characters(text, byteEnd)
 		switch item := item.(type) {
 		case *wordNode:
@@ -267,7 +276,7 @@ func lowered(query Query) *goldenFilter {
 		filter.ObservationStatus = append(filter.ObservationStatus, string(state))
 	}
 	if query.Condition != nil {
-		filter.Condition = query.Condition.String()
+		filter.Condition = printed(query.Condition)
 	}
 
 	return filter
@@ -365,7 +374,7 @@ func TestOtherDialectsPointToTheSyntax(t *testing.T) {
 	} {
 		_, err := Parse(test.query, time.Now())
 		var invalid *Error
-		if !errors.As(err, &invalid) || invalid.Message != test.message {
+		if !errors.As(err, &invalid) || invalid.message != test.message {
 			t.Errorf("%q: got %v, want %q", test.query, err, test.message)
 		}
 	}
@@ -392,7 +401,7 @@ func FuzzParse(f *testing.F) {
 		query, err := Parse(text, now)
 		if err == nil {
 			if query.Condition != nil {
-				_ = query.Condition.String()
+				_ = printed(query.Condition)
 				query.Condition.Matches(storage.ConditionRow{})
 			}
 			return
@@ -401,12 +410,12 @@ func FuzzParse(f *testing.F) {
 		if !errors.As(err, &invalid) {
 			t.Fatalf("%q: %T %v, want an *Error", text, err, err)
 		}
-		if invalid.Start == -1 && invalid.End == -1 {
+		if invalid.start == -1 && invalid.end == -1 {
 			return
 		}
-		start, end := invalid.Start, invalid.End
+		start, end := invalid.start, invalid.end
 		if start < 0 || start > end || end > len(text) || !runeBoundary(text, start) || !runeBoundary(text, end) {
-			t.Fatalf("%q: refused at %d..%d (%s)", text, start, end, invalid.Message)
+			t.Fatalf("%q: refused at %d..%d (%s)", text, start, end, invalid.message)
 		}
 	})
 }
@@ -431,7 +440,7 @@ func TestBuiltinWordPointsToTheTag(t *testing.T) {
 	} {
 		_, err := Parse(query, time.Now())
 		var invalid *Error
-		if !errors.As(err, &invalid) || invalid.Message != want {
+		if !errors.As(err, &invalid) || invalid.message != want {
 			t.Errorf("%s: got %v, want %q", query, err, want)
 		}
 	}
@@ -447,7 +456,7 @@ func TestRefreshedPointsToRefreshForAStateOnly(t *testing.T) {
 	} {
 		_, err := Parse(query, time.Now())
 		var invalid *Error
-		if !errors.As(err, &invalid) || invalid.Message != want {
+		if !errors.As(err, &invalid) || invalid.message != want {
 			t.Errorf("%s: got %v, want %q", query, err, want)
 		}
 	}

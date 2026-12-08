@@ -142,31 +142,19 @@ describe("record URL state", () => {
       "t.project": "varve",
     });
 
-    expect(legacy).toMatchObject({ sort: "size-desc", q: "project:varve" });
+    expect(legacy).toMatchObject({ sort: "size-desc" });
+    expect(legacy.q).toBeUndefined();
     expect(legacy).not.toHaveProperty("eph");
     // An old grouping spelling is not a `t:KEY` token, so it groups nothing.
     expect(legacy.group).toBeUndefined();
     expect(legacy).not.toHaveProperty("open");
     expect(legacy).not.toHaveProperty("rail");
-    expect(recordHref(legacy)).toBe("/?sort=size-desc&q=project%3Avarve");
-  });
-
-  it("folds the old attribute conditions into the query, and leaves out where", () => {
-    const search = parseRecordSearch(defaultParseSearch("?ahas=nextflow.latest-status&anot=error.message&a.task.exit-code=137%2C143&ar.task.realtime-s=60..3600&ar.cpu=..2&ar.mem=1..&where=size+%3E+1"));
-    expect(search.q).toBe("@task.exit-code:137,143 @task.realtime-s:>=60 @task.realtime-s:<3600 @cpu:<2 @mem:>=1 @nextflow.latest-status:* -@error.message:*");
-    expect(parseRecordSearch({ ...search, ahas: "nextflow.latest-status" }).q).toBe(search.q);
-    expect(search).not.toHaveProperty("where");
+    expect(recordHref(legacy)).toBe("/?sort=size-desc");
   });
 
   it("clears every filter, and keeps what the list shows and the inventory it reads", () => {
     const search = parseRecordSearch({ q: "env:prod", machine: "lab", refresh: "partial", "dt.owner": "ana", cols: "t:env", sort: "size-desc", view: "paths", inventory: "inv_1", group: "t:env", measure: "files" });
     expect(withoutFilters(search)).toEqual({ cols: "t:env", sort: "size-desc", view: "paths", inventory: "inv_1", group: "t:env", measure: "files" });
-  });
-
-  it("adds a legacy filter to a query joined by OR in parentheses, once", () => {
-    const search = parseRecordSearch({ q: "a:x OR b:y", "t.env": "prod" });
-    expect(search.q).toBe("(a:x OR b:y) env:prod");
-    expect(parseRecordSearch({ ...search, "t.env": "prod" }).q).toBe(search.q);
   });
 
   it("canonicalizes refresh state", () => {
@@ -228,45 +216,6 @@ describe("record URL state", () => {
 
   it("keeps column keys the router would otherwise read as JSON", () => {
     for (const key of ["2024", "true", "1e3", "task.exit-code"]) expect(reread(recordHref({ cols: key }, "/s/archive")).cols).toBe(key);
-  });
-});
-
-describe("legacy filter parameters", () => {
-  // Links and pinned views made before the query carried these; each address is read through the fold.
-  it.each([
-    [{ "t.project": "varve,search" }, "project:varve,search"],
-    [{ "t.color": "red%2Cblue,plain,50%252C" }, "color:\"red,blue\",plain,50%2C"],
-    [{ "t.size": "big" }, "\"size\":big"],
-    [{ "t.Bad": "x" }, undefined],
-    [{ tag: "project", value: "varve" }, "project:varve"],
-    [{ tag: "project", value: "old", "t.project": "new" }, "project:new"],
-    [{ missing: "owner,lifecycle" }, "-owner:* -lifecycle:*"],
-    [{ size: "10737418240.." }, "size:>=10GiB"],
-    [{ size: "1500..1048576" }, "size:>=1500 size:<1MiB"],
-    [{ size: "20..10" }, undefined],
-    [{ size: "9007199254740993.." }, undefined],
-    [{ registered: "7d" }, "registered:>=now-7d"],
-    [{ registered: "24h" }, "registered:>=now-24h"],
-    [{ refreshed: "within-24h" }, "refreshed:>=now-24h"],
-    [{ modified: "older-90d" }, "modified:<now-90d"],
-    [{ modified: "2026-01-01..2026-01-31" }, "modified:>=2026-01-01 modified:<=2026-01-31"],
-    [{ refreshed: "..2026-08-26" }, "refreshed:<=2026-08-26"],
-    [{ registered: "2026-02-30.." }, undefined],
-    [{ registered: "1y" }, undefined],
-    [{ since: "2026-08-30T11:15:00+02:00" }, "registered:>=2026-08-30T11:15:00+02:00"],
-    [{ since: "2026-08-30T09:15:00Z", registered: "7d" }, "registered:>=2026-08-30T09:15:00Z"],
-    [{ since: "2026-02-30T10:00:00Z" }, undefined],
-    [{ q: "atlas runs", "t.kind": "run", missing: "owner" }, "atlas runs kind:run -owner:*"],
-  ] as Array<[Record<string, unknown>, string | undefined]>)("folds %j into the query", (legacy, q) => {
-    const search = parseRecordSearch(legacy);
-    expect(search.q).toBe(q);
-    expect(Object.keys(search).filter((name) => search[name as keyof typeof search] !== undefined && name !== "q")).toEqual([]);
-  });
-
-  it("writes the folded query back, so a saved view is rewritten when next saved", () => {
-    const href = recordHref(parseRecordSearch({ view: "paths", "t.project": "varve", size: "1073741824..", modified: "older-30d" }), "/s/work");
-    expect(href).toBe("/s/work?view=paths&q=project%3Avarve+size%3A%3E%3D1GiB+modified%3A%3Cnow-30d");
-    expect(reread(href).q).toBe("project:varve size:>=1GiB modified:<now-30d");
   });
 });
 

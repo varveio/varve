@@ -1,27 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Path } from "../api/v1/paths";
-import { activeRecordFilterCount, formatSizeInput, parseSizeInput, pathFilter, recordPathQuery, rowFields, rowModifiedAt, sortRows, tagGroupQuery, withoutScopeRow, type RecordFilters, type RecordRow, type RowFields } from "./model";
-
-describe("size input", () => {
-  // The same cases as the CLI's TestParseSizeUnits, so both accept the same sizes.
-  it("reads the CLI's size forms", () => {
-    for (const [value, want] of [
-      ["0", 0], ["512", 512], ["512B", 512], ["1k", 1024], ["1KiB", 1024], ["1KB", 1000],
-      ["10G", 10 * 1024 ** 3], ["10 GiB", 10 * 1024 ** 3], ["10GB", 10e9], ["1.5T", 1.5 * 1024 ** 4], ["2P", 2 * 1024 ** 5],
-    ] as const) {
-      expect(parseSizeInput(value)).toBe(want);
-    }
-    for (const value of ["", "G", "1.G", "1e3", "-5", "8EiB", "99999P"]) {
-      expect(parseSizeInput(value)).toBeUndefined();
-    }
-  });
-
-  it("writes whole binary units back", () => {
-    expect(formatSizeInput(10 * 1024 ** 3)).toBe("10G");
-    expect(formatSizeInput(1024 ** 2)).toBe("1M");
-    expect(formatSizeInput(1500)).toBe("1500");
-  });
-});
+import { activeRecordFilterCount, pathFilter, recordPathQuery, rowFields, rowModifiedAt, sortRows, tagGroupQuery, withoutScopeRow, type RecordFilters, type RecordRow, type RowFields } from "./model";
 
 describe("modified time", () => {
   const exact = { bytes: 1, modified_at: "2026-09-01T00:00:00Z" };

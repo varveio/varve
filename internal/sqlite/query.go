@@ -278,7 +278,7 @@ type pathSelection struct {
 
 // selectPage pages the rows the query matches. When the query lists
 // attribute keys and has no group members to count them from, a page
-// without a value sort reads every match and keeps them in Matched.
+// that reads every match in Go keeps them in Matched.
 func selectPage(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery, grouped bool) (pathSelection, error) {
 	request.ListAttributeKeys = request.ListAttributeKeys && !grouped
 	switch {

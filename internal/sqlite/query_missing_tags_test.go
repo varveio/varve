@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -15,11 +14,10 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// TestQueryMissingTagsMatchesTheSQLCondition matches missing tags in Go as
-// the SQL condition appendTagMissingCondition does, over inherited and
-// nearer tags in a Filesystem and a Bucket, on every selection path: pages
-// and their cursors, totals, a value sort, a summary and groups.
-func TestQueryMissingTagsMatchesTheSQLCondition(t *testing.T) {
+// TestQueryMissingTags matches missing tags over inherited and nearer tags
+// in a Filesystem and a Bucket, on every selection path: pages and their
+// cursors, totals, a value sort, a summary and groups.
+func TestQueryMissingTags(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
@@ -70,20 +68,54 @@ func TestQueryMissingTagsMatchesTheSQLCondition(t *testing.T) {
 	}
 
 	for _, test := range []struct {
-		missing []string
-		tags    map[string][]string
-		under   *string
+		missing    []string
+		tags       map[string][]string
+		under      *string
+		bucket     []string
+		filesystem []string
 	}{
-		{missing: []string{"project"}},
-		{missing: []string{"team"}},
-		{missing: []string{"project", "team"}},
-		{missing: []string{"stage", "team"}},
-		{missing: []string{"team"}, tags: map[string][]string{"project": {"atlas", "beta"}}},
-		{missing: []string{"project"}, under: stringPointer("d")},
+		{
+			missing:    []string{"project"},
+			bucket:     []string{"", "a", "ab", "d/", "d/e/", "d/e/f"},
+			filesystem: []string{"", "ab", "d", "d/e", "d/e/f"},
+		},
+		{
+			missing:    []string{"team"},
+			bucket:     []string{"", "a", "a/", "a/b", "a/b/", "ab", "d/"},
+			filesystem: []string{"", "a", "a/b", "a/bc", "ab", "d"},
+		},
+		{
+			missing:    []string{"project", "team"},
+			bucket:     []string{"", "a", "ab", "d/"},
+			filesystem: []string{"", "ab", "d"},
+		},
+		{
+			missing:    []string{"stage", "team"},
+			bucket:     []string{"", "a/", "a/b", "a/b/", "ab", "d/"},
+			filesystem: []string{"", "a", "a/b", "a/bc", "d"},
+		},
+		{
+			missing:    []string{"team"},
+			tags:       map[string][]string{"project": {"atlas", "beta"}},
+			bucket:     []string{"a/", "a/b", "a/b/"},
+			filesystem: []string{"a", "a/b", "a/bc"},
+		},
+		{
+			missing:    []string{"project"},
+			under:      stringPointer("d"),
+			bucket:     []string{"d/", "d/e/", "d/e/f"},
+			filesystem: []string{"d", "d/e", "d/e/f"},
+		},
 	} {
 		name := fmt.Sprint(test.missing, test.tags, test.under)
 		filter := storage.PathFilter{TagsMissing: test.missing, Ancestor: test.under}
-		want := missingTagsBySQL(t, store, filter, test.tags)
+		var want []string
+		for _, path := range test.bucket {
+			want = append(want, bucket.String()+":"+path)
+		}
+		for _, path := range test.filesystem {
+			want = append(want, filesystem.String()+":"+path)
+		}
 
 		got := pagedMissing(t, store, storage.PathQuery{Filter: filter, Tags: test.tags, Limit: 2, SortField: storage.PathQuerySortPath})
 		if !reflect.DeepEqual(got, want) {
@@ -114,47 +146,6 @@ func TestQueryMissingTagsMatchesTheSQLCondition(t *testing.T) {
 			}
 		}
 	}
-}
-
-// missingTagsBySQL is every row filter and tags match, the missing tags
-// matched by the SQL condition, as storage:path in path order.
-func missingTagsBySQL(t *testing.T, store *Store, filter storage.PathFilter, tags map[string][]string) []string {
-	t.Helper()
-	tx, err := store.db.BeginTx(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	resources, err := selectedStorages(context.Background(), tx, filter)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var result []string
-	for _, resource := range resources {
-		var statement strings.Builder
-		statement.WriteString("SELECT path FROM paths WHERE storage_pk = ?")
-		arguments := []any{resource.StoragePK}
-		appendCandidateConditions(&statement, &arguments, resource, filter)
-		appendKindConditions(&statement, &arguments, resource.ID.Type, nil, tags)
-		appendPathOrder(&statement, false)
-		rows, err := tx.Query(statement.String(), arguments...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for rows.Next() {
-			var path string
-			if err := rows.Scan(&path); err != nil {
-				t.Fatal(err)
-			}
-			result = append(result, resource.ID.String()+":"+path)
-		}
-		if err := rows.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	return result
 }
 
 // pagedMissing follows query's cursor to its last page and checks that

@@ -43,7 +43,7 @@ type Query struct {
 	ReadsNow bool
 }
 
-// ParseQuery reads a query, with now as the time that now means in it.
+// Parse reads a query, with now as the time that now means in it.
 // An error is an *Error.
 func Parse(text string, now time.Time) (Query, error) {
 	top, err := parse(text)

@@ -1,11 +1,13 @@
 -- name: ListAttributesOfKeys :many
 SELECT
-  path,
-  key,
-  value_json
-FROM path_attributes
-WHERE storage_pk = sqlc.arg(storage_pk)
-  AND key IN (sqlc.slice('keys'));
+  attribute.path,
+  attribute.key,
+  attribute.value_json
+FROM json_each(sqlc.arg(paths)) AS member
+CROSS JOIN path_attributes AS attribute
+  ON attribute.storage_pk = sqlc.arg(storage_pk)
+  AND attribute.path = member.value
+WHERE attribute.key IN (sqlc.slice('keys'));
 
 -- name: CountAttributeKeys :many
 SELECT

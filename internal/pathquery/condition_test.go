@@ -164,7 +164,7 @@ func TestConditionHolds(t *testing.T) {
 	}
 	for _, test := range cases {
 		condition := newCondition([]node{test.node})
-		if got := condition.String(); got != test.printed {
+		if got := printed(condition); got != test.printed {
 			t.Errorf("printed %s, want %s", got, test.printed)
 		}
 		if got := test.node.holds(row); got != test.holds {
@@ -303,7 +303,7 @@ func TestQueryRefusesManyKeys(t *testing.T) {
 		}
 		_, err := Parse(strings.Join(terms, " "), time.Now())
 		var invalid *Error
-		if !errors.As(err, &invalid) || invalid.Start != -1 || !strings.Contains(invalid.Message, fmt.Sprintf("at most %d keys, not %d", maxKeys, maxKeys+1)) {
+		if !errors.As(err, &invalid) || invalid.start != -1 || !strings.Contains(invalid.message, fmt.Sprintf("at most %d keys, not %d", maxKeys, maxKeys+1)) {
 			t.Errorf("%v, %d keys: %v; want an *Error with no offsets", forms, maxKeys+1, err)
 		}
 	}
@@ -323,7 +323,7 @@ func TestConditionPrintsTagNumbersExactly(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}
-		if got := read.Condition.String(); got != want {
+		if got := printed(read.Condition); got != want {
 			t.Errorf("%s prints %q, want %q", query, got, want)
 		}
 	}

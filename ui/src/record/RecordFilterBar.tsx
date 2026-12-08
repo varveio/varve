@@ -72,7 +72,7 @@ export function tokenLabel(text: string, token: QueryToken) {
  * edited in the bar.
  */
 function tokenStep(token: QueryToken): FilterStep | undefined {
-  // A direct tag's term is edited in the bar until the tag step can show one.
+  // No picker step shows a direct tag's term, so it is edited in the bar.
   if (token.kind !== "term" || token.direct) return undefined;
   const { key, match, negated, on } = token;
   if (on === "builtin") return (key === "size" || key === "registered" || key === "refreshed" || key === "modified") && !negated ? { kind: key } : undefined;

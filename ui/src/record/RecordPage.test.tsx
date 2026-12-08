@@ -131,18 +131,6 @@ it("sends the URL's query as the filter's query, the filters outside it as its l
   expect((screen.getByRole("searchbox", { name: "Search and filter paths" }) as HTMLInputElement).value).toBe(query);
 });
 
-it("folds an earlier address's filter parameters into the query", async () => {
-  const { listQueries } = renderRecord({ href: "/?t.project=atlas&missing=owner&size=1024..&modified=older-90d&q=atlas+runs" });
-
-  await screen.findByText(/No paths match these filters|Registered paths/);
-  await waitFor(() => expect(listQueries().at(-1)?.filter).toEqual({ query: "atlas runs project:atlas -owner:* size:>=1KiB modified:<now-90d" }));
-  expect(screen.getByRole("button", { name: "Edit filter project: atlas" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Edit filter no owner" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Edit filter size ≥ 1.0 KiB" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Edit filter modified < now-90d" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Edit filter \"runs\"" })).toBeTruthy();
-});
-
 it("says the server's message under the bar and selects the part of the query at fault", async () => {
   const query = "a:😀 b OR c";
   renderRecord({ search: { q: query } });
@@ -638,6 +626,20 @@ it("groups the list by a tag key into one table, with the All row first and each
   await waitFor(() => expect(router.state.location.search).not.toHaveProperty("group"));
   expect(router.state.location.search).toMatchObject({ q: "project:atlas" });
   expect(await screen.findByRole("list", { name: "Registered path list" })).toBeTruthy();
+});
+
+it("reads a grouped table once, for the machine its filter names", async () => {
+  const { queries } = renderRecord({ search: { machine: "labbox", group: "t:project", measure: "paths" } });
+
+  await within(await screen.findByRole("table")).findByRole("rowheader", { name: "All" });
+  expect(queries.filter((query) => query.group_by?.includes("project")).map((query) => query.filter)).toEqual([{ machine: { id: labbox.id } }]);
+});
+
+it("says a grouped search cannot be read, and shows no table", async () => {
+  renderRecord({ search: { q: "atlas \\", group: "t:project", measure: "paths" } });
+
+  expect(await screen.findByText(/The search cannot be read/)).toBeTruthy();
+  expect(screen.queryByRole("table")).toBeNull();
 });
 
 it("reads each missing key as its own term, in the chips and the picker", async () => {

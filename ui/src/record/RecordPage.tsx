@@ -304,7 +304,6 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
   const queryProblemID = useId();
   const router = useRouter();
   const listHeading = useRef<HTMLHeadingElement>(null);
-  const toolbar = useRef<HTMLDivElement>(null);
   const [toolbarElement, setToolbarElement] = useState<HTMLDivElement | null>(null);
   const [toolbarMarker, setToolbarMarker] = useState<HTMLDivElement | null>(null);
   const [grid, setGrid] = useState<HTMLElement | null>(null);
@@ -401,7 +400,7 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
   const counted = group ? grouped : record;
 
   // The toolbar's key pickers open on keys already read, asked once the page has its figures.
-  usePrefetchKeys(filters, machineReady && counted.isSuccess);
+  usePrefetchKeys(scopeFilters, machineReady && counted.isSuccess);
 
   useEffect(() => storeVisit(visitAt), [visitAt]);
   useEffect(() => {
@@ -471,7 +470,7 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
       if (!heading) return;
       heading.focus({ preventScroll: true });
       // The list starts below the sticky toolbar, which covers the top of the page.
-      heading.style.scrollMarginTop = `${toolbar.current?.offsetHeight ?? 0}px`;
+      heading.style.scrollMarginTop = `${toolbarElement?.offsetHeight ?? 0}px`;
       heading.scrollIntoView?.({ block: "start" });
     });
   }
@@ -578,13 +577,14 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
   // Every loaded row is shown, so the footer says how much of the total that is.
   const qualification = !pending && !loadError && partialIndex;
   const listMessage = (content: ReactNode, alert = false) => <div className="record-message panel" role={alert ? "alert" : undefined}>{content}</div>;
+  const unreadable = (queryFailure || barProblem) && listMessage(<>The search cannot be read, so no paths are listed. <Button variant="ghost" onClick={() => void navigate(withQuery(search, ""))}>Clear the search</Button></>);
   const canLoadMore = !pending && !loadError && Boolean(nextCursor);
   const inspected = inspector.row ? storageByID.get(inspector.row.storage_id) : undefined;
 
   return <div data-testid="record-home" className="record-home min-w-0 w-full" style={{ "--record-toolbar-height": `${bar.height}px` } as CSSProperties}>
     <div aria-hidden className="sticky-marker" ref={setToolbarMarker} />
     {/* Outside the grid, which scrolls sideways, so it stays at the top while the list scrolls; edged once stuck. */}
-    <div className="record-toolbar" data-stuck={bar.stuck || undefined} ref={(element) => { toolbar.current = element; setToolbarElement(element); }}>
+    <div className="record-toolbar" data-stuck={bar.stuck || undefined} ref={setToolbarElement}>
       <RecordFilterBar
         sortMenu={<>
           <GroupByMenu filters={filters} group={group} onChange={(rows, across) => void navigate(withGrouping(search, rows, across))} />
@@ -603,14 +603,14 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
         </>}
       />
     </div>
-    {group ? <GroupTable basis={hasFilesystems && !hasBuckets ? "allocated" : "length"} filters={filters} group={group} hrefFor={(next) => recordHref(next, base)} search={search} />
+    {group ? unreadable || <GroupTable answer={grouped} basis={hasFilesystems && !hasBuckets ? "allocated" : "length"} group={group} hrefFor={(next) => recordHref(next, base)} search={search} />
       // The column headings stick under the toolbar while the list fits; a list wider than the page scrolls sideways instead.
       : <section aria-labelledby="registered-paths-heading" data-testid="record-grid" className="path-list-grid" data-scrolls={gridScrolls || undefined} ref={setGrid} style={pathListStyle(columns)}>
       <div data-testid="record-list-panel" className="path-subgrid path-list-panel">
         <h2 className="visually-hidden" id="registered-paths-heading" ref={listHeading} tabIndex={-1}>Registered paths</h2>
         <PathListHeader bandProps={{ "data-has-next-page": Boolean(nextCursor), "data-loaded-count": rows.length, "data-testid": "record-header-band", "data-total": total }} columns={columns} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} sort={{ disabled: () => false, onSelect: selectHeaderSort, selected: headerSort }} />
         {pending ? <LoadingRows display={display} />
-          : queryFailure || barProblem ? listMessage(<>The search cannot be read, so no paths are listed. <Button variant="ghost" onClick={() => void navigate(withQuery(search, ""))}>Clear the search</Button></>)
+          : unreadable ? unreadable
           : loadError ? listMessage(<>The registered record could not be loaded. <Button variant="ghost" onClick={retryRecord}>Retry</Button></>, true)
             : rows.length === 0 ? listMessage(<><p>{hasAnyFilters ? <>No paths match these filters. <Button onClick={clearFilters} variant="ghost">Clear all</Button></> : scope ? "Nothing is registered under this path." : "No registered paths yet."}</p>{!hasAnyFilters && !scope && storage.data?.length === 0 && <p>Run <code>{FIRST_FILESYSTEM_COMMAND}</code>, ask your agent to register meaningful output, or use the varve-survey skill for an existing full machine.</p>}</>)
               : <><AllRow columns={columns} filters={filters} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} total={total} />

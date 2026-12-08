@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { descending, sizeLabel } from "../overview/cost";
 import { recordDirectTagFilters, withQuery, withRecordDirectTags, type RecordSearch } from "../navigation";
-import { formatSizeInput, modifiedPresetChoices, parseSizeInput, refreshChoices, refreshedPresetChoices, registeredPresetChoices, sizePresetChoices, withoutScopeRow, type PathGroupValue, type RecordFilters, type RefreshState, type ScopeRow, type SizeRange, type WindowChoice } from "./model";
+import { modifiedPresetChoices, refreshChoices, refreshedPresetChoices, registeredPresetChoices, sizePresetChoices, withoutScopeRow, type PathGroupValue, type RecordFilters, type RefreshState, type ScopeRow, type SizeRange, type WindowChoice } from "./model";
 import { KeyPicker, type KeyOption } from "./KeyPicker";
 import { recordKeys, tagGroupReadQuery } from "./reads";
 import { attributeKeysQuery, useKeys } from "./useKeys";
@@ -396,7 +396,7 @@ function RegisteredStep({ onNavigate, previousVisitAt, search }: { onNavigate(ne
   />;
 }
 
-/** SizeStep chooses one observed-size bound, `size:>=10GiB size:<1TiB`; custom bounds accept the CLI's size forms. */
+/** SizeStep chooses one observed-size bound, `size:>=10GiB size:<1TiB`; custom bounds are read and written as the query's sizes. */
 function SizeStep({ onNavigate, search }: { onNavigate(next: RecordSearch): void; search: RecordSearch }) {
   const groupName = useId();
   const query = search.q ?? "";
@@ -408,11 +408,11 @@ function SizeStep({ onNavigate, search }: { onNavigate(next: RecordSearch): void
   const range: SizeRange | undefined = terms.length && terms.length === lows.slice(0, 1).length + highs.slice(0, 1).length ? { gte: bytes(lows[0], ">="), lt: bytes(highs[0], "<") } : undefined;
   const preset = sizePresetChoices.find((choice) => range && choice.range.gte === range.gte && choice.range.lt === range.lt);
   const [customOpen, setCustomOpen] = useState(Boolean(terms.length && !preset));
-  const [atLeast, setAtLeast] = useState(range?.gte === undefined ? "" : formatSizeInput(range.gte));
-  const [under, setUnder] = useState(range?.lt === undefined ? "" : formatSizeInput(range.lt));
+  const [atLeast, setAtLeast] = useState(range?.gte === undefined ? "" : sizeText(range.gte));
+  const [under, setUnder] = useState(range?.lt === undefined ? "" : sizeText(range.lt));
   const custom = customOpen || Boolean(terms.length && !preset);
-  const gte = atLeast.trim() ? parseSizeInput(atLeast) : undefined;
-  const lt = under.trim() ? parseSizeInput(under) : undefined;
+  const gte = atLeast.trim() ? sizeBytes(atLeast.trim()) : undefined;
+  const lt = under.trim() ? sizeBytes(under.trim()) : undefined;
   const invalidAtLeast = Boolean(atLeast.trim()) && gte === undefined;
   const invalidUnder = Boolean(under.trim()) && lt === undefined;
   const outOfOrder = gte !== undefined && lt !== undefined && gte >= lt;
@@ -441,7 +441,7 @@ function SizeStep({ onNavigate, search }: { onNavigate(next: RecordSearch): void
     write({ gte, lt });
   }
 
-  const sizeField = (fieldLabel: string, value: string, setValue: (next: string) => void, invalid: boolean, placeholder: string) => <LabeledInput label={fieldLabel} error={invalid ? "Use a size such as 500M or 10G" : fieldLabel === "Under" && outOfOrder ? "Must be above At least" : undefined} onBlur={applyCustom} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyCustom(); }} placeholder={placeholder} value={value} />;
+  const sizeField = (fieldLabel: string, value: string, setValue: (next: string) => void, invalid: boolean, placeholder: string) => <LabeledInput label={fieldLabel} error={invalid ? "Use a size such as 500MiB or 10GiB" : fieldLabel === "Under" && outOfOrder ? "Must be above At least" : undefined} onBlur={applyCustom} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyCustom(); }} placeholder={placeholder} value={value} />;
 
   return <div aria-label="Size" role="radiogroup" className="filter-options">
     <ChoiceRadio name={groupName} checked={!terms.length && !custom} label="Any size" onClick={() => choose(undefined)} />
@@ -454,8 +454,8 @@ function SizeStep({ onNavigate, search }: { onNavigate(next: RecordSearch): void
     <ChoiceRadio name={groupName} checked={custom} label="Custom range…" onClick={openCustom} />
     {custom && <>
       <div className="filter-range">
-        {sizeField("At least", atLeast, setAtLeast, invalidAtLeast, "e.g. 10G")}
-        {sizeField("Under", under, setUnder, invalidUnder, "e.g. 1T")}
+        {sizeField("At least", atLeast, setAtLeast, invalidAtLeast, "e.g. 10GiB")}
+        {sizeField("Under", under, setUnder, invalidUnder, "e.g. 1TiB")}
       </div>
       <p className="filter-note">K, M, G, T are powers of 1024; KB, MB, GB, TB of 1000.</p>
     </>}

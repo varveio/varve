@@ -10,7 +10,7 @@ import (
 
 func TestCompareTagValues(t *testing.T) {
 	values := []string{"b", "16", "1.0", "A", "-3", "1", "2", "1e1", "a", "", "0x10", ".5"}
-	slices.SortFunc(values, CompareTagValues)
+	slices.SortFunc(values, compareTagValues)
 	want := []string{"-3", ".5", "1", "1.0", "2", "1e1", "16", "", "0x10", "A", "a", "b"}
 	if !slices.Equal(values, want) {
 		t.Errorf("sorted = %q, want %q", values, want)
@@ -32,11 +32,15 @@ func TestCompareTagValuesExactly(t *testing.T) {
 		{"-9223372036854775809", "-9223372036854775808"},
 		{"1e-400", "2e-400"},
 	} {
-		if order := CompareTagValues(pair[0], pair[1]); order >= 0 {
-			t.Errorf("CompareTagValues(%s, %s) = %d, want less", pair[0], pair[1], order)
+		if order := compareTagValues(pair[0], pair[1]); order >= 0 {
+			t.Errorf("compareTagValues(%s, %s) = %d, want less", pair[0], pair[1], order)
 		}
-		if order := CompareTagValues(pair[1], pair[0]); order <= 0 {
-			t.Errorf("CompareTagValues(%s, %s) = %d, want more", pair[1], pair[0], order)
+		if order := compareTagValues(pair[1], pair[0]); order <= 0 {
+			t.Errorf("compareTagValues(%s, %s) = %d, want more", pair[1], pair[0], order)
 		}
 	}
+}
+
+func compareTagValues(a, b string) int {
+	return NewTagOrder(a).Compare(NewTagOrder(b))
 }

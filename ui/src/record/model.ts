@@ -241,35 +241,6 @@ export const sizePresetChoices: Array<{ label: string; range: SizeRange }> = [
   { label: "Under 1 MiB", range: { lt: kibibyte ** 2 } },
 ];
 
-// Size units follow the CLI's --min-size: a bare letter or an IEC suffix is a power of
-// 1024, and an SI suffix such as KB is a power of 1000.
-const sizeUnits: Record<string, number> = {
-  "": 1, b: 1,
-  k: kibibyte, kib: kibibyte, kb: 1e3,
-  m: kibibyte ** 2, mib: kibibyte ** 2, mb: 1e6,
-  g: gibibyte, gib: gibibyte, gb: 1e9,
-  t: kibibyte ** 4, tib: kibibyte ** 4, tb: 1e12,
-  p: kibibyte ** 5, pib: kibibyte ** 5, pb: 1e15,
-};
-
-/** parseSizeInput reads a byte count such as 512, 1.5G, 10GiB, or 100KB, as `varve find --min-size` does. */
-export function parseSizeInput(value: string): number | undefined {
-  const match = /^([0-9]+(?:\.[0-9]+)?)\s*([A-Za-z]*)$/.exec(value.trim());
-  const multiplier = match ? sizeUnits[match[2].toLowerCase()] : undefined;
-  if (!match || multiplier === undefined) return undefined;
-
-  const bytes = Math.round(Number(match[1]) * multiplier);
-  return Number.isSafeInteger(bytes) ? bytes : undefined;
-}
-
-/** formatSizeInput writes bytes in the largest binary unit that keeps them whole, such as 10G. */
-export function formatSizeInput(bytes: number) {
-  for (const [unit, size] of [["P", kibibyte ** 5], ["T", kibibyte ** 4], ["G", gibibyte], ["M", kibibyte ** 2], ["K", kibibyte]] as const) {
-    if (bytes >= size && bytes % size === 0) return `${bytes / size}${unit}`;
-  }
-  return String(bytes);
-}
-
 const axisOrder = ["kind", ...primaryTagKeys.filter((key) => key !== "kind")];
 
 /** activeRecordFilterCount counts the filters a URL holds: each item of its query, and each structured value. */

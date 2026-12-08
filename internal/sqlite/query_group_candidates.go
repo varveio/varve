@@ -69,13 +69,21 @@ WHERE storage_pk = ?`)
 	return rows, classify(err)
 }
 
-// scanGroupCandidate reads one candidate row, and the cursor's further
-// columns into extra.
-func scanGroupCandidate(rows groupCandidateRows, resourceType extid.Type, extra ...any) (groupCandidate, error) {
-	var candidate groupCandidate
-	var row sqlcgen.GetRegisteredPathRow
-	destinations := []any{
-		&candidate.Path,
+// groupCandidateScan reads the rows of a cursor of group candidates, each
+// into the same row.
+type groupCandidateScan struct {
+	path         string
+	row          sqlcgen.GetRegisteredPathRow
+	destinations []any
+}
+
+// newGroupCandidateScan scans a candidate's own columns, and the cursor's
+// further columns into extra.
+func newGroupCandidateScan(extra ...any) *groupCandidateScan {
+	scan := &groupCandidateScan{}
+	row := &scan.row
+	scan.destinations = append([]any{
+		&scan.path,
 		&row.RegisteredAt,
 		&row.UpdatedAt,
 		&row.ObservationSource,
@@ -100,16 +108,20 @@ func scanGroupCandidate(rows groupCandidateRows, resourceType extid.Type, extra 
 		&row.UnreadEntriesOnly,
 		&row.VersionInventoryID,
 		&row.VersionManifestSha256,
-	}
-	if err := rows.Scan(append(destinations, extra...)...); err != nil {
+	}, extra...)
+
+	return scan
+}
+
+// next reads the cursor's current row as a candidate.
+func (scan *groupCandidateScan) next(rows groupCandidateRows, resourceType extid.Type) (groupCandidate, error) {
+	if err := rows.Scan(scan.destinations...); err != nil {
 		return groupCandidate{}, classify(err)
 	}
-	record, err := pathRecordFromRow(extid.StorageID{ID: extid.ID{Type: resourceType}}.Owner(), candidate.Path, row)
+	record, err := pathRecordFromRow(extid.StorageID{ID: extid.ID{Type: resourceType}}.Owner(), scan.path, scan.row)
 	if err != nil {
 		return groupCandidate{}, err
 	}
-	candidate.RegisteredAt = record.RegisteredAt
-	candidate.Observation = record.Observation
 
-	return candidate, nil
+	return groupCandidate{Path: scan.path, RegisteredAt: record.RegisteredAt, Observation: record.Observation}, nil
 }

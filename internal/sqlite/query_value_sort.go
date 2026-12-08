@@ -79,6 +79,16 @@ func selectPathsBySortKey(ctx context.Context, tx *sql.Tx, resources []selectedS
 		if err != nil {
 			return pathSelection{}, err
 		}
+		result.Total = selection.Total
+		if result.Total == 0 {
+			if request.ListAttributeKeys {
+				result.Matched = []pathPair{}
+			}
+			return result, nil
+		}
+		if request.ListAttributeKeys {
+			result.Matched = selection.Pairs
+		}
 		matched = make([]string, len(selection.Pairs))
 		for index, pair := range selection.Pairs {
 			matched[index] = strconv.FormatInt(pair.StoragePK, 10) + "/" + pair.Path
@@ -93,12 +103,12 @@ func selectPathsBySortKey(ctx context.Context, tx *sql.Tx, resources []selectedS
 	if matched != nil {
 		population.WriteString("\n    AND paths.storage_pk || '/' || paths.path IN (SELECT value FROM json_each(?))")
 		populationArguments = append(populationArguments, jsonArgument(matched))
-	}
-
-	// sqlc cannot express the dynamically composed population filter.
-	countStatement := "SELECT count(*)\nFROM " + population.String()
-	if err := tx.QueryRowContext(ctx, countStatement, populationArguments...).Scan(&result.Total); err != nil {
-		return pathSelection{}, classify(err)
+	} else {
+		// sqlc cannot express the dynamically composed population filter.
+		countStatement := "SELECT count(*)\nFROM " + population.String()
+		if err := tx.QueryRowContext(ctx, countStatement, populationArguments...).Scan(&result.Total); err != nil {
+			return pathSelection{}, classify(err)
+		}
 	}
 
 	statement, arguments := sortPageStatement(ranked, request, population.String(), populationArguments)
@@ -230,8 +240,7 @@ func newSortResource(resource selectedStorage) sortResource {
 }
 
 // appendSortKindConditions writes the conditions of the resources of one
-// kind: the ancestor, the filter's path for a resource without a scope, and
-// the conditions whose above rule depends on the kind.
+// kind: the ancestor, and the filter's path for a resource without a scope.
 func appendSortKindConditions(statement *strings.Builder, arguments *[]any, kind extid.Type, request storage.PathQuery) {
 	filter := request.Filter
 	statement.WriteString("(resource.resource_kind = ?")
@@ -243,7 +252,6 @@ func appendSortKindConditions(statement *strings.Builder, arguments *[]any, kind
 		appendResourceConditions(statement, arguments, unscoped, storage.PathFilter{Path: path})
 		statement.WriteString("))")
 	}
-	appendKindConditions(statement, arguments, kind, filter.TagsMissing, request.Tags)
 	statement.WriteString(")")
 }
 

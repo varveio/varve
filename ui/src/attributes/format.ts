@@ -5,7 +5,7 @@ import { formatBytes } from "../paths/metrics";
 import { exactTime } from "../paths/RelativeTime";
 import { isReservedKey } from "../record/useKeys";
 import { keyLeaf, keySuffix, numberText } from "../record/fields";
-import { formatSizeInput, parseSizeInput } from "../record/model";
+import { sizeBytes, sizeText } from "../record/query";
 
 /**
  * Attributes are shown by one rule everywhere: list cells, totals, the header facts and Details.
@@ -99,7 +99,7 @@ function durationInput(seconds: number) {
 export type BoundInput = { value: number | string } | { problem: string };
 
 /**
- * parseAttributeBound reads a typed range end by the key's suffix: a size for `-bytes` (`10G`), a
+ * parseAttributeBound reads a typed range end by the key's suffix: a size for `-bytes` (`10GiB`), a
  * duration for `-s`, `-ms` and `-hours` (`2h`, `90s`; a bare number is in the key's own unit), else
  * a number. Text that is none of these is compared as text, as ISO dates are, unless the key holds
  * only numbers (`numbersOnly`).
@@ -109,8 +109,8 @@ export function parseAttributeBound(key: string, text: string, numbersOnly: bool
   const plain = numberText(trimmed);
   const unit = keyUnit(key);
   if (unit === "bytes") {
-    const bytes = plain ?? parseSizeInput(trimmed);
-    return bytes === undefined ? { problem: "Use a size such as 500M or 10G" } : { value: bytes };
+    const bytes = plain ?? sizeBytes(trimmed);
+    return bytes === undefined ? { problem: "Use a size such as 500MiB or 10GiB" } : { value: bytes };
   }
   if (unit === "seconds" || unit === "milliseconds" || unit === "hours") {
     const seconds = parseDuration(trimmed);
@@ -122,11 +122,11 @@ export function parseAttributeBound(key: string, text: string, numbersOnly: bool
   return numbersOnly ? { problem: "Enter a number" } : { value: trimmed };
 }
 
-/** formatAttributeBound writes a range end back as it would be typed: `10G`, `2h`, or the number or text itself. */
+/** formatAttributeBound writes a range end back as it would be typed: `10GiB`, `2h`, or the number or text itself. */
 export function formatAttributeBound(key: string, value: number | string): string {
   if (typeof value === "string") return value;
   const unit = keyUnit(key);
-  if (unit === "bytes") return formatSizeInput(value);
+  if (unit === "bytes") return sizeText(value);
   if (unit === "seconds") return durationInput(value);
   if (unit === "milliseconds") return Number.isInteger(value / 1000) ? durationInput(value / 1000) : String(value);
   return String(value);

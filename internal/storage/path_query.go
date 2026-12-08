@@ -30,8 +30,8 @@ const OwnContentsTag = contentsTag
 // CheckReadKey refuses a key a request reads or filters by when it is
 // outside the key grammar. Reading a key that begins varve. is allowed.
 func CheckReadKey(key string) error {
-	if !keyGrammar.MatchString(key) || len(key) > maxKeyLength {
-		return apierr.New(apierr.CodeInvalidKey, fmt.Sprintf(`"%s" is not a key: a key is at most %d lowercase letters, digits, '.', '_' and '-', starting with a letter or digit`, key, maxKeyLength), map[string]any{
+	if !keyGrammar.MatchString(key) || len(key) > MaxKeyLength {
+		return apierr.New(apierr.CodeInvalidKey, fmt.Sprintf(`"%s" is not a key: a key is at most %d lowercase letters, digits, '.', '_' and '-', starting with a letter or digit`, key, MaxKeyLength), map[string]any{
 			"key":    key,
 			"reason": "grammar",
 		})

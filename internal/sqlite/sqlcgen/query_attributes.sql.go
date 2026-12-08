@@ -71,17 +71,20 @@ func (q *Queries) CountAttributeKeys(ctx context.Context, arg CountAttributeKeys
 
 const listAttributesOfKeys = `-- name: ListAttributesOfKeys :many
 SELECT
-  path,
-  key,
-  value_json
-FROM path_attributes
-WHERE storage_pk = ?1
-  AND key IN (/*SLICE:keys*/?)
+  attribute.path,
+  attribute.key,
+  attribute.value_json
+FROM json_each(?1) AS member
+CROSS JOIN path_attributes AS attribute
+  ON attribute.storage_pk = ?2
+  AND attribute.path = member.value
+WHERE attribute.key IN (/*SLICE:keys*/?)
 `
 
 type ListAttributesOfKeysParams struct {
-	StoragePk int64    `db:"storage_pk"`
-	Keys      []string `db:"keys"`
+	Paths     interface{} `db:"paths"`
+	StoragePk int64       `db:"storage_pk"`
+	Keys      []string    `db:"keys"`
 }
 
 type ListAttributesOfKeysRow struct {
@@ -93,6 +96,7 @@ type ListAttributesOfKeysRow struct {
 func (q *Queries) ListAttributesOfKeys(ctx context.Context, arg ListAttributesOfKeysParams) ([]ListAttributesOfKeysRow, error) {
 	query := listAttributesOfKeys
 	var queryParams []interface{}
+	queryParams = append(queryParams, arg.Paths)
 	queryParams = append(queryParams, arg.StoragePk)
 	if len(arg.Keys) > 0 {
 		for _, v := range arg.Keys {

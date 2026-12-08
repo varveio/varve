@@ -1,6 +1,4 @@
 import { KEY, validKey } from "./record/fields";
-import type { SizeRange } from "./record/model";
-import { quoteValue, sizeText, tagField, tokenizeQuery, valuesTerm, withTerm } from "./record/query";
 
 /**
  * LocationView names a location page's view. Every link the app builds names one; a bare
@@ -68,7 +66,8 @@ export function parseRecordSearch(search: Record<string, unknown>): RecordSearch
   const result: RecordSearch = {
     machine: text(search.machine),
     path: storage?.length === 1 ? text(search.path) : undefined,
-    q: foldedQuery(search),
+    // The router reads `q=2024` as a number; the query is kept as its text.
+    q: text(scalarText(search.q)),
     refresh: canonicalRefresh(search.refresh),
     sort: recordSort(sort) ?? contentsSort(sort) ?? (parseAttributeSort(sort) ? sort as AttributeSort : undefined),
     source: search.source === "live" ? "live" : undefined,
@@ -94,95 +93,6 @@ export function parseRecordSearch(search: Record<string, unknown>): RecordSearch
   }
 
   return result;
-}
-
-/**
- * foldedQuery is the query an address asks: its `q`, with the legacy filter parameters it carries
- * written after it as terms. The router may read an address again with what it read the first
- * time merged in, so a term the query already holds is not added again.
- */
-function foldedQuery(search: Record<string, unknown>) {
-  // The router reads `q=2024` as a number; the query is kept as its text.
-  const query = typeof scalarText(search.q) === "string" ? scalarText(search.q) as string : "";
-  const held = new Set(tokenizeQuery(query).tokens.map((token) => query.slice(token.start, token.end)));
-  const text = legacyTerms(search).filter((term) => !held.has(term)).reduce(withTerm, query);
-  return text.trim() ? text : undefined;
-}
-
-/**
- * legacyTerms are the filters earlier addresses carried as parameters, written as query terms:
- * `t.KEY=a,b` is `KEY:a,b`, `missing=K` is `-K:*`, `size=lo..hi` is `size:>=lo size:<hi`, a time
- * window is `modified:<now-90d` or `registered:>=now-7d`, `since` is `registered:>=INSTANT`, and
- * the attribute conditions `a.KEY`, `ar.KEY`, `ahas` and `anot` are `@KEY:v`, `@KEY:>=lo @KEY:<hi`,
- * `@KEY:*` and `-@KEY:*`.
- * Every address is read through it, so links and pinned views made before the query keep their
- * meaning, and are written anew in the query's terms when next saved. A window's `from..to` named
- * days in the browser's time zone; a query's date is a day in UTC, so such a link now names the
- * UTC days. A parameter the query cannot say is left out, as it was ignored or refused before: a
- * key outside the key grammar, a window or size not in its form, and `where`, which is no longer read.
- */
-function legacyTerms(search: Record<string, unknown>): string[] {
-  const terms: string[] = [];
-  const tagTerm = (key: string, value: unknown) => {
-    // The router reads `t.KEY=2024` as a number, and a repeated parameter as a list.
-    const values = (Array.isArray(value) ? value : [value]).map(scalarText).flatMap((item) => typeof item === "string" ? item.split(",") : []).filter(Boolean).map(decodeTagValue);
-    if (validKey(key) && values.length) terms.push(valuesTerm(tagField(key), values));
-  };
-  for (const [name, value] of Object.entries(search)) if (name.startsWith("t.")) tagTerm(name.slice(2), value);
-  if (typeof search.tag === "string" && !(`t.${search.tag}` in search)) tagTerm(search.tag, search.value);
-  for (const key of typeof search.missing === "string" ? search.missing.split(",") : []) {
-    if (validKey(key)) terms.push(`-${tagField(key)}:*`);
-  }
-  // Attribute conditions: `a.KEY=v1,v2`, `ar.KEY=lo..hi`, and key lists `ahas` and `anot`.
-  for (const [name, raw] of Object.entries(search)) {
-    const value = scalarText(raw);
-    if (typeof value !== "string") continue;
-    if (name.startsWith("a.") && validKey(name.slice(2))) {
-      const values = value.split(",").filter(Boolean).map(decodeTagValue);
-      if (values.length) terms.push(valuesTerm(`@${name.slice(2)}`, values));
-    }
-    const range = name.startsWith("ar.") && validKey(name.slice(3)) ? /^(.*?)\.\.(.*)$/.exec(value) : null;
-    if (range?.[1]) terms.push(`@${name.slice(3)}:>=${quoteValue(range[1])}`);
-    if (range?.[2]) terms.push(`@${name.slice(3)}:<${quoteValue(range[2])}`);
-  }
-  for (const [name, negated] of [["ahas", ""], ["anot", "-"]] as const) {
-    const keys = scalarText(search[name]);
-    for (const key of typeof keys === "string" ? keys.split(",") : []) if (validKey(key)) terms.push(`${negated}@${key}:*`);
-  }
-
-  const size = parseSizeRange(search.size);
-  if (size?.gte !== undefined) terms.push(`size:>=${sizeText(size.gte)}`);
-  if (size?.lt !== undefined) terms.push(`size:<${sizeText(size.lt)}`);
-
-  const since = validRFC3339Instant(search.since);
-  if (since) terms.push(`registered:>=${since}`);
-  for (const field of ["registered", "refreshed", "modified"] as const) {
-    if (field === "registered" && since) continue;
-    const value = search[field];
-    const relative = typeof value === "string" ? /^(within-|older-)?(\d{1,4}[hd])$/.exec(value) : null;
-    if (relative) {
-      terms.push(`${field}:${relative[1] === "older-" ? "<" : ">="}now-${relative[2]}`);
-      continue;
-    }
-    const range = parseDateRange(value);
-    if (range?.from) terms.push(`${field}:>=${range.from}`);
-    if (range?.to) terms.push(`${field}:<=${range.to}`);
-  }
-
-  return terms;
-}
-
-/** parseDateRange reads `from..to` with inclusive dates, either side optional. */
-function parseDateRange(value: unknown): { from?: string; to?: string } | undefined {
-  const match = typeof value === "string" ? /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/.exec(value) : null;
-  if (!match) return undefined;
-
-  const [, from, to] = match;
-  if (!from && !to) return undefined;
-  if ((from && !validCalendarDate(from)) || (to && !validCalendarDate(to))) return undefined;
-  if (from && to && from > to) return undefined;
-
-  return { from, to };
 }
 
 /** scalarText is a number or boolean the router read from the URL as its text, and anything else as it is. */
@@ -353,15 +263,15 @@ export function overviewState(search: RecordSearch): RecordSearch {
   return { ...filters, inventory: search.inventory, measure: search.measure, view: "overview" };
 }
 
-/** pathsState keeps what Registered paths carries while walking up: the view, its search, filters and sort. */
 /**
- * withoutFilters is a location's search with every filter cleared, its query, machine and legacy
- * filters: what it shows and how, and the inventory it reads, are kept.
+ * withoutFilters is a location's search with every filter cleared, its query, its machine and the
+ * filters outside the query: what it shows and how, and the inventory it reads, are kept.
  */
 export function withoutFilters(search: RecordSearch): RecordSearch {
   return { across: search.across, cols: search.cols, group: search.group, inventory: search.inventory, measure: search.measure, sort: search.sort, view: search.view };
 }
 
+/** pathsState keeps what Registered paths carries while walking up: the view, its search, filters and sort. */
 export function pathsState(search: RecordSearch): RecordSearch {
   const kept = Object.fromEntries(Object.entries(search).filter(([name]) => !name.startsWith("o.") && name !== "source"));
 
@@ -417,28 +327,6 @@ function canonicalRefresh(value: unknown): string | undefined {
   const selected = new Set(values.map((item) => item.trim()));
   const canonical = refreshOrder.filter((item) => selected.has(item));
   return canonical.length ? canonical.join(",") : undefined;
-}
-
-/** parseSizeRange reads a legacy `size`, `gte..lt` in whole bytes, either side optional and at least one set. */
-function parseSizeRange(value: unknown): SizeRange | undefined {
-  if (typeof value !== "string") return undefined;
-
-  const match = /^(\d{1,16})?\.\.(\d{1,16})?$/.exec(value);
-  if (!match || (!match[1] && !match[2])) return undefined;
-
-  const gte = match[1] ? Number(match[1]) : undefined;
-  const lt = match[2] ? Number(match[2]) : undefined;
-  // A bound past 2^53 would be silently rounded, changing which paths match.
-  if ([gte, lt].some((bound) => bound !== undefined && !Number.isSafeInteger(bound))) return undefined;
-  if (gte !== undefined && lt !== undefined && gte >= lt) return undefined;
-
-  return { gte, lt };
-}
-
-function validCalendarDate(value: string): boolean {
-  const [year, month, day] = value.split("-").map(Number);
-  if (month < 1 || month > 12) return false;
-  return day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
 /** validRFC3339Instant is value when it is an RFC 3339 instant with a real date. */

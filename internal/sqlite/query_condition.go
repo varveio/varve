@@ -190,10 +190,13 @@ func conditionHolds(condition storage.PathCondition, resourceType extid.Type, pa
 // conditionRow is what condition reads of the row at path, as
 // conditionHolds reads it.
 func conditionRow(condition storage.PathCondition, resourceType extid.Type, path string, direct directTagIndex, values *candidateValues) (storage.ConditionRow, error) {
-	row := storage.ConditionRow{Path: path, Tags: make(map[string]string, len(condition.TagKeys())), Attributes: map[string]any{}}
-	for _, key := range condition.TagKeys() {
-		if value, found := effectiveTagValue(resourceType, path, direct, key); found {
-			row.Tags[key] = value
+	row := storage.ConditionRow{Path: path}
+	if keys := condition.TagKeys(); len(keys) > 0 {
+		row.Tags = make(map[string]string, len(keys))
+		for _, key := range keys {
+			if value, found := effectiveTagValue(resourceType, path, direct, key); found {
+				row.Tags[key] = value
+			}
 		}
 	}
 	if keys := condition.DirectTagKeys(); len(keys) > 0 {
@@ -204,7 +207,8 @@ func conditionRow(condition storage.PathCondition, resourceType extid.Type, path
 			}
 		}
 	}
-	if values.attributes.Valid {
+	// A row with none of the keys carries the empty object, or null.
+	if values.attributes.Valid && values.attributes.String != "{}" {
 		if err := json.Unmarshal([]byte(values.attributes.String), &row.Attributes); err != nil {
 			return storage.ConditionRow{}, fmt.Errorf("decode attributes of %q: %w", path, err)
 		}

@@ -83,10 +83,10 @@ export function prefetchKeys(queryClient: QueryClient, filters: RecordFilters) {
   return Promise.all([queryClient.prefetchQuery(keysQuery), queryClient.prefetchQuery(attributeKeysQuery(filters))]);
 }
 
-/** usePrefetchKeys prefetches the key list once a list of registered paths is shown. */
-export function usePrefetchKeys(filters: RecordFilters, enabled = true) {
+/** usePrefetchKeys prefetches the key list of a scope once a list of its registered paths is shown. */
+export function usePrefetchKeys(scope: RecordFilters, enabled = true) {
   const queryClient = useQueryClient();
   useEffect(() => {
-    if (enabled) void prefetchKeys(queryClient, filters);
-  }, [enabled, filters, queryClient]);
+    if (enabled) void prefetchKeys(queryClient, scope);
+  }, [enabled, queryClient, scope]);
 }

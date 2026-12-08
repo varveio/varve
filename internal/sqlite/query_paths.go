@@ -207,31 +207,30 @@ func selectGroupMembers(ctx context.Context, tx *sql.Tx, resources []selectedSto
 }
 
 // loadGroupAttributes gives each of one resource's members its values of
-// keys, in their order, when keys names any.
+// keys, in their order, when keys names any: one read of the members'
+// own attributes.
 func loadGroupAttributes(ctx context.Context, tx *sql.Tx, resource selectedStorage, keys []string, members []storage.GroupMember) error {
-	if len(keys) == 0 {
+	if len(keys) == 0 || len(members) == 0 {
 		return nil
 	}
 
-	rows, err := sqlcgen.New(tx).ListAttributesOfKeys(ctx, sqlcgen.ListAttributesOfKeysParams{StoragePk: resource.StoragePK, Keys: keys})
-	if err != nil {
-		return classify(err)
-	}
+	paths := make([]string, len(members))
 	byPath := make(map[string]int, len(members))
 	for at := range members {
 		members[at].Attributes = make([]any, len(keys))
+		paths[at] = members[at].Path
 		byPath[members[at].Path] = at
 	}
+	rows, err := sqlcgen.New(tx).ListAttributesOfKeys(ctx, sqlcgen.ListAttributesOfKeysParams{Paths: jsonArgument(paths), StoragePk: resource.StoragePK, Keys: keys})
+	if err != nil {
+		return classify(err)
+	}
 	for _, row := range rows {
-		at, member := byPath[row.Path]
-		if !member {
-			continue
-		}
 		var value any
 		if err := json.Unmarshal([]byte(row.ValueJson), &value); err != nil {
 			return fmt.Errorf("decode attribute %q of %q: %w", row.Key, row.Path, err)
 		}
-		members[at].Attributes[slices.Index(keys, row.Key)] = value
+		members[byPath[row.Path]].Attributes[slices.Index(keys, row.Key)] = value
 	}
 
 	return nil
@@ -279,10 +278,11 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 		}
 	}()
 
-	columns := candidateColumns{condition}
+	// Each row is scanned into the same values, read before the next row.
+	var columnValues candidateValues
+	scan := newGroupCandidateScan(candidateColumns{condition}.destinations(&columnValues)...)
 	for rows.Next() {
-		var columnValues candidateValues
-		candidate, err := scanGroupCandidate(rows, resource.ID.Type, columns.destinations(&columnValues)...)
+		candidate, err := scan.next(rows, resource.ID.Type)
 		if err != nil {
 			return err
 		}

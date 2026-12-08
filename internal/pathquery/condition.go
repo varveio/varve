@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"math/big"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -122,20 +121,10 @@ func (condition *Condition) MatchesWithout(row storage.ConditionRow, key string)
 	return true
 }
 
-// String is the condition in a canonical form, for reading and for the
-// golden table of queries. It is not parsed anywhere.
-func (condition *Condition) String() string {
-	var text strings.Builder
-	condition.root.write(&text)
-
-	return text.String()
-}
-
 // node is a part of a condition: a junction, a negation, or a leaf that
 // tests one field.
 type node interface {
 	holds(row *storage.ConditionRow) bool
-	write(to *strings.Builder)
 	keys(to *keySet)
 }
 
@@ -169,45 +158,16 @@ func (j *junction) holds(row *storage.ConditionRow) bool {
 	return !j.or
 }
 
-func (j *junction) write(to *strings.Builder) {
-	for index, child := range j.items {
-		if index > 0 {
-			if j.or {
-				to.WriteString(" OR ")
-			} else {
-				to.WriteString(" AND ")
-			}
-		}
-		writeInner(child, to)
-	}
-}
-
 func (j *junction) keys(to *keySet) {
 	for _, child := range j.items {
 		child.keys(to)
 	}
 }
 
-// writeInner writes a node inside another, a junction in parentheses.
-func writeInner(inner node, to *strings.Builder) {
-	if _, isJunction := inner.(*junction); isJunction {
-		to.WriteString("(")
-		inner.write(to)
-		to.WriteString(")")
-		return
-	}
-	inner.write(to)
-}
-
 // negation holds when its node does not.
 type negation struct{ of node }
 
 func (n *negation) holds(row *storage.ConditionRow) bool { return !n.of.holds(row) }
-
-func (n *negation) write(to *strings.Builder) {
-	to.WriteString("NOT ")
-	writeInner(n.of, to)
-}
 
 func (n *negation) keys(to *keySet) { n.of.keys(to) }
 
@@ -272,21 +232,6 @@ func carried[T any](value *T) (any, bool) {
 	return *value, true
 }
 
-func (f field) write(to *strings.Builder) {
-	switch f.kind {
-	case fieldTag:
-		to.WriteString(TagField(f.key))
-	case fieldDirectTag:
-		to.WriteString("direct:" + TagField(f.key))
-	case fieldAttribute:
-		to.WriteString("@" + f.key)
-	case fieldPath:
-		to.WriteString("path")
-	default:
-		to.WriteString(f.key)
-	}
-}
-
 func (f field) addKey(to *keySet) {
 	switch f.kind {
 	case fieldTag:
@@ -308,11 +253,6 @@ type presence struct{ field field }
 func (leaf *presence) holds(row *storage.ConditionRow) bool {
 	_, carried := leaf.field.of(row)
 	return carried
-}
-
-func (leaf *presence) write(to *strings.Builder) {
-	leaf.field.write(to)
-	to.WriteString(" exists")
 }
 
 func (leaf *presence) keys(to *keySet) { leaf.field.addKey(to) }
@@ -347,23 +287,6 @@ func (leaf *oneOf) holds(row *storage.ConditionRow) bool {
 	}
 
 	return false
-}
-
-func (leaf *oneOf) write(to *strings.Builder) {
-	leaf.field.write(to)
-	if len(leaf.values) == 1 {
-		to.WriteString(" = ")
-		writeLiteral(leaf.values[0], to)
-		return
-	}
-	to.WriteString(" in [")
-	for index, value := range leaf.values {
-		if index > 0 {
-			to.WriteString(", ")
-		}
-		writeLiteral(value, to)
-	}
-	to.WriteString("]")
 }
 
 func (leaf *oneOf) keys(to *keySet) { leaf.field.addKey(to) }
@@ -426,40 +349,4 @@ func ordered(comparison int, operator string) bool {
 	return false
 }
 
-func (leaf *comparison) write(to *strings.Builder) {
-	leaf.field.write(to)
-	to.WriteString(" " + leaf.operator + " ")
-	writeLiteral(leaf.bound, to)
-}
-
 func (leaf *comparison) keys(to *keySet) { leaf.field.addKey(to) }
-
-// globEscaper writes a glob's text so that a literal * reads apart from
-// the wildcard.
-var globEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`)
-
-func writeLiteral(value any, to *strings.Builder) {
-	switch value := value.(type) {
-	case string:
-		to.WriteString(strconv.Quote(value))
-	case float64:
-		to.WriteString(strconv.FormatFloat(value, 'g', -1, 64))
-	case *big.Rat:
-		// A tag's number is compared exactly, so it is printed so too: a
-		// decimal, which every number a query reads as one is.
-		digits, _ := value.FloatPrec()
-		to.WriteString(value.FloatString(digits))
-	case bool:
-		to.WriteString(strconv.FormatBool(value))
-	case int64:
-		to.WriteString(strconv.FormatInt(value, 10))
-	case time.Time:
-		to.WriteString(value.UTC().Format(time.RFC3339Nano))
-	case glob:
-		parts := make([]string, len(value))
-		for index, part := range value {
-			parts[index] = globEscaper.Replace(part)
-		}
-		to.WriteString("glob " + strconv.Quote(strings.Join(parts, "*")))
-	}
-}

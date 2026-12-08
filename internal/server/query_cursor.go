@@ -80,9 +80,10 @@ func decodePathCursor(raw *string, now time.Time) (*pathCursor, time.Time, error
 }
 
 // readCursor reads a cursor this query issued, and refuses any other with
-// INVALID_CURSOR.
+// INVALID_CURSOR: one of another request, or one that carries a now when
+// the query reads none, or none when it reads one.
 func (query *pathQuery) readCursor(cursor pathCursor) error {
-	if cursor.Fingerprint != query.fingerprint {
+	if cursor.Fingerprint != query.fingerprint || (cursor.Now != nil) != query.readsNow {
 		return invalidCursor()
 	}
 	id, err := extid.ParseStorageID(cursor.StorageID)

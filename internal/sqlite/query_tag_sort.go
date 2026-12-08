@@ -31,7 +31,11 @@ type tagSorted struct {
 // key, then seeks past the cursor in Go.
 func selectPathsByTagSort(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (pathSelection, error) {
 	var rows []tagSorted
+	matched := []pathPair{}
 	err := forEachMatch(ctx, tx, resources, request, []string{request.SortKey}, func(resource selectedStorage, path string, direct directTagIndex) error {
+		if request.ListAttributeKeys {
+			matched = append(matched, pathPair{StoragePK: resource.StoragePK, Path: path})
+		}
 		value, found := effectiveTagValue(resource.ID.Type, path, direct, request.SortKey)
 		rows = append(rows, tagSorted{pk: resource.StoragePK, id: resource.ID, path: path, value: storage.NewTagOrder(value), found: found})
 		return nil
@@ -50,6 +54,9 @@ func selectPathsByTagSort(ctx context.Context, tx *sql.Tx, resources []selectedS
 	}
 
 	result := pathSelection{Pairs: []pathPair{}, Total: int64(len(rows))}
+	if request.ListAttributeKeys {
+		result.Matched = matched
+	}
 	page := rows[first:]
 	if len(page) > request.Limit {
 		page, result.HasMore = page[:request.Limit], true

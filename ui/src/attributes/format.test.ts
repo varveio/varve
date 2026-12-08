@@ -58,11 +58,11 @@ it("reads typed range ends by the key's suffix, and writes them back the same wa
   expect(parseAttributeBound("task.realtime-ms", "2s", true)).toEqual({ value: 2000 });
   expect(parseAttributeBound("nextflow.cpu-hours", "90m", true)).toEqual({ value: 1.5 });
   expect(parseAttributeBound("task.peak-rss-bytes", "10G", true)).toEqual({ value: 10737418240 });
-  expect(parseAttributeBound("task.peak-rss-bytes", "lots", false)).toEqual({ problem: "Use a size such as 500M or 10G" });
+  expect(parseAttributeBound("task.peak-rss-bytes", "lots", false)).toEqual({ problem: "Use a size such as 500MiB or 10GiB" });
   expect(parseAttributeBound("task.exit-code", "x", true)).toEqual({ problem: "Enter a number" });
   expect(parseAttributeBound("run.started", "2026-01-01", false)).toEqual({ value: "2026-01-01" });
   expect(formatAttributeBound("task.realtime-s", 5400)).toBe("1h30m");
   expect(formatAttributeBound("task.realtime-s", 0.5)).toBe("0.5");
-  expect(formatAttributeBound("task.peak-rss-bytes", 10737418240)).toBe("10G");
+  expect(formatAttributeBound("task.peak-rss-bytes", 10737418240)).toBe("10GiB");
   expect(formatAttributeBound("task.exit-code", 143)).toBe("143");
 });

@@ -39,7 +39,7 @@ func TestParseSort(t *testing.T) {
 
 	for _, text := range []string{"", "Size", "nope!", "refresh", "direct", "direct:owner", "cost", "size_bytes", "observed_at", "file-size", "on-disk", "is", "has", "@", `""`, `"a`, "@@a", strings.Repeat("a", 129)} {
 		var invalid *Error
-		if sort, key, err := ParseSort(text); !errors.As(err, &invalid) || invalid.Start != -1 {
+		if sort, key, err := ParseSort(text); !errors.As(err, &invalid) || invalid.start != -1 {
 			t.Errorf("ParseSort(%q) = %s %q, %v; want an *Error with no position", text, sort, key, err)
 		}
 	}
@@ -118,10 +118,10 @@ func TestResponseNamesPointToTheWord(t *testing.T) {
 	} {
 		want := name + " is the response's name; in a query write " + word
 		var invalid *Error
-		if _, err := Parse(name+":>1", time.Now()); !errors.As(err, &invalid) || invalid.Message != want {
+		if _, err := Parse(name+":>1", time.Now()); !errors.As(err, &invalid) || invalid.message != want {
 			t.Errorf("%s:>1 = %v, want %q", name, err, want)
 		}
-		if _, _, err := ParseSort(name); !errors.As(err, &invalid) || invalid.Message != want {
+		if _, _, err := ParseSort(name); !errors.As(err, &invalid) || invalid.message != want {
 			t.Errorf("ParseSort(%s) = %v, want %q", name, err, want)
 		}
 		if _, err := Parse(`"`+name+`":x`, time.Now()); err != nil {
@@ -137,10 +137,10 @@ func TestDashedWordsPointToTheWord(t *testing.T) {
 	for name, word := range map[string]string{"file-size": "file_size", "on-disk": "on_disk"} {
 		want := name + " is written " + word
 		var invalid *Error
-		if _, err := Parse(name+":>1", time.Now()); !errors.As(err, &invalid) || invalid.Message != want {
+		if _, err := Parse(name+":>1", time.Now()); !errors.As(err, &invalid) || invalid.message != want {
 			t.Errorf("%s:>1 = %v, want %q", name, err, want)
 		}
-		if _, _, err := ParseSort(name); !errors.As(err, &invalid) || invalid.Message != want {
+		if _, _, err := ParseSort(name); !errors.As(err, &invalid) || invalid.message != want {
 			t.Errorf("ParseSort(%s) = %v, want %q", name, err, want)
 		}
 		if got := TagField(name); got != `"`+name+`"` {
