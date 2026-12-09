@@ -9,6 +9,18 @@ Before the first tag using the macOS verification job, set the repository
 Actions variable `APPLE_TEAM_ID` to the ten-character Team ID from the
 company's Apple Developer account.
 
+## Choose the version
+
+A release that changes a stable part of the contracts is a new minor version.
+Its notes list every such change under a heading of their own, as
+[*Stability*](api/v1/spec/api/README.md#stability) requires. A patch release changes none.
+
+For a new minor version, set the development version to `X.Y.0-dev` in
+`internal/buildinfo/buildinfo.go`, `cmd/varve/main.go`, `Makefile`,
+`scripts/release/build.sh` and `CONTRIBUTING.md`. Run `make generate`: the
+stability reference takes its release edition from that version. Merge the
+change to the public repository before selecting the Varve commit.
+
 ## Prepare the dependencies
 
 A Varve release uses published Swath and SeekParquet tags. Prefer a stable
@@ -24,7 +36,7 @@ go list -m github.com/varveio/swath github.com/varveio/seekparquet/go
 git diff -- go.mod go.sum THIRD_PARTY_NOTICES
 ```
 
-Review the resolved versions, sums, notices and hard-link documentation.
+Review the resolved versions, sums and notices.
 Commit any changes with a sign-off and merge them to the public repository.
 For a final, check whether the resolved Swath version has the form `vX.Y.Z`.
 If it names a candidate, say so in the release notes.
@@ -182,6 +194,14 @@ stable release.
 
 Share the tag-specific release or asset URL for a candidate: `/releases/latest`
 never points at one.
+
+## Update the Homebrew tap
+
+After publishing a final, update `Formula/varve.rb` in
+[`varveio/homebrew-tap`](https://github.com/varveio/homebrew-tap): the four
+archive URLs, and their digests from the release's `SHA256SUMS`. Open a pull
+request there; the tap's README describes its checks. A candidate needs no
+tap change.
 
 ## Recover a failed release
 
