@@ -33,7 +33,7 @@ function keyUnit(key: string): Unit | undefined {
   return COUNT_WORDS.has(keySuffix(key)) || COUNT_WORDS.has(keyLeaf(key).split("-")[0]) ? "count" : undefined;
 }
 
-/** TotalOp is how a column of one key's numbers is totalled. */
+/** TotalOp is how a column of one key's numbers is totaled. */
 export type TotalOp = "sum" | "avg" | "max" | "min";
 
 /** TOTAL_OP_WORDS names each operation, in the order the Measure menu offers them. */

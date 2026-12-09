@@ -2561,7 +2561,7 @@ topics:
     Varve prints a path as slug:path, and that form can be typed back.
     A path that holds a character a terminal acts on, or a space at the
     start or end of a name between its slashes, is printed with \u{HEX}
-    in its place and cannot: use the labelled form to type where show
+    in its place and cannot: use the labeled form to type where show
     or -o wide prints one, or -o json for the exact path.
 
     A folder that the record knows under another address, such as a
@@ -2977,7 +2977,7 @@ exit_codes:
 output_formats:
   - name: table
     help: |-
-      For people, and the default: a table for a list, labelled
+      For people, and the default: a table for a list, labeled
       lines for one thing, one line for a write.
   - name: wide
     help: A list's table with more columns.

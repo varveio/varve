@@ -38,7 +38,7 @@ Start with [docs/README.md](docs/README.md).
 | Local path walking or aggregation | `docs/concepts/targets.md`, `docs/guide/known-limits.md` |
 | Browser UI | `docs/concepts/server.md` |
 | Build, generation or release | `CONTRIBUTING.md`, `RELEASING.md` |
-| Acceptance, or writing a scenario | `acceptance/README.md`: a scenario is one behaviour, written for a person to read (*Add a scenario*) |
+| Acceptance, or writing a scenario | `acceptance/README.md`: a scenario is one behavior, written for a person to read (*Add a scenario*) |
 
 ## Product floor
 

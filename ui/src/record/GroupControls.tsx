@@ -57,7 +57,7 @@ export function GroupByMenu({ filters, group, onChange }: { filters: RecordFilte
 /** MeasureChoice is one item of a Measure select: its URL token and its words. */
 type MeasureChoice = { value: string; label: string };
 
-/** ChoiceGroup is one labelled group of a select's items. */
+/** ChoiceGroup is one labeled group of a select's items. */
 type ChoiceGroup = { label?: string; items: MeasureChoice[] };
 
 /**

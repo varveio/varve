@@ -2,7 +2,7 @@
 # table with a header in capitals and a row for each path; a column of
 # numbers is right-aligned, a value never read is a dash, and -o wide has
 # the same columns and more. paths --nearest heads its first column PATH.
-# One thing is labelled lines, and a line with nothing to say is left out.
+# One thing is labeled lines, and a line with nothing to say is left out.
 # Everything is a key prefix of a Bucket that is never read.
 
 varve machine edit --slug devbox

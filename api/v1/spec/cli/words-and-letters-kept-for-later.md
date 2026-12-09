@@ -11,7 +11,7 @@ command "data"`.
 
 ## Command words
 
-`mv`, `cp`, `rm` and `sync` are the Unix words for moving, copying, deleting and synchronising what a storage holds.
+`mv`, `cp`, `rm` and `sync` are the Unix words for moving, copying, deleting and synchronizing what a storage holds.
 `move`, `copy`, `delete`, `cat`, `get`, `put`, `download` and `upload` are the other words a person types for moving, copying, deleting, reading, fetching and sending it.
 
 No command that changes the record alone will ever have one of these names.

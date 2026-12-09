@@ -12,7 +12,7 @@ properties:
     description: >-
       Its name, without a `/`, as `FilePatternSummaryFolder.name` is:
       the summary's `path`, the name and a `/` are its path
-      inside the storage, which is the path to summarise to see
+      inside the storage, which is the path to summarize to see
       its layout.
   subtree:
     allOf:

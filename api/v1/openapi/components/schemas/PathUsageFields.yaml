@@ -8,7 +8,7 @@ required: [path, inventory_id, observed_at]
 properties:
   path:
     type: string
-    description: The folder or key prefix summarised; empty for the root.
+    description: The folder or key prefix summarized; empty for the root.
   issue:
     oneOf:
       - $ref: 'EntryIssue.yaml'

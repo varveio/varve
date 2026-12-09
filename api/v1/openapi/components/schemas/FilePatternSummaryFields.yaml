@@ -26,7 +26,7 @@ required:
 properties:
   path:
     type: string
-    description: The path summarised; empty for the root.
+    description: The path summarized; empty for the root.
   inventory_id:
     oneOf:
       - $ref: 'InventoryID.yaml'

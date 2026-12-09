@@ -11,14 +11,14 @@ required: [service, region, dimensions, currency, rates_as_of, price_basis]
 properties:
   service:
     type: string
-    description: 'The price table read: `aws-s3`, `gcp-gcs` or `azure-blob`; for an S3 Bucket at an endpoint the server recognises, `cloudflare-r2`, `backblaze-b2` or `tigris`.'
+    description: 'The price table read: `aws-s3`, `gcp-gcs` or `azure-blob`; for an S3 Bucket at an endpoint the server recognizes, `cloudflare-r2`, `backblaze-b2` or `tigris`.'
   region:
     type: string
     description: >-
       The provider's region or location the prices are for. For a
       Bucket at an endpoint of its own it is not taken from the
       Bucket's `region`; at an endpoint the server does not
-      recognise it is `us-east-1`. A table that has no regions,
+      recognize it is `us-east-1`. A table that has no regions,
       as those of Cloudflare R2, of Backblaze B2 and of Tigris
       have none, gives `global`.
   dimensions:
@@ -47,7 +47,7 @@ properties:
       `provider` when this is the list of the Bucket's own
       provider, at the location used for the estimate; the lists of
       Cloudflare R2 and of Backblaze B2 are so. `assumed` when
-      the Bucket is at an endpoint the server does not recognise:
+      the Bucket is at an endpoint the server does not recognize:
       the list is then
       Amazon S3's for us-east-1, taken because nobody can tell
       that service's prices, and what the service charges may

@@ -5,7 +5,7 @@ import { useRecordMachine } from "../storage/machines";
 
 /**
  * StorageGroups shows the cached Filesystems grouped by machine, as the Machine filter groups them:
- * one list per machine, the record's own labelled `name (this machine)`, holding each member's ID.
+ * one list per machine, the record's own labeled `name (this machine)`, holding each member's ID.
  */
 export function StorageGroups() {
   const storage = useQuery(storageListQuery);

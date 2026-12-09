@@ -44,9 +44,9 @@ func TestAddCloudAccountRecordsARealAccountOnce(t *testing.T) {
 	// A name that is no slug needs one.
 	_, _, err = service.AddCloudAccount(ctx, storage.NewCloudAccount{Name: "Production account", Provider: storage.CloudProviderAWS})
 	assertCode(t, err, apierr.CodeSlugRequired)
-	labelled, added, err := service.AddCloudAccount(ctx, storage.NewCloudAccount{Name: "Production account", Slug: stringPointer("prod-2"), Provider: storage.CloudProviderAWS})
-	if err != nil || !added || labelled.Name != "Production account" || labelled.ProviderAccountID != nil {
-		t.Fatalf("AddCloudAccount(with slug) = (%+v, %t, %v)", labelled, added, err)
+	labeled, added, err := service.AddCloudAccount(ctx, storage.NewCloudAccount{Name: "Production account", Slug: stringPointer("prod-2"), Provider: storage.CloudProviderAWS})
+	if err != nil || !added || labeled.Name != "Production account" || labeled.ProviderAccountID != nil {
+		t.Fatalf("AddCloudAccount(with slug) = (%+v, %t, %v)", labeled, added, err)
 	}
 }
 

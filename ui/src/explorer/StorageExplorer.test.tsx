@@ -2317,7 +2317,7 @@ it("shows at a nested Filesystem's root the tags of the folder it is in, and add
   expect(within(panel).queryByText("team")).toBeNull();
   expect(within(panel).getByText("project")).toBeTruthy();
   expect(within(panel).getByText("varve.kind")).toBeTruthy();
-  // A screen reader is given this root's value with the words: nothing of it is hidden or relabelled.
+  // A screen reader is given this root's value with the words: nothing of it is hidden or relabeled.
   const differs = within(panel).getByText("differs here");
   expect(differs.textContent).toBe("differs here (here: bo)");
   expect(differs.closest("[aria-hidden]") ?? differs.querySelector("[aria-hidden], [aria-label]")).toBeNull();
@@ -3154,7 +3154,7 @@ it("states space on disk beside the size of a listed file and of a registered fo
   expect(screen.getByRole("region", { name: "Current Filesystem path" }).textContent).toContain("12 KiB");
 });
 
-it("shows a listed Filesystem entry's two sizes in its Size cell, labelled, and a dash for space on disk it does not know", async () => {
+it("shows a listed Filesystem entry's two sizes in its Size cell, labeled, and a dash for space on disk it does not know", async () => {
   stubFetch(vi.fn(async (input: string | URL | Request) => {
     const url = new URL(String(input), "http://varve.test");
     if (url.pathname.includes("/children")) {

@@ -310,7 +310,7 @@ export function RunRow({ action, added, members, name, own, state, title }: {
 
 /**
  * RunFacts is the line under a run's title: the live line of its listing while that runs, then
- * in the result's words its size once done, labelled *here* when runs inside it are shown with
+ * in the result's words its size once done, labeled *here* when runs inside it are shown with
  * it, with what its refresh could not open, why a finished listing has no total, or why it
  * stopped.
  */
@@ -360,7 +360,7 @@ export function listedLine(state: Extract<RunState, { step: "listed" }>) {
 
 /**
  * sizeLine is a measurement's file count and space on disk, as the root's observation has them,
- * labelled *here* when runs inside it are shown with it.
+ * labeled *here* when runs inside it are shown with it.
  */
 export function sizeLine(state: Extract<RunState, { step: "measured" }>, here = false) {
   return `${count(state.count, "file")}${here ? " here" : ""} · ${sizeInLine(state.allocated)}`;

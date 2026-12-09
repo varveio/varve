@@ -24,7 +24,7 @@ For a Bucket key that begins with `//`, print the key after the Bucket ID if the
 
 Every command accepts the address as a TARGET except when the CLI replaced a character in the printed path.
 
-Type the separate labelled form where the CLI shows one. Use JSON for the exact path. See [hostile names](output-names.md#hostile-names) and [the form to type](output-names.md#the-form-to-type).
+Type the separate labeled form where the CLI shows one. Use JSON for the exact path. See [hostile names](output-names.md#hostile-names) and [the form to type](output-names.md#the-form-to-type).
 
 A shell needs quotes to read a path containing a space as one word. A next step that prints a command quotes such a path. See [command steps](errors.md#command-steps).
 

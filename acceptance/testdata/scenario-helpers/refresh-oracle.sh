@@ -98,7 +98,7 @@ cat >fell-back.jq <<'JQ'
 | ($was | startswith($time)) and ($is | type) == "string" and ($is | startswith($time) | not)
 JQ
 
-# differ NAME A B: fails, saying what differs, when the normalised A and B
+# differ NAME A B: fails, saying what differs, when the normalized A and B
 # are not equal.
 differ() {
 	jq -S -f norm.jq "$2" >"$2.norm"

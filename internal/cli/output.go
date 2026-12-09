@@ -147,7 +147,7 @@ func findOutputFlag(args []string) (outputFormat, bool) {
 func (a *app) listOptions() listOptions {
 	options := listOptions{noHeader: a.flags.noHeader, rowsPrinted: a.screen.rowsPrinted}
 	if a.screen.stderr != nil {
-		options.counts = colourTerminal{Writer: a.screen.stderr, app: a}
+		options.counts = colorTerminal{Writer: a.screen.stderr, app: a}
 	}
 	if !a.flags.noTruncate {
 		options.width = a.screen.width

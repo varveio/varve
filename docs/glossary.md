@@ -93,5 +93,5 @@ Other words imply more than Varve records.
 |---|---|
 | **catalog** or **index** for the record | They promise automatic discovery and completeness. The record holds what was registered. |
 | **scan** | It suggests a walk of everything. A refresh measures the paths it is asked to. |
-| **fresh**, **aging**, **stale** | A label needs a threshold nobody has set. Varve shows when a path was refreshed and leaves the judgement to the reader. |
+| **fresh**, **aging**, **stale** | A label needs a threshold nobody has set. Varve shows when a path was refreshed and leaves the judgment to the reader. |
 | **backup**, **sync**, **versioning** | Varve keeps a record of where data is. It does not copy data or keep it. |

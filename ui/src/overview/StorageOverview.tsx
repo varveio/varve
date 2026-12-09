@@ -1193,7 +1193,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   </div>);
 }
 
-/** leading joins the first `limit` of some labelled shares in one line: `bam 52% · cram 11%`. */
+/** leading joins the first `limit` of some labeled shares in one line: `bam 52% · cram 11%`. */
 function leading(rows: { label: string; amount: number | null }[], whole: number | null, limit: number) {
   return [...rows].sort((left, right) => (right.amount ?? 0) - (left.amount ?? 0)).slice(0, limit)
     .filter((row) => row.amount !== null && row.amount > 0).map((row) => `${row.label} ${shareLabel(row.amount, whole)}`).join(" · ");

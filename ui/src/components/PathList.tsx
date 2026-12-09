@@ -272,7 +272,7 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
 
   function openFromRow(event: MouseEvent<HTMLLIElement>) {
     const target = event.target as Element;
-    // Portalled popups bubble through the row in React; a drag that selected text is not a press.
+    // Portaled popups bubble through the row in React; a drag that selected text is not a press.
     if (!event.currentTarget.contains(target) || target.closest(ROW_CONTROLS) || !(window.getSelection()?.isCollapsed ?? true)) return;
     onOpen?.(event);
   }

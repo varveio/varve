@@ -113,7 +113,7 @@ func fieldDisplay(f Evidence) string {
 		return "{hex}"
 	}
 	// Prefer actual spellings, including small contiguous sets. A long list
-	// falls through to a measured width, labelled span or cardinality.
+	// falls through to a measured width, labeled span or cardinality.
 	if st != nil && st.Distinct > 0 && (st.Distinct <= 4 || st.Distinct == 5 && st.Range == "incomplete") {
 		if list := shortList(f); list != "" {
 			return list
@@ -171,7 +171,7 @@ func displayValue(f Evidence, v string) string {
 }
 
 // Bare integer ranges need proof of continuity. Dates use calendar days;
-// timestamps use labelled endpoints when the vocabulary is small or unknown.
+// timestamps use labeled endpoints when the vocabulary is small or unknown.
 func rangeQualifier(f Evidence) string {
 	st := f.Statistics
 	if st == nil {

@@ -11,7 +11,7 @@ properties:
   panel_path:
     type: string
     description: >-
-      The path the panels summarise: the request's path, or the
+      The path the panels summarize: the request's path, or the
       one folder or key prefix under it that holds every file
       under it, followed down while there is exactly one. It is
       where `inspection` and `hints` look from. In a machine's

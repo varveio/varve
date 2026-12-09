@@ -161,9 +161,9 @@
    whose expansion overlays the page, and a drawer with a slim top row below 600 px. */
 .app-column { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* The bars that stay at the top of the page, the top bar of a server without a sidebar and the slim
-   row that opens the sidebar on a phone, are one material: the page's own colour, let through and
+   row that opens the sidebar on a phone, are one material: the page's own color, let through and
    blurred, so the page is seen passing under them. Whoever asks for less transparency, and a
-   browser that cannot blur, gets the plain colour. --top-bar-height is the room they take, which
+   browser that cannot blur, gets the plain color. --top-bar-height is the room they take, which
    the page's own sticky rows and whatever is scrolled into view keep clear of. */
 html:has(.site-top-bar) { --top-bar-height: 56px; }
 html { scroll-padding-top: calc(var(--top-bar-height, 0px) + 12px); }
@@ -1235,7 +1235,7 @@ a.setup-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .setup-result-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--chart-lead); }
 
 /* Scan progress: one plain track with one accent fill, as far as the work done; a failure never
-   colours it. While work runs, a soft accent band moves over the part not yet filled, from
+   colors it. While work runs, a soft accent band moves over the part not yet filled, from
    --scan-filled; without motion that part is a still tint. */
 .scan-progress { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .scan-progress-bar { position: relative; height: 6px; min-width: 0; border-radius: 3px; background: var(--chip); overflow: hidden; }

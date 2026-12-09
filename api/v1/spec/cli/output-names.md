@@ -77,7 +77,7 @@ The form therefore holds no character that a terminal acts on, and typed or past
 ### Show the form beside the displayed path
 
 Keep the displayed path on one line.
-The three rules below place the separate, labelled form or the note that points to it.
+The three rules below place the separate, labeled form or the note that points to it.
 The Windows exception follows them.
 
 For a path with a form, `show` prints the line `Type

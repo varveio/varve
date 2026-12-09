@@ -32,7 +32,7 @@ const screenedBodies = new WeakMap<IncomingMessage, Buffer>();
  * base path (none: it serves at the root), the `/ui/config` document, and the shipped API policy of a UI without a session,
  * route, query and body shapes included. It performs no session exchange, so
  * it reports no auth; use `npm run serve` to exercise the session, CSP
- * header, and Host/Origin behaviour that actually ships.
+ * header, and Host/Origin behavior that actually ships.
  */
 function varveDev(): Plugin {
   const nonce = randomBytes(32).toString("base64url");

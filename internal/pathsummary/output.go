@@ -790,7 +790,7 @@ func fieldDetail(f Evidence, rowFiles int64) (string, []string) {
 // display is the group's template as a line shows it: at level 0 with
 // every brace whole, at level 1 with each long brace marked {#} or {*}.
 // The endings of a suffix group are never shortened, and its template is
-// labelled per suffix, since each of its rows has the counts it shows.
+// labeled per suffix, since each of its rows has the counts it shows.
 func (g group) display(level int) string {
 	title := compact(g.title, level)
 	if len(g.suffixes) > 0 {

@@ -100,7 +100,7 @@ file, `scenarios/<name>.txtar`: commands first, then the files they use.
 
 Write it for a person to read, as the `du-*` scenarios are:
 
-- One behaviour a scenario, named for it: `du-sort`, `du-usage`. A failing
+- One behavior a scenario, named for it: `du-sort`, `du-usage`. A failing
   name then says what broke.
 - Open with a sentence or two on what it checks. Comment only what the
   commands cannot say, such as what the fixture holds.
@@ -215,7 +215,7 @@ varve find --all -o tsv
 file, where `stdout` and `stderr` name the output of the last command.
 Without a pattern the text must be one line, and that line is the value.
 With one, the value is the first match of the regular expression, or what
-its first parenthesised group matched if it has a group. Capturing nothing
+its first parenthesized group matched if it has a group. Capturing nothing
 fails.
 
 ```

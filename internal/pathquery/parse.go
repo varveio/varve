@@ -86,7 +86,7 @@ func (reader *parser) sequence() (*groupNode, error) {
 			}
 			reader.at++
 		case tokenOpen, tokenNotOpen:
-			inner, err := reader.parenthesised(tok)
+			inner, err := reader.parenthesized(tok)
 			if err != nil {
 				return nil, err
 			}
@@ -123,8 +123,8 @@ func (reader *parser) sequence() (*groupNode, error) {
 	return group, nil
 }
 
-// parenthesised reads ( … ) or -( … ) from its opening token.
-func (reader *parser) parenthesised(open token) (item, error) {
+// parenthesized reads ( … ) or -( … ) from its opening token.
+func (reader *parser) parenthesized(open token) (item, error) {
 	if reader.depth == maxQueryDepth {
 		return nil, queryError(open.start, open.end, "parentheses nest at most %d deep", maxQueryDepth)
 	}

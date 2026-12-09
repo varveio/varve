@@ -526,7 +526,7 @@ export interface paths {
         /**
          * Write a Filesystem marker on disk
          * @description Varve creates `.varveio-fs` at the top of a local Filesystem's mount.
-         *     The marker holds the Filesystem ID, so Varve can recognise the disk when
+         *     The marker holds the Filesystem ID, so Varve can recognize the disk when
          *     it mounts again.
          *
          *     Varve leaves any existing marker in place. Once the call succeeds, the
@@ -1079,7 +1079,7 @@ export interface components {
          *     | `STORAGE_NOT_EMPTY` | 409 | Removing without `force` a storage that has registered paths that count, as `removeStorage` says, or inventories | `storage_id`, `path_count`, `inventory_count` |
          *     | `NOT_A_MOUNT` | 409 | A Filesystem's place must be the top of a mount, and the folder is not | `path`, `mount_path`, `path_in_mount` |
          *     | `MARKER_CONFLICT` | 409 | What is, or is not, at the top of a mount does not allow adding a Filesystem there, moving one there or writing its marker; `addStorage` lists the reasons | `reason`, `marker_path`, `marker_id` (null when the file holds no ID or is not there), `found_path`; for `recorded_elsewhere` and `other_machine` also `storage_id`, `slug` (null for a Filesystem that has none), `machine_id`, `recorded_path` of the Filesystem the marker names; for `missing` also `storage_id`, `slug` of the Filesystem that requires it |
-         *     | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialled (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
+         *     | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
          *     | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
          *     | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
          *     | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
@@ -2703,7 +2703,7 @@ export interface components {
         };
         /** @description Fields shared by recorded and public Bucket reads. */
         PathUsageFields: {
-            /** @description The folder or key prefix summarised; empty for the root. */
+            /** @description The folder or key prefix summarized; empty for the root. */
             path: string;
             /** @description Present as `nested_mount` when the selected folder is the top of another volume. */
             issue?: (components["schemas"]["EntryIssue"] | components["schemas"]["NullValue"]) | null;
@@ -3139,9 +3139,9 @@ export interface components {
          *     }
          */
         StoragePricing: {
-            /** @description The price table read: `aws-s3`, `gcp-gcs` or `azure-blob`; for an S3 Bucket at an endpoint the server recognises, `cloudflare-r2`, `backblaze-b2` or `tigris`. */
+            /** @description The price table read: `aws-s3`, `gcp-gcs` or `azure-blob`; for an S3 Bucket at an endpoint the server recognizes, `cloudflare-r2`, `backblaze-b2` or `tigris`. */
             service: string;
-            /** @description The provider's region or location the prices are for. For a Bucket at an endpoint of its own it is not taken from the Bucket's `region`; at an endpoint the server does not recognise it is `us-east-1`. A table that has no regions, as those of Cloudflare R2, of Backblaze B2 and of Tigris have none, gives `global`. */
+            /** @description The provider's region or location the prices are for. For a Bucket at an endpoint of its own it is not taken from the Bucket's `region`; at an endpoint the server does not recognize it is `us-east-1`. A table that has no regions, as those of Cloudflare R2, of Backblaze B2 and of Tigris have none, gives `global`. */
             region: string;
             /** @description Every other setting the provider prices by, as words: a GCS Bucket's location type, an Azure container's account kind and redundancy. Empty for S3. */
             dimensions: {
@@ -3157,7 +3157,7 @@ export interface components {
              * @description The day the table was fetched from the provider's price list, as `YYYY-MM-DD`. It is a day and not a time, so it is not a `Timestamp`.
              */
             rates_as_of: string;
-            /** @description `provider` when this is the list of the Bucket's own provider, at the location used for the estimate; the lists of Cloudflare R2 and of Backblaze B2 are so. `assumed` when the Bucket is at an endpoint the server does not recognise: the list is then Amazon S3's for us-east-1, taken because nobody can tell that service's prices, and what the service charges may differ. `assumed` also at an endpoint of Tigris: the tariff is then Global / Single-Region, taken because the Bucket's placement is not recorded, and its actual placement may cost more. */
+            /** @description `provider` when this is the list of the Bucket's own provider, at the location used for the estimate; the lists of Cloudflare R2 and of Backblaze B2 are so. `assumed` when the Bucket is at an endpoint the server does not recognize: the list is then Amazon S3's for us-east-1, taken because nobody can tell that service's prices, and what the service charges may differ. `assumed` also at an endpoint of Tigris: the tariff is then Global / Single-Region, taken because the Bucket's placement is not recorded, and its actual placement may cost more. */
             price_basis: components["schemas"]["PriceBasis"];
         };
         /**
@@ -3203,7 +3203,7 @@ export interface components {
          *     The full rules are in spec/api/schemas/UsageParts.md, beside this file.
          */
         UsageParts: {
-            /** @description The path the panels summarise: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8. */
+            /** @description The path the panels summarize: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8. */
             panel_path?: string;
             /** @description Every file at or under the request's path, whatever the filters keep. */
             unfiltered?: components["schemas"]["Measure"];
@@ -3473,7 +3473,7 @@ export interface components {
         };
         /** @description Fields shared by recorded and public Bucket reads. */
         FilePatternSummaryFields: {
-            /** @description The path summarised; empty for the root. */
+            /** @description The path summarized; empty for the root. */
             path: string;
             /** @description The inventory read, or null for a live answer. */
             inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
@@ -4065,7 +4065,7 @@ export interface components {
         FilePatternSummaryDescriptor: {
             /** @description The name the files have, without a folder and as it is spelled (`README.md`). */
             name: string;
-            /** @description The path of the one nearest the path summarised, relative to it: the one with the fewest `/`, and of two such the one that sorts first. Null where that path cannot be given here (`FilePatternSummaryFile.path`). */
+            /** @description The path of the one nearest the path summarized, relative to it: the one with the fewest `/`, and of two such the one that sorts first. Null where that path cannot be given here (`FilePatternSummaryFile.path`). */
             nearest: string | null;
             /** @description The files of that name under the path, added up. */
             matched: components["schemas"]["Measure"];
@@ -4136,7 +4136,7 @@ export interface components {
          *     }
          */
         FilePatternSummaryBranch: {
-            /** @description Its name, without a `/`, as `FilePatternSummaryFolder.name` is: the summary's `path`, the name and a `/` are its path inside the storage, which is the path to summarise to see its layout. */
+            /** @description Its name, without a `/`, as `FilePatternSummaryFolder.name` is: the summary's `path`, the name and a `/` are its path inside the storage, which is the path to summarize to see its layout. */
             name: string;
             /** @description Every file under the folder, as `FilePatternSummaryFolder.subtree` is. Its size, `size_bytes` on a Bucket and `allocated_bytes` on a Filesystem (`FilePatternSummary`, *Which size*), is never null here: a folder is given only where the sizes are known. */
             subtree: components["schemas"]["Measure"];
@@ -5023,7 +5023,7 @@ export interface components {
              *     The full rules are in spec/api/schemas/RecordStatus.md#conventions_error, beside this file.
              */
             conventions_error?: components["schemas"]["ErrorBody"];
-            /** @description Present only when requested, and left out, with `conventions_error` in its place, when the read that makes it failed. Prefer described registered directories or prefixes, nearest first, then by storage and path. Include at most one labelled shared example with evidence. Label a broader sample explicitly when there is no local match. Do not suggest placement for ambiguous or conflicting mappings or privilege particular tag keys. Fetch one extra candidate to determine more. */
+            /** @description Present only when requested, and left out, with `conventions_error` in its place, when the read that makes it failed. Prefer described registered directories or prefixes, nearest first, then by storage and path. Include at most one labeled shared example with evidence. Label a broader sample explicitly when there is no local match. Do not suggest placement for ambiguous or conflicting mappings or privilege particular tag keys. Fetch one extra candidate to determine more. */
             conventions?: {
                 /** @enum {string} */
                 scope: "none" | "nearest" | "broader" | "under";

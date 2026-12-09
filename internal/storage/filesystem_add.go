@@ -190,7 +190,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 }
 
 // filesystemAddition is the repository's part of an add: the new
-// Filesystem at the mount, and the judgement of what is recorded there,
+// Filesystem at the mount, and the judgment of what is recorded there,
 // which syncs the recorded Filesystem's own marker found there before the
 // add records that it requires it.
 func (s *Service) filesystemAddition(ctx context.Context, request NewFilesystem, mounted mountedFolder, description *string, tags map[string]string) (FilesystemAddition, error) {

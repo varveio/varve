@@ -230,7 +230,7 @@ func summaryFolderWord(target, prefix, child string, filesystem bool) string {
 	return target + child + "/"
 }
 
-// summaryFolderCommand is the step that summarises the folder child under
+// summaryFolderCommand is the step that summarizes the folder child under
 // target, printed as POSIX shell source.
 func summaryFolderCommand(target, prefix, child string, filesystem bool) string {
 	word := summaryFolderWord(target, prefix, child, filesystem)

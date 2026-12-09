@@ -227,7 +227,7 @@ func writeOwnFolderRow(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 }
 
 // windowsMachinePaths identifies the machine whose native path grammar the
-// record knows. The record has no path flavour field for other machines.
+// record knows. The record has no path flavor field for other machines.
 func windowsMachinePaths(ctx context.Context, queries *sqlcgen.Queries, id extid.Payload) (bool, error) {
 	if !storagepath.NativeWindows {
 		return false, nil

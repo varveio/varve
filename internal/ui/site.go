@@ -54,7 +54,7 @@ type SiteFooter struct {
 	Links []SiteLink `json:"links,omitempty"`
 }
 
-// SiteLink is a labelled https URL.
+// SiteLink is a labeled https URL.
 type SiteLink struct {
 	Label string `json:"label"`
 	URL   string `json:"url"`

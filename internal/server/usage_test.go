@@ -92,7 +92,7 @@ func (batch memoryBatch) StorageClass(i int) ([]byte, bool) {
 func (memoryBatch) Kind(int) ([]byte, bool)     { return nil, false }
 func (memoryBatch) Identity(int) usage.Identity { return usage.Identity{} }
 
-// TestGetUsageOfABucket summarises a key prefix of a Bucket from its
+// TestGetUsageOfABucket summarizes a key prefix of a Bucket from its
 // inventory in use: every file at or under it, the files directly in it,
 // every child prefix largest first, and the registered paths at or under
 // it by what they own. The root's files count as unregistered: it is above

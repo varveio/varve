@@ -236,9 +236,9 @@ const (
 	frameIndent    = "  "
 	frameSeparator = " · "
 	eraseLine      = "\x1b[2K"
-	dimColour      = "\x1b[2m"
-	accentColour   = "\x1b[36m"
-	resetColour    = "\x1b[0m"
+	dimColor       = "\x1b[2m"
+	accentColor    = "\x1b[36m"
+	resetColor     = "\x1b[0m"
 )
 
 // listingProgress is the waiting line: how far a listing has got, on a
@@ -247,7 +247,7 @@ const (
 type listingProgress struct {
 	writer io.Writer
 	slug   string
-	colour bool
+	color  bool
 	// began is when the wait began, from which the time shown.
 	began time.Time
 	shown bool
@@ -306,8 +306,8 @@ func (p *listingProgress) observe(inventory apiv1.Inventory) {
 // listingProgress is the waiting line of a wait for the listing of the
 // storage slug that begins at began.
 func (s *session) listingProgress(slug string, began time.Time) listingProgress {
-	writer, colour := s.app.progressWriter()
-	return listingProgress{writer: writer, slug: slug, colour: colour, began: began}
+	writer, color := s.app.progressWriter()
+	return listingProgress{writer: writer, slug: slug, color: color, began: began}
 }
 
 // show draws a frame of inventory, the last answer, at now.
@@ -315,7 +315,7 @@ func (p *listingProgress) show(inventory apiv1.Inventory, now time.Time) {
 	if p.writer == nil {
 		return
 	}
-	drawFrame(p.writer, p.fields(inventory, now), p.colour)
+	drawFrame(p.writer, p.fields(inventory, now), p.color)
 	p.shown = true
 }
 
@@ -330,7 +330,7 @@ func (p *listingProgress) clear() {
 
 // progressWriter is where a command a runs shows a line of progress, the
 // waiting line or the line of a list that takes time, and whether in
-// colour: nil when standard error is not a terminal, and with -o json.
+// color: nil when standard error is not a terminal, and with -o json.
 func (a *app) progressWriter() (io.Writer, bool) {
 	if a.format == formatJSON || a.screen.progress == nil {
 		return nil, false
@@ -341,9 +341,9 @@ func (a *app) progressWriter() (io.Writer, bool) {
 
 // drawFrame draws fields as one frame over the last on writer, a
 // terminal, cut at its width.
-func drawFrame(writer io.Writer, fields []string, colour bool) {
+func drawFrame(writer io.Writer, fields []string, color bool) {
 	width, _ := terminalWidth(writer)
-	_, _ = io.WriteString(writer, "\r"+eraseLine+frameLine(fields, width, colour))
+	_, _ = io.WriteString(writer, "\r"+eraseLine+frameLine(fields, width, color))
 }
 
 // eraseFrame removes the frame drawn last on writer.
@@ -444,7 +444,7 @@ func elapsed(d time.Duration) string {
 // trailing fields that would pass width (0: no bound) are left out, since
 // a line that wraps strands its end under the next frame, and a first
 // field wider than width is cut.
-func frameLine(fields []string, width int, colour bool) string {
+func frameLine(fields []string, width int, color bool) string {
 	var line strings.Builder
 	line.WriteString(frameIndent)
 	cells := tree.Cells(frameIndent)
@@ -459,24 +459,24 @@ func frameLine(fields []string, width int, colour bool) string {
 		}
 		cells += n
 
-		style := dimColour
+		style := dimColor
 		if i == 1 {
-			style = accentColour
+			style = accentColor
 		}
-		line.WriteString(coloured(colour, dimColour, separator) + coloured(colour, style, field))
+		line.WriteString(colored(color, dimColor, separator) + colored(color, style, field))
 	}
 
 	if cells == tree.Cells(frameIndent) && len(fields) > 0 {
-		return coloured(colour, dimColour, tree.Clip(frameIndent+fields[0], width))
+		return colored(color, dimColor, tree.Clip(frameIndent+fields[0], width))
 	}
 	return line.String()
 }
 
-// coloured is text in style, when colour is on and there is text.
-func coloured(colour bool, style, text string) string {
-	if !colour || text == "" {
+// colored is text in style, when color is on and there is text.
+func colored(color bool, style, text string) string {
+	if !color || text == "" {
 		return text
 	}
 
-	return style + text + resetColour
+	return style + text + resetColor
 }

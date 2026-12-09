@@ -241,7 +241,7 @@ function measuredAfter(child: Child, observedAt: string, listed: string | null) 
 }
 
 /**
- * ContentsFact is one listed cell’s value and source, with labelled measurements for size cells.
+ * ContentsFact is one listed cell’s value and source, with labeled measurements for size cells.
  */
 type ContentsFact = { source: string; text: string; detail?: string };
 
@@ -756,7 +756,7 @@ function FilesList({ here, items, kind, lead, pinned, relativePath, resource, so
 
 /**
  * VolumeStartRow is a row of the record's own level where another Filesystem starts: a folder like
- * its neighbours, with that Filesystem's own size and files, read from its root once the row is on
+ * its neighbors, with that Filesystem's own size and files, read from its root once the row is on
  * screen, and the one mark that it is a separate volume. It opens that Filesystem.
  */
 function VolumeStartRow({ boundary, canRead, columns, name, path }: { boundary: Boundary; canRead: boolean; columns: VolumeFacts["columns"]; name: string; path: string }) {
@@ -895,7 +895,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
 
   function openFromRow(event: MouseEvent<HTMLTableRowElement>) {
     const target = event.target as Element;
-    // Portalled popups bubble through the row in React; a drag that selected text is not a press.
+    // Portaled popups bubble through the row in React; a drag that selected text is not a press.
     if (!event.currentTarget.contains(target) || target.closest(ROW_CONTROLS) || !(window.getSelection()?.isCollapsed ?? true)) return;
     onOpen?.(event);
   }

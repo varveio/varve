@@ -246,7 +246,7 @@ func newRowStreamWithProgress[R any](a *app, command *cobra.Command, all bool, c
 		streaming: all && a.format == formatTSV,
 	}
 	if showProgress && !(stream.streaming && a.screen.outTerminal) {
-		stream.progress.writer, stream.progress.colour = a.progressWriter()
+		stream.progress.writer, stream.progress.color = a.progressWriter()
 		stream.progress.now = a.now
 		stream.progress.line = &a.screen.listLine
 	}
@@ -302,7 +302,7 @@ func (s *rowStream[R]) print(result pages[R]) error {
 type rowsProgress struct {
 	line    *progressLine
 	writer  io.Writer
-	colour  bool
+	color   bool
 	now     func() time.Time
 	started bool
 	began   time.Time
@@ -363,7 +363,7 @@ func (p *rowsProgress) draw(frame <-chan time.Time) {
 		case <-p.stop:
 			return
 		case now := <-frame:
-			p.line.draw(p.writer, p.fields(now), p.colour)
+			p.line.draw(p.writer, p.fields(now), p.color)
 			frame = progressAfter(redrawEvery)
 		}
 	}

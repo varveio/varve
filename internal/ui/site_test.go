@@ -128,8 +128,8 @@ func TestLoadSiteNamesTheFile(t *testing.T) {
 		t.Fatalf("missing file: %v", err)
 	}
 
-	refused := write("refused.json", `{"notice":{"text":"t","colour":"red"}}`)
-	if _, err := LoadSite(refused); err == nil || err.Error() != "site file "+refused+`: unknown member "colour"` {
+	refused := write("refused.json", `{"notice":{"text":"t","color":"red"}}`)
+	if _, err := LoadSite(refused); err == nil || err.Error() != "site file "+refused+`: unknown member "color"` {
 		t.Fatalf("refused file: %v", err)
 	}
 

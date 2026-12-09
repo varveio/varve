@@ -102,7 +102,7 @@ nothing is added, registered or written.
 
 ## The marker at the mount top
 
-A file `.varveio-fs` at the top of a mount holds one line, a Filesystem's ID. It only lets a disk be recognised.
+A file `.varveio-fs` at the top of a mount holds one line, a Filesystem's ID. It only lets a disk be recognized.
 Three operations look at it, each at the top of one mount and nowhere else.
 This operation checks the mount it adds. [`updateStorage`](updateStorage.md#moving-a-filesystem) checks the place a Filesystem is moved to. [`writeStorageMarker`](writeStorageMarker.md) checks a Filesystem's recorded place.
 A `.varveio-fs` anywhere else is an ordinary file.

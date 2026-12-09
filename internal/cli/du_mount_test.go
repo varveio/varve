@@ -121,7 +121,7 @@ func TestOtherDiskOutput(t *testing.T) {
 				t.Errorf("coverage %s: lower-bound mark present = %t", fixture.coverage, bounded)
 			}
 			if fixture.name == "root" && (!strings.Contains(out, "on another disk") || !strings.Contains(out, "full") || strings.Contains(diagnostic, "not complete")) {
-				t.Errorf("expected labelled boundary and full coverage, got %q, %q", out, diagnostic)
+				t.Errorf("expected labeled boundary and full coverage, got %q, %q", out, diagnostic)
 			}
 			if fixture.name == "mixed" && (!strings.Contains(diagnostic, "the listing is not complete") || strings.Contains(diagnostic, "entry could not be read")) {
 				t.Errorf("expected incomplete-listing warning without unread-only note, got %q", diagnostic)

@@ -6,7 +6,7 @@ A Bucket has a price line when its provider, its location and
 the settings the provider prices by are known and the table
 has them: its `price_basis` is then `provider`. An S3 Bucket at
 an endpoint of its own (`settings.endpoint_url` is not null) always
-has one. An endpoint the server recognises, by its host, as
+has one. An endpoint the server recognizes, by its host, as
 that of Cloudflare R2, of Backblaze B2 or of Tigris is priced
 with that service's table, built into the server as the others
 are (`service` is `cloudflare-r2`, `backblaze-b2` or `tigris`),
@@ -15,7 +15,7 @@ each object by the class the service reports for it. The
 `provider`. That of Tigris is `assumed`: its prices are those
 of the Global / Single-Region tariff, and the Bucket's actual
 placement, which is not recorded, may cost more. An endpoint
-the server does not recognise has the `price_basis` `assumed`:
+the server does not recognize has the `price_basis` `assumed`:
 a service that
 speaks S3 is not Amazon's and nobody can tell its prices from
 its endpoint, so its objects are priced at Amazon S3's list for
@@ -32,7 +32,7 @@ its recorded location. [Unsigned reads by URI](../getUsage.md#unsigned-reads-by-
 describe how an unrecorded Bucket supplies placement.
 
 The price line and the cost of a Bucket at an endpoint the
-server does not recognise, in a usage report. Two of its objects
+server does not recognize, in a usage report. Two of its objects
 are in classes Amazon's
 list does not have, and are unpriced as under any list:
 

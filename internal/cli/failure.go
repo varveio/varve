@@ -127,10 +127,10 @@ func writeMessageText(writer io.Writer, kind string, text failureText) {
 	var out strings.Builder
 	// One empty line sets the first note or warning apart from rows
 	// printed above it on the same terminal (rowsPrinted).
-	if terminal, ok := writer.(colourTerminal); ok && kind != "error" && terminal.app.screen.printed.Swap(false) {
+	if terminal, ok := writer.(colorTerminal); ok && kind != "error" && terminal.app.screen.printed.Swap(false) {
 		out.WriteString("\n")
 	}
-	out.WriteString(colourKind(writer, kind) + ": " + text.sentence + "\n")
+	out.WriteString(colorKind(writer, kind) + ": " + text.sentence + "\n")
 	for _, s := range text.steps {
 		out.WriteString("  ")
 		if s.label != "" {

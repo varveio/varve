@@ -118,7 +118,7 @@ dana
 
 Dana's tag confirms that the restore put the earlier record back.
 
-If you practised, delete `$HOME/varve-backup` and `practice-record.damaged`
+If you practiced, delete `$HOME/varve-backup` and `practice-record.damaged`
 after this check passes.
 
 ## Next

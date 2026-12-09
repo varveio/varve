@@ -161,7 +161,7 @@ it("names no view in a file's address, while its read is pending though its coun
   expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
 });
 
-it("honours an explicit Bucket Overview before and after an inventory is in use, and opens a bare URL on Inside without naming it", async () => {
+it("honors an explicit Bucket Overview before and after an inventory is in use, and opens a bare URL on Inside without naming it", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const path = "/s/archive/atlas/";
   const overviewURL = `${path}?view=overview`;
