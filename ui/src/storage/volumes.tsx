@@ -11,25 +11,53 @@ import { filesystemsBelow } from "./nested";
 import { filesystemPageAddress } from "./addresses";
 import { locatorPath, namedStorage } from "./storageLabels";
 
+/** watched holds what each element on watch does when it comes on screen or leaves it, under one observer for the page. */
+const watched = new Map<Element, (shown: boolean) => void>();
+let observer: IntersectionObserver | undefined;
+
+/** watch calls `onShown` as the element comes on screen and leaves it, until the returned stop. */
+function watch(element: Element, onShown: (shown: boolean) => void) {
+  observer ??= new IntersectionObserver((entries) => {
+    for (const entry of entries) watched.get(entry.target)?.(entry.isIntersecting);
+  });
+  watched.set(element, onShown);
+  observer.observe(element);
+  return () => {
+    watched.delete(element);
+    observer?.unobserve(element);
+    // The last element gone takes the observer with it, so the next page starts a fresh one.
+    if (watched.size === 0) {
+      observer?.disconnect();
+      observer = undefined;
+    }
+  };
+}
+
 /**
  * useSeen reports whether the element has been on screen, so a row makes its optional read only
- * once it is shown; an element that wants no read (`watch` false) is not watched. A browser
- * without IntersectionObserver counts every row as shown.
+ * once it is shown; an element that wants no read (`watch` false) is not watched. With `dwell`,
+ * the element must stay on screen that many milliseconds, so rows scrolled past ask for nothing.
+ * A browser without IntersectionObserver counts every row as shown.
  */
-export function useSeen<T extends Element>(watch = true) {
+export function useSeen<T extends Element>(wanted = true, { dwell = 0 } = {}) {
   const ref = useRef<T>(null);
   const [seen, setSeen] = useState(() => typeof IntersectionObserver === "undefined");
 
   useEffect(() => {
     const element = ref.current;
-    if (seen || !watch || !element) return;
+    if (seen || !wanted || !element) return;
 
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = watch(element, (shown) => {
+      clearTimeout(timer);
+      if (shown && dwell <= 0) setSeen(true);
+      else if (shown) timer = setTimeout(() => setSeen(true), dwell);
     });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [seen, watch]);
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [dwell, seen, wanted]);
 
   return [ref, seen] as const;
 }
@@ -51,7 +79,7 @@ export function volumeSize(name: string, root: PathRow | null | undefined): Volu
 /**
  * Volumes are the other Filesystems of the machine met while browsing one of them: `inside` lists
  * those at or below a folder of it, from the Filesystem list the page already holds, by the
- * placement Browse uses; `canRead` says whether their roots can be read for their sizes.
+ * placement Files uses; `canRead` says whether their roots can be read for their sizes.
  */
 export type Volumes = { canRead: boolean; inside(path: string): Filesystem[] };
 
@@ -146,7 +174,7 @@ export type FilesystemStart = { filesystem: Filesystem; key: string; path: strin
 
 /**
  * filesystemStarts lists each path of a Filesystem where another Filesystem of its machine starts,
- * from the Filesystem list the page already holds: the same placement Browse uses, compared by
+ * from the Filesystem list the page already holds: the same placement Files uses, compared by
  * machine ID and path components, so a row links to the Filesystem placed there. A path that is
  * not UTF-8 is not placed.
  */
@@ -166,7 +194,7 @@ export type PinnedVolume = { boundary: Boundary; key: string; name: string; path
 
 /**
  * pinnedVolumes are the rows where another Filesystem starts directly in the folder `relativePath`, in
- * name order. They come from the Filesystem list the page holds, so Browse and Overview pin every
+ * name order. They come from the Filesystem list the page holds, so Files and Overview pin every
  * one at the top, none waits for a listing's page, and none moves when its size arrives.
  */
 export function pinnedVolumes(starts: FilesystemStart[], relativePath: string, filesystems: Filesystem[] | undefined): PinnedVolume[] {

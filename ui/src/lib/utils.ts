@@ -14,3 +14,8 @@ export function cn(...inputs: ClassValue[]) {
 export function focusOnMount(element: HTMLElement | null) {
   element?.focus({ preventScroll: true });
 }
+
+/** sentence is a message, such as a server's, with its first letter in upper case, as the UI shows one. */
+export function sentence(message: string) {
+  return message.charAt(0).toUpperCase() + message.slice(1);
+}

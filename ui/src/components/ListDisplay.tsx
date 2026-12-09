@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuChe
 import { BELOW_TRIGGER } from "./ui/popover";
 
 /** ListColumn is one optional, presentation-only part of a path row. */
-// `kind` is the observed kind (folder, file); `kindTag` and `project` promote those tag keys to columns.
+// `kind` is the observed kind (folder, file), "Found as"; `kindTag` and `project` promote those tag keys to columns.
 // `showTags` is a row line, not a column: the free-form tag set never gets a column of its own.
 // `apparentSize` is a Filesystem's length beside its space on disk, offered only where Filesystems are listed.
 export type ListColumn = "descriptions" | "showTags" | "kindTag" | "project" | "apparentSize" | "kind" | "registered" | "modified" | "refreshed";
@@ -16,14 +16,14 @@ export type ListDisplay = Record<ListColumn, boolean>;
 
 export const columnLabels: Record<ListColumn, string> = {
   descriptions: "Description",
-  showTags: "Show tags",
+  showTags: "Tags line",
   kindTag: "Kind",
   project: "Project",
   apparentSize: APPARENT_SIZE,
-  kind: "Observed kind",
-  registered: "Registered age",
-  modified: "Modified age",
-  refreshed: "Observed age",
+  kind: "Found as",
+  registered: "Registered",
+  modified: "Modified",
+  refreshed: "Refreshed",
 };
 
 // Path, size (a Filesystem's space on disk), files, and the missing / partly-refreshed warnings are

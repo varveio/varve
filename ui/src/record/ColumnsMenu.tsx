@@ -4,20 +4,28 @@ import { columnLabels, type ListColumn, type ListDisplay } from "../components/L
 import { Button } from "../components/ui/button";
 import { BELOW_TRIGGER, Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import type { Field } from "./fields";
-import { KeyPicker, type KeyOption } from "./KeyPicker";
+import { KeyPicker, type KeyOption, type KeySection } from "./KeyPicker";
 import { useKeys } from "./useKeys";
 import type { RecordFilters } from "./model";
 
+/** ROW_LINES are the details shown as lines of a row rather than as columns. */
+const ROW_LINES: ListColumn[] = ["descriptions", "showTags"];
+
+/** section offers built-in details under a heading. */
+function section(label: string, columns: ListColumn[]): KeySection {
+  return { label, items: columns.map((column) => ({ kind: "field", key: column, label: columnLabels[column] })) };
+}
+
 /**
  * ColumnsMenu chooses the list's columns in one searchable list: the built-in details, kept per
- * browser, then any tag or attribute key, kept in the URL (`cols`) in the order chosen. Its foot
+ * browser, as the lines a row shows and its columns, then any tag or attribute key, kept in the URL (`cols`) in the order chosen. Its foot
  * clears the key columns and downloads the loaded rows as CSV.
  */
 export function ColumnsMenu(props: ColumnsProps) {
   // Choosing a column changes the URL and the list under the popup, so focus is returned by hand.
   const trigger = useRef<HTMLButtonElement>(null);
   return <Popover>
-    <PopoverTrigger ref={trigger} render={<Button variant="ghost" />}><Columns3 />Columns</PopoverTrigger>
+    <PopoverTrigger ref={trigger} render={<Button size="sm" variant="ghost" />}><Columns3 />Columns</PopoverTrigger>
     <PopoverContent align="end" aria-label="Columns" className="filter-picker" collisionAvoidance={BELOW_TRIGGER} finalFocus={trigger}>
       <ColumnsPicker {...props} />
     </PopoverContent>
@@ -61,7 +69,7 @@ function ColumnsPicker({ builtins, display, fields, filters, onDisplayChange, on
 
   return <>
     <KeyPicker
-      fields={{ label: "Details", items: builtins.map((column) => ({ kind: "field", key: column, label: columnLabels[column] })) }}
+      fields={[section("Show", builtins.filter((column) => ROW_LINES.includes(column))), section("Columns", builtins.filter((column) => !ROW_LINES.includes(column)))]}
       include={fields}
       keys={keys}
       listLabel="Columns"

@@ -8,7 +8,7 @@ import { LoadingRegion, Notice } from "../components/ui/region";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { outsideInventoryScope } from "../inventories/scope";
 import type { StorageKind } from "../inventories/model";
-import { askedOverviewFilters, browseState, overviewState, resourceHref, type RecordSearch } from "../navigation";
+import { overviewState, resourceHref, type RecordSearch } from "../navigation";
 import { formatBytes } from "../paths/metrics";
 import { linkAddress } from "../storage/addresses";
 import { useRecordMachine } from "../storage/machines";
@@ -16,6 +16,7 @@ import type { PathUsage } from "../api/v1/usage";
 import { isBigOverview } from "./analysis";
 import { shareLabel } from "./charts";
 import { middleShortened, templateSegments, type Segment } from "./summaryTemplate";
+import { sentence } from "../lib/utils";
 
 type FilePatternSummary = components["schemas"]["FilePatternSummary"];
 type Row = components["schemas"]["FilePatternSummaryRow"];
@@ -32,24 +33,25 @@ function getFilePatterns(storageID: string, path: string, signal: AbortSignal) {
 }
 
 /**
- * FilePatternsPanel shows the repeating layouts of a folder or a Bucket prefix when the record offers them. It is
- * open on Bucket Overview. Elsewhere the disclosure starts closed. It reads the answer only once open.
- * It counts objects on a Bucket and files on a Filesystem, as the rest of the product does. On a
- * big Overview it shows a notice without reading patterns. Other filtered Overviews hide the panel.
+ * FilePatternsPanel shows the Overview's repeating layouts of a folder or a Bucket prefix when the
+ * record offers them. It is open on a Bucket and starts closed on a Filesystem. It reads the answer
+ * only once open. It counts objects on a Bucket and files on a Filesystem, as the rest of the
+ * product does. On a big Overview it shows a notice without reading patterns. Other Overviews
+ * under a filter (`filtered`) hide the panel.
  */
-export function FilePatternsPanel({ kind, overview, plain, relativePath, resource, search }: { kind: StorageKind; overview: boolean; plain?: PathUsage; relativePath: string; resource: StorageResource; search: RecordSearch }) {
+export function FilePatternsPanel({ filtered, kind, plain, relativePath, resource, search }: { filtered: boolean; kind: StorageKind; plain?: PathUsage; relativePath: string; resource: StorageResource; search: RecordSearch }) {
   const { features } = useRecordMachine();
-  const [open, setOpen] = useState(overview && kind === "bucket");
+  const [open, setOpen] = useState(kind === "bucket");
   const bodyID = useId();
-  const big = overview && isBigOverview(plain);
-  const enabled = features.includes("file-patterns") && (!overview || big || askedOverviewFilters(search).length === 0);
+  const big = isBigOverview(plain);
+  const enabled = features.includes("file-patterns") && (big || !filtered);
   const noun: Noun = kind === "bucket" ? "object" : "file";
   const summary = useQuery({
     queryKey: ["file-patterns", resource.id, relativePath, plain?.inventory_id],
     queryFn: ({ signal }) => getFilePatterns(resource.id, relativePath, signal),
-    enabled: enabled && open && !big && (!overview || plain !== undefined),
+    enabled: enabled && open && !big && plain !== undefined,
   });
-  if (!enabled || (overview && !plain) || (!big && outsideInventoryScope(summary.error, resource.id))) return null;
+  if (!enabled || !plain || (!big && outsideInventoryScope(summary.error, resource.id))) return null;
 
   if (big) return <section aria-label="File patterns" className="panel overview-panel summary-panel">
     <div className="overview-panel-head"><h2 className="section-title">File patterns</h2></div>
@@ -60,7 +62,7 @@ export function FilePatternsPanel({ kind, overview, plain, relativePath, resourc
 
   const folderHref = (name: string) => {
     const path = kind === "filesystem" ? [relativePath, name].filter(Boolean).join("/") : `${relativePath}${name}/`;
-    return resourceHref(kind, linkAddress(resource, path), path, overview ? overviewState(search) : browseState(search));
+    return resourceHref(kind, linkAddress(resource, path), path, overviewState(search));
   };
 
   return <section aria-label="File patterns" className="panel overview-panel summary-panel">
@@ -71,8 +73,8 @@ export function FilePatternsPanel({ kind, overview, plain, relativePath, resourc
     </div>
     {open && <div className="summary-body" id={bodyID}>
       {summary.isPending && <LoadingRegion label="Reading layouts" />}
-      {summary.error && <Notice kind="error">{summary.error.message}</Notice>}
-      {summary.data && (!overview || summary.data.inventory_id === plain?.inventory_id) && <FilePatternsContents folderHref={folderHref} noun={noun} report={summary.data} />}
+      {summary.error && <Notice kind="error">{sentence(summary.error.message)}</Notice>}
+      {summary.data && summary.data.inventory_id === plain.inventory_id && <FilePatternsContents folderHref={folderHref} noun={noun} report={summary.data} />}
     </div>}
   </section>;
 }

@@ -3,9 +3,10 @@ import { vocabulary } from "../api/vocabulary.gen";
 import type { Measure, PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
 import { APPARENT_SIZE, formatBytes, savedSizeBound } from "../paths/metrics";
+import { SIZE_BAND_TERMS, valueTerms } from "../record/query";
 import { Bar, boundCount, bytesOf, exactCount, measureText, PairedBands, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, Tabs, wholeOf } from "./charts";
 import { bounded, type Cost, descending, filesLabel, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
-import { type FilterLinks, type FilterName, NO_EXTENSION, readableLabel } from "./filters";
+import { type FilterLinks, NO_EXTENSION, readableLabel } from "./filters";
 
 type UsageRollup = NonNullable<PathUsage["types"]>;
 type UsageGroup = NonNullable<PathUsage["size_bands"]>[number];
@@ -100,12 +101,12 @@ function ClassRows({ measure, overview }: { measure: OverviewMeasure; overview: 
 }
 
 /**
- * RollupRows lists a breakdown's leading labels by size, each a filter where `filter` names one;
- * `emptyLabel` names the empty label. A Filesystem's bars and shares are of its space on disk where
+ * RollupRows lists a breakdown's leading labels by size, each a filter on the query's `field`;
+ * `emptyLabel` names the empty label, which filters to the files with none. A Filesystem's bars and shares are of its space on disk where
  * every row and the whole have one, else of the length. Under a truncated listing (`bound`) each
  * count and size is a lower bound.
  */
-function RollupRows({ bound, emptyLabel, filter, kind, links, rollup, total }: { bound: boolean; emptyLabel: string; filter: FilterName; kind?: StorageKind; links: FilterLinks; rollup: UsageRollup; total: Measure }) {
+function RollupRows({ bound, emptyLabel, field, kind, links, rollup, total }: { bound: boolean; emptyLabel: string; field: string; kind?: StorageKind; links: FilterLinks; rollup: UsageRollup; total: Measure }) {
   const rows = rollup.top.slice(0, 6);
   const whole = wholeOf(total, [...rollup.top.map((group) => group.subtree), rollup.other]);
   const basis = sizeBasis(kind, [...rows.map((group) => group.subtree), whole]);
@@ -118,7 +119,7 @@ function RollupRows({ bound, emptyLabel, filter, kind, links, rollup, total }: {
 
         return <tr key={group.label} title={measureText(group.subtree, kind, bound)}>
           <td className="overview-name">
-            <LocationLink className="overview-path font-mono" href={links.filter(filter, group.label)} title={text}>{text}</LocationLink>
+            <LocationLink className="overview-path font-mono" href={links.filter(field, valueTerms(field, group.label))} title={text}>{text}</LocationLink>
           </td>
           <td className="overview-bar-cell"><Bar value={bytesOf(group.subtree, basis)} whole={largest} /></td>
           <td className="overview-number">{shareLabel(bytesOf(group.subtree, basis), bytesOf(whole, basis))}</td>
@@ -161,7 +162,7 @@ export function WhatPanel({ kind, links, measure, overview, readTypes, types, ty
 
   return <Panel control={<Tabs<WhatTab> label="What the files are" names={tabs} onChange={choose} oneLine selected={tab} />} id="overview-what" span={tabs.length === 1 && tab === "classes" ? 12 : undefined} title="What the files are">
     {tab === "types" && readTypes && !types && typesStatus}
-    {tab === "types" && types && <RollupRows bound={savedSizeBound(overview)} emptyLabel={NO_EXTENSION} filter="o.type" kind={kind} links={links} rollup={types} total={total} />}
+    {tab === "types" && types && <RollupRows bound={savedSizeBound(overview)} emptyLabel={NO_EXTENSION} field="ext" kind={kind} links={links} rollup={types} total={total} />}
     {tab === "classes" && <ClassRows measure={measure} overview={overview} />}
     {rollup && <p className="overview-note">
       {tab === "types" && vocabulary["types"].sentence}
@@ -188,7 +189,7 @@ export function SizesPanel({ bands, bound = false, combined, kind, links, median
   return <Panel control={<span className="overview-legend"><span aria-hidden className="overview-key" data-tone="files" />files <span aria-hidden className="overview-key" />{bytes}</span>} id="overview-size" title="File size" toggle={toggle}>
     {median != null && <p className="overview-takeaway">Typical file {combined ? "about " : "≈"}{formatBytes(median)}</p>}
     <PairedBands
-      bands={shown.map((band) => ({ href: links.filter("o.size", band.label), key: band.label, label: readableLabel(band.label), subtree: band.subtree }))}
+      bands={shown.map((band) => ({ href: links.range("file_size", SIZE_BAND_TERMS[band.band]), key: band.label, label: readableLabel(band.label), subtree: band.subtree }))}
       basis={basis}
       bound={bound}
       kind={kind}

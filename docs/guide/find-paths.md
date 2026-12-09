@@ -149,6 +149,43 @@ $ varve find ./lab/runs --all -o json | \
 fs_dc8qobogarplf7vcvnv0:…/lab/runs/42
 ```
 
+## 6. Search in the browser
+
+A storage's page has three tabs: **Registered paths**, **Files** and
+**Overview**. On **Registered paths**, type a query in the search bar,
+or press `/` to reach it. Each condition shows as a pill; click the bar
+to edit the query as text, and press Escape to see the pills again.
+Click a tag column's heading to sort by it.
+
+Keys are listed in one order everywhere: featured keys first, then the
+most used. The row under the search bar shows the values of the first
+key in that order that has a choice here: two or more values, none of
+them on nine in ten of the paths. Pick another key from its label.
+
+To see which registered paths lie inside which, choose **Nested** at
+the end of the row of controls. It lists the nearest registered paths
+under the location, as `varve paths --nearest` does, and says how many
+registered paths lie below each. Open a row with its triangle, or with
+the Right and Left keys, to list its own nearest paths in place; the
+address and the location stay the same. A path is shown from the row
+above it, with the folders skipped between them dim. Nested needs no
+query, no grouping and the path order. While one of them is set, the
+list shows as usual, and a line under the control says so: a query's
+matches show as a list until you clear it, and **Sort by path** puts
+the path order back. Registered paths opens a folder in place; Files
+walks into it.
+
+The **Overview** has its own search bar, over the files rather than the
+registered paths, as `env:prod ext:bam modified:<now-90d`. A click on a
+tag value or a file type writes its condition into that bar, in place of
+the one on that field. A click on a size band or a bar of the timeline
+narrows to it, keeping the bounds you typed. It reads a file's fields: tags, `ext`, `size`,
+`file_size`, `on_disk` and `modified`. Terms for registered paths, as
+`@task.exit-code:137` or `path:`, stay in the **Registered paths** bar,
+and the Overview names them under its own. Terms on tags, negated or
+joined by OR among them, are copied between the two bars when you switch
+tabs; `direct:` terms are not. Each tab keeps its own query.
+
 ## Check it worked
 
 Use the descriptions from `paths` to identify which run each search found.

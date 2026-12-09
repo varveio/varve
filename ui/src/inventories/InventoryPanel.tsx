@@ -31,7 +31,7 @@ const RECENT_LIMIT = 5;
 type PanelProps = {
   /** The inventories page's URL without its query, which the selected inventory is added to. */
   base: string;
-  /** The resource's own page, which Browse opens. */
+  /** The resource's own page, whose Files the Files action opens. */
   browseHref: string;
   kind: StorageKind;
   resource: StorageResource;
@@ -109,7 +109,7 @@ function asInUse(inventory: Inventory, inUse: string | null): Inventory {
 
 /**
  * Seen is the inventory a client last knew in use on a storage. It is `confirmed` once the
- * storage's own read or a settled inventory named it, and not while only a Browse read was listed
+ * storage's own read or a settled inventory named it, and not while only a Files read was listed
  * through it.
  */
 type Seen = { id: string; confirmed: boolean };
@@ -152,8 +152,8 @@ export function useSettlement(storageID: string, inventory: Inventory | undefine
  * useInUse rereads what an inventory in use changes when it is not the one this client last saw
  * in use on the storage, including one completed elsewhere. The first inventory seen in use on a
  * storage is only remembered: the page that shows it is reading the storage with it in use, and
- * rereading would cancel those reads and ask again. One a Browse read was listed through is
- * reread on its first confirmation even when it is the same inventory: that Browse read says
+ * rereading would cancel those reads and ask again. One a Files read was listed through is
+ * reread on its first confirmation even when it is the same inventory: that Files read says
  * nothing of the storage's other reads, such as a root size read before it came into use.
  */
 export function useInUse(storageID: string, inventoryID: string | undefined) {
@@ -187,7 +187,7 @@ export function useReadThrough(storageID: string, inventoryID: string | undefine
 /**
  * invalidateAfterUse rereads what putting an inventory in use on `storageID` changes: every read
  * of inventories, which says which one is in use; the storage's own read and the storage list,
- * which name it; the storage's registered paths and Browse levels, which carry its observations;
+ * which name it; the storage's registered paths and Files levels, which carry its observations;
  * every Overview, since a machine's counts its Filesystems'; the record's lists; and the
  * storage's file patterns. A read still in flight may list through the inventory used before,
  * and invalidating alone would reuse it, so it is cancelled first. Reads of anything else, such
@@ -223,7 +223,7 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
   const inventory = read && asInUse(read, inUse);
   const recent = recentReads.map((item) => asInUse(item, inUse));
   // The inventory in use when none of the listed inventories accounts for it: one older than
-  // those listed. Browse and Overview read it all the same.
+  // those listed. Files and Overview read it all the same.
   const unlisted = inUse && !(inventory?.in_use || recent.some((item) => item.in_use)) ? inUse : undefined;
   const state = !inventory && unlisted ? { ...inventoryState(null), status: "In use", tone: "success" as const } : inventoryState(inventory);
   const canList = listsFromHere(kind, resource);
@@ -250,10 +250,10 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
     </div>
 
     {!inventory && !unlisted && <p className="secondary">
-      This storage has no inventory yet.{offered.includes("start") && ` Start reads the storage to make an inventory for Browse and Overview. The listing can omit entries it could not read.`}
+      This storage has no inventory yet.{offered.includes("start") && ` Start reads the storage to make an inventory for Files and Overview. The listing can omit entries it could not read.`}
     </p>}
     {!inventory && unlisted && <p>
-      Browse and Overview read the inventory in use.{offered.includes("start") && " Start lists it again; the new inventory replaces this one once it completes, if varve can put it in use."}
+      Files and Overview read the inventory in use.{offered.includes("start") && " Start lists it again; the new inventory replaces this one once it completes, if varve can put it in use."}
     </p>}
     {!canList && <p className="meta">This filesystem is on another machine, so Varve cannot list it from here. An inventory made there can be imported.</p>}
     {unlisted && <p className="meta inventory-facts">
@@ -274,7 +274,7 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
 
 /**
  * ActionButton renders one offered action. The first committing action is the ink button;
- * Stop and Browse are never the committing action, so they stay outlined. Start lists
+ * Stop and Files are never the committing action, so they stay outlined. Start lists
  * without credentials when `anonymous`.
  */
 export function ActionButton({ action, actions, anonymous, browseHref, inventory, primary, state }: {
@@ -299,8 +299,8 @@ export function ActionButton({ action, actions, anonymous, browseHref, inventory
     case "use":
       return <Button disabled={busy} onClick={() => inventory && actions.use(inventory.id)} variant={variant}>{actions.pending === "use" ? "Putting in use…" : state.useLabel}</Button>;
     case "browse":
-      // Browse navigates, so it is a link drawn as a supporting button.
-      return <LocationLink className={cn(buttonVariants({ variant: "outline" }))} data-slot="button" href={recordHref({ view: "browse" }, browseHref)}>Browse</LocationLink>;
+      // Files navigates, so it is a link drawn as a supporting button.
+      return <LocationLink className={cn(buttonVariants({ variant: "outline" }))} data-slot="button" href={recordHref({ view: "files" }, browseHref)}>Files</LocationLink>;
   }
 }
 

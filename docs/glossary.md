@@ -27,7 +27,7 @@ When this page and a contract disagree, the contract is right.
 |---|---|---|
 | **path** | The address inside one storage; empty for the root. Also the ordinary word for what a command is given. | `Path.path` |
 | **TARGET** | What a command is given to name one path of one storage: a path on this machine, a URI, or `slug:path`. | `api/v1/spec/cli/targets.md` |
-| **registered path** | An address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there. The product's noun for what it keeps. | `Path` |
+| **registered path** | An address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there. The product's noun for what it keeps. The web UI's first tab lists them; `varve paths` and `Path` are the short handles. | `Path` |
 | **register** | Put a path in the record. A path is registered when the record has it, and only then; writing a description, a tag or an attribute on a path not yet registered registers it. | `registerPath`, `varve register` |
 | **unregister** | Take one path out of the record. The registered paths under it stay, and nothing in storage is touched. | `unregisterPath`, `varve unregister` |
 | **root** | A storage's path `""`. Its description and tags are the storage's own. | [`Storage`](../api/v1/spec/api/schemas/Storage.md), `Path.path` |
@@ -48,7 +48,7 @@ When this page and a contract disagree, the contract is right.
 | **absent** | Nothing was at the path when it was last read. The registered path and what was written about it stay. | `ObservedKind` |
 | **entry** | One file, folder or object at one address, as a listing shows it; an observation's `entry` holds the facts of that one address: its size, its space on disk and when it was modified. | `Entry`, `EntryFacts`, `listEntries` |
 | **subtree** | Everything at or under an address: the files counted, the sum of their sizes, space on disk, and the newest modification. The subtrees of nested paths overlap. | `SubtreeFacts` |
-| **coverage** | `full` when everything was read; `truncated` when the read stopped early or left something out, and its figures are then a lower bound. | `Coverage` |
+| **coverage** | `full` when everything was read; `truncated` when the read stopped early or left something out, and its figures are then a lower bound. Not the word for how much of a storage is registered; the Overview says "in the record". | `Coverage` |
 | **exclusions** | How many entries a walk left out of a subtree's figures, by reason. | `Exclusions` |
 | **live** | Read from storage now. With live listing on and no inventory in use, plain `ls`, `du` and `summary` read directly from a reachable local disk or [supported Bucket](guide/see-sizes.md#buckets-you-can-read-live). Their `--live` flag also requests one live answer. These reads record nothing. | `Source` (`live`), `api/v1/spec/cli/the-inventory-first-and-live-by-name.md` |
 | **inventory** | One listing of what a storage holds, kept as files, with an `inv_` ID: listed by Varve, or made elsewhere and imported. A live refresh of a folder or key prefix can write it into the inventory in use, when Varve listed it, which keeps its ID. | `Inventory`, `varve inventory`, `refreshPath` |
@@ -56,6 +56,16 @@ When this page and a contract disagree, the contract is right.
 | **direct tags, `direct` and `own` figures** | Three things kept apart. A path's direct tags are the tags set on it. A usage report's `direct` figures are the files whose parent folder is the path. Its `own` figures are the files whose nearest registered path this is. | `Path.tags`, `UsageFigures.direct`, `UsageRegisteredPath.own` |
 | **find** | Query registered paths across storage. Plain `find` reads their recorded metadata and observations. Grouped totals can also read the inventory in use. | `queryPaths`, `varve find` |
 | **search** | `find` with words: each word must be in the path, the description, a tag value, or an attribute's key or string value. | `queryPaths`, `varve search` |
+
+## The web UI's views
+
+| Term | One line | In the contract |
+|---|---|---|
+| **Registered paths** (view) | The registered paths at and under a location, at every depth, as one list that can be searched, filtered and grouped. It reads the record and never an inventory. | `queryPaths` |
+| **Files** (view) | What a storage holds at one folder or key prefix, one level at a time, registered or not, from the inventory in use or read live. A Bucket's objects are called files here. | `listEntries` |
+| **Overview** (view) | Totals and breakdowns of the files under a location, from the inventory in use, and what the record says about them. Its search bar filters the files. | `getUsage` |
+| **Nested** (Registered paths) | Registered paths level by level: the nearest registered paths under the location, each opened in place to list its own. It needs no query, no grouping and the path order. Registered paths opens in place; Files walks. | `listPaths` (`nearest_descendants`) |
+| **featured keys** | The tag keys a storage lists first, in the owner's order, wherever keys are listed. Kept as the root's attribute `ui.featured-tags`. | `Attributes` |
 
 ## Words Varve does not use
 
@@ -71,6 +81,7 @@ When this page and a contract disagree, the contract is right.
 | `exact facts` | `entry` |
 | `storage resource` | storage, or the resource's own name |
 | `own tag` | direct tag |
+| `**Browse**` | **Files**, the view's name; "browse" as a verb is fine |
 
 Other words imply more than Varve records.
 

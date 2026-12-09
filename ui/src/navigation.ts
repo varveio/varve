@@ -1,31 +1,30 @@
-import { KEY, validKey } from "./record/fields";
+import { validKey } from "./record/fields";
+import type { SizeRange } from "./record/model";
+import { orItems, type QueryToken, quoteValue, SIZE_BAND_TERMS, type SizeBand, sizeText, tagField, tokenizeQuery, valuesTerm, valueTerms, withTerm, withTerms } from "./record/query";
+import { parseSort, sortParam } from "./record/sort";
 
 /**
  * LocationView names a location page's view. Every link the app builds names one; a bare
- * location URL opens the view the person last chose. The whole record at `/` has one list
- * and no view.
+ * location URL opens Registered paths where any path is registered below it, else Files. The
+ * whole record at `/` has one list and no view.
  */
-export type LocationView = "browse" | "paths" | "overview";
+export type LocationView = "paths" | "files" | "overview";
 
 /** MachineView is the one view a machine's page names: `filesystems`, the list of its Filesystems. */
 export type MachineView = "filesystems";
 
-export type RecordSort = "path" | "path-desc" | "size" | "size-desc" | "files" | "files-desc" | "observed" | "observed-desc" | "registered" | "registered-desc" | "modified" | "modified-desc";
-/** ContentsSort orders a Storage contents read by the provider's listing facts. */
-export type ContentsSort = "path" | "path-desc" | "size" | "size-desc" | "modified" | "modified-desc";
-/** AttributeSort orders registered paths by one attribute, `a:KEY:asc` or `a:KEY:desc`. */
-export type AttributeSort = `a:${string}:${"asc" | "desc"}`;
-/** LocationSort is the shared `sort` URL value; each list admits only its own orders. */
-export type LocationSort = RecordSort | ContentsSort | AttributeSort;
 export type RecordSearch = {
   /** A machine filter for the whole record: a machine name or a reserved token in `storage/machines.ts`. */
   machine?: string;
   path?: string;
   /** The query, in Varve's search syntax (`record/query.ts`), sent as `PathFilter.query`. */
   q?: string;
-  refresh?: string;
-  sort?: LocationSort;
-  /** Legacy URL parameter, ignored by Browse. */
+  /**
+   * The list's order as the URL spells it, `-size` (`record/sort.ts`), read with parseSort; absent
+   * is the path ascending. Each list admits only its own orders.
+   */
+  sort?: string;
+  /** Legacy URL parameter, ignored by Files. */
   source?: "live";
   storage?: string;
   view?: LocationView | MachineView;
@@ -42,15 +41,23 @@ export type RecordSearch = {
   across?: string;
   /** Key columns of Registered paths, `t:KEY` and `a:KEY` in order (`record/fields.ts`). */
   cols?: string;
-} & { [key: `dt.${string}` | `o.${string}`]: string | undefined };
+  /** The tag key whose values the value row shows; absent, the row takes the first key of the key order with a choice here. */
+  row?: string;
+  /**
+   * Registered paths shows its nearest paths level by level, `nest=1`, where it can
+   * (`record/nest.ts`); absent is the list. It is the number the router writes back as `1`.
+   */
+  nest?: 1;
+  /** The Overview's query of files, in the same syntax, sent as a usage report's `query`. */
+  "o.q"?: string;
+} & { [key: `o.${string}`]: string | undefined };
 
 export class StoragePathURLParseError extends Error {}
 
-// `contents` and `registered` were Browse's earlier names; links that use them open Browse.
+// `contents` and `registered` were Files' earlier names; links that use them open Files.
 function parseLocationView(value: unknown): LocationView | undefined {
-  if (value === "paths") return "paths";
-  if (value === "overview") return "overview";
-  if (value === "browse" || value === "contents" || value === "registered") return "browse";
+  if (value === "paths" || value === "overview") return value;
+  if (value === "files" || value === "contents" || value === "registered") return "files";
   return undefined;
 }
 
@@ -60,16 +67,14 @@ export function parseRecordSearch(search: Record<string, unknown>): RecordSearch
     if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string" && Boolean(item));
     return text(value)?.split(",").filter(Boolean);
   };
-  // `entries` was this sort's earlier name; links that use it still open.
-  const sort = text(search.sort)?.replace(/^entries/, "files");
+  const sort = parseSort(scalarText(search.sort));
   const storage = list(search.storage);
+  const row = scalarText(search.row);
   const result: RecordSearch = {
     machine: text(search.machine),
     path: storage?.length === 1 ? text(search.path) : undefined,
-    // The router reads `q=2024` as a number; the query is kept as its text.
-    q: text(scalarText(search.q)),
-    refresh: canonicalRefresh(search.refresh),
-    sort: recordSort(sort) ?? contentsSort(sort) ?? (parseAttributeSort(sort) ? sort as AttributeSort : undefined),
+    q: foldedQuery(search),
+    sort: sortParam(sort),
     source: search.source === "live" ? "live" : undefined,
     storage: storage?.length ? storage.join(",") : undefined,
     view: search.view === "filesystems" ? "filesystems" : parseLocationView(search.view),
@@ -79,20 +84,174 @@ export function parseRecordSearch(search: Record<string, unknown>): RecordSearch
     across: tagToken(search.group) ? tagToken(search.across) : undefined,
     // The router reads `cols=2024` as a number; a key is kept as its text.
     cols: text(scalarText(search.cols)),
+    row: validKey(row) ? row : undefined,
+    nest: scalarText(search.nest) === "1" ? 1 : undefined,
   };
 
   for (const [name, value] of Object.entries(search)) {
-    // An overview filter's empty value means "no value", so it is kept.
-    if (name.startsWith("o.") && (typeof value === "string" || typeof value === "number")) {
-      result[name as `o.${string}`] = String(value);
-      continue;
-    }
-    if (!name.startsWith("dt.")) continue;
-    const values = list(value);
-    if (values?.length) result[name as `dt.${string}`] = values.join(",");
+    if (name.startsWith("o.") && name !== "o.q" && !LEGACY_OVERVIEW.test(name) && (typeof value === "string" || typeof value === "number")) result[name as `o.${string}`] = String(value);
   }
+  const overview = foldedOverviewQuery(search);
+  if (overview) result["o.q"] = overview;
 
   return result;
+}
+
+/** LEGACY_PARAMETER names a parameter only an earlier address carries: a filter now in the query, or `where`. */
+const LEGACY_PARAMETER = /^(?:(?:t|dt|a|ar)\..+|tag|value|missing|refresh|ahas|anot|size|since|modified|registered|refreshed|where)$/;
+
+/** LEGACY_OVERVIEW names the Overview's filters before its query, `o.q`: a tag's value, a size band, a type and a time window. */
+const LEGACY_OVERVIEW = /^o\.(?:t\..+|size|type|from|before)$/;
+
+/**
+ * legacyAddress says whether an address's query string is spelled as an earlier address was: a
+ * filter outside `q`. Such an address is read through parseRecordSearch and written anew once, by
+ * recordHref.
+ */
+export function legacyAddress(searchStr: string) {
+  return [...new URLSearchParams(searchStr).keys()].some((name) => LEGACY_PARAMETER.test(name) || LEGACY_OVERVIEW.test(name));
+}
+
+/**
+ * foldedQuery is the query an address asks: its `q`, with the legacy filter parameters it carries
+ * written after it as terms. The router may read an address again with what it read the first
+ * time merged in, so a term the query already holds is not added again.
+ */
+function foldedQuery(search: Record<string, unknown>) {
+  // The router reads `q=2024` as a number; the query is kept as its text.
+  const query = typeof scalarText(search.q) === "string" ? scalarText(search.q) as string : "";
+  const held = new Set(tokenizeQuery(query).tokens.map((token) => query.slice(token.start, token.end)));
+  const text = legacyTerms(search).filter((term) => !held.has(term)).reduce(withTerm, query);
+  return text.trim() ? text : undefined;
+}
+
+/**
+ * foldedOverviewQuery is the files query an address asks the Overview: its `o.q`, with the
+ * Overview's legacy filter parameters written after it as terms, each once, as foldedQuery does.
+ */
+function foldedOverviewQuery(search: Record<string, unknown>) {
+  const query = typeof scalarText(search["o.q"]) === "string" ? scalarText(search["o.q"]) as string : "";
+  const held = new Set(tokenizeQuery(query).tokens.map((token) => query.slice(token.start, token.end)));
+  const text = legacyOverviewTerms(search).filter((term) => !held.has(term)).reduce(withTerm, query);
+  return text.trim() ? text : undefined;
+}
+
+/** LEGACY_BANDS are the size bands by the labels an earlier Overview address named them by. */
+const LEGACY_BANDS: Record<string, SizeBand> = { "0 B": "empty", "<16 KiB": "under_16_kib", "16 KiB-1 MiB": "16_kib_to_1_mib", "1-64 MiB": "1_mib_to_64_mib", ">=64 MiB": "64_mib_and_over" };
+
+/**
+ * legacyOverviewTerms are the filters an earlier Overview address carried, written as terms of its
+ * files query: `o.t.KEY=v` is `KEY:v` and an empty value `-KEY:*`, `o.size` a band's terms by its
+ * label or key, `o.type=bam` is `ext:bam` and an empty one `-ext:*`, and `o.from` and `o.before`
+ * are `modified:>=FROM` and `modified:<BEFORE`. What the query cannot say is left out: a key
+ * outside the key grammar, a size that names no band, a time that is not an RFC 3339 instant.
+ */
+function legacyOverviewTerms(search: Record<string, unknown>): string[] {
+  const terms: string[] = [];
+  const tags = Object.keys(search).filter((name) => name.startsWith("o.t.")).sort();
+  for (const name of tags) {
+    const value = scalarText(search[name]);
+    if (validKey(name.slice(4)) && typeof value === "string") terms.push(...valueTerms(tagField(name.slice(4)), value));
+  }
+  const size = scalarText(search["o.size"]);
+  const band = typeof size === "string" ? LEGACY_BANDS[size] ?? (size in SIZE_BAND_TERMS ? size as SizeBand : undefined) : undefined;
+  if (band) terms.push(...SIZE_BAND_TERMS[band]);
+  const type = scalarText(search["o.type"]);
+  if (typeof type === "string") terms.push(...valueTerms("ext", type));
+  const from = validRFC3339Instant(search["o.from"]);
+  if (from) terms.push(`modified:>=${from}`);
+  const before = validRFC3339Instant(search["o.before"]);
+  if (before) terms.push(`modified:<${before}`);
+
+  return terms;
+}
+
+/**
+ * legacyTerms are the filters earlier addresses carried as parameters, written as query terms:
+ * `t.KEY=a,b` is `KEY:a,b`, `dt.KEY=a,b` is `direct:KEY:a,b`, `missing=K` is `-K:*`, `refresh=unrefreshed,missing`
+ * is `refresh:never,absent`, `size=lo..hi` is `size:>=lo size:<hi`, a time
+ * window is `modified:<now-90d` or `registered:>=now-7d`, `since` is `registered:>=INSTANT`, and
+ * the attribute conditions `a.KEY`, `ar.KEY`, `ahas` and `anot` are `@KEY:v`, `@KEY:>=lo @KEY:<hi`,
+ * `@KEY:*` and `-@KEY:*`.
+ * Every address is read through it, so links and pinned views made before the query keep their
+ * meaning, and are written anew in the query's terms when next saved. A window's `from..to` named
+ * days in the browser's time zone; a query's date is a day in UTC, so such a link now names the
+ * UTC days. A parameter the query cannot say is left out, as it was ignored or refused before: a
+ * key outside the key grammar, a window or size not in its form, and `where`, which is no longer read.
+ */
+function legacyTerms(search: Record<string, unknown>): string[] {
+  const terms: string[] = [];
+  const tagTerm = (key: string, value: unknown, direct = "") => {
+    const values = listText(value).map(decodeTagValue);
+    if (validKey(key) && values.length) terms.push(valuesTerm(direct + tagField(key), values));
+  };
+  for (const [name, value] of Object.entries(search)) if (name.startsWith("t.")) tagTerm(name.slice(2), value);
+  if (typeof search.tag === "string" && !(`t.${search.tag}` in search)) tagTerm(search.tag, search.value);
+  for (const [name, value] of Object.entries(search)) if (name.startsWith("dt.")) tagTerm(name.slice(3), value, "direct:");
+  for (const key of typeof search.missing === "string" ? search.missing.split(",") : []) {
+    if (validKey(key)) terms.push(`-${tagField(key)}:*`);
+  }
+  const refresh = new Set(listText(search.refresh).map((state) => state.trim()));
+  const states = Object.entries(REFRESH_WORDS).filter(([state]) => refresh.has(state)).map(([, word]) => word);
+  if (states.length) terms.push(`refresh:${states.join(",")}`);
+  // Attribute conditions: `a.KEY=v1,v2`, `ar.KEY=lo..hi`, and key lists `ahas` and `anot`.
+  for (const [name, raw] of Object.entries(search)) {
+    const value = scalarText(raw);
+    if (typeof value !== "string") continue;
+    if (name.startsWith("a.") && validKey(name.slice(2))) {
+      const values = value.split(",").filter(Boolean).map(decodeTagValue);
+      if (values.length) terms.push(valuesTerm(`@${name.slice(2)}`, values));
+    }
+    const range = name.startsWith("ar.") && validKey(name.slice(3)) ? /^(.*?)\.\.(.*)$/.exec(value) : null;
+    if (range?.[1]) terms.push(`@${name.slice(3)}:>=${quoteValue(range[1])}`);
+    if (range?.[2]) terms.push(`@${name.slice(3)}:<${quoteValue(range[2])}`);
+  }
+  for (const [name, negated] of [["ahas", ""], ["anot", "-"]] as const) {
+    const keys = scalarText(search[name]);
+    for (const key of typeof keys === "string" ? keys.split(",") : []) if (validKey(key)) terms.push(`${negated}@${key}:*`);
+  }
+
+  const size = parseSizeRange(search.size);
+  if (size?.gte !== undefined) terms.push(`size:>=${sizeText(size.gte)}`);
+  if (size?.lt !== undefined) terms.push(`size:<${sizeText(size.lt)}`);
+
+  const since = validRFC3339Instant(search.since);
+  if (since) terms.push(`registered:>=${since}`);
+  for (const field of ["registered", "refreshed", "modified"] as const) {
+    if (field === "registered" && since) continue;
+    const value = search[field];
+    const relative = typeof value === "string" ? /^(within-|older-)?(\d{1,4}[hd])$/.exec(value) : null;
+    if (relative) {
+      terms.push(`${field}:${relative[1] === "older-" ? "<" : ">="}now-${relative[2]}`);
+      continue;
+    }
+    const range = parseDateRange(value);
+    if (range?.from) terms.push(`${field}:>=${range.from}`);
+    if (range?.to) terms.push(`${field}:<=${range.to}`);
+  }
+
+  return terms;
+}
+
+/** parseDateRange reads `from..to` with inclusive dates, either side optional. */
+function parseDateRange(value: unknown): { from?: string; to?: string } | undefined {
+  const match = typeof value === "string" ? /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/.exec(value) : null;
+  if (!match) return undefined;
+
+  const [, from, to] = match;
+  if (!from && !to) return undefined;
+  if ((from && !validCalendarDate(from)) || (to && !validCalendarDate(to))) return undefined;
+  if (from && to && from > to) return undefined;
+
+  return { from, to };
+}
+
+/** REFRESH_WORDS are the legacy `refresh` parameter's states and the query's words for them, in the query's order. */
+const REFRESH_WORDS = { unrefreshed: "never", missing: "absent", partial: "truncated", full: "full" };
+
+/** listText reads a parameter of values joined by commas; the router reads `t.KEY=2024` as a number, and a repeated parameter as a list. */
+function listText(value: unknown) {
+  return (Array.isArray(value) ? value : [value]).map(scalarText).flatMap((item) => typeof item === "string" ? item.split(",") : []).filter(Boolean);
 }
 
 /** scalarText is a number or boolean the router read from the URL as its text, and anything else as it is. */
@@ -105,58 +264,14 @@ function tagToken(value: unknown) {
   return typeof value === "string" && value.startsWith("t:") && validKey(value.slice(2)) ? value : undefined;
 }
 
-const ATTRIBUTE_SORT = new RegExp(`^a:(${KEY}):(asc|desc)$`);
-
-/** parseAttributeSort reads an attribute order; the direction is the last segment, so a key may end in `-desc`. */
-export function parseAttributeSort(value: unknown): { key: string; dir: "asc" | "desc" } | undefined {
-  const match = typeof value === "string" ? ATTRIBUTE_SORT.exec(value) : null;
-  return match ? { key: match[1], dir: match[2] as "asc" | "desc" } : undefined;
-}
-
-/** recordSort narrows a URL sort to the registered-path lists' built-in orders. */
-export function recordSort(sort: unknown): RecordSort | undefined {
-  return sort === "path" || sort === "path-desc" || sort === "size" || sort === "size-desc" || sort === "files" || sort === "files-desc" || sort === "observed" || sort === "observed-desc" || sort === "registered" || sort === "registered-desc" || sort === "modified" || sort === "modified-desc" ? sort : undefined;
-}
-
-/** contentsSort narrows a URL sort to Storage contents' orders. */
-export function contentsSort(sort: unknown): ContentsSort | undefined {
-  return sort === "path" || sort === "path-desc" || sort === "size" || sort === "size-desc" || sort === "modified" || sort === "modified-desc" ? sort : undefined;
-}
-
 export function recordStorageIDs(search: RecordSearch) {
   return search.storage?.split(",").filter(Boolean);
 }
 
-// A `t.KEY` parameter joins its values with commas, so a literal comma (and the escape
-// character itself) inside a value is escaped; values without either keep their plain form.
-function encodeTagValue(value: string) {
-  return value.replaceAll("%", "%25").replaceAll(",", "%2C");
-}
-
+// A `t.KEY` parameter joined its values with commas, so a literal comma (and the escape
+// character itself) inside a value was escaped; values without either kept their plain form.
 function decodeTagValue(value: string) {
   return value.replace(/%2C/gi, ",").replaceAll("%25", "%");
-}
-
-/**
- * recordDirectTagFilters reads the URL's tags set directly on each path, `dt.KEY=a,b`. A name whose
- * KEY is not a key is left out, as its text would be read into the query.
- */
-export function recordDirectTagFilters(search: RecordSearch) {
-  // A null prototype keeps a key such as `constructor` from reading as one of Object's.
-  const tags: Record<string, string[]> = Object.create(null);
-  for (const [name, value] of Object.entries(search)) {
-    if (name.startsWith("dt.") && validKey(name.slice(3)) && value) tags[name.slice(3)] = String(value).split(",").filter(Boolean).map(decodeTagValue);
-  }
-  return tags;
-}
-
-/** withRecordDirectTags sets the URL's direct tag predicates. */
-export function withRecordDirectTags(search: RecordSearch, tags: Record<string, string[]>): RecordSearch {
-  const result = Object.fromEntries(Object.entries(search).filter(([name]) => !name.startsWith("dt."))) as RecordSearch;
-  for (const [key, values] of Object.entries(tags)) {
-    if (values.length) result[`dt.${key}`] = values.map(encodeTagValue).join(",");
-  }
-  return result;
 }
 
 /** withQuery sets the URL's query, `q`; text of only spaces is no query. */
@@ -170,112 +285,115 @@ export const RESOLUTIONS = ["hour", "day", "week", "month", "quarter", "year"] a
 export type Resolution = typeof RESOLUTIONS[number];
 
 /**
- * OverviewFilters narrows every panel of a storage overview; absent fields do not filter.
- * resolution is not a filter: it sets the unit of the Last modified timeline.
+ * OverviewFilters narrows every panel of a storage overview: its files query, `o.q`, empty for all
+ * files. resolution is not a filter: it sets the unit of the Last modified timeline.
  */
-export type OverviewFilters = {
-  /** An empty value keeps files with no value of that key. */
-  tags: { key: string; value: string }[];
-  size?: string;
-  /** RFC 3339 instants: files modified from modifiedFrom up to, not including, modifiedBefore. */
-  modifiedFrom?: string;
-  modifiedBefore?: string;
-  /** An empty value keeps files with no extension. */
-  type?: string;
-  resolution?: Resolution;
-};
+export type OverviewFilters = { query: string; resolution?: Resolution };
 
-/** overviewFilters reads the overview's `o.` URL parameters. */
+/** overviewFilters reads the Overview's query and timeline unit from its URL parameters. */
 export function overviewFilters(search: RecordSearch): OverviewFilters {
-  const tags: OverviewFilters["tags"] = [];
-  for (const [name, value] of Object.entries(search)) {
-    if (name.startsWith("o.t.") && value !== undefined) tags.push({ key: name.slice(4), value: String(value) });
-  }
-  tags.sort((left, right) => left.key.localeCompare(right.key));
-
-  const resolution = RESOLUTIONS.find((value) => value === search["o.res"]);
-
-  return {
-    tags,
-    size: search["o.size"],
-    modifiedFrom: validRFC3339Instant(search["o.from"]),
-    modifiedBefore: validRFC3339Instant(search["o.before"]),
-    type: search["o.type"],
-    resolution,
-  };
+  return { query: search["o.q"] ?? "", resolution: RESOLUTIONS.find((value) => value === search["o.res"]) };
 }
 
-/** askedOverviewFilters are the `o.` URL parameters an address carries, each as its name and value. */
-export function askedOverviewFilters(search: RecordSearch): [string, string][] {
-  return Object.entries(search).filter((entry): entry is [string, string] => entry[0].startsWith("o.") && entry[1] !== undefined);
-}
-
-/** withOverviewFilter sets one `o.` URL parameter, or clears it when value is undefined. */
-export function withOverviewFilter(search: RecordSearch, name: `o.${string}`, value: string | undefined): RecordSearch {
-  const result = { ...search };
-  if (value === undefined) delete result[name];
-  else result[name] = value;
-
-  return result;
-}
-
-/** withoutOverviewFilters clears every overview filter. */
-export function withoutOverviewFilters(search: RecordSearch): RecordSearch {
-  return Object.fromEntries(Object.entries(search).filter(([name]) => !name.startsWith("o."))) as RecordSearch;
+/** withOverviewQuery sets the Overview's query, `o.q`; text of only spaces is no query. */
+export function withOverviewQuery(search: RecordSearch, text: string): RecordSearch {
+  return { ...search, "o.q": text.trim() ? text : undefined };
 }
 
 /**
- * browseState keeps what Browse carries while walking: its sort and the Bucket's
- * selected inventory, which belongs to the whole location rather than to one view.
+ * filesState keeps what Files carries while walking: its sort and the Bucket's selected
+ * inventory, which belongs to the whole location rather than to one view.
  */
-export function browseState(search: RecordSearch): RecordSearch {
-  return { inventory: search.inventory, sort: search.sort, view: "browse" };
+export function filesState(search: RecordSearch): RecordSearch {
+  return { inventory: search.inventory, sort: search.sort, view: "files" };
 }
 
-const CHOSEN_VIEW = "varve.location.view";
-
-/**
- * chosenView reads the view the person last chose with the view control: this storage's, else,
- * with `anywhere`, the last chosen anywhere. Storage that cannot be read simply has no choice.
- */
-export function chosenView(storageID: string, anywhere = true): LocationView | undefined {
-  try {
-    return parseLocationView(window.localStorage.getItem(`${CHOSEN_VIEW}.${storageID}`) ?? (anywhere ? window.localStorage.getItem(CHOSEN_VIEW) : null));
-  } catch {
-    return undefined;
-  }
-}
-
-/** rememberChosenView records a deliberate choice of view; arriving by a link is not one. */
-export function rememberChosenView(storageID: string, view: LocationView) {
-  try {
-    window.localStorage.setItem(`${CHOSEN_VIEW}.${storageID}`, view);
-    window.localStorage.setItem(CHOSEN_VIEW, view);
-  } catch {
-    // The page works without the preference.
-  }
-}
-
-/** overviewState keeps what the overview carries while walking: the view, its filters and measure, and the selected inventory. */
+/** overviewState keeps what the Overview carries while walking: the view, its query, timeline unit and measure, the selected inventory, and the paths query, which waits for Registered paths. */
 export function overviewState(search: RecordSearch): RecordSearch {
   const filters = Object.fromEntries(Object.entries(search).filter(([name]) => name.startsWith("o.")));
 
-  return { ...filters, inventory: search.inventory, measure: search.measure, view: "overview" };
+  return { ...filters, inventory: search.inventory, measure: search.measure, q: search.q, view: "overview" };
 }
 
 /**
- * withoutFilters is a location's search with every filter cleared, its query, its machine and the
- * filters outside the query: what it shows and how, and the inventory it reads, are kept.
+ * withoutFilters is a location's search with Registered paths' filters cleared, its query, machine
+ * and legacy filters: what it shows and how, the inventory it reads, and the Overview's own query
+ * and timeline unit are kept.
  */
 export function withoutFilters(search: RecordSearch): RecordSearch {
-  return { across: search.across, cols: search.cols, group: search.group, inventory: search.inventory, measure: search.measure, sort: search.sort, view: search.view };
+  return { across: search.across, cols: search.cols, group: search.group, inventory: search.inventory, measure: search.measure, nest: search.nest, "o.q": search["o.q"], "o.res": search["o.res"], row: search.row, sort: search.sort, view: search.view };
 }
 
-/** pathsState keeps what Registered paths carries while walking up: the view, its search, filters and sort. */
+/** pathsState keeps what Registered paths carries while walking up: the view, its search, filters and sort, and the Overview's filters, which wait for it. */
 export function pathsState(search: RecordSearch): RecordSearch {
-  const kept = Object.fromEntries(Object.entries(search).filter(([name]) => !name.startsWith("o.") && name !== "source"));
+  return { ...search, source: undefined, view: "paths" };
+}
 
-  return { ...kept, view: "paths" };
+/**
+ * tagsOnly says whether every condition of a query is on a tag's effective value, which a file
+ * reads as a registered path does: `KEY:…` and `-KEY:…`, and groups of them, `-( … )` and OR
+ * across keys among them. A `direct:` tag, an attribute, a built-in field or free text is not.
+ */
+function tagsOnly(text: string): boolean {
+  const { tokens, problem } = tokenizeQuery(text);
+  const items = orItems(text) ?? tokens;
+  return !problem && items.length > 0 && items.every((token) => {
+    if (token.kind === "term") return token.on === "tag" && !token.direct;
+    const inner = text.slice(token.start, token.end).replace(/^-?\(([^]*)\)$/, "$1");
+    return token.kind === "group" && inner !== text && tagsOnly(inner);
+  });
+}
+
+/**
+ * carriedText is a top-level item of `query` as it carries between Registered paths and the
+ * Overview, or undefined where it does not: an item of tag terms only, a top level joined by OR
+ * going in parentheses wherever it is written.
+ */
+function carriedText(query: string, token: QueryToken) {
+  const text = query.slice(token.start, token.end);
+  if (!tagsOnly(text)) return undefined;
+  return orItems(text) ? `(${text})` : text;
+}
+
+/** carried are the top-level items of a query that carry, each with its text as it carries. */
+function carried(query: string) {
+  return tokenizeQuery(query).tokens.flatMap((token) => {
+    const text = carriedText(query, token);
+    return text === undefined ? [] : [{ text, token }];
+  });
+}
+
+/**
+ * withCarried is `target` with the carried terms of `source`: a term in both keeps its place, the
+ * target's others go, and the source's others are added at the end.
+ */
+function withCarried(target: string, source: string) {
+  const texts = carried(source).map((term) => term.text);
+  const own = carried(target);
+  const kept = new Set(own.map((term) => term.text));
+  const rest = withTerms(target, own.filter((term) => !texts.includes(term.text)).map((term) => term.token), []);
+  return texts.filter((text) => !kept.has(text)).reduce(withTerm, rest);
+}
+
+/** uncarriedTerms are the query's top-level items the Overview cannot filter by, as written. */
+export function uncarriedTerms(query: string) {
+  return tokenizeQuery(query).tokens.filter((token) => carriedText(query, token) === undefined).map((token) => query.slice(token.start, token.end));
+}
+
+/**
+ * tagsToOverview is the search the Overview tab opens: its files query takes the tag terms of the
+ * paths query, and the paths query is kept for Registered paths.
+ */
+export function tagsToOverview(search: RecordSearch): RecordSearch {
+  return withOverviewQuery(search, withCarried(search["o.q"] ?? "", search.q ?? ""));
+}
+
+/**
+ * tagsToPaths is the search Registered paths opens from the Overview: its paths query takes the
+ * tag terms of the files query, and the files query is kept for the Overview.
+ */
+export function tagsToPaths(search: RecordSearch): RecordSearch {
+  return withQuery(search, withCarried(search.q ?? "", search["o.q"] ?? ""));
 }
 
 /**
@@ -297,12 +415,9 @@ export function recordHref(search: RecordSearch, base = "/"): string {
   const parameters = new URLSearchParams();
   if (search.view) parameters.set("view", search.view);
   if (search.source) parameters.set("source", search.source);
-  const refresh = canonicalRefresh(search.refresh);
-  if (refresh) parameters.set("refresh", refresh);
-  if (search.sort && search.sort !== "path") parameters.set("sort", search.sort);
+  if (search.sort) parameters.set("sort", routerSafeValue(search.sort));
   for (const [name, value] of Object.entries(search).sort(([left], [right]) => left.localeCompare(right))) {
-    if (name.startsWith("dt.") && value) parameters.set(name, String(value));
-    if (name.startsWith("o.") && value !== undefined) parameters.set(name, routerSafeValue(String(value)));
+    if (name.startsWith("o.") && !LEGACY_OVERVIEW.test(name) && value !== undefined) parameters.set(name, routerSafeValue(String(value)));
   }
   if (search.storage) parameters.set("storage", search.storage);
   if (search.machine) parameters.set("machine", search.machine);
@@ -314,19 +429,32 @@ export function recordHref(search: RecordSearch, base = "/"): string {
   if (search.group) parameters.set("group", search.group);
   if (search.group && search.across) parameters.set("across", search.across);
   if (search.cols) parameters.set("cols", routerSafeValue(search.cols));
+  if (search.row) parameters.set("row", routerSafeValue(search.row));
+  if (search.nest) parameters.set("nest", "1");
   const query = parameters.toString();
   return query ? `${base}?${query}` : base;
 }
 
-const refreshOrder = ["unrefreshed", "missing", "partial", "full"] as const;
+/** parseSizeRange reads a legacy `size`, `gte..lt` in whole bytes, either side optional and at least one set. */
+function parseSizeRange(value: unknown): SizeRange | undefined {
+  if (typeof value !== "string") return undefined;
 
-function canonicalRefresh(value: unknown): string | undefined {
-  const values = (Array.isArray(value) ? value : [value])
-    .filter((item): item is string => typeof item === "string")
-    .flatMap((item) => item.split(","));
-  const selected = new Set(values.map((item) => item.trim()));
-  const canonical = refreshOrder.filter((item) => selected.has(item));
-  return canonical.length ? canonical.join(",") : undefined;
+  const match = /^(\d{1,16})?\.\.(\d{1,16})?$/.exec(value);
+  if (!match || (!match[1] && !match[2])) return undefined;
+
+  const gte = match[1] ? Number(match[1]) : undefined;
+  const lt = match[2] ? Number(match[2]) : undefined;
+  // A bound past 2^53 would be silently rounded, changing which paths match.
+  if ([gte, lt].some((bound) => bound !== undefined && !Number.isSafeInteger(bound))) return undefined;
+  if (gte !== undefined && lt !== undefined && gte >= lt) return undefined;
+
+  return { gte, lt };
+}
+
+function validCalendarDate(value: string): boolean {
+  const [year, month, day] = value.split("-").map(Number);
+  if (month < 1 || month > 12) return false;
+  return day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
 /** validRFC3339Instant is value when it is an RFC 3339 instant with a real date. */

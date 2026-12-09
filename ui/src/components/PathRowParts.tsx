@@ -7,15 +7,15 @@ import { Button } from "./ui/button";
 
 /**
  * PathText styles the parent and final component without changing text or highlight ranges.
- * Each component and its trailing `/` is one inline block, so a long path wraps between
- * components; only a component wider than the whole line breaks inside itself. The text,
- * its copy and its accessible name stay the exact path.
+ * In a list row the path is one line: the dim parent part gives way first, cut at its end, so
+ * the final component stays whole unless it alone is wider than the cell. The text, its copy
+ * and its accessible name stay the exact path.
  */
 export function PathText({ value, ranges = [] }: { value: string; ranges?: [number, number][] }) {
   const trimmedLength = value.replace(/\/+$/, "").length;
   const finalStart = trimmedLength ? value.lastIndexOf("/", trimmedLength - 1) + 1 : 0;
 
-  // A segment ends after each `/`, so it is wholly parent or wholly final.
+  // The path is two parts, the parent and the final component, so a narrow cell cuts it between them.
   function segment(start: number, end: number) {
     const parts: ReactNode[] = [];
     let cursor = start;
@@ -30,19 +30,10 @@ export function PathText({ value, ranges = [] }: { value: string; ranges?: [numb
     }
     if (cursor < end) parts.push(value.slice(cursor, end));
 
-    return <span key={start} className={start < finalStart ? "path-segment path-parent" : "path-segment path-final"}>{parts}</span>;
+    return <span key={start} className={start < finalStart ? "path-parent" : "path-final"}>{parts}</span>;
   }
 
-  const segments: ReactNode[] = [];
-  let start = 0;
-
-  for (let index = value.indexOf("/"); index !== -1; index = value.indexOf("/", index + 1)) {
-    segments.push(segment(start, index + 1));
-    start = index + 1;
-  }
-  if (start < value.length) segments.push(segment(start, value.length));
-
-  return <>{segments}</>;
+  return <>{finalStart > 0 && segment(0, finalStart)}{segment(finalStart, value.length)}</>;
 }
 
 /** LOCATION_BUDGET is how many characters a row's location prefix takes before its middle is shortened. */
@@ -117,5 +108,5 @@ export function CopySelector({ label, value }: { label?: string; value: string }
 /** ObservationMarker preserves unknown and missing evidence regardless of column choices. */
 export function ObservationMarker({ kind }: { kind: PathRow["kind"] }) {
   if (kind !== "absent" && kind !== null) return null;
-  return <span className="observation-marker" title={kind === "absent" ? "missing when last refreshed" : "not refreshed yet"}>{kind === "absent" ? "missing" : "not refreshed yet"}</span>;
+  return <span className="observation-marker" title={kind === "absent" ? "absent when last refreshed" : "never refreshed"}>{kind === "absent" ? "absent" : "never refreshed"}</span>;
 }

@@ -7,7 +7,7 @@ import type { Inventory } from "../api/v1/inventories";
 import { machineKeys } from "../api/v1/machines";
 import { storageKeys } from "../api/v1/storage";
 import { rowKeys } from "../explorer/legacyRows";
-import { BrowseView, type StorageResource } from "../explorer/StorageExplorer";
+import { FilesView, type StorageResource } from "../explorer/StorageExplorer";
 import { parseRecordSearch } from "../navigation";
 import { MachinePage } from "../storage/MachinePage";
 import { archive, archiveRoot, devbox, fakeAPI, page, storyAnswers, work } from "../test/v1";
@@ -167,7 +167,7 @@ describe("an inventory in use that no listed inventory accounts for", () => {
     await renderPanel();
 
     await waitFor(() => expect(text('[data-slot="badge"]')).toBe("In use"));
-    expect(screen.getByText(/Browse and Overview read the inventory in use/)).toBeTruthy();
+    expect(screen.getByText(/Files and Overview read the inventory in use/)).toBeTruthy();
     expect(screen.getByRole("link", { name: older }).getAttribute("href")).toBe(`/?inventory=${older}`);
     expect(text(".inventory-facts")).toBe(`In use: ${older}`);
     expect(screen.queryByText(/This storage has no inventory yet/)).toBeNull();
@@ -179,8 +179,8 @@ describe("an inventory in use that no listed inventory accounts for", () => {
     await renderPanel();
 
     await waitFor(() => expect(text('[data-slot="badge"]')).toBe("In use"));
-    expect(screen.getByText(/Browse and Overview read the inventory in use/).textContent).toBe(
-      "Browse and Overview read the inventory in use. Start lists it again; the new inventory replaces this one once it completes, if varve can put it in use.",
+    expect(screen.getByText(/Files and Overview read the inventory in use/).textContent).toBe(
+      "Files and Overview read the inventory in use. Start lists it again; the new inventory replaces this one once it completes, if varve can put it in use.",
     );
   });
 
@@ -192,7 +192,7 @@ describe("an inventory in use that no listed inventory accounts for", () => {
     await waitFor(() => expect(text('[data-slot="badge"]')).toBe("Complete"));
     expect(screen.getByText(/In use instead:/)).toBeTruthy();
     expect(screen.getByRole("link", { name: older })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Browse" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Files" })).toBeNull();
   });
 
   it("rereads the storage as it opens rather than trust a cached read that names none in use", async () => {
@@ -204,7 +204,7 @@ describe("an inventory in use that no listed inventory accounts for", () => {
     await renderPanel("/", client);
 
     expect(text('[data-slot="badge"]')).toBe("In use");
-    expect(screen.getByRole("link", { name: "Browse" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Files" })).toBeTruthy();
   });
 
   it("says it is in use instead of a listed inventory that is not", async () => {
@@ -224,7 +224,7 @@ describe("an inventory in use that no listed inventory accounts for", () => {
     expect(screen.queryByText(/This storage has no inventory yet/)).toBeNull();
     answer(200);
     await rendered;
-    expect(screen.getByText(/Browse and Overview read the inventory in use/)).toBeTruthy();
+    expect(screen.getByText(/Files and Overview read the inventory in use/)).toBeTruthy();
   });
 
   it("shows a failed storage read as an error, never as no inventory", async () => {
@@ -552,7 +552,7 @@ describe("states and actions", () => {
     expect(text('[data-slot="badge"]')).toBe("In use");
     expect(text(".inventory-progress")).toContain("48,210 objects · 1.2 TiB");
     expect(buttonNames()).toEqual(["List again", "Import"]);
-    expect(screen.getByRole("link", { name: "Browse" }).getAttribute("href")).toBe("/s/archive?view=browse");
+    expect(screen.getByRole("link", { name: "Files" }).getAttribute("href")).toBe("/s/archive?view=files");
   });
 
   it.each([
@@ -835,7 +835,7 @@ describe("a Filesystem whose machine page was read before another inventory came
     cleanup();
 
     current = after;
-    renderAt(client, () => <BrowseView hasRun kind="filesystem" relativePath="runs/" resource={filesystem} search={{}} />);
+    renderAt(client, () => <FilesView hasRun kind="filesystem" relativePath="runs/" resource={filesystem} search={{}} />);
     expect((await screen.findByRole("row", { name: /log/ })).textContent).toContain("8.0 KiB");
     cleanup();
 
@@ -868,7 +868,7 @@ function serveBrowse(inUse: () => string, sizes: Record<string, number>) {
 
 /** renderBrowse opens Browse at `runs/`, directly below the root, whose header shows no inventory panel. */
 function renderBrowse(client: QueryClient) {
-  const rootRoute = createRootRoute({ component: () => <BrowseView hasRun kind="bucket" relativePath="runs/" resource={resource} search={{}} /> });
+  const rootRoute = createRootRoute({ component: () => <FilesView hasRun kind="bucket" relativePath="runs/" resource={resource} search={{}} /> });
   const router = createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: ["/"] }) });
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 }

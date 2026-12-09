@@ -10,7 +10,7 @@ import { RESOLUTIONS, type Resolution } from "../navigation";
 import { formatBytes } from "../paths/metrics";
 import { type Band, basisName, bytesOf, Columns, type MeasureKey, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, wholeOf } from "./charts";
 import { filesLabel, sizeLabel } from "./cost";
-import { type FilterLinks, instantLabel, periodLabel } from "./filters";
+import { type FilterLinks, instantLabel, navigateTo, periodLabel, timeValue } from "./filters";
 
 const RESOLUTION_NAMES: Record<Resolution, string> = { hour: "Hour", day: "Day", week: "Week", month: "Month", quarter: "Quarter", year: "Year" };
 
@@ -63,17 +63,11 @@ export function recentTitle(recent: RecentWrites) {
   return `${recent.text}${recent.basis === "allocated" ? " on disk" : ""} of ${formatBytes(recent.whole)}, files ${before}`;
 }
 
-/** navigateTo opens href; as LocationLink does, a Bucket path with an empty segment keeps native navigation. */
-export function navigateTo(router: ReturnType<typeof useRouter>, href: string) {
-  if (href.split(/[?#]/, 1)[0].includes("//")) window.location.assign(href);
-  else void router.navigate({ href });
-}
-
 /** ResolutionControl chooses the timeline's unit; Auto lets the server fit the dates. */
 function ResolutionControl({ chosen, links, used }: { chosen: Resolution | undefined; links: FilterLinks; used: Resolution }) {
   const router = useRouter();
   const name = `${RESOLUTION_NAMES[used]}${chosen === undefined ? " · auto" : ""}`;
-  const choose = (value: string) => navigateTo(router, links.filter("o.res", value === "auto" ? undefined : value));
+  const choose = (value: string) => navigateTo(router, links.resolution(RESOLUTIONS.find((unit) => unit === value)));
 
   return <DropdownMenu>
     <DropdownMenuTrigger render={<Button aria-label={`Resolution: ${name}`} size="sm" variant="ghost" />}>
@@ -99,7 +93,7 @@ export function ModifiedPanel({ ages, bound = false, chosen, kind, links, measur
 
   const { bins, older, resolution } = timeline;
   const bands: Band[] = bins.map((bin) => ({
-    href: links.filters({ "o.before": bin.end, "o.from": bin.start }),
+    href: links.range("modified", [`modified:>=${timeValue(bin.start)}`, `modified:<${timeValue(bin.end)}`]),
     key: bin.start,
     label: periodLabel(bin.start, bin.end),
     subtree: bin.subtree,
@@ -115,7 +109,7 @@ export function ModifiedPanel({ ages, bound = false, chosen, kind, links, measur
         {measure === "bytes" ? basisName(kind, basis) : "Files"} by {resolution}{chosen === undefined && " (auto)"}, in UTC. Click a bar to zoom into it.
       </p>
     </>}
-    {older.file_count !== null && older.file_count > 0 && bins.length > 0 && <LocationLink className="overview-more" href={links.filters({ "o.before": bins[0].start, "o.from": undefined })}>
+    {older.file_count !== null && older.file_count > 0 && bins.length > 0 && <LocationLink className="overview-more" href={links.range("modified", [`modified:<${timeValue(bins[0].start)}`])}>
       {bound ? "≥" : ""}{older.file_count.toLocaleString()} older {older.file_count === 1 ? "file" : "files"} ({sizeLabel(bytesOf(older, basis), bound)}) before {instantLabel(bins[0].start)}
     </LocationLink>}
     <p className="overview-note">

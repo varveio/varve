@@ -40,7 +40,7 @@ export function InventoriesPage({ search, slug }: { search: RecordSearch; slug: 
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h1 className="page-title">Inventories</h1>
-        <p className="secondary text-sm">An inventory is a listing of the {kind === "bucket" ? "bucket" : "folder"}. Browse and Overview read the one in use.</p>
+        <p className="secondary text-sm">An inventory is a listing of the {kind === "bucket" ? "bucket" : "folder"}. Files and Overview read the one in use.</p>
         <InventoryRetentionNote storage={storage.data} />
         <p className="meta"><LocationLink href={ALL_INVENTORIES_HREF}>Every inventory</LocationLink></p>
       </div>

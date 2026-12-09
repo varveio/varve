@@ -171,7 +171,7 @@ it("keeps the sizes on a folder's phone line under Files, where the row shows no
   expect(large.querySelector(".overview-mobile-facts")?.textContent).toMatch(/^On disk: 3\.1 MiB · Apparent size: 9\.6 MiB/);
 });
 
-it("ranks Filesystem folders and sizes their bars and shares by the visible on-disk bytes", async () => {
+it("ranks Filesystem folders and sizes their bars and shares by the visible on-disk bytes, both of the whole here", async () => {
   const root = {
     ...workUsage,
     subtree: measure(3, 22_100_000, 6_520_832),
@@ -189,7 +189,7 @@ it("ranks Filesystem folders and sizes their bars and shares by the visible on-d
     ["large-on-disk", "3.1 MiB", "50%"],
     ["small-on-disk", "1.6 MiB", "25%"],
   ]);
-  expect([...folders.querySelectorAll<HTMLElement>(".overview-fill")].map((fill) => fill.style.width)).toEqual(["100%", "50%"]);
+  expect([...folders.querySelectorAll<HTMLElement>(".overview-fill")].map((fill) => fill.style.width)).toEqual(["50%", "25%"]);
   const row = within(folders).getByRole("link", { name: "large-on-disk" }).closest("tr")!;
   expect(row.getAttribute("title")).toBe("On disk: 3.1 MiB · Apparent size: 9.6 MiB · 2 files");
   expect(row.querySelector(".overview-mobile-facts")?.textContent).toBe("Apparent size: 9.6 MiB · 2 files · 50% share");

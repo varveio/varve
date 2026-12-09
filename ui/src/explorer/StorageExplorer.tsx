@@ -5,8 +5,8 @@ import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { LoadingRegion, Notice } from "../components/ui/region";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
-import { type MouseEvent, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
-import { type InfiniteData, type UseInfiniteQueryResult, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type MouseEvent, type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from "react";
+import { type InfiniteData, type UseInfiniteQueryResult, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import type { BucketProvider, Filesystem } from "../storage/machines";
 import { inventoryKeys, inventoryQuery } from "../api/v1/inventories";
@@ -16,7 +16,7 @@ import type { EntryPage } from "../api/v1/contents";
 import { APIFailure } from "../api/v1/request";
 import { AppError } from "../app/App";
 import { tagField, valuesTerm } from "../record/query";
-import { absolutePath, ADD_STORAGE_HREF, browseState, contentsSort, inventoriesHref, machineAddressPath, machineHref, pathComponents, recordHref, recordSort, resourceHref, type ContentsSort, type MountedAt, type RecordSearch } from "../navigation";
+import { absolutePath, ADD_STORAGE_HREF, filesState, inventoriesHref, machineAddressPath, machineHref, pathComponents, recordHref, resourceHref, type MountedAt, type RecordSearch } from "../navigation";
 import { DescriptionField } from "../paths/DescriptionField";
 import type { LocationSegment, LocationSegmentPart } from "../paths/LocationBreadcrumb";
 import { APPARENT_SIZE, apparentSizeFact, formatBytes, lengthLabel, ON_DISK, sizeFacts, sizeHeading } from "../paths/metrics";
@@ -30,21 +30,24 @@ import { CloudAccountName } from "../storage/CloudAccountName";
 import { invalidateAfterUse, POLL_INTERVAL, useReadThrough } from "../inventories/InventoryPanel";
 import { isActive, listsFromHere, refreshPlan, type RefreshSource } from "../inventories/model";
 import { refreshedExclusions } from "../paths/coverage";
-import { HeaderLine, ReadGaps, type AttachedRun, type ListingToggle, type UsageFigures, type RefreshPress } from "../paths/Observation";
+import { HeaderLine, ReadGaps, type AttachedRun, type ListingToggle, type RefreshPress } from "../paths/Observation";
 import { MeaningLine } from "../paths/MeaningLine";
 import { HeaderFacts } from "../attributes/AttributeValue";
 import { OutsideInventory, outsideInventoryScope, scopeAddress, useAncestorScope } from "../inventories/scope";
-import { useOverviewFigures } from "../overview/StorageOverview";
+import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStrip";
 import { bounded, costFact, filesLabel, sizeLabel, UsdText } from "../overview/cost";
 import { PathInspector } from "../paths/PathInspector";
-import { exactTime, RelativeTime, relativeTime } from "../paths/RelativeTime";
+import { RelativeTime, relativeTime, utcTime } from "../paths/RelativeTime";
 import { TagsField } from "../paths/TagsField";
 import { applyPathWrite, invalidatePathReads } from "../paths/pathMetadataCache";
 import { ListColumnsMenu, useListDisplay } from "../components/ListDisplay";
 import { CopySelector, PathText, SizeText } from "../components/PathRowParts";
-import { TagChipRow, TagOverflow } from "../components/TagChip";
-import { type Boundary, BoundaryNote, FolderRow, listColumnChoices, otherDiskNote, type VolumeFacts, ROW_CONTROLS, PathListHeader, PathListRow, pathListStyle, promotedTags, rowColumns, SortHeader, tagCountLabel, useCompactList, useRowInspector } from "../components/PathList";
-import { rowTags, sortRows, type RecordListSort } from "../record/model";
+import { PathKindIcon } from "../components/Icons";
+import { Hint } from "../components/ui/hint";
+import { type Boundary, BoundaryNote, FolderRow, listColumnChoices, otherDiskNote, type VolumeFacts, ROW_CONTROLS, PathListHeader, PathListRow, pathListStyle, promotedTags, rowColumns, ariaSort, SortHeading, useCompactList, useRowInspector } from "../components/PathList";
+import { sortRows } from "../record/model";
+import { scopeCountQuery } from "../record/reads";
+import { parseSort, PATH_SORT, sortOn, sortParam, type Sort } from "../record/sort";
 import { type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, pathRecordQuery, type PathRow, registeredLayerQuery } from "./legacyRows";
 
 /**
@@ -135,7 +138,7 @@ function refreshNote(kind: "filesystem" | "bucket", reads: RefreshSource, relati
   return `Reads the inventory in use, not the ${storage}, for this path and the registered paths under it. ${readAgainNote(kind, resource)}`;
 }
 
-/** rootRefreshNote is the words beside a root's Refresh button: it lists the whole storage again. */
+/** rootRefreshNote leads a root's Refresh tooltip: it lists the whole storage again. */
 function rootRefreshNote(kind: "filesystem" | "bucket", resource: Pick<StorageResource, "provider">) {
   const again = `Lists the whole ${storageNoun(kind, resource)} again.`;
 
@@ -280,7 +283,7 @@ function contentsModified(child: Child): ContentsFact | null {
   if (!modified) return null;
 
   const source = child.listing_exact ? "From listing" : "From the inventory";
-  return { source: `${source} · ${exactTime(modified) ?? modified}`, text: relativeTime(modified) };
+  return { source: `${source} · ${utcTime(modified) ?? modified}`, text: relativeTime(modified) };
 }
 
 /** ContentsValue renders a listing fact or a dash for an unknown value. */
@@ -313,28 +316,23 @@ function Unreadable() {
   return <span className="secondary" title="The listing could not read this entry, so it has no figures">unreadable</span>;
 }
 
+/** filesSort is the order a listing takes from the URL: by path, size or modified time, else by path. */
+function filesSort(sort: Sort | undefined): Sort {
+  return sort && ["path", "size", "modified"].includes(sort.field) ? sort : PATH_SORT;
+}
+
 /**
- * contentsOrder maps a Storage contents URL sort to the listing's order; name ascending is its
- * default. size is the figure an entry is shown by: space on disk in a Filesystem, length in a Bucket.
+ * contentsOrder maps a listing's order to the listing read's; name ascending is its default. size
+ * is the figure an entry is shown by: space on disk in a Filesystem, length in a Bucket.
  */
-function contentsOrder(sort: ContentsSort): ContentsOrder {
-  const field = sort.replace(/-desc$/, "");
-  const direction = sort.endsWith("-desc") ? "desc" : "asc";
+function contentsOrder({ field, dir: direction }: Sort): ContentsOrder {
   if (field === "path") return direction === "asc" ? {} : { direction, sort: "name" };
   return { direction, sort: field === "size" ? "size" : "modified" };
 }
 
-/** listingSourceLine names where a contents listing came from and how old it is. */
-function listingSourceLine(listing: EntryPage["listing"] | undefined) {
-  if (!listing) return null;
-
-  const date = new Date(listing.observed_at);
-  if (Number.isNaN(date.valueOf())) return `${listing.source === "live" ? "Listed live at" : "Inventory as of"} ${listing.observed_at}`;
-
-  const clock = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
-  if (listing.source === "live") return `Listed live at ${clock} UTC · one level`;
-  const day = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  return `Inventory as of ${day}, ${clock} UTC · ${relativeTime(listing.observed_at)}`;
+/** entriesCount says a number of entries, "1 entry" or "76 entries". */
+function entriesCount(count: number) {
+  return `${count.toLocaleString()} ${count === 1 ? "entry" : "entries"}`;
 }
 
 /**
@@ -371,8 +369,6 @@ type LocationProps = {
   stableHref?: string;
   /** At a root whose inventories are read, its inventories page. */
   inventoriesHref?: string;
-  /** While Overview is the view, the page's search: the header line then says the Overview's own figures. */
-  overview?: RecordSearch;
 };
 
 /** locationName is a location's visible title: its final component, or the storage's name at the root. */
@@ -401,23 +397,19 @@ function LocationDetailsForPath(props: LocationProps) {
   const current = useQuery(pathRecordQuery(resource.id, relativePath));
   const registered = !current.isPending && !current.error && Boolean(current.data?.registered);
   const storageKind = kind === "bucket" ? "Bucket" : "Filesystem";
-  // The Overview's figures follow its own read, whether or not this path's read succeeds.
-  const figures = useOverviewFigures(resource.id, relativePath, props.overview);
 
   return <section aria-label={registered ? "About this path" : `Current ${storageKind} path`} className="location-header">
     {/* What the caller puts under the title row, the inventory and the stable link do not depend on this path's own read. */}
-    {!current.isSuccess && (props.below || props.listing || props.inventoriesHref || props.stableHref || figures) && <>
+    {!current.isSuccess && (props.below || props.listing || props.inventoriesHref || props.stableHref) && <>
       <div className="location-title-row"><LocationName {...props} /></div>
       {props.below}
-      {figures
-        ? <HeaderLine end={props.inventoriesHref && <LocationLink href={props.inventoriesHref}>All inventories</LocationLink>} listing={relativePath === "" ? props.listing : undefined} overview={figures} />
-        : <RootInventoryLine inventoriesHref={props.inventoriesHref} listing={props.listing} run={props.run} />}
+      <RootInventoryLine inventoriesHref={props.inventoriesHref} listing={props.listing} run={props.run} />
     </>}
     {current.isPending && <LoadingRegion label="Loading path…" />}
     {current.error && <AppError error={current.error} />}
     {!current.isPending && !current.error && (current.data?.registered
-      ? <RegisteredLocation {...props} current={current.data} figures={figures} />
-      : <UnregisteredLocation {...props} figures={figures} />)}
+      ? <RegisteredLocation {...props} current={current.data} />
+      : <UnregisteredLocation {...props} />)}
   </section>;
 }
 
@@ -437,13 +429,14 @@ function locationBadge(kind: "filesystem" | "bucket", resource: StorageResource,
  */
 function LocationName({ current, kind, relativePath, resource, stableHref }: LocationProps & { current?: PathRow | null }) {
   const badge = locationBadge(kind, resource, relativePath, current);
+  const badgeTitle = relativePath && current?.kind ? current.kind : undefined;
   const cloudAccountID = kind === "bucket" && !relativePath ? resource.cloud_account_id : null;
   const storageAccount = kind === "bucket" && !relativePath ? resource.storage_account : null;
 
   return <div className="location-name">
     <h1 aria-label={relativePath || storageName(resource)} className="page-title">{locationName(relativePath, storageName(resource))}</h1>
     {stableHref && <CopySelector label="Copy stable link" value={new URL(stableHref, window.location.origin).href} />}
-    {badge && <Badge>{badge}</Badge>}
+    {badge && <Badge title={badgeTitle}>{badge}</Badge>}
     {storageAccount && <span className="account-name secondary text-sm" title="Storage account">{storageAccount}</span>}
     {cloudAccountID && <CloudAccountName awsProfile={resource.aws_profile ?? null} cloudAccountID={cloudAccountID} />}
   </div>;
@@ -451,10 +444,10 @@ function LocationName({ current, kind, relativePath, resource, stableHref }: Loc
 
 /**
  * UnregisteredLocation is one line saying the path is not registered, with Register where the
- * server allows it, then, while Overview is the view, the inventory's figures for it.
+ * server allows it.
  */
-function UnregisteredLocation(props: LocationProps & { figures: UsageFigures | undefined }) {
-  const { capabilities = [], figures, relativePath, resource } = props;
+function UnregisteredLocation(props: LocationProps) {
+  const { capabilities = [], relativePath, resource } = props;
   const register = useRegistration(resource);
 
   return <>
@@ -464,7 +457,6 @@ function UnregisteredLocation(props: LocationProps & { figures: UsageFigures | u
       <p className="secondary">This path is not registered</p>
       {capabilities.includes("registration.manual-set") && <Button aria-label="Register this path" disabled={register.isPending} onClick={() => register.mutate(relativePath)} variant="outline">{register.isPending ? "Registering…" : "Register"}</Button>}
     </div>
-    {figures && <HeaderLine listing={relativePath === "" ? props.listing : undefined} overview={figures} />}
     {register.error && <Notice kind="error">Registration failed: {register.error.message}</Notice>}
     {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
   </>;
@@ -495,7 +487,9 @@ type RefreshTarget = Pick<LocationProps, "capabilities" | "kind" | "relativePath
 export function useRefresh({ capabilities = [], current, gapsHref, kind, onGaps, relativePath, resource, run }: RefreshTarget) {
   const root = relativePath === "";
   const refreshes = capabilities.includes(kind === "filesystem" ? "filesystems.refresh" : "buckets.refresh") && (relativePath !== "" || listsFromHere(kind, resource));
-  const listsHere = listsFromHere(kind, resource) && (relativePath === "" || resource.live_listing !== false);
+  // Below the root a path is read live only where the storage allows it and this server reads it
+  // live: a read-only server reports the storage's setting, but lists no `live.` feature.
+  const listsHere = listsFromHere(kind, resource) && (relativePath === "" || (resource.live_listing !== false && resource.liveSupported !== false));
   const plan = refreshes ? refreshPlan({ inventoryInUse: Boolean(run || resource.inventory_id), listsHere }) : undefined;
   // At the root the button lists the whole storage again, whatever the plan reads below it.
   const press: RefreshPress | undefined = plan && (root ? { lists: storageNoun(kind, resource) } : { reads: plan.reads });
@@ -531,7 +525,6 @@ export function useRefresh({ capabilities = [], current, gapsHref, kind, onGaps,
   const taking = Boolean(started && !settled && !inventory.error);
 
   return {
-    note: root && plan && <span className="meta">{rootRefreshNote(kind, resource)}</span>,
     button: plan && press && (current || root) && <Button disabled={refresh.isPending || taking} onClick={() => refresh.mutate()} title={refreshNote(kind, plan.reads, relativePath, resource)} variant={awaitsRefresh ? "default" : "outline"}><RefreshCw />{vocabulary["refresh"].term}</Button>,
     failure: refresh.error && <AppError action="Refresh failed" error={refresh.error} />,
     press,
@@ -552,8 +545,8 @@ export function useRefresh({ capabilities = [], current, gapsHref, kind, onGaps,
   };
 }
 
-function RegisteredLocation(props: LocationProps & { current: PathRow; figures: UsageFigures | undefined }) {
-  const { capabilities = [], current, figures, kind, relativePath, resource } = props;
+function RegisteredLocation(props: LocationProps & { current: PathRow }) {
+  const { capabilities = [], current, kind, relativePath, resource } = props;
   const canEditDescription = capabilities.includes("descriptions.direct");
   const canEditTags = capabilities.includes("tags.direct");
   const [inspecting, setInspecting] = useState(false);
@@ -570,7 +563,6 @@ function RegisteredLocation(props: LocationProps & { current: PathRow; figures: 
     <div className="location-title-row">
       <LocationName {...props} />
       <div className="location-actions">
-        {refresh.note}
         {refresh.button}
         <Button ref={detailsRef} aria-haspopup="dialog" onClick={() => setInspecting(true)} variant="outline"><PanelRight />Details</Button>
       </div>
@@ -587,7 +579,6 @@ function RegisteredLocation(props: LocationProps & { current: PathRow; figures: 
       listing={root ? props.listing : undefined}
       // A breadcrumb that names the machine says it once; the line then does not.
       machine={resource.mountedAt ? undefined : resource.machine ?? undefined}
-      overview={figures}
       overviewHref={overviewHref}
       row={current}
       refresh={refresh.press}
@@ -622,7 +613,7 @@ function bootPlacement(resource: StorageResource) {
   return group && resource.locator ? { machinePath: group.root, scanLocation: locatorPath(resource.locator) } : undefined;
 }
 
-/** startsBelow lists the placed paths strictly below `relativePath`, once each, for Browse showing the record alone. */
+/** startsBelow lists the placed paths strictly below `relativePath`, once each, for Files showing the record alone. */
 function startsBelow(starts: FilesystemStart[], relativePath: string): string[] {
   const below = relativePath === "" ? "" : `${relativePath}/`;
   return [...new Set(starts.map((start) => start.path))].filter((path) => path !== relativePath && path.startsWith(below));
@@ -651,15 +642,15 @@ export function StorageNotFound({ slug }: { slug: string }) {
 }
 
 /**
- * sortBrowseLayer orders one Browse layer as the registered-path list orders its rows. A
+ * sortBrowseLayer orders one Files layer as the registered-path list orders its rows. A
  * path sort interleaves folders by name; any measured sort puts folders, which have no
  * facts, after the registered paths.
  */
-function sortBrowseLayer(layer: ReturnType<typeof browseLayer>, parentPrefix: string, sort: RecordListSort, resource: StorageResource) {
+function sortBrowseLayer(layer: ReturnType<typeof browseLayer>, parentPrefix: string, sort: Sort, resource: StorageResource) {
   const folders = layer.flatMap((row) => "folder" in row ? [row] : []);
-  if (sort === "path" || sort === "path-desc") {
+  if (sort.field === "path") {
     const ordered = [...layer].sort((left, right) => browseName(left, parentPrefix).localeCompare(browseName(right, parentPrefix)));
-    return sort === "path" ? ordered : ordered.reverse();
+    return sort.dir === "asc" ? ordered : ordered.reverse();
   }
 
   const children = sortRows(layer.flatMap((row) => "child" in row ? [{ ...row.child, selectorRef: rowAddress(resource, row.child.path), storageName: storageName(resource), storageRef: linkAddress(resource, row.child.path) }] : []), sort);
@@ -667,11 +658,11 @@ function sortBrowseLayer(layer: ReturnType<typeof browseLayer>, parentPrefix: st
 }
 
 /**
- * BrowseList renders one location's next level with the registered-path list's rows:
+ * FilesList renders one location's next level with the registered-path list's rows:
  * registered paths and navigation-only folders. A row shows only the tags set on it, and a tag
  * opens the location's registered paths filtered to it.
  */
-function BrowseList({ capabilities, here, items, kind, lead, pinned, relativePath, resource, sort = "path", starts, state, volumes }: {
+function FilesList({ capabilities, here, items, kind, lead, pinned, relativePath, resource, sort = PATH_SORT, starts, state, volumes }: {
   capabilities: string[];
   /** This level's own address with the given search: where its sort leads. */
   here(next: RecordSearch): string;
@@ -683,10 +674,10 @@ function BrowseList({ capabilities, here, items, kind, lead, pinned, relativePat
   pinned: PinnedVolume[];
   relativePath: string;
   resource: StorageResource;
-  sort?: RecordListSort;
+  sort?: Sort;
   /** Paths below this folder where another Filesystem starts. */
   starts: string[];
-  /** Browse's URL state, kept on every link that walks to another level. */
+  /** Files' URL state, kept on every link that walks to another level. */
   state: RecordSearch;
   volumes: Volumes;
 }) {
@@ -700,7 +691,7 @@ function BrowseList({ capabilities, here, items, kind, lead, pinned, relativePat
   const rows = sortBrowseLayer(browseLayer(kind, relativePath, items, starts), parentPrefix, sort, resource).filter((row) => !pinnedPaths.has(rowPath(row)));
   const promoted = promotedTags(rows.flatMap((row) => "child" in row ? [row.child] : []));
   const columns = rowColumns(display, false, promoted, kind === "filesystem");
-  const linkSearch: RecordSearch = { ...state, sort: sort === "path" ? undefined : sort };
+  const linkSearch: RecordSearch = { ...state, sort: sortParam(sort) };
   const inspector = useRowInspector(rows.flatMap((row) => "child" in row ? [row.child] : []), (child) => child.path);
   const inspected = inspector.row;
 
@@ -710,8 +701,8 @@ function BrowseList({ capabilities, here, items, kind, lead, pinned, relativePat
 
   return <div><div className="browse-source">{lead}<span className="contents-columns"><ListColumnsMenu columns={listColumnChoices(promoted, kind === "filesystem")} display={display} onChange={setDisplay} /></span></div>
     <section aria-label="Registered paths" className="path-list-grid" style={pathListStyle(columns)}><div className="path-subgrid path-list-panel">
-      <PathListHeader columns={columns} kind={kind} sort={{ disabled: () => false, onSelect: (next) => navigate({ ...state, sort: next === "path" ? undefined : next }), selected: sort }} />
-      <ul aria-label="Browse list" className="path-subgrid m-0 p-0">
+      <PathListHeader columns={columns} kind={kind} sort={{ onSelect: (next) => navigate({ ...state, sort: sortParam(next) }), selected: sort }} />
+      <ul aria-label="Files list" className="path-subgrid m-0 p-0">
           {pinned.map((volume) => <VolumeStartRow
             boundary={volume.boundary}
             canRead={volumes.canRead}
@@ -734,6 +725,7 @@ function BrowseList({ capabilities, here, items, kind, lead, pinned, relativePat
               />
               : <PathListRow
                 columns={columns}
+                kindIcon
                 compact={compact}
                 detailsRef={inspector.detailsRef(row.child)}
                 display={display}
@@ -789,11 +781,6 @@ function VolumeStartRow({ boundary, canRead, columns, name, path }: { boundary: 
   />;
 }
 
-/** contentsTagHint says a listed row's chip is read-only, since Browse has no filter bar to apply it to. */
-function contentsTagHint() {
-  return "Read-only here; open the path to filter by or edit its tags";
-}
-
 /**
  * markedPath names a row in its bookmark: its absolute path on a machine, in the spelling its
  * address uses where it has one, else its path in the storage.
@@ -806,29 +793,10 @@ function markedPath(kind: "filesystem" | "bucket", resource: StorageResource, pa
   return absolutePath(resource.locator ? locatorPath(resource.locator) : resource.mountedAt.path, path);
 }
 
-/**
- * RowMark is a Browse row's place in Varve, as a browser bookmarks a page: a registered row's
- * filled bookmark opens it, and an unregistered row's outline bookmark registers it. A row that
- * cannot be registered, by the same rules as Register this path, has none.
- */
-function RowMark({ canRegister, child, href, path, register }: {
-  canRegister: boolean;
-  child: Child;
-  /** The row's own page, absent where the browser cannot address it. */
-  href?: string;
-  path: string;
-  register: ReturnType<typeof useRegistration>;
-}) {
-  if (child.registered) {
-    const label = `Registered — open ${path}`;
-    return href
-      ? <LocationLink aria-label={label} className="row-mark" href={href} title={label}><Bookmark aria-hidden fill="currentColor" /></LocationLink>
-      : <span aria-label="Registered" className="row-mark" role="img" title="Registered"><Bookmark aria-hidden fill="currentColor" /></span>;
-  }
-  if (!canRegister || !href) return null;
-
-  const label = `Register ${path}`;
-  return <Button aria-label={label} className="row-mark" disabled={register.isPending} onClick={() => register.mutate(child.path)} size="icon-sm" title={label} variant="ghost"><Bookmark aria-hidden /></Button>;
+/** BelowLink is a folder's count of registered paths below it, which opens them. */
+function BelowLink({ count, href }: { count: number; href?: string }) {
+  const text = `${count.toLocaleString()} registered`;
+  return href ? <LocationLink className="contents-below" href={href}>{text}</LocationLink> : <span className="contents-below">{text}</span>;
 }
 
 /** Priced is how a listing that prices its rows prices them: under a truncated listing each amount is a lower bound. */
@@ -845,21 +813,32 @@ function joinedListing(pages: ContentsPage[]): EntryPage["listing"] | undefined 
   return { ...last, coverage: "truncated" };
 }
 
+/** isFolder says whether a listed entry is a folder: its path ends in `/`, or the listing names it a directory. */
+function isFolder(child: Child) {
+  return child.path.endsWith("/") || child.type === "directory";
+}
+
+/** listedWhat is what a level's strip counts: its entries, as `shown` words them, and how many rows of the record's `layer` are registered there. */
+function listedWhat(shown: string, layer: ReturnType<typeof browseLayer>) {
+  return `${shown}, ${layer.filter((row) => "child" in row).length.toLocaleString()} registered`;
+}
+
 /** lowerBounds says that a listing's subtree figures are lower bounds, as `ls -c` marks them: it is truncated by more than unread entries. */
 function lowerBounds(listing: EntryPage["listing"] | undefined) {
   return listing?.coverage === "truncated" && listing.unread_entries_only == null;
 }
 
 /**
- * ContentsRow is one listed entry: its bookmark, name, Size, Files and Modified. A registered
- * entry's description and tags follow the path lists' rule: only the tags set on the entry, as
- * "+N tags" on the description line while Show tags is off, or a third line of read-only chips
- * while it is on. An entry
- * the listing could not read says so in place of its figures.
+ * ContentsRow is one listed entry on one line: its icon, name, About, Size, Files and Modified.
+ * About says what Varve holds of it: a registered entry's bookmark, which opens its details, and
+ * description; an unregistered one's Register, on hover; and how many registered paths a folder
+ * leads to. An entry the listing could not read says so in place of its figures.
  */
-function ContentsRow({ apparent, bound, canRegister, child, detailsRef, kind, newer, onOpen, priced, recordOnly = false, register, resource, selected, showTags, state, volumes }: {
+function ContentsRow({ apparent, below = 0, bound, canRegister, child, detailsRef, kind, newer, onOpen, priced, recordOnly = false, register, resource, selected, state, volumes }: {
   /** Set where a Filesystem's listing shows the optional Apparent size column. */
   apparent: boolean;
+  /** How many registered paths lie below this entry. */
+  below?: number;
   /** Set where the listing's subtree figures are lower bounds (`lowerBounds`). */
   bound: boolean;
   canRegister: boolean;
@@ -871,13 +850,12 @@ function ContentsRow({ apparent, bound, canRegister, child, detailsRef, kind, ne
   newer?: ReactNode;
   selected?: boolean;
   kind: "filesystem" | "bucket";
-  /** Set where the listing prices its rows, which adds the Per month column. */
+  /** Set where the listing prices its rows, which adds the Cost / month column. */
   priced?: Priced;
   /** A registered path the listing did not return; it says nothing about storage. */
   recordOnly?: boolean;
   register: ReturnType<typeof useRegistration>;
   resource: StorageResource;
-  showTags: boolean;
   state: RecordSearch;
   volumes: Volumes;
 }) {
@@ -885,12 +863,12 @@ function ContentsRow({ apparent, bound, canRegister, child, detailsRef, kind, ne
   // inert: its path is display text, so it opens nothing and cannot be registered.
   const inert = child.key_base64 !== undefined;
   const page = inert ? undefined : resourceHref(kind, linkAddress(resource, child.path), child.path, state);
-  // A folder and a registered file or object open their own page, still in Browse; an
+  // A folder and a registered file or object open their own page, still in Files; an
   // unregistered file has nothing more to open than this row, so it is not a link.
   const href = child.navigable || child.registered || recordOnly ? page : undefined;
   const name = finalComponent(child.path);
-  // A folder reads as one, as in Browse; the accessible name stays the bare name.
-  const shownName = child.path.endsWith("/") || child.type === "directory" ? `${name}/` : name;
+  // A folder reads as one, as in Files; the accessible name stays the bare name.
+  const shownName = isFolder(child) ? `${name}/` : name;
   const unavailable = child.issue === "nested_mount" ? "on another disk" : UNREAD_ISSUES.has(child.issue) ? <Unreadable /> : null;
   const size = contentsSizeCell(child, kind, bound);
   const length = apparent ? contentsSize(child, bound) : null;
@@ -900,9 +878,9 @@ function ContentsRow({ apparent, bound, canRegister, child, detailsRef, kind, ne
   // Below 600 px a priced row's amount folds under the name, as "$312.40 / month".
   const perMonth = priced ? costFact(child.estimated_storage_cost, costBound) : undefined;
   const inside = inert ? [] : volumes.inside(child.path);
-  const tags = rowTags(child).filter((tag) => !tag.inherited);
   const description = child.registered ? child.description : null;
-  const tagCount = !showTags && tags.length > 0;
+  const folder = isFolder(child);
+  const mark = <Bookmark aria-hidden fill="currentColor" />;
 
   function openFromRow(event: MouseEvent<HTMLTableRowElement>) {
     const target = event.target as Element;
@@ -912,20 +890,23 @@ function ContentsRow({ apparent, bound, canRegister, child, detailsRef, kind, ne
   }
 
   return <TableRow className="contents-row" data-inspectable={onOpen ? true : undefined} data-selected={selected || undefined} onClick={onOpen ? openFromRow : undefined}>
-    <TableCell className="contents-mark"><RowMark canRegister={canRegister} child={child} href={page} path={markedPath(kind, resource, child.path)} register={register} /></TableCell>
+    <TableCell className="contents-icon"><PathKindIcon kind={folder ? "directory" : "file"} /></TableCell>
     <TableCell className="contents-name">{href ? <LocationLink aria-label={`Open path ${name}`} href={href} className="path-link"><PathText value={shownName} /></LocationLink> : <span className="path-link"><PathText value={shownName} /></span>}
       {recordOnly && <>{" "}<Badge title="Registered, and not in this listing. That alone does not say it is gone from storage.">Record only</Badge></>}
       {inert && <span className="visually-hidden">Name is not valid text; Varve cannot record it</span>}
-      {inside.length > 0 && <div className="contents-detail"><VolumesInside canRead={volumes.canRead} className="path-description" filesystems={inside} /></div>}
-      {(description || tagCount) && <div className="contents-detail">
-        {description && <span className="path-description" title={description}>{description}</span>}
-        {tagCount && <TagOverflow count={tags.length} label={tagCountLabel(tags.length)} tags={tags} />}
-      </div>}
-      {newer && <div className="contents-detail contents-newer">{newer}</div>}
-      {showTags && tags.length > 0 && <TagChipRow className="contents-tag-line" fit maxVisible={3} tagHint={contentsTagHint} tags={tags} />}
       {unavailable
         ? <div className="contents-mobile-facts">{unavailable}</div>
-        : (size || items || perMonth || modified) && <div className="contents-mobile-facts">{size && <ContentsValue fact={size} size />}{length && <ContentsValue fact={{ ...length, text: apparentSizeFact(length.text) }} />}{items && <ContentsValue fact={items} suffix=" files" />}{perMonth && <span>{perMonth}</span>}{modified && <ContentsValue fact={modified} />}</div>}
+        : (size || items || perMonth || modified) && <div className="contents-mobile-facts">{size && <ContentsValue fact={size} size />}{length && <ContentsValue fact={{ ...length, text: apparentSizeFact(length.text) }} />}{items && <ContentsValue fact={items} suffix={items.text === "1" ? " file" : " files"} />}{perMonth && <span>{perMonth}</span>}{modified && <ContentsValue fact={modified} />}</div>}
+    </TableCell>
+    <TableCell className="wide-only contents-about">
+      {/* First, so it floats right on the cell's one line beside a description cut short. */}
+      {below > 0 && <BelowLink count={below} href={resourceHref(kind, linkAddress(resource, child.path), child.path, { ...state, view: "paths" })} />}
+      {child.registered
+        ? onOpen ? <Button aria-label={`Details for ${shownName}`} className="row-mark" onClick={onOpen} size="icon-xs" variant="ghost">{mark}</Button> : <span aria-label="Registered" className="row-mark" role="img">{mark}</span>
+        : canRegister && page && <Button aria-label={`Register ${markedPath(kind, resource, child.path)}`} className="contents-register" disabled={register.isPending} onClick={() => register.mutate(child.path)} size="sm" variant="ghost">Register</Button>}
+      {description && <span className="contents-description" title={description}>{description}</span>}
+      {inside.length > 0 && <VolumesInside canRead={volumes.canRead} className="contents-note" filesystems={inside} />}
+      {newer && <span className="contents-note">{newer}</span>}
     </TableCell>
     {unavailable
       ? <TableCell className="wide-only contents-unreadable" colSpan={3 + (priced ? 1 : 0) + (apparent ? 1 : 0)}>{unavailable}</TableCell>
@@ -959,7 +940,7 @@ function warningText(warning: EntryPage["warnings"][number]) {
 function unreadNote(count: number) {
   const entries = count === 1 ? "1 entry" : `${count.toLocaleString()} entries`;
   return {
-    text: count === 1 ? "1 entry could not be read in this inventory." : ` · ${entries} unreadable`,
+    text: `${entries} could not be read in this inventory.`,
     title: `The inventory could not read ${entries} somewhere in this Filesystem, so ${count === 1 ? "it is" : "they are"} missing, with anything under them, from every listing and total of this run. The run does not record where.`,
   };
 }
@@ -989,11 +970,14 @@ function RecordOnlyFolder({ apparent, folder, kind, priced, resource, state, vol
   const name = `${folder.name}/`;
   const inside = volumes.inside(folder.path);
 
-  return <TableRow>
-    <TableCell className="contents-mark" />
+  return <TableRow className="contents-row">
+    <TableCell className="contents-icon"><PathKindIcon kind="directory" /></TableCell>
     <TableCell className="contents-name">{href ? <LocationLink aria-label={`Open path ${folder.name}`} href={href} className="path-link"><PathText value={name} /></LocationLink> : <span className="path-link"><PathText value={name} /></span>}
       {" "}<Badge title="Leads to registered paths, and not in this listing. That alone does not say it is gone from storage.">Record only</Badge>
-      <div className="contents-detail"><div className="path-description">Leads to {folder.count.toLocaleString()} registered {folder.count === 1 ? "path" : "paths"}{inside.length > 0 && " · "}{inside.length > 0 && <VolumesInside canRead={volumes.canRead} className="" filesystems={inside} />}</div></div>
+    </TableCell>
+    <TableCell className="wide-only contents-about">
+      {inside.length > 0 && <VolumesInside canRead={volumes.canRead} className="contents-note" filesystems={inside} />}
+      <BelowLink count={folder.count} href={resourceHref(kind, linkAddress(resource, folder.path), folder.path, { ...state, view: "paths" })} />
     </TableCell>
     <TableCell className="wide-only contents-number"><span className="secondary">—</span></TableCell>
     {apparent && <TableCell className="wide-only contents-number"><span className="secondary">—</span></TableCell>}
@@ -1010,12 +994,12 @@ function VolumeContentsRow({ apparent, canRead, priced, volume }: { apparent: bo
   const onDisk = volumeFact(size, "size");
 
   return <TableRow className="contents-row" ref={ref}>
-    <TableCell className="contents-mark" />
+    <TableCell className="contents-icon"><PathKindIcon kind="directory" /></TableCell>
     <TableCell className="contents-name">
       <LocationLink aria-label={`Open filesystem ${volume.boundary.name}`} href={volume.boundary.href} className="path-link"><PathText value={`${volume.name}/`} /></LocationLink>
-      <div className="contents-detail"><BoundaryNote boundary={volume.boundary} /></div>
       <div className="contents-mobile-facts"><ContentsValue fact={onDisk} size />{size && <span>{apparentSizeFact(sizeLabel(size.bytes, size.bound))}</span>}</div>
     </TableCell>
+    <TableCell className="wide-only contents-about"><BoundaryNote boundary={volume.boundary} /></TableCell>
     <TableCell className="wide-only contents-number"><ContentsValue fact={onDisk} size /></TableCell>
     {apparent && <TableCell className="wide-only contents-number"><ContentsValue fact={volumeFact(size, "apparent")} size /></TableCell>}
     <TableCell className="wide-only contents-number"><ContentsValue fact={volumeFact(size, "files")} /></TableCell>
@@ -1032,14 +1016,14 @@ function VolumeContentsRow({ apparent, canRead, priced, volume }: { apparent: bo
  * connecting folders the listing did not return follow it as Record only rows, so the record is
  * never hidden by a listing.
  */
-function ContentsList({ canRegister, capabilities, controls, here, kind, live, noInventory, pinned, relativePath, registered, recordLayer, register, resource, sort, sortTo, state, volumes }: {
+function ContentsList({ canRegister, capabilities, controls, here, kind, live, noInventory, pinned, relativePath, registered, recordLayer, register, resource, sort, sortTo, state, volumes, where }: {
   /** The open live listing's pages; undefined while the inventory, or the record, is shown. */
   live?: UseInfiniteQueryResult<InfiniteData<ContentsPage>>;
   registered: Child[];
   noInventory: ReactNode;
   canRegister: boolean;
   capabilities: string[];
-  /** Browse's source controls, on the listing's source line. */
+  /** Files' source controls, on the listing's source line. */
   controls: ReactNode;
   /** This level's own address with the given search: where its sort leads. */
   here(next: RecordSearch): string;
@@ -1050,12 +1034,14 @@ function ContentsList({ canRegister, capabilities, controls, here, kind, live, n
   /** Opens a sort of this level, keeping a live listing open. */
   sortTo(href: string): void;
   /** The registered level from the record, or undefined while it loads or when it failed. */
-  recordLayer?: ReturnType<typeof browseLayer>;
+  /** The record's level here: undefined while it is read, null when the read failed. */
+  recordLayer?: ReturnType<typeof browseLayer> | null;
   register: ReturnType<typeof useRegistration>;
   resource: StorageResource;
-  sort: ContentsSort;
+  sort: Sort;
   state: RecordSearch;
   volumes: Volumes;
+  where: ScopeWhere;
 }) {
   const [display, setDisplay] = useListDisplay();
   // A Filesystem's listing can add its entries' lengths beside their space on disk; a Bucket's one size is its length.
@@ -1111,6 +1097,10 @@ function ContentsList({ canRegister, capabilities, controls, here, kind, live, n
   const pinnedPaths = new Set(shownPinned.map((volume) => volume.path));
   const unpinned = (path: string) => !pinnedPaths.has(path);
   const items = listedItems.filter((child) => child.key_base64 !== undefined || unpinned(child.path));
+  // A registered folder's own count of the registered paths strictly under it, which the record's
+  // level of nearest paths does not hold; one cached read each, of the record only.
+  const registeredFolders = ancestorScope ? [] : items.flatMap((child) => child.registered && isFolder(child) ? [child.path] : []);
+  const belowCounts = useQueries({ queries: registeredFolders.map((path) => scopeCountQuery({ pathPrefix: path, storageIDs: [resource.id] })) });
   const recordRows = (ancestorScope ? [] : recordLayer ?? []).filter((row) => unpinned("folder" in row ? row.folder.path : row.child.path));
   const inspector = useRowInspector([...items, ...recordRows.flatMap((row) => "child" in row ? [row.child] : [])].filter((child) => child.key_base64 === undefined), (child) => child.path);
   const measurementTrigger = useRef<HTMLButtonElement | null>(null);
@@ -1132,35 +1122,32 @@ function ContentsList({ canRegister, capabilities, controls, here, kind, live, n
     }}>{own ? "Newer refresh of this path" : `Newer refresh inside: ${finalComponent(newer.path)}`}</Button>;
   }
 
-  const sortContentsBy = (next: ContentsSort) => sortTo(here({ ...state, sort: next === "path" ? undefined : next }));
-  const contentsHeader = (field: "path" | "size" | "modified", label: string) => {
-    const active = sort.replace(/-desc$/, "") === field;
-    const direction = sort.endsWith("-desc") ? "desc" : "asc";
-
-    return <TableHead className={field === "path" ? undefined : `wide-only contents-${field} text-right`} scope="col" aria-sort={active ? direction === "asc" ? "ascending" : "descending" : undefined}><SortHeader disabled={false} field={field} label={label} onSelect={sortContentsBy} selected={sort} /></TableHead>;
-  };
+  const headingSort = { onSelect: (next: Sort | undefined) => sortTo(here({ ...state, sort: sortParam(next) })), selected: sort };
+  const contentsHeader = (field: "path" | "size" | "modified", label: string) => <TableHead className={field === "path" ? undefined : `wide-only contents-${field} text-right`} scope="col" aria-sort={ariaSort(sort, field)}><SortHeading field={field} label={label} sort={headingSort} /></TableHead>;
 
   const header = <TableHeader><TableRow>
-    <TableHead className="contents-mark" scope="col"><span className="visually-hidden">Registered</span></TableHead>
+    <TableHead className="contents-icon" scope="col" />
     {contentsHeader("path", "Name")}
+    <TableHead className="wide-only contents-about" scope="col"><span className="contents-about-label">About</span></TableHead>
     {contentsHeader("size", sizeHeading(kind))}
     {apparent && <TableHead className="wide-only contents-size text-right" scope="col">{APPARENT_SIZE}</TableHead>}
     <TableHead className="wide-only contents-items text-right" scope="col">Files</TableHead>
-    {priced && <TableHead className="wide-only contents-cost text-right" scope="col">Per month</TableHead>}
+    {priced && <TableHead className="wide-only contents-cost text-right" scope="col">Cost / month</TableHead>}
     {contentsHeader("modified", "Modified")}
     <TableHead className="contents-actions" scope="col"><span className="visually-hidden">Details</span></TableHead>
   </TableRow></TableHeader>;
   const pinnedRows = shownPinned.map((volume) => <VolumeContentsRow apparent={apparent} canRead={volumes.canRead} key={`boundary:${volume.key}`} priced={priced} volume={volume} />);
 
-  if (pending) return <><div className="browse-source"><p /><div className="contents-source-end">{controls}</div></div><LoadingRegion label="Loading Contents">Loading contents…</LoadingRegion></>;
+  if (pending) return <><ScopeStrip source={undefined} what={undefined} where={where} /><div className="browse-source"><p /><div className="contents-source-end">{controls}</div></div><LoadingRegion label="Loading files">Loading files…</LoadingRegion></>;
   if (!live && error instanceof APIFailure && error.code === "INVENTORY_REQUIRED") return noInventory;
-  if (outsideScope) return <><div className="contents-source-end">{controls}</div><OutsideInventory kind={kind} resource={resource} scope={outsideScope} /></>;
+  if (outsideScope) return <><ScopeStrip source={null} what={null} where={where} /><div className="contents-source-end">{controls}</div><OutsideInventory kind={kind} resource={resource} scope={outsideScope} /></>;
   if (error && pages.length === 0) {
     // The pinned rows come from the Filesystem list, so a listing that fails leaves them shown.
     return <>
+      <ScopeStrip source={null} what={null} where={where} />
       <div className="browse-source"><p>The listing could not be read.</p><div className="contents-source-end">{controls}</div></div>
       <ListingRefused error={error} kind={kind} relativePath={relativePath} storageID={resource.id} />
-      {pinned.length > 0 && <div className="contents-region"><Table aria-label="Contents" className="contents-table">{header}<TableBody>{pinnedRows}</TableBody></Table></div>}
+      {pinned.length > 0 && <div className="contents-region"><Table aria-label="Files" className="contents-table" data-testid="files-table">{header}<TableBody>{pinnedRows}</TableBody></Table></div>}
     </>;
   }
 
@@ -1171,14 +1158,19 @@ function ContentsList({ canRegister, capabilities, controls, here, kind, live, n
     const current = warnings.get(warning.code);
     if (!current || warning.count > current.count) warnings.set(warning.code, warning);
   }
-  const sourceLine = listingSourceLine(first?.listing);
   const readNote = first?.listing.source === "inventory" ? "Reads the inventory in use; nothing is refreshed or saved." : storageReadNote(kind);
   // A live page counts the level as its own read found it, so the latest page's total is the one.
-  const count = loadedCount(entries, pages.at(-1)?.total, hasNextPage);
+  const total = pages.at(-1)?.total;
+  const count = loadedCount(entries, total, hasNextPage);
+  const shown = typeof total === "number" ? entriesCount(total) : hasNextPage ? `${entries.toLocaleString()}+ entries` : entriesCount(entries);
+  // Where the record could not be read, the strip says what the listing found and no registered count.
+  const what = recordLayer === null ? shown : recordLayer && listedWhat(shown, recordLayer);
+  const source = first && <span title={`${readNote} Listed ${utcTime(first.listing.observed_at) ?? first.listing.observed_at}.`}>
+    {first.listing.source === "live" ? `read live, ${relativeTime(first.listing.observed_at)}` : `inventory of ${utcTime(first.listing.observed_at) ?? first.listing.observed_at}`}
+  </span>;
   // Until the last page is loaded, a registered path may simply not be loaded yet.
   const listed = new Set(items.map((child) => child.path));
   const recordOnly = hasNextPage ? [] : recordRows.filter((row) => !listed.has("folder" in row ? row.folder.path : row.child.path));
-  const recordOnlyChildren = recordOnly.flatMap((row) => "child" in row ? [row.child] : []);
   // A name that is not valid text cannot be addressed, so it has no record to open.
   const inspectable = (child: Child) => child.key_base64 === undefined;
   const opened = inspector.row;
@@ -1187,18 +1179,26 @@ function ContentsList({ canRegister, capabilities, controls, here, kind, live, n
   warnings.delete("unread_entries");
   const unreadPart = unread > 0 ? unreadNote(unread) : undefined;
   const diskNote = otherDiskNote(pages[0]?.listing.nested_mount_count ?? 0);
+  // How many registered paths each folder here leads to: an unregistered folder's from the record's
+  // level, a registered folder's from a count of the paths strictly under it.
+  const below = new Map((recordLayer ?? []).flatMap((row) => "folder" in row ? [[row.folder.path, row.folder.count] as const] : []));
+  registeredFolders.forEach((path, index) => {
+    const count = belowCounts[index].data;
+    if (count) below.set(path, count);
+  });
 
   return <>
+    <ScopeStrip source={source} what={ancestorScope ? null : what} where={where} />
     {[...warnings.values()].map((warning) => <Notice key={warning.code} kind="warning">{warningText(warning)}</Notice>)}
     {ancestorScope
       ? <p className="meta">Inventory covers {scopeAddress(kind, resource, ancestorScope)}</p>
       : bound && <Notice kind="warning">The listing is not complete.</Notice>}
     {ancestorScope && ancestorTotal && <p className="meta">Storage total: {filesLabel(ancestorTotal.file_count, true)} · {sizeLabel(ancestorTotal.size_bytes, true)}</p>}
-    <div className="browse-source"><p><span title={first?.listing ? `${readNote} Listed ${exactTime(first.listing.observed_at) ?? first.listing.observed_at}.` : undefined}>{sourceLine ?? readNote}</span>{unreadPart && <>{unread === 1 && " · "}<span className="contents-unread" tabIndex={0} title={unreadPart.title}>{unreadPart.text}</span></>}</p><div className="contents-source-end">{controls}{entries > 0 && <>{!ancestorScope && <span>{count}</span>}<span className="contents-columns"><ListColumnsMenu columns={kind === "filesystem" ? ["showTags", "apparentSize"] : ["showTags"]} display={display} onChange={setDisplay} /></span></>}</div></div>
+    <div className="browse-source"><p>{unreadPart && <span className="contents-unread" tabIndex={0} title={unreadPart.title}>{unreadPart.text}</span>}</p><div className="contents-source-end">{controls}{entries > 0 && kind === "filesystem" && <span className="contents-columns"><ListColumnsMenu columns={["apparentSize"]} display={display} onChange={setDisplay} /></span>}</div></div>
     {diskNote && <p className="meta">{diskNote}</p>}
     {live && <p className="meta"><span>To see folder totals here, use a saved listing.</span>{" "}This listing saves nothing.</p>}
     {!ancestorScope && !live && first?.listing.source === "inventory" && newerMeasurement(relativePath, first.listing.observed_at)}
-    {pinnedRows.length === 0 && items.length === 0 && recordOnly.length === 0 ? <div className="panel empty-region"><h2>{listing?.coverage === "truncated" ? "No contents listed" : "No contents at this level"}</h2></div> : <div className="contents-region"><Table aria-label="Contents" className="contents-table">{header}<TableBody>
+    {pinnedRows.length === 0 && items.length === 0 && recordOnly.length === 0 ? <div className="panel empty-region"><h2>{listing?.coverage === "truncated" ? "No files listed" : "No files at this level"}</h2></div> : <div className="contents-region"><Table aria-label="Files" className="contents-table" data-testid="files-table">{header}<TableBody>
       {pinnedRows}
       {items.map((child) => <ContentsRow
         apparent={apparent}
@@ -1219,13 +1219,13 @@ function ContentsList({ canRegister, capabilities, controls, here, kind, live, n
         register={register}
         resource={resource}
         selected={inspector.isSelected(child)}
-        showTags={display.showTags}
+        below={below.get(child.path)}
         state={state}
         volumes={volumes}
       />)}
       {recordOnly.map((row) => "folder" in row
         ? <RecordOnlyFolder apparent={apparent} folder={row.folder} key={`record:${row.folder.path}`} kind={kind} priced={priced} resource={resource} state={state} volumes={volumes} />
-        : <ContentsRow apparent={apparent} bound={bound} canRegister={canRegister} child={row.child} detailsRef={inspector.detailsRef(row.child)} key={`record:${row.child.path}`} kind={kind} onOpen={inspectable(row.child) ? () => { measurementTrigger.current = null; inspector.open(row.child); } : undefined} priced={priced} recordOnly register={register} resource={resource} selected={inspector.isSelected(row.child)} showTags={display.showTags} state={state} volumes={volumes} />)}
+        : <ContentsRow apparent={apparent} bound={bound} canRegister={canRegister} child={row.child} detailsRef={inspector.detailsRef(row.child)} key={`record:${row.child.path}`} kind={kind} onOpen={inspectable(row.child) ? () => { measurementTrigger.current = null; inspector.open(row.child); } : undefined} priced={priced} recordOnly register={register} resource={resource} selected={inspector.isSelected(row.child)} state={state} volumes={volumes} />)}
     </TableBody></Table>
       {opened && <PathInspector
         {...inspector.sheet}
@@ -1263,25 +1263,30 @@ declare module "@tanstack/history" {
 }
 
 /**
- * BrowseView opens the inventory or registered paths. Storage is read live only from the press
+ * FilesView opens the inventory or registered paths. Storage is read live only from the press
  * that opens a live listing, its sort headers and pages, and Back or Forward to it.
  */
-export function BrowseView(props: LocationProps & {
+export function FilesView(props: LocationProps & {
   base?: string;
   hasRun: boolean;
   search: RecordSearch;
   inventoryView?(controls: ReactNode, noInventory: ReactNode): ReactNode;
+  /** Where the view looks, which its scope strip names; the location by default. */
+  where?: ScopeWhere;
 }) {
-  return <BrowseFolderView key={JSON.stringify([props.resource.id, props.relativePath, props.search.sort, Boolean(props.inventoryView)])} {...props} />;
+  return <FilesFolderView key={JSON.stringify([props.resource.id, props.relativePath, props.search.sort, Boolean(props.inventoryView)])} {...props} />;
 }
 
-function BrowseFolderView({ base, capabilities = [], hasRun, inventoryView, kind, relativePath, resource, search }: Parameters<typeof BrowseView>[0]) {
+function FilesFolderView({ base, capabilities = [], hasRun, inventoryView, kind, relativePath, resource, search, where = locationWhere(kind, resource, relativePath) }: Parameters<typeof FilesView>[0]) {
   const canRegister = capabilities.includes("registration.manual-set");
   const canList = listsFromHere(kind, resource);
   const canLive = canList && resource.live_listing === true && resource.liveSupported !== false
     && (kind === "filesystem" || resource.provider === "s3" || resource.provider === "gcs" || resource.provider === "azblob");
-  const state = browseState(search);
-  const sort = contentsSort(search.sort) ?? "path";
+  const state = filesState(search);
+  const listed = useMemo(() => parseSort(search.sort), [search.sort]);
+  const sort = filesSort(listed);
+  // The record's level sorts by its built-in fields alone.
+  const recordSort = listed && sortOn(listed.field) === "builtin" ? listed : undefined;
   const router = useRouter();
   const href = useRouterState({ select: (current) => current.location.href });
   const listingLive = useRouterState({ select: (current) => current.location.state.liveListing === liveListingOf }) && canLive;
@@ -1310,22 +1315,25 @@ function BrowseFolderView({ base, capabilities = [], hasRun, inventoryView, kind
   const controls = live
     ? <><Button onClick={() => openLive(false)} size="sm" variant="outline">{hasRun ? "Back to inventory" : "Back to registered paths"}</Button>
       {read.isError && !read.isFetchNextPageError && <Button onClick={() => void read.refetch()} size="sm" variant="outline">Try again</Button>}</>
-    : canLive && <><Button onClick={() => openLive(true)} size="sm" variant="outline">List this folder live</Button><span>{note}</span></>;
+    : canLive && <Hint title={note}><Button onClick={() => openLive(true)} size="sm" title={note} variant="outline">List this folder live</Button></Hint>;
   const inventoryHref = inventoriesHref(storageRef(resource));
   const recordLine = <><p><span>No inventory in use.</span>{" "}Showing registered paths and connecting folders{resource.machine && ` · this Filesystem is on ${resource.machine}, so it cannot be listed from here`}</p>
     <div className="contents-source-end">{canList && <LocationLink href={inventoryHref}>Take inventory</LocationLink>}<Link to={inventoryHref} hash="inventory-import-title">Import inventory</Link>{controls}</div></>;
-  const noInventory = collection.isPending ? <LoadingRegion label="Loading registered paths">Loading paths…</LoadingRegion>
-    : collection.error ? <><div className="browse-source">{recordLine}</div><AppError error={collection.error} /></>
+  // Without a listing, the level is the record's: its rows, and those of them registered here.
+  const layer = collection.data && browseLayer(kind, relativePath, collection.data.items, startsBelow(starts, relativePath));
+  const recordStrip = <ScopeStrip source="from the record only" what={collection.error ? null : layer && listedWhat(entriesCount(layer.length), layer)} where={where} />;
+  const noInventory = collection.isPending ? <>{recordStrip}<LoadingRegion label="Loading registered paths">Loading paths…</LoadingRegion></>
+    : collection.error ? <>{recordStrip}<div className="browse-source">{recordLine}</div><AppError error={collection.error} /></>
     : collection.data.items.length === 0 && startsBelow(starts, relativePath).length === 0
-    ? <><div className="browse-source">{recordLine}</div><NothingRegisteredInside /></>
-    : <BrowseList capabilities={capabilities} here={here} kind={kind} items={collection.data.items} lead={recordLine} pinned={pinned} relativePath={relativePath} resource={resource} sort={recordSort(search.sort)} starts={startsBelow(starts, relativePath)} state={state} volumes={volumes} />;
+    ? <>{recordStrip}<div className="browse-source">{recordLine}</div><NothingRegisteredInside /></>
+    : <>{recordStrip}<FilesList capabilities={capabilities} here={here} kind={kind} items={collection.data.items} lead={recordLine} pinned={pinned} relativePath={relativePath} resource={resource} sort={recordSort} starts={startsBelow(starts, relativePath)} state={state} volumes={volumes} /></>;
 
-  if (inventoryView && !live) return inventoryView(controls, <BrowseView base={base} capabilities={capabilities} hasRun={false} kind={kind} relativePath={relativePath} resource={resource} search={search} />);
+  if (inventoryView && !live) return inventoryView(controls, <FilesView base={base} capabilities={capabilities} hasRun={false} kind={kind} relativePath={relativePath} resource={resource} search={search} where={where} />);
 
-  return <section aria-label="Browse">
+  return <section aria-label="Files">
     {register.error && <Notice kind="error">Registration failed: {register.error.message}</Notice>}
     {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
-    {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canRegister} capabilities={capabilities} controls={controls} here={here} kind={kind} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} />
+    {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canRegister} capabilities={capabilities} controls={controls} here={here} kind={kind} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.error ? null : collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} where={where} />
       : noInventory}
   </section>;
 }

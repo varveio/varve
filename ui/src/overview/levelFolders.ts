@@ -75,7 +75,7 @@ async function readLevelFolders(storageID: string, inventoryID: string, path: st
 /**
  * levelFoldersQuery reads the folders directly inside `path` from the inventory an Overview read,
  * `inventoryID`, in at most `pages` pages: an Overview of another inventory reads afresh. That
- * inventory does not change, so the read stays fresh, as Browse's pages do, until a path write
+ * inventory does not change, so the read stays fresh, as Files' pages do, until a path write
  * invalidates the storage's Overview reads it is keyed under; every view that needs a level within
  * the same bound shares its one read.
  */

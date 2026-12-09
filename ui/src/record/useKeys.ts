@@ -1,6 +1,7 @@
 import { keepPreviousData, type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import { queryPaths } from "../api/v1/query";
+import { FeaturedKeys, isReservedKey, keyOrder } from "./keyOrder";
 import { insideFilter, type RecordFilters } from "./model";
 import { recordKeys, tagKeysQuery } from "./reads";
 
@@ -28,11 +29,6 @@ export type Keys = {
   retry(): void;
 };
 
-/** isReservedKey says whether a key holds the UI's own display settings (`ui.`), which no picker offers. */
-export function isReservedKey(key: string) {
-  return key.startsWith("ui.");
-}
-
 /**
  * keysQuery is the one read behind every key picker: the tag keys set on any registered path
  * (`listTagKeys`), under the query key the Overview's tags and the value rows share.
@@ -59,17 +55,20 @@ export function attributeKeysQuery(filters: RecordFilters) {
 }
 
 /**
- * useKeys reads the keys a picker offers for `filters`. Tag keys are record-wide and attribute
- * keys are those of the filters' scope; the keys are offered once both are read, and a failure of
+ * useKeys reads the keys a picker offers for `filters`. Tag keys are record-wide, in the key order
+ * with the page's featured keys first (`record/keyOrder.ts`), and attribute keys are those of the
+ * filters' scope; the keys are offered once both are read, and a failure of
  * either is the list's failure.
  */
 export function useKeys(filters: RecordFilters): Keys {
   const tags = useQuery({ ...keysQuery, placeholderData: keepPreviousData });
   const attributes = useQuery({ ...attributeKeysQuery(filters), placeholderData: keepPreviousData });
+  const featured = useContext(FeaturedKeys);
+  const tagEntries = new Map((tags.data ?? []).map((item) => [item.key, { kind: "tag", key: item.key, pathCount: item.path_count } satisfies KeyEntry]));
 
   return {
     status: tags.data && attributes.data ? "success" : tags.isError || attributes.isError ? "error" : "pending",
-    tags: (tags.data ?? []).filter((item) => !isReservedKey(item.key)).map((item) => ({ kind: "tag", key: item.key, pathCount: item.path_count })),
+    tags: keyOrder(featured, [...tagEntries.values()]).map((key) => tagEntries.get(key)!),
     attributes: attributes.data ?? [],
     retry: () => {
       if (tags.isError) void tags.refetch();

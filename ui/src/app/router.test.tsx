@@ -140,7 +140,7 @@ it("starts after the session bootstrap removes the launch fragment from the addr
 
 it("hands the storage page an address with an empty segment as the router collapses it", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
-  window.history.replaceState(null, "", "/s/devbox/a//b?view=browse");
+  window.history.replaceState(null, "", "/s/devbox/a//b?view=files");
   render(<RouterProvider router={createAppRouter()} />);
 
   expect(await screen.findByText("storage devbox at /s/devbox/a/b")).toBeTruthy();

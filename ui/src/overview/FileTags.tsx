@@ -6,6 +6,7 @@ import { useAddTag } from "../paths/addTag";
 import { savedSizeBound } from "../paths/metrics";
 import { measureText, Panel, shareLabel, Strip, type StripPart } from "./charts";
 import { filesLabel, descending, bounded, costFact, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
+import { tagField, valueTerms } from "../record/query";
 import { type FilterLinks, NO_VALUE } from "./filters";
 
 const TAG_KEYS = 3;
@@ -56,6 +57,15 @@ function shareText(part: Amount, overview: PathUsage, measure: OverviewMeasure, 
 }
 
 /**
+ * noValueText names what a share of no value is of, as In the record's share is of registered
+ * paths: "10% of the size has no value", a Filesystem's of its space on disk.
+ */
+function noValueText(share: string, measure: OverviewMeasure, kind: Kind) {
+  if (measure === "objects") return `${share} of the files have no value`;
+  return `${share} of the ${measure === "cost" ? "cost" : kind === "filesystem" ? "space on disk" : "size"} has no value`;
+}
+
+/**
  * TagBlock is one key's values in the measure: a strip of the whole, then the leading values, each
  * with its share and amount and a link that filters the Overview by it; the other measures are a
  * value's hover. The analysis lists a key's leading values by size, so under Files or Cost they are
@@ -85,7 +95,7 @@ function TagBlock({ groupHref, kind, links, measure, overview, tag }: { groupHre
     <ul className="overview-tag-values">
       {values.slice(0, TAG_ROWS).map((value, step) => <li className="overview-tag-value" key={value.value} title={otherTitle(value, measure, truncated, kind)}>
         <span aria-hidden className="overview-key" data-step={step || undefined} />
-        <LocationLink className="overview-link" href={links.filter(`o.t.${tag.key}`, value.value)} title={value.value}>{value.value}</LocationLink>
+        <LocationLink className="overview-link" href={links.filter(tagField(tag.key), valueTerms(tagField(tag.key), value.value))} title={value.value}>{value.value}</LocationLink>
         <span className="overview-number">{shareText(value, overview, measure, kind)}</span>
         <span className="overview-number overview-dim"><AmountText kind={kind} measure={measure} part={value} truncated={truncated} /></span>
       </li>)}
@@ -93,7 +103,7 @@ function TagBlock({ groupHref, kind, links, measure, overview, tag }: { groupHre
     {(more > 0 || untagged) && <p className="overview-note">
       {more > 0 && <>{groupHref ? <LocationLink className="overview-link" href={groupHref(tag.key)}>{moreText}</LocationLink> : moreText}{shortlist ? `, ordered among the ${tag.values.length.toLocaleString()} largest by size` : ""}</>}
       {more > 0 && untagged && " · "}
-      {untagged && <LocationLink className="overview-link" href={links.filter(`o.t.${tag.key}`, "")}>{shareText(tag.none, overview, measure, kind)} no value</LocationLink>}
+      {untagged && <LocationLink className="overview-link" href={links.filter(tagField(tag.key), valueTerms(tagField(tag.key), ""))}>{noValueText(shareText(tag.none, overview, measure, kind), measure, kind)}</LocationLink>}
     </p>}
   </section>;
 }
@@ -119,9 +129,11 @@ function NoTags({ paths }: { paths: string }) {
  * file shares into one line, or, when no file carries a tag, offers to add one. `paths` is this
  * location's Registered paths.
  */
-export function FileTags({ featured = [], groupHref, kind, links, measure, overview, paths, tags: listed }: {
+export function FileTags({ featured = [], filtered = false, groupHref, kind, links, measure, overview, paths, tags: listed }: {
   /** Keys the storage's owner features, which lead in their order. */
   featured?: string[];
+  /** Whether the files are those of a filter, which says no tag is on them rather than offering one. */
+  filtered?: boolean;
   /** Opens Registered paths grouped by a key's values. */
   groupHref?(key: string): string;
   kind: Kind; links: FilterLinks; measure: OverviewMeasure; overview: PathUsage; paths: string; tags: FileTag[];
@@ -135,7 +147,7 @@ export function FileTags({ featured = [], groupHref, kind, links, measure, overv
   const hidden = splitting.length - TAG_KEYS;
   const tagged = tags.some((tag) => tag.values.some((value) => value.subtree.file_count !== null && value.subtree.file_count > 0));
 
-  if (!tagged) return <Panel id="overview-tags" title="Tags"><NoTags paths={paths} /></Panel>;
+  if (!tagged) return <Panel id="overview-tags" title="Tags">{filtered ? <p className="secondary">No file that matches the filter has a tag.</p> : <NoTags paths={paths} />}</Panel>;
 
   return <Panel id="overview-tags" title="Tags">
     {shown.map((tag) => <TagBlock groupHref={groupHref} key={tag.key} kind={kind} links={links} measure={measure} overview={overview} tag={tag} />)}

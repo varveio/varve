@@ -1,6 +1,7 @@
 import type { components } from "../api/v1.gen";
 import type { PathUsage } from "../api/v1/usage";
 import { formatBytes } from "../paths/metrics";
+import { utcDate } from "../paths/RelativeTime";
 import type { MeasureKey } from "./charts";
 
 /** Cost is what keeping a set of a Bucket's objects stored costs a month (`EstimatedStorageCost`). */
@@ -192,7 +193,7 @@ export function CostNotes({ name, overview }: { name: string | null; overview: P
   const priced = cost.monthly_usd !== null;
   const listNote = priced && pricing && priceListNote(pricing, cost.price_basis === "assumed");
   const notes = [
-    priced && pricing && `${costWords.estimate}${pricing.rates_as_of}${costWords.estimateEnd}`,
+    priced && pricing && `${costWords.estimate}${utcDate(pricing.rates_as_of) ?? pricing.rates_as_of}${costWords.estimateEnd}`,
     priced && pricing && costWords.exclusions,
     priced && tierAssumed(overview) && costWords.tier,
     cost.price_basis !== "assumed" && listNote,

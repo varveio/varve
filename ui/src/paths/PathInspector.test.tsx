@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Path } from "../api/v1/paths";
 import type { PathRow } from "../explorer/legacyRows";
 import { PathInspector } from "./PathInspector";
-import { exactTime } from "./RelativeTime";
+import { utcTime } from "./RelativeTime";
 import { pathRecordQuery } from "../explorer/legacyRows";
 
 const storageID = "fs_00000000000000000000";
@@ -84,9 +84,14 @@ it("shows a row's facts and metadata, steps between rows, and returns focus to t
   expect(within(sheet).getByRole("link", { name: "Open location →" }).getAttribute("href")).toBe("/s/work/runs/a");
 
   const facts = within(sheet).getByLabelText("Path facts");
-  expect([...facts.querySelectorAll("dt")].map((term) => term.textContent)).toEqual(["Storage", "Observed kind", "Registered", "Observed", "On disk", "Apparent size", "Files", "Coverage"]);
-  expect(within(facts).getByText("folder")).toBeTruthy();
-  expect(within(facts).getByText(exactTime("2026-08-24T07:00:00Z")!).getAttribute("datetime")).toBe("2026-08-24T07:00:00Z");
+  expect([...facts.querySelectorAll("dt")].map((term) => term.textContent)).toEqual(["Storage", "Registered", "Refreshed", "On disk", "Apparent size", "Files"]);
+  expect(within(facts).getByText(utcTime("2026-08-24T07:00:00Z")!).getAttribute("datetime")).toBe("2026-08-24T07:00:00Z");
+  // What the refresh found and how much it read are its details, the kind in plain words with the contract's in its title.
+  const refresh = within(sheet).getByRole("region", { name: "Refresh details" });
+  expect([...refresh.querySelectorAll("dt")].map((term) => term.textContent)).toEqual(["Found as", "Coverage"]);
+  expect(within(refresh).getByText("folder").getAttribute("title")).toBe("directory");
+  // A key keeps one line and names itself whole in its title.
+  expect(within(sheet).getByText("stage", { selector: "dt" }).getAttribute("title")).toBe("stage");
   // The path's own read wins over the row it was opened from.
   expect(within(sheet).getByText("About runs/a")).toBeTruthy();
   expect(within(sheet).getByRole("button", { name: "Edit tag stage" })).toBeTruthy();

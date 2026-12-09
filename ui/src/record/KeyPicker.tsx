@@ -5,14 +5,14 @@ import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
 import { focusOnMount } from "../lib/utils";
 import type { Field } from "./fields";
-import { rankTagKeys } from "./model";
-import { isReservedKey, type KeyKind, type Keys } from "./useKeys";
+import { byCount, isReservedKey } from "./keyOrder";
+import type { KeyKind, Keys } from "./useKeys";
 
 /** KeyOption is one choice of a key picker: a key from the key list, or a fixed field the caller offers. */
 export type KeyOption = { kind: KeyKind; key: string } | { kind: "field"; key: string; label: string };
 
 /** KeySection is one labelled group of a key picker's choices. */
-type KeySection = { label: string; items: KeyOption[] };
+export type KeySection = { label: string; items: KeyOption[] };
 
 /** SKELETON_ROWS is how many placeholder rows stand in for the keys while they are read. */
 const SKELETON_ROWS = 8;
@@ -27,25 +27,26 @@ function optionLabel(option: KeyOption) {
 }
 
 /**
- * keySections groups a picker's choices: the caller's fixed fields, then Tags, then Attributes.
+ * keySections groups a picker's choices: the caller's fixed fields, then Tags in the key list's
+ * order, then Attributes by how many paths carry them, most first.
  * Keys the caller already uses (`include`), such as a column or a filter from another scope, are
  * listed even when the key list lacks them, so they can be cleared; keys reserved for display
  * settings never are.
  */
-function keySections(keys: Keys, fields?: KeySection, include: Field[] = [], labels: Partial<Record<KeyKind, string>> = {}): KeySection[] {
+function keySections(keys: Keys, fields: KeySection[] = [], include: Field[] = [], labels: Partial<Record<KeyKind, string>> = {}): KeySection[] {
   const extra = (kind: KeyKind) => include.filter((item) => item.kind === kind).map((item) => item.key);
-  const tags = rankTagKeys([...new Set([...keys.tags.map((entry) => entry.key), ...extra("tag")])].filter((key) => !isReservedKey(key)));
-  const attributes = [...new Set([...keys.attributes.map((entry) => entry.key), ...extra("attribute")])].filter((key) => !isReservedKey(key));
+  const tags = [...new Set([...keys.tags.map((entry) => entry.key), ...extra("tag")])].filter((key) => !isReservedKey(key));
+  const attributes = [...new Set([...[...keys.attributes].sort(byCount).map((entry) => entry.key), ...extra("attribute")])].filter((key) => !isReservedKey(key));
   return [
-    ...(fields ? [fields] : []),
+    ...fields,
     { label: labels.tag ?? "Tags", items: tags.map((key) => ({ kind: "tag" as const, key })) },
     { label: labels.attribute ?? "Attributes", items: attributes.map((key) => ({ kind: "attribute" as const, key })) },
   ].filter((section) => section.items.length > 0);
 }
 
 type KeyPickerProps = {
-  /** Fixed choices shown first in every state, such as built-in fields. */
-  fields?: KeySection;
+  /** Fixed choices shown first in every state, such as built-in fields, in sections of their own. */
+  fields?: KeySection[];
   /** Keys to list even when the key list lacks them, such as keys already filtered on or shown. */
   include?: Field[];
   keys: Keys;
@@ -71,7 +72,9 @@ export function KeyPicker(props: KeyPickerProps) {
   const sections = keySections(keys, fields, include, labels);
   const selected = props.multiple ? new Set(props.value.map(optionID)) : undefined;
 
+  // Enter takes the first match once something is typed; with nothing typed nothing is taken.
   const shared = {
+    autoHighlight: true,
     inline: true,
     open: true,
     items: sections,

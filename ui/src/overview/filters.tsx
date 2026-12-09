@@ -1,7 +1,11 @@
-import type { Measure } from "../api/v1/usage";
+import { useRouter } from "@tanstack/react-router";
+import { Fragment, useId, useRef } from "react";
 import { LocationLink } from "../components/LocationLink";
-import { type OverviewFilters, overviewState, recordHref, type RecordSearch, withOverviewFilter, withoutOverviewFilters } from "../navigation";
-import { shareLabel } from "./charts";
+import { useMediaQuery } from "../lib/use-mobile";
+import { overviewState, pathsState, recordHref, type RecordSearch, type Resolution, tagsToPaths, uncarriedTerms, withOverviewQuery, withQuery } from "../navigation";
+import { utcDate, utcMonth } from "../paths/RelativeTime";
+import { QueryBar, type QueryBarHandle, type QueryFault } from "../record/QueryBar";
+import { sizeBytes, tokenizeQuery, withFieldTerms, withoutToken, withRange, withTerm } from "../record/query";
 
 export const NO_VALUE = "No value";
 export const NO_EXTENSION = "No extension";
@@ -11,33 +15,33 @@ export function readableLabel(label: string) {
   return label.replace(">=", "≥");
 }
 
-/** FilterName is one `o.` URL parameter of the Overview. */
-export type FilterName = `o.${string}`;
-
-/** FilterLinks builds every filter on the page, on its own address, so each one keeps the others. */
+/** FilterLinks builds the Overview's links on its own address, each keeping the rest of its query. */
 export type FilterLinks = {
-  filter(name: FilterName, value: string | undefined): string;
-  /** filters sets several parameters in one link, such as both ends of a date range. */
-  filters(changes: Partial<Record<FilterName, string | undefined>>): string;
-  clear: string;
+  /** The Overview with `terms` in place of its query's own filters on `field`, as a click on a value writes them. */
+  filter(field: string, terms: string[]): string;
+  /** The Overview narrowed to a range of `modified` or a size, as a click on a bar or a band writes it. */
+  range(field: "modified" | "file_size", terms: string[]): string;
+  /** The Overview with the timeline in `unit`; undefined lets the server choose. */
+  resolution(unit: Resolution | undefined): string;
 };
 
-/** filterLinks builds the filters of the Overview at the page address `base`, a machine's page included. */
+/** filterLinks builds the links of the Overview at the page address `base`, a machine's page included. */
 export function filterLinks(search: RecordSearch, base: string): FilterLinks {
-  const filters: FilterLinks["filters"] = (changes) => {
-    let changed = search;
-    for (const [name, value] of Object.entries(changes)) changed = withOverviewFilter(changed, name as FilterName, value);
-    return recordHref(overviewState(changed), base);
-  };
-
+  const query = search["o.q"] ?? "";
+  const href = (text: string) => recordHref(overviewState(withOverviewQuery(search, text)), base);
   return {
-    clear: recordHref(overviewState(withoutOverviewFilters(search)), base),
-    filter: (name, value) => filters({ [name]: value }),
-    filters,
+    filter: (field, terms) => href(withFieldTerms(query, field, terms)),
+    range: (field, terms) => href(field === "modified" ? withRange(query, field, terms, instantAt) : withRange(query, field, terms, bytesAt, true)),
+    resolution: (unit) => recordHref(overviewState({ ...search, "o.res": unit }), base),
   };
 }
 
-const UTC = "UTC";
+/** navigateTo opens href; as LocationLink does, a Bucket path with an empty segment keeps native navigation. */
+export function navigateTo(router: ReturnType<typeof useRouter>, href: string, replace = false) {
+  if (href.split(/[?#]/, 1)[0].includes("//")) window.location[replace ? "replace" : "assign"](href);
+  else void router.navigate({ href, replace });
+}
+
 const HOUR = 3_600_000;
 
 /**
@@ -55,9 +59,27 @@ function readInstant(value: string): Instant {
   return { fraction, second };
 }
 
+/** instantAt reads a date or an RFC 3339 instant as nanoseconds since 1970, a date as its first; anything else, as `now-90d`, is undefined. */
+function instantAt(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)) return undefined;
+  const { second, fraction } = readInstant(value);
+  return Number.isNaN(second.getTime()) ? undefined : BigInt(second.getTime()) * 1_000_000n + BigInt(fraction.padEnd(9, "0").slice(0, 9));
+}
+
+/** bytesAt reads a size as the server does. */
+function bytesAt(value: string) {
+  const bytes = sizeBytes(value);
+  return bytes === undefined ? undefined : BigInt(bytes);
+}
+
+/** timeValue writes an instant as a query's time: a UTC midnight as its date, which means the same in a bound, else as given. */
+export function timeValue(instant: string) {
+  return instant.replace(/T00:00:00(?:\.0+)?Z$/, "");
+}
+
 /** dayLabel names a UTC calendar day. */
 function dayLabel(value: Date) {
-  return value.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: UTC, year: "numeric" });
+  return utcDate(value)!;
 }
 
 /** onTheHour says whether an instant starts a UTC hour, with no minute, second or fraction. */
@@ -105,7 +127,7 @@ export function periodLabel(start: string, end: string) {
 
   const months = (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + to.getUTCMonth() - from.getUTCMonth();
   if (from.getUTCDate() === 1 && to.getUTCDate() === 1) {
-    if (months === 1) return from.toLocaleDateString(undefined, { month: "short", timeZone: UTC, year: "numeric" });
+    if (months === 1) return utcMonth(from);
     if (months === 3 && from.getUTCMonth() % 3 === 0) return `Q${from.getUTCMonth() / 3 + 1} ${from.getUTCFullYear()}`;
     if (months === 12 && from.getUTCMonth() === 0) return String(from.getUTCFullYear());
   }
@@ -113,39 +135,70 @@ export function periodLabel(start: string, end: string) {
   return `${dayLabel(from)} – ${dayLabel(new Date(to.getTime() - 1))}`;
 }
 
-/** modifiedLabel names the modification filter for its chip. */
-function modifiedLabel(from: string | undefined, before: string | undefined) {
-  if (from !== undefined && before !== undefined) return `Modified ${periodLabel(from, before)}`;
-  if (before !== undefined) return `Modified before ${instantLabel(before)}`;
+/** NOT_APPLIED_SHOWN is how many terms the Not applied here line names before `+N`. */
+const NOT_APPLIED_SHOWN = 3;
 
-  return `Modified since ${instantLabel(from ?? "")}`;
+/**
+ * NotApplied names the terms of the query the Overview does not filter by, as written: they are of
+ * registered paths, which its link opens with the whole query.
+ */
+function NotApplied({ base, search }: { base: string; search: RecordSearch }) {
+  const terms = uncarriedTerms(search.q ?? "");
+  if (terms.length === 0) return null;
+
+  return <span className="overview-not-applied">
+    Not applied here:{" "}
+    {terms.slice(0, NOT_APPLIED_SHOWN).map((term, index) => <Fragment key={index}>{index > 0 && " · "}<code className="font-mono">{term}</code></Fragment>)}
+    {terms.length > NOT_APPLIED_SHOWN && ` +${terms.length - NOT_APPLIED_SHOWN}`}
+    {terms.length === 1 ? " · it filters registered paths, not files · " : " · they filter registered paths, not files · "}
+    <LocationLink className="overview-link" href={recordHref(pathsState(tagsToPaths(search)), base)}>Show them on Registered paths</LocationLink>
+  </span>;
 }
 
-/** filterChips are the active filters, each with its name and the link that removes it; the timeline's unit is none. */
-export function filterChips(filters: OverviewFilters, links: FilterLinks) {
-  const chips = filters.tags.map((tag) => ({ href: links.filter(`o.t.${tag.key}`, undefined), key: `t.${tag.key}`, text: `${tag.key} = ${tag.value === "" ? NO_VALUE : tag.value}` }));
-  if (filters.size !== undefined) chips.push({ href: links.filter("o.size", undefined), key: "size", text: `Size ${readableLabel(filters.size)}` });
-  if (filters.modifiedFrom !== undefined || filters.modifiedBefore !== undefined) {
-    chips.push({ href: links.filters({ "o.before": undefined, "o.from": undefined }), key: "modified", text: modifiedLabel(filters.modifiedFrom, filters.modifiedBefore) });
-  }
-  if (filters.type !== undefined) chips.push({ href: links.filter("o.type", undefined), key: "type", text: filters.type === "" ? NO_EXTENSION : `Type ${filters.type}` });
+/** PATHS_FIELDS are the built-in fields a registered path has and a file has not. */
+const PATHS_FIELDS = ["path", "files", "registered", "refreshed", "refresh"];
 
-  return chips;
+/**
+ * movedHref is Registered paths with the refused item of the files query moved to its own query,
+ * where the item is one a registered path has and a file has not: an attribute, a `direct:` tag,
+ * a field of the path, or free text. It is undefined for any other.
+ */
+export function movedHref(search: RecordSearch, base: string, fault: QueryFault) {
+  const query = search["o.q"] ?? "";
+  const token = tokenizeQuery(query).tokens.find((each) => each.start <= fault.start && fault.start < each.end);
+  if (!token || !(token.kind === "word" || (token.kind === "term" && (token.on === "attribute" || token.direct || PATHS_FIELDS.includes(token.key))))) return undefined;
+  const moved = withQuery(withOverviewQuery(search, withoutToken(query, token)), withTerm(search.q ?? "", query.slice(token.start, token.end)));
+  return recordHref(pathsState(tagsToPaths(moved)), base);
 }
 
 /**
- * FilterBar is one removable chip for each active filter and a link that clears them all, led,
- * once the read has answered, by the filtered files' share of the size here (`scoped`): of a
- * Filesystem's space on disk, of a Bucket's one size.
+ * OverviewBar is the Overview's search bar over its files query, `o.q`, on the page address
+ * `base`: then the server's message about a refused query, which selects the part at fault, and
+ * the terms of Registered paths' query that are not applied here.
  */
-export function FilterBar({ filters, kind, links, shown, scoped }: { filters: OverviewFilters; kind: "filesystem" | "bucket"; links: FilterLinks; shown: Measure | undefined; scoped: Measure | undefined }) {
-  const chips = filterChips(filters, links);
-  if (chips.length === 0) return null;
-  const bytes = (part: Measure) => kind === "filesystem" ? part.allocated_bytes : part.size_bytes;
+export function OverviewBar({ base, fault, search }: { base: string; fault?: QueryFault; search: RecordSearch }) {
+  const router = useRouter();
+  const bar = useRef<QueryBarHandle>(null);
+  const problemID = useId();
+  const short = useMediaQuery("(max-width: 767px)");
+  const moved = fault && movedHref(search, base, fault);
 
-  return <div aria-label="Active filters" className="overview-filters" role="group">
-    {shown && scoped && <span>{shareLabel(bytes(shown), bytes(scoped))} of the size here:</span>}
-    {chips.map((chip) => <LocationLink aria-label={`Remove filter ${chip.text}`} className="overview-chip" href={chip.href} key={chip.key} title={`Remove ${chip.text}`}>{chip.text} ×</LocationLink>)}
-    <LocationLink className="overview-more" href={links.clear}>Clear all</LocationLink>
-  </div>;
+  return <section aria-label="Overview filters" className="record-filters overview-query">
+    <div className="record-bar-row">
+      <QueryBar
+        describedBy={fault ? problemID : undefined}
+        fault={fault}
+        onApply={(text, { replace }) => navigateTo(router, recordHref(overviewState(withOverviewQuery(search, text)), base), replace)}
+        population="files"
+        query={search["o.q"] ?? ""}
+        ref={bar}
+        short={short}
+      />
+    </div>
+    {fault && <p className="query-problem" id={problemID} onClick={() => bar.current?.select(fault.start, fault.end)} role="alert">
+      {fault.message}
+      {moved && <> · <LocationLink className="overview-link" href={moved}>Filter registered paths by it</LocationLink></>}
+    </p>}
+    <NotApplied base={base} search={search} />
+  </section>;
 }

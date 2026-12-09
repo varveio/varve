@@ -2,7 +2,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { Bookmark, ChevronDown, Pin } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { updatePath } from "../api/v1/paths";
 import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
@@ -11,12 +11,14 @@ import { Input } from "../components/ui/input";
 import { BELOW_TRIGGER } from "../components/ui/popover";
 import { Notice } from "../components/ui/region";
 import { Textarea } from "../components/ui/textarea";
+import { useFirstLine } from "../lib/useFirstLine";
+import { parseRecordSearch, recordHref } from "../navigation";
 import { applyPathWrite } from "../paths/pathMetadataCache";
-import { type PinnedView, VIEW_PREFIX, VIEW_QUERY_MAX, viewAttribute, viewSlug } from "./model";
+import { type PinnedView, VIEW_PREFIX, VIEW_QUERY_MAX, viewAttribute, viewSlug, viewSummary } from "./model";
 
 /** viewHref opens a pinned view on its storage's root page, `base`. */
 function viewHref(base: string, view: PinnedView) {
-  return view.query ? `${base}?${view.query}` : base;
+  return recordHref(parseRecordSearch(Object.fromEntries(new URLSearchParams(view.query))), base);
 }
 
 /** Pinning is what the Pin dialog is open for: a new view of `query`, or editing `view`. */
@@ -88,10 +90,10 @@ function PinDialog({ onClose, pinning, registered, storageID, taken }: { onClose
         {registered === false
           ? <Dialog.Description>Pinned views are kept on the storage's root path, which is not registered yet. Register the root, for example with <code>varve register</code> and the storage's address, then pin views here.</Dialog.Description>
           : <form className="pin-dialog-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
-            <Dialog.Description>Everyone who opens this storage sees its pinned views on the Overview and in Views.</Dialog.Description>
+            <Dialog.Description>Everyone who opens this storage sees its pinned views above its registered paths and in Views.</Dialog.Description>
             <label className="pin-dialog-field">Title<Input autoFocus maxLength={80} onChange={(event) => setTitle(event.target.value)} required value={title} /></label>
             <label className="pin-dialog-field"><span>Note <span className="secondary">(optional)</span></span><Textarea maxLength={280} onChange={(event) => setNote(event.target.value)} rows={2} value={note} /></label>
-            <p className="pin-dialog-query secondary" title={pinning.query}>{pinning.query ? `?${pinning.query}` : "This storage's page as it opens"}</p>
+            <dl aria-label="What the view shows" className="pin-dialog-summary" title={pinning.query}>{viewSummary(pinning.query).map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}</dl>
             {tooLong && <Notice kind="error">This view's address is longer than {VIEW_QUERY_MAX.toLocaleString()} bytes; remove some filters or columns to pin it.</Notice>}
             {write.isError && <Notice kind="error">The view could not be saved: {write.error.message}</Notice>}
             <div className="pin-dialog-actions">
@@ -106,12 +108,26 @@ function PinDialog({ onClose, pinning, registered, storageID, taken }: { onClose
   </Dialog.Root>;
 }
 
-/** ViewsStrip is the storage's pinned views as cards, the first section of its Overview. */
+/**
+ * ViewsStrip is the storage's pinned views on one line above its registered paths, a card each,
+ * the note in its title. The cards that do not fit fold into `+N`, which lists them.
+ */
 export function ViewsStrip({ base, views }: { base: string; views: PinnedView[] }) {
-  return <section aria-label="Pinned views" className="views-strip">
-    {views.map((view) => <LocationLink className="view-card" href={viewHref(base, view)} key={view.slug} title={[view.title, view.note].filter(Boolean).join("\n")}>
-      <span className="view-card-title">{view.title}</span>
-      {view.note && <span className="view-card-note">{view.note}</span>}
-    </LocationLink>)}
+  const line = useRef<HTMLDivElement>(null);
+  const visible = useFirstLine(line, views.length, views.map((view) => view.slug).join("\u0000"));
+  const router = useRouter();
+  const hidden = views.slice(visible);
+
+  return <section aria-label="Pinned views" className="views-strip" data-testid="views-strip">
+    <span className="views-strip-label">Views</span>
+    <div className="views-strip-cards" ref={line}>
+      {views.map((view, index) => <LocationLink className="view-card" href={viewHref(base, view)} inert={index >= visible || undefined} key={view.slug} title={[view.title, view.note].filter(Boolean).join("\n")}>{view.title}</LocationLink>)}
+    </div>
+    {hidden.length > 0 && <DropdownMenu>
+      <DropdownMenuTrigger render={<Button aria-label={`${hidden.length} more views`} size="sm" variant="ghost" />}>+{hidden.length}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" aria-label="More views" className="views-menu" collisionAvoidance={BELOW_TRIGGER}>
+        {hidden.map((view) => <DropdownMenuItem key={view.slug} onClick={() => void router.navigate({ href: viewHref(base, view) })} title={view.note}>{view.title}</DropdownMenuItem>)}
+      </DropdownMenuContent>
+    </DropdownMenu>}
   </section>;
 }

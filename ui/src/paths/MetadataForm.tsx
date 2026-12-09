@@ -1,6 +1,7 @@
 import { type CSSProperties, type FormEvent, type ReactNode, type Ref, useEffect, useId, useRef } from "react";
 import { Button } from "../components/ui/button";
 import { Notice } from "../components/ui/region";
+import { sentence } from "../lib/utils";
 
 export { LabeledInput as CompactField } from "../components/ui/field";
 
@@ -66,7 +67,7 @@ export function MetadataForm({ busy, canSave, children, columns, error, onClose,
     <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[var(--metadata-columns)]" style={{ "--metadata-columns": columns } as CSSProperties}>
       {children}
     </div>
-    {error && <Notice id={errorID} className="mt-2" kind="error">{error.message}</Notice>}
+    {error && <Notice id={errorID} className="mt-2" kind="error">{sentence(error.message)}</Notice>}
     <EditorActions busy={busy} canSave={canSave} cancelLabel={`Cancel ${saveLabel.replace(/^Save /, "")} edit`} onCancel={onClose} saveLabel={saveLabel} />
   </form>;
 }

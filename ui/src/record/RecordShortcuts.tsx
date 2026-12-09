@@ -1,98 +1,152 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { ArrowDownUp, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, ChevronDown, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { updatePath } from "../api/v1/paths";
+import { useFirstLine } from "../lib/useFirstLine";
 import { Button } from "../components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
-import { BELOW_TRIGGER } from "../components/ui/popover";
+import { BELOW_TRIGGER, Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { Skeleton } from "../components/ui/skeleton";
 import { withQuery, type RecordSearch } from "../navigation";
+import { applyPathWrite } from "../paths/pathMetadataCache";
+import { KeyPicker } from "./KeyPicker";
+import { keyOrder } from "./keyOrder";
 import { fieldValues, tagField, withFieldValues } from "./query";
-import type { PathGroupValue, RecordFilters, RecordListSort } from "./model";
+import type { PathGroupValue, RecordFilters } from "./model";
 import { tagGroupRowQuery, tagKeysQuery } from "./reads";
+import { useKeys } from "./useKeys";
 
-/** VALUE_ROWS is how many tag keys get a row of values above the list: one, so the list starts high. */
-const VALUE_ROWS = 1;
-
-/** CANDIDATE_KEYS is how many keys are weighed for the row, so choosing them costs a bounded number of reads. */
+/** CANDIDATE_KEYS is how many keys of the key order are weighed for the row, so choosing one costs a bounded number of reads. */
 const CANDIDATE_KEYS = 6;
+
+/** TOP_SHARE is the share of the paths one value may hold before its key is no choice for the row. */
+const TOP_SHARE = 0.9;
 
 /** ROW_VALUES is how many of a key's values one read asks for; a row shows as many as fit on its line. */
 const ROW_VALUES = 20;
 
-const LEADING_KEYS = ["project", "kind"];
+/** SKELETON_VALUES is how many placeholder values stand in while the row's values are read. */
+const SKELETON_VALUES = 6;
 
 function namedValues(values: PathGroupValue[] | undefined) {
   return (values ?? []).filter((value): value is PathGroupValue & { value: string } => value.value !== null);
 }
 
 /**
- * useValueRowKeys chooses which tag key gets the row: project or kind when it has two or
- * more values here, else the key on the most paths here. It weighs the location's whole
- * population, not the filtered one, so the rows stay put while values are picked.
+ * RowKey is the value row's key: the URL's `row`, else `fallback`, the first key of the key order
+ * with two or more values here. Either is undefined while it is chosen, and null when no key has a
+ * choice here, so the row is not shown.
  */
-export function useValueRowKeys(scopeFilters: RecordFilters, enabled: boolean): string[] | undefined {
+export type RowKey = { key: string | null | undefined; fallback: string | null | undefined; scope: RecordFilters };
+
+/**
+ * useRowKey chooses the value row's key. It weighs the location's whole population, not the
+ * filtered one, so the row stays put while values are picked.
+ */
+export function useRowKey(scopeFilters: RecordFilters, row: string | undefined, featured: string[], enabled: boolean): RowKey {
   const tagKeys = useQuery({ ...tagKeysQuery, enabled });
-  const ranked = [...(tagKeys.data ?? [])].sort((left, right) => right.path_count - left.path_count).map((item) => item.key);
-  const candidates = [...LEADING_KEYS.filter((key) => ranked.includes(key)), ...ranked.filter((key) => !LEADING_KEYS.includes(key))].slice(0, CANDIDATE_KEYS);
+  const candidates = keyOrder(featured, (tagKeys.data ?? []).map((item) => ({ key: item.key, pathCount: item.path_count }))).slice(0, CANDIDATE_KEYS);
   const facets = useQueries({ queries: candidates.map((key) => ({ ...tagGroupRowQuery(scopeFilters, key, "count", ROW_VALUES), enabled })) });
+  // One value is not a choice, nor is a key whose top value holds nine paths in ten; the first key
+  // with two or more values stands in where none other is a choice.
+  const choices = (index: number) => namedValues(facets[index].data?.values).length >= 2;
+  const even = (index: number) => {
+    const counts = (facets[index].data?.values ?? []).map((value) => value.path_count);
+    return Math.max(...counts) < TOP_SHARE * counts.reduce((sum, count) => sum + count, 0);
+  };
+  const fallback = !enabled || tagKeys.isPending || facets.some((facet) => facet.isPending) ? undefined
+    : candidates.find((_, index) => choices(index) && even(index)) ?? candidates.find((_, index) => choices(index)) ?? null;
+  return { key: row ?? fallback, fallback, scope: scopeFilters };
+}
 
-  if (!enabled || tagKeys.isPending || facets.some((facet) => facet.isPending)) return undefined;
+/**
+ * useFeatureKey makes a key the storage's first featured key (`ui.featured-tags` on its root),
+ * the others after it in their order.
+ */
+export function useFeatureKey(storageID: string, featured: string[]) {
+  const queryClient = useQueryClient();
+  const write = useMutation({
+    mutationFn: (key: string) => updatePath(storageID, "", { attributes: { "ui.featured-tags": JSON.stringify([key, ...featured.filter((item) => item !== key)]) } }),
+    onSuccess: (result) => void applyPathWrite(queryClient, storageID, result),
+  });
+  return write.mutate;
+}
 
-  const usable = candidates
-    .map((key, index) => {
-      const values = namedValues(facets[index].data?.values);
-      return { key, leading: LEADING_KEYS.indexOf(key), paths: values.reduce((sum, value) => sum + value.path_count, 0), values: values.length };
-    })
-    // One value is not a choice.
-    .filter((candidate) => candidate.values >= 2);
-  // Project, then kind, then the rest by how many paths here carry them.
-  const rank = (leading: number) => leading < 0 ? LEADING_KEYS.length : leading;
-  usable.sort((left, right) => rank(left.leading) - rank(right.leading) || right.paths - left.paths);
+/**
+ * RowKeyPicker is the value row's label, `my-core.pipeline ▾`: it lists the tag keys in the key
+ * order to show another key's values, and on a storage's pages can feature the shown key.
+ */
+function RowKeyPicker({ fallback, feature, filters, onNavigate, search, tagKey }: {
+  fallback: string | null | undefined;
+  feature?(key: string): void;
+  filters: RecordFilters;
+  onNavigate(next: RecordSearch): void;
+  search: RecordSearch;
+  tagKey: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const keys = useKeys(filters);
 
-  return usable.slice(0, VALUE_ROWS).map((candidate) => candidate.key);
+  return <Popover open={open} onOpenChange={setOpen}>
+    <PopoverTrigger render={<Button aria-label={`Row of ${tagKey} values; choose another key`} className="value-row-key" size="sm" title={tagKey} variant="ghost" />}>
+      <span>{tagKey}</span><ChevronDown aria-hidden />
+    </PopoverTrigger>
+    <PopoverContent align="start" aria-label="Row key" className="filter-picker" collisionAvoidance={BELOW_TRIGGER}>
+      <KeyPicker
+        keys={{ ...keys, attributes: [] }}
+        listLabel="Row keys"
+        onEscape={() => setOpen(false)}
+        onSelect={(option) => {
+          setOpen(false);
+          onNavigate({ ...search, row: option.key === fallback ? undefined : option.key });
+        }}
+        placeholder="Show the values of…"
+        trailing={(option) => option.key === tagKey ? <Check size={16} /> : keys.tags.find((entry) => entry.key === option.key)?.pathCount.toLocaleString()}
+      />
+      {feature && <div className="columns-foot">
+        <Button onClick={() => {
+          setOpen(false);
+          feature(tagKey);
+          onNavigate({ ...search, row: undefined });
+        }} size="sm" variant="ghost">Feature this key</Button>
+      </div>}
+    </PopoverContent>
+  </Popover>;
 }
 
 /**
  * ValueRow is one tag key's values on one line, most common first, each a toggle filter with
- * its count of registered paths here. A chosen value leads the row so it never falls past
- * the line's end, and carries a visible × that says pressing it again clears it; the values
- * that do not fit are behind More, which opens the key's full list.
+ * its count of registered paths here. Its label names the key and lists the others. A chosen
+ * value leads the row so it never falls past the line's end, and carries a visible × that says
+ * pressing it again clears it; the values that do not fit are behind More, which opens the key's
+ * full list. Its line is held from the first paint, with placeholders until the key and its
+ * values are read.
  * Sizes stay in that list, where they are qualified: nested registered paths overlap, so a
  * row of sizes would read as a breakdown it is not.
  */
-function ValueRow({ filters, onMore, onNavigate, search, tagKey }: {
+export function ValueRow({ feature, filters, onMore, onNavigate, rowKey, search }: {
+  /** Features the row's key on the storage's root; absent where it cannot be, or already leads. */
+  feature?(key: string): void;
   filters: RecordFilters;
-  onMore(anchor: HTMLElement): void;
+  onMore(key: string, anchor: HTMLElement): void;
   onNavigate(next: RecordSearch, focusList?: boolean): void;
+  rowKey: RowKey;
   search: RecordSearch;
-  tagKey: string;
 }) {
-  const facet = useQuery(tagGroupRowQuery(filters, tagKey, "count", ROW_VALUES));
+  const tagKey = rowKey.key ?? "";
+  const matched = useQuery({ ...tagGroupRowQuery(filters, tagKey, "count", ROW_VALUES), enabled: Boolean(tagKey) });
+  // Under a refused query or one that matches nothing, the row shows the values here, dimmed and uncounted.
+  const unmatched = matched.isError || (matched.isSuccess && namedValues(matched.data.values).length === 0);
+  const population = useQuery({ ...tagGroupRowQuery(rowKey.scope, tagKey, "count", ROW_VALUES), enabled: Boolean(tagKey) && unmatched });
+  const facet = unmatched ? population : matched;
   const query = search.q ?? "";
-  const chosen = fieldValues(query, tagField(tagKey));
+  const chosen = tagKey ? fieldValues(query, tagField(tagKey)) : [];
   const values = namedValues(facet.data?.values);
-  const counts = new Map(values.map((value) => [value.value, value.path_count]));
+  const counts = new Map(unmatched ? [] : values.map((value) => [value.value, value.path_count]));
   const ordered = [...chosen, ...values.map((value) => value.value).filter((value) => !chosen.includes(value))];
   const totalValues = facet.data?.total_values;
   const lineRef = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(ordered.length);
-
   // Count the values that fit on the first line; the rest are reached through More.
-  useLayoutEffect(() => {
-    const line = lineRef.current;
-    if (!line) return;
-
-    const measure = () => {
-      const items = [...line.children] as HTMLElement[];
-      const top = items[0]?.offsetTop;
-      setVisible(items.filter((item) => item.offsetTop === top).length);
-    };
-    measure();
-    // Without ResizeObserver the first measurement stands.
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(line);
-    return () => observer.disconnect();
-  }, [ordered.join("\u0000")]);
+  const visible = useFirstLine(lineRef, ordered.length, ordered.join("\u0000"));
 
   const toggle = (value: string) => {
     const next = chosen.includes(value) ? chosen.filter((item) => item !== value) : [...chosen, value];
@@ -101,18 +155,21 @@ function ValueRow({ filters, onMore, onNavigate, search, tagKey }: {
   // Every value is known only when one read returned them all; otherwise More has no count.
   const complete = typeof totalValues === "number" && values.length === totalValues - (facet.data?.values.some((value) => value.value === null) ? 1 : 0);
   const hidden = ordered.length - visible;
-  const moreLabel = facet.isPending ? undefined : complete ? hidden > 0 ? `+${hidden} more` : undefined : "More";
+  const pending = !tagKey || facet.isPending;
+  const moreLabel = pending ? undefined : complete ? hidden > 0 ? `+${hidden} more` : undefined : "More";
 
-  if (!facet.isPending && ordered.length === 0 && !moreLabel) return null;
-
-  return <div aria-label={`Filter by ${tagKey}`} className="value-row" role="group">
-    <span className="value-row-key">{tagKey}</span>
-    <div className="value-row-values" ref={lineRef}>
+  return <div aria-busy={pending || undefined} aria-label={tagKey ? `Filter by ${tagKey}` : "Filter by a tag"} className="value-row" data-testid="value-row" role="group">
+    {tagKey
+      ? <RowKeyPicker fallback={rowKey.fallback} feature={feature} filters={filters} onNavigate={onNavigate} search={search} tagKey={tagKey} />
+      : <Skeleton className="value-row-key-skeleton" />}
+    <div className="value-row-values" data-stale={unmatched || undefined} ref={lineRef}>
+      {pending && ordered.length === 0 && Array.from({ length: SKELETON_VALUES }, (_, index) => <Skeleton className="value-row-skeleton" key={index} />)}
       {ordered.map((value) => {
         const picked = chosen.includes(value);
         const count = counts.has(value) ? `${counts.get(value)!.toLocaleString()} registered ${counts.get(value) === 1 ? "path" : "paths"} tagged ${tagKey}=${value}` : undefined;
 
         return <Button
+          aria-label={counts.has(value) ? `${value}, ${counts.get(value)!.toLocaleString()}` : undefined}
           aria-pressed={picked}
           key={value}
           onClick={() => toggle(value)}
@@ -122,44 +179,6 @@ function ValueRow({ filters, onMore, onNavigate, search, tagKey }: {
         >{value}{counts.has(value) && <span className="value-row-count">{counts.get(value)!.toLocaleString()}</span>}{picked && <X aria-hidden className="value-row-clear" />}</Button>;
       })}
     </div>
-    {moreLabel && <Button aria-label={`More ${tagKey} values`} className="value-row-more" onClick={(event) => onMore(event.currentTarget)} size="sm" variant="ghost">{moreLabel}</Button>}
+    {moreLabel && <Button aria-label={`More ${tagKey} values`} className="value-row-more" onClick={(event) => onMore(tagKey, event.currentTarget)} size="sm" variant="ghost">{moreLabel}</Button>}
   </div>;
-}
-
-/** ValueRows renders the chosen keys' rows; it renders nothing until the keys are chosen. */
-export function ValueRows({ filters, keys, onMore, onNavigate, search }: {
-  filters: RecordFilters;
-  keys: string[];
-  onMore(key: string, anchor: HTMLElement): void;
-  onNavigate(next: RecordSearch, focusList?: boolean): void;
-  search: RecordSearch;
-}) {
-  if (keys.length === 0) return null;
-
-  return <div className="value-rows">
-    {keys.map((key) => <ValueRow filters={filters} key={key} onMore={(anchor) => onMore(key, anchor)} onNavigate={onNavigate} search={search} tagKey={key} />)}
-  </div>;
-}
-
-/** SortChoice is one order the Sort menu offers and whether this server can apply it now. */
-export type SortChoice = { available: boolean; label: string; sort: RecordListSort };
-
-/**
- * SortMenu chooses the list's order by name, and names the order in use, `current`, which a
- * column header may have set to one the menu does not offer. The column headers sort too; this
- * menu also reaches orders without a visible column, such as newest write first.
- */
-export function SortMenu({ choices, current, currentWords = current, onSelect, selected }: { choices: SortChoice[]; current: string; currentWords?: string; onSelect(sort: RecordListSort): void; selected: RecordListSort }) {
-  return <DropdownMenu>
-    <DropdownMenuTrigger render={<Button aria-label={`Sort: ${currentWords}`} className="filter-select-trigger" title={currentWords} variant="outline" />}>
-      <ArrowDownUp aria-hidden />
-      <span className="filter-select-label">Sort</span>
-      <span className="filter-select-value">{current}</span>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" aria-label="Sort" collisionAvoidance={BELOW_TRIGGER}>
-      <DropdownMenuRadioGroup aria-label="Sort" value={selected} onValueChange={(value) => onSelect(value as RecordListSort)}>
-        {choices.filter((choice) => choice.available).map((choice) => <DropdownMenuRadioItem key={choice.sort} value={choice.sort}>{choice.label}</DropdownMenuRadioItem>)}
-      </DropdownMenuRadioGroup>
-    </DropdownMenuContent>
-  </DropdownMenu>;
 }

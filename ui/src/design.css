@@ -221,7 +221,7 @@
 .path-parent { color: var(--secondary-text); font-weight: 400; }
 .path-final { color: var(--foreground); font-weight: 500; }
 .copy-selector { position: relative; z-index: 1; color: var(--dim); flex-shrink: 0; }
-.observation-marker { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.observation-marker { flex: none; font-family: var(--font-sans); font-size: 12px; line-height: 20px; color: var(--dim); white-space: nowrap; }
 .tag-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
 .tag-chip { display: inline-flex; border: 1px solid transparent; border-radius: 6px; background: var(--chip); max-width: min(240px, 100%); min-width: 0; vertical-align: middle; white-space: nowrap; }
 .tag-chip.inherited { background: transparent; border-color: var(--field-border); border-style: dashed; }
@@ -271,27 +271,29 @@
 .path-list-header > .sort-header[data-field="path"], .path-list-header .tag-cell, .path-list-header .optional-cell { justify-self: start; }
 .sort-control { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; white-space: nowrap; }
 .sort-control.active, .sort-control:hover { color: var(--foreground); }
-.sort-control[aria-disabled] { cursor: default; color: var(--dim); }
-.path-list-row { --line: var(--row-divider); list-style: none; align-items: start; padding: 8px 12px; min-height: 44px; position: relative; border-radius: 8px; }
-.path-list-row:not(:has(.path-detail)) { align-items: center; }
+.sort-arrow { flex-shrink: 0; }
+.sort-control:not(.active) .sort-arrow { visibility: hidden; color: var(--dim); }
+.sort-control:not(.active):hover .sort-arrow, .sort-control:not(.active):focus-visible .sort-arrow { visibility: visible; }
+.sort-direction { display: flex; margin: 8px 8px 4px; }
+.sort-direction > .segment { flex: 1; justify-content: center; }
+/* A row is as high as its display settings make it, never its content: 36 px, 58 with one more line, 80 with two. */
+.path-list-row { --line: var(--row-divider); list-style: none; align-items: start; padding: 8px 12px; min-height: 36px; position: relative; border-radius: 8px; }
 .path-list-row:hover, .path-list-row:focus-within { background-color: var(--hover); background-image: none; }
 .path-list-row:has(+ .path-list-row:is(:hover, :focus-within, [data-selected])) { background-image: none; }
 .path-list-row[data-selected] { background-color: var(--selected); background-image: none; }
 /* Dim text keeps 4.5:1 on the hover and selected fills. */
 .path-list-row:is(:hover, :focus-within, [data-selected]) .dim { color: var(--dim-on-fill); }
 .path-identity { min-width: 0; }
-.path-name { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.path-name { display: flex; align-items: center; gap: 8px; min-width: 0; height: 20px; }
 .path-name > .path-kind { margin-top: 2px; color: var(--dim); }
-.path-link { font-family: var(--font-mono); font-variant-ligatures: none; font-size: 13px; line-height: 20px; color: var(--foreground); overflow-wrap: break-word; min-width: 0; }
-/* The name and its status badge share one inline flow, so the badge follows the name and never squeezes it; Copy follows the flow. */
-.path-flow { flex: 0 1 auto; min-width: 0; font-family: var(--font-mono); font-size: 13px; line-height: 20px; }
-.path-flow > .path-link { display: inline; }
-/* A row's location leads its path in the same line, dim, and wraps with it. */
-.path-location { overflow-wrap: anywhere; }
-.path-flow > .observation-marker { vertical-align: top; }
-/* A path wraps between components; a component wider than the line breaks inside itself only as a last resort. */
-.path-segment { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
-.path-link:hover .path-segment { text-decoration-line: underline; text-underline-offset: 3px; }
+.path-link { font-family: var(--font-mono); font-variant-ligatures: none; font-size: 13px; line-height: 20px; color: var(--foreground); min-width: 0; }
+/* A path is one line: the dim location and parent part give way first, cut at their end, so the
+   final component stays whole unless it alone is wider than the cell. The marker and Copy follow it. */
+.path-flow { display: flex; align-items: baseline; gap: 6px; flex: 0 1 auto; min-width: 0; white-space: nowrap; font-family: var(--font-mono); font-size: 13px; line-height: 20px; }
+.path-flow > .path-link, .path-flow > .path-link > bdi { display: flex; min-width: 0; }
+.path-location, .path-flow .path-parent { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.path-flow .path-final { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.path-link:hover :is(.path-parent, .path-final) { text-decoration-line: underline; text-underline-offset: 3px; }
 /* Pressing a registered row opens its details, so only the path link opens the location; a folder row is its link. */
 .path-list-row[data-inspectable] { cursor: pointer; }
 .folder-row a.path-link::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
@@ -301,11 +303,11 @@
    control and shows at the row's right end only while focused, so it costs the path no width. */
 .path-list-row .row-details:not(:focus) { position: absolute; width: 1px; height: 1px; min-height: 0; min-width: 0; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
 .path-list-row .row-details:focus { position: absolute; top: 6px; right: 12px; width: 24px; height: 24px; min-height: 0; min-width: 0; margin: 0; background-color: var(--background); color: var(--secondary-text); }
-.path-name .observation-marker { display: inline-flex; font-family: var(--font-sans); align-items: center; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--chip); font-size: 12px; line-height: 16px; white-space: nowrap; }
 /* Line 2: the description on one line, and "+N tags" after it while Show tags is off. Line 3, with Show tags on: the chips that fit. */
-.path-detail { display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 24px; margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--secondary-text); }
-.path-tag-line { padding-left: 24px; margin-top: 2px; min-height: 20px; }
-.path-tag-line :is(.tag-action, .tag-content), .contents-tag-line :is(.tag-action, .tag-content) { min-height: 18px; }
+.path-detail { display: flex; align-items: center; gap: 6px; min-width: 0; height: 20px; margin-top: 2px; overflow: hidden; white-space: nowrap; font-size: 14px; line-height: 20px; color: var(--secondary-text); }
+.path-note { flex: none; font-size: 12px; color: var(--dim); }
+.path-tag-line { margin-top: 2px; height: 20px; overflow: hidden; }
+.path-tag-line :is(.tag-action, .tag-content) { min-height: 18px; }
 .path-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-facts { display: none; }
 .tag-cell { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 20px; }
@@ -323,7 +325,7 @@
 .path-list-header > .key-heading.tag-cell { justify-self: start; text-align: start; }
 /* The All row leads the list with the totals of every matching path. */
 .all-row { --line: var(--divider); font-weight: 500; }
-.all-row .path-identity { padding-left: 24px; font-size: 14px; line-height: 20px; }
+.all-row .path-identity { font-size: 14px; line-height: 20px; }
 .all-row .numeric-cell { color: var(--foreground); }
 .all-row[data-stale] { opacity: 0.6; }
 .all-row-op { color: var(--secondary-text); font-size: 12px; font-weight: 400; }
@@ -331,11 +333,14 @@
 .folder-row .path-identity { grid-column: 1 / -1; }
 /* A row where another Filesystem starts fills the Size and Files tracks with that Filesystem's own figures. */
 .folder-row.volume-row .path-identity { grid-column: auto; }
-.loading-row { --line: var(--row-divider); display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 8px 12px; }
-.loading-line { display: flex; align-items: center; height: 20px; padding-left: 24px; }
+.loading-row { --line: var(--row-divider); display: flex; flex-direction: column; justify-content: center; min-height: 36px; padding: 8px 12px; }
+.loading-line { display: flex; align-items: center; gap: 24px; height: 20px; }
+.loading-line > .loading-figure { flex: none; width: 56px; height: 12px; }
+.loading-line > :first-child { margin-right: auto; }
 .loading-line.detail { height: 20px; margin-top: 2px; }
 /* The toolbar sits above the list's grid, so it wraps instead of scrolling with wide columns, and stays at the top of the page while the list scrolls. */
-.record-toolbar { position: sticky; top: 0; z-index: 10; padding: 8px 0 12px; background: var(--background); border-bottom: 1px solid transparent; transition: border-color 120ms; }
+/* The toolbar covers the rows' 12 px bleed, so none peeks out beside it once stuck. */
+.record-toolbar { position: sticky; top: 0; z-index: 10; margin-inline: -12px; padding: 8px 12px; background: var(--background); border-bottom: 1px solid transparent; transition: border-color 120ms; }
 .record-toolbar[data-stuck] { border-bottom-color: var(--divider); }
 .sticky-marker { height: 1px; margin-bottom: -1px; }
 /*
@@ -407,49 +412,88 @@
   .path-list-row > [data-label="Size"] { grid-column: 2; grid-row: 1; }
   .path-tag-line, .path-detail .tag-overflow-trigger { display: none; }
   .path-detail:not(:has(.path-description)) { display: none; }
-  .mobile-facts { display: block; padding-left: 24px; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
+  .mobile-facts { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
 }
 
 .record-filters { display: flex; flex-direction: column; gap: 8px; }
-.record-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.value-rows { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
-.value-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.value-row-key { flex: 0 0 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--secondary-text); }
+.record-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 28px; }
+.value-row { display: flex; align-items: center; gap: 8px; min-width: 0; height: 28px; }
+.value-row-key { flex: none; max-width: 200px; color: var(--secondary-text); font-weight: 400; }
+.value-row-key > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.value-row-key-skeleton { flex: none; width: 120px; height: 20px; border-radius: 6px; }
+.value-row-skeleton { flex: none; width: 72px; height: 28px; border-radius: 6px; }
 /* One line: values past its end are hidden and reached through More. */
 .value-row-values { display: flex; flex: 1; flex-wrap: wrap; gap: 6px; min-width: 0; height: 28px; overflow: hidden; }
 .value-row-values > button { max-width: 240px; }
+.value-row-values[data-stale] { opacity: .5; }
 .value-row-count { color: var(--secondary-text); font-weight: 400; font-variant-numeric: tabular-nums; }
-.value-rows [aria-pressed="true"] { background: var(--chip); color: var(--foreground); font-weight: 600; box-shadow: inset 0 0 0 1px var(--foreground); }
-.value-rows [aria-pressed="true"] .value-row-count { color: inherit; }
+.value-row [aria-pressed="true"] { background: var(--chip); color: var(--foreground); font-weight: 600; box-shadow: inset 0 0 0 1px var(--foreground); }
+.value-row [aria-pressed="true"] .value-row-count { color: inherit; }
 .value-row-clear { width: 14px; height: 14px; margin-right: -2px; }
 .value-row-more { flex: none; color: var(--secondary-text); }
-.active-filters-clear { margin-left: auto; }
-.columns-control { display: flex; align-items: center; gap: 8px; }
-.record-search { display: flex; align-items: center; position: relative; flex: 1 1 320px; max-width: 560px; }
-.record-search > svg { position: absolute; left: 10px; color: var(--dim); pointer-events: none; z-index: 1; }
-.record-search input { padding-left: 34px; }
-.query-problem { margin: 0; font-size: 13px; line-height: 18px; color: var(--error); }
-.query-problem > button { text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; }
-.record-match-count { flex: none; font-size: 13px; line-height: 18px; color: var(--secondary-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.record-match-count:empty { display: none; }
-.columns-control { margin-left: auto; }
-.since-unavailable { color: var(--dim); cursor: default; }
+/* The search bar: one box that holds the query as pills, or, focused or refused, as its text. */
+.record-search { display: flex; align-items: center; gap: 4px; position: relative; flex: 1; min-width: 0; height: 36px; padding: 0 8px 0 34px; border: 1px solid var(--field-border); border-radius: 8px; background: var(--surface); cursor: text; }
+.record-search:focus-within { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.record-search[data-invalid] { border-color: var(--error); }
+.record-search[data-invalid]:focus-within { box-shadow: 0 0 0 1px var(--error); }
+.record-search > svg { position: absolute; left: 10px; color: var(--dim); pointer-events: none; }
+.query-population { flex: none; padding-right: 4px; font-size: 13px; line-height: 18px; color: var(--dim); }
+.query-pills { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; height: 24px; overflow: hidden; flex: 0 1 auto; }
+.query-pill { display: inline-flex; align-items: center; flex: none; max-width: 100%; height: 24px; padding: 0 2px 0 8px; border-radius: 6px; background: var(--chip); color: var(--foreground); font-size: 13px; line-height: 18px; cursor: default; }
+.query-pill:hover { background: var(--selected); }
+.query-pill[data-editing] { box-shadow: inset 0 0 0 1px var(--focus); }
+.query-pill[data-new] { animation: query-pill-new 600ms ease-out; }
+@keyframes query-pill-new { from { background: var(--accent-tint); } }
+.query-pill:is([data-kind="word"], [data-kind="group"]) .query-pill-value { font-family: var(--font-mono); font-variant-ligatures: none; }
+.query-pill[data-kind="group"] { border: 1px dashed var(--control-border); }
+.query-pill-body { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; white-space: pre; border-radius: 4px; outline-offset: 0; }
+.query-pill-key { color: var(--secondary-text); }
+.query-pill-value { font-weight: 500; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.query-pill-remove { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; margin-left: 2px; border-radius: 4px; color: var(--secondary-text); }
+.query-pill-remove:hover { background: var(--hover); color: var(--foreground); }
+/* The pill's buttons are drawn by the pill, not by the base button fallback or the touch floor. */
+.query-pill-body, .query-pill-remove, .query-pill-more, .query-clear { min-height: 0; font-size: 13px; line-height: 18px; }
+.query-pill-more { padding: 0 8px; color: var(--secondary-text); font-variant-numeric: tabular-nums; }
+.query-field { position: relative; flex: 1; min-width: 48px; height: 100%; }
+.query-field input, .query-backdrop { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; font-family: var(--font-mono); font-variant-ligatures: none; font-size: 13px; line-height: 34px; white-space: pre; letter-spacing: 0; }
+.query-field input { background: transparent; color: transparent; caret-color: var(--foreground); outline: none; }
+.query-field input::placeholder { color: var(--dim); opacity: 1; font-family: var(--font-sans); }
+.query-field input::selection { background: var(--accent-tint); color: transparent; }
+.query-field input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.query-backdrop { overflow: hidden; color: var(--foreground); pointer-events: none; }
+.q-key { color: var(--secondary-text); }
+.q-op, .q-join { color: var(--accent); font-weight: 600; }
+.q-fault { text-decoration: wavy underline var(--error); text-underline-offset: 3px; background: color-mix(in srgb, var(--error) 10%, transparent); }
+.query-hint { flex: none; font-size: 12px; line-height: 16px; color: var(--dim); white-space: nowrap; }
+.query-slot { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; flex: none; min-width: 56px; }
+.query-clear { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--secondary-text); }
+.query-clear:hover { background: var(--hover); color: var(--foreground); }
+.query-key { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 4px; border: 1px solid var(--field-border); border-radius: 4px; font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--dim); }
+@media (max-width: 768px), (pointer: coarse) {
+  .query-pill-remove, .query-clear { position: relative; }
+  .query-pill-remove::before, .query-clear::before { content: ""; position: absolute; inset: -10px -6px; }
+}
+.query-problem { margin: 0; font-size: 13px; line-height: 18px; color: var(--error); cursor: pointer; }
+.path-list-panel[data-stale] { opacity: 0.5; transition: opacity 120ms; }
+.record-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 16px; text-align: center; color: var(--secondary-text); }
+.record-empty-title { color: var(--foreground); font-weight: 500; }
+.record-empty-query { max-width: min(560px, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-variant-ligatures: none; font-size: 13px; }
+.record-empty-actions { display: flex; gap: 8px; }
+.record-empty-actions a[data-slot="button"] { color: var(--foreground); text-decoration: none; }
+.record-bar-row { display: flex; min-width: 0; }
+.record-controls-end { display: flex; align-items: center; margin-left: auto; }
 .record-overflow { width: auto; min-width: 200px; gap: 4px; padding: 8px; }
 .record-overflow > * { justify-content: flex-start; width: 100%; }
 .filter-select { display: inline-flex; align-items: center; position: relative; }
 .filter-select-trigger { gap: 6px; }
-.filter-select-label { color: var(--secondary-text); font-weight: 400; }
+.filter-select-label { display: inline-flex; min-width: 0; color: var(--secondary-text); font-weight: 400; white-space: pre; }
 .filter-select-value { color: var(--foreground); font-weight: 500; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .filter-select-trigger svg { color: var(--dim); }
 .filter-select[data-active] .filter-select-trigger { background: var(--selected); padding-right: 30px; }
 .filter-select-clear { position: absolute; right: 2px; display: inline-flex; align-items: center; justify-content: center; width: 28px; min-height: 28px; height: 28px; border-radius: 6px; color: var(--secondary-text); }
 .filter-select-clear:hover { background: var(--hover); color: var(--foreground); }
-.active-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.active-filter { display: inline-flex; align-items: center; border-radius: 6px; background: var(--chip); color: var(--foreground); font-size: 13px; line-height: 18px; }
-.active-filter > button, .active-filter > span { padding: 3px 8px; border-radius: 6px; }
-.active-filter button:hover { background: var(--hover); }
 /* A fixed height, capped by the room below the trigger, so the picker never moves or resizes as its lists load; the list scrolls inside. */
-.filter-picker { padding: 0; gap: 0; width: 340px; max-width: calc(100vw - 32px); height: min(420px, var(--available-height)); overflow: hidden; }
+.filter-picker { padding: 0; gap: 0; width: 340px; max-width: calc(100vw - 32px); max-height: min(420px, var(--available-height)); overflow: hidden; }
 .filter-picker > .filter-options, .filter-picker .key-picker-scroll { flex: 1 1 auto; min-height: 0; max-height: none; }
 .filter-search { width: 100%; min-height: 40px; border: 0; border-bottom: 1px solid var(--row-divider); border-radius: 0; padding: 8px 14px; background: transparent; color: var(--foreground); font-size: 14px; line-height: 20px; }
 .filter-search:focus-visible { outline-offset: -2px; }
@@ -475,29 +519,56 @@
 .view-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .view-row-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 /* Pinned views: cards on the Overview, the Views menu in the tab row, and the Pin dialog. */
-.views-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-bottom: 16px; }
-.view-card { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface); color: var(--foreground); text-decoration: none; }
+/* Pinned views: one line of cards above a storage's registered paths, the rest behind +N. */
+.views-strip { display: flex; align-items: center; gap: 8px; height: 44px; min-width: 0; }
+.views-strip-label { flex: none; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.views-strip-cards { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 1 auto; min-width: 0; height: 32px; overflow: hidden; }
+.view-card { display: inline-flex; align-items: center; flex: none; max-width: 260px; height: 32px; padding: 0 12px; border: 1px solid var(--divider); border-radius: 8px; background: var(--surface); color: var(--foreground); font-size: 13px; line-height: 18px; font-weight: 500; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-card:hover { background: var(--hover); }
-/* A view written from the CLI is not held to the dialog's lengths, so its card clamps it. */
-.view-card-title, .view-card-note { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.view-card-title { font-size: 14px; line-height: 20px; font-weight: 500; -webkit-line-clamp: 2; line-clamp: 2; }
-.view-card-note { font-size: 13px; line-height: 18px; color: var(--secondary-text); -webkit-line-clamp: 3; line-clamp: 3; }
+.views-strip-skeleton { height: 44px; border-radius: 8px; }
 .views-menu { min-width: 240px; }
 .pin-dialog { position: fixed; z-index: 50; top: 20vh; left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 12px; background: var(--popover); color: var(--foreground); box-shadow: var(--popup-shadow); outline: 1px solid var(--divider); font-size: 14px; line-height: 20px; }
 .pin-dialog-title { font-size: 16px; font-weight: 600; }
 .pin-dialog-form { display: flex; flex-direction: column; gap: 12px; }
 .pin-dialog-field { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
-.pin-dialog-query { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, monospace); }
+.pin-dialog-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.pin-dialog-summary dt { color: var(--secondary-text); }
+.pin-dialog-summary dd { margin: 0; }
 .pin-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .segmented { display: inline-flex; flex-wrap: wrap; align-self: flex-start; max-width: 100%; gap: 2px; padding: 2px; border-radius: 8px; background: var(--sunken); }
 .segment { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: 28px; padding: 0 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: var(--secondary-text); white-space: nowrap; text-decoration: none; transition: color 80ms, background-color 80ms; }
 .segment:hover { color: var(--foreground); }
 .segment[aria-current="page"], .segment[aria-pressed="true"] { background: var(--surface); color: var(--foreground); font-weight: 500; box-shadow: 0 0 0 1px var(--divider); }
 .segment-count { padding: 0 6px; border-radius: 4px; background: var(--chip); font-size: 12px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.segment[aria-current="page"] .segment-count { background: var(--accent-tint); color: var(--accent); }
+.segment-count-skeleton { width: 40px; height: 16px; border-radius: 4px; }
 .segment-hint { font-size: 13px; color: var(--secondary-text); font-weight: 400; }
-@media (max-width: 768px), (pointer: coarse) { .filter-option, .active-filter > button, .filter-select-clear, .tag-source > button { min-height: 44px; } .filter-select-clear { width: 44px; height: 44px; right: 0; } .filter-select[data-active] .filter-select-trigger { padding-right: 48px; } .segment { min-height: 44px; } .filter-search { min-height: 44px; } }
-@media (max-width: 599px) { .record-search { flex-basis: 0; flex-grow: 1; max-width: none; min-width: 0; } .segment-hint { display: none; } .record-controls { flex-wrap: nowrap; } }
+@media (max-width: 768px), (pointer: coarse) { .value-row, .value-row-values { height: 44px; } .filter-option, .filter-select-clear, .tag-source > button { min-height: 44px; } .filter-select-clear { width: 44px; height: 44px; right: 0; } .filter-select[data-active] .filter-select-trigger { padding-right: 48px; } .segment { min-height: 44px; } .filter-search { min-height: 44px; } }
+@media (max-width: 599px) { .segment-hint { display: none; } .record-controls { flex-wrap: nowrap; } }
+/* Registered paths' List | Nested is as high as the controls beside it: 28 px, and 44 px where they are; disabled, the group takes focus for its tooltip. */
+.nest-control { align-self: center; flex-wrap: nowrap; }
+.nest-control .segment { min-height: 24px; padding: 0 10px; font-size: 13px; line-height: 18px; }
+@media (max-width: 768px), (pointer: coarse) { .nest-control .segment { min-height: 40px; } }
+.nest-control[data-disabled] .segment { opacity: 0.5; }
+.nest-control + * { margin-left: 4px; }
+/* Under List | Nested, at its end; held empty as a live region, taking back the gap above it. */
+.nest-note { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin: 0; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.nest-note:empty { margin-top: -8px; }
+/* Nested rows: each level 20 px in, a disclosure or its empty 16 px slot before the path, the lines under it at the path's edge, the folders skipped since the parent row dim. */
+.path-list-row[data-depth] > .path-identity { padding-inline-start: calc(var(--nest-depth) * 20px); }
+.path-list-row[data-depth] > .path-identity > :not(.path-name) { margin-inline-start: 24px; }
+.path-list-row[data-depth] .path-parent { color: var(--dim); }
+/* Cut, the skipped folders keep their ellipsis, so a row still shows it skips some. */
+.path-list-row[data-depth] .path-flow .path-parent { min-width: 2ch; }
+.nest-slot { flex: none; display: inline-flex; width: 16px; height: 20px; }
+/* The triangle keeps the path line's 20 px; where targets are 44 px, its hit area reaches past it instead. */
+.nest-toggle { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 0; border-radius: 4px; color: var(--secondary-text); }
+.nest-toggle:hover { color: var(--foreground); }
+.nest-toggle > svg { transition: transform 80ms; }
+.nest-toggle[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.nest-below { flex: none; font-family: var(--font-sans); font-size: 12px; line-height: 20px; color: var(--dim); white-space: nowrap; }
+.path-list-row[data-depth]:is(:hover, :focus-within, [data-selected]) :is(.path-parent, .nest-below) { color: var(--dim-on-fill); }
+.nest-line { display: flex; align-items: center; gap: 6px; grid-column: 1 / -1; min-height: 36px; padding: 4px 12px 4px calc(36px + var(--nest-depth) * 20px); list-style: none; font-size: 13px; line-height: 20px; color: var(--secondary-text); }
+@media (max-width: 768px), (pointer: coarse) { .nest-toggle::before { content: ""; position: absolute; inset: -12px -6px -12px -14px; } }
 
 /* Location header: on the canvas with one left edge; hover fills bleed outside it. */
 .location-header { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -517,7 +588,10 @@
 .meaning-separator { font-size: 14px; line-height: 20px; color: var(--secondary-text); }
 .meaning-line:has(.metadata-editing, .description-input) { flex-direction: column; align-items: stretch; }
 .meaning-line:has(.metadata-editing, .description-input) > .meaning-separator { display: none; }
-.location-header > .loading-region { padding-inline: 0; }
+/* While the path is read, its header keeps a described path's height, so the page does not shift when it comes:
+   its meaning and facts lines under the title row, or the whole header where no title row shows yet. */
+.location-header > .loading-region { min-height: 72px; padding: 0; }
+.location-header > .loading-region:first-child { min-height: 116px; }
 .location-unregistered { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .facts-label { font-size: 13px; line-height: 18px; color: var(--dim); }
 .disclosure { display: flex; align-items: center; gap: 4px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--secondary-text); min-height: 32px; list-style: none; cursor: pointer; width: fit-content; }
@@ -570,7 +644,9 @@ details[open] > .disclosure svg { transform: rotate(90deg); }
 .metadata-rows, .facts-grid { display: grid; grid-template-columns: 128px minmax(0, 1fr); column-gap: 16px; margin: 0; min-width: 0; }
 .metadata-row, .facts-row { display: contents; }
 .metadata-row dt, .facts-row dt { padding: 5px 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
-.metadata-row dt { color: var(--secondary-text); }
+/* A key keeps one line: its column fits the longest key up to near half the width, and a longer key ends in an ellipsis, whole in its title. */
+.metadata-rows { grid-template-columns: fit-content(45%) minmax(0, 1fr); }
+.metadata-row dt { min-width: 128px; color: var(--secondary-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .facts-row dt { color: var(--dim); }
 .metadata-row dd { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 28px; margin: 0; }
 .facts-row dd { min-width: 0; margin: 0; padding: 4px 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
@@ -596,6 +672,10 @@ button.metadata-value:hover { background: var(--hover); }
 .inspector-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .inspector-section h3 { font-size: 14px; line-height: 20px; font-weight: 500; }
 .inspector-disclosure .facts-grid { margin-top: 8px; }
+/* Beside the open inspector, the page reflows into the width left of it: the list shrinks, it is not covered. */
+@media (min-width: 1200px) {
+  body:has([data-slot="sheet-content"][data-side="inspector"]) .app-main { margin-right: min(560px, 100vw); }
+}
 @media (min-width: 600px) {
   .inspector-overlay { background: transparent; }
   [data-slot="sheet-content"][data-side="inspector"] { inset: 0 0 0 auto; width: min(560px, 100vw); max-height: none; border-radius: 0; box-shadow: -1px 0 0 var(--divider); }
@@ -634,11 +714,21 @@ button.metadata-value:hover { background: var(--hover); }
 /* Name takes the free width; the facts keep fixed minimum tracks, and the bookmark and Details hold one icon each. */
 .contents-table th.contents-size, .contents-table th.contents-modified { width: 96px; }
 .contents-table th.contents-items, .contents-table th.contents-cost { width: 80px; }
-.contents-table th.contents-mark { width: 40px; }
+.contents-table th.contents-icon { width: 40px; }
+.contents-table .contents-icon { padding-right: 0; color: var(--dim); }
 .contents-table th.contents-actions { width: 52px; }
-.contents-table .contents-mark { padding-right: 0; }
 .contents-table .contents-unreadable { text-align: center; }
-.contents-table td { --line: var(--row-divider); height: 44px; padding-block: 8px; vertical-align: middle; white-space: normal; }
+.contents-table td { --line: var(--row-divider); height: 36px; padding-block: 0; vertical-align: middle; white-space: nowrap; }
+/* Name and About are one line each, cut with an ellipsis; About's count of registered paths ends it. */
+.contents-table td.contents-name { width: 35%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.contents-table td.contents-about { width: 45%; max-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--secondary-text); }
+.contents-about > * + * { margin-left: 6px; }
+.contents-note { font-size: 12px; color: var(--dim); }
+.contents-below { float: right; margin-left: 8px; font-size: 12px; color: var(--dim); text-decoration: none; }
+.contents-below:hover { color: var(--foreground); text-decoration: underline; }
+.contents-register { opacity: 0; height: 24px; }
+.contents-row:is(:hover, :focus-within) .contents-register { opacity: 1; }
+@media (pointer: coarse) { .contents-register { opacity: 1; } }
 .contents-table tbody tr:last-child td { background-image: none; }
 .contents-table tbody tr:is(:hover, :focus-within) td { background-color: var(--hover); background-image: none; }
 .contents-table tbody tr:has(+ tr:is(:hover, :focus-within)) td { background-image: none; }
@@ -646,23 +736,30 @@ button.metadata-value:hover { background: var(--hover); }
 .contents-table tbody td:last-child { border-radius: 0 8px 8px 0; }
 .contents-table tbody tr:is(:hover, :focus-within) .dim { color: var(--dim-on-fill); }
 .contents-table .contents-number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-/* A registered entry's description and tag lines follow the path rows; they never widen the Name column. */
-.contents-detail { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--secondary-text); contain: inline-size; }
-.contents-tag-line { margin-top: 2px; contain: inline-size; }
 .contents-mobile-facts { display: none; }
-/* A row's bookmark is always shown: filled when registered, an outline that registers it otherwise. */
-.row-mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-block: -4px; border-radius: 6px; color: var(--secondary-text); vertical-align: middle; }
-.row-mark svg { width: 16px; height: 16px; }
+/* A registered entry's bookmark, which opens its details. */
+.row-mark { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--secondary-text); vertical-align: middle; }
+.row-mark svg { width: 14px; height: 14px; }
 a.row-mark:hover, button.row-mark:hover { color: var(--foreground); }
-@media (max-width: 768px), (pointer: coarse) { .row-mark { width: 44px; height: 44px; margin-block: -12px; } }
+/* Up to 768 px About narrows to the bookmark or Register beside the name, and a name cuts with an ellipsis. */
+@media (max-width: 768px) {
+  .contents-table td.contents-name { width: 100%; }
+  .contents-table :is(td, th).contents-about { width: 1%; max-width: none; }
+  .contents-about > :not(.row-mark, .contents-register), .contents-about-label { display: none; }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .contents-table .path-link { max-width: 100%; }
+  .contents-table .path-link .path-final { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 .contents-pagination { padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; border-top: 1px solid var(--divider); }
 @media (max-width: 768px), (pointer: coarse) { .disclosure { min-height: 44px; } }
 @media (max-width: 599px) {
   .contents-table { table-layout: fixed; }
   .contents-table .wide-only { display: none; }
-  .contents-table th.contents-mark { width: 56px; }
-  /* As in the path rows, a phone leaves tags to the path's own page. */
-  .contents-tag-line, .contents-detail .tag-overflow-trigger, .contents-detail:not(:has(.path-description)):not(.contents-newer), .contents-columns { display: none; }
+  /* A phone's row is its name and one line of facts. */
+  .contents-table td { height: 52px; }
+  .contents-table td.contents-name { width: auto; max-width: none; white-space: normal; }
+  .contents-columns { display: none; }
   /* The live control's sentence and the entry count wrap under the source line, not past the screen. */
   .contents-source-end { flex-wrap: wrap; white-space: normal; }
   .contents-mobile-facts { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; line-height: 18px; color: var(--secondary-text); margin-top: 2px; }
@@ -688,9 +785,10 @@ a.row-mark:hover, button.row-mark:hover { color: var(--foreground); }
 .section-title { font-size: 14px; font-weight: 600; line-height: 20px; }
 .overview { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .overview-note { font-size: 12px; line-height: 16px; color: var(--secondary-text); }
-.overview-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
-.overview-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 8px; background: var(--chip); color: var(--foreground); font-size: 13px; line-height: 18px; max-width: 320px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.overview-chip:hover { background: var(--hover); }
+/* The Overview's search bar sits as Registered paths' does, under the scope strip and above the panels. */
+.overview-query { padding: 8px 0 12px; }
+.overview-not-applied { display: block; font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
+.overview-not-applied code { color: var(--foreground); }
 /* The Overview's totals strip: one panel, one row of cells, each a figure over one quiet line. */
 .overview-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .overview-total { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 14px; border-left: 1px solid var(--divider); }
@@ -708,10 +806,15 @@ a.row-mark:hover, button.row-mark:hover { color: var(--foreground); }
 }
 .overview-popover { gap: 8px; font-size: 13px; line-height: 18px; }
 .overview-popover .overview-dim { color: var(--secondary-text); }
-.overview-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+.overview-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: start; gap: 12px; }
 .overview-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; grid-column: span 4; }
 .overview-panel[data-span="8"] { grid-column: span 8; }
 .overview-panel[data-span="12"] { grid-column: span 12; }
+/* In the record's parts each have a small title, and its tag lines one line each. */
+.overview-part { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--sunken); }
+.overview-part-title { font-size: 13px; font-weight: 600; line-height: 18px; }
+.overview-record-tags { display: flex; flex-direction: column; font-size: 13px; line-height: 20px; color: var(--secondary-text); }
+.overview-record-tags li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overview-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-height: 24px; }
 .overview-takeaway { font-size: 13px; line-height: 18px; }
 .overview-tabs { display: flex; flex-wrap: wrap; gap: 2px; }
@@ -743,7 +846,7 @@ a.overview-path:hover, .overview-link:hover { color: var(--link); text-decoratio
 .overview-description { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; line-height: 16px; color: var(--secondary-text); }
 .overview-bar-cell { width: 22%; min-width: 72px; }
 .overview-track { display: block; height: 8px; border-radius: 4px; background: var(--sunken); overflow: hidden; }
-.overview-fill { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--chart-lead); }
+.overview-fill { display: block; min-width: 2px; height: 100%; border-radius: 0 4px 4px 0; background: var(--chart-lead); }
 .overview-fill[data-tone="muted"] { background: var(--chart-muted); }
 .overview-fill[data-tone="files"] { background: var(--chart-pair); }
 .overview-fill[data-tone="inclusive"] { background: var(--chart-rest); }
@@ -1029,3 +1132,11 @@ a.setup-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 }
 .location-facts .header-fact-value { color: var(--foreground); font-variant-numeric: tabular-nums; }
 .inline-link-icon { display: inline; margin-left: 2px; vertical-align: -1px; }
+
+/* Scope strip: one line under a view's tabs, where · what · from where. */
+.scope-strip { display: flex; align-items: center; height: 20px; min-width: 0; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--secondary-text); font-variant-numeric: tabular-nums; white-space: pre; }
+.scope-strip > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.scope-strip-skeleton { display: inline-block; width: 160px; height: 14px; border-radius: 4px; }
+.scope-strip-stale { opacity: .5; }
+.scope-strip .filter-select { margin-left: 8px; }
+.scope-strip .filter-select-trigger { height: 20px; padding: 0 6px; font-size: 13px; }

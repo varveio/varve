@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { components, operations } from "../v1.gen";
 import type { CreateInventoryResult } from "./inventories";
-import { every, get, patch, post, route } from "./request";
+import { every, get, type Page, patch, post, route } from "./request";
 
 export type Path = components["schemas"]["Path"];
 
@@ -22,6 +22,11 @@ export type PathSelection = Pick<NonNullable<operations["listPaths"]["parameters
 /** listPaths reads every registered path of one storage, in path order, comparing bytes. */
 export async function listPaths(storage: string, selection: PathSelection = {}, signal?: AbortSignal) {
   return every<Path>(route`/storage/${storage}/paths`, selection, signal);
+}
+
+/** listPathsPage reads one page of `listPaths`: up to `limit` paths, after `cursor` when given. */
+export async function listPathsPage(storage: string, selection: PathSelection, page: { limit: number; cursor?: string }, signal?: AbortSignal) {
+  return get<Page<Path>>(route`/storage/${storage}/paths`, { ...selection, ...page }, signal);
 }
 
 export type Observation = components["schemas"]["Observation"];

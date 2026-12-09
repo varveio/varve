@@ -72,7 +72,7 @@ it("shows a Filesystem the panel a Bucket has, and starts a listing with no acce
   const { fetcher } = serve();
   const router = await renderPage();
 
-  await screen.findByText("This storage has no inventory yet. Start reads the storage to make an inventory for Browse and Overview. The listing can omit entries it could not read.");
+  await screen.findByText("This storage has no inventory yet. Start reads the storage to make an inventory for Files and Overview. The listing can omit entries it could not read.");
   expect(screen.queryByLabelText(/List without credentials/)).toBeNull();
   expect(screen.getByRole("heading", { name: "Import an existing inventory" })).toBeTruthy();
 
@@ -138,5 +138,5 @@ it("rereads the storage it moves to on the same route, and shows that storage's 
 
   await waitFor(() => expect(screen.queryByRole("status", { name: "Loading inventories" })).toBeNull());
   expect(document.querySelector('[data-slot="badge"]')?.textContent).toBe("In use");
-  expect(screen.getByRole("link", { name: "Browse" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Files" })).toBeTruthy();
 });

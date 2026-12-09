@@ -1,18 +1,20 @@
 import { vocabulary } from "../api/vocabulary.gen";
 import { LocationLink } from "./LocationLink";
-import { ArrowDown, ArrowUp, PanelRight } from "lucide-react";
-import { type CSSProperties, Fragment, type MouseEvent, type ReactNode, type Ref, useId, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, PanelRight } from "lucide-react";
+import { type CSSProperties, Fragment, type MouseEvent, type ReactNode, type Ref, useContext, useId, useRef, useState } from "react";
 import type { Filesystem } from "../storage/machines";
 import type { PathRow } from "../explorer/legacyRows";
 import { resourceHref, type RecordSearch, type StorageAddress } from "../navigation";
 import { sizeLabel } from "../overview/cost";
 import { APPARENT_SIZE, apparentSizeFact, formatBytes, onDiskText, savedSizeBound, sizeFacts, sizeHeading, swathRunSuffix } from "../paths/metrics";
-import { compactAge, exactTime } from "../paths/RelativeTime";
+import { compactAge, utcTime } from "../paths/RelativeTime";
 import { factLabel, formatAttribute, type LinkResolver } from "../attributes/format";
 import { ValueLink } from "../attributes/AttributeValue";
 import { keyLeaf, type Field } from "../record/fields";
+import { FeaturedKeys } from "../record/keyOrder";
+import { directionWord, nextSort, PATH_SORT, sameSort, sortTagField, type Sort } from "../record/sort";
 import { kindLabels } from "../paths/kindLabels";
-import { matchRanges, rowFiles, rowModifiedAt, rowSize, rowDisplaySize, rowTags, type RecordListSort } from "../record/model";
+import { matchRanges, rowFiles, rowModifiedAt, rowSize, rowDisplaySize, rowTags } from "../record/model";
 import { useMediaQuery } from "../lib/use-mobile";
 import { PathKindIcon } from "./Icons";
 import type { ListColumn, ListDisplay } from "./ListDisplay";
@@ -75,58 +77,52 @@ export function listColumnChoices(promoted: PromotedTags, filesystems: boolean):
     "showTags",
     ...(promoted.kind ? ["kindTag" as const] : []),
     ...(promoted.project ? ["project" as const] : []),
-    ...(filesystems ? ["apparentSize" as const] : []),
     "kind",
+    ...(filesystems ? ["apparentSize" as const] : []),
     "registered",
     "modified",
     "refreshed",
   ];
 }
 
-export type HeaderSortField = "path" | "size" | "files" | "observed" | "registered" | "modified";
+/** HeadingSort is a list's order and how a heading changes it; `undefined` asks the path ascending. */
+export type HeadingSort = { onSelect(sort: Sort | undefined): void; selected: Sort | undefined };
 
-/** HeaderSort is a header field in ascending or `-desc` order. */
-export type HeaderSort = HeaderSortField | `${HeaderSortField}-desc`;
-
-function sortField(sort: HeaderSort) {
-  return sort.replace(/-desc$/, "") as HeaderSortField;
+/**
+ * sortWords says an order in words for a heading's button. The path order across storages is by
+ * storage, then path inside it (`byLocation`), so it is not called A to Z.
+ */
+function sortWords(sort: Sort, byLocation: boolean) {
+  if (sort.field === "path" && byLocation) return sort.dir === "desc" ? "by storage, then path, reversed" : "by storage, then path";
+  // A heading's words run on from its name: "Sort by size, largest first", "Sort by project, A to Z".
+  return directionWord(sort).replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
 }
 
-function sortDescending(sort: HeaderSort) {
-  return sort.endsWith("-desc");
-}
-
-/** nextHeaderSort toggles an active field's direction; a newly chosen field starts A to Z or largest/newest first. */
-function nextHeaderSort<S extends HeaderSort>(field: HeaderSortField, selected: S): S {
-  if (sortField(selected) === field) return (sortDescending(selected) ? field : `${field}-desc`) as S;
-  return (field === "path" ? "path" : `${field}-desc`) as S;
+/** ariaSort is a heading's `aria-sort`: how the list is sorted by its field, if it is. */
+export function ariaSort(selected: Sort | undefined, field: string) {
+  const current = selected ?? PATH_SORT;
+  return current.field === field ? current.dir === "asc" ? "ascending" as const : "descending" as const : undefined;
 }
 
 /**
- * sortActionName says an order in words. The path order across storages is by storage, then
- * path inside it (`byLocation`), so it is not called A to Z.
+ * SortHeading is a column heading that sorts by its field: first in the field's first direction,
+ * then the other, then back to the path. The active heading carries its arrow and `aria-sort`; the
+ * others show a dim arrow on hover, in a slot kept so headings do not move.
  */
-function sortActionName(field: HeaderSortField, descending: boolean, byLocation = false) {
-  if (field === "path" && byLocation) return descending ? "by storage, then path, reversed" : "by storage, then path";
-  if (field === "path") return descending ? "Z to A" : "A to Z";
-  if (field === "size") return descending ? "largest first" : "smallest first";
-  if (field === "files") return descending ? "most first" : "fewest first";
-  return descending ? "newest first" : "oldest first";
-}
-
-/** SortHeader keeps both sort direction and unavailable explanations accessible; `byLocation` marks the path header of a list across storages. */
-export function SortHeader<S extends HeaderSort>({ byLocation = false, disabled, field, hint, label, onSelect, selected }: {
-  byLocation?: boolean; disabled: boolean; field: HeaderSortField; hint?: string; label: string; onSelect(sort: S): void; selected: S;
+export function SortHeading({ byLocation = false, className, field, hint, label, sort, title }: {
+  byLocation?: boolean; className?: string; field: string; hint?: string; label: ReactNode; sort: HeadingSort; title?: string;
 }) {
   const id = useId();
-  const active = sortField(selected) === field;
-  const next = nextHeaderSort(field, selected);
-  const reason = disabled ? `Sorting by ${label.toLowerCase()} needs the whole record; narrow the filters or load more` : "";
-  const order = active ? `Sorted by ${label.toLowerCase()}, ${sortActionName(field, sortDescending(selected), byLocation)}` : undefined;
-  return <span className="sort-header" data-field={field}>
-    {(order || reason || hint) && <span className="visually-hidden" id={id}>{[order, reason || hint].filter(Boolean).join(". ")}</span>}
-    <button type="button" className={active ? "sort-control active" : "sort-control"} aria-label={`Sort by ${label.toLowerCase()}, ${sortActionName(field, sortDescending(next), byLocation)}`} aria-describedby={order || reason || hint ? id : undefined} aria-disabled={disabled || undefined} title={reason || hint} onClick={() => { if (!disabled) onSelect(next); }}>
-      {label}{active && (sortDescending(selected) ? <ArrowDown size={14} aria-hidden /> : <ArrowUp size={14} aria-hidden />)}
+  const current = sort.selected ?? PATH_SORT;
+  const active = current.field === field;
+  const next = nextSort(sort.selected, field);
+  const name = title ?? (typeof label === "string" ? label.toLowerCase() : field);
+  const order = active ? `Sorted by ${name}, ${sortWords(current, byLocation)}` : undefined;
+  const Arrow = !active ? ArrowUpDown : current.dir === "desc" ? ArrowDown : ArrowUp;
+  return <span aria-sort={ariaSort(sort.selected, field)} className={["sort-header", className].filter(Boolean).join(" ")} data-field={field}>
+    {(order || hint) && <span className="visually-hidden" id={id}>{[order, hint].filter(Boolean).join(". ")}</span>}
+    <button type="button" className={active ? "sort-control active" : "sort-control"} aria-label={`Sort by ${name}, ${sortWords(next, byLocation)}`} aria-describedby={order || hint ? id : undefined} title={hint} onClick={() => sort.onSelect(sameSort(next, PATH_SORT) ? undefined : next)}>
+      {label}<Arrow aria-hidden className="sort-arrow" size={14} />
     </button>
   </span>;
 }
@@ -218,18 +214,26 @@ export function tagCountLabel(count: number) {
  * alone, the last part in bold. The DOM follows the visual order, so Tab walks path, copy, tags,
  * the cells, then Details.
  */
-export function PathListRow({ columns, compact = false, detailsRef, display, linkSearch = {}, links, note, onOpen, onTag, row, selected, terms, visiblePath }: {
+export function PathListRow({ columns, compact = false, detailsRef, display, kindIcon = false, linkSearch = {}, links, nest, note, onOpen, onTag, row, selected, terms, visiblePath }: {
   columns: RowColumns; compact?: boolean; detailsRef?: Ref<HTMLButtonElement>; display: ListDisplay; linkSearch?: RecordSearch;
+  /** Leads the row with its folder or file icon, as Files' rows are; a list of registered paths has none. */
+  kindIcon?: boolean;
   /** Places storage URLs in attribute cells; a path in one is placed in the row's own storage. */
   links?: LinkResolver;
-  /** One quiet line under the description, such as what lies in volumes inside the path. */
+  /**
+   * A nested list's row: its depth, which indents it and is its level; its disclosure, or the
+   * empty slot of one, before the path; how many registered paths lie under it, after the path
+   * and its copy button; and its path from the location, the path's tooltip.
+   */
+  nest?: { below?: ReactNode; depth: number; disclosure: ReactNode; title: string };
+  /** Quiet text after the description, such as what lies in volumes inside the path. */
   note?: ReactNode;
   onOpen?(): void; onTag(key: string, value: string): void; row: PathListRowData; selected?: boolean; terms: string[]; visiblePath: string;
 }) {
   const facts = measuredFacts(row);
   const diskNote = otherDiskNote(row.exclusions?.nested_mount ?? 0);
   const kind = resourceKind(row.storage_id);
-  const tags = rowTags(row).filter((tag) => !tag.inherited);
+  const tags = rowTags(row, useContext(FeaturedKeys)).filter((tag) => !tag.inherited);
   const selector = pathSelector(kind, row.selectorRef, row.path, row.storage_id);
   const pathName = row.path ? selector : `${selector} (storage root)`;
   const href = resourceHref(kind, row.storageRef, row.path, linkSearch);
@@ -259,7 +263,8 @@ export function PathListRow({ columns, compact = false, detailsRef, display, lin
     columns.modified && modified ? <PhoneAge age={modified} /> : null,
     columns.refreshed && observed ? <PhoneAge age={observed} /> : null,
   ].filter(Boolean);
-  const hasDetail = Boolean(description) || tagCount;
+  // The description line is held while descriptions are shown, so every row is one height; notes trail it.
+  const hasDetail = display.descriptions || tagCount || Boolean(note) || Boolean(diskNote);
   // A root row's path is its location, so only the parts before the last lead it.
   const locationLead = row.location ? row.path ? row.location : row.location.slice(0, -1) : [];
 
@@ -270,37 +275,37 @@ export function PathListRow({ columns, compact = false, detailsRef, display, lin
     onOpen?.();
   }
 
-  return <li className="path-subgrid path-list-row" data-inspectable={onOpen ? true : undefined} data-selected={selected || undefined} aria-label={row.registered_at ? undefined : `${row.description ?? (row.path || "/")}; registered_at is null`} onClick={onOpen ? openFromRow : undefined}>
+  return <li className="path-subgrid path-list-row" aria-level={nest && nest.depth + 1} data-depth={nest?.depth} style={nest && { "--nest-depth": nest.depth } as CSSProperties} data-inspectable={onOpen ? true : undefined} data-selected={selected || undefined} aria-label={row.registered_at ? undefined : `${row.description ?? (row.path || "/")}; registered_at is null`} onClick={onOpen ? openFromRow : undefined}>
     <div className="path-identity">
-      <div className="path-name"><PathKindIcon kind={row.kind} />
-        {/* The name and its status badge share one inline flow, so the badge follows the name and wraps after it, never squeezing it. */}
+      <div className="path-name">{kindIcon && <PathKindIcon kind={row.kind} />}{nest?.disclosure}
+        {/* The path and its marker share one line; the path is cut in its middle, never wrapped. */}
         <span className="path-flow">
           {locationLead.length > 0 && <LocationPrefix parts={locationLead} />}
-          <LocationLink className="path-link" aria-label={pathName} href={href}><bdi dir="ltr"><PathText value={visiblePath} ranges={matchRanges(visiblePath, terms)} /></bdi></LocationLink>
-          {/* A space, not a margin, separates the badge, so it starts flush when it wraps. */}
-          {" "}<ObservationMarker kind={row.kind} />
+          <LocationLink className="path-link" aria-label={pathName} href={href} title={nest?.title ?? visiblePath}><bdi dir="ltr"><PathText value={visiblePath} ranges={matchRanges(visiblePath, terms)} /></bdi></LocationLink>
+          <ObservationMarker kind={row.kind} />
         </span>
         <CopySelector value={selector} />
+        {nest?.below}
       </div>
       {hasDetail && <div className="path-detail">
         {description && <span data-description className="path-description" title={description}>{highlighted(description, terms)}</span>}
         {tagCount && <TagOverflow count={rest.length} label={tagCountLabel(rest.length)} tags={tags} />}
+        {note && <span className="path-note">{note}</span>}
+        {diskNote && <span className="path-note">{diskNote}</span>}
       </div>}
-      {note && <div className="path-detail">{note}</div>}
-      {diskNote && <div className="path-detail">{diskNote}</div>}
-      {tagLine && <TagChipRow allTags={tags} className="path-tag-line" fit maxVisible={3} onTagClick={filterTag} tagAriaLabel={tagLabel} tags={lineTags} />}
+      {display.showTags && (tagLine ? <TagChipRow allTags={tags} className="path-tag-line" fit maxVisible={3} onTagClick={filterTag} tagAriaLabel={tagLabel} tags={lineTags} /> : <div aria-hidden className="path-tag-line" />)}
       {phoneFacts.length > 0 && <div className="mobile-facts">{phoneFacts.map((fact, index) => <Fragment key={index}>{index > 0 && " · "}{fact}</Fragment>)}</div>}
     </div>
     {columns.kindTag && <div className="tag-cell kind-tag-cell">{kindTag && <TagChip tagKey={kindTag.key} showKey={false} value={kindTag.value} onClick={() => filterTag(kindTag)} ariaLabel={tagLabel(kindTag)} />}</div>}
     {columns.project && <div className="tag-cell project-cell">{projectTag && <ProjectValue tag={projectTag} onClick={() => filterTag(projectTag)} />}</div>}
     {columns.fields.map((field) => <KeyCell field={field} key={`${field.kind}:${field.key}`} links={{ ...links, path: (value) => resourceHref(kind, row.storageRef, value) }} onTag={onTag} row={row} />)}
-    {columns.kind && <span className="optional-cell" data-label="Observed kind" aria-label={row.kind === null ? "not refreshed yet" : `kind ${row.kind}`}>{row.kind === null ? "—" : kindLabels[row.kind]}</span>}
+    {columns.kind && <span className="optional-cell" data-label="Found as" aria-label={row.kind === null ? "never refreshed" : `found as ${kindLabels[row.kind]}`} title={row.kind ?? undefined}>{row.kind === null ? "—" : kindLabels[row.kind]}</span>}
     <span className="numeric-cell" data-label="Size"><span aria-label={`${facts.size}; subtree or entry size`} title={facts.sizeTitle}><SizeText value={facts.size} /></span></span>
     {columns.apparentSize && <span className="numeric-cell" data-label={APPARENT_SIZE}>{facts.apparentSize !== null && <SizeText value={facts.apparentSize} />}</span>}
     <span className="numeric-cell" data-label="Files">{facts.files !== null ? <span aria-label={`${facts.files} files in the subtree`} title={facts.filesTitle}>{facts.files}</span> : "—"}</span>
     {columns.registered && (registered ? <AgeCell age={registered} href={href} /> : <span className="numeric-cell dim" data-label="Registered" aria-label="registration time unknown">—</span>)}
     {columns.modified && (modified ? <AgeCell age={modified} href={href} /> : <span className="numeric-cell dim" data-label="Modified" aria-label="modification time unknown">—</span>)}
-    {columns.refreshed && (observed ? <AgeCell age={observed} href={href} /> : <span className="numeric-cell dim" data-label="Observed" aria-label="not refreshed yet">—</span>)}
+    {columns.refreshed && (observed ? <AgeCell age={observed} href={href} /> : <span className="numeric-cell dim" data-label="Refreshed" aria-label="never refreshed">—</span>)}
     {onOpen && <Button ref={detailsRef} variant="ghost" size="icon-xs" className="row-details" aria-haspopup="dialog" aria-label={`Details for ${pathName}`} title="Details" onClick={onOpen}><PanelRight /></Button>}
   </li>;
 }
@@ -321,20 +326,16 @@ function KeyCell({ field, links, onTag, row }: { field: Field; links: LinkResolv
 
 /**
  * KeyHeading is a key column's heading: the key's last part, less a unit its cells already show
- * (`realtime`, not `realtime-s`), the whole key in its title, sorting by an attribute.
+ * (`realtime`, not `realtime-s`), the whole key in its title, sorting by the key.
  */
-function KeyHeading({ field, sort }: { field: Field; sort?: PathListSort }) {
+function KeyHeading({ field, sort }: { field: Field; sort?: HeadingSort }) {
   const leaf = field.kind === "attribute" ? factLabel(field.key) : keyLeaf(field.key);
-  const label = <>{leaf.split(/(?<=-)/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>)}</>;
-  if (field.kind === "tag" || !sort) return <span className={field.kind === "tag" ? "tag-cell key-heading" : "key-heading"} title={field.key}>{label}</span>;
+  const label = <span>{leaf.split(/(?<=-)/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>)}</span>;
+  const className = field.kind === "tag" ? "tag-cell key-heading" : "key-heading";
+  if (!sort) return <span className={className} title={field.key}>{label}</span>;
 
-  const descending = sort.selected === `a:${field.key}:desc`;
-  const active = descending || sort.selected === `a:${field.key}:asc`;
-  return <span className="sort-header key-heading" data-field={field.key}>
-    <button type="button" className={active ? "sort-control active" : "sort-control"} aria-label={`Sort by ${field.key}, ${active && descending ? "ascending" : "descending"}`} title={field.key} onClick={() => sort.onSelect(`a:${field.key}:${active && descending ? "asc" : "desc"}`)}>
-      <span>{label}</span>{active && (descending ? <ArrowDown size={14} aria-hidden /> : <ArrowUp size={14} aria-hidden />)}
-    </button>
-  </span>;
+  const sortField = field.kind === "tag" ? sortTagField(field.key) : `@${field.key}`;
+  return <SortHeading className={className} field={sortField} hint={field.kind === "tag" ? `${field.key} · paths with no value come last` : field.key} label={label} sort={sort} title={field.key} />;
 }
 
 /** ProjectValue is a project tag as plain text that filters to it. */
@@ -369,9 +370,9 @@ function modifiedAge(row: PathListRowData): RowAge | null {
 function observedAge(row: PathListRowData): RowAge | null {
   if (!row.observed_at) return null;
   const age = compactAge(row.observed_at);
-  const observed = `observed ${age} ago${swathRunSuffix(row.observation_source)}`;
+  const observed = `refreshed ${age} ago${swathRunSuffix(row.observation_source)}`;
   return {
-    column: "Observed",
+    column: "Refreshed",
     details: row.observation_source === "inventory" ? vocabulary["inventory-date"].sentence : undefined,
     label: observed,
     phrase: observed,
@@ -381,14 +382,14 @@ function observedAge(row: PathListRowData): RowAge | null {
 }
 
 function AgeCell({ age, href }: { age: RowAge; href?: string }) {
-  const exact = exactTime(age.value) ?? age.value;
+  const exact = utcTime(age.value) ?? age.value;
   const time = <time dateTime={age.value}>{age.text}</time>;
   return <Hint title={age.details ? <>{exact}<br />{age.details}</> : exact}>{href ? <LocationLink className="numeric-cell age-cell" data-label={age.column} aria-label={`${age.label}, ${exact}`} href={href} tabIndex={-1}>{time}</LocationLink> : <span className="numeric-cell" data-label={age.column} aria-label={`${age.label}, ${exact}`}>{time}</span>}</Hint>;
 }
 
 /** PhoneAge is a row time in the phone facts line, keeping the desktop cell's bound and source in its text and the exact time in its title. */
 function PhoneAge({ age }: { age: RowAge }) {
-  const exact = exactTime(age.value) ?? age.value;
+  const exact = utcTime(age.value) ?? age.value;
   return <time dateTime={age.value} title={age.details ? `${exact}\n${age.details}` : exact}>{age.phrase}</time>;
 }
 
@@ -442,22 +443,24 @@ export function FolderRow({ boundary, count, facts, href, name, note, path, rowR
     {facts && <>
       {facts.columns.kindTag && <div className="tag-cell kind-tag-cell" />}
       {facts.columns.project && <div className="tag-cell project-cell" />}
-      {facts.columns.kind && <span className="optional-cell" data-label="Observed kind" />}
+      {facts.columns.kind && <span className="optional-cell" data-label="Found as" />}
       <span className="numeric-cell" data-label="Size">{facts.size}</span>
       {facts.columns.apparentSize && <span className="numeric-cell" data-label={APPARENT_SIZE}>{facts.apparentSize}</span>}
       <span className="numeric-cell" data-label="Files">{facts.files}</span>
       {facts.columns.registered && <span className="numeric-cell" data-label="Registered" />}
       {facts.columns.modified && <span className="numeric-cell dim" data-label="Modified" aria-label="modification time unknown">—</span>}
-      {facts.columns.refreshed && <span className="numeric-cell" data-label="Observed" />}
+      {facts.columns.refreshed && <span className="numeric-cell" data-label="Refreshed" />}
     </>}
   </li>;
 }
 
 /** LoadingRows holds the final row height while the initial population is pending, so nothing shifts. */
 export function LoadingRows({ display }: { display: ListDisplay }) {
-  return <div role="status" aria-label="Loading registered paths" className="loading-paths">{[0, 1, 2, 3, 4].map((index) => <div key={index} className="loading-row">
-    <div className="loading-line"><Skeleton className="h-3 w-3/5" /></div>
+  const lines = 1 + (display.descriptions ? 1 : 0) + (display.showTags ? 1 : 0);
+  return <div role="status" aria-label="Loading registered paths" className="loading-paths">{[0, 1, 2, 3, 4].map((index) => <div key={index} className="loading-row" data-lines={lines}>
+    <div className="loading-line"><Skeleton className="h-3 w-3/5" /><Skeleton className="loading-figure" /><Skeleton className="loading-figure" /></div>
     {display.descriptions && <div className="loading-line detail"><Skeleton className="h-3 w-2/5" /></div>}
+    {display.showTags && <div className="loading-line detail"><Skeleton className="h-3 w-1/4" /></div>}
   </div>)}</div>;
 }
 
@@ -517,20 +520,19 @@ export function useRowInspector<T>(rows: T[], keyOf: (row: T) => string) {
 
 
 export function useCompactList() { return useMediaQuery("(max-width: 767px)"); }
-export type PathListSort = { disabled(field: HeaderSortField): boolean; onSelect(sort: RecordListSort): void; selected: RecordListSort };
 
 /** PathListHeader keeps every mandatory fact sortable even when phone rows fold vertically. */
-export function PathListHeader({ bandProps, columns, kind, sort }: { kind?: "filesystem" | "bucket"; bandProps?: Record<string, unknown>; columns: RowColumns; sort?: PathListSort }) {
-  const column = (field: HeaderSortField, label: string, hint?: string) => sort ? <SortHeader<HeaderSort> byLocation={field === "path" && columns.location} disabled={sort.disabled(field)} field={field} label={label} hint={hint} onSelect={sort.onSelect} selected={sort.selected as HeaderSort} /> : <span title={hint}>{label}</span>;
+export function PathListHeader({ bandProps, columns, kind, sort }: { kind?: "filesystem" | "bucket"; bandProps?: Record<string, unknown>; columns: RowColumns; sort?: HeadingSort }) {
+  const column = (field: string, label: string, hint?: string) => sort ? <SortHeading byLocation={field === "path" && columns.location} field={field} label={label} hint={hint} sort={sort} /> : <span title={hint}>{label}</span>;
   return <div {...bandProps} className="path-subgrid path-list-header">
     {column("path", columns.location ? "Location" : "Path")}
     {columns.kindTag && <span className="tag-cell" title="The kind tag">Kind</span>}
     {columns.project && <span className="tag-cell project-cell" title="The project tag">Project</span>}
     {columns.fields.map((field) => <KeyHeading field={field} key={`${field.kind}:${field.key}`} sort={sort} />)}
-    {columns.kind && <span className="optional-cell" title="What the last refresh found at this path">Observed kind</span>}
+    {columns.kind && <span className="optional-cell" title="What the last refresh found at this path">Found as</span>}
     {column("size", sizeHeading(kind), kind === undefined ? "On-disk space for Filesystems, size for Buckets" : undefined)}
     {columns.apparentSize && <span title="The length of a Filesystem's files, which `varve du -o wide` calls apparent size">{APPARENT_SIZE}</span>}
     {column("files", "Files", "Files or objects, not counting folders")}
-    {columns.registered && column("registered", "Registered")}{columns.modified && column("modified", "Modified", "Newest file or object modification, as of the last refresh")}{columns.refreshed && column("observed", "Observed")}
+    {columns.registered && column("registered", "Registered")}{columns.modified && column("modified", "Modified", "Newest file or object modification, as of the last refresh")}{columns.refreshed && column("refreshed", "Refreshed")}
   </div>;
 }

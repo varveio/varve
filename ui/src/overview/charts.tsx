@@ -92,12 +92,13 @@ export function boundCount(count: number | null, bound: boolean) {
   return exact === undefined ? undefined : `${bound ? "≥" : ""}${exact}`;
 }
 
-/** Bar is one value against the largest shown; the number beside it stays the truth. */
+/** Bar is one value against a whole, the largest shown or everything here; the number beside it stays the truth. */
 export function Bar({ muted, tone, value, whole }: { muted?: boolean; tone?: "files"; value: number | null; whole: number | null }) {
   if (value === null || whole === null) return null;
 
+  // A part too small to see keeps the fill's least width; none has no fill.
   return <span aria-hidden className="overview-track">
-    <span className="overview-fill" data-tone={muted ? "muted" : tone} style={{ width: `${whole === 0 ? 0 : Math.min(100, (value / whole) * 100)}%` }} />
+    {value > 0 && <span className="overview-fill" data-tone={muted ? "muted" : tone} style={{ width: `${whole === 0 ? 0 : Math.min(100, (value / whole) * 100)}%` }} />}
   </span>;
 }
 
@@ -186,8 +187,8 @@ export function Columns({ axis, bands, basis, bound = false, kind, label, measur
 export type PanelToggle = { open: boolean; toggle(): void };
 
 /** Panel is one bounded dashboard region: its heading, an optional control beside it, and its content. */
-export function Panel({ children, control, id, span, title, toggle }: { children: ReactNode; control?: ReactNode; id: string; span?: 8 | 12; title: string; toggle?: PanelToggle }) {
-  return <section aria-label={title} className="panel overview-panel" data-span={span} id={id}>
+export function Panel({ children, control, id, span, testID, title, toggle }: { children: ReactNode; control?: ReactNode; id: string; span?: 8 | 12; testID?: string; title: string; toggle?: PanelToggle }) {
+  return <section aria-label={title} className="panel overview-panel" data-span={span} data-testid={testID} id={id}>
     <div className="overview-panel-head">
       <h2 className="section-title">{toggle
         ? <button aria-expanded={toggle.open} className="summary-toggle" onClick={toggle.toggle} type="button">{title}</button>

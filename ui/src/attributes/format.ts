@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { storageListQuery } from "../api/v1/storage";
 import { resourceHref } from "../navigation";
 import { formatBytes } from "../paths/metrics";
-import { exactTime } from "../paths/RelativeTime";
-import { isReservedKey } from "../record/useKeys";
+import { utcTime } from "../paths/RelativeTime";
+import { isReservedKey } from "../record/keyOrder";
 import { keyLeaf, keySuffix, numberText } from "../record/fields";
 import { sizeBytes, sizeText } from "../record/query";
 
@@ -180,7 +180,7 @@ export function formatAttribute(key: string, value: unknown, resolver?: LinkReso
   if (typeof value === "number") return numberValue(value, keyUnit(key));
   const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
 
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(text) && exactTime(text)) return { text: exactTime(text)!, title: text, numeric: false };
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(text) && utcTime(text)) return { text: utcTime(text)!, title: text, numeric: false };
   const web = webLink(text);
   if (web) return { text: middle(`${web.host}${web.pathname === "/" ? "" : web.pathname}${web.search}`), title: text, numeric: false, href: web.href, external: true };
   const internal = /^(?:s3|gs|az):\/\/[^/\s]+/.test(text) ? resolver?.storageURL?.(text)

@@ -33,10 +33,10 @@ describe("RelativeTime", () => {
 
   it.each([
     [359, "11mo"],
-    [360, "12mo"],
-    [364, "12mo"],
+    [360, "1y"],
+    [364, "1y"],
     [365, "1y"],
-  ])("shows an age of %i days as %s, in months until a whole year", (days, age) => {
+  ])("shows an age of %i days as %s, in months up to 11, then years", (days, age) => {
     const value = new Date(Date.now() - days * 86_400_000).toISOString();
 
     expect(compactAge(value)).toBe(age);

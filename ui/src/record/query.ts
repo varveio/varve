@@ -1,3 +1,4 @@
+import type { components } from "../api/v1.gen";
 import { KEY } from "./fields";
 
 /**
@@ -123,14 +124,10 @@ function item(text: string, { start, end }: Lexeme): QueryToken {
   };
 }
 
-/**
- * tokenizeQuery splits a query into its top-level items. A top level joined by `OR` is one group
- * from its first item to its last, and `or` is set; `AND` joins and is no item. Everything but an unclosed quote or
- * parenthesis is left for the server to judge.
- */
-export function tokenizeQuery(text: string): { tokens: QueryToken[]; or?: true; problem?: QueryProblem } {
+/** topLevel splits a query into its top-level items, those joined by `OR` apart, and says whether any `OR` joins them. */
+function topLevel(text: string): { tokens: QueryToken[]; or: boolean; problem?: QueryProblem } {
   const lexemes = lex(text);
-  if (!Array.isArray(lexemes)) return { tokens: [], problem: lexemes };
+  if (!Array.isArray(lexemes)) return { tokens: [], or: false, problem: lexemes };
 
   const tokens: QueryToken[] = [];
   const open: Lexeme[] = [];
@@ -139,25 +136,92 @@ export function tokenizeQuery(text: string): { tokens: QueryToken[]; or?: true; 
     if (lexeme.kind === "open") open.push(lexeme);
     else if (lexeme.kind === "close") {
       const from = open.pop();
-      if (!from) return { tokens: [], problem: { start: lexeme.start, end: lexeme.end, message: "this ) closes no (" } };
+      if (!from) return { tokens: [], or: false, problem: { start: lexeme.start, end: lexeme.end, message: "this ) closes no (" } };
       if (!open.length) tokens.push({ kind: "group", start: from.start, end: lexeme.end, ...(from.negated ? { negated: true } : {}) });
     } else if (open.length || lexeme.kind === "and") continue;
     else if (lexeme.kind === "or") or = true;
     else tokens.push(item(text, lexeme));
   }
   const unclosed = open.at(-1);
-  if (unclosed) return { tokens: [], problem: { start: unclosed.start, end: unclosed.end, message: "this ( is not closed" } };
+  if (unclosed) return { tokens: [], or: false, problem: { start: unclosed.start, end: unclosed.end, message: "this ( is not closed" } };
+  return { tokens, or };
+}
+
+/**
+ * tokenizeQuery splits a query into its top-level items. A top level joined by `OR` is one group
+ * from its first item to its last, and `or` is set; `AND` joins and is no item. Everything but an unclosed quote or
+ * parenthesis is left for the server to judge.
+ */
+export function tokenizeQuery(text: string): { tokens: QueryToken[]; or?: true; problem?: QueryProblem } {
+  const { tokens, or, problem } = topLevel(text);
+  if (problem) return { tokens, problem };
   if (or && tokens.length) return { tokens: [{ kind: "group", start: tokens[0].start, end: tokens.at(-1)!.end }], or: true };
   return { tokens };
 }
 
+/** orItems are the items of a top level joined by `OR`, as `a:1 OR a:2`; undefined where no `OR` joins it. */
+export function orItems(text: string) {
+  const { tokens, or, problem } = topLevel(text);
+  return or && !problem ? tokens : undefined;
+}
+
+/** QuerySpan is a run of a query's text as the bar draws it: a field, a value, or an operator. */
+type QuerySpan = Span & { part: "key" | "value" | "op" | "join" };
+
 /**
- * queryReady says whether a draft is worth asking about while it is typed: it splits into items
- * and no term is still waiting for its value, as `env:`, `env:prod,` and `size:>=` are.
+ * querySpans splits a query's text for the bar to draw: each term's field up to its `:`, its
+ * values, and the operators `-`, `>`, `>=`, `<`, `<=`, `..`, `,` and `*` between them; free words;
+ * and `OR`, `AND` and parentheses, which join. Text the lexer cannot split is one value.
+ */
+export function querySpans(text: string): QuerySpan[] {
+  const lexemes = lex(text);
+  if (!Array.isArray(lexemes)) return [{ start: 0, end: text.length, part: "value" }];
+
+  return lexemes.flatMap((lexeme): QuerySpan[] => {
+    const { start, end } = lexeme;
+    if (lexeme.kind !== "item") return [{ start, end, part: "join" }];
+    const head = TERM_HEAD.exec(text.slice(start, end));
+    if (!head?.groups) return [{ start, end, part: "value" }];
+    const minus = head.groups.minus.length;
+    const spans: QuerySpan[] = minus ? [{ start, end: start + minus, part: "op" }] : [];
+    spans.push({ start: start + minus, end: start + head[0].length, part: "key" });
+    // The match: operators outside quotes, and the values between them.
+    let at = start + head[0].length;
+    let from = at;
+    let quoted = false;
+    const close = () => {
+      if (at > from) spans.push({ start: from, end: at, part: "value" });
+    };
+    while (at < end) {
+      const operator = quoted ? undefined : /^(?:>=|<=|\.\.|[<>,*])/.exec(text.slice(at, end))?.[0];
+      if (operator) {
+        close();
+        spans.push({ start: at, end: at + operator.length, part: "op" });
+        at += operator.length;
+        from = at;
+      } else {
+        if (text[at] === "\\") at++;
+        else if (text[at] === "\"") quoted = !quoted;
+        at++;
+      }
+    }
+    close();
+    return spans;
+  });
+}
+
+/**
+ * queryReady says whether a draft is worth asking about while it is typed: it splits into items,
+ * no term is still waiting for its value, as `env:`, `env:prod,` and `size:>=` are, and it does not
+ * end in a join waiting for what follows: `OR`, `AND`, `(` or a lone `-`.
  */
 export function queryReady(text: string) {
   const { tokens, problem } = tokenizeQuery(text);
-  return !problem && tokens.every((token) => token.kind !== "term" || !/(?:^|,|\.\.|^[<>]=?)$/.test(token.match));
+  const lexemes = lex(text);
+  if (problem || !Array.isArray(lexemes)) return false;
+  const end = lexemes.at(-1);
+  if (end && (end.kind === "or" || end.kind === "and" || end.kind === "open" || text.slice(end.start, end.end) === "-")) return false;
+  return tokens.every((token) => token.kind !== "term" || !/(?:^|,|\.\.|^[<>]=?)$/.test(token.match));
 }
 
 /**
@@ -223,6 +287,23 @@ export function sizeText(bytes: number) {
   return String(bytes);
 }
 
+/** SizeBand is a band of file sizes, `UsageSizeBand`. */
+export type SizeBand = components["schemas"]["UsageSizeBand"];
+
+/** SIZE_BAND_TERMS are the terms of a files query that keep the files of each size band, as `UsageSizeBand` writes them. */
+export const SIZE_BAND_TERMS: Record<SizeBand, string[]> = {
+  "empty": ["file_size:0"],
+  "under_16_kib": ["file_size:>0", "file_size:<16KiB"],
+  "16_kib_to_1_mib": ["file_size:>=16KiB", "file_size:<1MiB"],
+  "1_mib_to_64_mib": ["file_size:>=1MiB", "file_size:<64MiB"],
+  "64_mib_and_over": ["file_size:>=64MiB"],
+};
+
+/** valueTerms keeps what has `value` of a field, or, for an empty value, what has none: `KEY:value` or `-KEY:*`. */
+export function valueTerms(field: string, value: string) {
+  return [value === "" ? `-${field}:*` : valuesTerm(field, [value])];
+}
+
 /**
  * withTerm adds a term at the end of the text. A top level joined by `OR` is put in parentheses
  * first, as `OR` is not mixed with conditions side by side. A text that cannot be split is kept as
@@ -233,15 +314,6 @@ export function withTerm(text: string, term: string) {
   if (!kept) return term;
   const { or, problem } = tokenizeQuery(kept);
   return problem ? text : or ? `(${kept}) ${term}` : `${text.trimEnd()} ${term}`;
-}
-
-/**
- * termsMove is how far withTerm moves the text when it adds a term: one for the parenthesis it
- * opens, less the spaces it trims before the text.
- */
-export function termsMove(text: string) {
-  const kept = text.trim();
-  return kept && tokenizeQuery(kept).or ? 1 - (text.length - text.trimStart().length) : 0;
 }
 
 /** replaceToken writes `replacement` in a token's place; the rest of the text keeps every character. */
@@ -309,11 +381,59 @@ export function withMissing(text: string, field: string, missing: boolean) {
 }
 
 /**
+ * withFieldTerms puts `terms` in place of a field's own top-level filters, its positive terms and
+ * its `-FIELD:*`, as a click on one of a field's values replaces the field's filter.
+ */
+export function withFieldTerms(text: string, field: string, terms: string[]) {
+  return withTerms(text, fieldTerms(tokenizeQuery(text).tokens, field, (token) => !token.negated || token.match === "*"), terms);
+}
+
+/** Bound is one end of a range of a field's values, read by a field's own reader; `open` leaves the end out. */
+type Bound = { at: bigint; open: boolean };
+
+/**
+ * rangeOf is the range a positive term on a field allows: `>`, `>=`, `<` and `<=` one end, a bare
+ * value read by `exact` both, `*` all. It is undefined for a match it cannot read, as `now-90d`.
+ */
+function rangeOf(match: string, read: (value: string) => bigint | undefined, exact: boolean): { low?: Bound; high?: Bound } | undefined {
+  if (match === "*") return {};
+  const [, op = "", value] = /^([<>]=?)?(.*)$/.exec(match)!;
+  const at = read(value);
+  if (at === undefined || (op === "" && !exact)) return undefined;
+  const low = op.startsWith(">") ? { at, open: op === ">" } : op === "" ? { at, open: false } : undefined;
+  const high = op.startsWith("<") ? { at, open: op === "<" } : op === "" ? { at, open: false } : undefined;
+  return { low, high };
+}
+
+/**
+ * withRange narrows the text to a range of a field, as a click on a bar or a band does: its
+ * `terms` go beside the field's own, so the result is never wider than the query was, and the
+ * field's positive terms the range lies inside go, an earlier click's range among them. A term
+ * whose value `read` cannot read stays. A bare value is one value when `exact`, else a span the
+ * reader does not know, as a day.
+ */
+export function withRange(text: string, field: string, terms: string[], read: (value: string) => bigint | undefined, exact = false) {
+  // One end is within another when it leaves out at least as much: past it, or at it and open, or both closed.
+  const within = (one: Bound, two: Bound, sign: 1 | -1) => (sign === 1 ? one.at > two.at : one.at < two.at) || (one.at === two.at && (one.open || !two.open));
+  const tighter = (sign: 1 | -1) => (one?: Bound, two?: Bound) => !one || !two ? one ?? two : within(one, two, sign) ? one : two;
+  const ranges = tokenizeQuery(terms.join(" ")).tokens.map((token) => token.kind === "term" && !token.negated ? rangeOf(token.match, read, exact) : undefined);
+  const range = ranges.every((each) => each !== undefined) ? ranges.reduce((all, each) => ({ low: tighter(1)(all.low, each.low), high: tighter(-1)(all.high, each.high) }), {}) : undefined;
+  // A term the range lies inside: the range's ends are each within the term's.
+  const inside = (token: TermToken) => {
+    const term = range && !token.negated ? rangeOf(token.match, read, exact) : undefined;
+    return term !== undefined && range !== undefined
+      && (!term.low || (range.low !== undefined && within(range.low, term.low, 1)))
+      && (!term.high || (range.high !== undefined && within(range.high, term.high, -1)));
+  };
+  return withTerms(text, fieldTerms(tokenizeQuery(text).tokens, field, inside), terms);
+}
+
+/**
  * withoutField is the text without a field's own top-level filters, its positive terms and its
  * `-FIELD:*`, as a count of that field's values leaves them out to count the values not chosen.
  */
 export function withoutField(text: string, field: string) {
-  return withTerms(text, fieldTerms(tokenizeQuery(text).tokens, field, (token) => !token.negated || token.match === "*"), []);
+  return withFieldTerms(text, field, []);
 }
 
 /** queryWords are the free text of the top level, which the list highlights. */

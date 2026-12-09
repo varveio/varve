@@ -150,7 +150,7 @@ function TagRows({ disabled, entries, onChoose, onRemove }: {
       </>;
 
       return <div key={tag.key} className="metadata-row">
-        <dt>{tag.key}</dt>
+        <dt title={tag.key}>{tag.key}</dt>
         <dd>
           {onChoose
             ? <Hint title={editHint(tag)}><button type="button" aria-label={tagEditLabel(tag)} className="metadata-value" disabled={disabled} onClick={() => onChoose(tag)}>{value}</button></Hint>

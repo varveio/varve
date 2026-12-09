@@ -9,7 +9,6 @@ import { LocationPage } from "./LocationPage";
 import { work } from "../test/v1";
 import { v1Wire } from "../test/v1-explorer";
 import { workInUse } from "../test/v1-inventories";
-import { rootUsage } from "../test/overviewFixture";
 
 const filesystemID = "fs_00000000000000000020";
 
@@ -122,7 +121,7 @@ it("keeps a page reached by a Filesystem's ID on that ID when it names its view,
   const entry = `/s/${filesystemID}/projects`;
   const { router, writeText } = renderLocation({ byID: true, filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null }, { capabilities: ["children"], entry, search: {} });
 
-  await waitFor(() => expect(router.state.location.href).toBe(`${entry}?view=browse`));
+  await waitFor(() => expect(router.state.location.href).toBe(`${entry}?view=files`));
   const trail = screen.getByRole("navigation", { name: "Path location" });
   expect(within(trail).queryByRole("link", { name: "Stable link" })).toBeNull();
   fireEvent.click(within(trail).getByRole("button", { name: "Copy path" }));
@@ -134,7 +133,7 @@ it("keeps the Registered paths rows of a page opened by its ID on that ID", asyn
   renderLocation({ byID: true, filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null }, { capabilities: ["paths.sparse", "filesystems.read"], entry: `/s/${filesystemID}/projects?view=paths`, registered: [row] });
 
   const list = await screen.findByRole("list", { name: "Registered path list" });
-  await waitFor(() => expect(within(list).getAllByRole("link").map((link) => link.getAttribute("href"))).toContain(`/s/${filesystemID}/projects/varve?view=browse`));
+  await waitFor(() => expect(within(list).getAllByRole("link").map((link) => link.getAttribute("href"))).toContain(`/s/${filesystemID}/projects/varve`));
 });
 
 const attached = { location: "/record/inventories/run", manifest_sha256: "a".repeat(64), published_at: "2026-11-09T10:05:00Z", attached_at: "2026-11-09T10:06:00Z", refresh_from: "live", inventory_id: "inv_00000000000000000001" };
@@ -187,10 +186,10 @@ it("opens the attached inventory's details from the header line of a root measur
   await waitFor(() => expect(screen.queryByRole("region", { name: "Inventory in use" })).toBeNull());
 });
 
-it("says the Overview's figures in the header line while Overview is the view, and the refresh's otherwise", async () => {
+it("says the refresh's figures in the header line on every view", async () => {
   renderRoot(liveRoot, { view: "overview" });
 
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toBe("This storage has no inventory in use."));
+  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^— on disk in 2 files · refreshed .+ · inventory listed /));
   // Overview's measure switch follows the view tabs, at the row's end.
   const views = screen.getByRole("navigation", { name: "Location views" });
   expect(within(views.parentElement!).getByRole("group", { name: "Size or files" }).parentElement!.previousElementSibling).toBe(views);
@@ -199,16 +198,7 @@ it("says the Overview's figures in the header line while Overview is the view, a
   renderRoot(liveRoot);
   await screen.findByRole("navigation", { name: "Location views" });
   expect(screen.queryByRole("group", { name: "Size or files" })).toBeNull();
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^— on disk in 2 files · observed .+ · inventory listed /));
-});
-
-it("names the Overview's inventory in the header line while Overview is the view though the root's own read fails", async () => {
-  vi.spyOn(Date, "now").mockReturnValue(new Date("2026-11-10T10:05:00Z").valueOf());
-  renderRoot(undefined, { view: "overview" }, rootUsage(filesystemID, { file_count: 2, size_bytes: 2048 }, "inv_00000000000000000001", attached.published_at));
-
-  expect(await screen.findByRole("alert")).toBeTruthy();
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toBe("Inventory as of 1d ago · Inventory details · All inventories"));
-  expect(screen.getByRole("link", { name: "All inventories" }).getAttribute("href")).toBe(`/inventories/${filesystemID}`);
+  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^— on disk in 2 files · refreshed .+ · inventory listed /));
 });
 
 it("keeps the inventory and All inventories reachable when the root's own read fails", async () => {

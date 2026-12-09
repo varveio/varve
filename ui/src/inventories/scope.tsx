@@ -36,9 +36,9 @@ export function outsideInventoryScope(error: unknown, storageID: string) {
 
 /** OutsideInventory links directly to the scope named in the refusal. */
 export function OutsideInventory({ kind, resource, scope }: { kind: "filesystem" | "bucket"; resource: StorageResource; scope: string }) {
-  const href = resourceHref(kind, linkAddress(resource, scope), scope, { view: "browse" });
+  const href = resourceHref(kind, linkAddress(resource, scope), scope, { view: "files" });
   return <Notice kind="info">
     <p>Not covered by this inventory</p>
-    <LocationLink href={href}>Browse {scopeAddress(kind, resource, scope)}</LocationLink>
+    <LocationLink href={href}>Open {scopeAddress(kind, resource, scope)}</LocationLink>
   </Notice>;
 }

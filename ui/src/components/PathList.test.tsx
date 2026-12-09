@@ -1,10 +1,9 @@
-import { formatBytes } from "../paths/metrics";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { observationOf } from "../api/v1/paths";
 import { resourceHref } from "../navigation";
-import { exactTime } from "../paths/RelativeTime";
+import { utcTime } from "../paths/RelativeTime";
 import { rowFields } from "../record/model";
 import { row } from "../test/fixtures/record/shared";
 import { v1Path } from "../test/v1-explorer";
@@ -17,13 +16,13 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const display: ListDisplay = { descriptions: true, kindTag: true, project: true, showTags: true, apparentSize: false, kind: true, registered: true, modified: false, refreshed: false };
 const path = "reports/space #?%/résumé.csv";
-const href = resourceHref("filesystem", "work", path, { view: "browse", q: "project:\"a & b\"" });
+const href = resourceHref("filesystem", "work", path, { view: "files", q: "project:\"a & b\"" });
 
 function renderRows() {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const columns = rowColumns(display, true, { kind: true, project: true }, true);
   const root = createRootRoute({ component: () => <TooltipProvider><ul>
-    <PathListRow columns={columns} display={display} linkSearch={{ view: "browse", q: "project:\"a & b\"" }} onTag={() => {}} row={{ ...row(0, { path }), selectorRef: "work", storageName: "work", storageRef: "work" }} terms={[]} visiblePath={path} />
+    <PathListRow columns={columns} display={display} linkSearch={{ view: "files", q: "project:\"a & b\"" }} onTag={() => {}} row={{ ...row(0, { path }), selectorRef: "work", storageName: "work", storageRef: "work" }} terms={[]} visiblePath={path} />
     <FolderRow count={1} href={href} name="reports" path="reports" />
   </ul></TooltipProvider> });
   const index = createRoute({ getParentRoute: () => root, path: "/" });
@@ -169,22 +168,22 @@ it("keeps a time's Swath run source and exact time in the phone facts line, plai
 
   const facts = (await screen.findByRole("listitem")).querySelector(".mobile-facts")!;
   expect(facts.textContent).toMatch(/modified \d\S* ago/);
-  expect(facts.textContent).toMatch(/observed \S+ ago · inventory/);
+  expect(facts.textContent).toMatch(/refreshed \S+ ago · inventory/);
   const modified = facts.querySelector(`time[datetime="${modifiedAt}"]`)!;
-  expect(modified.getAttribute("title")).toContain(exactTime(modifiedAt));
+  expect(modified.getAttribute("title")).toContain(utcTime(modifiedAt));
   expect(modified.getAttribute("title")).not.toMatch(/partly|at most/);
-  expect(facts.querySelector(`time[datetime="${observedAt}"]`)!.getAttribute("title")).toContain(exactTime(observedAt));
+  expect(facts.querySelector(`time[datetime="${observedAt}"]`)!.getAttribute("title")).toContain(utcTime(observedAt));
 });
 
-it("wraps a path between its components while its text stays the exact path", () => {
+it("splits a path into its parent part and its last component, while its text stays the exact path", () => {
   const value = "study/aws-cli.30820e637a51.s1/space #?%/";
   render(<span data-testid="path"><PathText value={value} ranges={[[3, 9]]} /></span>);
 
   const text = screen.getByTestId("path");
   expect(text.textContent).toBe(value);
-  expect([...text.querySelectorAll(".path-segment")].map((segment) => segment.textContent)).toEqual(["study/", "aws-cli.30820e637a51.s1/", "space #?%/"]);
+  expect([...text.children].map((part) => [part.className, part.textContent])).toEqual([["path-parent", "study/aws-cli.30820e637a51.s1/"], ["path-final", "space #?%/"]]);
   expect(text.querySelector(".path-final")?.textContent).toBe("space #?%/");
-  expect([...text.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["dy/", "aws"]);
+  expect([...text.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["dy/aws"]);
 });
 
 it("orders a row's controls as they appear: path, copy, tags, the cells, then Details", async () => {
@@ -209,10 +208,12 @@ it("orders a row's controls as they appear: path, copy, tags, the cells, then De
     "Filter to project: project-01",
     "Details for work:reports/q3",
   ]);
-  // A status badge sits in the name's own flow, so it never reserves width beside the name.
+  // The marker follows the path on its one line; a list of registered paths leads with no kind icon.
   const flow = item.querySelector(".path-flow")!;
   expect([...flow.children].map((child) => child.className)).toEqual(["path-link", "observation-marker"]);
-  expect(flow.querySelector(".observation-marker")?.textContent).toBe("not refreshed yet");
+  expect(flow.querySelector(".observation-marker")?.textContent).toBe("never refreshed");
+  expect(flow.querySelector(".path-link")?.getAttribute("title")).toBe("reports/q3");
+  expect(item.querySelector("svg.lucide-folder, svg.lucide-file, svg.lucide-bookmark")).toBeNull();
 });
 
 it("keeps the project among the row's tags below 768 px, where its column is dropped", async () => {
@@ -373,7 +374,7 @@ it("keeps one figure in each size cell and labels the measurements in hover", as
 it("offers a Filesystem list an Apparent size column, off by default, beside its On disk size", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   // Only a list holding Filesystems offers the column, after the promoted tags.
-  expect(listColumnChoices({ kind: false, project: true }, true)).toEqual(["descriptions", "showTags", "project", "apparentSize", "kind", "registered", "modified", "refreshed"]);
+  expect(listColumnChoices({ kind: false, project: true }, true)).toEqual(["descriptions", "showTags", "project", "kind", "apparentSize", "registered", "modified", "refreshed"]);
   expect(listColumnChoices({ kind: false, project: true }, false)).not.toContain("apparentSize");
   expect(rowColumns(display, false, { kind: false, project: false }, true).apparentSize).toBe(false);
   expect(rowColumns({ ...display, apparentSize: true }, false, { kind: false, project: false }, false).apparentSize).toBe(false);
@@ -444,4 +445,30 @@ it("shows each overlapping row's saved disk count once", async () => {
   const [parent, child] = await screen.findAllByRole("listitem");
   expect(within(parent).queryAllByText("2 folders here are on other disks and are not counted")).toHaveLength(1);
   expect(within(child).queryAllByText("1 folder here is on another disk and is not counted")).toHaveLength(1);
+});
+
+it("holds a row's description and tags lines while they are shown, so every row is one height", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const plain = { ...row(0, { path: "reports/q3", description: null }), selectorRef: "work", storageName: "work", storageRef: "work", tags: {} };
+  const shown = { ...display, descriptions: true, showTags: true };
+  const root = createRootRoute({ component: () => <TooltipProvider><ul>
+    <PathListRow columns={rowColumns(shown, false, { kind: false, project: false }, false)} display={shown} onTag={vi.fn()} row={plain} terms={[]} visiblePath="reports/q3" />
+  </ul></TooltipProvider> });
+  render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
+  const item = await screen.findByRole("listitem");
+  expect(item.querySelectorAll(".path-detail")).toHaveLength(1);
+  expect(item.querySelectorAll(".path-tag-line")).toHaveLength(1);
+});
+
+it("says what a Bucket's refresh found in plain words, folder or file, with the contract's word in the title", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const columns = rowColumns(display, true, { kind: true, project: true }, true);
+  const rows = (["object_and_prefix", "prefix", "object"] as const).map((kind, index) => ({ ...row(index, { path: `k${index}` }), kind, selectorRef: "work", storageName: "work", storageRef: "work" }));
+  const root = createRootRoute({ component: () => <TooltipProvider><ul>
+    {rows.map((item) => <PathListRow columns={columns} display={display} key={item.path} onTag={() => {}} row={item} terms={[]} visiblePath={item.path} />)}
+  </ul></TooltipProvider> });
+  render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
+
+  const cells = await screen.findAllByLabelText(/^found as /);
+  expect(cells.map((cell) => [cell.textContent, cell.getAttribute("title")])).toEqual([["folder", "object_and_prefix"], ["folder", "prefix"], ["file", "object"]]);
 });

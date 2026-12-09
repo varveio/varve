@@ -35,7 +35,7 @@ it("promises no live read where the button reads the inventory, and names anothe
 it("says what a measurement is in one line, with no coverage badge when complete", () => {
   render(<HeaderLine row={measured()} />);
 
-  expect(line()).toMatch(/^— on disk in 310,442 files · observed .+ ago$/);
+  expect(line()).toMatch(/^— on disk in 310,442 files · refreshed .+ ago$/);
   // The one figure is the space on disk; the length is its hover, under its own name.
   expect(screen.getByText("— on disk").getAttribute("title")).toBe("On disk: unavailable · Apparent size: 41 GiB");
   expect(screen.queryByText(/Partly refreshed|Complete/)).toBeNull();
@@ -44,24 +44,24 @@ it("says what a measurement is in one line, with no coverage badge when complete
 it("shows a partial measurement's figures plain: no bound, reason, tooltip or control on the line", () => {
   const { rerender } = render(<HeaderLine row={measured({ coverage: "truncated", exclusions: { ...none, permission_denied: 17, nested_mount: 3 } })} />);
 
-  expect(line()).toMatch(/^— on disk in 310,442 files · observed .+ ago$/);
+  expect(line()).toMatch(/^— on disk in 310,442 files · refreshed .+ ago$/);
   expect(screen.queryByRole("button")).toBeNull();
   // The figure's hover names its two sizes and nothing of the coverage.
   expect([...document.querySelectorAll("[title]")].map((node) => node.getAttribute("title"))).toEqual(["On disk: unavailable · Apparent size: 41 GiB"]);
   expect(screen.queryByText("Partly refreshed")).toBeNull();
 
   rerender(<HeaderLine row={measured({ coverage: "truncated", observation_source: "inventory", path: "", stats: { bytes: 12 * 1024 ** 3, count: 850, modified_at: null }, exclusions: { ...none, io_error: 18 } })} />);
-  expect(line()).toMatch(/^— on disk in 850 files · observed .+ ago · inventory$/);
+  expect(line()).toMatch(/^— on disk in 850 files · refreshed .+ ago · inventory$/);
   expect(line()).not.toMatch(/could not|\+|at least/);
 });
 
 it("says a Filesystem's two sizes, its space on disk even where its length is unknown, and a Bucket's one size", () => {
   const { rerender } = render(<HeaderLine row={measured({ stats: { bytes: null, allocated_bytes: 4096, count: 3, modified_at: null } })} />);
-  expect(line()).toMatch(/^4\.0 KiB on disk in 3 files · observed .+ ago$/);
+  expect(line()).toMatch(/^4\.0 KiB on disk in 3 files · refreshed .+ ago$/);
   expect(screen.getByText("4.0 KiB on disk").getAttribute("title")).toBe("On disk: 4.0 KiB · Apparent size: —");
 
   rerender(<HeaderLine row={measured({ storage_id: "bk_00000000000000000000" })} />);
-  expect(line()).toMatch(/^41 GiB in 310,442 files · observed .+ ago$/);
+  expect(line()).toMatch(/^41 GiB in 310,442 files · refreshed .+ ago$/);
 });
 
 it("tells once in a read's result what it could not open, its count leading to what is known", async () => {
@@ -102,7 +102,7 @@ it("ends a root line that names no inventory with the way to the one attached", 
   const onToggle = vi.fn();
   render(<HeaderLine listing={{ controls: "details", expanded: false, onToggle }} row={measured({ path: "" })} run={run} />);
 
-  expect(line()).toMatch(/^— on disk in 310,442 files · observed .+ ago · inventory listed .+ ago$/);
+  expect(line()).toMatch(/^— on disk in 310,442 files · refreshed .+ ago · inventory listed .+ ago$/);
   await userEvent.click(screen.getByRole("button", { name: /^inventory listed / }));
   expect(onToggle).toHaveBeenCalledOnce();
 });
@@ -110,7 +110,7 @@ it("ends a root line that names no inventory with the way to the one attached", 
 it("says a missing path was missing, in the same one line", () => {
   render(<HeaderLine row={measured({ kind: "absent", stats: null })} />);
 
-  expect(line()).toMatch(/^Missing when last refreshed · observed .+ ago$/);
+  expect(line()).toMatch(/^Missing when last refreshed · refreshed .+ ago$/);
 });
 
 it("says what the button does when a newer inventory is in use, by the button's label", () => {

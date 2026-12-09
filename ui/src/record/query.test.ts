@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import golden from "../../../api/v1/spec/api/filter-query.golden.json";
 import fileGolden from "../../../api/v1/spec/api/usage-query.golden.json";
-import { BUILTINS, fieldValues, hasMissing, quoteValue, queryReady, queryWords, sizeBytes, tagField, termValues, tokenizeQuery, utf16Offset, valuesTerm, withFieldValues, withMissing, withoutField, withoutToken, withTerms } from "./query";
+import { BUILTINS, fieldValues, hasMissing, orItems, quoteValue, queryReady, queryWords, sizeBytes, sizeText, tagField, termValues, tokenizeQuery, utf16Offset, valuesTerm, withFieldTerms, withFieldValues, withMissing, withoutField, withoutToken, withTerms } from "./query";
 
 type GoldenRow = { query: string; tokens?: Array<{ start: number; end: number; kind: string; field?: string; negated?: boolean }>; error?: { start: number; end: number } };
 
@@ -114,7 +114,7 @@ describe("values", () => {
   });
 
   it("knows a draft that is still waiting for a value", () => {
-    for (const draft of ["env:", "env:prod,", "size:>=", "@n:1..", "\"open", "(a:b"]) expect(queryReady(draft)).toBe(false);
+    for (const draft of ["env:", "env:prod,", "size:>=", "@n:1..", "\"open", "(a:b", "a:1 OR", "a:1 OR ", "a:1 AND", "a:1 (", "a:1 -", "OR"]) expect(queryReady(draft)).toBe(false);
     for (const draft of ["env:prod", "size:>=1GiB", "sigma", "(a:b OR c:d)", ""]) expect(queryReady(draft)).toBe(true);
   });
 });
@@ -155,6 +155,22 @@ describe("splices", () => {
     expect(withoutField("env:prod sigma -env:* env:my-* -env:tmp @env:x", "env")).toBe("sigma -env:tmp @env:x");
   });
 
+  it("puts terms in place of a field's own filters, where the first was, or at the end", () => {
+    expect(withFieldTerms("ext:bam env:prod file_size:>1GiB", "file_size", ["file_size:>=1MiB", "file_size:<64MiB"])).toBe("ext:bam env:prod file_size:>=1MiB file_size:<64MiB");
+    expect(withFieldTerms("modified:>=2026-01-01 ext:bam modified:<2026-02-01", "modified", ["modified:<now-90d"])).toBe("modified:<now-90d ext:bam");
+    expect(withFieldTerms("-ext:* -ext:gz", "ext", ["ext:bam"])).toBe("ext:bam -ext:gz");
+    expect(withFieldTerms("a:1 OR b:2", "env", ["env:prod"])).toBe("(a:1 OR b:2) env:prod");
+  });
+
+  it("lists the items of a top level joined by OR, and nothing for any other", () => {
+    const texts = (text: string) => orItems(text)?.map((token) => text.slice(token.start, token.end));
+    expect(texts("env:prod OR env:dev")).toEqual(["env:prod", "env:dev"]);
+    expect(texts("(a:1 OR a:2) OR b:3")).toEqual(["(a:1 OR a:2)", "b:3"]);
+    expect(texts("(a:1 OR a:2)")).toBeUndefined();
+    expect(texts("a:1 a:2")).toBeUndefined();
+    expect(texts("a:1 OR \"b")).toBeUndefined();
+  });
+
   it("cuts an AND with the term it joined", () => {
     const cut = (text: string, index: number) => withoutToken(text, tokenizeQuery(text).tokens[index]);
     expect(cut("env:prod AND stage:x", 0)).toBe("stage:x");
@@ -176,6 +192,12 @@ describe("splices", () => {
     expect(sizeBytes("1.5K")).toBe(1536);
     expect(sizeBytes("2 KB")).toBe(2000);
     for (const text of ["10gb", "1P", "1.1K", "x"]) expect(sizeBytes(text)).toBeUndefined();
+  });
+
+  it("writes sizes it reads back, in the largest whole binary unit", () => {
+    for (const bytes of [0, 1500, 1024 ** 2, 10 * 1024 ** 3, 3 * 1024 ** 4]) expect(sizeBytes(sizeText(bytes))).toBe(bytes);
+    expect(sizeText(10 * 1024 ** 3)).toBe("10GiB");
+    expect(sizeText(1500)).toBe("1500");
   });
 });
 

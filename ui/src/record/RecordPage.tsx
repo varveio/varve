@@ -1,4 +1,4 @@
-import { Button } from "../components/ui/button";
+import { Button, buttonVariants } from "../components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { LocationLink } from "../components/LocationLink";
@@ -9,26 +9,33 @@ import { APIFailure } from "../api/v1/request";
 import { type Storage, storageListQuery, storageSettings } from "../api/v1/storage";
 import { listColumnChoices, LoadingRows, PathListHeader, PathListRow, pathListStyle, promotedTags, resourceKind, rowColumns, useCompactList, useRowInspector } from "../components/PathList";
 import { useListDisplay } from "../components/ListDisplay";
-import { factLabel, useLinkResolver } from "../attributes/format";
+import { useLinkResolver } from "../attributes/format";
 import { NothingRegisteredInside } from "../explorer/StorageExplorer";
-import { SortMenu, useValueRowKeys, type SortChoice } from "./RecordShortcuts";
-import { ADD_STORAGE_HREF, parseAttributeSort, recordDirectTagFilters, recordHref, recordSort, resourceHref, validRFC3339Instant, withoutFilters, withQuery, type RecordSearch, type RecordSort, type StorageAddress } from "../navigation";
+import { useFeatureKey, useRowKey } from "./RecordShortcuts";
+import { FeaturedKeys } from "./keyOrder";
+import { useStorageDisplay } from "../views/model";
+import { SortMenu } from "./SortMenu";
+import { parseSort, PATH_SORT, sortKey, sortOn, sortParam, type Sort } from "./sort";
+import { ADD_STORAGE_HREF, recordHref, resourceHref, validRFC3339Instant, withoutFilters, withQuery, type RecordSearch, type StorageAddress } from "../navigation";
 import { PathInspector } from "../paths/PathInspector";
 import { copyText } from "../lib/clipboard";
 import { useMediaQuery } from "../lib/use-mobile";
 import { useOverflowsX, useStickyBar } from "../lib/sticky";
-import { compareDisplaySize, RECORD_PAGE, observedStates, querySpan, rowFields, type RecordFilters, type RecordListSort, type RecordQuerySort, type RecordRow, type RefreshState, type RowFields } from "./model";
-import { RecordFilterBar, type MachineChoice } from "./RecordFilterBar";
-import { recordPage, recordKeys } from "./reads";
+import { compareDisplaySize, RECORD_PAGE, rowFields, type RecordFilters, type RecordQuerySort, type RecordRow, type RowFields } from "./model";
+import { MachineSelect, RecordFilterBar, type MachineChoice } from "./RecordFilterBar";
+import { recordPage, recordKeys, scopeCountQuery } from "./reads";
+import { registeredCount, ScopeStrip, type ScopeWhere } from "../location/ScopeStrip";
 import { usePrefetchKeys } from "./useKeys";
 import { ColumnsMenu } from "./ColumnsMenu";
 import { columnsValue, parseColumns } from "./fields";
-import { QueryBar } from "./QueryBar";
+import { QueryBar, type QueryBarHandle, queryFault } from "./QueryBar";
 import { fieldValues, queryWords, tagField, tokenizeQuery, withFieldValues } from "./query";
 import { AllRow, downloadText, rowsCSV } from "./totals";
 import { groupedView, grouping, groupTableQuery, measureToken, withGrouping } from "./group";
 import { GroupByMenu, MeasureSelect } from "./GroupControls";
 import { GroupTable } from "./GroupTable";
+import { NEST_SHOWN, nestBlock, pathInside, useHeldColumns, useNestedList } from "./nest";
+import { NestControl, NestedRow, NestLine } from "./Nested";
 import { BUCKETS, machineFilesystems, storageResource, THIS_MACHINE, useRecordMachine } from "../storage/machines";
 
 const LAST_VISIT_KEY = "varve.record.lastVisitAt";
@@ -45,19 +52,14 @@ function rowKey(row: RowFields) {
   return `${row.storage_id}:${row.path}`;
 }
 
-const sortFields = {
-  files: "files",
-  modified: "modified",
-  observed: "refreshed",
-  path: "path",
-  registered: "registered",
-  size: "file_size",
-} as const satisfies Record<string, RecordQuerySort["field"]>;
-
-/** recordQuerySort is the server's order for a sort of the URL. */
-function recordQuerySort(sort: RecordSort): RecordQuerySort {
-  const field = sort.replace(/-desc$/, "") as keyof typeof sortFields;
-  return { field: sortFields[field], dir: sort.endsWith("-desc") ? "desc" : "asc" };
+/**
+ * recordQuerySort is the server's order for a sort of the URL: a tag by its field in the query, an
+ * attribute as `@KEY`, and size as the space on disk where only Filesystems are listed.
+ */
+function recordQuerySort({ field, dir }: Sort, onDisk: boolean): RecordQuerySort {
+  const on = sortOn(field);
+  if (on === "tag") return { field: tagField(sortKey(field)), dir };
+  return { field: on === "builtin" && field === "size" ? onDisk ? "on_disk" : "file_size" : field, dir };
 }
 
 /** SizeStream is one kind of storage's rows read so far. */
@@ -185,13 +187,6 @@ export type RecordScope = {
   otherMachine?: boolean;
 };
 
-function pathInsideScope(path: string, scope: RecordScope) {
-  if (!scope.path) return path || "/";
-
-  const rest = path.slice(scope.path.length);
-  return rest.replace(/^\//, "") || "/";
-}
-
 function EmptyRecordGuidance() {
   const [copied, setCopied] = useState(false);
 
@@ -225,15 +220,19 @@ function storeVisit(now: number) {
   }
 }
 
-/** useSettledValue returns value once it has stopped changing for delay milliseconds. */
-function useSettledValue<T>(value: T, delay: number) {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(value), delay);
-    return () => window.clearTimeout(timer);
-  }, [delay, value]);
-
-  return settled;
+/**
+ * NoMatch is the list when its filters match nothing: it says so with the query, and offers to clear
+ * the filters or, on a location's page, to search all storage with the same query.
+ */
+function NoMatch({ onClear, query, searchAll }: { onClear(): void; query: string; searchAll?: string }) {
+  return <div className="record-empty">
+    <p className="record-empty-title">No registered paths match</p>
+    {query && <p className="record-empty-query" title={query}>{query}</p>}
+    <div className="record-empty-actions">
+      <Button onClick={onClear} variant="ghost">Clear filters</Button>
+      {searchAll && <LocationLink className={buttonVariants({ variant: "ghost" })} data-slot="button" href={searchAll}>Search all storage</LocationLink>}
+    </div>
+  </div>;
 }
 
 /** RowInspector opens a registered-path row's details, linking to its location when the browser can address it. */
@@ -249,43 +248,6 @@ function RowInspector({ provider, row, ...sheet }: Omit<ComponentProps<typeof Pa
   />;
 }
 
-/** sortNames are each order's words, ascending then descending, beside the path order's own name. */
-const sortNames = {
-  files: ["Fewest files first", "Most files first"],
-  modified: ["Oldest write first", "Newest write first"],
-  observed: ["Least recently observed", "Recently observed"],
-  registered: ["Earliest registered", "Recently registered"],
-  size: ["Smallest first", "Largest first"],
-} as const;
-
-/** listSort is the list order a URL asks: a built-in one, by an attribute, or by path. */
-function listSort(sort: RecordSearch["sort"]): RecordListSort {
-  return recordSort(sort) ?? (parseAttributeSort(sort) ? sort as RecordListSort : "path");
-}
-
-/**
- * attributeSortName names an order by an attribute by its key's last part and an arrow, which
- * suits text and numbers alike; `words` spells the direction for a screen reader.
- */
-function attributeSortName(key: string, dir: "asc" | "desc", words = false) {
-  return `${factLabel(key)}${words ? `, ${dir === "desc" ? "descending" : "ascending"}` : ` ${dir === "desc" ? "\u2193" : "\u2191"}`}`;
-}
-
-/**
- * sortName names a list's order in the Sort menu's words, including one a column header set: the
- * path order is `pathName` (Location across storages, else Path), reversed when descending; an
- * attribute order by its key's last part and an arrow, or the direction in `words`.
- */
-function sortName(sort: RecordListSort, pathName: string, words = false) {
-  const attribute = parseAttributeSort(sort);
-  if (attribute) return attributeSortName(attribute.key, attribute.dir, words);
-  const descending = sort.endsWith("-desc");
-  const field = sort.replace(/-desc$/, "") as keyof typeof sortNames | "path";
-  if (field === "path") return descending ? `${pathName}, reversed` : pathName;
-
-  return sortNames[field][descending ? 1 : 0];
-}
-
 /**
  * RecordMachineScope narrows the whole record to one machine's Filesystems, `storageIDs`, for a
  * machine's page whose route `base` owns the URL; it offers no Machine filter.
@@ -296,11 +258,20 @@ export type RecordMachineScope = { base: string; storageIDs: string[] };
  * RecordPage renders one searchable, filterable, sortable registered-path population: the whole
  * record, one location's (`scope`) or one machine's (`machine`).
  */
-export function RecordPage({ machine: machineScope, now, onPopulationCountChange, scope, search }: { machine?: RecordMachineScope; now: () => number; onPopulationCountChange?(count: number | undefined): void; scope?: RecordScope; search: RecordSearch }) {
+export function RecordPage({ machine: machineScope, now, scope, search, views, where }: {
+  machine?: RecordMachineScope;
+  now: () => number;
+  scope?: RecordScope;
+  search: RecordSearch;
+  /** The storage's pinned views, between the scope strip and the toolbar. */
+  views?: ReactNode;
+  /** Where the list looks, which its scope strip names; the whole record's by default. */
+  where?: ScopeWhere;
+}) {
   const compact = useCompactList();
   // Below 768 px the search bar is too narrow for the full placeholder; its accessible name stays complete.
   const shortPlaceholder = useMediaQuery("(max-width: 767px)");
-  const queryInput = useRef<HTMLInputElement>(null);
+  const queryBar = useRef<QueryBarHandle>(null);
   const queryProblemID = useId();
   const router = useRouter();
   const listHeading = useRef<HTMLHeadingElement>(null);
@@ -310,9 +281,8 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
   const bar = useStickyBar(toolbarElement, toolbarMarker);
   const gridScrolls = useOverflowsX(grid);
   const loadMoreController = useRef<AbortController | undefined>(undefined);
-  // A query applied by Enter or by a control is asked at once; one typed waits for typing to stop.
-  const [entered, setEntered] = useState<string>();
-  const headerSort = listSort(search.sort);
+  const sort = useMemo(() => parseSort(search.sort), [search.sort]);
+  const headerSort = sort ?? PATH_SORT;
   const [pagination, setPagination] = useState<{
     baseUpdatedAt: number;
     items: RowFields[];
@@ -345,59 +315,61 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
   const storageIDs = useMemo(() => scope ? [scope.storageID] : machineScope?.storageIDs ?? machineStorageIDs, [machineScope?.storageIDs, machineStorageIDs, scope]);
   // Until the storage lists load, a machine filter names nothing; record and facet reads wait for them.
   const machineReady = !machineFilter || machineChoice !== undefined;
-  const directTagFilters = useMemo(() => recordDirectTagFilters(search), [search]);
-  const selectedRefresh = useMemo(() => (search.refresh?.split(",").filter(Boolean) ?? []) as RefreshState[], [search.refresh]);
   const query = search.q ?? "";
-  const settledQuery = useSettledValue(query, 250);
-  const serverQuery = entered === query ? query : settledQuery;
   // The list highlights the free text of the query it shows.
-  const terms = useMemo(() => queryWords(serverQuery), [serverQuery]);
+  const terms = useMemo(() => queryWords(query), [query]);
   const machineID = machineChoice?.machineID;
   const chosenFields = useMemo(() => parseColumns(search.cols), [search.cols]);
-  const sortKey = parseAttributeSort(headerSort)?.key;
-  // A list sorted by an attribute shows it, as a last column when no column names it.
-  const fields = useMemo(() => sortKey && !chosenFields.some((field) => field.kind === "attribute" && field.key === sortKey)
-    ? [...chosenFields, { kind: "attribute" as const, key: sortKey }] : chosenFields, [chosenFields, sortKey]);
+  const sortOnKey = sortOn(headerSort.field);
+  const sortedKey = sortOnKey === "builtin" ? undefined : { kind: sortOnKey, key: sortKey(headerSort.field) };
+  // A list sorted by a key shows it, as a last column when no column names it.
+  const fields = useMemo(() => sortedKey && !chosenFields.some((field) => field.kind === sortedKey.kind && field.key === sortedKey.key)
+    ? [...chosenFields, sortedKey] : chosenFields, [chosenFields, sortedKey?.kind, sortedKey?.key]);
   const attributeKeys = useMemo(() => fields.filter((field) => field.kind === "attribute").map((field) => field.key), [fields]);
   const filters = useMemo<RecordFilters>(() => ({
     machineID,
     pathPrefix: scope?.path,
     storageIDs,
-    directTags: directTagFilters,
     // The server reads the query and reads `now` in it once for each request.
-    query: serverQuery || undefined,
-    observed: selectedRefresh.length ? selectedRefresh.map((state) => observedStates[state]) : undefined,
+    query: query || undefined,
     // The list asks only for the attributes its columns show.
     itemAttributes: attributeKeys,
-  }), [attributeKeys, directTagFilters, machineID, scope?.path, selectedRefresh, serverQuery, storageIDs]);
+  }), [attributeKeys, machineID, scope?.path, query, storageIDs]);
   // The rows of tag values are chosen from the whole population here, not the filtered one.
   const scopeFilters = useMemo<RecordFilters>(() => ({ machineID, pathPrefix: scope?.path, storageIDs }), [machineID, scope?.path, storageIDs]);
   // A grouped table reads its own total, the summary of its paths, and no list or rows of values.
-  const valueRowKeys = useValueRowKeys(scopeFilters, machineReady && !compact && !search.group);
+  // On a storage's pages its featured keys lead every list of keys.
+  const storageDisplay = useStorageDisplay(scope?.storageID);
+  const featured = storageDisplay.featuredTags;
+  const valueRowKey = useRowKey(scopeFilters, search.row, featured, machineReady && !compact && !search.group);
+  const featureKey = useFeatureKey(scope?.storageID ?? "", featured);
+  const scopeCount = useQuery({ ...scopeCountQuery(scopeFilters), enabled: machineReady });
+  // A location's page lists its nearest paths level by level where nest=1 asks it and nothing keeps it from it.
+  const nestBlocked = nestBlock(search);
+  const nested = Boolean(scope && search.nest && !nestBlocked);
+  const nestedList = useNestedList(scope?.storageID ?? "", scope?.path ?? "", nested);
   const links = useLinkResolver();
   const listStorages = storageIDs ?? machineChoice?.storageIDs ?? storageItems.map((item) => item.id);
   const hasFilesystems = listStorages.some((id) => resourceKind(id) === "filesystem");
   const hasBuckets = listStorages.some((id) => resourceKind(id) === "bucket");
   // A grouped list measures size by default where an inventory counts the objects under its paths.
   const group = grouping(search, listStorages.some((id) => storageItems.find((item) => item.id === id)?.inventory_id));
-  const sizeSort = headerSort === "size" || headerSort === "size-desc";
+  const sizeSort = headerSort.field === "size";
   const mixedSize = sizeSort && hasFilesystems && hasBuckets;
-  const attributeSort = parseAttributeSort(headerSort);
-  const sorted: RecordQuerySort = attributeSort ? { field: `@${attributeSort.key}`, dir: attributeSort.dir } : recordQuerySort(recordSort(headerSort) ?? "path");
-  const serverSort: RecordQuerySort = sizeSort && hasFilesystems && !hasBuckets ? { ...sorted, field: "on_disk" } : sorted;
+  const serverSort = recordQuerySort(headerSort, hasFilesystems && !hasBuckets);
   const baseKey = recordKeys.page(filters, serverSort);
   const queryKey = mixedSize ? [...baseKey.slice(0, -1), listStorages, baseKey.at(-1)] : baseKey;
   const recordRequestKey = JSON.stringify(queryKey);
   const record = useQuery({
     queryKey,
     queryFn: ({ signal }): Promise<RecordPageResult> => mixedSize ? readMixedSizes(filters, listStorages, serverSort.dir, signal) : recordPage(filters, serverSort, signal),
-    enabled: machineReady && !group && (!sizeSort || storageIDs !== undefined || storage.isSuccess),
+    enabled: machineReady && !group && !nested && (!sizeSort || storageIDs !== undefined || storage.isSuccess),
     placeholderData: (previous, previousQuery) => previousQuery && withoutQuery(previousQuery.queryKey) === withoutQuery(queryKey) ? previous : undefined,
   });
 
   const grouped = useQuery({ ...groupTableQuery(filters, group), enabled: machineReady && Boolean(group) });
-  // What the page counts: the table's paths when grouped, else the list's.
-  const counted = group ? grouped : record;
+  // What the page counts: the table's paths when grouped, the location's when nested, else the list's.
+  const counted = group ? grouped : nested ? scopeCount : record;
 
   // The toolbar's key pickers open on keys already read, asked once the page has its figures.
   usePrefetchKeys(scopeFilters, machineReady && counted.isSuccess);
@@ -414,7 +386,7 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
   const storageByID = new Map(storageItems.map((item) => [item.id, item] as const));
   const paginationIsCurrent = pagination.key === recordRequestKey && pagination.baseUpdatedAt === record.dataUpdatedAt;
   const appendedItems = paginationIsCurrent ? pagination.items : [];
-  const rawRows = [...(record.data?.items.map(rowFields) ?? []), ...appendedItems];
+  const rawRows = nested ? nestedList.rows : [...(record.data?.items.map(rowFields) ?? []), ...appendedItems];
   // A list across storages leads each path with its location; one limited to one storage, by a
   // filter or because the record holds one, does not.
   const showsLocation = !scope && listStorages.length !== 1;
@@ -425,78 +397,47 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
       // A storage's root row is named by its location's last part, with or without the rest.
       return { ...item, ...named, location: showsLocation ? named.location : undefined, rootName: named.location.at(-1)! };
     });
-  const promoted = promotedTags(rows);
+  const promoted = useHeldColumns(promotedTags(rows), nested ? `${scope?.storageID}\u0000${scope?.path}` : undefined);
   const columns = rowColumns(display, showsLocation, promoted, hasFilesystems, fields);
-  const scopeRow = scope?.selfRegistered ? { attributes: scope.attributes, coverage: scope.coverage, description: scope.description, kind: scope.kind, path: scope.path, registeredAt: scope.registeredAt, exact: scope.exact, observedAt: scope.observedAt, stats: scope.stats, tags: scope.tags } : undefined;
   const serverTotal = paginationIsCurrent ? pagination.total : (record.data?.total ?? 0);
-  const total = group ? (grouped.data?.summary?.path_count ?? 0) : serverTotal;
-  // A placeholder page's cursor belongs to the previous search and would be rejected.
-  const nextCursor = record.isPlaceholderData ? null : paginationIsCurrent ? pagination.nextCursor : (record.data?.next_cursor ?? null);
+  const total = group ? (grouped.data?.summary?.path_count ?? 0) : nested ? (scopeCount.data ?? 0) : serverTotal;
+  // A placeholder page's cursor belongs to the previous search and would be rejected; the list's
+  // read kept while nested is not shown.
+  const nextCursor = nested || record.isPlaceholderData ? null : paginationIsCurrent ? pagination.nextCursor : (record.data?.next_cursor ?? null);
   const indexComplete = record.isSuccess && nextCursor === null && rows.length === total;
-  const partialIndex = record.isSuccess && !indexComplete;
+  const partialIndex = !nested && record.isSuccess && !indexComplete;
   const inspector = useRowInspector(rows, rowKey);
-  const pending = (machineReady && counted.isPending) || storage.isPending;
-  const loadError = counted.error || storage.error;
-  const hasAnyFilters = Object.keys(directTagFilters).length > 0 || Boolean(machineFilter || query) || selectedRefresh.length > 0;
+  const pending = (machineReady && counted.isPending) || storage.isPending || nestedList.pending;
+  const loadError = counted.error || storage.error || nestedList.error;
+  const hasAnyFilters = Boolean(machineFilter || query);
   // A query the bar cannot split is not asked, and the bar says why. Otherwise the server's word on
   // the query it was sent: its message, and the part at fault, which the server counts in
-  // characters of the text it was sent, the bar's with the other filters' terms, and the bar in
-  // UTF-16 units of its own text.
-  const barProblem = useMemo(() => tokenizeQuery(serverQuery).problem, [serverQuery]);
+  // characters of the text it was sent and the bar in UTF-16 units.
+  const barProblem = useMemo(() => tokenizeQuery(query).problem, [query]);
   const queryFailure = loadError instanceof APIFailure && loadError.body.details?.field === "filter.query" ? loadError : undefined;
-  const { start: failedStart, end: failedEnd } = queryFailure?.body.details ?? {};
-  const failedSpan = barProblem ? [barProblem.start, barProblem.end] as const
-    : typeof failedStart === "number" && typeof failedEnd === "number" && failedStart >= 0 ? querySpan(filters, failedStart, failedEnd) : undefined;
+  const fault = useMemo(() => queryFault(query, barProblem, queryFailure), [barProblem, query, queryFailure]);
   const emptyRecord = !scope && !pending && !loadError && counted.isSuccess && total === 0 && !hasAnyFilters;
-  // The count beside the search is the server's total; it is left out while the rows are still
-  // those of the previous search.
-  const staleRows = counted.isPlaceholderData || serverQuery !== query;
-  const matchCount = !hasAnyFilters || pending || loadError || staleRows || !counted.isSuccess ? undefined : total;
-
-  // A refused query entered in the bar has its fault selected there, as it stands. One refused
-  // while it is still typed is only marked: a selection would be typed over.
-  useEffect(() => {
-    const input = queryInput.current;
-    if (failedSpan && input && document.activeElement === input && input.value === serverQuery && entered === serverQuery) input.setSelectionRange(failedSpan[0], failedSpan[1]);
-  }, [entered, failedSpan?.[0], failedSpan?.[1], serverQuery]);
-
-  useEffect(() => {
-    onPopulationCountChange?.(pending || loadError || !counted.isSuccess ? undefined : total);
-  }, [loadError, onPopulationCountChange, pending, counted.isSuccess, total]);
+  // The rows are still those of the previous search while the new one is asked.
+  const staleRows = counted.isPlaceholderData;
 
   function focusListHeading() {
     window.requestAnimationFrame(() => {
       const heading = listHeading.current;
       if (!heading) return;
       heading.focus({ preventScroll: true });
-      // The list starts below the sticky toolbar, which covers the top of the page.
-      heading.style.scrollMarginTop = `${toolbarElement?.offsetHeight ?? 0}px`;
+      // The page stays still unless the list's top has scrolled under the sticky toolbar.
+      const toolbarHeight = toolbarElement?.offsetHeight ?? 0;
+      if (heading.getBoundingClientRect().top >= toolbarHeight) return;
+      heading.style.scrollMarginTop = `${toolbarHeight}px`;
       heading.scrollIntoView?.({ block: "start" });
     });
   }
 
-  function navigate(next: RecordSearch, focusList = false) {
-    setEntered(next.q ?? "");
-    return router.navigate({ href: recordHref(next, base) }).then(() => {
+  function navigate(next: RecordSearch, focusList = false, replace = false) {
+    return router.navigate({ href: recordHref(next, base), replace }).then(() => {
       if (!focusList) return;
       focusListHeading();
     });
-  }
-
-  // Starting a search adds one address and each later keystroke replaces it, so Back returns to
-  // the list before the search rather than undoing one letter. Enter asks at once.
-  function applyQuery(text: string, typed: boolean) {
-    const next = withQuery(search, text);
-    if (!typed) setEntered(next.q ?? "");
-    void router.navigate({ href: recordHref(next, base), replace: typed && query !== "" });
-  }
-
-  /** selectQuery focuses the search bar with part of its text selected, as a chip or the server's message points at it. */
-  function selectQuery(start: number, end: number) {
-    const input = queryInput.current;
-    if (!input) return;
-    input.focus();
-    input.setSelectionRange(start, end);
   }
 
   function addTag(key: string, value: string) {
@@ -507,31 +448,20 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
 
   // A read that waits for the machine a filter names is asked again once the lists name it.
   function retryRecord() {
-    if (machineReady) void (group ? grouped : record).refetch();
+    if (nested) nestedList.retry();
+    else if (machineReady) void (group ? grouped : record).refetch();
     if (storage.isError) void storage.refetch();
   }
 
   // The server's path order is by storage, then path, so across storages it is the location's order.
   const pathName = showsLocation ? "Location" : "Path";
-  const sortChoices: SortChoice[] = ([
-    ["path", pathName],
-    ["size-desc", "Largest first"],
-    ["files-desc", "Most files first"],
-    ["modified-desc", "Newest write first"],
-    ["registered-desc", "Recently registered"],
-  ] as const).map(([sort, label]): SortChoice => ({ available: true, label, sort }))
-    // Each attribute column sorts descending from here; the order in use is offered as it is, so it shows checked.
-    .concat(attributeKeys.map((key) => {
-      const dir = headerSort === `a:${key}:asc` ? "asc" : "desc";
-      return { available: true, label: attributeSortName(key, dir), sort: `a:${key}:${dir}` as RecordListSort };
-    }));
 
   function clearFilters() {
     void navigate(withoutFilters(search), true);
   }
 
-  function selectHeaderSort(next: RecordListSort) {
-    void navigate({ ...search, sort: next });
+  function selectSort(next: Sort | undefined) {
+    void navigate({ ...search, sort: sortParam(next) });
   }
 
   async function loadMore() {
@@ -564,23 +494,34 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
     }
   }
 
+  // A refused query keeps the last rows a good one showed, dimmed; the page opened on one has none.
+  const [lastGood, setLastGood] = useState<{ key: string; rows: RecordRow[]; total: number }>();
+  const goodKey = `${recordRequestKey}\u0000${record.dataUpdatedAt}\u0000${rows.length}`;
+  if (!fault && !group && !nested && record.isSuccess && !record.isPlaceholderData && lastGood?.key !== goodKey) setLastGood({ key: goodKey, rows, total });
+  const kept = fault ? lastGood : undefined;
+  const listed = kept?.rows ?? rows;
+  const listedTotal = kept?.total ?? total;
+
   if (emptyRecord) return <EmptyRecordGuidance />;
   if (scope && counted.isSuccess && total === 0 && !hasAnyFilters) {
-    return <NothingRegisteredInside action={{ href: `${scope.base}?view=browse`, label: `Browse this ${resourceKind(scope.storageID) === "bucket" ? "bucket" : "folder"}` }} />;
+    return <NothingRegisteredInside action={{ href: `${scope.base}?view=files`, label: "Open Files" }} />;
   }
 
-  // The bar selects the part at fault in its own text, so the server's character, counted in the text it was sent, is left out.
-  const queryMessage = barProblem?.message ?? queryFailure?.message.replace(/^filter\.query:? /, "").replace(/ \(at character \d+\)$/, "");
-  const queryProblem = queryMessage && <p className="query-problem" id={queryProblemID} role="alert">
-    {failedSpan ? <button type="button" onClick={() => selectQuery(failedSpan[0], failedSpan[1])}>{queryMessage}</button> : queryMessage}
-  </p>;
+  const rowByKey = new Map(rows.map((row) => [rowKey(row), row]));
+  const pathRow = (row: RecordRow, visiblePath: string, nest?: ComponentProps<typeof PathListRow>["nest"]) => <PathListRow columns={columns} links={links} compact={compact} detailsRef={inspector.detailsRef(row)} display={display} linkSearch={scope ? { inventory: search.inventory } : undefined} key={rowKey(row)} nest={nest} onOpen={() => inspector.open(row)} onTag={addTag} row={row} selected={inspector.isSelected(row)} terms={terms} visiblePath={visiblePath} />;
+
+  // A click on the refusal selects the part at fault in the bar.
+  const queryProblem = fault && <p className="query-problem" id={queryProblemID} onClick={() => queryBar.current?.select(fault.start, fault.end)} role="alert">{fault.message}</p>;
 
   // Every loaded row is shown, so the footer says how much of the total that is.
-  const qualification = !pending && !loadError && partialIndex;
+  const qualification = !pending && !loadError && !fault && partialIndex;
   const listMessage = (content: ReactNode, alert = false) => <div className="record-message panel" role={alert ? "alert" : undefined}>{content}</div>;
-  const unreadable = (queryFailure || barProblem) && listMessage(<>The search cannot be read, so no paths are listed. <Button variant="ghost" onClick={() => void navigate(withQuery(search, ""))}>Clear the search</Button></>);
+  const unreadable = fault && listMessage(<>The search cannot be read. <Button variant="ghost" onClick={() => void navigate(withQuery(search, ""))}>Clear the search</Button></>);
+  const canLoadMore = !pending && !loadError && !fault && Boolean(nextCursor);
   // What the list and a grouped table say of a scope or filters that hold no path.
-  const empty = listMessage(<><p>{hasAnyFilters ? <>No paths match these filters. <Button onClick={clearFilters} variant="ghost">Clear all</Button></> : scope ? "Nothing is registered under this path." : "No registered paths yet."}</p>{!hasAnyFilters && !scope && storage.data?.length === 0 && <p>Run <code>{FIRST_FILESYSTEM_COMMAND}</code>, ask your agent to register meaningful output, or use the varve-survey skill for an existing full machine.</p>}</>);
+  const empty = hasAnyFilters
+    ? <NoMatch onClear={clearFilters} query={query} searchAll={scope && recordHref({ q: query }, "/")} />
+    : listMessage(<><p>{scope ? "Nothing is registered under this path." : "No registered paths yet."}</p>{!scope && storage.data?.length === 0 && <p>Run <code>{FIRST_FILESYSTEM_COMMAND}</code>, ask your agent to register meaningful output, or use the varve-survey skill for an existing full machine.</p>}</>);
   const failed = listMessage(<>The registered record could not be loaded. <Button variant="ghost" onClick={retryRecord}>Retry</Button></>, true);
   // A grouped page shows one of these in the table's place, or the table, with placeholder rows while it is read.
   const view = groupedView({
@@ -591,55 +532,73 @@ export function RecordPage({ machine: machineScope, now, onPopulationCountChange
     hasGroups: Boolean(grouped.data?.rows.values.length),
   });
   const groupedMessage = view === "unreadable" ? unreadable : view === "error" ? failed : view === "empty" ? empty : undefined;
-  const canLoadMore = !pending && !loadError && Boolean(nextCursor);
   const inspected = inspector.row ? storageByID.get(inspector.row.storage_id) : undefined;
 
-  return <div data-testid="record-home" className="record-home min-w-0 w-full" style={{ "--record-toolbar-height": `${bar.height}px` } as CSSProperties}>
+  // The strip counts the whole population here and, under a query, how many of it match.
+  const shown = fault ? "Showing the last results" : scopeCount.data === undefined || (query && !counted.isSuccess && !loadError) ? undefined : registeredCount(total, scopeCount.data, Boolean(query) && counted.isSuccess);
+  const strip = <ScopeStrip
+    source="from the record, each as last refreshed"
+    stale={staleRows}
+    what={shown}
+    where={where ?? { text: "In all storage", control: machineGroups && <MachineSelect groups={machineGroups} onNavigate={navigate} search={search} /> }}
+  />;
+
+  return <FeaturedKeys value={featured}><div data-testid="record-home" className="record-home min-w-0 w-full" style={{ "--record-toolbar-height": `${bar.height}px` } as CSSProperties}>
+    {strip}
+    {views}
     <div aria-hidden className="sticky-marker" ref={setToolbarMarker} />
     {/* Outside the grid, which scrolls sideways, so it stays at the top while the list scrolls; edged once stuck. */}
     <div className="record-toolbar" data-stuck={bar.stuck || undefined} ref={setToolbarElement}>
       <RecordFilterBar
-        sortMenu={<>
+        viewControls={<>
           <GroupByMenu filters={filters} group={group} onChange={(rows, across) => void navigate(withGrouping(search, rows, across))} />
           {group
             ? <MeasureSelect filters={filters} measure={group.measure} onChange={(next) => void navigate({ ...search, measure: measureToken(next) })} />
-            : <SortMenu choices={sortChoices} current={sortName(headerSort, pathName)} currentWords={sortName(headerSort, pathName, true)} onSelect={selectHeaderSort} selected={headerSort} />}
+            : <SortMenu fields={fields} filters={filters} onSort={selectSort} pathName={pathName} sort={sort} />}
         </>}
-        valueRowKeys={group ? [] : valueRowKeys}
+        rowKey={group ? undefined : valueRowKey}
+        featureRowKey={scope && storageDisplay.registered && valueRowKey.key !== featured[0] ? featureKey : undefined}
         columnsMenu={group ? null : <ColumnsMenu builtins={listColumnChoices(promoted, hasFilesystems)} display={display} fields={chosenFields} filters={filters} onDisplayChange={setDisplay}
           onExport={rows.length ? () => downloadText("registered-paths.csv", rowsCSV(rows, fields)) : undefined}
           onFieldsChange={(next) => void navigate({ ...search, cols: columnsValue(next) })} />}
-        filters={filters} machineGroups={machineGroups} onNavigate={navigate} onSelectQuery={selectQuery} previousVisitAt={previousVisitAt} queryProblem={queryProblem} scopeRow={scopeRow} search={search}
-        searchField={<>
-          <QueryBar describedBy={queryProblem ? queryProblemID : undefined} inputRef={queryInput} invalid={Boolean(queryProblem)} onApply={applyQuery} query={query} short={shortPlaceholder} />
-          <span aria-live="polite" className="record-match-count">{matchCount === undefined ? "" : `${matchCount.toLocaleString()} ${matchCount === 1 ? "path" : "paths"}`}</span>
-        </>}
+        layout={scope && <NestControl blocked={nestBlocked} nested={Boolean(search.nest)} onChange={(nest) => void navigate({ ...search, nest: nest ? 1 : undefined })} />}
+        // Nested asked and kept from showing says how the list is shown instead, until what keeps it is cleared.
+        layoutNote={search.nest && nestBlocked && <>{NEST_SHOWN[nestBlocked]}{nestBlocked === "sort" && <>
+          <span aria-hidden>·</span><Button onClick={() => void navigate({ ...search, sort: undefined })} size="xs" variant="ghost">Sort by path</Button>
+        </>}</>}
+        filters={filters} onNavigate={navigate} previousVisitAt={previousVisitAt} queryProblem={queryProblem} search={search}
+        searchField={(edit) => <QueryBar {...edit} describedBy={fault ? queryProblemID : undefined} fault={fault} onApply={(text, { replace }) => void navigate(withQuery(search, text), false, replace)} previousVisitAt={previousVisitAt} query={query} ref={queryBar} short={shortPlaceholder} />}
       />
     </div>
     {group ? groupedMessage ?? <GroupTable answer={grouped} basis={hasFilesystems && !hasBuckets ? "allocated" : "length"} group={group} loading={view === "loading"} hrefFor={(next) => recordHref(next, base)} search={search} />
       // The column headings stick under the toolbar while the list fits; a list wider than the page scrolls sideways instead.
       : <section aria-labelledby="registered-paths-heading" data-testid="record-grid" className="path-list-grid" data-scrolls={gridScrolls || undefined} ref={setGrid} style={pathListStyle(columns)}>
-      <div data-testid="record-list-panel" className="path-subgrid path-list-panel">
+      <div aria-busy={kept || staleRows ? true : undefined} data-testid="record-list-panel" className="path-subgrid path-list-panel" data-stale={kept || staleRows ? "" : undefined}>
         <h2 className="visually-hidden" id="registered-paths-heading" ref={listHeading} tabIndex={-1}>Registered paths</h2>
-        <PathListHeader bandProps={{ "data-has-next-page": Boolean(nextCursor), "data-loaded-count": rows.length, "data-testid": "record-header-band", "data-total": total }} columns={columns} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} sort={{ disabled: () => false, onSelect: selectHeaderSort, selected: headerSort }} />
-        {pending ? <LoadingRows display={display} />
-          : unreadable ? unreadable
-          : loadError ? failed
-            : rows.length === 0 ? empty
-              : <><AllRow columns={columns} filters={filters} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} total={total} />
+        <PathListHeader bandProps={{ "data-has-next-page": Boolean(nextCursor), "data-loaded-count": rows.length, "data-testid": "record-header-band", "data-total": total }} columns={columns} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} sort={{ onSelect: selectSort, selected: sort }} />
+        {unreadable && !kept ? unreadable
+          : pending && !kept ? <LoadingRows display={display} />
+          : loadError && !kept ? failed
+            : listed.length === 0 ? empty
+              : <><AllRow columns={columns} filters={filters} kind={hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" : "bucket" : undefined} total={listedTotal} />
                 <ul aria-label="Registered path list" className="path-subgrid m-0 p-0">
-                  {rows.map((row) => <PathListRow columns={columns} links={links} compact={compact} detailsRef={inspector.detailsRef(row)} display={display} linkSearch={scope ? { inventory: search.inventory, view: "browse" } : undefined} key={rowKey(row)} onOpen={() => inspector.open(row)} onTag={addTag} row={row} selected={inspector.isSelected(row)} terms={terms} visiblePath={scope ? pathInsideScope(row.path, scope) : row.path || row.rootName || row.storageName} />)}
+                  {nested ? nestedList.items.map((item) => {
+                    if (item.kind !== "row") return <NestLine item={item} key={`${item.kind}:${item.path}`} location={scope?.path ?? ""} onMore={() => nestedList.loadMore(item.path)} onRetry={() => nestedList.retry(item.path)} />;
+                    const row = rowByKey.get(rowKey(item.row))!;
+                    // A nested row shows its path from its parent row's, the folders skipped between them dim.
+                    return <NestedRow item={item} key={rowKey(row)} location={scope?.path ?? ""} onToggle={(open) => nestedList.toggle(row.path, open)}>{(nest) => pathRow(row, pathInside(row.path, item.parent), nest)}</NestedRow>;
+                  }) : listed.map((row) => pathRow(row, scope ? pathInside(row.path, scope.path) : row.path || row.rootName || row.storageName))}
                 </ul></>}
       </div>
       {(qualification || canLoadMore || loadMoreError) && <div className="record-qualification">
         {(qualification || canLoadMore) && <p className="record-count">
           {qualification && <span aria-live="polite">{`Showing ${rows.length.toLocaleString()} of ${total.toLocaleString()}`}</span>}
           {qualification && canLoadMore && <span aria-hidden>·</span>}
-          {canLoadMore && <Button variant="ghost" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Loading…" : "Load more"}</Button>}
+          {canLoadMore && <Button variant="ghost" size="sm" disabled={loadingMore} focusableWhenDisabled onClick={() => void loadMore()}>{loadingMore ? "Loading…" : "Load more"}</Button>}
         </p>}
         {loadMoreError && <p className="notice notice-error" role="alert">More registered paths could not be loaded. Try again.</p>}
       </div>}
     </section>}
     {inspector.row && <RowInspector {...inspector.sheet} capabilities={INSPECTOR_CAPABILITIES} filesystems={machineItems.flatMap((machine) => machineFilesystems(storageItems, machine))} provider={inspected && inspected.kind === "bucket" ? storageResource(inspected, machineItems, own.machine).provider : undefined} row={inspector.row} />}
-  </div>;
+  </div></FeaturedKeys>;
 }

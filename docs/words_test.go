@@ -42,6 +42,12 @@ func TestGlossaryWords(t *testing.T) {
 			t.Fatalf("glossary.md: expected a word and its replacement in %q", row)
 		}
 		word := strings.Trim(strings.TrimSpace(cells[1]), "`")
+		// A word in bold is a name in the UI, such as a tab's; only its bold spelling is checked,
+		// so the ordinary word stays free.
+		if name, ok := strings.CutPrefix(word, "**"); ok && strings.HasSuffix(name, "**") {
+			rules = append(rules, rule{regexp.MustCompile(regexp.QuoteMeta(word)), strings.TrimSpace(cells[2])})
+			continue
+		}
 		pattern := strings.Join(strings.Fields(regexp.QuoteMeta(word)), `\s+`)
 		switch {
 		case strings.HasSuffix(word, "y"):

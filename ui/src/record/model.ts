@@ -2,14 +2,17 @@ import { observationOf, type Path } from "../api/v1/paths";
 import type { PathQuery } from "../api/v1/query";
 import type { components } from "../api/v1.gen";
 import type { PathListRowData } from "../components/PathList";
-import { recordDirectTagFilters, recordStorageIDs, type AttributeSort, type RecordSearch, type RecordSort, type StorageAddress } from "../navigation";
-import { tagField, termsMove, tokenizeQuery, utf16Offset, valuesTerm, withoutField, withTerm } from "./query";
+import { recordStorageIDs, type RecordSearch, type StorageAddress } from "../navigation";
+import { byKey } from "./keyOrder";
+import type { Sort } from "./sort";
+import { tagField, tokenizeQuery, withoutField } from "./query";
 
 type PathFilter = NonNullable<PathQuery["filter"]>;
 
 type PathSort = components["schemas"]["PathSort"];
 
-type PathGroup = components["schemas"]["PathGroup"];
+/** PathGroup is one tag key's values among the paths a query matched. */
+export type PathGroup = components["schemas"]["PathGroup"];
 
 /** PathGroupValue is one value of a grouped tag key: the paths that have it, and their figures added up. */
 export type PathGroupValue = components["schemas"]["PathGroupValue"];
@@ -28,23 +31,6 @@ export type RowFields = Pick<PathListRowData, "attributes" | "coverage" | "descr
 
 /** RecordRow is a listed path with its storage's identity; rootName names a storage's root row. */
 export type RecordRow = PathListRowData & { rootName?: string; selectorRef: StorageAddress };
-/** RecordListSort is a list order: a built-in one, or by an attribute. */
-export type RecordListSort = RecordSort | AttributeSort;
-export type RefreshState = "unrefreshed" | "missing" | "partial" | "full";
-
-/** ScopeRow is the location's own registration, which an `under_path` query includes. */
-export type ScopeRow = {
-  attributes?: RowFields["attributes"];
-  coverage?: RowFields["coverage"];
-  description?: string | null;
-  kind?: RowFields["kind"];
-  path: string;
-  registeredAt?: string | null;
-  exact?: RowFields["exact"];
-  observedAt?: string | null;
-  stats?: RowFields["stats"];
-  tags?: RowFields["tags"];
-};
 
 /**
  * RecordFilters is what the record page filters by, from its URL and its scope. `storageIDs` and
@@ -52,14 +38,10 @@ export type ScopeRow = {
  * matches nothing.
  */
 export type RecordFilters = {
-  /** Refresh states to admit, OR within the list. */
-  observed?: Array<"never" | "absent" | "truncated" | "full">;
   machineID?: string;
   /** The location the paths are under; "" for a storage's root, whose own row is left out as a location's is. */
   pathPrefix?: string;
   storageIDs?: string[];
-  /** Values set directly on each matching registered path. */
-  directTags?: Record<string, string[]>;
   /** The query, in Varve's search syntax (`PathFilter.query`). */
   query?: string;
   /** The attributes each listed path returns (projection); they never narrow the paths. Absent returns all. */
@@ -69,33 +51,24 @@ export type RecordFilters = {
 /** RecordQuerySort is the order the server gives the list: a field as the query names it, `@KEY` for an attribute. */
 export type RecordQuerySort = { field: PathSort; dir: "asc" | "desc" };
 
-/** primaryTagKeys rank first in row tags and in the filter picker. */
-export const primaryTagKeys = ["project", "kind", "lifecycle"] as const;
-export const refreshChoices: Array<{ label: string; value: RefreshState }> = [
-  { label: "Not refreshed yet", value: "unrefreshed" },
-  { label: "Missing when last refreshed", value: "missing" },
-  { label: "Partly refreshed", value: "partial" },
-  { label: "Fully refreshed", value: "full" },
+/** refreshChoices are the words of a `refresh:` term, in the query's order, and their labels. */
+export const refreshChoices = [
+  { label: "Never refreshed", value: "never" },
+  { label: "Absent", value: "absent" },
+  { label: "Truncated", value: "truncated" },
+  { label: "Full", value: "full" },
 ];
-
-/** observedStates maps the picker's refresh states to the query's observed filter. */
-export const observedStates = { full: "full", missing: "absent", partial: "truncated", unrefreshed: "never" } as const satisfies Record<RefreshState, NonNullable<RecordFilters["observed"]>[number]>;
 
 /**
  * pathFilter is the query's filter for these filters, leaving out one tag key's own conditions
  * from the query text as a grouped count of that key does, so its other values are counted too.
- * The direct tags and refresh states go into the text as terms. It is null when the filters match
- * nothing, as an empty storage list does, or when the text cannot be split, as one ending in a lone
+ * It is null when the filters match nothing, as an empty storage list does, or when the text cannot be split, as one ending in a lone
  * `\` cannot, so nothing is asked.
  */
 export function pathFilter(filters: RecordFilters, omittedKey?: string): PathFilter | null {
   if (filters.storageIDs?.length === 0 || (filters.query && tokenizeQuery(filters.query).problem)) return null;
 
-  let query = filters.query && omittedKey !== undefined ? withoutField(filters.query, tagField(omittedKey)) : filters.query ?? "";
-  for (const [key, values] of Object.entries(filters.directTags ?? {})) {
-    if (values.length) query = withTerm(query, valuesTerm(`direct:${tagField(key)}`, values));
-  }
-  if (filters.observed?.length) query = withTerm(query, `refresh:${filters.observed.join(",")}`);
+  const query = filters.query && omittedKey !== undefined ? withoutField(filters.query, tagField(omittedKey)) : filters.query ?? "";
   const filter: PathFilter = {
     storage_ids: filters.storageIDs,
     under_path: filters.pathPrefix && filters.storageIDs?.length === 1 ? filters.pathPrefix : undefined,
@@ -107,25 +80,12 @@ export function pathFilter(filters: RecordFilters, omittedKey?: string): PathFil
 }
 
 /**
- * querySpan is the part of the filters' own query text, in UTF-16 units, at characters `start` to
- * `end` of the text pathFilter asks; undefined when that part is not in the filters' text, as one in
- * a direct tag's or refresh state's term is not.
- */
-export function querySpan(filters: RecordFilters, start: number, end: number) {
-  const text = filters.query ?? "";
-  const asked = pathFilter(filters)?.query ?? "";
-  const moved = asked === text ? 0 : termsMove(text);
-  const span = [utf16Offset(asked, start) - moved, utf16Offset(asked, end) - moved] as const;
-  return span[0] >= 0 && span[1] <= text.length ? span : undefined;
-}
-
-/**
  * insideFilter is pathFilter's filter for the paths inside the filters' location alone, never the
  * location's own row, which the list leaves out (`strictly_under`). Its figures would otherwise
  * stand for everything under it, so a summary, a grouping or a key list adds up what the list shows.
  */
-export function insideFilter(filters: RecordFilters): PathFilter | null {
-  const filter = pathFilter(filters);
+export function insideFilter(filters: RecordFilters, omittedKey?: string): PathFilter | null {
+  const filter = pathFilter(filters, omittedKey);
   return filter && filters.pathPrefix !== undefined && filters.storageIDs?.length === 1 ? { ...filter, under_path: filters.pathPrefix, strictly_under: true } : filter;
 }
 
@@ -145,24 +105,15 @@ export function recordPathQuery(filters: RecordFilters, sort: RecordQuerySort, c
 }
 
 /**
- * TagGroup is one tag key's values among the filtered paths, with the first of those paths in path
- * order from the same answer when `tagGroupQuery` asked it, and null otherwise.
- */
-export type TagGroup = PathGroup & { first: Path | null };
-
-/**
- * tagGroupQuery asks one tag key's values among the filtered paths, by path count or by size. When
- * the filters name one storage, as a location's do, it also asks the first of those paths in path
- * order, which is the location's own row when the filters match it.
+ * tagGroupQuery asks one tag key's values among the filtered paths inside the location, by path
+ * count or by size: the paths the list shows, never the location's own row, so a value's count is
+ * what choosing it lists.
  */
 export function tagGroupQuery(filters: RecordFilters, key: string, sort: "size" | "count", limit: number): PathQuery | null {
-  const filter = pathFilter(filters, key);
+  const filter = insideFilter(filters, key);
   if (!filter) return null;
 
-  const group = { group_by: [key], group_sort: sort === "size" ? "file_size" as const : "paths" as const, group_limit: limit };
-  if (filter.storage_ids?.length !== 1) return { filter, include: ["groups"], ...group };
-
-  return { filter, include: ["groups", "items"], sort: "path", direction: "asc", limit: 1, ...group };
+  return { filter, include: ["groups"], group_by: [key], group_sort: sort === "size" ? "file_size" : "paths", group_limit: limit };
 }
 
 /**
@@ -201,31 +152,26 @@ export function rowFields(path: Path): RowFields {
  */
 export type WindowChoice = { label: string; match: string };
 
+/**
+ * windows names relative time windows in one wording for every time field: `>=now-7d` is
+ * `In the last 7 days`, `<now-365d` is `More than 1 year ago`.
+ */
+function windows(...matches: string[]): WindowChoice[] {
+  return matches.map((match) => {
+    const [, newer, count, unit] = /^(>=|<)now-(\d+)([hd])$/.exec(match)!;
+    const span = unit === "d" && count === "365" ? "1 year" : `${count} ${unit === "h" ? "hours" : "days"}`;
+    return { label: newer === ">=" ? `In the last ${span}` : `More than ${span} ago`, match };
+  });
+}
+
 /** registeredPresetChoices are the relative registration windows. */
-export const registeredPresetChoices: WindowChoice[] = [
-  { label: "Last 24 hours", match: ">=now-24h" },
-  { label: "Last 7 days", match: ">=now-7d" },
-  { label: "Last 30 days", match: ">=now-30d" },
-];
+export const registeredPresetChoices = windows(">=now-24h", ">=now-7d", ">=now-30d");
 
 /** refreshedPresetChoices are the relative evidence-time windows: recent, then stale. */
-export const refreshedPresetChoices: WindowChoice[] = [
-  { label: "Within 24 hours", match: ">=now-24h" },
-  { label: "Within 7 days", match: ">=now-7d" },
-  { label: "More than 7 days ago", match: "<now-7d" },
-  { label: "More than 30 days ago", match: "<now-30d" },
-  { label: "More than 90 days ago", match: "<now-90d" },
-];
+export const refreshedPresetChoices = windows(">=now-24h", ">=now-7d", "<now-7d", "<now-30d", "<now-90d");
 
 /** modifiedPresetChoices are the relative newest-modification windows: recent, then stale. */
-export const modifiedPresetChoices: WindowChoice[] = [
-  { label: "Within 7 days", match: ">=now-7d" },
-  { label: "Within 30 days", match: ">=now-30d" },
-  { label: "More than 30 days ago", match: "<now-30d" },
-  { label: "More than 90 days ago", match: "<now-90d" },
-  { label: "More than 180 days ago", match: "<now-180d" },
-  { label: "More than a year ago", match: "<now-365d" },
-];
+export const modifiedPresetChoices = windows(">=now-7d", ">=now-30d", "<now-30d", "<now-90d", "<now-180d", "<now-365d");
 
 const kibibyte = 1024;
 const gibibyte = kibibyte ** 3;
@@ -241,114 +187,19 @@ export const sizePresetChoices: Array<{ label: string; range: SizeRange }> = [
   { label: "Under 1 MiB", range: { lt: kibibyte ** 2 } },
 ];
 
-const axisOrder = ["kind", ...primaryTagKeys.filter((key) => key !== "kind")];
-
-/** activeRecordFilterCount counts the filters a URL holds: each item of its query, and each structured value. */
+/** activeRecordFilterCount counts the filters a URL holds: each item of its query, each storage, its path and its machine. */
 export function activeRecordFilterCount(search: RecordSearch) {
-  const directTags = recordDirectTagFilters(search);
-  const storageIDs = recordStorageIDs(search) ?? [];
-  const refresh = search.refresh?.split(",").filter(Boolean) ?? [];
-
   return tokenizeQuery(search.q ?? "").tokens.length
-    + Object.values(directTags).reduce((count, values) => count + values.length, 0)
-    + storageIDs.length
+    + (recordStorageIDs(search)?.length ?? 0)
     + (search.path ? 1 : 0)
-    + (search.machine ? 1 : 0)
-    + refresh.length;
+    + (search.machine ? 1 : 0);
 }
 
-function tagRank(key: string) {
-  const index = axisOrder.indexOf(key);
-  return index < 0 ? axisOrder.length : index;
-}
-
-/** rankTagKeys orders filterable keys: primary keys first, then alphabetical. */
-export function rankTagKeys(keys: string[]) {
-  const primary: readonly string[] = primaryTagKeys;
-  const rank = (key: string) => primary.includes(key) ? primary.indexOf(key) : primary.length;
-
-  return [...keys].sort((left, right) => rank(left) - rank(right) || left.localeCompare(right));
-}
-
-/**
- * withoutScopeRow removes the location's own row from one tag key's grouped values. The row is the
- * group's first path when that path is `scope`'s: the server matched it under the filters and
- * added it as that same answer found it, which the cached `scope` may no longer be, so `scope`
- * only names the path and `_filters` is not read. Without that row nothing comes off.
- *
- * Under the `subtree` rule a measured row added its figure, as the server's `figureOf` reads it:
- * its exact entry for a file or object and its subtree otherwise. A Bucket object whose key does
- * not end in `/` is no other path's parent, so its entry comes off exactly. Any other measured
- * row stood in for the figures of the paths below it with its value, so what is left of the value
- * is not known and its figures become null. A truncated row and an unobserved row each counted
- * once, and those come off too. Under `partition` the inventory contribution and coverage of
- * this row are unknown. The remaining path count and any fully counted zero size are exact.
- */
-export function withoutScopeRow(group: TagGroup, scope: ScopeRow, _filters: RecordFilters, key: string) {
-  if (!group.first || group.first.path !== scope.path) return group.values;
-
-  const row = rowFields(group.first);
-  const own = row.tags?.[key]?.value ?? null;
-  if (group.basis === "partition") {
-    return group.values.flatMap((value) => {
-      if (value.value !== own) return [value];
-      if (value.path_count === 1) return [];
-
-      const fullyCounted = value.unobserved_count === 0 && value.truncated_count === 0;
-      return [{
-        ...value,
-        ...unknownFigures,
-        size_bytes: fullyCounted && value.size_bytes === 0 ? 0 : null,
-        allocated_bytes: fullyCounted && value.allocated_bytes === 0 ? 0 : null,
-        path_count: value.path_count - 1,
-        estimated_storage_cost: null,
-        truncated_count: 0,
-        unobserved_count: 0,
-        cost_unknown_count: 0,
-        oldest_observed_at: null,
-        newest_observed_at: null,
-      }];
-    });
-  }
-
-  const unobserved = row.kind === null;
-  const entry = row.kind === "file" || row.kind === "object";
-  const measured = !unobserved && (entry ? row.exact : row.stats) !== null;
-  const leaf = row.kind === "object" && !row.path.endsWith("/");
-  return group.values
-    .map((value) => value.value === own ? {
-      ...value,
-      ...(measured ? (leaf ? withoutEntry(value, row.exact!) : unknownFigures) : {}),
-      path_count: value.path_count - 1,
-      truncated_count: !unobserved && row.coverage === "truncated" ? Math.max(0, value.truncated_count - 1) : value.truncated_count,
-      unobserved_count: unobserved ? Math.max(0, value.unobserved_count - 1) : value.unobserved_count,
-    } : value)
-    .filter((value) => value.path_count > 0);
-}
-
-const unknownFigures = { file_count: null, size_bytes: null, allocated_bytes: null, last_modified_at: null };
-
-// withoutEntry takes one object's entry off a value's figures. A figure the entry may have
-// decided, such as the newest time or an allocation the row does not carry, becomes null, and
-// all figures do when no other path added one.
-function withoutEntry(value: PathGroupValue, exact: NonNullable<RowFields["exact"]>) {
-  if (value.file_count === null || value.file_count <= 1) return unknownFigures;
-
-  const files = value.file_count - 1;
-
-  const newest = value.last_modified_at;
-  const decidedNewest = exact.modified_at !== null && (typeof newest !== "string" || Date.parse(exact.modified_at) >= Date.parse(newest));
-  return {
-    file_count: files,
-    size_bytes: value.size_bytes === null || exact.bytes === null ? null : value.size_bytes - exact.bytes,
-    allocated_bytes: null,
-    last_modified_at: decidedNewest ? null : newest,
-  };
-}
-
-export function rowTags(row: Pick<RowFields, "tags">) {
+/** rowTags lists a row's tags, the featured keys first in their order, then the rest by key. */
+export function rowTags(row: Pick<RowFields, "tags">, featured: string[] = []) {
+  const rank = (key: string) => featured.includes(key) ? featured.indexOf(key) : featured.length;
   return Object.entries(row.tags ?? {})
-    .sort(([left], [right]) => tagRank(left) - tagRank(right) || left.localeCompare(right))
+    .sort(([left], [right]) => rank(left) - rank(right) || byKey(left, right))
     .map(([key, tag]) => ({
       key,
       value: tag.value,
@@ -364,7 +215,7 @@ export function rowSize(row: Partial<Pick<RowFields, "exact" | "kind" | "stats">
   return null;
 }
 
-/** rowDisplaySize is the size shown in Browse and Record. */
+/** rowDisplaySize is the size shown in Files and Record. */
 export function rowDisplaySize(row: Pick<RowFields, "storage_id" | "kind" | "exact" | "stats">) {
   if (row.storage_id.toLowerCase().startsWith("bk_")) return rowSize(row);
   if (row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix") return row.stats?.allocated_bytes ?? null;
@@ -434,16 +285,16 @@ export function compareDisplaySize(left: RowFields, right: RowFields, descending
   return left.storage_id < right.storage_id ? -1 : left.storage_id > right.storage_id ? 1 : 0;
 }
 
-export function sortRows(rows: RecordRow[], sort: RecordListSort | undefined) {
-  const selected = sort ?? "path";
-  const descending = selected.endsWith("-desc");
-  const field = selected.replace(/-desc$/, "");
+/** sortRows orders rows by a built-in field as the server does; any other field orders them by path. */
+export function sortRows(rows: RecordRow[], sort: Sort | undefined) {
+  const { field, dir } = sort ?? { field: "path", dir: "asc" };
+  const descending = dir === "desc";
 
   return [...rows].sort((left, right) => {
     let compared = 0;
     if (field === "size") compared = compareNullable(rowDisplaySize(left), rowDisplaySize(right), descending);
     if (field === "files") compared = compareNullable(rowFiles(left), rowFiles(right), descending);
-    if (field === "observed") {
+    if (field === "refreshed") {
       const leftObserved = left.observed_at ? new Date(left.observed_at).valueOf() : null;
       const rightObserved = right.observed_at ? new Date(right.observed_at).valueOf() : null;
       compared = compareNullable(leftObserved, rightObserved, descending);

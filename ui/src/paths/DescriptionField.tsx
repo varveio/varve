@@ -7,6 +7,7 @@ import { pathKeys, updatePath } from "../api/v1/paths";
 import { EditorActions } from "./MetadataForm";
 import { useReportOpenEditor } from "./openEditors";
 import { applyPathWrite } from "./pathMetadataCache";
+import { sentence } from "../lib/utils";
 
 /**
  * Save is how an editor writes one edit: the key of its mutations, and the write, which resolves
@@ -129,7 +130,7 @@ export function DescriptionField(props: {
           }
         }}
       />
-      {mutation.error && <Notice id={errorID} kind="error">{mutation.error.message}</Notice>}
+      {mutation.error && <Notice id={errorID} kind="error">{sentence(mutation.error.message)}</Notice>}
       <EditorActions busy={pending} canSave cancelLabel="Cancel description edit" onCancel={cancel} onSave={save} saveLabel="Save description" />
     </div> : canEdit ? <button
       type="button"

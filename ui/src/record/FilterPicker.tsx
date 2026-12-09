@@ -8,25 +8,27 @@ import { BELOW_TRIGGER, Popover, PopoverContent } from "../components/ui/popover
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { descending, sizeLabel } from "../overview/cost";
-import { recordDirectTagFilters, withQuery, withRecordDirectTags, type RecordSearch } from "../navigation";
-import { modifiedPresetChoices, refreshChoices, refreshedPresetChoices, registeredPresetChoices, sizePresetChoices, withoutScopeRow, type PathGroupValue, type RecordFilters, type RefreshState, type ScopeRow, type SizeRange, type WindowChoice } from "./model";
+import { withQuery, type RecordSearch } from "../navigation";
+import { modifiedPresetChoices, refreshChoices, refreshedPresetChoices, registeredPresetChoices, sizePresetChoices, type PathGroupValue, type RecordFilters, type SizeRange, type WindowChoice } from "./model";
 import { KeyPicker, type KeyOption } from "./KeyPicker";
 import { recordKeys, tagGroupReadQuery } from "./reads";
 import { attributeKeysQuery, useKeys } from "./useKeys";
 import { queryPaths } from "../api/v1/query";
 import { formatAttribute, formatAttributeBound, parseAttributeBound, type BoundInput } from "../attributes/format";
 import { numberText } from "./fields";
+import { utcTime } from "../paths/RelativeTime";
 import { pathFilter } from "./model";
-import { sizeBytes, fieldTerms, fieldValues, hasMissing, plainTerm, presenceTerm, quoteValue, sizeText, tagField, termValues, tokenizeQuery, withFieldValues, withMissing, withTerm, withTerms, type TermToken } from "./query";
+import { sizeBytes, fieldTerms, fieldValues, hasMissing, plainTerm, presenceTerm, quoteValue, sizeText, tagField, termValues, tokenizeQuery, withFieldValues, withMissing, withoutField, withTerm, withTerms, type TermToken } from "./query";
 
 /** FilterStep is the picker's page: the key list, one tag key's values, or one path filter. */
 export type FilterStep = { kind: "keys" } | { kind: "tag"; key: string; direct?: boolean } | { kind: "attribute"; key: string } | { kind: PathFilterKind };
 
 type PathFilterKind = "registered" | "refreshed" | "modified" | "refresh" | "size";
 
-const pathFilterKinds: PathFilterKind[] = ["registered", "refreshed", "modified", "refresh", "size"];
+// In the Sort menu's order of the same fields; Refresh state follows Refreshed.
+const pathFilterKinds: PathFilterKind[] = ["size", "modified", "registered", "refreshed", "refresh"];
 
-const keyOptionLabels = { registered: "Registered", refreshed: "Observed", modified: "Modified", refresh: "Refresh state", size: "Size" } as const satisfies Record<PathFilterKind, string>;
+const keyOptionLabels = { registered: "Registered", refreshed: "Refreshed", modified: "Modified", refresh: "Refresh state", size: "Size" } as const satisfies Record<PathFilterKind, string>;
 
 type ValueOption = { count?: number; disabledReason?: string; label: string; size?: string; value: string | null };
 
@@ -52,8 +54,6 @@ type FilterPickerProps = {
   onStepChange(step: FilterStep): void;
   /** This browser's previous visit to the record home, when known. */
   previousVisitAt?: string;
-  /** The location's own registration, when the server population includes it. */
-  scopeRow?: ScopeRow;
   search: RecordSearch;
   step: FilterStep | null;
 };
@@ -67,20 +67,16 @@ function KeyStep({ filters, onEscape, onSelect, search }: { filters: RecordFilte
   const keys = useKeys(filters);
   const terms = tokenizeQuery(search.q ?? "").tokens.filter((token) => token.kind === "term");
   const count = (field: string) => fieldTerms(terms, field).length;
-  const selectedDirectTags = recordDirectTagFilters(search);
-  const selectedRefresh = search.refresh?.split(",").filter(Boolean) ?? [];
-  const selected = (option: KeyOption) => option.kind === "field"
-    ? option.key === "refresh" ? selectedRefresh.length : count(option.key)
+  const selected = (option: KeyOption) => option.kind === "field" ? count(option.key)
     : option.kind === "attribute" ? count(`@${option.key}`)
-    : count(tagField(option.key)) + (selectedDirectTags[option.key]?.length ?? 0);
+    : count(tagField(option.key)) + count(`direct:${tagField(option.key)}`);
   // The keys the query names are offered even when the keys read do not hold them.
-  // A direct tag's key is offered by the direct tags the search selects.
-  const named = terms.flatMap((token): Array<{ kind: "tag" | "attribute"; key: string }> => token.direct || token.on === "builtin" ? [] : [{ kind: token.on, key: token.key }]);
+  const named = terms.flatMap((token): Array<{ kind: "tag" | "attribute"; key: string }> => token.on === "builtin" ? [] : [{ kind: token.on, key: token.key }]);
 
   // Path filters lead: their list is short and fixed, while tag keys can run long.
   return <KeyPicker
-    fields={{ label: "Fields", items: pathFilterKinds.map((kind) => ({ kind: "field", key: kind, label: keyOptionLabels[kind] })) }}
-    include={[...named, ...Object.keys(selectedDirectTags).map((key) => ({ kind: "tag" as const, key }))]}
+    fields={[{ label: "Fields", items: pathFilterKinds.map((kind) => ({ kind: "field", key: kind, label: keyOptionLabels[kind] })) }]}
+    include={named}
     keys={keys}
     listLabel="Filter keys"
     onEscape={onEscape}
@@ -93,7 +89,7 @@ function KeyStep({ filters, onEscape, onSelect, search }: { filters: RecordFilte
 function ValueList({ header, label, loading, note, onChange, onEscape, options, selected }: {
   header?: ReactNode; label: string; loading?: boolean; note?: string; onChange(values: ValueOption[]): void; onEscape(): void; options: ValueOption[]; selected: ValueOption[];
 }) {
-  return <>{header}<Combobox.Root<ValueOption, true> inline open multiple items={options} value={selected} isItemEqualToValue={(left, right) => left.value === right.value} itemToStringLabel={(option) => option.label} onValueChange={onChange}>
+  return <>{header}<Combobox.Root<ValueOption, true> autoHighlight inline open multiple items={options} value={selected} isItemEqualToValue={(left, right) => left.value === right.value} itemToStringLabel={(option) => option.label} onValueChange={onChange}>
     <Combobox.Input aria-label={`Filter ${label} values`} placeholder={`Filter ${label} values`} className="filter-search" ref={focusOnMount} onKeyDown={(event) => { if (event.key === "Escape") onEscape(); }} />
     <Combobox.Empty className="filter-note">{loading ? "Loading values…" : "No matching values"}</Combobox.Empty>
     <Combobox.List aria-label={`${label} values`} className="filter-options">{(option: ValueOption) => {
@@ -105,33 +101,29 @@ function ValueList({ header, label, loading, note, onChange, onEscape, options, 
   </Combobox.Root>{note && <p className="filter-note" role={note === "Values could not be loaded." ? "alert" : undefined}>{note}</p>}</>;
 }
 
-function TagValueStep({ direct, filters, onEscape, onNavigate, onSourceChange, scopeRow, search, tagKey }: {
+function TagValueStep({ direct, filters, onEscape, onNavigate, onSourceChange, search, tagKey }: {
   direct: boolean;
   filters: RecordFilters;
   onEscape(): void;
   onNavigate(next: RecordSearch): void;
   onSourceChange(direct: boolean): void;
-  scopeRow?: ScopeRow;
   search: RecordSearch;
   tagKey: string;
 }) {
   const [sort, setSort] = useState<FacetSort>("count");
+  const query = search.q ?? "";
+  const field = tagField(tagKey);
+  const directField = `direct:${field}`;
   // Effective facets already omit their own effective key. Suggestions for direct
   // values also omit the edited direct key so another value can be selected.
-  const facetFilters = direct && filters.directTags?.[tagKey]
-    ? { ...filters, directTags: Object.fromEntries(Object.entries(filters.directTags).filter(([key]) => key !== tagKey)) }
-    : filters;
+  const facetFilters = direct && filters.query ? { ...filters, query: withoutField(filters.query, directField) } : filters;
   const facet = useQuery(tagGroupReadQuery(facetFilters, tagKey, direct ? "count" : sort, VALUE_LIMIT));
-  const served = facet.data?.values ?? [];
-  const values = scopeRow && facet.data ? withoutScopeRow(facet.data, scopeRow, facetFilters, tagKey) : served;
+  const values = facet.data?.values ?? [];
   const storageIDs = facet.data?.storages?.map((storage) => storage.storage_id);
   const contributingIDs = storageIDs?.length ? storageIDs : filters.storageIDs;
   const filesystem = contributingIDs?.length ? contributingIDs.every((id) => id.startsWith("fs_")) : Boolean(filters.machineID);
   const totalValues = facet.data?.total_values;
-  const query = search.q ?? "";
-  const field = tagField(tagKey);
-  const directTags = recordDirectTagFilters(search);
-  const selectedValues = direct ? directTags[tagKey] ?? [] : fieldValues(query, field);
+  const selectedValues = fieldValues(query, direct ? directField : field);
   const options: ValueOption[] = [
     ...selectedValues
       .filter((value) => !values.some((facetValue) => facetValue.value === value))
@@ -149,17 +141,18 @@ function TagValueStep({ direct, filters, onEscape, onNavigate, onSourceChange, s
   const selected = options.filter((option) => option.value === null ? !direct && wasMissing : selectedValues.includes(option.value));
   const note = facet.isError
     ? "Values could not be loaded."
-    : totalValues !== undefined && totalValues > served.length
+    : totalValues !== undefined && totalValues > values.length
       ? direct
-        ? `Showing ${served.length.toLocaleString()} suggested values of ${totalValues.toLocaleString()}.`
-        : `Showing the ${served.length.toLocaleString()} ${sort === "size" ? "largest" : "most common"} of ${totalValues.toLocaleString()} values.`
+        ? `Showing ${values.length.toLocaleString()} suggested values of ${totalValues.toLocaleString()}.`
+        : `Showing the ${values.length.toLocaleString()} ${sort === "size" ? "largest" : "most common"} of ${totalValues.toLocaleString()} values.`
       : undefined;
 
   // "No key tag" (`-KEY:*`) and a value of that key cannot both hold, so choosing one clears the other.
   function apply(next: ValueOption[]) {
     if (direct) {
       const directValues = next.flatMap((option) => option.value === null ? [] : [option.value]);
-      onNavigate(withQuery(withRecordDirectTags(search, { ...directTags, [tagKey]: directValues }), wasMissing && directValues.length ? withMissing(query, field, false) : query));
+      const written = withFieldValues(query, directField, directValues);
+      onNavigate(withQuery(search, wasMissing && directValues.length ? withMissing(written, field, false) : written));
       return;
     }
 
@@ -172,7 +165,7 @@ function TagValueStep({ direct, filters, onEscape, onNavigate, onSourceChange, s
   const header = <>
     <div className="filter-sort tag-source" role="group" aria-label={`Tag source for ${tagKey}`}>
       <Button size="sm" variant="ghost" aria-pressed={!direct} onClick={() => onSourceChange(false)}>Including inherited</Button>
-      <Button size="sm" variant="ghost" aria-pressed={direct} onClick={() => onSourceChange(true)}>Direct only</Button>
+      <Button size="sm" variant="ghost" aria-pressed={direct} onClick={() => onSourceChange(true)}>Only where it is set directly</Button>
     </div>
     {!direct && <div className="filter-sort"><span className="meta">Order by</span><div role="group" aria-label={`Order ${tagKey} values`}><Button size="sm" variant="ghost" aria-pressed={sort === "count"} onClick={() => setSort("count")}>Paths</Button><Button size="sm" variant="ghost" aria-pressed={sort === "size"} onClick={() => setSort("size")}>Size</Button></div></div>}
     {direct && <p className="filter-note">Matches only tags set on the path itself. Suggestions include inherited values.</p>}
@@ -296,7 +289,8 @@ function sizeNote(basis: "partition" | "subtree" | "mixed" | undefined) {
   return subtree;
 }
 
-function ChoiceRadio({ checked, label, name, onClick }: { checked: boolean; label: string; name: string; onClick(): void }) {
+/** ChoiceRadio is one choice of a picker's radio list; the choice checked as it opens takes focus. */
+export function ChoiceRadio({ checked, label, name, onClick }: { checked: boolean; label: string; name: string; onClick(): void }) {
   // The choice checked as the step opens takes focus, once.
   const [initial] = useState(checked);
   return <label className="filter-option window-choice"><input type="radio" name={name} checked={checked} ref={initial ? focusOnMount : undefined} onChange={onClick} /><span>{label}</span></label>;
@@ -383,7 +377,7 @@ function RegisteredStep({ onNavigate, previousVisitAt, search }: { onNavigate(ne
   const since = terms.length === 1 && /^>=\d{4}-\d\d-\d\dT/.test(terms[0].match) ? terms[0].match.slice(2) : undefined;
   const sinceLabel = !since || since === previousVisitAt
     ? "Since last visit"
-    : `Since ${new Date(since).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`;
+    : `Since ${utcTime(since) ?? since}`;
   const cutoff = since ?? previousVisitAt;
 
   return <TimeWindowStep
@@ -457,39 +451,36 @@ function SizeStep({ onNavigate, search }: { onNavigate(next: RecordSearch): void
         {sizeField("At least", atLeast, setAtLeast, invalidAtLeast, "e.g. 10GiB")}
         {sizeField("Under", under, setUnder, invalidUnder, "e.g. 1TiB")}
       </div>
-      <p className="filter-note">K, M, G, T are powers of 1024; KB, MB, GB, TB of 1000.</p>
+      <p className="filter-note">K, M, G, T and KiB… are powers of 1024; KB, MB, GB, TB of 1000.</p>
     </>}
   </div>;
 }
 
+/** RefreshStep chooses refresh states, one `refresh:never,absent` term, its words in the query's order. */
 function RefreshStep({ onEscape, onNavigate, search }: { onEscape(): void; onNavigate(next: RecordSearch): void; search: RecordSearch }) {
-  const selectedRefresh = (search.refresh?.split(",").filter(Boolean) ?? []) as RefreshState[];
-  const options: ValueOption[] = refreshChoices.map((choice) => ({ label: choice.label, value: choice.value }));
+  const query = search.q ?? "";
+  const chosen = fieldValues(query, "refresh");
 
   return <ValueList
     label="refresh state"
-    onChange={(next) => onNavigate({ ...search, refresh: next.map((option) => option.value).join(",") || undefined })}
+    onChange={(next) => onNavigate(withQuery(search, withFieldValues(query, "refresh", refreshChoices.flatMap((choice) => next.some((option) => option.value === choice.value) ? [choice.value] : []))))}
     onEscape={onEscape}
-    options={options}
-    selected={options.filter((option) => selectedRefresh.includes(option.value as RefreshState))}
+    options={refreshChoices}
+    selected={refreshChoices.filter((choice) => chosen.includes(choice.value))}
   />;
 }
 
 /**
- * withTagSource moves one key's values between the query's term, which matches effective values,
- * and `dt.KEY`, which matches values set on the path itself. For one key a direct value is also
+ * withTagSource moves one key's values between its term, `KEY:a`, which matches effective values,
+ * and `direct:KEY:a`, which matches values set on the path itself. For one key a direct value is also
  * its path's effective value, so a second condition on the same key can only repeat or empty the first.
  */
-function withTagSource(search: RecordSearch, key: string, direct: boolean): RecordSearch {
-  const query = search.q ?? "";
-  const field = tagField(key);
-  const directTags = recordDirectTagFilters(search);
-  const moved = [...new Set([...fieldValues(query, field), ...(directTags[key] ?? [])])];
-  if (!moved.length) return search;
+function withTagSource(query: string, key: string, direct: boolean) {
+  const [field, directField] = [tagField(key), `direct:${tagField(key)}`];
+  const moved = [...new Set([...fieldValues(query, field), ...fieldValues(query, directField)])];
+  if (!moved.length) return query;
 
-  delete directTags[key];
-  if (direct) directTags[key] = moved;
-  return withQuery(withRecordDirectTags(search, directTags), withFieldValues(query, field, direct ? [] : moved));
+  return withFieldValues(withFieldValues(query, field, direct ? [] : moved), directField, direct ? moved : []);
 }
 
 /**
@@ -497,7 +488,7 @@ function withTagSource(search: RecordSearch, key: string, direct: boolean): Reco
  * selection is applied to the URL immediately; the popover stays open so
  * several values can be chosen.
  */
-export function FilterPicker({ anchorEl, filters, onClose, onClosed, onNavigate, onStepChange, previousVisitAt, scopeRow, search, step }: FilterPickerProps) {
+export function FilterPicker({ anchorEl, filters, onClose, onClosed, onNavigate, onStepChange, previousVisitAt, search, step }: FilterPickerProps) {
   const title = step?.kind === "tag" || step?.kind === "attribute" ? step.key : step && step.kind !== "keys" ? keyOptionLabels[step.kind] : undefined;
 
   return <Popover open={Boolean(anchorEl) && step !== null} onOpenChange={(open) => { if (!open) onClose(); }} onOpenChangeComplete={(open) => { if (!open) onClosed(); }}>
@@ -506,17 +497,17 @@ export function FilterPicker({ anchorEl, filters, onClose, onClosed, onNavigate,
 
     {step?.kind === "keys" && <KeyStep filters={filters} onEscape={onClose} onSelect={onStepChange} search={search} />}
     {step?.kind === "tag" && <TagValueStep
-      direct={step.direct ?? (step.key in recordDirectTagFilters(search) && !fieldValues(search.q ?? "", tagField(step.key)).length)}
+      direct={step.direct ?? (fieldValues(search.q ?? "", `direct:${tagField(step.key)}`).length > 0 && !fieldValues(search.q ?? "", tagField(step.key)).length)}
       filters={filters}
       key={step.key}
       onEscape={onClose}
       onNavigate={onNavigate}
       onSourceChange={(direct) => {
-        const next = withTagSource(search, step.key, direct);
-        if (next !== search) onNavigate(next);
+        const query = search.q ?? "";
+        const next = withTagSource(query, step.key, direct);
+        if (next !== query) onNavigate(withQuery(search, next));
         onStepChange({ kind: "tag", key: step.key, direct });
       }}
-      scopeRow={scopeRow}
       search={search}
       tagKey={step.key}
     />}
@@ -525,7 +516,7 @@ export function FilterPicker({ anchorEl, filters, onClose, onClosed, onNavigate,
     {step?.kind === "refreshed" && <TimeWindowStep
       choices={refreshedPresetChoices}
       field="refreshed"
-      label="Observed"
+      label="Refreshed"
       onQuery={(text) => onNavigate(withQuery(search, text))}
       query={search.q ?? ""}
     />}

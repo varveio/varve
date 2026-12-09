@@ -133,7 +133,7 @@ export function attention(active: Inventory[] | undefined, newest: Inventory[] |
  * InventoryStrip is one line under the title row while an inventory of the resource needs
  * attention, with that inventory's actions. It finds live work by status, independently of the
  * newest inventory, so a completed import never hides an older listing still running. It also
- * rereads Browse and Overview when the followed inventory settles or another comes into use.
+ * rereads Files and Overview when the followed inventory settles or another comes into use.
  * Nothing starts, stops or resumes without an explicit press. Storage this server cannot list, a
  * Filesystem on another machine, offers neither Start nor Resume.
  * `capabilities` is taken and not used: the browser gates no action on them.
