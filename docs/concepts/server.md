@@ -32,8 +32,9 @@ With `--insecure-no-auth`, anyone who can reach the browser port can
 read and edit the record. See the [ui reference](../reference/cli/ui.md).
 
 The browser server sends its answers gzipped to a browser that accepts
-gzip. No flag turns this on or off. A proxy or load balancer in front
-that compresses passes such an answer through as it is.
+gzip. No flag turns this on or off. The answer that carries the session
+token is never compressed. A proxy or load balancer in front that
+compresses passes a gzipped answer through as it is.
 
 ### Behind a proxy
 
