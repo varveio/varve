@@ -9,9 +9,14 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// ownTokenFileName is the name the contract gives a listener's own token
+// file: serve-token- followed by decimal digits.
+var ownTokenFileName = regexp.MustCompile(`^serve-token-[0-9]+$`)
 
 // TestAListenersOwnTokenFile makes a listener with a token of its own in
 // a folder: the file is in that folder, readable by its owner alone, and
@@ -32,6 +37,9 @@ func TestAListenersOwnTokenFile(t *testing.T) {
 	path := listener.TokenPath()
 	if filepath.Dir(path) != folder {
 		t.Errorf("token file %s, want it in %s", path, folder)
+	}
+	if name := filepath.Base(path); !ownTokenFileName.MatchString(name) {
+		t.Errorf("token file is called %s, want serve-token- and digits", name)
 	}
 	if _, err := readToken(path); err != nil {
 		t.Errorf("token file: %v", err)

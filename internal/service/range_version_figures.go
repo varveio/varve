@@ -147,7 +147,9 @@ type versionMeasure struct {
 //
 // Each Filesystem entry found is also checked for its kind: a registered
 // folder that became a file between its lookup and the walk would
-// otherwise be published as a folder beside a row of a file.
+// otherwise be published as a folder beside a row of a file. Each
+// registered path a Filesystem read found nothing at is checked too
+// (noneCreated).
 func (measure versionMeasure) sameEntries(ctx context.Context, read storage.PathRead) error {
 	for path, found := range read.Found {
 		kind, local := listedKind(found.Kind)
@@ -162,6 +164,33 @@ func (measure versionMeasure) sameEntries(ctx context.Context, read storage.Path
 			return errEntryChanged
 		}
 		if local && row.Entry.Kind != kind || found.Exact != nil && !sameEntry(*found.Exact, *row.Entry) {
+			return errEntryChanged
+		}
+	}
+	return measure.noneCreated(ctx, read)
+}
+
+// noneCreated checks that the new version has no row at a registered path
+// a Filesystem read looked up and found nothing at, which the read, having
+// left nothing out, settles absent (storage.PathRead.Settle): an entry
+// created there between the lookup and the walk would be published absent
+// beside its row in the version (errEntryChanged). A path the read did not
+// reach (storage.PathRead.Blocked) is not settled absent. A Bucket's read
+// finds what lies under its prefix by the walk that wrote the version, so
+// its absences hold there.
+func (measure versionMeasure) noneCreated(ctx context.Context, read storage.PathRead) error {
+	if measure.capture.source.kind != "local" || read.LeftOut {
+		return nil
+	}
+	for path := range read.Captured {
+		if _, found := read.Found[path]; found || read.Blocked[path] {
+			continue
+		}
+		row, err := measure.rows.Lookup(ctx, []byte(path))
+		if err != nil {
+			return err
+		}
+		if row.State == listing.LookupPresent {
 			return errEntryChanged
 		}
 	}
