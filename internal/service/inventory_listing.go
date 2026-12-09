@@ -350,8 +350,12 @@ func timeLimitEnded(ctx, limited context.Context) bool {
 // reports a page the time limit ended before its rows were read.
 type inventoryRead func(ctx, limited context.Context, inventory swathsource.Inventory, metadata reader.Metadata, root rootDevice) (truncated bool, err error)
 
-// CheckInventoryListing rechecks the manifest before serving cached inventory rows.
-func (*listingSource) CheckInventoryListing(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error {
+// CheckInventoryListing rechecks the manifest before serving cached inventory
+// rows, unless the browser refuses the inventory (inventoryBrowser.refusal).
+func (source *listingSource) CheckInventoryListing(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error {
+	if err := source.inventories.refusal(id, handle); err != nil {
+		return err
+	}
 	if err := recheckManifest(ctx, handle); err != nil {
 		outcome := listingOutcome(ctx, ctx, 0, err, outcomeOpenFailed)
 		return inventoryChildrenError(ctx, outcome, inventoryListingRefusal(id, handle, err))

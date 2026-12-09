@@ -254,6 +254,7 @@ errors:
   - {$ref: errors/INVALID_INVENTORY.yaml}
   - {$ref: errors/UNAUTHORIZED.yaml}
   - {$ref: errors/FORBIDDEN.yaml}
+  - {$ref: errors/READ_ONLY.yaml}
   - {$ref: errors/NOT_FOUND.yaml}
   - {$ref: errors/STORAGE_NOT_FOUND.yaml}
   - {$ref: errors/MACHINE_NOT_FOUND.yaml}

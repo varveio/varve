@@ -10,10 +10,12 @@ required: [location, manifest_digest, published_at, put_in_use_at]
 properties:
   location:
     type: string
+    nullable: true
     description: >-
       Where the inventory's files are: the inventory's
       `Inventory.location`, in the one form and by the rules that
       member states for a managed and for an external inventory.
+      Null from a read-only server, as that member is.
   manifest_digest:
     allOf:
       - $ref: 'ManifestDigest.yaml'

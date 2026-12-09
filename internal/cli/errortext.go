@@ -309,8 +309,11 @@ const listFolderLiveLabel = "to list this folder live"
 
 // noInventorySteps gives the recovery steps in refusal order that depend
 // on the storage. A target enables the live listing step for callers
-// suggesting ls.
+// suggesting ls. A read-only server runs neither step.
 func (s *session) noInventorySteps(ctx context.Context, storage apiv1.Storage, label, target string) []step {
+	if s.serverReadOnly(ctx) {
+		return nil
+	}
 	settings := readStorageSettings(storage)
 	if settings.s3 != nil && strings.HasSuffix(settings.s3.Bucket, "--x-s3") {
 		return nil

@@ -88,7 +88,7 @@ func (a *app) newDu() *cobra.Command {
 				}
 			}
 			params.Path = &at.path
-			params.Source, params.MaxDurationSeconds, err = live.params(at)
+			params.Source, params.MaxDurationSeconds, err = live.params(at, s.noInventoryLive(ctx, at))
 			if err != nil {
 				return err
 			}

@@ -47,7 +47,7 @@ func inventoryWire(record storage.InventoryRecord, home string) (apiv1.Inventory
 		Status:            apiv1.InventoryStatus(status),
 		InUse:             record.InUse,
 		ScopePrefix:       record.ScopePrefix,
-		Location:          location,
+		Location:          &location,
 		Anonymous:         record.Anonymous,
 		StoredBytes:       record.StoredBytes,
 		CreatedAt:         wire.Time{Time: record.CreatedAt},

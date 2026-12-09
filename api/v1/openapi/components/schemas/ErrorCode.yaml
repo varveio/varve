@@ -15,6 +15,7 @@ description: |
   | `INVALID_INVENTORY` | 400 | The listing named for import cannot be an inventory of the storage; `importInventory` lists the reasons | `storage_id`, `location`, `reason` |
   | `UNAUTHORIZED` | 401 | No valid credential | |
   | `FORBIDDEN` | 403 | The credential does not allow this | |
+  | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
   | `NOT_FOUND` | 404 | No such route | |
   | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage` |
   | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
@@ -57,6 +58,7 @@ enum:
   - INVALID_INVENTORY
   - UNAUTHORIZED
   - FORBIDDEN
+  - READ_ONLY
   - NOT_FOUND
   - STORAGE_NOT_FOUND
   - MACHINE_NOT_FOUND

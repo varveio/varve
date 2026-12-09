@@ -26,3 +26,4 @@ RecordStory:
         - inventory.create
         - query.groups
         - file-patterns
+      read_only: false

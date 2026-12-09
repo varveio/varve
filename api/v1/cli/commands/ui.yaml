@@ -10,6 +10,12 @@
       By default, Varve opens or creates the local record. If you select
       a server endpoint, Varve uses that server's record. Your browser edits go
       to the record you opened.
+
+      With --read-only, Varve opens the local record for reading and
+      serves it read-only: the browser can read everything the record
+      holds, and nothing can be changed. Varve reads no storage and
+      nothing of this machine for the browser. --read-only cannot be
+      used with a server endpoint.
     flags:
       - name: listen
         value: HOST:PORT
@@ -20,6 +26,8 @@
         help: Accept browser requests for this additional host name
       - name: no-open
         help: Print the launch URL on standard error without opening a browser
+      - name: read-only
+        help: Serve the local record read-only. Nothing in it can be changed, and no storage is read
       - name: insecure-no-auth
         help: Skip the launch token and session checks. Anyone who reaches the port can read and edit the record
     examples:

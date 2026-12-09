@@ -9,9 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"syscall"
 
@@ -72,7 +75,7 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 	if err != nil {
 		return err
 	}
-	record, err := service.OpenStampedServer(ctx, home, releaseStamp(), nil)
+	record, err := openServer(ctx, home, options.ReadOnly, nil)
 	if err != nil {
 		return err
 	}
@@ -85,6 +88,15 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 		return browserui.Run(ctx, api, stderr, options)
 	})
 	return errors.Join(runErr, record.Close())
+}
+
+// openServer opens the record of home for a long-running server, read-only
+// when readOnly is set.
+func openServer(ctx context.Context, home service.Home, readOnly bool, logger *slog.Logger) (*service.Server, error) {
+	if readOnly {
+		return service.OpenReadOnlyServer(ctx, home, releaseStamp())
+	}
+	return service.OpenStampedServer(ctx, home, releaseStamp(), logger)
 }
 
 // serve runs the owner-only socket and, with --listen, the loopback TCP
@@ -110,12 +122,12 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	if err != nil {
 		return newLocalStartupError("resolve local database", err)
 	}
-	record, err := service.OpenStampedServer(ctx, home, releaseStamp(), options.Logger)
+	record, err := openServer(ctx, home, options.ReadOnly, options.Logger)
 	if err != nil {
 		return newLocalStartupError("open local database", err)
 	}
 
-	serveErr := runBoundListeners(ctx, record, home, socketPath, listenConfig, options.Stderr)
+	serveErr := runBoundListeners(ctx, record, home, options.ReadOnly, socketPath, listenConfig, options.Stderr)
 	closeErr := record.Close()
 	if serveErr != nil {
 		return serveErr
@@ -128,12 +140,28 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	return nil
 }
 
+// readOnlyTokenFolder is where a read-only server's TCP listener keeps its
+// token: beside the Unix socket, in the folder that binding the socket
+// checked is this account's alone. A named pipe has no folder, so on
+// Windows it is the system's temporary folder (empty).
+func readOnlyTokenFolder(socketPath string) string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
+	return filepath.Dir(socketPath)
+}
+
 // socketOpener is the local server's listener capability.
 type socketOpener interface {
 	OpenSocket(string) (serve func(context.Context) error, close func(), err error)
 }
 
-func runBoundListeners(ctx context.Context, record *service.Server, home service.Home, socketPath string, config *loopback.Config, stderr io.Writer) error {
+// runBoundListeners binds the socket and, when config is not nil, the TCP
+// listener, and serves record on them. The TCP listener of a read-only
+// server has a token of its own, kept outside home and removed when it
+// stops (loopback.Config.ListenWithNewToken), so it never writes in home
+// nor accepts the token of a server that writes.
+func runBoundListeners(ctx context.Context, record *service.Server, home service.Home, readOnly bool, socketPath string, config *loopback.Config, stderr io.Writer) (err error) {
 	opener, ok := any(record).(socketOpener)
 	if !ok {
 		return socketError(socketPath, service.Serve(ctx, socketPath, record.Handler()))
@@ -145,11 +173,21 @@ func runBoundListeners(ctx context.Context, record *service.Server, home service
 	defer closeSocket()
 
 	var listener *loopback.Listener
-	if config != nil {
+	switch {
+	case config != nil && readOnly:
+		listener, err = config.ListenWithNewToken(readOnlyTokenFolder(socketPath))
+	case config != nil:
 		listener, err = config.Listen(string(home))
-		if err != nil {
-			return newLocalStartupError("listen on loopback", err)
-		}
+	}
+	if err != nil {
+		return newLocalStartupError("listen on loopback", err)
+	}
+	if listener != nil && readOnly {
+		defer func() {
+			if removeErr := listener.RemoveTokenFile(); removeErr != nil {
+				err = errors.Join(err, newLocalStartupError("stop loopback listener", removeErr))
+			}
+		}()
 	}
 
 	fmt.Fprintf(stderr, "varve: listening on %s\n", cli.PrintablePath(socketPath))

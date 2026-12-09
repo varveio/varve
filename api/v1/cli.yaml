@@ -193,7 +193,7 @@ commands:
         help: Show examples with this tag, whether set directly or inherited
         sends: 'Selects placement examples with the requested tags. [Rules](spec/cli/commands/status.md#the-tag-flag).'
     lines:
-      - 'Record: `home_path`; through a server, followed by ` at ` and the endpoint'
+      - 'Record: `home_path`; through a server, followed by ` at ` and the endpoint. [Rules](spec/cli/commands/status.md#the-record-line).'
       - 'Machine: Name of the record''s own machine. [Rules](spec/cli/commands/status.md#the-machine-line).'
       - 'Here: Address of your current folder in the record. [Rules](spec/cli/commands/status.md#the-here-line).'
       - 'ID: When the current folder is placed, show the storage’s external ID, as in `storage show`.'
@@ -2082,7 +2082,7 @@ commands:
         - [ENDED, finished_at, 'When the listing has ended, show how long ago. Leave the table cell empty while active. [Rules](spec/cli/commands/inventory-list.md#the-ended-column).']
         - [COVERAGE, result.coverage, wide]
         - [CREATED, created_at, wide]
-        - [LOCATION, location, wide]
+        - [LOCATION, location, 'wide; empty where the server sends no location. [Rules](spec/cli/commands/inventory-list.md#the-location-column).']
         - [UNSIZED, result.unsized_files, 'TSV only. Files whose lengths are unknown. [Rules](spec/cli/commands/inventory-list.md#the-unsized-column).']
         - [UNMEASURED, result.unmeasured_entries, 'TSV only. Entries whose space on disk is unknown. [Rules](spec/cli/commands/inventory-list.md#the-unmeasured-column).']
     examples:
@@ -2254,6 +2254,11 @@ commands:
 
       Varve prints the socket path on standard error. For the TCP
       listener, it prints only the address and token file path there.
+
+      With --read-only, Varve opens the record only to read it and
+      creates none. Its TCP listener then has a new token, which no
+      other server accepts, in a file beside the socket that Varve
+      removes when it stops.
     description_windows: |
       Varve opens the local record or creates it if needed. Only your
       account can open the named pipe to read and change the record.
@@ -2265,6 +2270,11 @@ commands:
 
       Varve prints the pipe URL on standard error. For the TCP listener,
       it prints only the address and token file path there.
+
+      With --read-only, Varve opens the record only to read it and
+      creates none. Its TCP listener then has a new token, which no
+      other server accepts, in a file under the system's temporary
+      folder that Varve removes when it stops.
     flags:
       - name: socket
         value: PATH
@@ -2276,6 +2286,8 @@ commands:
         value: HOST
         repeatable: true
         help: Accept this additional name in the TCP request's Host header
+      - name: read-only
+        help: Serve the record read-only. Nothing in it can be changed, and no storage is read
     examples:
       - varve serve
       - varve serve --listen 127.0.0.1:7410
@@ -2292,6 +2304,12 @@ commands:
       By default, Varve opens or creates the local record. If you select
       a server endpoint, Varve uses that server's record. Your browser edits go
       to the record you opened.
+
+      With --read-only, Varve opens the local record for reading and
+      serves it read-only: the browser can read everything the record
+      holds, and nothing can be changed. Varve reads no storage and
+      nothing of this machine for the browser. --read-only cannot be
+      used with a server endpoint.
     flags:
       - name: listen
         value: HOST:PORT
@@ -2302,6 +2320,8 @@ commands:
         help: Accept browser requests for this additional host name
       - name: no-open
         help: Print the launch URL on standard error without opening a browser
+      - name: read-only
+        help: Serve the local record read-only. Nothing in it can be changed, and no storage is read
       - name: insecure-no-auth
         help: Skip the launch token and session checks. Anyone who reaches the port can read and edit the record
     examples:
@@ -2996,6 +3016,8 @@ errors:
       - 'when no token was sent: `to give it: --token-file FILE, or VARVE_TOKEN_FILE`'
       - 'when one was sent: `to supply its current token: --token-file FILE`'
   - code: FORBIDDEN
+    sentence: the message
+  - code: READ_ONLY
     sentence: the message
   - code: NOT_FOUND
     sentence: '`the server at ENDPOINT has no such operation; it may be another version of varve`'

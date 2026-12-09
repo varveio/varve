@@ -1,9 +1,9 @@
 type: object
 description: >-
-  The server that answers: what it can do (`features`) and, as
-  `varve version` prints it, which build it is. The build members
-  are experimental.
-required: [features]
+  The server that answers: what it can do (`features`), whether it
+  is read-only (`read_only`) and, as `varve version` prints it,
+  which build it is. The build members are experimental.
+required: [features, read_only]
 properties:
   features:
     type: array
@@ -18,6 +18,19 @@ properties:
 
       The full rules are in spec/api/schemas/Server.md#features, beside this file.
     example: [live.filesystem, live.s3, live.gcs, live.azure_blob, inventory.create, query.groups, file-patterns]
+  read_only:
+    type: boolean
+    description: |
+      Whether the server was started read-only (`varve ui
+      --read-only`, `varve serve --read-only`). A read-only server
+      changes nothing in the record, writes nothing of its own in
+      the record's home, and reads no
+      storage and nothing of its machine for a request: it answers
+      from what the record holds, and refuses every other
+      operation with `READ_ONLY`. Always sent.
+
+      The full rules are in spec/api/schemas/Server.md#a-read-only-server, beside this file.
+    example: false
   name:
     type: string
     x-experimental: true

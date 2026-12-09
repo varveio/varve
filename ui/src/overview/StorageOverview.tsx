@@ -137,12 +137,13 @@ function pageLinks(kind: Kind, resource: StorageResource, search: RecordSearch):
 
 /**
  * machineRouteRefused says whether a read of a machine's Overview failed because the route is not
- * offered: by a server without it (`NOT_FOUND`), one that has not built it (`NOT_IMPLEMENTED`), or
- * a browser bridge that does not permit it (405). Only then does the page fall back to the
- * Overview of the Filesystem at `/`.
+ * offered: by a server without it (`NOT_FOUND`), one that has not built it (`NOT_IMPLEMENTED`), a
+ * read-only server, which does not show a machine's folders (`READ_ONLY`), or a browser bridge that
+ * does not permit it (405). Only then does the page fall back to the Overview of the Filesystem at
+ * `/`.
  */
 function machineRouteRefused(error: unknown) {
-  return error instanceof APIFailure && (error.status === 405 || error.code === "NOT_FOUND" || error.code === "NOT_IMPLEMENTED");
+  return error instanceof APIFailure && (error.status === 405 || ["NOT_FOUND", "NOT_IMPLEMENTED", "READ_ONLY"].includes(error.code));
 }
 
 /**

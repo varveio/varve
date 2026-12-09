@@ -40,7 +40,7 @@ var testBuild = BuildStamp{Version: "1.4.2", Commit: "2f36aba415cc", Date: "2026
 
 func wantTestServer(t *testing.T) string {
 	t.Helper()
-	return `{"name": "varve", "version": "1.4.2", "commit": "2f36aba415cc", "built_at": "2026-11-20T08:00:00.000000000Z", "api_version": "1.0.0", "features": ` + wantRecordFeatures(t) + `}`
+	return `{"name": "varve", "version": "1.4.2", "commit": "2f36aba415cc", "built_at": "2026-11-20T08:00:00.000000000Z", "api_version": "1.0.0", "features": ` + wantRecordFeatures(t) + `, "read_only": false}`
 }
 
 // machineRecord is a real record in a temporary folder with no machine

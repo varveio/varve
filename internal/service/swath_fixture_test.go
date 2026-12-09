@@ -254,11 +254,12 @@ func (file sizedFile) Size() int64 {
 // fakeS3 serves dataset files under a path-style bucket URL: HEAD with each
 // file's ETag, whole and conditional ranged GETs, as objfile reads them.
 type fakeS3 struct {
-	mu    sync.Mutex
-	files map[string][]byte
-	etags map[string]string
-	heads int
-	parts int
+	mu       sync.Mutex
+	files    map[string][]byte
+	etags    map[string]string
+	heads    int
+	parts    int
+	requests int
 
 	// version, when set, is every object's S3 version id, as a bucket with
 	// versioning suspended answers "null".
@@ -320,6 +321,13 @@ func (store *fakeS3) partReads() int {
 	return store.parts
 }
 
+// requestCount is the number of requests of any kind served so far.
+func (store *fakeS3) requestCount() int {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.requests
+}
+
 // headCount is the number of HEAD requests served so far.
 func (store *fakeS3) headCount() int {
 	store.mu.Lock()
@@ -335,6 +343,7 @@ func (store *fakeS3) setBlocking(block bool) {
 
 func (store *fakeS3) serve(response http.ResponseWriter, request *http.Request) {
 	store.mu.Lock()
+	store.requests++
 	if request.Method == http.MethodHead {
 		store.heads++
 	}

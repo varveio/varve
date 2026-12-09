@@ -26,7 +26,7 @@
         help: Show examples with this tag, whether set directly or inherited
         sends: 'Selects placement examples with the requested tags. [Rules](spec/cli/commands/status.md#the-tag-flag).'
     lines:
-      - 'Record: `home_path`; through a server, followed by ` at ` and the endpoint'
+      - 'Record: `home_path`; through a server, followed by ` at ` and the endpoint. [Rules](spec/cli/commands/status.md#the-record-line).'
       - 'Machine: Name of the record''s own machine. [Rules](spec/cli/commands/status.md#the-machine-line).'
       - 'Here: Address of your current folder in the record. [Rules](spec/cli/commands/status.md#the-here-line).'
       - 'ID: When the current folder is placed, show the storage’s external ID, as in `storage show`.'

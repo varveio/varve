@@ -8,8 +8,9 @@
   full stop, but that the command has the connection flags typed to `status` as
   a step has them ([*Errors*](../errors.md)), with no token value:
   `To see this machine's disks, run varve --endpoint URL machine mounts.`. A
-  connection that no command can carry has no such line. A record that has a
-  machine does not print it.
+  connection that no command can carry has no such line, nor has one to a
+  read-only server, which refuses `machine mounts` ([`Server`](../../api/schemas/Server.md#a-read-only-server)).
+  A record that has a machine does not print it.
 
 - `-o json` prints the `Record` whole, and so the `features` of the server asked
   ([`Server.features`](../../api/schemas/Server.md#features)). Its `lines` in the [command entry](../../../cli/commands/status.yaml) print none
@@ -61,6 +62,11 @@ Request view=status and include conventions. Send the exact identity in under (`
 ## The tag flag
 
 Request view=status and include conventions. Send tag for each supplied tag.
+
+## The Record line
+
+Print `home_path`, and through a server ` at ` and the endpoint, as in `Record:  /home/ana/.varveio at http://127.0.0.1:7410`.
+A read-only server sends `home_path` null ([`Server`](../../api/schemas/Server.md#a-read-only-server)): print the endpoint alone, as in `Record:  http://127.0.0.1:7410`.
 
 ## The Machine line
 

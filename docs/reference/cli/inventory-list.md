@@ -72,7 +72,7 @@ Columns of `inventories`:
 | ENDED | `finished_at` | When the listing has ended, show how long ago. Leave the table cell empty while active. |
 | COVERAGE | `result.coverage` | wide |
 | CREATED | `created_at` | wide |
-| LOCATION | `location` | wide |
+| LOCATION | `location` | wide; empty where the server sends no location. |
 | UNSIZED | `result.unsized_files` | TSV only. Files whose lengths are unknown. |
 | UNMEASURED | `result.unmeasured_entries` | TSV only. Entries whose space on disk is unknown. |
 

@@ -239,7 +239,6 @@ func TestInventoryImport(t *testing.T) {
 				"Ownership:           external\n" +
 				"Status:              completed\n" +
 				"In use:              no\n" +
-				"Location:            \n" +
 				"Created:             2026-11-20 16:00 UTC\n" +
 				"Coverage:            truncated\n" +
 				"Files:               at least 310\n" +

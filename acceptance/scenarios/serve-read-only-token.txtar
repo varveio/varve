@@ -1,0 +1,28 @@
+# serve-read-only-token: serve --read-only --listen creates no serve-token in
+# the record's home. Its listener has a token of its own, in the file that
+# serve prints, beside the socket on Unix, and the file is gone once the
+# server stops.
+
+cp $SCENARIO_HELPERS/serve-read-only-token.sh token.sh
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+
+freeport PORT
+[!windows] varve serve --read-only --listen 127.0.0.1:$PORT &
+[windows] varve serve --read-only --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+absent $VARVE_HOME/serve-token
+exec sh token.sh
+capture TOKEN_FILE stdout
+capture TOKEN_NAME stdout '(serve-token-[0-9]+)\n\z'
+# The default Unix socket is varve.sock, in the token file's folder.
+[!windows] capture TOKEN_FOLDER stdout '\A(.*)/serve-token-[0-9]+\n\z'
+[!windows] exists $TOKEN_FOLDER/varve.sock
+varve storage list --endpoint http://127.0.0.1:$PORT --token-file $TOKEN_FILE -o json
+stdin stdout
+exec jq -e '[.items[].slug] == ["archive"]'
+interrupt
+
+stderr '; token in .*'$TOKEN_NAME'\r?$'
+absent $TOKEN_FILE
+absent $VARVE_HOME/serve-token

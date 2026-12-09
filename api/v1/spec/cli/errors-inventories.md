@@ -50,6 +50,7 @@ For `no_inventory`, consider the three steps in order.
 3. Offer the [inventory creation step](#the-inventory-creation-step) only where its command would run.
 
 Test the last two steps independently. Print both, one or neither according to which commands would run.
+A read-only server (`Server.read_only`) runs neither, so print neither through one.
 An [S3 directory bucket](../api/refreshPath-buckets.md#s3-directory-buckets) has a name ending in `--x-s3` (`refreshPath`).
 Neither of the last two applies, whatever its `live_listing`: listing any level live gives `STORAGE_NOT_LISTABLE`, and a listing started by `inventory create` ends `failed`.
 Such a Bucket requires an imported inventory (`inventory import`). For this Bucket, print only the first step with `ls` and no step with other commands.

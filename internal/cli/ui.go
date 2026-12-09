@@ -39,6 +39,9 @@ func (a *app) newUICommand(run func(context.Context, io.Writer, ui.Options, bool
 			}
 
 			if a.endpointValue(command) != "" {
+				if resolved.ReadOnly {
+					return mistake("--read-only serves the local record and cannot be used with a server endpoint")
+				}
 				return a.runRemoteUI(command, resolved)
 			}
 			if err := run(command.Context(), command.ErrOrStderr(), resolved, a.flags.verbose); err != nil {
@@ -51,6 +54,7 @@ func (a *app) newUICommand(run func(context.Context, io.Writer, ui.Options, bool
 	command.Flags().StringVar(&uiOptions.ListenAddress, "listen", "", "UI listen address (host:port; port 0 selects a free port) (default 127.0.0.1:7400, or a free loopback port when it is taken)")
 	command.Flags().StringArrayVar(&uiOptions.AllowedHosts, "allowed-host", nil, "extra HOST[:PORT] the UI answers for (repeatable)")
 	command.Flags().BoolVar(&uiOptions.NoOpen, "no-open", false, "print the launch URL without opening a browser")
+	command.Flags().BoolVar(&uiOptions.ReadOnly, "read-only", false, "serve the local record read-only")
 	command.Flags().BoolVar(&uiOptions.NoAuth, "insecure-no-auth", false, "disable UI launch and session authentication")
 
 	return command

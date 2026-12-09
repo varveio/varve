@@ -37,6 +37,11 @@ that token, which lets its holder read and change the record.
 Varve prints the socket path on standard error. For the TCP
 listener, it prints only the address and token file path there.
 
+With --read-only, Varve opens the record only to read it and
+creates none. Its TCP listener then has a new token, which no
+other server accepts, in a file beside the socket that Varve
+removes when it stops.
+
 Usage:
   varve serve
 
@@ -47,6 +52,7 @@ Examples:
 Flags:
       --allowed-host HOST  Accept this additional name in the TCP request's Host header (repeatable)
       --listen HOST:PORT   Also listen on this loopback address. Use port 0 for a free port
+      --read-only          Serve the record read-only. Nothing in it can be changed, and no storage is read
       --socket PATH        Use this Unix socket path or Windows named pipe URL
 
 Global flags:
@@ -67,6 +73,11 @@ that token, which lets its holder read and change the record.
 Varve prints the pipe URL on standard error. For the TCP listener,
 it prints only the address and token file path there.
 
+With --read-only, Varve opens the record only to read it and
+creates none. Its TCP listener then has a new token, which no
+other server accepts, in a file under the system's temporary
+folder that Varve removes when it stops.
+
 Usage:
   varve serve
 
@@ -77,6 +88,7 @@ Examples:
 Flags:
       --allowed-host HOST  Accept this additional name in the TCP request's Host header (repeatable)
       --listen HOST:PORT   Also listen on this loopback address. Use port 0 for a free port
+      --read-only          Serve the record read-only. Nothing in it can be changed, and no storage is read
       --socket PATH        Use this Unix socket path or Windows named pipe URL
 
 Global flags:
@@ -93,6 +105,12 @@ By default, Varve opens or creates the local record. If you select
 a server endpoint, Varve uses that server's record. Your browser edits go
 to the record you opened.
 
+With --read-only, Varve opens the local record for reading and
+serves it read-only: the browser can read everything the record
+holds, and nothing can be changed. Varve reads no storage and
+nothing of this machine for the browser. --read-only cannot be
+used with a server endpoint.
+
 Usage:
   varve ui
 
@@ -105,6 +123,7 @@ Flags:
       --insecure-no-auth      Skip the launch token and session checks. Anyone who reaches the port can read and edit the record
       --listen HOST:PORT      Listen on this loopback address. By default, try 127.0.0.1:7400, then a free port
       --no-open               Print the launch URL on standard error without opening a browser
+      --read-only             Serve the local record read-only. Nothing in it can be changed, and no storage is read
 
 Global flags:
       --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)

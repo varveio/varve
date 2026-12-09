@@ -59,7 +59,7 @@ export function InventoryChipDetails({ canOverview = false, kind, resource }: Ba
     <dl className="inventory-chip-facts">
       <Fact label="Inventory"><code className="inventory-id">{inventoryID}</code></Fact>
       {inventory && <Fact label="Ownership">{inventory.ownership === "managed" ? "Managed: Varve's own files" : "External: Varve only reads it"}</Fact>}
-      {inventory && <Fact label="Location"><code className="inventory-id">{inventory.location}</code></Fact>}
+      {inventory?.location && <Fact label="Location"><code className="inventory-id">{inventory.location}</code></Fact>}
       {published && <Fact label={vocabulary["published"].term}><RelativeTime value={published} /></Fact>}
       {result && <Fact label="Observed through"><RelativeTime value={result.listing_finished_at} /></Fact>}
       {result && <Fact label={kind === "filesystem" ? "Files" : "Objects"}>{result.file_count.toLocaleString()}</Fact>}

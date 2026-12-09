@@ -123,6 +123,7 @@ The server is never wrong about a process that has ended.
 ## What a read settles
 
 `getInventory` and `listInventories` settle only what they would answer.
+A read-only server settles nothing (`Server`, *A read-only server* in spec/api/schemas/Server.md).
 `getInventory` settles the inventory it names. It settles nothing when the record holds no inventory of that ID.
 `listInventories` settles the inventories of the storage it names, or of every storage without `storage`, before it filters, counts and pages.
 

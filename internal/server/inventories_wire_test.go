@@ -145,7 +145,7 @@ func TestInventoryOfAnExternalListingHasNoAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inventory.Attempt != nil || inventory.AttemptStartedAt != nil || inventory.Location != location || inventory.Resumable {
+	if inventory.Attempt != nil || inventory.AttemptStartedAt != nil || *inventory.Location != location || inventory.Resumable {
 		t.Errorf("inventory = %+v", inventory)
 	}
 	if inventory.Result.ManifestDigest != "sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2" {
@@ -180,8 +180,8 @@ func TestInterruptedInventoryIsResumableWhileItsFolderIsThere(t *testing.T) {
 		t.Fatal(err)
 	}
 	folder := filepath.Join(home, "inventories", record.StorageID.String(), extid.NewInventoryID(record.ID).String())
-	if inventory.Location != folder || inventory.Resumable {
-		t.Fatalf("without its folder: location %s, resumable %v", inventory.Location, inventory.Resumable)
+	if *inventory.Location != folder || inventory.Resumable {
+		t.Fatalf("without its folder: location %s, resumable %v", *inventory.Location, inventory.Resumable)
 	}
 
 	if err := os.MkdirAll(folder, 0o700); err != nil {
@@ -296,8 +296,8 @@ func TestManagedInventoryIsWhereItsIDsSay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join("/home", "inventories", record.StorageID.String(), extid.NewInventoryID(record.ID).String()); inventory.Location != want {
-		t.Fatalf("location = %s, want %s", inventory.Location, want)
+	if want := filepath.Join("/home", "inventories", record.StorageID.String(), extid.NewInventoryID(record.ID).String()); *inventory.Location != want {
+		t.Fatalf("location = %s, want %s", *inventory.Location, want)
 	}
 }
 

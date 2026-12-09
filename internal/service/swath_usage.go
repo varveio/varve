@@ -350,12 +350,12 @@ func usageFailure(ctx context.Context, cause error) error {
 	return usageCause(cause)
 }
 
-// usageCause preserves recorded-listing refusals, reports other refusals
-// and unsupported inventories as browsing does, and maps other failures to
-// unavailable.
+// usageCause preserves recorded-listing refusals and a read-only server's,
+// reports other refusals and unsupported inventories as browsing does, and
+// maps other failures to unavailable.
 func usageCause(cause error) error {
 	var gone *apierr.Error
-	if errors.As(cause, &gone) && gone.Code() == apierr.CodeInventoryNotUsable {
+	if errors.As(cause, &gone) && (gone.Code() == apierr.CodeInventoryNotUsable || gone.Code() == apierr.CodeReadOnly) {
 		return gone
 	}
 	if errors.Is(cause, usage.ErrLengthUnknown) {

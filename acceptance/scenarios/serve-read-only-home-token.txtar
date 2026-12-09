@@ -1,0 +1,35 @@
+# serve-read-only-home-token: the serve-token that an ordinary serve --listen
+# keeps in the record's home, which lets its holder change the record, is
+# refused by serve --read-only --listen, and is as it was once that server
+# stops.
+
+cp $SCENARIO_HELPERS/serve-read-only-token.sh token.sh
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+
+freeport FIRST
+[!windows] varve serve --listen 127.0.0.1:$FIRST &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$FIRST &
+waitfor tcp 127.0.0.1:$FIRST
+waitfor file $VARVE_HOME/serve-token
+interrupt
+cp $VARVE_HOME/serve-token home-token
+
+freeport PORT
+[!windows] varve serve --read-only --listen 127.0.0.1:$PORT &
+[windows] varve serve --read-only --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+! varve storage list --endpoint http://127.0.0.1:$PORT --token-file $VARVE_HOME/serve-token -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "UNAUTHORIZED"'
+
+exec sh token.sh
+capture TOKEN_FILE stdout
+varve storage list --endpoint http://127.0.0.1:$PORT --token-file $TOKEN_FILE -o json
+stdin stdout
+exec jq -e '[.items[].slug] == ["archive"]'
+interrupt
+
+cmp $VARVE_HOME/serve-token home-token

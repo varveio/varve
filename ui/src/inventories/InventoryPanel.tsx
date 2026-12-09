@@ -406,7 +406,7 @@ function InventoryFacts({ inventory }: { inventory: Inventory }) {
   return <p className="meta inventory-facts">
     <code className="inventory-id">{inventory.id}</code>
     <> · {inventory.ownership}</>
-    <> · <code className="inventory-id">{inventory.location}</code></>
+    {inventory.location && <> · <code className="inventory-id">{inventory.location}</code></>}
     {result?.artifact_state && <> · files {result.artifact_state}</>}
     {inventory.anonymous && <> · without credentials</>}
     <> · {external ? "imported" : "requested"} <RelativeTime value={inventory.created_at} /></>

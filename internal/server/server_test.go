@@ -28,11 +28,31 @@ import (
 
 // Exercise the contract's examples so that each route reaches its operation.
 func TestContractRoutes(t *testing.T) {
+	handler := responsecheck.Handler(t, NewHandler(Backend{}))
+	forEachOperation(t, func(string) string { return "work" }, func(t *testing.T, r *http.Request) {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		var envelope struct{ Error map[string]json.RawMessage }
+		if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
+			t.Fatal(err)
+		}
+		fields := envelope.Error
+		if w.Code != 501 || string(fields["code"]) != `"NOT_IMPLEMENTED"` || string(fields["details"]) != "{}" || string(fields["request_id"]) != "null" || len(fields["message"]) <= 2 {
+			t.Fatalf("status %d: %s", w.Code, w.Body)
+		}
+	})
+}
+
+// forEachOperation runs check, in a subtest named by its operationId, on a
+// request to each operation of the contract: each path parameter is
+// pathValue of its name, each required query parameter is empty, and a
+// body is the operation's first example, or else its schema's example.
+func forEachOperation(t *testing.T, pathValue func(name string) string, check func(t *testing.T, r *http.Request)) {
+	t.Helper()
 	doc, err := openapi3.NewLoader().LoadFromFile("../../api/v1/openapi.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := responsecheck.Handler(t, NewHandler(Backend{}))
 	for path, item := range doc.Paths.Map() {
 		for method, op := range item.Operations() {
 			t.Run(op.OperationID, func(t *testing.T) {
@@ -41,7 +61,7 @@ func TestContractRoutes(t *testing.T) {
 				for _, param := range append(append(openapi3.Parameters{}, item.Parameters...), op.Parameters...) {
 					p := param.Value
 					if p.In == "path" {
-						target = strings.ReplaceAll(target, "{"+p.Name+"}", "work")
+						target = strings.ReplaceAll(target, "{"+p.Name+"}", pathValue(p.Name))
 					}
 					if p.In == "query" && p.Required {
 						query.Set(p.Name, "")
@@ -75,16 +95,7 @@ func TestContractRoutes(t *testing.T) {
 				if media != "" {
 					r.Header.Set("Content-Type", media)
 				}
-				w := httptest.NewRecorder()
-				handler.ServeHTTP(w, r)
-				var envelope struct{ Error map[string]json.RawMessage }
-				if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
-					t.Fatal(err)
-				}
-				fields := envelope.Error
-				if w.Code != 501 || string(fields["code"]) != `"NOT_IMPLEMENTED"` || string(fields["details"]) != "{}" || string(fields["request_id"]) != "null" || len(fields["message"]) <= 2 {
-					t.Fatalf("status %d: %s", w.Code, w.Body)
-				}
+				check(t, r)
 			})
 		}
 	}

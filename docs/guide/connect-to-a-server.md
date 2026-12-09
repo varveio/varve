@@ -53,7 +53,8 @@ Record contains 0 Filesystems, 1 Bucket, 1 registered path
 ## Check it worked
 
 Match the address after `at` on the `Record:` line to the server you
-meant to reach. The counts describe that server's record.
+meant to reach. A read-only server does not say where it keeps its
+record, so that line shows the address alone. The counts describe that server's record.
 
 For later commands, pass the same flags or set `VARVE_ENDPOINT` and
 `VARVE_TOKEN_FILE` in your shell. See the [environment reference](../reference/environment.md).

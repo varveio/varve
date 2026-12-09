@@ -1,0 +1,34 @@
+# serve-read-only-no-inventory: through a server started with
+# serve --read-only, ls of a Bucket with no inventory in use says that no
+# inventory is in use, as it does without a server, and not that the server
+# is read-only. It names no step that would change the record.
+
+cp $SCENARIO_HELPERS/serve-read-only-token.sh token.sh
+
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+varve register archive:atlas/ --no-refresh
+
+freeport PORT
+[!windows] varve serve --read-only --listen 127.0.0.1:$PORT &
+[windows] varve serve --read-only --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+exec sh token.sh
+capture TOKEN_FILE stdout
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$TOKEN_FILE
+
+! varve ls archive:atlas/
+status 1
+empty stdout
+cmp stderr want/no-inventory.txt
+
+! varve ls archive:atlas/ -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "INVENTORY_REQUIRED" and .error.details.reason == "no_inventory"'
+interrupt
+
+-- want/no-inventory.txt --
+error: archive has no inventory in use
+  to list the registered paths at or under this folder: varve paths archive:atlas/

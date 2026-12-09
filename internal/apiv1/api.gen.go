@@ -283,6 +283,7 @@ const (
 	ErrorCodePATHHASMETADATA       ErrorCode = "PATH_HAS_METADATA"
 	ErrorCodePATHISROOT            ErrorCode = "PATH_IS_ROOT"
 	ErrorCodePATHNOTREGISTERED     ErrorCode = "PATH_NOT_REGISTERED"
+	ErrorCodeREADONLY              ErrorCode = "READ_ONLY"
 	ErrorCodeSLUGINUSE             ErrorCode = "SLUG_IN_USE"
 	ErrorCodeSLUGREQUIRED          ErrorCode = "SLUG_REQUIRED"
 	ErrorCodeSTORAGECONFLICT       ErrorCode = "STORAGE_CONFLICT"
@@ -360,6 +361,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodePATHISROOT:
 		return true
 	case ErrorCodePATHNOTREGISTERED:
+		return true
+	case ErrorCodeREADONLY:
 		return true
 	case ErrorCodeSLUGINUSE:
 		return true
@@ -2224,6 +2227,7 @@ type ErrorBody struct {
 	// | `INVALID_INVENTORY` | 400 | The listing named for import cannot be an inventory of the storage; `importInventory` lists the reasons | `storage_id`, `location`, `reason` |
 	// | `UNAUTHORIZED` | 401 | No valid credential | |
 	// | `FORBIDDEN` | 403 | The credential does not allow this | |
+	// | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
 	// | `NOT_FOUND` | 404 | No such route | |
 	// | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage` |
 	// | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
@@ -2285,6 +2289,7 @@ type ErrorBody struct {
 // | `INVALID_INVENTORY` | 400 | The listing named for import cannot be an inventory of the storage; `importInventory` lists the reasons | `storage_id`, `location`, `reason` |
 // | `UNAUTHORIZED` | 401 | No valid credential | |
 // | `FORBIDDEN` | 403 | The credential does not allow this | |
+// | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
 // | `NOT_FOUND` | 404 | No such route | |
 // | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage` |
 // | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
@@ -2934,8 +2939,8 @@ type Inventory struct {
 	// InterruptionReason For an `interrupted` inventory, why its listing stopped: one word of a closed list (`InventoryInterruptionReason`), never a message. It is recorded with the status when the attempt is settled (`createInventory`, *How it ends* in spec/api/createInventory.md), and is that of the latest attempt. The member is left out in every other status, so from the moment `resumeInventory` makes the inventory `pending` again: the server never sends it null. A `failed` inventory says why in `error`, and has no such member. Experimental.
 	InterruptionReason *InventoryInterruptionReason `json:"interruption_reason,omitempty"`
 
-	// Location Where the listing's files are. For a managed inventory, the absolute path on the server's machine of its folder in Varve's record: `inventories`, the storage's ID and the inventory's ID, under the record's home. For an external one, the location it was imported from: an absolute path on the server's machine, or the URI of a key prefix, in the one form `importInventory` stores (*Store the location* in spec/api/importInventory-record.md).
-	Location string `json:"location"`
+	// Location Where the listing's files are. For a managed inventory, the absolute path on the server's machine of its folder in Varve's record: `inventories`, the storage's ID and the inventory's ID, under the record's home. For an external one, the location it was imported from: an absolute path on the server's machine, or the URI of a key prefix, in the one form `importInventory` stores (*Store the location* in spec/api/importInventory-record.md). Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), and from no other.
+	Location *string `json:"location"`
 
 	// Ownership Whose an inventory's files are: `managed` when Varve listed the storage and wrote them into its own record, `external` when a listing made elsewhere was imported and stays where it is.
 	//
@@ -3128,8 +3133,8 @@ type InventoryStatus string
 
 // InventoryUse Experimental. The receipt of the inventory a storage has in use, as it was put in use: where its files are, which listing they are and since when it is read. Which inventory it is, is `Storage.inventory_id` beside the receipt, the one place that says so; the receipt does not repeat it.
 type InventoryUse struct {
-	// Location Where the inventory's files are: the inventory's `Inventory.location`, in the one form and by the rules that member states for a managed and for an external inventory.
-	Location string `json:"location"`
+	// Location Where the inventory's files are: the inventory's `Inventory.location`, in the one form and by the rules that member states for a managed and for an external inventory. Null from a read-only server, as that member is.
+	Location *string `json:"location"`
 
 	// ManifestDigest The digest of the listing's manifest, its `InventoryResult.manifest_digest`.
 	ManifestDigest ManifestDigest `json:"manifest_digest"`
@@ -4569,18 +4574,18 @@ type PublicBucketUsage = URIUsage
 
 // Record Where the server keeps the record, the machine it runs on, and the server that answers.
 //
-// Example: {"default_machine_slug":null,"home_path":"/home/dana/.varveio","own_machine":{"created_at":"2026-11-18T10:02:11.482019334Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412008Z"},"server":{"api_version":"1.0.0","built_at":"2026-11-17T09:41:07.000000000Z","commit":"2f36aba415cc7d0e9b1a4c86f3d5e2a7190b8c4d","features":["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","file-patterns"],"name":"varve","version":"0.1.0"}}
+// Example: {"default_machine_slug":null,"home_path":"/home/dana/.varveio","own_machine":{"created_at":"2026-11-18T10:02:11.482019334Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412008Z"},"server":{"api_version":"1.0.0","built_at":"2026-11-17T09:41:07.000000000Z","commit":"2f36aba415cc7d0e9b1a4c86f3d5e2a7190b8c4d","features":["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","file-patterns"],"name":"varve","read_only":false,"version":"0.1.0"}}
 type Record struct {
-	// DefaultMachineSlug While `own_machine` is null: the slug it would be given now, which is the host's name in lowercase with every run of other characters replaced by `-`. Null when that gives no valid slug that is free, in which case whatever needs the machine is refused with `SLUG_REQUIRED` until `updateRecordMachine` gives it one. Null once the machine exists.
+	// DefaultMachineSlug While `own_machine` is null: the slug it would be given now, which is the host's name in lowercase with every run of other characters replaced by `-`. Null when that gives no valid slug that is free, in which case whatever needs the machine is refused with `SLUG_REQUIRED` until `updateRecordMachine` gives it one. Null once the machine exists, and always null from a read-only server.
 	DefaultMachineSlug *string `json:"default_machine_slug"`
 
-	// HomePath The record's home: an absolute path on the server's machine, as the server uses it. `~/.varveio` unless `VARVE_HOME` says otherwise.
-	HomePath string `json:"home_path"`
+	// HomePath The record's home: an absolute path on the server's machine, as the server uses it. `~/.varveio` unless `VARVE_HOME` says otherwise. Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), and from no other.
+	HomePath *string `json:"home_path"`
 
 	// OwnMachine The record's own machine; null until something needs it, which is the first Filesystem added or `updateRecordMachine`.
 	OwnMachine *Machine `json:"own_machine"`
 
-	// Server The server that answers: what it can do (`features`) and, as `varve version` prints it, which build it is. The build members are experimental.
+	// Server The server that answers: what it can do (`features`), whether it is read-only (`read_only`) and, as `varve version` prints it, which build it is. The build members are experimental.
 	Server Server `json:"server"`
 
 	// Status The status of the record. Given only in the answer to a request with `view=status` (`getRecord`, *The status view* in spec/api/getRecord.md); the answer to any other request has no such member. Experimental.
@@ -4896,7 +4901,7 @@ type S3Settings struct {
 	Region string `json:"region"`
 }
 
-// Server The server that answers: what it can do (`features`) and, as `varve version` prints it, which build it is. The build members are experimental.
+// Server The server that answers: what it can do (`features`), whether it is read-only (`read_only`) and, as `varve version` prints it, which build it is. The build members are experimental.
 type Server struct {
 	// APIVersion The version of this contract the server answers, `info.version`.
 	APIVersion *string `json:"api_version,omitempty"`
@@ -4918,8 +4923,22 @@ type Server struct {
 	Features []string `json:"features"`
 
 	// Name Example: varve
-	Name    *string `json:"name,omitempty"`
-	Version *string `json:"version,omitempty"`
+	Name *string `json:"name,omitempty"`
+
+	// ReadOnly Whether the server was started read-only (`varve ui
+	// --read-only`, `varve serve --read-only`). A read-only server
+	// changes nothing in the record, writes nothing of its own in
+	// the record's home, and reads no
+	// storage and nothing of its machine for a request: it answers
+	// from what the record holds, and refuses every other
+	// operation with `READ_ONLY`. Always sent.
+	//
+	// The full rules are in spec/api/schemas/Server.md#a-read-only-server, beside this file.
+	//
+	//
+	// Example: false
+	ReadOnly bool    `json:"read_only"`
+	Version  *string `json:"version,omitempty"`
 }
 
 // Slug The handle a person types for a resource: lowercase letters, digits,

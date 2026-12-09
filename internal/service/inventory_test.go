@@ -44,7 +44,7 @@ func TestInventoryImportLocalRefreshRegisteredPaths(t *testing.T) {
 	location := copySwathTestDataset(t, swathFixture(t, gcsFixture))
 	imported, err := selected.importInventory(ctx, bucket.ID, apiv1.ImportInventoryRequest{Location: location + "/"})
 	item := imported.Inventory
-	if err != nil || !imported.Created || item.Ownership != apiv1.InventoryOwnershipExternal || item.Location != location || !item.InUse || item.Result == nil {
+	if err != nil || !imported.Created || item.Ownership != apiv1.InventoryOwnershipExternal || *item.Location != location || !item.InUse || item.Result == nil {
 		t.Fatalf("import = (%+v, %v)", imported, err)
 	}
 	published := item.Result.ListingFinishedAt.Time

@@ -19,6 +19,7 @@ const (
 	CodeInvalidInventory      Code = "INVALID_INVENTORY"
 	CodeUnauthorized          Code = "UNAUTHORIZED"
 	CodeForbidden             Code = "FORBIDDEN"
+	CodeReadOnly              Code = "READ_ONLY"
 	CodeNotFound              Code = "NOT_FOUND"
 	CodeStorageNotFound       Code = "STORAGE_NOT_FOUND"
 	CodeMachineNotFound       Code = "MACHINE_NOT_FOUND"
@@ -64,6 +65,7 @@ var statusByCode = map[Code]int{
 	CodeInvalidInventory:      400,
 	CodeUnauthorized:          401,
 	CodeForbidden:             403,
+	CodeReadOnly:              403,
 	CodeNotFound:              404,
 	CodeStorageNotFound:       404,
 	CodeMachineNotFound:       404,

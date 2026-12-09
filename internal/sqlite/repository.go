@@ -222,8 +222,7 @@ func classifyRecordError(err error, path string) error {
 		// SQLite reports a write through a store opened only for reading
 		// and one through a read-only database file with the same code.
 		message = "the record cannot be written: it was opened only for reading, or its file is read-only"
-	case primary == sqlite3.SQLITE_READONLY || primary == sqlite3.SQLITE_CANTOPEN ||
-		errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS):
+	case folderRefusal(err):
 		message = "check that the record folder"
 		if path != "" {
 			message += " " + filepath.Dir(path)
@@ -233,6 +232,21 @@ func classifyRecordError(err error, path string) error {
 		return err
 	}
 	return apierr.Wrap(apierr.CodeUnavailable, message, nil, recordFailure{err})
+}
+
+// folderRefusal reports whether err is a refusal to open or write the
+// record's files, as when its folder cannot be written.
+func folderRefusal(err error) bool {
+	if err == nil {
+		return false
+	}
+	var sqliteError *sqliteDriver.Error
+	var primary int
+	if errors.As(err, &sqliteError) {
+		primary = sqliteError.Code() & 0xff
+	}
+	return primary == sqlite3.SQLITE_READONLY || primary == sqlite3.SQLITE_CANTOPEN ||
+		errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS)
 }
 
 // recordFailure marks a cause that classifyRecordError found to be a

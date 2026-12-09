@@ -14,6 +14,11 @@
 
       Varve prints the socket path on standard error. For the TCP
       listener, it prints only the address and token file path there.
+
+      With --read-only, Varve opens the record only to read it and
+      creates none. Its TCP listener then has a new token, which no
+      other server accepts, in a file beside the socket that Varve
+      removes when it stops.
     description_windows: |
       Varve opens the local record or creates it if needed. Only your
       account can open the named pipe to read and change the record.
@@ -25,6 +30,11 @@
 
       Varve prints the pipe URL on standard error. For the TCP listener,
       it prints only the address and token file path there.
+
+      With --read-only, Varve opens the record only to read it and
+      creates none. Its TCP listener then has a new token, which no
+      other server accepts, in a file under the system's temporary
+      folder that Varve removes when it stops.
     flags:
       - name: socket
         value: PATH
@@ -36,6 +46,8 @@
         value: HOST
         repeatable: true
         help: Accept this additional name in the TCP request's Host header
+      - name: read-only
+        help: Serve the record read-only. Nothing in it can be changed, and no storage is read
     examples:
       - varve serve
       - varve serve --listen 127.0.0.1:7410

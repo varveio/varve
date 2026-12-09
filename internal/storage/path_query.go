@@ -121,7 +121,7 @@ func (s *Service) ReadGroupInventories(ctx context.Context, result PathQueryResu
 				return ctx.Err()
 			}
 			var reported *apierr.Error
-			if errors.As(err, &reported) && (reported.Code() == apierr.CodeInternal ||
+			if errors.As(err, &reported) && (reported.Code() == apierr.CodeInternal || reported.Code() == apierr.CodeReadOnly ||
 				(reported.Code() == apierr.CodeInventoryNotUsable && reported.Details()["reason"] == "multi_name_limit")) {
 				return err
 			}

@@ -28,6 +28,11 @@ Leave the cell empty for a listing of the whole storage.
 Print `≥` before the count when `result.coverage` is `truncated` without `result.unread_entries_only`; with that member print it bare.
 Without a result, use [the missing figure `—`](../output-coverage.md#figures-nothing-measured).
 
+## The LOCATION column
+
+A read-only server sends `location` null ([`Server`](../../api/schemas/Server.md#a-read-only-server)).
+In `wide`, leave the cell empty for a null `location`. In TSV, print [the TSV null value `\N`](../output-columns.md#encode-a-tsv-value).
+
 ## The UNSIZED column
 
 Without a result, use [the TSV null value `\N`](../output-columns.md#encode-a-tsv-value).
