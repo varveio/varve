@@ -87,13 +87,20 @@ function ResolutionControl({ chosen, links, used }: { chosen: Resolution | undef
  * timeline's unit, each bar zooming into its period, and a link to the files older than the first.
  * A Filesystem's bars and amounts are its space on disk where every bin has one, else the length,
  * named so under the bars. Under a truncated listing (`bound`) its amounts are lower bounds.
+ *
+ * A bar's link asks for the files of its period. The last period's calendar end can lie after the
+ * listing ended (`listingEnd`), and a file dated after that end is in no bar but in the undated
+ * count, so the last link ends at the listing's end, inclusive, and counts the files its bar does.
  */
-export function ModifiedPanel({ ages, bound = false, chosen, kind, links, measure, status, subtree, timeline, toggle }: { ages: PathUsage["ages"]; bound?: boolean; chosen: Resolution | undefined; kind?: StorageKind; links: FilterLinks; measure: MeasureKey; status?: ReactNode; subtree: Measure; timeline: PathUsage["timeline"]; toggle?: PanelToggle }) {
+export function ModifiedPanel({ ages, bound = false, chosen, kind, links, listingEnd, measure, status, subtree, timeline, toggle }: { ages: PathUsage["ages"]; bound?: boolean; chosen: Resolution | undefined; kind?: StorageKind; links: FilterLinks; listingEnd?: string; measure: MeasureKey; status?: ReactNode; subtree: Measure; timeline: PathUsage["timeline"]; toggle?: PanelToggle }) {
   if (!timeline) return <Panel id="overview-modified" title="Last modified" toggle={toggle}>{status}</Panel>;
 
   const { bins, older, resolution } = timeline;
-  const bands: Band[] = bins.map((bin) => ({
-    href: links.range("modified", [`modified:>=${timeValue(bin.start)}`, `modified:<${timeValue(bin.end)}`]),
+  const bands: Band[] = bins.map((bin, index) => ({
+    href: links.range("modified", [
+      `modified:>=${timeValue(bin.start)}`,
+      index === bins.length - 1 && listingEnd && Date.parse(listingEnd) < Date.parse(bin.end) ? `modified:<=${listingEnd}` : `modified:<${timeValue(bin.end)}`,
+    ]),
     key: bin.start,
     label: periodLabel(bin.start, bin.end),
     subtree: bin.subtree,

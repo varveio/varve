@@ -41,8 +41,8 @@ it("links only web URLs out, and storage URLs and places only where the resolver
 it("heads a path with the storage's chosen keys it carries, else its status, durations, hours, sizes and places", () => {
   const attributes = { "nextflow.latest-status": "succeeded", "nextflow.duration-s": 1, "nextflow.cpu-hours": 2, "nextflow.work-dir": "s3://b/w", "nextflow.run-name": "x", "ui.header-attributes": "[]", "task.peak-rss-bytes": 3 };
 
-  expect(headerFacts(attributes)).toEqual(["nextflow.latest-status", "nextflow.duration-s", "nextflow.cpu-hours", "task.peak-rss-bytes"]);
-  expect(headerFacts(attributes, headerSetting({ "ui.header-attributes": "[\"nextflow.run-name\",\"error.process\",\"nextflow.cpu-hours\"]" }))).toEqual(["nextflow.run-name", "nextflow.cpu-hours"]);
+  expect(headerFacts(attributes, undefined, 4)).toEqual(["nextflow.latest-status", "nextflow.duration-s", "nextflow.cpu-hours", "task.peak-rss-bytes"]);
+  expect(headerFacts(attributes, headerSetting({ "ui.header-attributes": "[\"nextflow.run-name\",\"error.process\",\"nextflow.cpu-hours\"]" }), 4)).toEqual(["nextflow.run-name", "nextflow.cpu-hours"]);
   expect(headerSetting({ "ui.header-attributes": "not json" })).toBeUndefined();
   expect(factLabel("nextflow.duration-s")).toBe("duration");
   expect(factLabel("nextflow.cpu-hours")).toBe("cpu-hours");

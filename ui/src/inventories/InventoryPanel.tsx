@@ -7,6 +7,7 @@ import { usageKeys } from "../api/v1/usage";
 import { pathKeys } from "../api/v1/paths";
 import { storageKeys, storageQuery, updateStorage } from "../api/v1/storage";
 import { AppError } from "../app/App";
+import { useCanWrite } from "../app/access";
 import { LocationLink } from "../components/LocationLink";
 import { Badge } from "../components/ui/badge";
 import { Button, buttonVariants } from "../components/ui/button";
@@ -226,8 +227,8 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
   // those listed. Files and Overview read it all the same.
   const unlisted = inUse && !(inventory?.in_use || recent.some((item) => item.in_use)) ? inUse : undefined;
   const state = !inventory && unlisted ? { ...inventoryState(null), status: "In use", tone: "success" as const } : inventoryState(inventory);
-  const canList = listsFromHere(kind, resource);
-  const offered = state.actions.filter((action) => canList || (action !== "start" && action !== "resume"));
+  const canWrite = useCanWrite();
+  const offered = offeredActions(state.actions, listsFromHere(kind, resource), canWrite);
   const router = useRouter();
   const select = (shown: Inventory) => void router.navigate({ href: recordHref({ ...search, inventory: shown.id }, base) });
   const actions = useInventoryActions(resource.id, select);
@@ -255,7 +256,7 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
     {!inventory && unlisted && <p>
       Files and Overview read the inventory in use.{offered.includes("start") && " Start lists it again; the new inventory replaces this one once it completes, if varve can put it in use."}
     </p>}
-    {!canList && <p className="meta">This filesystem is on another machine, so Varve cannot list it from here. An inventory made there can be imported.</p>}
+    {!listsFromHere(kind, resource) && <p className="meta">This filesystem is on another machine, so Varve cannot list it from here.{canWrite && " An inventory made there can be imported."}</p>}
     {unlisted && <p className="meta inventory-facts">
       {inventory ? "In use instead: " : "In use: "}
       <LocationLink href={recordHref({ ...search, inventory: unlisted }, base)}><code className="inventory-id">{unlisted}</code></LocationLink>
@@ -265,11 +266,20 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
     {inventory?.status === "completed" && <ResultLine inventory={inventory} kind={kind} />}
     {state.detail && <p className="secondary inventory-detail">{state.detail}</p>}
     {state.stopNote && offered.includes("stop") && <p className="meta" id="inventory-stop-note">Stop {state.stopNote}</p>}
-    {inventory && <InventoryFacts inventory={inventory} />}
+    {inventory && <InventoryFacts inventory={inventory} location={canWrite} />}
     {actions.error && <AppError error={actions.error} />}
-    <ImportForm onImported={select} storageID={resource.id} />
+    {canWrite && <ImportForm onImported={select} storageID={resource.id} />}
     {others.length > 0 && <RecentInventories base={base} items={recent} search={search} selectedID={inventory?.id} />}
   </>;
+}
+
+/**
+ * offeredActions are the actions of an inventory's state the page offers: Files always, the
+ * others only on a server that writes (`canWrite`), and Start and Resume only on storage this
+ * server lists (`canList`).
+ */
+export function offeredActions(actions: InventoryAction[], canList: boolean, canWrite: boolean) {
+  return actions.filter((action) => action === "browse" || (canWrite && (canList || (action !== "start" && action !== "resume"))));
 }
 
 /**
@@ -391,12 +401,12 @@ function ResultLine({ inventory, kind }: { inventory: Inventory; kind: StorageKi
 }
 
 /**
- * InventoryFacts names the inventory, who owns its files, where they are, whether they are there
- * to read, and its clocks, so a person can find it again in the CLI. An imported inventory shows
- * when it was imported and, where its result records it, when its listing ended, which may be
- * long before.
+ * InventoryFacts names the inventory, who owns its files, with `location` where they are on the
+ * server, whether they are there to read, and its clocks, so a person can find it again in the
+ * CLI. An imported inventory shows when it was imported and, where its result records it, when
+ * its listing ended, which may be long before.
  */
-function InventoryFacts({ inventory }: { inventory: Inventory }) {
+function InventoryFacts({ inventory, location }: { inventory: Inventory; location: boolean }) {
   const external = inventory.ownership === "external";
   const attempt = inventory.attempt;
   const finished = inventory.finished_at;
@@ -406,7 +416,7 @@ function InventoryFacts({ inventory }: { inventory: Inventory }) {
   return <p className="meta inventory-facts">
     <code className="inventory-id">{inventory.id}</code>
     <> · {inventory.ownership}</>
-    {inventory.location && <> · <code className="inventory-id">{inventory.location}</code></>}
+    {location && inventory.location && <> · <code className="inventory-id">{inventory.location}</code></>}
     {result?.artifact_state && <> · files {result.artifact_state}</>}
     {inventory.anonymous && <> · without credentials</>}
     <> · {external ? "imported" : "requested"} <RelativeTime value={inventory.created_at} /></>

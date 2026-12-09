@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 import { queryOptions, useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPath, pathKeys, updatePath } from "../api/v1/paths";
+import { useCanWrite } from "../app/access";
 import { APIFailure } from "../api/v1/request";
 import type { Filesystem } from "./machines";
 import { pathRowFromRegistration, type Tags } from "../explorer/legacyRows";
@@ -84,11 +85,12 @@ export function FilesystemsBelowLine({ filesystems, path, storageID }: { filesys
  * Opening the page reads the folder's tags once from the Filesystem list the page already
  * holds; nothing is written without the button.
  */
-export function FolderTagsNotApplied({ capabilities, filesystems, root, storageID }: { capabilities: string[]; filesystems?: Filesystem[]; root: Tags; storageID: string }) {
+export function FolderTagsNotApplied({ filesystems, root, storageID }: { filesystems?: Filesystem[]; root: Tags; storageID: string }) {
   const queryClient = useQueryClient();
+  const canTag = useCanWrite();
   const [open, setOpen] = useState(false);
   const folder = filesystems && containingFolder(filesystems, storageID);
-  const readable = Boolean(folder?.relativePath !== undefined && capabilities.includes("tags.effective-read"));
+  const readable = folder?.relativePath !== undefined;
   const folderTags = useQuery({ ...effectiveTagsQuery(folder?.filesystem.id ?? "", folder?.relativePath ?? ""), enabled: readable });
   const mutationKey = [...pathKeys.path(storageID, ""), "tags"];
   const pending = useIsMutating({ mutationKey }) > 0;
@@ -129,7 +131,7 @@ export function FolderTagsNotApplied({ capabilities, filesystems, root, storageI
             <span className="meta" tabIndex={0}>differs here<span className="sr-only"> (here: {tag.here})</span></span>
           </Hint>}
         </span>)}
-        {count > 0 && capabilities.includes("tags.direct") && <Button disabled={pending} onClick={() => add.mutate(missing)} size="sm" variant="outline">
+        {count > 0 && canTag && <Button disabled={pending} onClick={() => add.mutate(missing)} size="sm" variant="outline">
           Add {count.toLocaleString()} {count === 1 ? "tag" : "tags"} here
         </Button>}
       </div>

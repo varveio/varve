@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Skeleton } from "../components/ui/skeleton";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { pathSelector } from "../components/PathRowParts";
@@ -26,25 +26,19 @@ export function registeredCount(matched: number | undefined, all: number, narrow
  * are and where its figures come from: `In sigma/ · 1,317 registered paths · from the record`.
  * A part not yet read is a skeleton; a part left null is not shown. While a new answer is asked,
  * the old one stays, dimmed (`stale`). It is a polite live region, so a new count is announced,
- * and its title is the whole sentence with the full path, as a narrow strip cuts its end.
+ * and its title is the whole sentence with the full path, as a narrow strip cuts its end. The
+ * source's own title, `sourceTitle`, says more about where the figures come from.
  */
-export function ScopeStrip({ source, stale, what, where }: { source: ReactNode; stale?: boolean; what: ReactNode; where: ScopeWhere }) {
-  const strip = useRef<HTMLDivElement>(null);
-  const parts = [what, source].filter((part) => part !== null);
+export function ScopeStrip({ source, sourceTitle, stale, what, where }: { source: string | null | undefined; sourceTitle?: string; stale?: boolean; what: string | null | undefined; where: ScopeWhere }) {
+  const parts = [{ text: what, className: stale ? "scope-strip-stale" : undefined }, { text: source, title: sourceTitle }].filter((part) => part.text !== null);
+  const title = [where.title ?? where.text, ...parts.flatMap((part) => part.text ?? [])].join(" · ");
 
-  useLayoutEffect(() => {
-    const element = strip.current;
-    if (!element) return;
-    const shown = [...element.querySelectorAll("[data-scope-part]")].map((part) => part.textContent);
-    element.title = [where.title ?? where.text, ...shown].join(" · ");
-  });
-
-  return <div className="scope-strip" data-testid="scope-strip" ref={strip} role="status">
+  return <div className="scope-strip" data-testid="scope-strip" role="status" title={title}>
     <span>{where.text}</span>
     {where.control}
     {parts.map((part, index) => <Fragment key={index}>
       <span aria-hidden> · </span>
-      {part === undefined ? <Skeleton className="scope-strip-skeleton" /> : <span className={index === 0 && stale ? "scope-strip-stale" : undefined} data-scope-part>{part}</span>}
+      {part.text === undefined ? <Skeleton className="scope-strip-skeleton" /> : <span className={part.className} title={part.title}>{part.text}</span>}
     </Fragment>)}
   </div>;
 }

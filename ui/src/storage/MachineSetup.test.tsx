@@ -4,7 +4,6 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
-import { BROWSER_CAPABILITIES } from "../app/capabilities";
 import { type Machine, machineKeys } from "../api/v1/machines";
 import { listStorage, type Storage, storageKeys, storageSettings } from "../api/v1/storage";
 import { TooltipProvider } from "../components/ui/tooltip";
@@ -875,20 +874,10 @@ describe("MachineSetupPage", () => {
     expect(screen.queryByRole("button", { name: /Scan/ })).toBeNull();
   });
 
-  it("names drives beside mounts where the list is empty or cannot be read", async () => {
+  it("names drives beside mounts where the list is empty", async () => {
     stubAPI({ items: [] });
     renderPage();
     expect(await screen.findByText("No drives or mounts are available to suggest.")).toBeTruthy();
-
-    cleanup();
-    const at = BROWSER_CAPABILITIES.indexOf("machine.mounts");
-    BROWSER_CAPABILITIES.splice(at, 1);
-    try {
-      renderPage();
-      expect((await screen.findByText(/^This server cannot list/)).textContent).toBe("This server cannot list the machine's drives and mounts. Add storage by its path instead.");
-    } finally {
-      BROWSER_CAPABILITIES.splice(at, 0, "machine.mounts");
-    }
   });
 
 });

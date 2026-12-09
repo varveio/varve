@@ -1,6 +1,6 @@
 import { createRootRoute, createRoute, createRouter, type RouterHistory } from "@tanstack/react-router";
 import { HomePage } from "../location/LocationPage";
-import { parseRecordSearch } from "../navigation";
+import { parseRecordSearch, parseSearch, stringifySearch } from "../navigation";
 import { AllInventoriesPage } from "../inventories/AllInventoriesPage";
 import { InventoriesPage } from "../inventories/InventoriesPage";
 import { AddStoragePage } from "../storage/AddStorage";
@@ -10,6 +10,7 @@ import { StoragePage } from "../storage/StoragePage";
 import { App } from "./App";
 import { ADD_STORAGE_MOVED, INVENTORIES_MOVED, OldAddress } from "./OldAddress";
 import { PageNotFound } from "./PageNotFound";
+import { unlessReadOnly } from "./ReadOnlyPage";
 
 /** NotFound sends any unmatched `/s/{name}/…` path to StoragePage, which explains a malformed suffix. */
 function NotFound() {
@@ -24,10 +25,11 @@ function NotFound() {
 
 const rootRoute = createRootRoute({ component: App, notFoundComponent: NotFound });
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", validateSearch: parseRecordSearch, component: () => <HomePage now={Date.now} search={homeRoute.useSearch()} /> });
-// The browser's own pages are outside `/s/`, so no storage slug can name one now.
-const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup", component: MachineSetupPage });
-const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings", component: SettingsPage });
-const addStorageRoute = createRoute({ getParentRoute: () => rootRoute, path: "/add-storage", component: AddStoragePage });
+// The browser's own pages are outside `/s/`, so no storage slug can name one now. A read-only
+// server has no setup, no settings and adds no storage.
+const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup", component: unlessReadOnly(MachineSetupPage) });
+const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings", component: unlessReadOnly(SettingsPage) });
+const addStorageRoute = createRoute({ getParentRoute: () => rootRoute, path: "/add-storage", component: unlessReadOnly(AddStoragePage) });
 const allInventoriesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/inventories", component: AllInventoriesPage });
 const inventoriesRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -69,9 +71,12 @@ const storagePathRoute = createRoute({
 });
 const routeTree = rootRoute.addChildren([homeRoute, setupRoute, settingsRoute, addStorageRoute, allInventoriesRoute, inventoriesRoute, oldAddStorageRoute, oldAllInventoriesRoute, oldInventoriesRoute, storageRoute, storagePathRoute]);
 
-/** createAppRouter builds the app's router on the browser's history; a test may pass a memory history. */
+/**
+ * createAppRouter builds the app's router on the browser's history; a test may pass a memory
+ * history. Its addresses' parameters are plain text, never JSON.
+ */
 export function createAppRouter(history?: RouterHistory) {
-  return createRouter({ history, routeTree, trailingSlash: "preserve" });
+  return createRouter({ history, parseSearch, routeTree, stringifySearch, trailingSlash: "preserve" });
 }
 
 export const router = createAppRouter();

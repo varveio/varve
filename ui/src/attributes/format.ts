@@ -165,7 +165,7 @@ function webLink(value: string) {
 }
 
 /** middle shortens text to at most `limit` characters, keeping both ends. */
-function middle(text: string, limit = 56) {
+export function middle(text: string, limit = 56) {
   return text.length <= limit ? text : `${text.slice(0, limit / 2)}…${text.slice(text.length - limit / 2 + 1)}`;
 }
 
@@ -211,22 +211,19 @@ export function useLinkResolver(here?: string): LinkResolver {
   };
 }
 
-/** factLabel names a key in a facts strip: its leaf without a unit suffix the value already shows. */
+/** factLabel names an attribute in a column heading or a sort: its leaf without a unit suffix the value already shows. */
 export function factLabel(key: string) {
   return keyLeaf(key).replace(/-(?:s|ms|bytes)$/, "");
 }
 
-/** HEADER_FACTS is how many attributes the location header shows. */
-const HEADER_FACTS = 4;
-
 /**
- * headerFacts chooses the attributes the location header shows: the first of `chosen`, the
+ * headerFacts chooses up to `limit` attributes to lead a path's facts: the first of `chosen`, the
  * storage's `ui.header-attributes`, that the path carries; without that list, its status-like
  * keys, then durations, hours, sizes, and places, each short enough for one line.
  */
-export function headerFacts(attributes: Record<string, unknown>, chosen?: string[]): string[] {
+export function headerFacts(attributes: Record<string, unknown>, chosen: string[] | undefined, limit: number): string[] {
   const keys = Object.keys(attributes).filter((key) => !isReservedKey(key));
-  if (chosen) return chosen.filter((key) => keys.includes(key)).slice(0, HEADER_FACTS);
+  if (chosen) return chosen.filter((key) => keys.includes(key)).slice(0, limit);
 
   const rank = (key: string) => {
     const unit = keyUnit(key);
@@ -240,7 +237,7 @@ export function headerFacts(attributes: Record<string, unknown>, chosen?: string
   return keys
     .filter((key) => rank(key) !== undefined && String(attributes[key]).length <= 160)
     .sort((left, right) => rank(left)! - rank(right)! || left.localeCompare(right))
-    .slice(0, HEADER_FACTS);
+    .slice(0, limit);
 }
 
 /** headerSetting reads the storage root's `ui.header-attributes`, a JSON array of keys, or nothing. */

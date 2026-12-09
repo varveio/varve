@@ -7,13 +7,12 @@ import { listMachineMounts, machineKeys, machineListQuery, type Mount } from "..
 import { APIFailure } from "../api/v1/request";
 import { addStorage, type MarkerOutcome, storageBody, storageKeys, storageSettings } from "../api/v1/storage";
 import { AppError } from "../app/App";
-import { BROWSER_CAPABILITIES } from "../app/capabilities";
 import { LocationLink } from "../components/LocationLink";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { LoadingRegion } from "../components/ui/region";
 import { formatElapsed } from "../inventories/ScanProgress";
-import { ADD_STORAGE_HREF, inventoriesHref, machineHref } from "../navigation";
+import { inventoriesHref, machineHref } from "../navigation";
 import { ReadGaps } from "../paths/Observation";
 import { formatBytes } from "../paths/metrics";
 import { recordKeys } from "../record/reads";
@@ -85,8 +84,6 @@ export function MachineSetupPage() {
  * steps, and a scan titled as setting up; *Scan more* leaves it for the plain list.
  */
 export function MachineSetup({ kept, onScanStart, onShowRecord, welcome = false }: { kept?: KeptScan; onScanStart?(): void; onShowRecord?(): void; welcome?: boolean }) {
-  const advertised = BROWSER_CAPABILITIES;
-  const canList = advertised.includes("machine.mounts");
   const [showHidden, setShowHidden] = useState(false);
   // Each generation of the list reads the proposal anew and owns its ticks and its scan. Scan
   // more starts the next, so a proposal read before a scan is never offered after it.
@@ -100,13 +97,6 @@ export function MachineSetup({ kept, onScanStart, onShowRecord, welcome = false 
   // The welcome belongs to the first list of a page that opened standing in for an empty home.
   const [welcomed] = useState(welcome);
   const guided = welcomed && generation === keptGeneration;
-
-  if (!canList) {
-    return <section aria-labelledby="setup-title" className="setup">
-      <h1 className="page-title" id="setup-title">This machine's filesystems</h1>
-      <p className="secondary">This server cannot list the machine's drives and mounts. <LocationLink href={ADD_STORAGE_HREF}>Add storage</LocationLink> by its path instead.</p>
-    </section>;
-  }
 
   const choosing = stage.phase === "choosing";
   const title = !guided || stage.phase === "ended" ? "This machine's filesystems"
@@ -124,12 +114,6 @@ export function MachineSetup({ kept, onScanStart, onShowRecord, welcome = false 
     </div>
     <MountProposal
       addedIDs={addedIDs}
-      canMark={advertised.includes("filesystems.marker")}
-      canMeasure={advertised.includes("inventories.refresh")}
-      canFollow={advertised.includes("inventories.read")}
-      canName={advertised.includes("machine.name")}
-      canOpenMachine={advertised.includes("machines.read")}
-      canScan={advertised.includes("filesystems.create") && advertised.includes("inventories.create")}
       generation={generation}
       guided={guided}
       kept={generation === keptGeneration ? kept : undefined}
@@ -183,16 +167,9 @@ function ReadFailure({ error, reload }: { error: Error; reload(): Promise<unknow
   </div>;
 }
 
-function SetupList({ addedIDs, canFollow, canMark, canMeasure, canName, canOpenMachine, canScan, guided, items, kept, onAdded, onScanMore, onScanStart, onShowHidden, onShowRecord, onStage, readError, reload, showHidden }: {
+function SetupList({ addedIDs, guided, items, kept, onAdded, onScanMore, onScanStart, onShowHidden, onShowRecord, onStage, readError, reload, showHidden }: {
   /** The IDs of the Filesystems this page added, by path. */
   addedIDs: Record<string, string>;
-  canFollow: boolean;
-  canMark: boolean;
-  canMeasure: boolean;
-  canName: boolean;
-  /** The server has a page for each machine (`machines.read`), which a scan can end on. */
-  canOpenMachine: boolean;
-  canScan: boolean;
   /** The list is the guided first run: its choices are numbered steps, and its scan's notice says what to do next. */
   guided: boolean;
   items: Mount[];
@@ -239,7 +216,7 @@ function SetupList({ addedIDs, canFollow, canMark, canMeasure, canName, canOpenM
   // Whether the left-out rows are shown; ticked ones stay shown either way.
   // Showing the hidden mounts was asked for with the left-out rows shown, so they open shown.
   const [showLeftOut, setShowLeftOut] = useState(showHidden);
-  const name = useRecordMachineName(canName);
+  const name = useRecordMachineName();
   const scanCount = phase === "scanning" ? scanRowsOf(scanPlaces, scanned).length : 0;
   useEffect(() => onStage({ phase, places: scanCount }), [onStage, phase, scanCount]);
   // Following an inventory stops when the page goes away.
@@ -257,7 +234,7 @@ function SetupList({ addedIDs, canFollow, canMark, canMeasure, canName, canOpenM
   const places = useMemo(() => placeRows(items, parents, (item) => isAdded(item) || item.recommendation === "add"), [items, parents]);
   const writesMarker = (item: Mount) => {
     const choice = markerChoice(item);
-    return canMark && choice.offered && markerTicks[item.path] === true;
+    return choice.offered && markerTicks[item.path] === true;
   };
   const container = items.some((item) => item.container_root);
 
@@ -305,7 +282,7 @@ function SetupList({ addedIDs, canFollow, canMark, canMeasure, canName, canOpenM
     await Promise.all(pending.current.splice(0));
     if (!mounted.current) return;
     const { machineID } = outcome.current;
-    const name = canOpenMachine && machineID ? await machineName(machineID) : undefined;
+    const name = machineID ? await machineName(machineID) : undefined;
     if (!mounted.current) return;
 
     const times = { started, ended: Date.now() };
@@ -401,8 +378,8 @@ function SetupList({ addedIDs, canFollow, canMark, canMeasure, canName, canOpenM
   async function followOne(path: string, started: Started): Promise<void> {
     await followListing(queryClient, started, {
       alive: () => mounted.current,
-      canFollow,
-      canMeasure,
+      canFollow: true,
+      canMeasure: true,
       setState: (state) => setState(path, state),
     });
   }
@@ -437,7 +414,7 @@ function SetupList({ addedIDs, canFollow, canMark, canMeasure, canName, canOpenM
     </>;
   }
 
-  const readOnly = !canScan || starting;
+  const readOnly = starting;
   const leftOut = places.filter((place) => place.leftOut);
   // A left-out row the person ticked or unticked stays, so a choice never vanishes under the pointer.
   const chosen = (place: Place) => [place.entry, ...place.members].some((item) => isTicked(item) || item.path in ticks);
@@ -455,7 +432,7 @@ function SetupList({ addedIDs, canFollow, canMark, canMeasure, canName, canOpenM
         {shown.map((place) => <li key={place.entry.path}>
           <PlaceRow
             addedID={(item) => item.storage_id ?? addedIDs[item.path]}
-            marker={(item) => (canMark ? markerChoice(item) : { offered: false })}
+            marker={markerChoice}
             markerTicked={writesMarker}
             onMarkerTick={(item, on) => setMarkerTicks((current) => ({ ...current, [item.path]: on }))}
             onTick={(item, on) => setTicks((current) => ({ ...current, [item.path]: on }))}
@@ -480,7 +457,7 @@ function SetupList({ addedIDs, canFollow, canMark, canMeasure, canName, canOpenM
   </>;
   const explain = "Reads names, sizes and dates, never file contents. By default, Varve keeps the inventory in use and the one it replaced for each Filesystem.";
   const markerCount = ticked.filter(writesMarker).length;
-  const scanButton = canScan && <>
+  const scanButton = <>
     {placeCount > 0 && <p className="setup-explain" id="setup-scan-plan">{scanPlan(placeCount, markerCount)}</p>}
     <div className="add-storage-actions">
       <Button aria-describedby={placeCount > 0 ? "setup-scan-plan" : undefined} disabled={ticked.length === 0 || starting || name.saving} onClick={() => void scan()}>{`Scan ${count(placeCount, "place")}`}</Button>
@@ -497,7 +474,7 @@ function SetupList({ addedIDs, canFollow, canMark, canMeasure, canName, canOpenM
   }
 
   // The guided steps are numbered as shown: without a name to give, choosing is the first.
-  const named = canName && !name.failed;
+  const named = !name.failed;
   const chooseStep = named ? 2 : 1;
   return <>
     {named && <SetupStep number={1} title="Name this machine">
@@ -507,11 +484,9 @@ function SetupList({ addedIDs, canFollow, canMark, canMeasure, canName, canOpenM
     <SetupStep line="Varve has suggested some disks and shared folders on this machine. Tick the ones you want to scan. Open a row to see what else it includes." number={chooseStep} title="Choose places to scan">
       {list}
     </SetupStep>
-    {canScan
-      ? <SetupStep line="Varve reads file and folder names, sizes and dates. It skips file contents. By default, Varve keeps the inventory in use and the one it replaced for each Filesystem." number={chooseStep + 1} title="Scan">
-        {scanButton}
-      </SetupStep>
-      : <p className="setup-explain">{explain}</p>}
+    <SetupStep line="Varve reads file and folder names, sizes and dates. It skips file contents. By default, Varve keeps the inventory in use and the one it replaced for each Filesystem." number={chooseStep + 1} title="Scan">
+      {scanButton}
+    </SetupStep>
   </>;
 }
 

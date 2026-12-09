@@ -1,25 +1,17 @@
-import { Pencil } from "lucide-react";
 import { Notice } from "../components/ui/region";
 import { Textarea } from "../components/ui/textarea";
 import { type QueryClient, useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { pathKeys, updatePath } from "../api/v1/paths";
-import { EditorActions } from "./MetadataForm";
-import { useReportOpenEditor } from "./openEditors";
+import { EditorActions, type Save, useEditSwitch } from "./MetadataForm";
 import { applyPathWrite } from "./pathMetadataCache";
 import { sentence } from "../lib/utils";
-
-/**
- * Save is how an editor writes one edit: the key of its mutations, and the write, which resolves
- * once the server has confirmed it. The caller's write updates its own reads.
- */
-export type Save<T> = { key: readonly unknown[]; send(edit: T): Promise<unknown> };
 
 /**
  * SaveTarget is what an editor writes: a path of a storage, through `updatePath`, or the caller's
  * own `save`.
  */
-export type SaveTarget<T> = { path: string; save?: undefined; storageID: string } | { path?: undefined; save: Save<T>; storageID?: undefined };
+type SaveTarget<T> = { path: string; save?: undefined; storageID: string } | { path?: undefined; save: Save<T>; storageID?: undefined };
 
 /** descriptionSave writes a path's direct description and applies the write to the path's reads. */
 function descriptionSave(queryClient: QueryClient, storageID: string, path: string): Save<string | null> {
@@ -33,131 +25,120 @@ function descriptionSave(queryClient: QueryClient, storageID: string, path: stri
 }
 
 /**
- * DescriptionField displays a path's direct description as body text and, when permitted,
- * edits it in the same box: the text becomes a textarea with Cancel and Save beneath it. With
- * `save` it edits the caller's description instead of a path's. With `clamp` a long description
- * shows its first two lines, and "more" shows the rest.
+ * DescriptionField displays a description as body text, with one Edit (a pencil) where the person
+ * may change it, or "+ Add description" while there is none; either swaps the text for a textarea
+ * with Cancel and Save beneath it. With `heading` it is a record section, titled, its pencil at
+ * the head's end; without, its pencil follows the text. With `save` it edits the caller's
+ * description instead of a path's. With `clamp` a long description shows its first four lines,
+ * and "more" shows the rest.
  */
 export function DescriptionField(props: {
   canEdit: boolean;
   clamp?: boolean;
   description?: string | null;
+  heading?: boolean;
   placeholder?: string;
 } & SaveTarget<string | null>) {
-  const { canEdit, clamp, description, placeholder = "What is this path for?" } = props;
-  const clamped = useClamp(Boolean(clamp && description));
+  const { canEdit, clamp, description, heading, placeholder = "What is this path for?" } = props;
+  const clamped = useClamp(Boolean(clamp && description), { lines: 4, name: "the description" });
   const queryClient = useQueryClient();
   const write = props.save !== undefined ? props.save : descriptionSave(queryClient, props.storageID, props.path);
+  const edit = useEditSwitch(canEdit, write.key);
+  const headingID = useId();
+  const text = description && <p className="description-static"><span className={clamped.className} id={clamped.id} ref={clamped.ref}>{description}</span></p>;
+
+  return <section aria-label={heading ? undefined : "Description"} aria-labelledby={heading ? headingID : undefined} className="description-field" data-section="description">
+    {heading && <div className="record-section-head">
+      <h3 id={headingID}>Description</h3>
+      {description && edit.edit("Edit description")}
+    </div>}
+    {edit.editing
+      ? <DescriptionEditor description={description} onClose={edit.close} placeholder={placeholder} write={write} />
+      : text
+      ? <>
+        {heading ? text : <div className="description-line">{text}{edit.edit("Edit description")}</div>}
+        {clamped.toggle}
+      </>
+      : canEdit ? edit.add("+ Add description") : <p className="secondary">No description.</p>}
+  </section>;
+}
+
+/**
+ * DescriptionEditor edits a description in a textarea: Enter or Save writes it, and an empty one
+ * removes it, since the contract refuses an empty string; Escape or Cancel closes it unsaved.
+ * Neither closes it while its save is pending.
+ */
+function DescriptionEditor({ description, onClose, placeholder, write }: {
+  description?: string | null;
+  onClose(): void;
+  placeholder: string;
+  write: Save<string | null>;
+}) {
   const errorID = useId();
-  const [editing, setEditing] = useState(false);
-  useReportOpenEditor(editing);
-  const [value, setValue] = useState("");
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [value, setValue] = useState(description ?? "");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const mutationKey = [...write.key];
   const pending = useIsMutating({ mutationKey }) > 0;
-  const mutation = useMutation({
-    mutationKey,
-    // An empty description removes it: the contract refuses an empty string.
-    mutationFn: (next: string) => write.send(next === "" ? null : next),
-    onSuccess: () => {
-      setEditing(false);
-      window.setTimeout(() => triggerRef.current?.focus());
-    },
-  });
+  const mutation = useMutation({ mutationKey, mutationFn: (next: string) => write.send(next === "" ? null : next), onSuccess: onClose });
 
   // Restore focus only after React has enabled the failed editor again.
   useEffect(() => {
-    if (editing && mutation.isError && !pending) inputRef.current?.focus();
-  }, [editing, mutation.isError, pending]);
-
-  useEffect(() => {
-    mutation.reset();
-    setEditing(false);
-    setValue(description ?? "");
-  }, [description, props.path]);
+    if (mutation.isError && !pending) inputRef.current?.focus();
+  }, [mutation.isError, pending]);
 
   function cancel() {
-    if (pending) return;
-
-    mutation.reset();
-    setEditing(false);
-    setValue(description ?? "");
-    window.setTimeout(() => triggerRef.current?.focus());
+    if (!pending) onClose();
   }
 
   function save() {
     if (pending) return;
 
     const next = value.trim();
-    if (next === (description ?? "")) {
-      cancel();
-      return;
-    }
-
-    mutation.mutate(next);
+    if (next === (description ?? "")) cancel();
+    else mutation.mutate(next);
   }
 
-  const text = description
-    ? <span className={clamped.className} ref={clamped.ref}>{description}</span>
-    : <span className="secondary">{canEdit ? "Add a description" : "No description."}</span>;
+  return <div onKeyDown={(event) => {
+    if (event.key !== "Escape") return;
 
-  return <section aria-label="Description" className="description-field" data-clamp={clamp && !editing ? "" : undefined}>
-    {editing ? <div onKeyDown={(event) => {
-      if (event.key !== "Escape") return;
-
-      // The editor, its actions included, owns Escape, so a surrounding sheet stays open.
-      event.preventDefault();
-      event.stopPropagation();
-      cancel();
-    }}>
-      <Textarea
-        aria-label="Description"
-        aria-invalid={Boolean(mutation.error) || undefined}
-        aria-describedby={mutation.error ? errorID : undefined}
-        autoFocus
-        className="description-input"
-        disabled={pending}
-        ref={inputRef}
-        rows={1}
-        placeholder={placeholder}
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            save();
-          }
-        }}
-      />
-      {mutation.error && <Notice id={errorID} kind="error">{sentence(mutation.error.message)}</Notice>}
-      <EditorActions busy={pending} canSave cancelLabel="Cancel description edit" onCancel={cancel} onSave={save} saveLabel="Save description" />
-    </div> : canEdit ? <button
-      type="button"
-      ref={triggerRef}
+    // The editor, its actions included, owns Escape, so a surrounding sheet stays open.
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+  }}>
+    <Textarea
+      aria-label="Description"
+      aria-invalid={Boolean(mutation.error) || undefined}
+      aria-describedby={mutation.error ? errorID : undefined}
+      autoFocus
+      className="description-input"
       disabled={pending}
-      aria-label={description ? "Edit description" : "Add description"}
-      onClick={() => {
-        mutation.reset();
-        setValue(description ?? "");
-        setEditing(true);
+      ref={inputRef}
+      rows={1}
+      placeholder={placeholder}
+      value={value}
+      onChange={(event) => setValue(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          save();
+        }
       }}
-      className="description-trigger"
-      data-empty={description ? undefined : ""}
-    >
-      {text}
-      <Pencil aria-hidden className="description-pencil" />
-    </button> : <p className="description-static">{text}</p>}
-    {!editing && clamped.toggle}
-  </section>;
+    />
+    {mutation.error && <Notice id={errorID} kind="error">{sentence(mutation.error.message)}</Notice>}
+    <EditorActions busy={pending} canSave cancelLabel="Cancel description edit" onCancel={cancel} onSave={save} saveLabel="Save description" />
+  </div>;
 }
 
 /**
- * useClamp clamps a text to two lines while `enabled`, and offers "more" only when the text
- * does not fit them; "less" clamps it again.
+ * useClamp clamps a text to two lines while `enabled`, or to `lines`, and offers "more" only
+ * when the text does not fit them; "less" clamps it again. `more` and `less` replace those words,
+ * and `name` adds what the button shows to its accessible name. The text takes `id`, which the
+ * button controls.
  */
-function useClamp(enabled: boolean) {
+export function useClamp(enabled: boolean, { lines = 2, less = "less", more = "more", name }: { lines?: 2 | 3 | 4; less?: string; more?: string; name?: string } = {}) {
   const ref = useRef<HTMLSpanElement>(null);
+  const id = useId();
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
 
@@ -173,9 +154,11 @@ function useClamp(enabled: boolean) {
     return () => observer.disconnect();
   }, [enabled, expanded]);
 
+  const word = expanded ? less : more;
   return {
-    className: enabled && !expanded ? "description-text description-clamped" : "description-text",
+    className: enabled && !expanded ? `description-text description-clamped clamp-${lines}` : "description-text",
+    id,
     ref,
-    toggle: enabled && (overflows || expanded) && <button type="button" className="description-more" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>{expanded ? "less" : "more"}</button>,
+    toggle: enabled && (overflows || expanded) && <button type="button" className="description-more" aria-controls={id} aria-expanded={expanded} aria-label={name ? `${word} for ${name}` : undefined} onClick={() => setExpanded((open) => !open)}>{word}</button>,
   };
 }

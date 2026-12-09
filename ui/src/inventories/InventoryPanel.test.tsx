@@ -10,7 +10,7 @@ import { rowKeys } from "../explorer/legacyRows";
 import { FilesView, type StorageResource } from "../explorer/StorageExplorer";
 import { parseRecordSearch } from "../navigation";
 import { MachinePage } from "../storage/MachinePage";
-import { archive, archiveRoot, devbox, fakeAPI, page, storyAnswers, work } from "../test/v1";
+import { answerRecord, archive, archiveRoot, devbox, fakeAPI, page, storyAnswers, work } from "../test/v1";
 import { v1Entry } from "../test/v1-explorer";
 import { archiveCancelling, archiveExternal, archiveFailed, archiveInterrupted, archiveInUse, archivePending, archiveRefused, archiveResumed, archiveRunning, workInUse } from "../test/v1-inventories";
 import { InventoryPanel, ProgressLine } from "./InventoryPanel";
@@ -75,6 +75,7 @@ function serve(items: Inventory[], writes: Record<string, Reply> = {}, listed: P
 }
 
 async function renderPanel(entry = "/", client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), shown = resource) {
+  answerRecord(client);
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const rootRoute = createRootRoute({
     validateSearch: parseRecordSearch,
@@ -809,6 +810,7 @@ describe("a Filesystem whose machine page was read before another inventory came
   }
 
   function renderAt(client: QueryClient, component: () => React.ReactNode, entry = "/") {
+    answerRecord(client);
     vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
     const rootRoute = createRootRoute({ component });
     const router = createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: [entry] }) });

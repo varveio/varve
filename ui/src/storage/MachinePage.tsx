@@ -9,7 +9,7 @@ import { observationOf, rootQuery, subtreeOf } from "../api/v1/paths";
 import { APIFailure } from "../api/v1/request";
 import { type Storage, storageListQuery, storageSettings } from "../api/v1/storage";
 import { AppError } from "../app/App";
-import { BROWSER_CAPABILITIES } from "../app/capabilities";
+import { useCanWrite } from "../app/access";
 import { LocationLink } from "../components/LocationLink";
 import { otherDiskNote } from "../components/PathList";
 import { CopySelector, SizeText } from "../components/PathRowParts";
@@ -27,7 +27,6 @@ import { MeasureSwitch, StorageOverview } from "../overview/StorageOverview";
 import { sizeLabel } from "../overview/cost";
 import { apparentSizeFact, savedSizeBound, sizeFacts, swathRunSuffix } from "../paths/metrics";
 import { LocationBreadcrumb, type LocationSegment } from "../paths/LocationBreadcrumb";
-import { MeaningLine } from "../paths/MeaningLine";
 import { type AttachedRun, HeaderLine } from "../paths/Observation";
 import { relativeTime } from "../paths/RelativeTime";
 import { RecordPage } from "../record/RecordPage";
@@ -88,10 +87,11 @@ function MachineDetails({ machine }: { machine: Machine }) {
 /**
  * MachineHeader is the machine's compact header: its slug, the copy button for its ID and, on
  * the record's own, *This machine*, with `actions` at the row's right; then its own description
- * and tags on one line, each edited in place through the machine's ID (`updateMachine`); then
- * `children`, the line of its Filesystem at `/` where there is a tree.
+ * and its tags, each edited in place through the machine's ID (`updateMachine`) where the server
+ * allows it; then `children`, the line of its Filesystem at `/` where there is a tree.
  */
 function MachineHeader({ actions, children, machine, own }: { actions?: ReactNode; children?: ReactNode; machine: Machine; own: Machine | null | undefined }) {
+  const canWrite = useCanWrite();
   return <section aria-label="About this machine" className="location-header">
     <div className="location-title-row">
       <div className="location-name">
@@ -101,7 +101,8 @@ function MachineHeader({ actions, children, machine, own }: { actions?: ReactNod
       </div>
       {actions && <div className="location-actions">{actions}</div>}
     </div>
-    <MeaningLine description={<MachineDescription machine={machine} />} tags={<MachineTags machine={machine} />} />
+    <MachineDescription canEdit={canWrite} machine={machine} />
+    <MachineTags canEdit={canWrite} machine={machine} />
     {children}
   </section>;
 }
@@ -293,7 +294,8 @@ function MachineTree({ count, features, machine, machineRefresh, own, search, st
   const root = useQuery(pathRecordQuery(top.id, ""));
   const current = root.data ?? undefined;
   // What a refresh could not open is known on the Filesystem's own page, whose Details has it.
-  const refresh = useRefresh({ capabilities: BROWSER_CAPABILITIES, current, gapsHref: resourceHref("filesystem", filesystemPageAddress(resource), ""), kind: "filesystem", relativePath: "", resource, run });
+  const canWrite = useCanWrite();
+  const refresh = useRefresh({ current, gapsHref: resourceHref("filesystem", filesystemPageAddress(resource), ""), kind: "filesystem", relativePath: "", resource, run });
 
   useEffect(() => {
     if (!treeView(search)) void router.navigate({ href: recordHref({ ...search, view }, base), replace: true });
@@ -324,8 +326,8 @@ function MachineTree({ count, features, machine, machineRefresh, own, search, st
         {view === "overview" && <MeasureSwitch base={base} relativePath="" search={search} storageID={top.id} />}
       </div>
       <div className="min-w-0">
-        {view === "overview" && <FilesView base={base} capabilities={BROWSER_CAPABILITIES} hasRun={hasInventory} kind="filesystem" relativePath="" resource={resource} search={search} where={where} inventoryView={(controls, noInventory) => <StorageOverview controls={controls} kind="filesystem" machine={machine.id} noInventory={noInventory} relativePath="" resource={resource} search={search} where={where} />} />}
-        {view === "files" && <FilesView base={base} capabilities={BROWSER_CAPABILITIES} hasRun={hasInventory} kind="filesystem" relativePath="" resource={resource} search={search} where={where} />}
+        {view === "overview" && <FilesView base={base} hasRun={hasInventory} kind="filesystem" relativePath="" resource={resource} search={search} where={where} inventoryView={(controls, noInventory) => <StorageOverview controls={controls} kind="filesystem" machine={canWrite ? machine.id : undefined} noInventory={noInventory} relativePath="" resource={resource} search={search} where={where} />} />}
+        {view === "files" && <FilesView base={base} hasRun={hasInventory} kind="filesystem" relativePath="" resource={resource} search={search} where={where} />}
         {view === "paths" && <RecordPage machine={machineScope} now={Date.now} search={pathsState(search)} where={where} />}
       </div>
     </div>

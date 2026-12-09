@@ -5,7 +5,6 @@ import type { PathRow } from "../explorer/legacyRows";
 import { FilesystemSizeText, resourceKind } from "../components/PathList";
 import { SizeText } from "../components/PathRowParts";
 import type { RefreshSource } from "../inventories/model";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { LocationLink } from "../components/LocationLink";
 import { readGaps } from "./coverage";
@@ -17,7 +16,7 @@ function label(value: string) {
   return value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
 }
 
-/** observationFacts lists a path's nullable measurements, refresh age and coverage, each with its contract field. */
+/** observationFacts lists a path's nullable measurements and refresh age, each with its contract field. */
 export function observationFacts(row: PathRow) {
   const inclusive = row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix";
   const bound = inclusive && savedSizeBound(row);
@@ -33,18 +32,7 @@ export function observationFacts(row: PathRow) {
     { contractLabel: "allocated_bytes", label: ON_DISK, value: typeof allocated === "number" ? <SizeText value={sizeLabel(allocated, bound)} /> : resourceKind(row.storage_id) === "filesystem" && measured ? "unavailable" : null },
     { contractLabel: "subtree.file_count", label: "Files", value: files === undefined || files === null ? null : files.toLocaleString() },
     { contractLabel: "observed_at", label: "Refreshed", value: refreshed },
-    { contractLabel: "coverage", label: "Coverage", value: row.coverage === "truncated" || row.coverage === "full" ? <CoveragePill coverage={row.coverage} /> : null },
   ];
-}
-
-/** CoveragePill states a refresh's coverage in words, with an amber or green dot beside them. */
-function CoveragePill({ coverage }: { coverage: "full" | "truncated" }) {
-  const partial = coverage === "truncated";
-
-  return <Badge variant={partial ? "warning" : "success"} className="gap-1.5">
-    <span aria-hidden className={`size-1.5 rounded-full ${partial ? "bg-[var(--warning)]" : "bg-[var(--success)]"}`} />
-    {partial ? "Partly refreshed" : "Complete"}
-  </Badge>;
 }
 
 /**
@@ -71,13 +59,6 @@ function exclusionsDetail(row: PathRow) {
   if (exclusions.length === 0) return "None recorded";
 
   return exclusions.map(([reason, count]) => `${label(reason)}: ${Number(count).toLocaleString()}`).join(" · ");
-}
-
-function observedKind(row: PathRow) {
-  if (row.kind === null) return "not refreshed yet";
-  if (row.kind === "absent") return "missing when last refreshed";
-
-  return label(row.kind);
 }
 
 /** Detail is one row of a key/value facts grid; contractLabel names the API field it shows. */
@@ -158,6 +139,21 @@ export function HeaderLine({ end, listing, machine, overviewHref, row, refresh, 
   </div>;
 }
 
+/**
+ * RefreshNote is what a path's page says, under its title, of its last refresh where About's facts
+ * do not: that it awaits its first refresh, or that a newer inventory is in use, and what Refresh
+ * would then read.
+ */
+export function RefreshNote({ row, refresh, run }: { row: PathRow; refresh?: RefreshPress; run?: AttachedRun }) {
+  if (row.kind === null) {
+    return run && refresh && "reads" in refresh ? <p className="meta m-0">{neverRefreshed(run, refresh)}</p> : null;
+  }
+  const newerRun = run && row.observed_at && Date.parse(run.publishedAt) > Date.parse(row.observed_at) ? run : undefined;
+  if (!newerRun) return null;
+
+  return <p className="meta m-0">A newer inventory is in use. {vocabulary["inventory-date"].term}: <RelativeTime value={newerRun.publishedAt} />.{refresh && ` ${newerRunWords(refresh)}`}</p>;
+}
+
 /** ListingWords are the words that name the attached inventory, a disclosure of its details where the root offers one. */
 function ListingWords({ children, listing }: { children: ReactNode; listing?: ListingToggle }) {
   if (!listing) return <>{children}</>;
@@ -212,7 +208,7 @@ function stateParts({ listing, overviewHref, row, refresh, run }: Omit<HeaderLin
 
 /**
  * ReadGaps is a refresh's or a scan's result telling, once, what it could not open: one quiet
- * sentence whose count opens what is known about it, the Filesystem's Details (`onOpen`) or its
+ * sentence whose count opens what is known about it, the path's Refresh details (`onOpen`) or its
  * page (`href`), and whether it stopped at its limit. It says nothing when it opened everything.
  */
 export function ReadGaps({ exclusions, href, onOpen }: { exclusions: PathRow["exclusions"] | undefined; href?: string; onOpen?(): void }) {
@@ -231,24 +227,28 @@ export function ReadGaps({ exclusions, href, onOpen }: { exclusions: PathRow["ex
   </p>;
 }
 
-/** ExactDetails discloses the retained identifiers, timestamps and evidence behind the facts. */
-export function ExactDetails({ open = false, row }: { open?: boolean; row: PathRow }) {
+/**
+ * RefreshDetails discloses what the record's facts leave out: `children`, the caller's rows (where
+ * the path is stored, what the refresh found it to be), then the retained identifiers, timestamps
+ * and evidence behind the facts.
+ */
+export function RefreshDetails({ children, id, row }: { children?: ReactNode; id?: string; row: PathRow }) {
   const modifiedAt = row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix"
     ? row.stats?.modified_at
     : row.exact?.modified_at;
 
-  return <details className="inspector-disclosure" open={open}>
-    <summary aria-label="Observation details" className="disclosure">
+  return <details className="inspector-disclosure" id={id}>
+    <summary className="disclosure">
       <ChevronRight aria-hidden className="size-4" />
-      <span aria-hidden>Observation details</span>
+      Refresh details
     </summary>
     <dl className="facts-grid">
+      {children}
+      {coverageDetail(row) && <Detail contractLabel="coverage" label="Coverage" value={coverageDetail(row)} />}
       <Detail contractLabel="storage_id" label="Storage ID" value={<code>{row.storage_id}</code>} />
-      <Detail contractLabel="kind" label="Kind" value={observedKind(row)} />
       <Detail contractLabel="observed_at" label="Observed at" value={row.observed_at ? <><ExactTime value={row.observed_at} />{swathRunSuffix(row.observation_source)}</> : "never refreshed"} />
       <Detail contractLabel="registered_at" label="Registered at" value={row.registered_at ? <ExactTime value={row.registered_at} /> : "unknown"} />
       {!(row.exact && row.stats) && modifiedAt && <Detail label="Modified at" value={<ExactTime value={modifiedAt} />} />}
-      {coverageDetail(row) && <Detail label="Coverage" value={coverageDetail(row)} />}
       {exclusionsDetail(row) && <Detail label="Exclusions" value={exclusionsDetail(row)} />}
       {row.exact && row.stats && <>
         <Detail contractLabel="entry.size_bytes" label="Own size" value={row.exact.bytes === null ? null : formatBytes(row.exact.bytes)} />

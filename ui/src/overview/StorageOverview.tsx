@@ -1,4 +1,6 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { Toggle } from "@base-ui/react/toggle";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import { vocabulary } from "../api/vocabulary.gen";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -30,7 +32,7 @@ import { foldFolders, useCollapsed, useInspectionScope } from "./folders";
 import { folderEntry, levelFoldersQuery } from "./levelFolders";
 import { ModifiedPanel, recentTitle, type RecentWrites, recentWrites } from "./modified";
 import { SizesPanel, WhatPanel } from "./WhatPanel";
-import { bounded, costFact, CostNotes, descending, filesLabel, micros, type OverviewMeasure, priced, sizeLabel, UsdText } from "./cost";
+import { bounded, costFact, CostNotes, descending, filesLabel, micros, type OverviewMeasure, priced, sizeLabel, tagsTitle, UsdText } from "./cost";
 import { groupMeasure, type TagScope, TagsPanel } from "./TagsPanel";
 import { useStorageDisplay } from "../views/model";
 import { type FolderList, FolderLists } from "./WorthALook";
@@ -930,11 +932,11 @@ export function MeasureSwitch({ base, relativePath, search, storageID }: { base:
   const named = { bytes: undefined, objects: "files", cost: "cost" } as const;
   const choose = (value: OverviewMeasure) => navigateTo(router, recordHref({ ...overviewState(search), measure: named[value] }, base));
 
-  return <div aria-label={hasCost ? "Measure" : "Size or files"} className="segmented" role="group">
-    {measures.map((value) => <button aria-pressed={measure === value} className="segment" key={value} onClick={() => choose(value)} type="button">
+  return <ToggleGroup aria-label={hasCost ? "Measure" : "Size or files"} className="segmented" value={[measure]} onValueChange={(value) => { if (value[0]) choose(value[0] as OverviewMeasure); }}>
+    {measures.map((value) => <Toggle className="segment" key={value} value={value}>
       {value === "bytes" ? "Size" : value === "objects" ? "Files" : "Cost"}
-    </button>)}
-  </div>;
+    </Toggle>)}
+  </ToggleGroup>;
 }
 
 /** queryRefused says whether a read failed because the server refused the files query it was sent. */
@@ -964,8 +966,6 @@ export function StorageOverview({ kind, machine, noInventory, relativePath, reso
   /** Ignored: the Overview is the inventory's dashboard and offers no live listing in its place. */
   controls?: React.ReactNode;
   noInventory?: React.ReactNode;
-  /** Ignored: the browser gates nothing on what the server advertises. */
-  capabilities?: string[];
   kind: Kind;
   /** The ID of the machine whose page this is, at its root, with `resource` its Filesystem at `/`. */
   machine?: string;
@@ -1168,8 +1168,8 @@ export function StorageOverview({ kind, machine, noInventory, relativePath, reso
           {where}
           {tags}
           {big ? deferred("timeline", (data, toggle, status) =>
-            <ModifiedPanel ages={panels?.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} measure={sizedMeasure(measure)} status={status} subtree={data?.subtree ?? result.subtree} timeline={data?.timeline} toggle={toggle} />)
-            : panels?.timeline && <ModifiedPanel ages={panels.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} measure={sizedMeasure(measure)} subtree={result.subtree} timeline={panels.timeline} />}
+            <ModifiedPanel ages={panels?.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} listingEnd={data?.observed_at ?? result.observed_at} measure={sizedMeasure(measure)} status={status} subtree={data?.subtree ?? result.subtree} timeline={data?.timeline} toggle={toggle} />)
+            : panels?.timeline && <ModifiedPanel ages={panels.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} listingEnd={result.observed_at} measure={sizedMeasure(measure)} subtree={result.subtree} timeline={panels.timeline} />}
           {big ? deferred("size_bands", (data, toggle, status) =>
             <SizesPanel bands={data?.size_bands} bound={bound} kind={kind} links={filtering} median={panels?.median_bytes} status={status} total={data?.subtree ?? result.subtree} toggle={toggle} />)
             : panels?.size_bands && <SizesPanel bands={panels.size_bands} bound={bound} combined={combined !== undefined} kind={kind} links={filtering} median={panels.median_bytes} total={result.subtree} />}
@@ -1231,7 +1231,7 @@ function DeferredPart({ children, current, filtered, onlyWhileOpen, onInventoryC
  */
 function PageTags({ filtered, filtering, kind, loading, measure, overview, path, resource, search, tags }: { filtered: boolean; filtering: FilterLinks; kind: Kind; loading: boolean; measure: OverviewMeasure; overview: PathUsage; path: string; resource: StorageResource; search: RecordSearch; tags: PathUsage["tags"] }) {
   const { featuredTags } = useStorageDisplay(resource.id);
-  if (loading) return <Panel id="overview-tags" title="Tags"><LoadingRegion label="Reading tags" /></Panel>;
+  if (loading) return <Panel id="overview-tags" title={tagsTitle(measure)}><LoadingRegion label="Reading tags" /></Panel>;
   if (tags === undefined) return <TagsPanel kind={kind} measure={measure} path={path} resource={resource} search={search} />;
 
   const paths = resourceHref(kind, linkAddress(resource, path), path, { inventory: search.inventory, view: "paths" });

@@ -2,10 +2,11 @@ import { useState } from "react";
 import type { PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
+import { useCanWrite } from "../app/access";
 import { useAddTag } from "../paths/addTag";
 import { savedSizeBound } from "../paths/metrics";
 import { measureText, Panel, shareLabel, Strip, type StripPart } from "./charts";
-import { filesLabel, descending, bounded, costFact, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
+import { filesLabel, descending, bounded, costFact, micros, type OverviewMeasure, sizeLabel, tagsTitle, UsdText } from "./cost";
 import { tagField, valueTerms } from "../record/query";
 import { type FilterLinks, NO_VALUE } from "./filters";
 
@@ -109,17 +110,19 @@ function TagBlock({ groupHref, kind, links, measure, overview, tag }: { groupHre
 }
 
 /**
- * NoTags is the Tags panel when no file here carries a tag: it says so and offers the location
- * header's tag editor, or, where the header has no tag action, this location's Registered paths.
+ * NoTags is the Tags panel when no file here carries a tag: it says so and offers the tag editor
+ * of the page's About, or, where About has no tag action, this location's Registered paths, when
+ * the server lets the browser tag them (`tags.direct`).
  */
 function NoTags({ paths }: { paths: string }) {
   const addTag = useAddTag();
+  const canTag = useCanWrite();
 
   return <>
     <p className="secondary">No tags on files here yet.</p>
     {addTag
       ? <Button className="self-start" onClick={(event) => addTag(event.currentTarget)} size="sm" variant="outline">Add a tag</Button>
-      : <LocationLink className="overview-more" href={paths}>Tag a registered path</LocationLink>}
+      : canTag && <LocationLink className="overview-more" href={paths}>Tag a registered path</LocationLink>}
   </>;
 }
 
@@ -147,9 +150,9 @@ export function FileTags({ featured = [], filtered = false, groupHref, kind, lin
   const hidden = splitting.length - TAG_KEYS;
   const tagged = tags.some((tag) => tag.values.some((value) => value.subtree.file_count !== null && value.subtree.file_count > 0));
 
-  if (!tagged) return <Panel id="overview-tags" title="Tags">{filtered ? <p className="secondary">No file that matches the filter has a tag.</p> : <NoTags paths={paths} />}</Panel>;
+  if (!tagged) return <Panel id="overview-tags" title={tagsTitle(measure)}>{filtered ? <p className="secondary">No file that matches the filter has a tag.</p> : <NoTags paths={paths} />}</Panel>;
 
-  return <Panel id="overview-tags" title="Tags">
+  return <Panel id="overview-tags" title={tagsTitle(measure)}>
     {shown.map((tag) => <TagBlock groupHref={groupHref} key={tag.key} kind={kind} links={links} measure={measure} overview={overview} tag={tag} />)}
     {hidden > 0 && <button className="overview-more" onClick={() => setExpanded(!expanded)} type="button">
       {expanded ? "Show fewer" : `Show ${hidden} more ${hidden === 1 ? "tag" : "tags"}`}

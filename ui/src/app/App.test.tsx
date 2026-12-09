@@ -29,14 +29,19 @@ it("titles a machine address with an escaped segment by its machine and path", a
 });
 
 it.each([
-  ["/add-storage", "Add storage · Varve"],
-  ["/inventories", "Inventories · Varve"],
-  ["/inventories/archive", "Inventories · Varve"],
-])("titles %s as %s", async (address, title) => {
+  ["/add-storage", false, "Add storage · Varve"],
+  ["/inventories", false, "Inventories · Varve"],
+  ["/inventories/archive", false, "Inventories · Varve"],
+  // A read-only server shows ReadOnlyPage there, and names it.
+  ["/add-storage", true, "Read-only · Varve"],
+  ["/settings", true, "Read-only · Varve"],
+  ["/setup", true, "Read-only · Varve"],
+  ["/inventories", true, "Inventories · Varve"],
+])("titles %s, read-only %s, as %s", async (address, readOnly, title) => {
   window.history.replaceState(null, "", address);
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ matches: false, media, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }));
-  fakeAPI(storyAnswers());
+  fakeAPI(storyAnswers({ readOnly }));
   const root = createRootRoute({ component: App });
   const page = createRoute({ getParentRoute: () => root, path: "/$", component: () => null });
   const router = createRouter({ routeTree: root.addChildren([page]), history: createMemoryHistory({ initialEntries: [address] }) });

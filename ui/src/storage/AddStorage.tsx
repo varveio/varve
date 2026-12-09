@@ -8,7 +8,6 @@ import { APIFailure } from "../api/v1/request";
 import { addStorage, type NewStorage, storageBody, storageKeys, storageListQuery } from "../api/v1/storage";
 import { invalidateAfterUse } from "../inventories/InventoryPanel";
 import { AppError, isUnreachable, Unreachable, useOffline } from "../app/App";
-import { BROWSER_CAPABILITIES } from "../app/capabilities";
 import { CommandLineOnly } from "../components/CommandLineOnly";
 import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
@@ -103,11 +102,7 @@ type Added = { address: StorageAddress; folder: string; id: string; kind: Kind; 
  * opens whichever it returned.
  */
 export function AddStoragePage() {
-  const advertised = BROWSER_CAPABILITIES;
-  const kinds: Kind[] = [...(advertised.includes("buckets.create") ? ["bucket" as const] : []), ...(advertised.includes("filesystems.create") ? ["filesystem" as const] : [])];
-  if (kinds.length === 0) return <Notice kind="warning">This server does not add storage from the browser.</Notice>;
-
-  return <AddStorageForm capabilities={advertised} kinds={kinds} />;
+  return <AddStorageForm />;
 }
 
 /**
@@ -167,8 +162,8 @@ function credentialsCommand(draft: FormDraft, system: ShellSystem = clientSystem
   ].join(" ");
 }
 
-function AddStorageForm({ capabilities, kinds }: { capabilities: string[]; kinds: Kind[] }) {
-  const [draft, setDraft] = useState<FormDraft>({ ...emptyDraft, kind: kinds[0] });
+function AddStorageForm() {
+  const [draft, setDraft] = useState<FormDraft>(emptyDraft);
   // The person's marker choice for the typed path; every change of the path starts it again.
   const [markerTick, setMarkerTick] = useState<boolean>();
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -179,16 +174,14 @@ function AddStorageForm({ capabilities, kinds }: { capabilities: string[]; kinds
   const bucket = draft.kind === "bucket";
   const s3 = draft.provider === "s3";
   const cliSetup = bucket && draft.provider === "s3-compatible";
-  const canList = capabilities.includes("inventories.create");
-  const canImport = capabilities.includes("inventories.import");
   const noun = bucket ? "bucket" : "folder";
-  const contents: Contents = (draft.contents === "list" && !canList) || (draft.contents === "existing" && !canImport) ? "none" : draft.contents;
-  const canMark = !bucket && capabilities.includes("filesystems.marker");
+  const contents = draft.contents;
+  const canMark = !bucket;
   // Generation 0 is this page's own read of the proposal, which no setup list shares.
   const proposal = useQuery({
     queryKey: machineKeys.mounts(true, 0),
     queryFn: ({ signal }) => listMachineMounts(true, signal),
-    enabled: canMark && capabilities.includes("machine.mounts"),
+    enabled: canMark,
     retry: false,
   });
   const marker = canMark ? typedPathMarker(draft.path, proposal.data?.mounts) : { offered: false as const };
@@ -278,16 +271,16 @@ function AddStorageForm({ capabilities, kinds }: { capabilities: string[]; kinds
     <div className="flex flex-col gap-1">
       <h1 className="page-title" id="add-storage-title">Add storage</h1>
       <p className="secondary text-sm">Adding a Bucket writes the record. An optional GCS location lookup also reads Bucket metadata. Adding a Filesystem reads the mount table and the marker at the mount top, and takes a first observation of the folder.</p>
-      {capabilities.includes("machine.mounts") && <p className="text-sm"><LocationLink href={SETUP_HREF}>Find this machine's filesystems</LocationLink></p>}
+      <p className="text-sm"><LocationLink href={SETUP_HREF}>Find this machine's filesystems</LocationLink></p>
     </div>
     {unreachable && <Unreachable />}
 
     <fieldset className="add-storage-section" disabled={add.isPending}>
       <legend className="section-title">What</legend>
-      {kinds.length > 1 && <div className="segmented">
+      <div className="segmented">
         <Choice checked={bucket} label="Bucket" name="kind" onChoose={() => update({ kind: "bucket" })} />
         <Choice checked={!bucket} label="Filesystem" name="kind" onChoose={() => update({ kind: "filesystem" })} />
-      </div>}
+      </div>
       {bucket ? <>
         <div className="segmented">
           <Choice checked={s3} label="Amazon S3" name="provider" onChoose={() => update({ provider: "s3" })} />
@@ -325,14 +318,14 @@ function AddStorageForm({ capabilities, kinds }: { capabilities: string[]; kinds
       </div>
     </fieldset>
 
-    {(canList || canImport) && <fieldset className="add-storage-section" disabled={add.isPending}>
+    <fieldset className="add-storage-section" disabled={add.isPending}>
       <legend className="section-title">Its contents</legend>
       <div className="add-storage-choices">
-        {canList && <ContentsChoice checked={contents === "list"} label="List it now" note="Varve lists the storage for Files and Overview. The listing can omit entries it could not read." onChoose={() => update({ contents: "list" })} />}
-        {canImport && <ContentsChoice checked={contents === "existing"} label="Use an existing inventory" note={`A Swath listing of this ${noun} that already exists.`} onChoose={() => update({ contents: "existing" })} />}
+        <ContentsChoice checked={contents === "list"} label="List it now" note="Varve lists the storage for Files and Overview. The listing can omit entries it could not read." onChoose={() => update({ contents: "list" })} />
+        <ContentsChoice checked={contents === "existing"} label="Use an existing inventory" note={`A Swath listing of this ${noun} that already exists.`} onChoose={() => update({ contents: "existing" })} />
         <ContentsChoice checked={contents === "none"} label="Nothing yet" note={`Add the ${noun} now and list it later.`} onChoose={() => update({ contents: "none" })} />
       </div>
-      {bucket && contents === "list" && capabilities.includes("inventories.access-mode") && <label className="add-storage-check window-choice">
+      {bucket && contents === "list" && <label className="add-storage-check window-choice">
         <input checked={draft.anonymous} onChange={(event) => update({ anonymous: event.target.checked })} type="checkbox" />
         <span>List without credentials (public bucket)</span>
       </label>}
@@ -340,7 +333,7 @@ function AddStorageForm({ capabilities, kinds }: { capabilities: string[]; kinds
         <LabeledInput aria-describedby="add-storage-inventory-hint" autoComplete="off" className="font-mono" error={errors.inventoryLocation} label="Inventory location" onChange={(event) => update({ inventoryLocation: event.target.value })} placeholder="/data/listings/run" spellCheck={false} value={draft.inventoryLocation} />
         <p className="meta" id="add-storage-inventory-hint">A Swath listing at an absolute path on the server’s machine or at an <code>s3://</code>, <code>gs://</code> or <code>az://</code> prefix. {vocabulary["import"].sentence} {vocabulary["in-varve-store"].sentence}</p>
       </div>}
-    </fieldset>}
+    </fieldset>
 
     {cliSetup
       ? <CommandLineOnly command={compatibleCommands(draft, contents)}>

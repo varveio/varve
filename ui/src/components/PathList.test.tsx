@@ -186,7 +186,7 @@ it("splits a path into its parent part and its last component, while its text st
   expect([...text.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["dy/aws"]);
 });
 
-it("orders a row's controls as they appear: path, copy, tags, the cells, then Details", async () => {
+it("orders a row's controls as they appear: path, copy, Details, tags, then the cells", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const base = row(0, { description: "Quarterly reports", path: "reports/q3", tags: { owner: "platform" } });
   const tagged = { ...base, kind: null, selectorRef: "work", storageName: "work", storageRef: "work" };
@@ -202,17 +202,20 @@ it("orders a row's controls as they appear: path, copy, tags, the cells, then De
   expect(tabStops).toEqual([
     "work:reports/q3",
     "Copy work:reports/q3",
+    "Details for work:reports/q3",
     "Filter to lifecycle: durable",
     "Filter to owner: platform",
     "Filter to kind: kind-01",
     "Filter to project: project-01",
-    "Details for work:reports/q3",
   ]);
+  // The path's title says where it leads; Details ends the path's line.
+  expect(within(item).getByRole("link", { name: "work:reports/q3" }).getAttribute("title")).toBe("Open reports/q3");
+  expect(item.querySelector(".path-name > .row-details")).toBeTruthy();
   // The marker follows the path on its one line; a list of registered paths leads with no kind icon.
   const flow = item.querySelector(".path-flow")!;
   expect([...flow.children].map((child) => child.className)).toEqual(["path-link", "observation-marker"]);
   expect(flow.querySelector(".observation-marker")?.textContent).toBe("never refreshed");
-  expect(flow.querySelector(".path-link")?.getAttribute("title")).toBe("reports/q3");
+  expect(flow.querySelector(".path-link")?.getAttribute("title")).toBe("Open reports/q3");
   expect(item.querySelector("svg.lucide-folder, svg.lucide-file, svg.lucide-bookmark")).toBeNull();
 });
 

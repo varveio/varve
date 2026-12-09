@@ -7,6 +7,7 @@ import { LoadingRegion, Notice } from "../components/ui/region";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { resourceHref, type RecordSearch } from "../navigation";
 import { tagField, valuesTerm } from "../record/query";
+import { useCanWrite } from "../app/access";
 import { useAddTag } from "../paths/addTag";
 import { keyOrder } from "../record/keyOrder";
 import { pathFilter, type PathGroupValue } from "../record/model";
@@ -14,7 +15,7 @@ import { recordKeys, tagKeysQuery } from "../record/reads";
 import { linkAddress } from "../storage/addresses";
 import { useStorageDisplay } from "../views/model";
 import { Panel } from "./charts";
-import { bounded, costFact, descending, filesLabel, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
+import { bounded, costFact, descending, filesLabel, micros, type OverviewMeasure, sizeLabel, tagsTitle, UsdText } from "./cost";
 import { sentence } from "../lib/utils";
 
 type PathQueryResult = Awaited<ReturnType<typeof queryPaths>>;
@@ -113,15 +114,19 @@ function TagBlock({ group, hrefs, kind, measure, tagKey }: { group: TagGroup; hr
   </section>;
 }
 
-/** NoTags offers the location header's tag editor or, where it has none, this location's Registered paths. */
+/**
+ * NoTags offers the tag editor of the page's About or, where it has none, this location's
+ * Registered paths, when the server lets the browser tag them (`tags.direct`).
+ */
 function NoTags({ hrefs }: { hrefs: Hrefs }) {
   const addTag = useAddTag();
+  const canTag = useCanWrite();
 
   return <>
     <p className="secondary">No tags on the registered paths below here yet.</p>
     {addTag
       ? <Button className="self-start" onClick={(event) => addTag(event.currentTarget)} size="sm" variant="outline">Add a tag</Button>
-      : <LocationLink className="overview-more" href={hrefs.paths}>Tag a registered path</LocationLink>}
+      : canTag && <LocationLink className="overview-more" href={hrefs.paths}>Tag a registered path</LocationLink>}
   </>;
 }
 
@@ -222,17 +227,17 @@ export function TagsPanel({ kind, measure, path, resource, scope, search }: { ki
     group: (key) => location({ group: `t:${key}`, measure: groupMeasure(measure) }),
   };
 
-  if (failed) return <Panel id="overview-tags" title="Tags"><Notice kind="error">{sentence(failed.message)}</Notice></Panel>;
-  if (!groups) return <Panel id="overview-tags" title="Tags"><LoadingRegion label="Reading tags" /></Panel>;
+  if (failed) return <Panel id="overview-tags" title={tagsTitle(measure)}><Notice kind="error">{sentence(failed.message)}</Notice></Panel>;
+  if (!groups) return <Panel id="overview-tags" title={tagsTitle(measure)}><LoadingRegion label="Reading tags" /></Panel>;
 
   const used = groups.filter(({ group }) => group.total_values > 1 || group.values[0]?.value != null);
   const splitting = used.filter(({ group }) => group.total_values > 1);
   const uniform = used.filter(({ group }) => group.total_values === 1);
   const shown = expanded ? splitting : splitting.slice(0, TAG_KEYS);
   const hidden = splitting.length - TAG_KEYS;
-  if (used.length === 0) return <Panel id="overview-tags" title="Tags"><NoTags hrefs={hrefs} /></Panel>;
+  if (used.length === 0) return <Panel id="overview-tags" title={tagsTitle(measure)}><NoTags hrefs={hrefs} /></Panel>;
 
-  return <Panel id="overview-tags" title="Tags">
+  return <Panel id="overview-tags" title={tagsTitle(measure)}>
     {shown.map(({ group, key }) => <TagBlock group={group} hrefs={hrefs} key={key} kind={kind} measure={measure} tagKey={key} />)}
     {hidden > 0 && <button className="overview-more" onClick={() => setExpanded(!expanded)} type="button">
       {expanded ? "Show fewer" : `Show ${count(hidden, "more tag")}`}

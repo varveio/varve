@@ -6,6 +6,7 @@ import { usageQuery } from "../api/v1/usage";
 import { storageQuery } from "../api/v1/storage";
 import type { components } from "../api/v1.gen";
 import { AppError } from "../app/App";
+import { useCanWrite } from "../app/access";
 import { LocationLink } from "../components/LocationLink";
 import { Badge } from "../components/ui/badge";
 import type { StorageResource } from "../explorer/StorageExplorer";
@@ -14,7 +15,7 @@ import { inventoriesHref, resourceHref } from "../navigation";
 import { apparentSizeFact, formatBytes, ON_DISK, sizeFacts } from "../paths/metrics";
 import { RelativeTime } from "../paths/RelativeTime";
 import { ScanProgress } from "./ScanProgress";
-import { ActionButton, POLL_INTERVAL, ProgressLine, useInUse, useInventoryActions, useSettlement } from "./InventoryPanel";
+import { ActionButton, offeredActions, POLL_INTERVAL, ProgressLine, useInUse, useInventoryActions, useSettlement } from "./InventoryPanel";
 import { filesystemSize, inventoryState, isActive, listsFromHere, runningActivity, type StorageKind } from "./model";
 import { linkAddress } from "../storage/addresses";
 import { locatorPath, storageRef } from "../storage/storageLabels";
@@ -33,17 +34,19 @@ type BarProps = { kind: StorageKind; resource: StorageResource };
  * InventoryChipDetails names the inventory in use: the storage's read says which it is, when its
  * listing was published and since when it is in use, and the inventory's own read says the rest.
  * Access shows only for a Bucket's inventory that varve listed. A Filesystem's say the space of
- * its volume as the listing in use measured it. Where the server offers its Overview
- * (`canOverview`), a Bucket's details read the root's, and say when the inventory in use records
- * no storage class for any object; a Filesystem's read the root's with its entries by kind
- * (`kinds`), and count them when that read is of the inventory in use.
+ * its volume as the listing in use measured it. A Bucket's details read the root's Overview, and
+ * say when the inventory in use records no storage class for any object; a Filesystem's read the
+ * root's with its entries by kind (`kinds`), and count them when that read is of the inventory in
+ * use. Where the inventory's files are on the server shows only on a server that writes: a
+ * read-only one does not show its paths.
  */
-export function InventoryChipDetails({ canOverview = false, kind, resource }: BarProps & { canOverview?: boolean }) {
+export function InventoryChipDetails({ kind, resource }: BarProps) {
+  const canWrite = useCanWrite();
   const storage = useQuery(storageQuery(resource.id));
   const inventoryID = storage.data?.inventory_id ?? undefined;
   const read = useQuery({ ...inventoryQuery(inventoryID ?? ""), enabled: Boolean(inventoryID) });
-  const root = useQuery({ ...usageQuery(resource.id, ""), enabled: canOverview && kind === "bucket" && Boolean(inventoryID) });
-  const entries = useQuery({ ...overviewPartsQuery(resource.id, "", ["kinds"]), enabled: canOverview && kind === "filesystem" && Boolean(inventoryID), retry: false });
+  const root = useQuery({ ...usageQuery(resource.id, ""), enabled: kind === "bucket" && Boolean(inventoryID) });
+  const entries = useQuery({ ...overviewPartsQuery(resource.id, "", ["kinds"]), enabled: kind === "filesystem" && Boolean(inventoryID), retry: false });
   if (!inventoryID) return null;
 
   // An Overview read from another inventory says nothing of the classes of the one in use.
@@ -59,7 +62,7 @@ export function InventoryChipDetails({ canOverview = false, kind, resource }: Ba
     <dl className="inventory-chip-facts">
       <Fact label="Inventory"><code className="inventory-id">{inventoryID}</code></Fact>
       {inventory && <Fact label="Ownership">{inventory.ownership === "managed" ? "Managed: Varve's own files" : "External: Varve only reads it"}</Fact>}
-      {inventory?.location && <Fact label="Location"><code className="inventory-id">{inventory.location}</code></Fact>}
+      {inventory?.location && canWrite && <Fact label="Location"><code className="inventory-id">{inventory.location}</code></Fact>}
       {published && <Fact label={vocabulary["published"].term}><RelativeTime value={published} /></Fact>}
       {result && <Fact label="Observed through"><RelativeTime value={result.listing_finished_at} /></Fact>}
       {result && <Fact label={kind === "filesystem" ? "Files" : "Objects"}>{result.file_count.toLocaleString()}</Fact>}
@@ -135,10 +138,11 @@ export function attention(active: Inventory[] | undefined, newest: Inventory[] |
  * newest inventory, so a completed import never hides an older listing still running. It also
  * rereads Files and Overview when the followed inventory settles or another comes into use.
  * Nothing starts, stops or resumes without an explicit press. Storage this server cannot list, a
- * Filesystem on another machine, offers neither Start nor Resume.
- * `capabilities` is taken and not used: the browser gates no action on them.
+ * Filesystem on another machine, offers neither Start nor Resume, and a read-only server offers
+ * no action.
  */
-export function InventoryStrip({ kind, resource }: BarProps & { capabilities?: string[] }) {
+export function InventoryStrip({ kind, resource }: BarProps) {
+  const canWrite = useCanWrite();
   const active = useQuery(activeInventoriesQuery(resource.id));
   const newest = useQuery(newestInventoriesQuery(resource.id, 1));
   const subject = attention(active.data, newest.data);
@@ -172,8 +176,7 @@ export function InventoryStrip({ kind, resource }: BarProps & { capabilities?: s
   if (!inventory) return null;
 
   const state = inventoryState(inventory);
-  const canList = listsFromHere(kind, resource);
-  const offered = state.actions.filter((action) => action !== "browse" && (canList || (action !== "start" && action !== "resume")));
+  const offered = offeredActions(state.actions, listsFromHere(kind, resource), canWrite).filter((action) => action !== "browse");
   return <section aria-label="Inventory needing attention" className="inventory-strip">
     <div className="inventory-strip-line inventory-progress">
       {state.status && <Badge variant={state.tone}>{state.status}</Badge>}

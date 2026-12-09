@@ -82,7 +82,7 @@ export function AllRow({ columns, filters, kind, total }: {
   };
 
   return <div aria-label="Totals of the matching paths" className="path-subgrid path-list-row all-row" data-stale={totals.isPlaceholderData || undefined} data-testid="all-row" role="group">
-    <div className="path-identity"><span className="all-row-name">All</span> <span className="secondary">{total.toLocaleString()} {total === 1 ? "path" : "paths"}</span></div>
+    <div className="path-identity"><span className="all-row-name">All</span> <span className="secondary">{total.toLocaleString()} registered {total === 1 ? "path" : "paths"}</span></div>
     {columns.kindTag && <span />}
     {columns.project && <span className="project-cell" />}
     {columns.fields.map(cell)}

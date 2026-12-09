@@ -6,7 +6,8 @@ import { APIFailure, getConnectionState, subscribeToConnection } from "../api/v1
 import { storageListQuery } from "../api/v1/storage";
 import { Notice } from "../components/ui/region";
 import { SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
-import { ServerStatus } from "./ServerStatus";
+import { useServerAccess } from "./access";
+import { ReadOnlyBadge, ServerStatus } from "./ServerStatus";
 import { useIsRail } from "../lib/use-mobile";
 import { addressTitle, type StorageLists, storageLists } from "../storage/addresses";
 import { useRecordMachine } from "../storage/machines";
@@ -47,8 +48,15 @@ export function Unreachable() {
   return <Notice kind="error"><strong>UNAVAILABLE: </strong>The Varve API could not be reached, so this page can neither read nor change the record until it can.</Notice>;
 }
 
-/** titleFor names a page in the browser tab; a path on a machine reads `machine › /path`. */
-function titleFor(pathname: string, lists: StorageLists) {
+/** WRITE_PAGES are the pages a read-only server replaces with ReadOnlyPage (`unlessReadOnly`). */
+const WRITE_PAGES = new Set(["/setup", "/settings", "/add-storage"]);
+
+/**
+ * titleFor names a page in the browser tab; a path on a machine reads `machine › /path`. On a
+ * read-only server a page that would change the record is named as the page that stands in for it.
+ */
+function titleFor(pathname: string, lists: StorageLists, readOnly: boolean) {
+  if (readOnly && WRITE_PAGES.has(pathname)) return "Read-only · Varve";
   if (pathname === "/") return "Record · Varve";
   if (pathname === "/setup") return "This machine's filesystems · Varve";
   if (pathname === "/settings") return "Settings · Varve";
@@ -77,7 +85,7 @@ export function App() {
   // same page, so focus stays where it is.
   const page = pathname.replace(/(.)\/+$/, "$1");
   // The title reads the same raw address the page does, not the router's decoded one.
-  const title = titleFor(window.location.pathname, useStorageLists());
+  const title = titleFor(window.location.pathname, useStorageLists(), useServerAccess() === "read-only");
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   // The icon rail is persistent from 600 to 1023 px; expanding it is a transient overlay, not the saved preference.
   const rail = useIsRail();
@@ -91,7 +99,7 @@ export function App() {
     <div className="app-column">
       <header className="mobile-top-bar">
         <SidebarTrigger aria-label="Open resource navigation" />
-        <div className="mobile-status"><ServerStatus compact /></div>
+        <div className="mobile-status gap-2"><ReadOnlyBadge /><ServerStatus compact /></div>
       </header>
       <main id="main-content" ref={main} tabIndex={-1} className="app-main"><Outlet /></main>
     </div>

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { keyListSetting } from "../attributes/format";
+import { headerSetting, keyListSetting } from "../attributes/format";
 import { pathRecordQuery } from "../explorer/legacyRows";
-import { parseRecordSearch } from "../navigation";
+import { parseRecordSearch, parseSearch } from "../navigation";
 import { keyLeaf, parseColumns } from "../record/fields";
 import { grouping, groupingLabel } from "../record/group";
 import { tokenLabel } from "../record/pills";
@@ -84,6 +84,8 @@ export function useStorageDisplay(storageID: string | undefined) {
     /** The slugs a new view must not take: every `ui.view.` key, including a malformed view's. */
     takenSlugs: viewKeys(attributes),
     featuredTags: keyListSetting(attributes, "ui.featured-tags") ?? [],
+    /** The attributes that lead a path's record, `ui.header-attributes`, where the storage sets them. */
+    headerAttributes: headerSetting(attributes),
   };
 }
 
@@ -96,7 +98,7 @@ const VIEW_TABS = { paths: "Registered paths", files: "Files", overview: "Overvi
  * storage's page as it opens.
  */
 export function viewSummary(query: string): [string, string][] {
-  const search = parseRecordSearch(Object.fromEntries(new URLSearchParams(query)));
+  const search = parseRecordSearch(parseSearch(query));
   const text = (search.view === "overview" ? search["o.q"] : search.q) ?? "";
   const filter = tokenizeQuery(text).tokens.map((token) => tokenLabel(text, token)).join(" · ");
   const group = grouping(search, false);

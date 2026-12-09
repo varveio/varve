@@ -1,4 +1,4 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { updatePath } from "../api/v1/paths";
@@ -12,7 +12,7 @@ import { KeyPicker } from "./KeyPicker";
 import { keyOrder } from "./keyOrder";
 import { fieldValues, tagField, withFieldValues } from "./query";
 import type { PathGroupValue, RecordFilters } from "./model";
-import { tagGroupRowQuery, tagKeysQuery } from "./reads";
+import { tagGroupReadQuery, tagGroupsQuery, tagKeysQuery } from "./reads";
 import { useKeys } from "./useKeys";
 
 /** CANDIDATE_KEYS is how many keys of the key order are weighed for the row, so choosing one costs a bounded number of reads. */
@@ -45,16 +45,17 @@ export type RowKey = { key: string | null | undefined; fallback: string | null |
 export function useRowKey(scopeFilters: RecordFilters, row: string | undefined, featured: string[], enabled: boolean): RowKey {
   const tagKeys = useQuery({ ...tagKeysQuery, enabled });
   const candidates = keyOrder(featured, (tagKeys.data ?? []).map((item) => ({ key: item.key, pathCount: item.path_count }))).slice(0, CANDIDATE_KEYS);
-  const facets = useQueries({ queries: candidates.map((key) => ({ ...tagGroupRowQuery(scopeFilters, key, "count", ROW_VALUES), enabled })) });
+  // The candidates' values are one request.
+  const groups = useQuery({ ...tagGroupsQuery(scopeFilters, candidates, "count", ROW_VALUES), enabled: enabled && candidates.length > 0 });
   // One value is not a choice, nor is a key whose top value holds nine paths in ten; the first key
   // with two or more values stands in where none other is a choice.
-  const choices = (index: number) => namedValues(facets[index].data?.values).length >= 2;
-  const even = (index: number) => {
-    const counts = (facets[index].data?.values ?? []).map((value) => value.path_count);
+  const choices = (key: string) => namedValues(groups.data?.[key]?.values).length >= 2;
+  const even = (key: string) => {
+    const counts = (groups.data?.[key]?.values ?? []).map((value) => value.path_count);
     return Math.max(...counts) < TOP_SHARE * counts.reduce((sum, count) => sum + count, 0);
   };
-  const fallback = !enabled || tagKeys.isPending || facets.some((facet) => facet.isPending) ? undefined
-    : candidates.find((_, index) => choices(index) && even(index)) ?? candidates.find((_, index) => choices(index)) ?? null;
+  const fallback = !enabled || tagKeys.isPending || (candidates.length > 0 && groups.isPending) ? undefined
+    : candidates.find((key) => choices(key) && even(key)) ?? candidates.find(choices) ?? null;
   return { key: row ?? fallback, fallback, scope: scopeFilters };
 }
 
@@ -133,10 +134,10 @@ export function ValueRow({ feature, filters, onMore, onNavigate, rowKey, search 
   search: RecordSearch;
 }) {
   const tagKey = rowKey.key ?? "";
-  const matched = useQuery({ ...tagGroupRowQuery(filters, tagKey, "count", ROW_VALUES), enabled: Boolean(tagKey) });
+  const matched = useQuery({ ...tagGroupReadQuery(filters, tagKey, "count", ROW_VALUES), enabled: Boolean(tagKey) });
   // Under a refused query or one that matches nothing, the row shows the values here, dimmed and uncounted.
   const unmatched = matched.isError || (matched.isSuccess && namedValues(matched.data.values).length === 0);
-  const population = useQuery({ ...tagGroupRowQuery(rowKey.scope, tagKey, "count", ROW_VALUES), enabled: Boolean(tagKey) && unmatched });
+  const population = useQuery({ ...tagGroupReadQuery(rowKey.scope, tagKey, "count", ROW_VALUES), enabled: Boolean(tagKey) && unmatched });
   const facet = unmatched ? population : matched;
   const query = search.q ?? "";
   const chosen = tagKey ? fieldValues(query, tagField(tagKey)) : [];

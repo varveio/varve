@@ -10,7 +10,8 @@ import { useRecordMachine } from "../storage/machines";
 import { Button, buttonVariants } from "../components/ui/button";
 import { Sidebar as SidebarFrame, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "../components/ui/sidebar";
 import { StorageIcon } from "../components/Icons";
-import { ServerStatus } from "./ServerStatus";
+import { useCanWrite } from "./access";
+import { ReadOnlyBadge, ServerStatus } from "./ServerStatus";
 import { SettingsLink } from "./SettingsLink";
 import { VarveLogo } from "./VarveLogo";
 
@@ -30,7 +31,10 @@ export function useSidebarCollapsed() {
   return [collapsed, update] as const;
 }
 
-/** Sidebar uses the same resource navigation in the desktop rail and mobile sheet. */
+/**
+ * Sidebar uses the same resource navigation in the desktop rail and mobile sheet. Add storage and
+ * Settings are left out on a read-only server.
+ */
 export function Sidebar() {
   const location = useRouterState({ select: (state) => state.location });
   const pathname = location.pathname;
@@ -44,6 +48,8 @@ export function Sidebar() {
   const storage = useQuery(storageListQuery);
   const machines = useQuery(machineListQuery);
   const own = useRecordMachine();
+  // A read-only server adds no storage and has no Settings; until the record's read says this one writes, both wait.
+  const canWrite = useCanWrite();
   const storageItems = storage.data ?? [];
   const bucketItems = storageItems.filter(isBucket);
   // Until the record's own machine is read, it cannot be put first and marked.
@@ -119,16 +125,18 @@ export function Sidebar() {
             </SidebarMenu>
           </>}
           {(storage.isError || machines.isError) && <p className="meta">Storage could not be loaded.</p>}
-          <SidebarMenu className="resource-add">
+          {canWrite && <SidebarMenu className="resource-add">
             <SidebarMenuItem><SidebarMenuButton isActive={pathname === ADD_STORAGE_HREF} tooltip="Add storage" render={<Link to={ADD_STORAGE_HREF} onClick={closeOnSelection} />}><Plus /><span>Add storage</span></SidebarMenuButton></SidebarMenuItem>
-          </SidebarMenu>
+          </SidebarMenu>}
         </nav>
       </SidebarContent>
-      <SidebarFooter className={collapsed ? "resource-footer collapsed" : "resource-footer"}>
+      <SidebarFooter className={collapsed ? "resource-footer collapsed" : "resource-footer flex-wrap"}>
+        {/* A line of its own above the address, which it would otherwise shorten. */}
+        <ReadOnlyBadge className={collapsed ? "flex" : "flex basis-full"} icon={collapsed} />
         <ServerStatus compact={collapsed} />
         <a className={buttonVariants({ variant: "link", size: "xs" })} data-slot="button"
           href="https://varve.io/docs" target="_blank" rel="noopener noreferrer">Docs</a>
-        <SettingsLink current={pathname === SETTINGS_HREF} onClick={closeOnSelection} />
+        {canWrite && <SettingsLink current={pathname === SETTINGS_HREF} onClick={closeOnSelection} />}
         {collapsed && <Button ref={expandRef} variant="ghost" size="icon-sm" aria-label="Expand sidebar" onClick={toggle}><ChevronsRight /></Button>}
       </SidebarFooter>
   </SidebarFrame>;

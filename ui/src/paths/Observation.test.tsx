@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Path } from "../api/v1/paths";
 import { pathRowFromRegistration, type PathRow } from "../explorer/legacyRows";
-import { ExactDetails, HeaderLine, observationFacts, ReadGaps } from "./Observation";
+import { HeaderLine, observationFacts, ReadGaps, RefreshDetails } from "./Observation";
 
 afterEach(cleanup);
 
@@ -156,7 +156,7 @@ it("says in its details what show says of a stored observation whose only shortf
     },
   } satisfies Path;
   const coverage = (answer: Path) => {
-    render(<ExactDetails open row={pathRowFromRegistration(answer)} />);
+    render(<RefreshDetails row={pathRowFromRegistration(answer)} />);
     const text = screen.getByText("Coverage").parentElement?.textContent;
     cleanup();
 

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -11,7 +12,7 @@ function renderMissingStorage() {
   const index = createRoute({ getParentRoute: () => root, path: "/" });
   const missing = createRoute({ getParentRoute: () => root, path: "/s/$slug" });
   const router = createRouter({ routeTree: root.addChildren([index, missing]), history: createMemoryHistory({ initialEntries: ["/s/gone"] }) });
-  render(<RouterProvider router={router} />);
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
   return router;
 }
 
