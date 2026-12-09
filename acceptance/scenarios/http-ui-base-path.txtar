@@ -37,36 +37,36 @@ exec sh fetch.sh
 # anything else.
 exec sh beside.sh
 ! stdout '(?m)^[^4]|^4[^0]|^40[^4]'
-exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}\n' $URL/demoassets/index.js
-stdout '(?-m)\A404\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}' $URL/demoassets/index.js
+stdout '(?-m)\A404\z'
 
 exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' $URL/demo/ui/config
 stdout '(?-m)\A\{"auth_required":false\}\n\z'
-exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o record.json -w '%{http_code}\n' $URL/demo/api/v1/record
-stdout '(?-m)\A200\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o record.json -w '%{http_code}' $URL/demo/api/v1/record
+stdout '(?-m)\A200\z'
 exec jq -e '.server.api_version | type == "string"' record.json
 
-exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -D redirect.txt -w '%{http_code}\n' $URL/demo?view=paths&q=a%20b
-stdout '(?-m)\A308\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -D redirect.txt -w '%{http_code}' $URL/demo?view=paths&q=a%20b
+stdout '(?-m)\A308\z'
 grep '(?i)^location: /demo/\?view=paths&q=a%20b\r?$' redirect.txt
 
-exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}\n' $URL/
-stdout '(?-m)\A404\n\z'
-exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}\n' $URL/demox/
-stdout '(?-m)\A404\n\z'
-exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}\n' $URL/ui/config
-stdout '(?-m)\A404\n\z'
-exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}\n' $URL/api/v1/record
-stdout '(?-m)\A404\n\z'
-exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}\n' $URL/%64emo/ui/config
-stdout '(?-m)\A404\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}' $URL/
+stdout '(?-m)\A404\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}' $URL/demox/
+stdout '(?-m)\A404\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}' $URL/ui/config
+stdout '(?-m)\A404\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}' $URL/api/v1/record
+stdout '(?-m)\A404\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o discard.txt -w '%{http_code}' $URL/%64emo/ui/config
+stdout '(?-m)\A404\z'
 
-exec curl -s --noproxy 127.0.0.1 -H 'Host: other.example.com' -o discard.txt -w '%{http_code}\n' $URL/demo/
-stdout '(?-m)\A403\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: other.example.com' -o discard.txt -w '%{http_code}' $URL/demo/
+stdout '(?-m)\A403\z'
 exec curl -s --noproxy 127.0.0.1 -H 'Host: other.example.com' $URL/demo/ui/health
 stdout '(?-m)\A\{"status":"ok"\}\n\z'
-exec curl -s --noproxy 127.0.0.1 -H 'Host: other.example.com' -o discard.txt -w '%{http_code}\n' $URL/demo/ui%2fhealth
-stdout '(?-m)\A403\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: other.example.com' -o discard.txt -w '%{http_code}' $URL/demo/ui%2fhealth
+stdout '(?-m)\A403\z'
 
 interrupt
 [!windows] status 0
