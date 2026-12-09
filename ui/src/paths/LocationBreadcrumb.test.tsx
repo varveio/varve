@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocationBreadcrumb } from "./LocationBreadcrumb";
@@ -23,33 +23,35 @@ afterEach(() => {
 });
 
 describe("LocationBreadcrumb", () => {
-  it("renders links and the keyboard-reachable copy target at the top of the page", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
-    await renderTrail({ copyValue: "team/", segments: [{ href: "/s/work", label: "work" }, { label: "team/" }] });
+  it("renders each place above as a link and the last segment as the page, with no copy button of its own", async () => {
+    await renderTrail({ segments: [{ href: "/s/work", label: "work" }, { label: "team/" }] });
 
-    const main = screen.getByRole("main");
-    const trail = within(main).getByRole("navigation", { name: "Path location" });
+    const trail = within(screen.getByRole("main")).getByRole("navigation", { name: "Path location" });
     expect(within(trail).getByRole("link", { name: "work" }).getAttribute("href")).toBe("/s/work");
     expect(within(trail).getByText("team/").getAttribute("aria-current")).toBe("page");
     expect(trail.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-    expect(screen.queryByText("Location", { exact: true })).toBeNull();
-
-    const copy = within(main).getByRole("button", { name: "Copy path" });
-    expect(copy.closest("li")).toBe(within(trail).getByText("team/").closest("li"));
-    copy.focus();
-    expect(document.activeElement).toBe(copy);
-    fireEvent.click(copy);
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("team/"));
+    // The page's title copies its path.
+    expect(screen.queryByRole("button", { name: "Copy path" })).toBeNull();
   });
 
-  it("shows only the root segment at home without a copy action", async () => {
+  it("links every segment where they are the places above the page, and shows nothing with none", async () => {
+    await renderTrail({ ancestors: true, segments: [{ href: "/s/work", label: "work" }, { href: "/s/work/team", label: "team" }] });
+
+    const trail = screen.getByRole("navigation", { name: "Path location" });
+    expect(within(trail).getAllByRole("link").map((link) => link.textContent)).toEqual(["work", "team"]);
+    expect(trail.querySelector("span[aria-current]")).toBeNull();
+    cleanup();
+
+    await renderTrail({ ancestors: true, segments: [] });
+    expect(screen.queryByRole("navigation", { name: "Path location" })).toBeNull();
+  });
+
+  it("shows only the root segment at home", async () => {
     await renderTrail({ segments: [{ label: "Record" }] });
 
     const trail = screen.getByRole("navigation", { name: "Path location" });
     expect(within(trail).getByText("Record")).toBeTruthy();
     expect(within(trail).queryByRole("link")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Copy path" })).toBeNull();
   });
 
   it("keeps every segment available on a deep trail", async () => {

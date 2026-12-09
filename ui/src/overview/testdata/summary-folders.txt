@@ -1,0 +1,8 @@
+work:lab/work/atlas  32 files · 3.0 MiB on disk
+  No layout sums this prefix up. Default shows 0 layout groups.
+  No layout sums this up: 1 found · 94% of the files · 4% of the bytes
+      FILES     ON DISK  FOLDER
+         30   120.0 KiB  tiles/  · has a layout
+  2 files directly in this folder · 2.9 MiB
+  Largest files: big.tar (2.9 MiB), notes.txt (4.0 KiB)
+  Next: varve summary work:lab/work/atlas/tiles/

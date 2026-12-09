@@ -142,7 +142,7 @@ describe("finding work again", () => {
     await renderPanel("/?inventory=inv_d6jd41gfctc5g3p2m7j8");
 
     expect(calls.some((call) => call.url === `${collection}/inv_d6jd41gfctc5g3p2m7j8`)).toBe(true);
-    expect(screen.getByRole("alert").textContent).toContain("INVENTORY_NOT_FOUND");
+    expect(screen.getByRole("alert").querySelector("[data-code]")?.getAttribute("data-code")).toBe("INVENTORY_NOT_FOUND");
     expect(screen.getByRole("link", { name: "Show the latest inventory" }).getAttribute("href")).toBe("/");
   });
 
@@ -553,7 +553,7 @@ describe("states and actions", () => {
     expect(text('[data-slot="badge"]')).toBe("In use");
     expect(text(".inventory-progress")).toContain("48,210 objects · 1.2 TiB");
     expect(buttonNames()).toEqual(["List again", "Import"]);
-    expect(screen.getByRole("link", { name: "Files" }).getAttribute("href")).toBe("/s/archive?view=files");
+    expect(screen.getByRole("link", { name: "Files" }).getAttribute("href")).toBe("/s/archive?view=inside");
   });
 
   it.each([
@@ -641,7 +641,7 @@ describe("a refused action", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
 
-    expect((await screen.findByRole("alert")).textContent).toContain("NOT_IMPLEMENTED");
+    expect((await screen.findByRole("alert")).querySelector("[data-code]")?.getAttribute("data-code")).toBe("NOT_IMPLEMENTED");
   });
 });
 

@@ -56,6 +56,13 @@ function minimumLabel(cost: Cost | null | undefined) {
 
 const HEADERS: Record<OverviewMeasure, string> = { bytes: "Size", objects: "Files", cost: "Per month" };
 
+/** classLabel reads a provider's storage class as words: `INTELLIGENT_TIERING` is "Intelligent tiering", `STANDARD_IA` "Standard IA". */
+export function classLabel(storageClass: string) {
+  if (!/^[A-Z0-9_]+$/.test(storageClass)) return storageClass;
+  const words = storageClass.split("_").map((word) => word.length <= 2 ? word : word.toLowerCase()).join(" ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /**
  * ClassRows lists a Bucket's storage classes here in the measure, with its bar and share, largest
  * first; the objects with no class recorded are No value. Under Cost a class with no list price has
@@ -82,10 +89,10 @@ function ClassRows({ measure, overview }: { measure: OverviewMeasure; overview: 
       </thead>
       <tbody>
         {rows.map((row) => {
-          const text = row.storage_class ?? "No value";
+          const text = row.storage_class ? classLabel(row.storage_class) : "No value";
 
           return <tr key={text} title={hoverOf(row.subtree, measure, bound) || undefined}>
-            <td className="overview-name"><span className="overview-path" title={text}>{text}</span></td>
+            <td className="overview-name"><span className="overview-path" title={row.storage_class ?? text}>{text}</span></td>
             <td className="overview-bar-cell"><Bar tone={measure === "objects" ? "files" : undefined} value={amountOf(row, measure)} whole={largest} /></td>
             <td className="overview-number">{measure === "cost" ? <UsdText bounded={bounded(row.estimated_storage_cost, bound)} cost={row.estimated_storage_cost} /> : amountText(row.subtree, measure, bound)}</td>
             <td className="overview-number overview-dim">{shareLabel(amountOf(row, measure), amountOf(overview, measure))}</td>

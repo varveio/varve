@@ -40,17 +40,18 @@ describe("raw path URL codec", () => {
     expect(bucketSuffix(prefix)).toBe(suffix);
     expect(parseBucketSuffix(suffix)).toBe(prefix);
     expect(parseBucketPathname(`/s/archive/${suffix}`, "archive")).toBe(prefix);
-    expect(resourceHref("bucket", "archive", prefix, { view: "files" })).toBe(`/s/archive/${suffix}?view=files`);
+    expect(resourceHref("bucket", "archive", prefix, { view: "files" })).toBe(`/s/archive/${suffix}?view=inside`);
   });
 
-  it("leaves a bare URL without a view and reads Files' retired names as files", () => {
+  it("leaves a bare URL without a view, reads inside and usage, and reads their retired names as the lens that took their place", () => {
     expect(parseRecordSearch({}).view).toBeUndefined();
     expect(parseRecordSearch({ view: "paths" }).view).toBe("paths");
-    expect(parseRecordSearch({ view: "overview" }).view).toBe("overview");
-    for (const view of ["files", "contents", "registered"]) expect(parseRecordSearch({ view }).view).toBe("files");
+    // An address spells Inside `inside` and Usage `usage`; the pages keep their earlier names for them.
+    for (const view of ["usage", "overview"]) expect(parseRecordSearch({ view }).view).toBe("overview");
+    for (const view of ["inside", "files", "contents", "registered"]) expect(parseRecordSearch({ view }).view).toBe("files");
     expect(parseRecordSearch({ view: "children" }).view).toBeUndefined();
     expect(resourceHref("filesystem", "work", "runs")).toBe("/s/work/runs");
-    expect(resourceHref("filesystem", "work", "runs", { q: "kind:run", view: "files" })).toBe("/s/work/runs?view=files&q=kind%3Arun");
+    expect(resourceHref("filesystem", "work", "runs", { q: "kind:run", view: "files" })).toBe("/s/work/runs?view=inside&q=kind%3Arun");
     expect(resourceHref("bucket", "archive", "runs/")).toBe("/s/archive/runs/");
   });
 
@@ -58,7 +59,7 @@ describe("raw path URL codec", () => {
     expect(parseRecordSearch({ measure: "files" }).measure).toBe("files");
     expect(parseRecordSearch({ measure: "bytes" }).measure).toBeUndefined();
     expect(recordHref(overviewState({ measure: "files", "o.q": "ext:bam", sort: "size" }), "/s/work")).toBe("/s/work?view=overview&o.q=ext%3Abam&measure=files");
-    expect(recordHref(filesState({ measure: "files", view: "overview" }), "/s/work")).toBe("/s/work?view=files");
+    expect(recordHref(filesState({ measure: "files", view: "overview" }), "/s/work")).toBe("/s/work?view=inside");
   });
 
   it("keeps the selected inventory in the location URL", () => {
@@ -66,7 +67,7 @@ describe("raw path URL codec", () => {
 
     expect(search.inventory).toBe("inv_ck000000041061050o3g");
     expect(parseRecordSearch({ inventory: " " }).inventory).toBeUndefined();
-    expect(recordHref(search, "/s/archive")).toBe("/s/archive?view=files&inventory=inv_ck000000041061050o3g");
+    expect(recordHref(search, "/s/archive")).toBe("/s/archive?view=inside&inventory=inv_ck000000041061050o3g");
   });
 
   it("keeps each view's own state while walking, and the others' parameters a tab carries back", () => {
@@ -243,7 +244,7 @@ describe("addresses on a machine", () => {
 
   it("links a Filesystem without an alias by its machine and absolute path", () => {
     expect(resourceHref("filesystem", people, "")).toBe("/s/devbox/people/alice");
-    expect(resourceHref("filesystem", people, "projects/varve", { view: "files" })).toBe("/s/devbox/people/alice/projects/varve?view=files");
+    expect(resourceHref("filesystem", people, "projects/varve", { view: "files" })).toBe("/s/devbox/people/alice/projects/varve?view=inside");
     expect(resourceHref("filesystem", { machine: "devbox", path: "/" }, "")).toBe("/s/devbox");
     expect(resourceHref("filesystem", { machine: "devbox", path: "/" }, "etc")).toBe("/s/devbox/etc");
     expect(machineHref("devbox")).toBe("/s/devbox");

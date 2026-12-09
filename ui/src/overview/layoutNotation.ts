@@ -1,0 +1,444 @@
+import type { components } from "../api/v1.gen";
+
+/**
+ * The notation of `varve summary`, made from the same answer (`getFilePatterns`) by the same
+ * rules as the command's table (internal/pathsummary: render.go, output.go, as the command reads
+ * the answer back in internal/cli/summary.go). A template's numbered placeholder is written as
+ * what was seen there: `{hex}`, `{name · 18 values}`, `{map_a,map_b}`, `{001..030}`.
+ */
+
+type Summary = components["schemas"]["FilePatternSummary"];
+type Row = components["schemas"]["FilePatternSummaryRow"];
+type Field = components["schemas"]["FilePatternSummaryField"];
+type WireMeasure = components["schemas"]["Measure"];
+
+/** Amount is a count of files and their size as the table prints it; a null size is unknown. */
+export type Amount = { files: number; bytes: number | null };
+
+/** amount reads a measure by the size the table prints: space on disk on a Filesystem, length on a Bucket. */
+export function amount(measure: WireMeasure, onDisk: boolean): Amount {
+  return { files: measure.file_count ?? 0, bytes: onDisk ? measure.allocated_bytes : measure.size_bytes };
+}
+
+function plus(left: Amount, right: Amount): Amount {
+  return { files: left.files + right.files, bytes: left.bytes === null || right.bytes === null ? null : left.bytes + right.bytes };
+}
+
+/** filesText is a count of files: `1 file`, `2,402 files`. */
+export function filesText(count: number) {
+  return count === 1 ? "1 file" : `${count.toLocaleString("en-US")} files`;
+}
+
+/** sizeText writes a size in powers of 1024 with one decimal, as the command does: `105.8 GiB`. */
+export function sizeText(bytes: number | null) {
+  if (bytes === null || bytes < 0) return "unknown";
+  if (bytes < 1024) return `${bytes} B`;
+
+  const prefixes = "KMGTPE";
+  let unit = 1024;
+  let exponent = 0;
+  while (exponent < prefixes.length - 1 && bytes >= unit * 1024) {
+    unit *= 1024;
+    exponent++;
+  }
+  let tenths = Math.floor((bytes * 10) / unit + 0.5);
+  if (tenths === 10240) {
+    tenths = 10;
+    exponent++;
+  }
+  return `${Math.floor(tenths / 10).toLocaleString("en-US")}.${tenths % 10} ${prefixes[exponent]}iB`;
+}
+
+/** share is a whole percentage; one that rounds to 100% and is not all of it is `>99%`, one above nothing that rounds to 0% is `<1%`. */
+export function share(part: number | null, whole: number | null) {
+  if (part === null || whole === null || whole <= 0 || part < 0) return "n/a";
+
+  const percent = Math.floor((100 * part) / whole + 0.5);
+  if (part < whole && percent === 100) return ">99%";
+  if (part > 0 && percent === 0) return "<1%";
+  return `${percent}%`;
+}
+
+/** atLeast reports whether `part` is at least `whole`/`parts`, rounded up. */
+function atLeast(part: number, whole: number, parts: number) {
+  return part >= Math.floor(whole / parts) + Math.min(whole % parts, 1);
+}
+
+const knownBytes = (total: Amount) => total.bytes !== null && total.bytes > 0;
+
+/** holdsOnePercent reports whether a part holds at least 1% of the files or of the bytes of `total`: the table prints it on a line of its own. */
+function holdsOnePercent(part: Amount, total: Amount) {
+  return atLeast(part.files, total.files, 100) || (knownBytes(total) && part.bytes !== null && atLeast(part.bytes, total.bytes!, 100));
+}
+
+const isDigits = (text: string) => /^[0-9]+$/.test(text);
+
+/** compactTimestamp reads the compact spellings of a time, `20240101T1200Z`, `20240101-120000` and `20240101T120000Z`, as its parts. */
+function compactTimestamp(text: string) {
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/.exec(text) ?? /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(text) ?? /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(text);
+  return match ? `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6] ?? "00"}` : undefined;
+}
+
+function displayValue(field: Field, value: string) {
+  if ((field.type === "iso_timestamp" || field.type === "local_timestamp") && value.length < 20) {
+    const time = compactTimestamp(value);
+    if (time) return field.type === "local_timestamp" ? time : `${time}Z`;
+  }
+  return value;
+}
+
+/** lessValue orders the values of a short list: numbers by value, then text. */
+function lessValue(left: string, right: string) {
+  const [leftDigits, rightDigits] = [isDigits(left), isDigits(right)];
+  if (leftDigits !== rightDigits) return leftDigits ? -1 : 1;
+  if (leftDigits) {
+    const [a, b] = [left.replace(/^0+/, ""), right.replace(/^0+/, "")];
+    if (a.length !== b.length) return a.length - b.length;
+    if (a !== b) return a < b ? -1 : 1;
+  }
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+const profiled = (field: Field) => field.distinct !== null || field.distinct_more_than !== null;
+const moreThan = (field: Field) => field.distinct_more_than ?? 0;
+const distinct = (field: Field) => field.distinct ?? 0;
+
+/** shortList spells every value of a small vocabulary, `{a,b,c}`, or the one value alone; empty where it cannot. */
+function shortList(field: Field) {
+  if (distinct(field) === 0 || distinct(field) !== field.top_values.length) return "";
+
+  const values: string[] = [];
+  for (const { value } of field.top_values) {
+    if (value === "" || /[,{} \t\r\n]/.test(value) || value.includes("..")) break;
+    values.push(displayValue(field, value));
+  }
+  values.sort(lessValue);
+  const list = values.join(",");
+  if (values.length === 1 && distinct(field) === 1 && list.length <= 32) return list;
+  return values.length === distinct(field) && list.length <= 32 ? `{${list}}` : "";
+}
+
+/** observedValues is a complete short vocabulary, or how many values were seen. */
+function observedValues(field: Field) {
+  const list = shortList(field);
+  if (list) return list;
+
+  const label = field.name !== null ? "" : field.type === "short_code" ? "code · " : field.type === "hex_shard" ? "shard · " : field.type === "timestamp_text" ? "timestamp · "
+    : field.type === "var" || field.type === "categorical" ? "name · " : "";
+  if (moreThan(field) > 0) return `{${label}>${moreThan(field)} values}`;
+  return distinct(field) === 1 ? `{${label}1 value}` : `{${label}${distinct(field)} values}`;
+}
+
+/** rangeQualifier follows a range whose ends alone do not say that every value between was seen. */
+function rangeQualifier(field: Field) {
+  if (!profiled(field)) return " · endpoints";
+  if (distinct(field) > 4 || moreThan(field) > 0) {
+    if (field.type === "counter" || field.type === "year") {
+      if (field.range_status === "complete") return "";
+    } else if (field.type !== "date_compact" && field.type !== "date_iso") {
+      return "";
+    }
+  }
+  if (moreThan(field) > 0) return ` · >${moreThan(field)} values`;
+  return distinct(field) > 0 ? ` · ${distinct(field)} values` : " · endpoints";
+}
+
+/** fieldDisplay writes one varying part as the command does. A part with one short value is that value, without braces. */
+export function fieldDisplay(field: Field): string {
+  const known = profiled(field);
+  const type: string = field.type;
+  const ranged = field.min !== null && field.max !== null;
+  if (type === "relative_path") {
+    if (known && moreThan(field) > 0) return `{>${moreThan(field)} paths}`;
+    if (known && distinct(field) === 1) return "{1 path}";
+    return known && distinct(field) > 0 ? `{${distinct(field)} paths}` : "{path}";
+  }
+  if (type === "uuid") return "{id}";
+  if (type === "hex_id" || (type === "hex_shard" && (!known || distinct(field) > 5 || moreThan(field) > 0))) return "{hex}";
+  if (known && distinct(field) > 0 && (distinct(field) <= 4 || (distinct(field) === 5 && field.range_status === "incomplete"))) {
+    const list = shortList(field);
+    if (list) return list;
+  }
+  if (known && (field.name !== null || type === "categorical")) return observedValues(field);
+  if (type === "short_code" && field.values && field.values.length > 0) return `{${field.values.join(",")}}`;
+  if (type === "short_code") return known ? observedValues(field) : "{code}";
+  if (ranged && type === "counter" && known && (field.fixed_width ?? 0) >= 12) {
+    if (field.calendar_timestamp && field.min!.length === 14 && field.max!.length === 14) {
+      const date = (text: string) => `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}T${text.slice(8, 10)}:${text.slice(10, 12)}:${text.slice(12)}`;
+      return `{times ${date(field.min!)}..${date(field.max!)}${rangeQualifier(field)}}`;
+    }
+    return `{${field.fixed_width} digits}`;
+  }
+  const dated = type === "date_compact" || (type === "date_iso" && field.min?.length === 10 && field.max?.length === 10);
+  if (ranged && (type === "counter" || type === "year" || type === "iso_timestamp" || type === "local_timestamp" || dated)) {
+    return `{${displayValue(field, field.min!)}..${displayValue(field, field.max!)}${rangeQualifier(field)}}`;
+  }
+  if (known) return observedValues(field);
+  if (type === "categorical" || type === "var") return "{name}";
+  if (type === "timestamp_text") return "{timestamp}";
+  return type === "" ? "{field}" : `{${type}}`;
+}
+
+/**
+ * rowDisplay is a row's template with each numbered placeholder written as its field. A field
+ * spelled as an earlier one in every file is `{=A}`, and that earlier one `{A=…}`.
+ */
+export function rowDisplay(row: Row): string {
+  const same = (field: Field, index: number) => field.same_as_field !== null && field.same_as_field > 0 && field.same_as_field <= index ? field.same_as_field : undefined;
+  const letters = new Map<number, string>();
+  const referred = new Set(row.fields.flatMap((field, index) => same(field, index) ?? []));
+  [...referred].sort((a, b) => a - b).forEach((placeholder, index) => letters.set(placeholder, String.fromCharCode(65 + index)));
+
+  let rest = row.template;
+  let shown = "";
+  row.fields.forEach((field, index) => {
+    const marker = `{${index + 1}}`;
+    const at = rest.indexOf(marker);
+    if (at < 0) return;
+
+    shown += rest.slice(0, at);
+    rest = rest.slice(at + marker.length);
+    const earlier = same(field, index);
+    if (earlier !== undefined) {
+      shown += `{=${letters.get(earlier)}}`;
+      return;
+    }
+    const value = fieldDisplay(field);
+    const letter = letters.get(index + 1);
+    shown += letter ? `{${letter}=${value.replace(/^\{/, "").replace(/\}$/, "")}}` : value;
+  });
+  return shown + rest;
+}
+
+const SIDECARS = [".crai", ".bai", ".bas", ".tbi"];
+const PRODUCTS = ["warc", "wat", "wet"];
+
+/**
+ * foldedTitle is the title that rows of one group share, with `{suffix}` where they differ, and
+ * this row's own ending: `sample.{suffix}` and `.bam.bai`. Undefined where the row folds with none.
+ */
+function foldedTitle(row: Row): { title: string; suffix: string } | undefined {
+  const title = rowDisplay(row);
+  const slash = title.lastIndexOf("/");
+  const [dir, leaf] = slash < 0 ? ["", title] : [title.slice(0, slash + 1), title.slice(slash + 1)];
+  const parent = dir.replace(/\/$/, "");
+  for (const product of PRODUCTS) {
+    const extension = product === "warc" ? ".warc.gz" : `.warc.${product}.gz`;
+    if ((parent === product || parent.endsWith(`/${product}`)) && leaf.endsWith(extension)) {
+      return { title: `${parent.slice(0, parent.length - product.length)}{product}/${leaf.slice(0, leaf.length - extension.length)}{suffix}`, suffix: `${product} ${extension}` };
+    }
+  }
+
+  let base = leaf;
+  for (const sidecar of SIDECARS) if (base.endsWith(sidecar)) base = base.slice(0, base.length - sidecar.length);
+  const dot = base.lastIndexOf(".");
+  if (dot > 0 && /^[a-z][A-Za-z0-9]*$/.test(base.slice(dot + 1))) return { title: `${dir}${base.slice(0, dot)}{suffix}`, suffix: leaf.slice(dot) };
+  return undefined;
+}
+
+/** LayoutMember is one row of a suffix group, by its ending. */
+export type LayoutMember = { suffix: string; amount: Amount };
+
+/**
+ * LayoutGroup is one line of the layouts table: a row alone, or the rows of one `group` of the
+ * answer, whose templates differ only in an ending of the name.
+ */
+export type LayoutGroup = { title: string; amount: Amount; rows: Row[]; members: LayoutMember[] };
+
+/** layoutGroups gathers the answer's rows by their `group`, each group where its first row stands. */
+export function layoutGroups(rows: Row[], onDisk: boolean): LayoutGroup[] {
+  const byGroup = new Map<number, Row[]>();
+  for (const row of rows) byGroup.set(row.group, [...(byGroup.get(row.group) ?? []), row]);
+
+  return [...byGroup.values()].map((members) => {
+    const total = members.map((row) => amount(row.matched, onDisk)).reduce(plus);
+    const [first] = members;
+    const folded = members.length > 1 ? members.map(foldedTitle) : [];
+    if (members.length > 1 && folded.every((item) => item !== undefined)) {
+      const suffixes = folded.map((item) => item!.suffix);
+      return {
+        title: `per suffix: ${folded[0]!.title.replace("{suffix}", `{${suffixes.join(",")}}`)}`,
+        amount: total,
+        rows: members,
+        members: members.map((row, index) => ({ suffix: suffixes[index], amount: amount(row.matched, onDisk) })),
+      };
+    }
+    // A layout of one file is that file.
+    const title = first.matched.file_count === 1 && first.examples.length === 1 ? first.examples[0] : rowDisplay(first);
+    return { title, amount: total, rows: members, members: [] };
+  });
+}
+
+/** TitlePart is a run of a title: fixed text, or one brace, which the table tints. */
+export type TitlePart = { text: string; brace: boolean };
+
+/** titleParts splits a shown title into its fixed text and its braces. */
+export function titleParts(title: string): TitlePart[] {
+  const parts: TitlePart[] = [];
+  let at = 0;
+  for (const match of title.matchAll(/\{[^{}]*\}/g)) {
+    if (match.index > at) parts.push({ text: title.slice(at, match.index), brace: false });
+    parts.push({ text: match[0], brace: true });
+    at = match.index + match[0].length;
+  }
+  if (at < title.length) parts.push({ text: title.slice(at), brace: false });
+  return parts;
+}
+
+/**
+ * plainWords says a cryptic layout in a sentence, under its title: one that ends in a level of
+ * too many different paths to spell out, `{name · 18 values}/{>256 paths}`. Any other title says
+ * itself, and has none.
+ */
+export function plainWords(title: string): string | undefined {
+  const braces = titleParts(title).filter((part) => part.brace).map((part) => part.text);
+  const paths = /^\{(>?)(\d+) paths\}$/.exec(braces.at(-1) ?? "");
+  if (!paths || !title.endsWith(braces.at(-1)!)) return undefined;
+
+  const many = `${paths[1] ? "more than " : ""}${Number(paths[2]).toLocaleString("en-US")} different paths`;
+  const names = /^\{(?:[^{}]* · )?(>?)(\d+) values?\}$/.exec(braces.at(-2) ?? "");
+  const tail = paths[1] ? " — too varied to spell out" : "";
+  if (!names || !title.endsWith(`${braces.at(-2)}/${braces.at(-1)}`)) return `${many.charAt(0).toUpperCase()}${many.slice(1)} at this level${tail}`;
+  return `${names[1] ? "more than " : ""}${Number(names[2]).toLocaleString("en-US")} different names at this level, each with ${many} under it${tail}`.replace(/^m/, "M");
+}
+
+/** FieldLine is one varying part as `--fields` profiles it: its brace, its kind, how many values, and the commonest. */
+export type FieldLine = { brace: string; kind: string; detail: string; values: { value: string; files: number }[] };
+
+/** fieldLines profiles the varying parts a row's title shows in braces, leaving out one spelled as an earlier part. */
+export function fieldLines(row: Row): FieldLine[] {
+  return row.fields.flatMap((field) => {
+    const brace = fieldDisplay(field);
+    if (field.same_as_field !== null || !brace.startsWith("{")) return [];
+
+    const kind = field.type === "counter" ? "number" : field.type === "var" || field.type === "categorical" ? "name" : field.type.replaceAll("_", " ");
+    if (!profiled(field)) return [{ brace, kind, detail: "no profile", values: [] }];
+
+    let detail = moreThan(field) > 0 ? `more than ${moreThan(field)} values` : distinct(field) === 1 ? "1 value" : `${distinct(field)} values`;
+    if (field.min !== null && field.max !== null) {
+      const span = `${field.min}..${field.max}`;
+      detail += field.range_status === "complete" ? `, every one of ${span}` : field.range_status === "incomplete" ? `, ${span}, not every one` : `, ${span}`;
+    }
+    const files = row.matched.file_count ?? 0;
+    const top = field.top_values;
+    const even = top.length > 0 && moreThan(field) === 0 && distinct(field) > 0 && files % distinct(field) === 0 && files / distinct(field) === top[0].file_count
+      && top.every((value) => value.file_count === top[0].file_count);
+    if (even) return [{ brace, kind, detail: `${detail} · ${filesText(top[0].file_count)} each`, values: [] }];
+    return [{ brace, kind, detail, values: top.map((value) => ({ value: value.value, files: value.file_count })) }];
+  });
+}
+
+/** NamedFile is one file the answer names, with its size. */
+export type NamedFile = { path: string; bytes: number };
+
+/** LayoutsView is the answer as its layouts: the lines printed, the smaller ones, and what lies outside them all. */
+export type LayoutsView = {
+  view: "layouts";
+  /** Every layout of the answer, and what they hold together. */
+  count: number;
+  covered: Amount;
+  sampled: number;
+  shown: LayoutGroup[];
+  smaller: LayoutGroup[];
+  smallerAmount: Amount;
+  /** morePast is the limit of layouts in one answer, when more exist than it holds. */
+  morePast?: number;
+  outside: Amount;
+  outsideUnnamed: number;
+  /** branches are the folders that hold the most of what is outside, each with those bytes. */
+  branches: { name: string; bytes: number }[];
+  /** dominant is the one file that holds more than half of the bytes. */
+  dominant?: NamedFile;
+  example?: string;
+};
+
+/**
+ * FoldersView is the answer where no layout sums the path up. The command then lists the folders
+ * directly under the path; the page lists them under the card, so the view holds only what the
+ * card says.
+ */
+export type FoldersView = {
+  view: "folders";
+  /** found is how many layouts there are that do not sum the path up; 0 when none repeats. */
+  found: number;
+  covered: Amount;
+  /** direct is what the files directly in the path hold; undefined where the answer does not list every folder, so it cannot say. */
+  direct?: Amount;
+  /** allDirect says every file is directly in the folder, in no folder under it. */
+  allDirect: boolean;
+  largest: NamedFile[];
+};
+
+/** SummaryView is what the command prints under its header for one answer. */
+export type SummaryView = { total: Amount; onDisk: boolean } & ({ view: "empty" } | LayoutsView | FoldersView);
+
+/** TEMPLATE_MAX_ROWS is the most layouts one answer shows (`getFilePatterns`, *How the rows are made*). */
+const TEMPLATE_MAX_ROWS = 15;
+
+/** namedFiles are the files the answer names that have a name to show and a size above nothing: an empty placeholder is no largest file. */
+function namedFiles(files: Summary["largest_files"], onDisk: boolean): NamedFile[] {
+  return files.flatMap((file) => {
+    const bytes = onDisk ? file.allocated_bytes : file.size_bytes;
+    return file.path !== null && bytes !== null && bytes > 0 ? [{ path: file.path, bytes }] : [];
+  });
+}
+
+/**
+ * summaryView decides what a summary shows, as the command does: the layouts, where those that
+ * each hold 1% or more together hold at least half of the files and a quarter of the bytes;
+ * otherwise the folders directly under the path by size, then the files directly in it and the
+ * largest files.
+ */
+export function summaryView(report: Summary, onDisk: boolean): SummaryView {
+  const total = amount(report.subtree, onDisk);
+  const covered = amount(report.covered, onDisk);
+  const largest = namedFiles(report.largest_files, onDisk);
+  const incomplete = report.coverage === "truncated";
+  // The largest file as the answer names it, with or without a name: a smaller one is never taken for it.
+  const first = report.largest_files[0];
+  const top = first && largest[0]?.path === first.path ? largest[0] : undefined;
+  const partial = (report.subtree.unsized_files ?? 0) > 0 || (report.subtree.unmeasured_entries ?? 0) > 0;
+  const dominant = !incomplete && !partial && knownBytes(total) && top && top.bytes > total.bytes! - top.bytes ? top : undefined;
+  if (total.files === 0) return { view: "empty", total, onDisk };
+
+  const groups = layoutGroups(report.rows, onDisk);
+  const shown = groups.filter((group) => holdsOnePercent(group.amount, total));
+  const smaller = groups.filter((group) => !shown.includes(group));
+  const none: Amount = { files: 0, bytes: 0 };
+  const shownAmount = shown.map((group) => group.amount).reduce(plus, none);
+  const sumsUp = atLeast(shownAmount.files, total.files, 2) && (!knownBytes(total) || (shownAmount.bytes !== null && atLeast(shownAmount.bytes, total.bytes!, 4)));
+
+  if (!report.abstained && sumsUp) {
+    return {
+      view: "layouts", total, onDisk, dominant,
+      count: groups.length,
+      covered,
+      sampled: report.sampled_file_count,
+      shown,
+      smaller,
+      smallerAmount: smaller.map((group) => group.amount).reduce(plus, none),
+      morePast: report.caps.includes("model_limit") && groups.length >= TEMPLATE_MAX_ROWS ? TEMPLATE_MAX_ROWS : undefined,
+      outside: amount(report.outside, onDisk),
+      outsideUnnamed: report.outside_unnamed_count,
+      branches: report.uncovered_branches.filter((branch) => branch.subtree.file_count !== 1).map((branch) => ({ name: branch.name, bytes: branch.unexplained_bytes })),
+      example: shown[0]?.rows[0].examples[0],
+    };
+  }
+
+  // Past the limit of folders in one answer, it names the largest branches instead.
+  const capped = report.caps.includes("folder_limit");
+  const folders = (capped ? report.uncovered_branches : report.immediate_folders).map((folder) => amount(folder.subtree, onDisk));
+
+  // On a Bucket the files directly in the path are those in no folder listed.
+  const below = folders.reduce(plus, none);
+  const direct = capped ? undefined : onDisk ? amount(report.direct, onDisk) : { files: total.files - below.files, bytes: total.bytes === null || below.bytes === null ? null : total.bytes - below.bytes };
+
+  return {
+    view: "folders", total, onDisk,
+    found: covered.files === 0 ? 0 : report.abstained ? report.rows.length : groups.length,
+    covered,
+    direct,
+    allDirect: !incomplete && direct?.files === total.files && !folders.some((folder) => folder.files > 0),
+    largest: largest.slice(0, 2),
+  };
+}

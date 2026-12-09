@@ -3,11 +3,15 @@ import { orItems, type QueryToken, tokenizeQuery, withTerm, withTerms } from "./
 import { parseSort, sortParam } from "./record/sort";
 
 /**
- * LocationView names a location page's view. Every link the app builds names one; a bare
- * location URL opens Registered paths where any path is registered below it, else Files. The
- * whole record at `/` has one list and no view.
+ * LocationView names a location page's lens: `files` is Inside, the summary and the folder's
+ * direct contents; `paths` is Registered paths; `overview` is the Overview. An address spells them
+ * `inside`, `paths` and `overview` (VIEW_SPELLING); `usage` is read as `overview`. A bare location URL opens the Overview at a storage's root and Inside below it, unless it asks
+ * something of Registered paths. The whole record at `/` has one list and no view.
  */
 export type LocationView = "paths" | "files" | "overview";
+
+/** VIEW_SPELLING is how an address spells each lens in `view`. */
+const VIEW_SPELLING: Record<LocationView, string> = { files: "inside", overview: "overview", paths: "paths" };
 
 /** MachineView is the one view a machine's page names: `filesystems`, the list of its Filesystems. */
 export type MachineView = "filesystems";
@@ -51,14 +55,21 @@ export type RecordSearch = {
   "o.q"?: string;
   /** The unit of the Overview's Last modified timeline (RESOLUTIONS); absent, the server chooses. */
   "o.res"?: string;
+  /**
+   * The question the Overview's Ask this record has open: a pinned view's slug, or `-` for none;
+   * absent, the first is open.
+   */
+  ask?: string;
 };
 
 export class StoragePathURLParseError extends Error {}
 
-// `contents` and `registered` were Files' earlier names; links that use them open Files.
+// `files`, `contents` and `registered` were Inside's earlier names, and `usage` is another name of the Overview;
+// links that use them open the lens that took their place.
 function parseLocationView(value: unknown): LocationView | undefined {
-  if (value === "paths" || value === "overview") return value;
-  if (value === "files" || value === "contents" || value === "registered") return "files";
+  if (value === "paths") return value;
+  if (value === "usage" || value === "overview") return "overview";
+  if (value === "inside" || value === "files" || value === "contents" || value === "registered") return "files";
   return undefined;
 }
 
@@ -74,7 +85,9 @@ export function parseSearch(searchStr: string): Record<string, string> {
 /** stringifySearch writes a search back as a query string, `?` and its parameters in order, leaving out those without a value. */
 export function stringifySearch(search: Record<string, unknown>): string {
   const parameters = new URLSearchParams();
-  for (const [name, value] of Object.entries(search)) if (value !== undefined && value !== null) parameters.set(name, String(value));
+  // A lens is written as an address spells it, so an address the router rewrites reads as the links do.
+  const spelled = (name: string, value: unknown) => name === "view" && typeof value === "string" && Object.hasOwn(VIEW_SPELLING, value) ? VIEW_SPELLING[value as LocationView] : String(value);
+  for (const [name, value] of Object.entries(search)) if (value !== undefined && value !== null) parameters.set(name, spelled(name, value));
   const query = parameters.toString();
   return query ? `?${query}` : "";
 }
@@ -101,6 +114,7 @@ export function parseRecordSearch(search: Record<string, unknown>): RecordSearch
     nest: search.nest === "1" ? "1" : undefined,
     "o.q": text(search["o.q"]),
     "o.res": text(search["o.res"]),
+    ask: typeof search.ask === "string" && /^[a-z0-9._-]+$/.test(search.ask) ? search.ask : undefined,
   };
 }
 
@@ -163,7 +177,7 @@ export function withoutFilters(search: RecordSearch): RecordSearch {
 
 /** pathsState keeps what Registered paths carries while walking up: the view, its search, filters and sort, and the Overview's filters, which wait for it. */
 export function pathsState(search: RecordSearch): RecordSearch {
-  return { ...search, source: undefined, view: "paths" };
+  return { ...search, ask: undefined, source: undefined, view: "paths" };
 }
 
 /**
@@ -236,7 +250,7 @@ export function tagsToPaths(search: RecordSearch): RecordSearch {
 /** recordHref encodes record list state onto a location route; the default base is the whole record. */
 export function recordHref(search: RecordSearch, base = "/"): string {
   const parameters = new URLSearchParams();
-  if (search.view) parameters.set("view", search.view);
+  if (search.view) parameters.set("view", search.view === "filesystems" ? search.view : VIEW_SPELLING[search.view]);
   if (search.source) parameters.set("source", search.source);
   if (search.sort) parameters.set("sort", search.sort);
   if (search["o.q"]) parameters.set("o.q", search["o.q"]);
@@ -252,6 +266,7 @@ export function recordHref(search: RecordSearch, base = "/"): string {
   if (search.cols) parameters.set("cols", search.cols);
   if (search.row) parameters.set("row", search.row);
   if (search.nest) parameters.set("nest", "1");
+  if (search.ask) parameters.set("ask", search.ask);
   const query = parameters.toString();
   return query ? `${base}?${query}` : base;
 }

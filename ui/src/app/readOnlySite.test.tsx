@@ -227,8 +227,8 @@ it("leaves the refusal of a write to the request layer: no component names READ_
   // EDITING: where the controls that edit the record are offered, each by asking useCanEdit and nothing more.
   expect(naming("useCanEdit()")).toEqual([
     "../explorer/StorageExplorer.tsx", // Register
-    "../location/AboutPath.tsx", // a path's description, tags and attributes
     "../location/LocationPage.tsx", // Pin this view
+    "../location/RegisteredCard.tsx", // a path's description, tags and attributes
     "../overview/FileTags.tsx", // Add tag
     "../overview/TagsPanel.tsx", // Add tag
     "../paths/PathInspector.tsx", // the same in the inspector
@@ -246,15 +246,16 @@ function sidebar() {
 
 it("shows no sidebar on a read-only server with one storage, and opens that storage at home", async () => {
   const entries = window.history.length;
-  const { router } = open("/?view=files", { storage: [archive] });
+  const { router } = open("/?view=inside", { storage: [archive] });
 
-  expect(await screen.findByRole("complementary", { name: "About archive" })).toBeTruthy();
+  expect(await screen.findByRole("complementary", { name: "Registered: archive" })).toBeTruthy();
   expect(router.state.location.pathname).toBe("/s/archive");
-  expect(router.state.location.search).toEqual({ view: "files" });
+  expect(router.state.location.search).toEqual({ view: "inside" });
   expect(sidebar()).toBeNull();
   expect(screen.queryByRole("button", { name: /sidebar|resource navigation/i })).toBeNull();
-  // The trail has no step to the whole record, which is this storage.
-  expect(within(screen.getByRole("navigation", { name: "Path location" })).queryByRole("link", { name: "Record" })).toBeNull();
+  // The trail has no step to the whole record, which is this storage: at the storage's root that leaves no trail.
+  expect(screen.queryByRole("navigation", { name: "Path location" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Record" })).toBeNull();
   // One top bar carries the logo, which opens home, and what the sidebar's foot shows. Without a site file there is no footer.
   const bar = screen.getByRole("banner");
   // The logo opens home, which here is the storage's own page, so pressing it adds no entry that home would replace.
@@ -319,7 +320,7 @@ it("shows neither a sidebar nor a page until the storage list says which frame a
   const observer = new MutationObserver(() => seen.push(sidebar() !== null));
   observer.observe(document.body, { childList: true, subtree: true });
   release();
-  expect(await screen.findByRole("complementary", { name: "About archive" })).toBeTruthy();
+  expect(await screen.findByRole("complementary", { name: "Registered: archive" })).toBeTruthy();
   observer.disconnect();
 
   expect(seen.includes(true)).toBe(false);
@@ -346,7 +347,7 @@ it("shows the site file's notice and footer on every page: the notice in a strip
   cleanup();
 
   open("/", { site, storage: [archive] });
-  await screen.findByRole("complementary", { name: "About archive" });
+  await screen.findByRole("complementary", { name: "Registered: archive" });
   // One note, the text alone, in a strip under the bar that holds the logo: the bar carries the links.
   const note = screen.getByRole("note", { name: "Notice" });
   expect(note.textContent).toBe("A public copy.");
@@ -365,7 +366,7 @@ it("shows the site file's notice and footer on every page: the notice in a strip
 it("shows the notice's links as the top bar's navigation after Docs, then its button, and all of them in the menu a narrow screen shows", async () => {
   const links = [{ label: "About", url: "https://example.org/about" }, { label: "Source", url: "https://example.org/source" }];
   open("/", { site: { notice: { text: "A public copy.", links, button: { label: "Install", url: "https://example.org/install" } } }, storage: [archive] });
-  await screen.findByRole("complementary", { name: "About archive" });
+  await screen.findByRole("complementary", { name: "Registered: archive" });
 
   const bar = screen.getByRole("banner");
   const shown = within(within(bar).getByRole("navigation", { name: "Site" })).getAllByRole("link");
@@ -385,7 +386,7 @@ it("shows the notice's links as the top bar's navigation after Docs, then its bu
 
 it("shows no button in the top bar for a notice that names none", async () => {
   open("/", { site: { notice: { text: "A public copy.", links: [{ label: "About", url: "https://example.org/about" }] } }, storage: [archive] });
-  await screen.findByRole("complementary", { name: "About archive" });
+  await screen.findByRole("complementary", { name: "Registered: archive" });
 
   expect(document.querySelector(".site-top-button")).toBeNull();
 });
@@ -393,20 +394,18 @@ it("shows no button in the top bar for a notice that names none", async () => {
 it.each([
   ["/", {}],
   ["/?q=project%3Aatlas", { q: ["project:atlas"] }],
-  ["/?view=files", { view: ["files"] }],
+  ["/?view=inside", { view: ["inside"] }],
   ["/?q=kind%3Arun&view=overview&sort=size", { q: ["kind:run"], sort: ["size"], view: ["overview"] }],
   // What names another place in the record is not carried to the storage's page.
   ["/?q=a&storage=bk_other&path=x&machine=m", { q: ["a"] }],
 ])("opens the one storage from %s with each parameter of the address once", async (address, kept) => {
   open(address, { storage: [archive] });
 
-  await screen.findByRole("complementary", { name: "About archive" });
-  // The storage's page names its view in a bare address; every other parameter is the address's own.
+  await screen.findByRole("complementary", { name: "Registered: archive" });
+  // The storage's page adds nothing to the address, a view included: every parameter is the address's own.
   const parameters = () => {
     const search = new URLSearchParams(window.location.search);
-    const read = Object.fromEntries([...new Set(search.keys())].map((key) => [key, search.getAll(key)]));
-    if (!("view" in kept)) delete read.view;
-    return read;
+    return Object.fromEntries([...new Set(search.keys())].map((key) => [key, search.getAll(key)]));
   };
   await waitFor(() => expect(window.location.pathname).toBe("/s/archive"));
   await waitFor(() => expect(parameters()).toEqual(kept));

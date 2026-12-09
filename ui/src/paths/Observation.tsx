@@ -1,3 +1,4 @@
+import { Hint } from "../components/ui/hint";
 import { vocabulary } from "../api/vocabulary.gen";
 import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
@@ -116,6 +117,14 @@ type HeaderLineProps = {
   listing?: ListingToggle;
   /** At a listed root, its Overview, where it has one. */
   overviewHref?: string;
+  /**
+   * How many of the path's counted files the summary of the same inventory names as empty, invalid
+   * or folder-marker names (`getFilePatterns.outside_unnamed_count`); the line ends with them
+   * (unnamedPart). Left out where no summary says.
+   */
+  unnamed?: number;
+  /** The path's estimated monthly cost (headerCost), which ends the line; nothing where there is none. */
+  cost?: ReactNode;
 };
 
 /**
@@ -125,10 +134,13 @@ type HeaderLineProps = {
  * not refreshed. The line never mixes sources: when the attached run is newer than
  * the refresh, a second line says so. It reads the same on every view.
  */
-export function HeaderLine({ end, listing, machine, overviewHref, row, refresh, run }: HeaderLineProps) {
+export function HeaderLine({ cost, end, listing, machine, overviewHref, row, refresh, run, unnamed }: HeaderLineProps) {
   const newerRun = run && row?.observed_at && Date.parse(run.publishedAt) > Date.parse(row.observed_at) ? run : undefined;
   const own = row ? lineParts({ listing, overviewHref, row, refresh, run }) : [];
-  const parts = [...own, ...(end ? [end] : [])];
+  // What other reads say arrives later, so it ends the line and moves nothing already shown: the
+  // estimate, for a path with figures to price, and the names the summary sets apart.
+  const late = row?.kind != null && own.length > 0 ? [cost, unnamedPart(row.stats?.count, unnamed)].filter(Boolean) : [];
+  const parts = [...own, ...late, ...(end ? [end] : [])];
 
   return <div className="flex min-w-0 flex-col gap-1">
     <p aria-label="Path facts" className="header-line">
@@ -137,21 +149,6 @@ export function HeaderLine({ end, listing, machine, overviewHref, row, refresh, 
     </p>
     {newerRun && <p className="meta m-0">A newer inventory is in use. {vocabulary["inventory-date"].term}: <RelativeTime value={newerRun.publishedAt} />.{refresh && ` ${newerRunWords(refresh)}`}</p>}
   </div>;
-}
-
-/**
- * RefreshNote is what a path's page says, under its title, of its last refresh where About's facts
- * do not: that it awaits its first refresh, or that a newer inventory is in use, and what Refresh
- * would then read.
- */
-export function RefreshNote({ row, refresh, run }: { row: PathRow; refresh?: RefreshPress; run?: AttachedRun }) {
-  if (row.kind === null) {
-    return run && refresh && "reads" in refresh ? <p className="meta m-0">{neverRefreshed(run, refresh)}</p> : null;
-  }
-  const newerRun = run && row.observed_at && Date.parse(run.publishedAt) > Date.parse(row.observed_at) ? run : undefined;
-  if (!newerRun) return null;
-
-  return <p className="meta m-0">A newer inventory is in use. {vocabulary["inventory-date"].term}: <RelativeTime value={newerRun.publishedAt} />.{refresh && ` ${newerRunWords(refresh)}`}</p>;
 }
 
 /** ListingWords are the words that name the attached inventory, a disclosure of its details where the root offers one. */
@@ -168,6 +165,20 @@ function lineParts(props: Omit<HeaderLineProps, "end" | "machine"> & { row: Path
   const named = row.kind === null || row.observation_source === "inventory";
   if (listing && run && row.path === "" && !named) parts.push(<ListingWords listing={listing}>inventory listed <RelativeTime value={run.publishedAt} /></ListingWords>);
   return parts;
+}
+
+/** UNNAMED_NOTE says what the summary's count of unnamed objects is, in the words `varve summary` uses. */
+const UNNAMED_NOTE = "Objects the summary counts as empty, invalid or folder-marker names. A folder marker is an object whose key ends in /, which a store writes so that an empty folder shows; the inventory counts each as a file.";
+
+/**
+ * unnamedPart ends a header line with how many of the files it counts the summary of the same
+ * inventory names as empty, invalid or folder-marker names: "117 of them folder-marker or empty
+ * names". The line's own count stays as it was first shown, and as the lists count; this only adds
+ * to it. Undefined where there are none, or more than the files counted.
+ */
+export function unnamedPart(files: number | null | undefined, unnamed = 0): ReactNode {
+  if (typeof files !== "number" || unnamed <= 0 || unnamed > files) return undefined;
+  return <Hint title={UNNAMED_NOTE}><span className="header-unnamed" tabIndex={0}><span className="header-figure">{unnamed.toLocaleString()}</span> of them {unnamed === 1 ? "a folder-marker or empty name" : "folder-marker or empty names"}</span></Hint>;
 }
 
 function stateParts({ listing, overviewHref, row, refresh, run }: Omit<HeaderLineProps, "end" | "machine"> & { row: PathRow }): ReactNode[] {

@@ -1,3 +1,4 @@
+import { Hint } from "../components/ui/hint";
 import type { components } from "../api/v1.gen";
 import type { PathUsage } from "../api/v1/usage";
 import { formatBytes } from "../paths/metrics";
@@ -111,14 +112,15 @@ export function costFact(cost: WireCost, bounded: boolean) {
 }
 
 /**
- * UsdText shows whole dollars, with "≥" before a lower bound and cents in its hover and accessible name.
+ * UsdText shows whole dollars, with "≥" before a lower bound and cents in its hover and accessible
+ * name. With `cents` it shows the amount to the cent, as a header line does, "<$0.01" for less.
  */
-export function UsdText({ bounded, cost }: { bounded: boolean; cost: WireCost }) {
+export function UsdText({ bounded, cents: toCent = false, cost }: { bounded: boolean; cents?: boolean; cost: WireCost }) {
   if (!cost || cost.monthly_usd === null) return <span>—</span>;
 
   const exact = exactText(cost, bounded);
   return <span title={exact}>
-    <span aria-hidden>{bounded ? "≥" : ""}{usdLabel(cost, bounded)}</span>
+    <span aria-hidden>{bounded ? "≥" : ""}{toCent ? usdExact(cost, bounded).replace("under ", "<") : usdLabel(cost, bounded)}</span>
     <span className="visually-hidden">{exact}</span>
   </span>;
 }
@@ -190,9 +192,17 @@ function tierAssumed(overview: PathUsage) {
  * that nothing here could be priced.
  */
 export function CostNotes({ name, overview }: { name: string | null; overview: PathUsage }) {
+  const notes = costNotes(name, overview);
+  if (notes.length === 0) return null;
+
+  return <p className="overview-note">{notes.join(" ")}</p>;
+}
+
+/** costNotes are the sentences CostNotes says, which a header's estimate also carries in its hover; none where the read prices nothing. */
+export function costNotes(name: string | null, overview: PathUsage): string[] {
   const cost = overview.estimated_storage_cost;
   const pricing = overview.pricing;
-  if (!cost) return null;
+  if (!cost) return [];
 
   // The qualifiers describe an amount; with none, as show omits its cost line, only the unpriced message remains.
   const priced = cost.monthly_usd !== null;
@@ -208,7 +218,21 @@ export function CostNotes({ name, overview }: { name: string | null; overview: P
       : `${unpricedLabel(cost, overview.coverage === "truncated" && overview.unread_entries_only == null)}${costWords.unpriced}.`),
     cost.price_basis === "assumed" && listNote,
   ].filter((note) => typeof note === "string");
-  if (notes.length === 0) return null;
+  return notes;
+}
 
-  return <p className="overview-note">{notes.join(" ")}</p>;
+/**
+ * headerCost is a path's estimated monthly storage cost for its header line, "est. $2.44 / month",
+ * to the cent, "at least" before a lower bound: what the inventory in use prices under the path at
+ * list prices. Its hover says what the estimate is and leaves out, in CostNotes' words. It is
+ * undefined where the read names no price or could price nothing.
+ */
+export function headerCost(name: string | null, overview: PathUsage | undefined) {
+  if (!overview?.subtree || !priced(overview)) return undefined;
+  const cost = overview.estimated_storage_cost;
+  const fact = costFact(cost, bounded(cost, overview.coverage === "truncated" && overview.unread_entries_only == null));
+  if (!fact) return undefined;
+
+  const notes = costNotes(name, overview).join(" ");
+  return <Hint title={notes}><span className="header-cost" tabIndex={0}>est. <span className="header-figure">{fact.replace(" / month", "")}</span> / month</span></Hint>;
 }

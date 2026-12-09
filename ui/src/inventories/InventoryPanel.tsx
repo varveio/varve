@@ -204,7 +204,7 @@ export function invalidateAfterUse(queryClient: QueryClient, storageID: string) 
     rowKeys.levelsForStorage(storageID),
     usageKeys.all,
     recordKeys.all,
-    ["summary", storageID],
+    ["file-patterns", storageID],
   ];
 
   return Promise.all(reads.map(async (queryKey) => {

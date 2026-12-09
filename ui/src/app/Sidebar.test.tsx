@@ -31,7 +31,7 @@ function renderNavigation(entry: string, phone = true, rail = false, responses: 
   return Object.assign(router, { api });
 }
 
-it.each(["/?view=files", "/"])("closes resource navigation after selecting Record from %s", async (entry) => {
+it.each(["/?view=inside", "/"])("closes resource navigation after selecting Record from %s", async (entry) => {
   const router = renderNavigation(entry);
   const trigger = await screen.findByRole("button", { name: "Toggle Sidebar" });
   fireEvent.click(trigger);
@@ -51,7 +51,7 @@ it.each([false, true])("links to the hosted docs in a new tab with rail=%s", asy
 });
 
 it("keeps resource navigation open for a modified click and restores focus on Escape", async () => {
-  renderNavigation("/?view=files");
+  renderNavigation("/?view=inside");
   const trigger = await screen.findByRole("button", { name: "Toggle Sidebar" });
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole("link", { name: "Record: all registered paths" }), { ctrlKey: true });

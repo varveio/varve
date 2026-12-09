@@ -113,7 +113,7 @@ it.each([
 it.each([
   ["/demo/", "/demo/s/archive"],
   ["/demo/?q=project%3Aatlas", "/demo/s/archive?q=project%3Aatlas"],
-  ["/demo/?view=files", "/demo/s/archive?view=files"],
+  ["/demo/?view=inside", "/demo/s/archive?view=inside"],
   ["/demo/?q=a&storage=bk_other&path=x", "/demo/s/archive?q=a"],
 ])("opens the one storage of a read-only server from %s at %s", async (address, opened) => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);

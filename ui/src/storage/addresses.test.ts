@@ -41,10 +41,10 @@ it.each([
   // A row the deeper Filesystem shadows is named by its ID.
   ["/s/fs_00000000000000000100/people/alice", "fs_00000000000000000100"],
   // An alias stays as today.
-  ["/s/work/runs", "work"],
-  ["/s/fs_00000000000000000300/runs", "fs_00000000000000000300"],
+  ["/s/work/runs", "runs · work"],
+  ["/s/fs_00000000000000000300/runs", "runs · fs_00000000000000000300"],
   ["/s/inventories", "inventories"],
-  ["/s/nowhere/x", "nowhere"],
+  ["/s/nowhere/x", "x · nowhere"],
 ])("names %s in the tab as %s", (pathname, title) => {
   expect(addressTitle(pathname, lists)).toBe(title);
 });

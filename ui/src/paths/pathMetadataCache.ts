@@ -66,6 +66,8 @@ export function invalidatePathReads(queryClient: QueryClient, storageID: string)
     rowKeys.pathsForStorage(storageID),
     rowKeys.levelsForStorage(storageID),
     usageKeys.all,
+    // A refresh can write into the inventory in use, which keeps its ID: the summary read from it is then old.
+    ["file-patterns", storageID],
     recordKeys.all,
     recordKeys.tagKeys,
     // The location page's count of registered paths.

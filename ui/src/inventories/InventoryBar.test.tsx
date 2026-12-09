@@ -99,7 +99,7 @@ describe("the inventory details", () => {
     const details = await screen.findByRole("region", { name: "Inventory in use" });
     expect(details.textContent).toContain("inv_d6jd41gfctc5g3p2m7j8");
     expect(screen.getByRole("link", { name: "All inventories" }).getAttribute("href")).toBe("/inventories/archive?inventory=inv_d6jd41gfctc5g3p2m7j8");
-    await waitFor(() => expect(details.textContent).toContain("INVENTORY_NOT_FOUND"));
+    await waitFor(() => expect(details.querySelector("[data-code]")?.getAttribute("data-code")).toBe("INVENTORY_NOT_FOUND"));
     expect(details.textContent).not.toContain("Ownership");
   });
 

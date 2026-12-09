@@ -47,7 +47,7 @@ export function DescriptionField(props: {
   const headingID = useId();
   const text = description && <p className="description-static"><span className={clamped.className} id={clamped.id} ref={clamped.ref}>{description}</span></p>;
 
-  return <section aria-label={heading ? undefined : "Description"} aria-labelledby={heading ? headingID : undefined} className="description-field" data-section="description">
+  return <section aria-label={heading ? undefined : "Description"} aria-labelledby={heading ? headingID : undefined} className="description-field" data-reveal data-section="description">
     {heading && <div className="record-section-head">
       <h3 id={headingID}>Description</h3>
       {description && edit.edit("Edit description")}

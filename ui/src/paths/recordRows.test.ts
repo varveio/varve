@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Tags } from "../explorer/legacyRows";
-import { attributeLead, isLong, recordRows, tagLead } from "./recordRows";
+import { attributeLead, isCategorical, isLong, prefixRows, recordRows, tagLead } from "./recordRows";
 
 const entries = (...keys: string[]) => keys.map((key) => ({ key }));
 const keys = (rows: { key: string }[]) => rows.map((row) => row.key);
@@ -97,4 +97,25 @@ it("reads a row as long by its value, its line breaks and its key, each by where
   // A key never ends in an ellipsis: one too long for its column takes its own line.
   expect(isLong("v", "my-core.docs-match-basis", "page")).toBe(true);
   expect(isLong("v", "my-core.docs-match-basis", "card")).toBe(false);
+});
+
+it("groups a page's keys by prefix whatever their number: loose keys first, the errors first, then the largest group, provenance last, the lead keys first in their group", () => {
+  const rows = prefixRows(entries("task.cpu", "owner", "derived.from", "derived.by", "derived.at", "nextflow.status", "nextflow.duration-s", "description.source", "ui.view.big", "error.message"), ["nextflow.status", "error.message"]);
+
+  expect(rows.total).toBe(9);
+  expect(keys(rows.lead)).toEqual([]);
+  expect(keys(rows.loose)).toEqual(["owner"]);
+  // A prefix with one key is a group too; equal groups go by prefix; `derived` and `description` close the list.
+  expect(rows.groups.map((group) => [group.namespace, keys(group.rows)])).toEqual([
+    ["error", ["error.message"]],
+    ["nextflow", ["nextflow.status", "nextflow.duration-s"]],
+    ["task", ["task.cpu"]],
+    ["derived", ["derived.at", "derived.by", "derived.from"]],
+    ["description", ["description.source"]],
+  ]);
+});
+
+it("reads a word or a short phrase as a category, and a figure, a date, a duration or a long value as text", () => {
+  for (const value of ["FAILED", "sigma", "test profile", "eu-west-1", "v2.1-rc"]) expect(isCategorical(value)).toBe(true);
+  for (const value of ["42", "3.5", "1,024", "2026-11-02T08:15:00Z", "2026-11-02", "PT3H12M", "P2D", "", "  ", "two\nlines", "pipeline run --profile test --input samplesheet.csv --resume", 42, true, null]) expect(isCategorical(value)).toBe(false);
 });

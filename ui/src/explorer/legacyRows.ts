@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { listEntries, type Entry, type EntryPage, type EntryRequest } from "../api/v1/contents";
-import { getPath, listPaths, observationOf, type Path } from "../api/v1/paths";
+import { getPath, listPathsPage, observationOf, type Path } from "../api/v1/paths";
 import { APIFailure } from "../api/v1/request";
 import type { Cost } from "../overview/cost";
 
@@ -201,13 +201,21 @@ export const pathRecordQuery = (storageID: string, path: string) => queryOptions
   },
 });
 
+/** REGISTERED_LAYER_LIMIT is the most registered paths one read of a level's registered layer takes: one page of the list. */
+export const REGISTERED_LAYER_LIMIT = 1000;
+
 /**
  * registeredLayerQuery reads the nearest registered paths under a path (`listPaths` with
- * `under_path` and `nearest_descendants`), which leaves the path itself out; the root's is the empty path.
+ * `under_path` and `nearest_descendants`), which leaves the path itself out; the root's is the
+ * empty path. It is one page, so a folder's page never reads a whole record: `partial` says more
+ * registered paths lie under the path than the page holds.
  */
 export const registeredLayerQuery = (storageID: string, path: string) => queryOptions({
   queryKey: [...rowKeys.level(storageID, path), "registered"] as const,
-  queryFn: async ({ signal }) => ({ items: (await listPaths(storageID, { under_path: path, nearest_descendants: true }, signal)).map(registeredChild) }),
+  queryFn: async ({ signal }) => {
+    const page = await listPathsPage(storageID, { under_path: path, nearest_descendants: true }, { limit: REGISTERED_LAYER_LIMIT }, signal);
+    return { items: page.items.map(registeredChild), partial: page.next_cursor !== null };
+  },
 });
 
 /** CONTENTS_PAGE is how many entries a page of a listed level shows before Load more. */

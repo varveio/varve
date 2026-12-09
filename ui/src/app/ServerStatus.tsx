@@ -1,3 +1,4 @@
+import { serverEndpoint } from "../lib/command";
 import { useQuery } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import { useSyncExternalStore } from "react";
@@ -24,8 +25,8 @@ export function ServerStatus({ compact = false }: { compact?: boolean }) {
     ? `${server.name ? `${server.name} ` : ""}${server.version}${server.api_version ? `, API ${server.api_version}` : ""}`
     : "";
   const connection = answered
-    ? `Connected to ${window.location.origin}${build ? ` (${build})` : ""}`
-    : connecting ? `Connecting to ${window.location.origin}` : `Connection to ${window.location.origin} lost`;
+    ? `Connected to ${serverEndpoint()}${build ? ` (${build})` : ""}`
+    : connecting ? `Connecting to ${serverEndpoint()}` : `Connection to ${serverEndpoint()} lost`;
   return <Hint title={connection}><span aria-label={connection} role="status" tabIndex={0} className={`server-status ${state}`}>
     <span className="status-dot" aria-hidden />
     {!compact && <span>{answered ? window.location.host : connecting ? "Connecting" : "Offline"}</span>}
