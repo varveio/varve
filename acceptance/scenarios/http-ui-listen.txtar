@@ -34,9 +34,9 @@ varve ui --no-open --read-only --listen 0.0.0.0:$UI --allowed-host varve.example
 waitfor tcp 127.0.0.1:$UI
 exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' http://127.0.0.1:$UI/ui/config
 stdout '(?-m)\A\{"auth_required":true\}\n\z'
-exec curl -s --noproxy 127.0.0.1 -H 'Host: localhost:'$UI -o /dev/null -w '%{http_code}\n' http://127.0.0.1:$UI/ui/config
+exec curl -s --noproxy 127.0.0.1 -H 'Host: localhost:'$UI -o discard.txt -w '%{http_code}\n' http://127.0.0.1:$UI/ui/config
 stdout '(?-m)\A403\n\z'
-exec curl -s --noproxy 127.0.0.1 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:$UI/ui/config
+exec curl -s --noproxy 127.0.0.1 -o discard.txt -w '%{http_code}\n' http://127.0.0.1:$UI/ui/config
 stdout '(?-m)\A403\n\z'
 interrupt
 [!windows] status 0
