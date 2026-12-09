@@ -26,6 +26,7 @@ A listing at the same location with another manifest digest gets a new inventory
 ## Reading it afterwards
 
 Every read of an inventory, managed or external, opens the listing where it is and first checks that the manifest there has the digest recorded.
+The one exception is a read-only server answering a read it has answered before from the answer it kept, which reads no listing ([`Server`](schemas/Server.md#a-read-only-server), *What it keeps*).
 If the listing is gone, unreadable or has another manifest digest, the reader does not read it. [`Storage.inventory_id`](schemas/Storage.md#inventory_id) gives the single outcome. It lasts while the check fails and no longer.
 Two inventories never read the same bytes under two IDs. After replacement, only the inventory imported from the new listing reads it.
 

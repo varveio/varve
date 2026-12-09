@@ -6,11 +6,13 @@ package apiclient
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -26,7 +28,11 @@ func Remote(baseURL string, client *http.Client) (*apiv1.ClientWithResponses, er
 	if client == nil {
 		client = http.DefaultClient
 	}
-	return apiv1.NewClientWithResponses(baseURL, apiv1.WithHTTPClient(errorDoer{client: client}))
+	base, err := url.Parse(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	return apiv1.NewClientWithResponses(baseURL, apiv1.WithHTTPClient(errorDoer{client: client, base: base}))
 }
 
 // RemoteWithBearer returns a v1 client that sends token only to the API base's origin.
@@ -64,6 +70,24 @@ func (d errorDoer) Do(r *http.Request) (*http.Response, error) {
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := d.client.Do(r)
+	for retry := 0; err == nil && retry < maxLimitedRetries && r.Method == http.MethodGet && (r.Body == nil || r.Body == http.NoBody) && resp.StatusCode == http.StatusTooManyRequests; retry++ {
+		wait, known := retryAfter(resp.Header.Get("Retry-After"))
+		if !known {
+			wait = time.Second
+		}
+		if wait > maxLimitedWait {
+			break
+		}
+		// Closed unread: a proxy that stalls in its body must not hold
+		// the retry.
+		_ = resp.Body.Close()
+		select {
+		case <-time.After(wait):
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		}
+		resp, err = d.client.Do(r)
+	}
 	if err != nil {
 		return nil, &redactedError{text: transportFailure, cause: err}
 	}
@@ -88,7 +112,7 @@ func (d errorDoer) Do(r *http.Request) (*http.Response, error) {
 
 	var envelope apiv1.Error
 	if len(data) > maxErrorBytes || json.Unmarshal(data, &envelope) != nil || envelope.Error.Code == "" {
-		return nil, apierr.New(apierr.CodeInternal, "invalid error response: "+status, nil).WithHTTPStatus(resp.StatusCode)
+		return nil, d.foreignAnswer(resp)
 	}
 	body := envelope.Error
 	code := apierr.Code(body.Code)
@@ -100,6 +124,62 @@ func (d errorDoer) Do(r *http.Request) (*http.Response, error) {
 		failure = failure.WithRequestID(redact(*body.RequestID, token))
 	}
 	return nil, failure
+}
+
+// A GET the server, or a proxy in front, answers 429 is asked again at
+// most maxLimitedRetries times, after the wait its Retry-After asks for,
+// or a second without one, when that wait is at most maxLimitedWait.
+const (
+	maxLimitedRetries = 2
+	maxLimitedWait    = 10 * time.Second
+)
+
+// foreignAnswer is the failure of an answer that does not hold Varve's
+// error: one that a proxy or load balancer in front gave, or a server that
+// is not Varve's. It says what a person can do, and is UNAVAILABLE, never
+// INTERNAL, since nothing shows a fault in Varve.
+func (d errorDoer) foreignAnswer(resp *http.Response) error {
+	var message string
+	details := map[string]any{"status": resp.StatusCode}
+	switch {
+	case resp.StatusCode == http.StatusTooManyRequests:
+		message = "the server is limiting requests; try again in a moment"
+		if wait, known := retryAfter(resp.Header.Get("Retry-After")); known && wait > 0 {
+			seconds := int64((wait + time.Second - 1) / time.Second)
+			message = fmt.Sprintf("the server is limiting requests; try again in %d seconds", seconds)
+			if seconds == 1 {
+				message = "the server is limiting requests; try again in 1 second"
+			}
+			details["retry_after_seconds"] = seconds
+		}
+	case resp.StatusCode >= http.StatusInternalServerError:
+		message = "the server is unavailable right now"
+	default:
+		endpoint := "the endpoint"
+		if d.base != nil {
+			at := *d.base
+			at.Path = strings.TrimSuffix(at.Path, "/api/v1")
+			at.RawPath = ""
+			endpoint = at.String()
+		}
+		message = "no Varve server answered at " + endpoint + ": check the address (a server under a base path is addressed with it, e.g. https://host/path)"
+	}
+
+	return apierr.New(apierr.CodeUnavailable, message, details).WithHTTPStatus(resp.StatusCode)
+}
+
+// retryAfter reads a Retry-After value, in seconds or as an HTTP date.
+func retryAfter(value string) (time.Duration, bool) {
+	if value == "" {
+		return 0, false
+	}
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds >= 0 {
+		return time.Duration(min(seconds, 1<<20)) * time.Second, true
+	}
+	if at, err := http.ParseTime(value); err == nil {
+		return max(time.Until(at), 0), true
+	}
+	return 0, false
 }
 
 // transportFailure is the whole text of a request that got no answer. The

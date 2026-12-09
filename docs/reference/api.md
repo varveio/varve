@@ -139,6 +139,38 @@ Body: `PathBatchRequest`
 | 200 | `PathBatchResult` |
 | default | `Error` |
 
+### queryPathsGet
+
+[`GET /paths`](../../api/v1/openapi/paths/paths.yaml): Search and group registered paths, asked in the query string
+
+| Parameter | In | Required |
+|---|---|---|
+| `storage_ids` | query | no |
+| `under_path` | query | no |
+| `strictly_under` | query | no |
+| `machine` | query | no |
+| `machine_path` | query | no |
+| `include_varve` | query | no |
+| `query` | query | no |
+| `include` | query | no |
+| `sort` | query | no |
+| `item_attributes` | query | no |
+| `direction` | query | no |
+| `limit` | query | no |
+| `cursor` | query | no |
+| `group_by` | query | no |
+| `group_sort` | query | no |
+| `group_limit` | query | no |
+| `group_unfiltered_keys` | query | no |
+| `group_attributes` | query | no |
+| `group_figures` | query | no |
+| `group_columns` | query | no |
+
+| Status | Answer |
+|---|---|
+| 200 | `PathQueryResult` |
+| default | `Error` |
+
 ### queryPaths
 
 [`POST /paths/query`](../../api/v1/openapi/paths/paths-query.yaml): Search and group registered paths

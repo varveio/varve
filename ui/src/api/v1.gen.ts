@@ -195,6 +195,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/paths": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search and group registered paths, asked in the query string
+         * @description The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is comma-separated, and an empty value is an empty list. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+         */
+        get: operations["queryPathsGet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/paths/query": {
         parameters: {
             query?: never;
@@ -6307,6 +6327,92 @@ export interface components {
          *     ]
          */
         InventoryStatusParam: components["schemas"]["InventoryStatus"][];
+        /**
+         * @description `PathFilter.storage_ids`, comma-separated.
+         * @example [
+         *       "fs_d6jc2s8fctc5g3p2m7g0"
+         *     ]
+         */
+        PathQueryStorageIDsParam: components["schemas"]["StorageID"][];
+        /**
+         * @description `PathFilter.strictly_under`.
+         * @example true
+         */
+        PathQueryStrictlyUnderParam: boolean;
+        /**
+         * @description `MachineScope.id` of `PathFilter.machine`.
+         * @example mch_d6jc2rofctc5g3p2m7f0
+         */
+        PathQueryMachineParam: components["schemas"]["MachineID"];
+        /**
+         * @description `MachineScope.path` of `PathFilter.machine`, with `machine`.
+         * @example /mnt/work/atlas
+         */
+        PathQueryMachinePathParam: string;
+        /**
+         * @description `PathFilter.query`.
+         * @example project:atlas -owner:*
+         */
+        PathQueryQueryParam: string;
+        /**
+         * @description `PathQuery.include`, comma-separated.
+         * @example [
+         *       "items",
+         *       "groups"
+         *     ]
+         */
+        PathQueryIncludeParam: ("items" | "groups" | "attribute_keys" | "summary")[];
+        /**
+         * @description `PathQuery.sort`.
+         * @example size
+         */
+        PathQuerySortParam: components["schemas"]["PathSort"];
+        /**
+         * @description `PathQuery.item_attributes`, comma-separated; empty for none.
+         * @example [
+         *       "owner"
+         *     ]
+         */
+        PathQueryItemAttributesParam: components["schemas"]["Key"][];
+        /**
+         * @description `PathQuery.group_by`, comma-separated.
+         * @example [
+         *       "retention"
+         *     ]
+         */
+        PathQueryGroupByParam: components["schemas"]["Key"][];
+        /**
+         * @description `PathQuery.group_sort`.
+         * @example files
+         */
+        PathQueryGroupSortParam: "size" | "on_disk" | "file_size" | "files" | "paths";
+        /**
+         * @description `PathQuery.group_limit`.
+         * @example 20
+         */
+        PathQueryGroupLimitParam: number;
+        /**
+         * @description `PathQuery.group_unfiltered_keys`.
+         * @example true
+         */
+        PathQueryGroupUnfilteredKeysParam: boolean;
+        /**
+         * @description `PathQuery.group_attributes`, comma-separated.
+         * @example [
+         *       "cpu-hours"
+         *     ]
+         */
+        PathQueryGroupAttributesParam: components["schemas"]["Key"][];
+        /**
+         * @description `PathQuery.group_figures`.
+         * @example record
+         */
+        PathQueryGroupFiguresParam: "all" | "record";
+        /**
+         * @description `PathQuery.group_columns`.
+         * @example area
+         */
+        PathQueryGroupColumnsParam: components["schemas"]["Key"];
     };
     requestBodies: never;
     headers: never;
@@ -6630,6 +6736,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PathBatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    queryPathsGet: {
+        parameters: {
+            query?: {
+                /**
+                 * @description `PathFilter.storage_ids`, comma-separated.
+                 * @example [
+                 *       "fs_d6jc2s8fctc5g3p2m7g0"
+                 *     ]
+                 */
+                storage_ids?: components["parameters"]["PathQueryStorageIDsParam"];
+                /**
+                 * @description Only paths at or under this one. It matches whole components in a Filesystem and in a Bucket (`atlas` never matches `atlas-old`), and in a Bucket a path that ends in `/` matches every key that begins with it. This selects; it is not the *above* rule of spec/api/wire-rules.md.
+                 * @example atlas
+                 */
+                under_path?: components["parameters"]["UnderPathParam"];
+                /**
+                 * @description `PathFilter.strictly_under`.
+                 * @example true
+                 */
+                strictly_under?: components["parameters"]["PathQueryStrictlyUnderParam"];
+                /**
+                 * @description `MachineScope.id` of `PathFilter.machine`.
+                 * @example mch_d6jc2rofctc5g3p2m7f0
+                 */
+                machine?: components["parameters"]["PathQueryMachineParam"];
+                /**
+                 * @description `MachineScope.path` of `PathFilter.machine`, with `machine`.
+                 * @example /mnt/work/atlas
+                 */
+                machine_path?: components["parameters"]["PathQueryMachinePathParam"];
+                /**
+                 * @description Count Varve's own paths as well, which brings in the `varve.` keys they carry. spec/api/wire-rules.md says which paths those are.
+                 * @example false
+                 */
+                include_varve?: components["parameters"]["IncludeVarveParam"];
+                /**
+                 * @description `PathFilter.query`.
+                 * @example project:atlas -owner:*
+                 */
+                query?: components["parameters"]["PathQueryQueryParam"];
+                /**
+                 * @description `PathQuery.include`, comma-separated.
+                 * @example [
+                 *       "items",
+                 *       "groups"
+                 *     ]
+                 */
+                include?: components["parameters"]["PathQueryIncludeParam"];
+                /**
+                 * @description `PathQuery.sort`.
+                 * @example size
+                 */
+                sort?: components["parameters"]["PathQuerySortParam"];
+                /**
+                 * @description `PathQuery.item_attributes`, comma-separated; empty for none.
+                 * @example [
+                 *       "owner"
+                 *     ]
+                 */
+                item_attributes?: components["parameters"]["PathQueryItemAttributesParam"];
+                /** @example asc */
+                direction?: components["parameters"]["DirectionParam"];
+                /**
+                 * @description The most items to return.
+                 * @example 100
+                 */
+                limit?: components["parameters"]["LimitParam"];
+                /**
+                 * @description The `next_cursor` of the page before, with the same request otherwise.
+                 * @example eyJhZnRlciI6ImF0bGFzL3J1bnMvNDIifQ
+                 */
+                cursor?: components["parameters"]["CursorParam"];
+                /**
+                 * @description `PathQuery.group_by`, comma-separated.
+                 * @example [
+                 *       "retention"
+                 *     ]
+                 */
+                group_by?: components["parameters"]["PathQueryGroupByParam"];
+                /**
+                 * @description `PathQuery.group_sort`.
+                 * @example files
+                 */
+                group_sort?: components["parameters"]["PathQueryGroupSortParam"];
+                /**
+                 * @description `PathQuery.group_limit`.
+                 * @example 20
+                 */
+                group_limit?: components["parameters"]["PathQueryGroupLimitParam"];
+                /**
+                 * @description `PathQuery.group_unfiltered_keys`.
+                 * @example true
+                 */
+                group_unfiltered_keys?: components["parameters"]["PathQueryGroupUnfilteredKeysParam"];
+                /**
+                 * @description `PathQuery.group_attributes`, comma-separated.
+                 * @example [
+                 *       "cpu-hours"
+                 *     ]
+                 */
+                group_attributes?: components["parameters"]["PathQueryGroupAttributesParam"];
+                /**
+                 * @description `PathQuery.group_figures`.
+                 * @example record
+                 */
+                group_figures?: components["parameters"]["PathQueryGroupFiguresParam"];
+                /**
+                 * @description `PathQuery.group_columns`.
+                 * @example area
+                 */
+                group_columns?: components["parameters"]["PathQueryGroupColumnsParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of matching paths, and the groups asked for. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathQueryResult"];
                 };
             };
             default: components["responses"]["Error"];

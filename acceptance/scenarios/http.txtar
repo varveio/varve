@@ -91,6 +91,10 @@ cp stdout next-page.json
 exec sh call.sh POST /paths/query - next-page.json
 stdout '(?-m)\A200\n\z'
 exec jq -e '[.total, [.items[].path], .next_cursor] == [2, ["atlas/2027/"], null]' body.json
+# GET /paths asks the same question in its query string.
+exec sh call.sh GET /paths?query=atlas&limit=1&cursor=$CURSOR
+stdout '(?-m)\A200\n\z'
+exec jq -e '[.total, [.items[].path], .next_cursor] == [2, ["atlas/2027/"], null]' body.json
 exec jq -n --arg cursor $CURSOR '{filter: {query: "atlas 20"}, limit: 1, cursor: $cursor}'
 cp stdout other-filter.json
 exec sh call.sh POST /paths/query - other-filter.json

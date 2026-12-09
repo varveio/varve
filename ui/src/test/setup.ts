@@ -1,3 +1,10 @@
+import { beforeEach } from "vitest";
+import { setGetAddressLimitForTest } from "../api/v1/query";
+
+// Pages' tests read the queries of paths as bodies: queryPaths posts each one. Its own tests ask
+// with GET (src/api/v1/query.test.ts).
+beforeEach(() => setGetAddressLimitForTest(0));
+
 // jsdom has no layout/media engine. Individual responsive tests can override this adapter.
 if (!window.matchMedia) {
   window.matchMedia = (media: string): MediaQueryList => ({
