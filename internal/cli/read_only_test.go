@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
+	"github.com/varveio/varve/internal/testtemp"
 )
 
 // TestTagThroughAReadOnlyServer tags a path through an endpoint that
@@ -45,7 +46,7 @@ func TestTagThroughAReadOnlyServer(t *testing.T) {
 		status := cli.Run(t.Context(), root, args)
 		return status, stdout.String(), stderr.String()
 	}
-	if status, _, stderr := run("storage", "add", t.TempDir(), "--slug", "work"); status != 0 {
+	if status, _, stderr := run("storage", "add", testtemp.ResolvedDir(t), "--slug", "work"); status != 0 {
 		t.Fatalf("storage add exited %d: %s", status, stderr)
 	}
 
@@ -96,7 +97,7 @@ func TestReadAStorageWithNoInventoryThroughAReadOnlyServer(t *testing.T) {
 		status := cli.Run(t.Context(), root, args)
 		return status, stdout.String(), stderr.String()
 	}
-	if status, _, stderr := run("storage", "add", t.TempDir(), "--slug", "work"); status != 0 {
+	if status, _, stderr := run("storage", "add", testtemp.ResolvedDir(t), "--slug", "work"); status != 0 {
 		t.Fatalf("storage add exited %d: %s", status, stderr)
 	}
 
