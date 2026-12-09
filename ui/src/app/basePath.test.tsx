@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { readBasePath } from "../basePath";
-import { fakeAPI, record } from "../test/v1";
+import { archive, fakeAPI, page, readOnlyRecord, record } from "../test/v1";
 
 vi.mock("./App", () => ({ App: () => <Outlet />, AppError: () => null }));
 vi.mock("../location/LocationPage", async () => {
@@ -108,6 +108,24 @@ it.each([
 
   expect(await screen.findByText(shown)).toBeTruthy();
   expect(window.location.pathname).toBe(address);
+});
+
+it.each([
+  ["/demo/", "/demo/s/archive"],
+  ["/demo/?q=project%3Aatlas", "/demo/s/archive?q=project%3Aatlas"],
+  ["/demo/?view=files", "/demo/s/archive?view=files"],
+  ["/demo/?q=a&storage=bk_other&path=x", "/demo/s/archive?q=a"],
+])("opens the one storage of a read-only server from %s at %s", async (address, opened) => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  serveUnder("/demo");
+  vi.resetModules();
+  fakeAPI({ "/demo/api/v1/record": readOnlyRecord, "/demo/api/v1/storage": page([archive]) });
+  window.history.replaceState(null, "", address);
+  const { createAppRouter } = await import("./router");
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={createAppRouter()} /></QueryClientProvider>);
+
+  expect(await screen.findByText("storage archive at /s/archive")).toBeTruthy();
+  expect(`${window.location.pathname}${window.location.search}`).toBe(opened);
 });
 
 it("links and navigates under the base path while the routes keep their own addresses", async () => {

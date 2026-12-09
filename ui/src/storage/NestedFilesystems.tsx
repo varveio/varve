@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { queryOptions, useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPath, pathKeys, updatePath } from "../api/v1/paths";
-import { useCanWrite } from "../app/access";
+import { useCanEdit } from "../app/access";
 import { APIFailure } from "../api/v1/request";
 import type { Filesystem } from "./machines";
 import { pathRowFromRegistration, type Tags } from "../explorer/legacyRows";
@@ -87,7 +87,7 @@ export function FilesystemsBelowLine({ filesystems, path, storageID }: { filesys
  */
 export function FolderTagsNotApplied({ filesystems, root, storageID }: { filesystems?: Filesystem[]; root: Tags; storageID: string }) {
   const queryClient = useQueryClient();
-  const canTag = useCanWrite();
+  const canTag = useCanEdit();
   const [open, setOpen] = useState(false);
   const folder = filesystems && containingFolder(filesystems, storageID);
   const readable = folder?.relativePath !== undefined;

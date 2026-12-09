@@ -9,7 +9,7 @@ import { observationOf, rootQuery, subtreeOf } from "../api/v1/paths";
 import { APIFailure } from "../api/v1/request";
 import { type Storage, storageListQuery, storageSettings } from "../api/v1/storage";
 import { AppError } from "../app/App";
-import { useCanWrite } from "../app/access";
+import { useCanEdit, useCanWrite } from "../app/access";
 import { LocationLink } from "../components/LocationLink";
 import { otherDiskNote } from "../components/PathList";
 import { CopySelector, SizeText } from "../components/PathRowParts";
@@ -91,7 +91,7 @@ function MachineDetails({ machine }: { machine: Machine }) {
  * allows it; then `children`, the line of its Filesystem at `/` where there is a tree.
  */
 function MachineHeader({ actions, children, machine, own }: { actions?: ReactNode; children?: ReactNode; machine: Machine; own: Machine | null | undefined }) {
-  const canWrite = useCanWrite();
+  const canEdit = useCanEdit();
   return <section aria-label="About this machine" className="location-header">
     <div className="location-title-row">
       <div className="location-name">
@@ -101,8 +101,8 @@ function MachineHeader({ actions, children, machine, own }: { actions?: ReactNod
       </div>
       {actions && <div className="location-actions">{actions}</div>}
     </div>
-    <MachineDescription canEdit={canWrite} machine={machine} />
-    <MachineTags canEdit={canWrite} machine={machine} />
+    <MachineDescription canEdit={canEdit} machine={machine} />
+    <MachineTags canEdit={canEdit} machine={machine} />
     {children}
   </section>;
 }

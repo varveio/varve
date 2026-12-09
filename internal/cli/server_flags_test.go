@@ -4,8 +4,11 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -68,5 +71,67 @@ func TestReadOnlyFlagIsInTheHelp(t *testing.T) {
 		if exit != 0 || !strings.Contains(stdout, "--read-only") {
 			t.Errorf("%s --read-only --help: exit %d, stdout %q, stderr %q", name, exit, stdout, stderr)
 		}
+	}
+}
+
+// runUIForSite runs `varve ui` with args and reports the site the runner
+// was given, or that no runner started.
+func runUIForSite(t *testing.T, args ...string) (site *ui.Site, started bool, stderr string, exit int) {
+	t.Helper()
+
+	var errorOutput bytes.Buffer
+	root := New(nil, nil, io.Discard, &errorOutput, BuildInfo{}, Runners{
+		UI: func(_ context.Context, _ io.Writer, options ui.Options, _ bool) error {
+			site, started = options.Site, true
+			return nil
+		},
+	})
+	exit = Run(t.Context(), root, append([]string{"ui", "--no-open"}, args...))
+
+	return site, started, errorOutput.String(), exit
+}
+
+func writeSiteFile(t *testing.T, content string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "site.json")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+// TestSiteFileReachesTheRunner reads the file --site names, or the one
+// VARVE_SITE names when the flag is not given, and starts without either.
+func TestSiteFileReachesTheRunner(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_SITE", "")
+	fromFlag := writeSiteFile(t, `{"notice":{"text":"from the flag"}}`)
+	fromEnvironment := writeSiteFile(t, `{"notice":{"text":"from the environment"}}`)
+
+	if site, started, stderr, exit := runUIForSite(t); exit != exitDone || !started || site != nil {
+		t.Fatalf("without a site file: exit %d, started %v, site %+v, stderr %q", exit, started, site, stderr)
+	}
+	if site, _, stderr, exit := runUIForSite(t, "--site", fromFlag); exit != exitDone || site == nil || site.Notice.Text != "from the flag" {
+		t.Fatalf("--site: exit %d, site %+v, stderr %q", exit, site, stderr)
+	}
+
+	t.Setenv("VARVE_SITE", fromEnvironment)
+	if site, _, stderr, exit := runUIForSite(t); exit != exitDone || site == nil || site.Notice.Text != "from the environment" {
+		t.Fatalf("VARVE_SITE: exit %d, site %+v, stderr %q", exit, site, stderr)
+	}
+	if site, _, stderr, exit := runUIForSite(t, "--site", fromFlag); exit != exitDone || site == nil || site.Notice.Text != "from the flag" {
+		t.Fatalf("--site with VARVE_SITE: exit %d, site %+v, stderr %q", exit, site, stderr)
+	}
+}
+
+// TestSiteFlagNamesItsValue refuses --site without the file it takes.
+func TestSiteFlagNamesItsValue(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_SITE", "")
+
+	if _, started, stderr, exit := runUIForSite(t, "--site"); exit != exitUsage || started || !strings.Contains(stderr, "error: --site needs FILE\n") {
+		t.Errorf("exit %d, started %v, stderr %q", exit, started, stderr)
 	}
 }

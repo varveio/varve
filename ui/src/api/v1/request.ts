@@ -128,13 +128,15 @@ async function sendBody<T>(method: "POST" | "PATCH", mediaType: string, url: str
   return send<T>(url, { method, headers: { "content-type": mediaType }, body: json }, signal);
 }
 
-let readOnlyHandler = () => {};
+let readOnlyHandler = (_write: boolean): string | undefined => undefined;
 
 /**
  * whenRefusedReadOnly sets what the page does when the server refuses a request as read-only
- * (403 `READ_ONLY`): a server restarted with `--read-only` since the page read the record.
+ * (403 `READ_ONLY`). `write` says the request was not a GET: a write, where a read-only server
+ * shows its editing controls or was restarted with `--read-only` since the page read the record.
+ * What the handler returns is the failure's message, so a control that shows its error says it too.
  */
-export function whenRefusedReadOnly(handler: () => void): void {
+export function whenRefusedReadOnly(handler: (write: boolean) => string | undefined): void {
   readOnlyHandler = handler;
 }
 
@@ -188,7 +190,7 @@ async function send<T>(url: string, init: { method?: string; headers?: Record<st
     // The browser's bridge answers 502 UNAVAILABLE when it cannot reach Varve: no contact either.
     reportConnection(response.status === 502 && refused?.code === "UNAVAILABLE" ? "offline" : "connected");
   }
-  if (refused?.code === "READ_ONLY") readOnlyHandler();
+  if (refused?.code === "READ_ONLY") refused.message = readOnlyHandler((init.method ?? "GET") !== "GET") ?? refused.message;
   if (refused) throw new APIFailure(refused, response.status);
   if (answer === undefined) throw failure("INTERNAL", "The server's answer is not JSON", response.status);
 

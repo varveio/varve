@@ -1,4 +1,5 @@
-import { createRootRoute, createRoute, createRouter, type RouterHistory } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, type RouterHistory, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { HomePage } from "../location/LocationPage";
 import { parseRecordSearch, parseSearch, stringifySearch } from "../navigation";
 import { AllInventoriesPage } from "../inventories/AllInventoriesPage";
@@ -9,6 +10,7 @@ import { SettingsPage } from "../settings/SettingsPage";
 import { StoragePage } from "../storage/StoragePage";
 import { appPathname, basePath } from "../basePath";
 import { App } from "./App";
+import { storageHref, useFrame } from "./frame";
 import { ADD_STORAGE_MOVED, INVENTORIES_MOVED, OldAddress } from "./OldAddress";
 import { PageNotFound } from "./PageNotFound";
 import { unlessReadOnly } from "./ReadOnlyPage";
@@ -25,7 +27,31 @@ function NotFound() {
 }
 
 const rootRoute = createRootRoute({ component: App, notFoundComponent: NotFound });
-const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", validateSearch: parseRecordSearch, component: () => <HomePage now={Date.now} search={homeRoute.useSearch()} /> });
+/**
+ * Home is the whole record's page. Where the frame holds one storage (useFrame), the whole record
+ * is that storage, so home opens its page instead, keeping the address's search. It replaces the
+ * history entry, so Back leaves the app instead of returning here to be sent forward again. Home
+ * waits for the frame, so the whole record is not read only to be left.
+ */
+function Home() {
+  const frame = useFrame();
+  const search = homeRoute.useSearch();
+  const router = useRouter();
+  const href = frame.kind === "only" ? storageHref(frame.storage, search) : undefined;
+
+  // The router writes the address bar just after it is told to move, and the pages read the
+  // address bar (appPathname), so the move starts after this render has finished.
+  useEffect(() => {
+    if (!href) return;
+
+    const timer = window.setTimeout(() => void router.navigate({ to: href, replace: true }));
+    return () => window.clearTimeout(timer);
+  }, [href, router]);
+
+  return href || frame.kind === "pending" ? null : <HomePage now={Date.now} search={search} />;
+}
+
+const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", validateSearch: parseRecordSearch, component: Home });
 // The browser's own pages are outside `/s/`, so no storage slug can name one now. A read-only
 // server has no setup, no settings and adds no storage.
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup", component: unlessReadOnly(MachineSetupPage) });

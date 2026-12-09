@@ -54,6 +54,52 @@ load balancer in front. `/ui/health` under the base path answers a
 probe without a session.
 [The rules of `varve ui`](../../api/v1/spec/cli/commands/ui.md).
 
+### A read-only server in the browser
+
+`varve ui --read-only` refuses every edit and reads no storage. The
+browser then sorts what it offers by one rule: does the control edit
+what the record says about a path or a machine?
+
+- **Edits of the record:** a description, tags and attributes,
+  registering a path, a storage's pinned views and featured tag keys.
+  The browser hides these, unless the site file shows them.
+- **Everything else:** Add storage, Settings, setup, Refresh and live
+  listing, making, importing, resuming and removing an inventory, a
+  machine's mounts and Overview, cloud accounts, and where the server
+  keeps its files. The browser never shows these on such a server.
+
+When the record holds exactly one storage, the browser leaves out the
+sidebar and opens that storage at the root address. One bar above the
+page then carries the Varve logo, the Read-only badge, the link to the
+documentation, the notice's links and its button. It shows the
+connection status once the connection is lost. The bar stays in view
+as the page scrolls. On a narrow screen the links move into a menu,
+and on a phone the button does too. The notice's text is a line under
+the bar. Beside a sidebar the notice is one line of text and links, and
+the button is drawn as a link among them. The footer holds only the
+site file's own text and links.
+
+### The site file
+
+`varve ui --site FILE` reads a small JSON file from whoever hosts the
+instance. It holds a notice for the top of every page and a footer for
+the bottom, as plain text and `https://` links. Varve never treats
+them as markup. The page reads the file's content before anyone signs
+in, so put nothing private in it.
+
+On a read-only server the file can set `read_only.controls` to `show`.
+The browser then shows the edits of the record as an install of your
+own would. Each edit still goes to the server, which refuses it. The
+browser then says that the change was not saved, in a line at the foot
+of the page and where the control shows its own errors: in the file's
+`save_message` or in its own words. The page keeps showing what the
+record holds.
+
+Tags and attributes in the record say how the data is best shown, and
+travel with the data. The site file says who hosts this instance and
+on what terms, and stays with the deployment.
+[The site file's members and rules](../../api/v1/spec/cli/commands/ui.md#the-site-file).
+
 ## Example
 
 On `devbox`, Dana has `archive` in a served record. A second terminal
@@ -65,6 +111,9 @@ another machine without an endpoint opens that machine's own record.
 Varve does not end TLS, limit request rates or read `X-Forwarded-`
 headers. A record that can be changed is never served on an address
 that is not loopback.
+
+A read-only server keeps nothing a visitor types, not even for the
+visit. The site file takes no markup, images or styles.
 
 A browser session leaves the S3-compatible endpoint, AWS profile and
 cloud-account link to the CLI. The Add storage form gives you a command

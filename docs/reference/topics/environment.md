@@ -13,6 +13,7 @@ Varve keeps its record in one folder, ~/.varveio.
   VARVE_TOKEN              The token itself, when no file is named.
   VARVE_ALLOW_HTTP_HOSTS   Hosts a plain http:// endpoint may name,
                            separated by commas: --allow-http-host.
+  VARVE_SITE               The site file of varve ui: --site.
   VARVE_OUTPUT             The format when -o is not given.
   VARVE_PATH_MAP           Folders of this machine that the record
                            knows under another address:

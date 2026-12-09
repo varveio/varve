@@ -1,18 +1,22 @@
-import { Outlet, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { machineListQuery } from "../api/v1/machines";
 import { APIFailure, getConnectionState, subscribeToConnection } from "../api/v1/request";
 import { storageListQuery } from "../api/v1/storage";
 import { appPathname } from "../basePath";
-import { Notice } from "../components/ui/region";
+import { LoadingRegion, Notice } from "../components/ui/region";
 import { SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
 import { useServerAccess } from "./access";
 import { ReadOnlyBadge, ServerStatus } from "./ServerStatus";
 import { useIsRail } from "../lib/use-mobile";
 import { addressTitle, type StorageLists, storageLists } from "../storage/addresses";
 import { useRecordMachine } from "../storage/machines";
+import { useFrame } from "./frame";
+import { dismissRefusedSave, RefusedSave } from "./RefusedSave";
 import { Sidebar, useSidebarCollapsed } from "./Sidebar";
+import { SiteFooter, SiteNotice, SiteTopBar } from "./SiteBars";
+import { VarveLogo } from "./VarveLogo";
 
 /**
  * AppError renders an API or transport failure in the affected working region, with the
@@ -78,7 +82,12 @@ function useStorageLists(): StorageLists {
   return storageLists(storage.data ?? [], machines.data ?? [], own.machine);
 }
 
-/** App supplies one responsive resource shell and restores focus after path navigation. */
+/**
+ * App supplies one responsive resource shell and restores focus after path navigation. The site
+ * file's notice sits above the page and its footer under it. Until the frame is known (useFrame)
+ * neither a sidebar nor the page is seen, so no sidebar shows and then goes; the page is there,
+ * hidden, so its reads start at once.
+ */
 export function App() {
   const main = useRef<HTMLElement>(null);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -91,18 +100,26 @@ export function App() {
   // The icon rail is persistent from 600 to 1023 px; expanding it is a transient overlay, not the saved preference.
   const rail = useIsRail();
   const [railOpen, setRailOpen] = useState(false);
+  const frame = useFrame();
+  const sidebar = frame.kind === "sidebar";
 
-  useEffect(() => { main.current?.focus(); }, [page]);
+  useEffect(() => { main.current?.focus(); dismissRefusedSave(); }, [page]);
   useEffect(() => { document.title = title; }, [title]);
 
   return <SidebarProvider open={rail ? railOpen : !collapsed} onOpenChange={(open) => (rail ? setRailOpen(open) : setCollapsed(!open))}>
-    <Sidebar />
+    {sidebar && <Sidebar />}
     <div className="app-column">
-      <header className="mobile-top-bar">
+      {sidebar && <header className="mobile-top-bar">
         <SidebarTrigger aria-label="Open resource navigation" />
+        <Link to="/" aria-label="Varve"><VarveLogo /></Link>
         <div className="mobile-status gap-2"><ReadOnlyBadge /><ServerStatus compact /></div>
-      </header>
-      <main id="main-content" ref={main} tabIndex={-1} className="app-main"><Outlet /></main>
+      </header>}
+      {sidebar && <SiteNotice />}
+      {frame.kind === "only" && <SiteTopBar />}
+      {frame.kind === "pending" && <div className="app-main"><LoadingRegion label="Loading" /></div>}
+      <main id="main-content" ref={main} tabIndex={-1} className="app-main" hidden={frame.kind === "pending"}><Outlet /></main>
+      <SiteFooter />
+      <RefusedSave />
     </div>
   </SidebarProvider>;
 }

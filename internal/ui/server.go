@@ -102,8 +102,11 @@ func run(ctx context.Context, api http.Handler, errorOutput io.Writer, options O
 		}
 	}
 
+	handler := newHandler(assets, api, answered, basePath, bootstrap, session, dependencies.now().Add(bootstrapLifetime), dependencies.now, !options.NoAuth)
+	handler.site = options.Site
+
 	server := &http.Server{
-		Handler:                      newHandler(assets, api, answered, basePath, bootstrap, session, dependencies.now().Add(bootstrapLifetime), dependencies.now, !options.NoAuth),
+		Handler:                      handler,
 		DisableGeneralOptionsHandler: true, // Route OPTIONS * through Host admission too.
 		ReadHeaderTimeout:            5 * time.Second,
 		ReadTimeout:                  30 * time.Second,

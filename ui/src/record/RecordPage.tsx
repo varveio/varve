@@ -12,7 +12,7 @@ import { useListDisplay } from "../components/ListDisplay";
 import { useLinkResolver } from "../attributes/format";
 import { NothingRegisteredInside } from "../explorer/StorageExplorer";
 import { useFeatureKey, useRowKey } from "./RecordShortcuts";
-import { useCanWrite } from "../app/access";
+import { useCanEdit, useCanWrite } from "../app/access";
 import { FeaturedKeys } from "./keyOrder";
 import { useStorageDisplay } from "../views/model";
 import { SortMenu } from "./SortMenu";
@@ -269,6 +269,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   where?: ScopeWhere;
 }) {
   const canWrite = useCanWrite();
+  const canEdit = useCanEdit();
   const compact = useCompactList();
   // Below 768 px the search bar is too narrow for the full placeholder; its accessible name stays complete.
   const shortPlaceholder = useMediaQuery("(max-width: 767px)");
@@ -524,7 +525,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
             : <SortMenu fields={fields} filters={filters} onSort={selectSort} pathName={pathName} sort={sort} />}
         </>}
         rowKey={group ? undefined : valueRowKey}
-        featureRowKey={canWrite && scope && storageDisplay.registered && valueRowKey.key !== featured[0] ? featureKey : undefined}
+        featureRowKey={canEdit && scope && storageDisplay.registered && valueRowKey.key !== featured[0] ? featureKey : undefined}
         columnsMenu={group ? null : <ColumnsMenu builtins={listColumnChoices(promoted, hasFilesystems)} display={display} fields={chosenFields} filters={filters} onDisplayChange={setDisplay}
           onExport={rows.length ? () => downloadText("registered-paths.csv", rowsCSV(rows, fields)) : undefined}
           onFieldsChange={(next) => void navigate({ ...search, cols: columnsValue(next) })} />}

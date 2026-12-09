@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { recordQuery } from "../api/v1/machines";
+import { site } from "../api/site";
 
 /**
  * ServerAccess is what the record's read (`getRecord`) says the browser may offer on this server:
@@ -16,14 +17,27 @@ export function useServerAccess(): ServerAccess {
   return record.isError ? "failed" : "pending";
 }
 
+/*
+ * The one rule for which controls a page offers. A control that edits what the record says about a
+ * path or a machine (a description, tags, attributes, registering a path, a pinned view, a featured
+ * key) asks useCanEdit. Every other control a read-only server withholds asks useCanWrite: what
+ * reads a storage or this machine as it is now, what makes or changes storage, inventories and
+ * cloud accounts, Settings and setup, and where the server keeps its files. A control does nothing
+ * else about a read-only server: a write it sends there is refused, and the page says so in one
+ * place (RefusedSave).
+ */
+
 /**
- * useCanWrite says whether the pages may offer what a read-only server withholds: every part that
- * changes the record, reads a storage or this machine as it is now (a live listing, the machine's
- * mounts), reads what such a server refuses (a machine's Overview, the cloud accounts) or shows
- * where the server keeps its files. It is true only once the record's read says the server
- * writes: while that read is pending, after it failed and on a read-only server, the pages offer
- * none of these, so none shows and then goes.
+ * useCanWrite is true only once the record's read says the server writes: while that read is
+ * pending, after it failed and on a read-only server, the pages offer none of what it gates, so
+ * none shows and then goes.
  */
 export function useCanWrite(): boolean {
   return useServerAccess() === "writes";
+}
+
+/** useCanEdit is true on a server that writes, and on a read-only one whose site file says `read_only.controls: "show"`. */
+export function useCanEdit(): boolean {
+  const access = useServerAccess();
+  return access === "writes" || (access === "read-only" && site().read_only?.controls === "show");
 }

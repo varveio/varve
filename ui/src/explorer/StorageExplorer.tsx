@@ -15,7 +15,7 @@ import { registerPath, listedAnew, refreshPath, registrationOf } from "../api/v1
 import type { EntryPage } from "../api/v1/contents";
 import { APIFailure } from "../api/v1/request";
 import { AppError } from "../app/App";
-import { useCanWrite } from "../app/access";
+import { useCanEdit, useCanWrite } from "../app/access";
 import { absoluteAddress } from "../basePath";
 import { tagField, valuesTerm } from "../record/query";
 import { absolutePath, ADD_STORAGE_HREF, filesState, inventoriesHref, machineAddressPath, machineHref, pathComponents, recordHref, resourceHref, type MountedAt, type RecordSearch } from "../navigation";
@@ -447,7 +447,7 @@ function LocationName({ current, kind, relativePath, resource, stableHref }: Loc
  */
 function UnregisteredLocation(props: LocationProps) {
   const { relativePath, resource } = props;
-  const canRegister = useCanWrite();
+  const canRegister = useCanEdit();
   const register = useRegistration(resource);
 
   return <>
@@ -1251,6 +1251,7 @@ export function FilesView(props: LocationProps & {
 
 function FilesFolderView({ base, hasRun, inventoryView, kind, relativePath, resource, search, where = locationWhere(kind, resource, relativePath) }: Parameters<typeof FilesView>[0]) {
   const canWrite = useCanWrite();
+  const canEdit = useCanEdit();
   const canList = listsFromHere(kind, resource);
   const canLive = canList && canWrite && resource.live_listing === true && resource.liveSupported !== false
     && (kind === "filesystem" || resource.provider === "s3" || resource.provider === "gcs" || resource.provider === "azblob");
@@ -1305,7 +1306,7 @@ function FilesFolderView({ base, hasRun, inventoryView, kind, relativePath, reso
   return <section aria-label="Files">
     {register.error && <Notice kind="error">Registration failed: {register.error.message}</Notice>}
     {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
-    {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canWrite} controls={controls} here={here} kind={kind} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.error ? null : collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} where={where} />
+    {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canEdit} controls={controls} here={here} kind={kind} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.error ? null : collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} where={where} />
       : noInventory}
   </section>;
 }

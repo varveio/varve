@@ -14,6 +14,7 @@ import { StorageIcon } from "../components/Icons";
 import { useCanWrite } from "./access";
 import { ReadOnlyBadge, ServerStatus } from "./ServerStatus";
 import { SettingsLink } from "./SettingsLink";
+import { DOCS_URL } from "./SiteBars";
 import { VarveLogo } from "./VarveLogo";
 
 const COLLAPSED_KEY = "varve.sidebar.collapsed";
@@ -136,7 +137,7 @@ export function Sidebar() {
         <ReadOnlyBadge className={collapsed ? "flex" : "flex basis-full"} icon={collapsed} />
         <ServerStatus compact={collapsed} />
         <a className={buttonVariants({ variant: "link", size: "xs" })} data-slot="button"
-          href="https://varve.io/docs" target="_blank" rel="noopener noreferrer">Docs</a>
+          href={DOCS_URL} target="_blank" rel="noopener noreferrer">Docs</a>
         {canWrite && <SettingsLink current={pathname === SETTINGS_HREF} onClick={closeOnSelection} />}
         {collapsed && <Button ref={expandRef} variant="ghost" size="icon-sm" aria-label="Expand sidebar" onClick={toggle}><ChevronsRight /></Button>}
       </SidebarFooter>

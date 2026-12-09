@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "../components/ui/button";
-import { useCanWrite } from "../app/access";
+import { useCanEdit, useCanWrite } from "../app/access";
 import { locationName } from "../components/PathRowParts";
 import { pathStorage, type StorageResource } from "../explorer/StorageExplorer";
 import type { PathRow } from "../explorer/legacyRows";
@@ -52,6 +52,7 @@ export function AboutPath({ contentsID, detailsID, inventoriesHref, kind, relati
   stableHref?: string;
 }) {
   const canWrite = useCanWrite();
+  const canEdit = useCanEdit();
   const root = relativePath === "";
   const retention = resource.inventory_retention;
   const extras = {
@@ -63,7 +64,7 @@ export function AboutPath({ contentsID, detailsID, inventoriesHref, kind, relati
   return <aside aria-label={`About ${locationName(relativePath, storageName(resource))}`} className="about">
     {contentsID && <Button className="about-skip" onClick={() => document.getElementById(contentsID)?.querySelector<HTMLElement>("a, button")?.focus()} size="xs" variant="ghost">Skip to contents</Button>}
     <h2 className="about-title">About</h2>
-    <PathRecord canEdit={canWrite} detailsID={detailsID} extras={extras} filesystems={resource.filesystems} key={JSON.stringify([resource.id, relativePath])} layout="page" offersAdd path={relativePath} row={row} storage={pathStorage(kind, resource)} />
+    <PathRecord canEdit={canEdit} detailsID={detailsID} extras={extras} filesystems={resource.filesystems} key={JSON.stringify([resource.id, relativePath])} layout="page" offersAdd path={relativePath} row={row} storage={pathStorage(kind, resource)} />
   </aside>;
 }
 
