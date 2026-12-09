@@ -21,7 +21,7 @@ func TestVersionFromBuildInfo(t *testing.T) {
 	for _, arg := range []string{"version", "--version"} {
 		t.Run(arg, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			build := BuildInfo{Version: "0.1.0-dev"}
+			build := BuildInfo{Version: developmentVersion}
 			root := New(nil, nil, &stdout, &stderr, build, Runners{})
 			if status := Run(t.Context(), root, []string{arg}); status != 0 {
 				t.Fatalf("exit status = %d, stderr = %q", status, stderr.String())
@@ -44,7 +44,7 @@ func TestVersionFlagPrintsWebsite(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	root := New(nil, nil, &stdout, &stderr, BuildInfo{Version: "0.1.0-dev"}, Runners{})
+	root := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, Runners{})
 	exit := Run(t.Context(), root, []string{"--version"})
 	got := commandRun{stdout: stdout.String(), stderr: stderr.String(), exit: exit}
 	got.check(t, commandRun{stdout: "varve v0.1.0\nhttps://varve.io\n"})
