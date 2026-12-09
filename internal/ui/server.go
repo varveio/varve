@@ -57,7 +57,7 @@ func Run(ctx context.Context, api http.Handler, errorOutput io.Writer, options O
 }
 
 func run(ctx context.Context, api http.Handler, errorOutput io.Writer, options Options, dependencies runtimeDependencies) error {
-	hosts, err := options.validate()
+	hosts, basePath, err := options.validate()
 	if err != nil {
 		return err
 	}
@@ -84,6 +84,12 @@ func run(ctx context.Context, api http.Handler, errorOutput io.Writer, options O
 	if err != nil {
 		return fmt.Errorf("open embedded UI assets: %w", err)
 	}
+	// A loopback listener also answers for its own address and localhost. One
+	// on another address answers only for the names --allowed-host gives.
+	answered := hosts.OnPort(bound.Port())
+	if bound.Addr().IsLoopback() {
+		answered = hosts.WithBoundAddress(bound)
+	}
 	var bootstrap, session string
 	if !options.NoAuth {
 		bootstrap, err = randomToken()
@@ -97,7 +103,7 @@ func run(ctx context.Context, api http.Handler, errorOutput io.Writer, options O
 	}
 
 	server := &http.Server{
-		Handler:                      newHandler(assets, api, hosts.WithBoundAddress(bound), bootstrap, session, dependencies.now().Add(bootstrapLifetime), dependencies.now, !options.NoAuth),
+		Handler:                      newHandler(assets, api, answered, basePath, bootstrap, session, dependencies.now().Add(bootstrapLifetime), dependencies.now, !options.NoAuth),
 		DisableGeneralOptionsHandler: true, // Route OPTIONS * through Host admission too.
 		ReadHeaderTimeout:            5 * time.Second,
 		ReadTimeout:                  30 * time.Second,
@@ -109,7 +115,7 @@ func run(ctx context.Context, api http.Handler, errorOutput io.Writer, options O
 		serveErr <- server.Serve(listener)
 	}()
 
-	launchURL := "http://" + host + "/"
+	launchURL := "http://" + host + basePath + "/"
 	if !options.NoAuth {
 		launchURL += "#bootstrap=" + bootstrap
 	} else {

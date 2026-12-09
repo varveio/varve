@@ -18,6 +18,7 @@ import {
   createSocketProxyAgent,
   equalToken,
   formatAuthority,
+  injectBasePath,
   injectCSPNonce,
   isAdmittedBody,
   isAllowedQuery,
@@ -565,6 +566,14 @@ test("HTML nonce injection and CSP use one validated nonce", () => {
   assert.throws(() => injectCSPNonce("<main></main>", nonce), /exactly one/);
   assert.throws(() => injectCSPNonce(`${cspNoncePlaceholder}${cspNoncePlaceholder}`, nonce), /exactly one/);
   assert.throws(() => contentSecurityPolicy("not-an-encoded-nonce"), /32-byte base64url/);
+});
+
+test("the document's own addresses start at the base path", () => {
+  const document = '<meta name="varve-base-path" content="__VARVE_BASE_PATH__"><link rel="icon" href="./favicon.svg"><script type="module" src="./assets/index-abc.js"></script>';
+  assert.equal(injectBasePath(document), '<meta name="varve-base-path" content=""><link rel="icon" href="/favicon.svg"><script type="module" src="/assets/index-abc.js"></script>');
+  assert.throws(() => injectBasePath("<main></main>"), /exactly one/);
+  assert.throws(() => injectBasePath(`${document}${document}`), /exactly one/);
+  assert.equal(injectBasePath(document, "/demo"), '<meta name="varve-base-path" content="/demo"><link rel="icon" href="/demo/favicon.svg"><script type="module" src="/demo/assets/index-abc.js"></script>');
 });
 
 /** screenedRequest is a request with method, URL and body, as screenUnauthenticatedAPI reads one. */

@@ -13,7 +13,7 @@ import (
 )
 
 func TestStaticPageFallback(t *testing.T) {
-	const index = `<!doctype html><meta name="csp-nonce" content="` + cspNoncePlaceholder + `"><main>Varve UI</main>`
+	const index = `<!doctype html><meta name="csp-nonce" content="` + cspNoncePlaceholder + `"><meta name="varve-base-path" content="` + basePathPlaceholder + `"><main>Varve UI</main>`
 	assets := fstest.MapFS{"index.html": {Data: []byte(index)}}
 	handler := newTestHandler(assets, http.NotFoundHandler(), time.Now())
 
@@ -57,7 +57,7 @@ func TestStaticPageFallback(t *testing.T) {
 			nonce := assertCSPNonce(t, response.Header().Get("Content-Security-Policy"))
 			wantBody := ""
 			if test.method == http.MethodGet {
-				wantBody = strings.Replace(index, cspNoncePlaceholder, nonce, 1)
+				wantBody = strings.Replace(strings.Replace(index, cspNoncePlaceholder, nonce, 1), basePathPlaceholder, "", 1)
 			}
 			if got := response.Body.String(); got != wantBody {
 				t.Errorf("body = %q, want %q", got, wantBody)

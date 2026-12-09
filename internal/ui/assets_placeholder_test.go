@@ -12,8 +12,8 @@ import (
 )
 
 // Without the embedui tag the binary must still serve a usable document that
-// says the UI is missing, and it must carry exactly one nonce placeholder or
-// serveIndex fails at request time.
+// says the UI is missing, and it must carry exactly one nonce placeholder
+// and one base path placeholder or serveIndex fails at request time.
 func TestPlaceholderStandsInForTheBundle(t *testing.T) {
 	assets, err := embeddedAssets()
 	if err != nil {
@@ -28,6 +28,9 @@ func TestPlaceholderStandsInForTheBundle(t *testing.T) {
 	}
 	if count := bytes.Count(index, []byte(cspNoncePlaceholder)); count != 1 {
 		t.Fatalf("placeholder CSP nonce placeholder count = %d, want 1", count)
+	}
+	if count := bytes.Count(index, []byte(basePathPlaceholder)); count != 1 {
+		t.Fatalf("placeholder base path placeholder count = %d, want 1", count)
 	}
 
 	entries, err := fs.ReadDir(assets, ".")

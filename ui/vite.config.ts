@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { createSocketProxyAgent, isLoopbackHost, screenUnauthenticatedAPI, sendProxyUnavailable } from "./proxy-policy.mjs";
+import { createSocketProxyAgent, injectBasePath, isLoopbackHost, screenUnauthenticatedAPI, sendProxyUnavailable } from "./proxy-policy.mjs";
 
 /**
  * The dev server compiles from source in memory and never writes
@@ -29,7 +29,7 @@ const screenedBodies = new WeakMap<IncomingMessage, Buffer>();
 /**
  * varveDev supplies what `server.mjs` and the Go handler provide and Vite does
  * not: the substituted CSP nonce, without which the UI refuses to start, the
- * `/ui/config` document, and the shipped API policy of a UI without a session,
+ * base path (none: it serves at the root), the `/ui/config` document, and the shipped API policy of a UI without a session,
  * route, query and body shapes included. It performs no session exchange, so
  * it reports no auth; use `npm run serve` to exercise the session, CSP
  * header, and Host/Origin behaviour that actually ships.
@@ -40,7 +40,7 @@ function varveDev(): Plugin {
   return {
     name: "varve-dev",
     apply: "serve",
-    transformIndexHtml: (html) => html.replace("__VARVE_CSP_NONCE__", nonce),
+    transformIndexHtml: (html) => injectBasePath(html.replace("__VARVE_CSP_NONCE__", nonce)),
     configureServer(server) {
       server.httpServer?.once("close", () => socketAgent?.destroy());
 
@@ -81,6 +81,11 @@ function varveDev(): Plugin {
 }
 
 export default defineConfig({
+  // The bundle names its own files relatively, so one build serves under any
+  // base path. The server that sends index.html rewrites the document's
+  // addresses to start at its base path (injectBasePath here and in
+  // internal/ui/handler.go), since a page's address can be at any depth.
+  base: "./",
   plugins: [react(), tailwindcss(), varveDev()],
   server: {
     host: devHost,

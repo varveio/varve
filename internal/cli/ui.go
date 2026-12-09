@@ -53,6 +53,7 @@ func (a *app) newUICommand(run func(context.Context, io.Writer, ui.Options, bool
 	addSet(command, setUI)
 	command.Flags().StringVar(&uiOptions.ListenAddress, "listen", "", "UI listen address (host:port; port 0 selects a free port) (default 127.0.0.1:7400, or a free loopback port when it is taken)")
 	command.Flags().StringArrayVar(&uiOptions.AllowedHosts, "allowed-host", nil, "extra HOST[:PORT] the UI answers for (repeatable)")
+	command.Flags().StringVar(&uiOptions.BasePath, "base-path", "", "serve the UI under this /PREFIX, for a proxy that passes the path through")
 	command.Flags().BoolVar(&uiOptions.NoOpen, "no-open", false, "print the launch URL without opening a browser")
 	command.Flags().BoolVar(&uiOptions.ReadOnly, "read-only", false, "serve the local record read-only")
 	command.Flags().BoolVar(&uiOptions.NoAuth, "insecure-no-auth", false, "disable UI launch and session authentication")

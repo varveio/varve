@@ -110,7 +110,8 @@ const { readFileSync } = require("node:fs");
 const binary = readFileSync(process.argv[2]);
 const dist = "internal/ui/dist";
 const index = readFileSync(dist + "/index.html");
-const entry = index.toString().match(/<script\b[^>]*\bsrc="(\/assets\/[^"]+\.js)"/)?.[1];
+// The built index names its files relatively (ui/vite.config.ts).
+const entry = index.toString().match(/<script\b[^>]*\bsrc="\.(\/assets\/[^"]+\.js)"/)?.[1];
 if (!entry || !binary.includes(index) || !binary.includes(readFileSync(dist + entry))) {
     throw new Error("binary is missing the built UI index or entry script");
 }

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { machineListQuery } from "../api/v1/machines";
 import { APIFailure, getConnectionState, subscribeToConnection } from "../api/v1/request";
 import { storageListQuery } from "../api/v1/storage";
+import { appPathname } from "../basePath";
 import { Notice } from "../components/ui/region";
 import { SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
 import { useServerAccess } from "./access";
@@ -85,7 +86,7 @@ export function App() {
   // same page, so focus stays where it is.
   const page = pathname.replace(/(.)\/+$/, "$1");
   // The title reads the same raw address the page does, not the router's decoded one.
-  const title = titleFor(window.location.pathname, useStorageLists(), useServerAccess() === "read-only");
+  const title = titleFor(appPathname(), useStorageLists(), useServerAccess() === "read-only");
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   // The icon rail is persistent from 600 to 1023 px; expanding it is a transient overlay, not the saved preference.
   const rail = useIsRail();

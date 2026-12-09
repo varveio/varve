@@ -17,6 +17,12 @@ holds, and nothing can be changed. Varve reads no storage and
 nothing of this machine for the browser. --read-only cannot be
 used with a server endpoint.
 
+Behind a proxy or load balancer, name the public host with
+--allowed-host. With --base-path, Varve answers only under that
+path, which the proxy must pass through. --listen takes an address
+that is not loopback only with --read-only and --allowed-host;
+Varve serves plain HTTP, so end TLS in front of it.
+
 ## Usage
 
 ```text
@@ -27,9 +33,10 @@ varve ui
 
 | Flag | What it does |
 |---|---|
-| `--allowed-host HOST` | Accept browser requests for this additional host name. Repeatable. |
+| `--allowed-host HOST` | Accept browser requests for this additional host name. Without a port, also for the name alone, as a proxy forwards it. Repeatable. |
+| `--base-path /PREFIX` | Serve the browser and its API only under this path, for a proxy that passes the path through. |
 | `--insecure-no-auth` | Skip the launch token and session checks. Anyone who reaches the port can read and edit the record. |
-| `--listen HOST:PORT` | Listen on this loopback address. By default, try 127.0.0.1:7400, then a free port. |
+| `--listen HOST:PORT` | Listen on this loopback address. By default, try 127.0.0.1:7400, then a free port. Another address needs --read-only and --allowed-host. |
 | `--no-open` | Print the launch URL on standard error without opening a browser. |
 | `--read-only` | Serve the local record read-only. Nothing in it can be changed, and no storage is read. |
 
@@ -49,7 +56,12 @@ varve ui
 ```text
 varve ui
 varve ui --no-open
+varve ui --read-only --insecure-no-auth --no-open --listen 0.0.0.0:8080 --allowed-host varve.example.com --base-path /demo
 ```
+
+## Rules
+
+[The rules of `varve ui`](../../../api/v1/spec/cli/commands/ui.md).
 
 ---
 

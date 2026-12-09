@@ -571,7 +571,7 @@ func TestServerContractFlags(t *testing.T) {
 		flags   []string
 	}{
 		{"serve", []string{"allowed-host", "listen", "read-only", "socket"}},
-		{"ui", []string{"allowed-host", "insecure-no-auth", "listen", "no-open", "read-only"}},
+		{"ui", []string{"allowed-host", "base-path", "insecure-no-auth", "listen", "no-open", "read-only"}},
 	} {
 		t.Run(test.command, func(t *testing.T) {
 			command, _, err := root.Find([]string{test.command})

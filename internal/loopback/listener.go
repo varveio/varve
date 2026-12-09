@@ -122,17 +122,34 @@ func (config Config) bind(secret token, tokenPath string) (*Listener, error) {
 }
 
 // WithBoundAddress adds the bound address and localhost on the bound port.
-// Extra names without explicit ports also use the bound port.
+// An extra name without an explicit port is answered on the bound port, as a
+// client that reaches the listener directly sends it, and on the default
+// ports 80 and 443, as a client sends it to a proxy in front: a Host with no
+// port (Allows reads it as port 80) or with the default port of either
+// scheme.
 func (extra HostMatcher) WithBoundAddress(bound netip.AddrPort) HostMatcher {
 	answered := HostMatcher{
 		{name: bound.Addr().String(), port: bound.Port()},
 		{name: "localhost", port: bound.Port()},
 	}
+
+	return append(answered, extra.OnPort(bound.Port())...)
+}
+
+// OnPort returns the extra names alone, for a listener bound to port that
+// does not answer for its own address: one that is not loopback, whose
+// address and localhost name no host a client was told to use. A name
+// without an explicit port is answered as WithBoundAddress says.
+func (extra HostMatcher) OnPort(bound uint16) HostMatcher {
+	answered := make(HostMatcher, 0, len(extra))
 	for _, item := range extra {
-		if item.port == 0 {
-			item.port = bound.Port()
+		if item.port != 0 {
+			answered = append(answered, item)
+			continue
 		}
-		answered = append(answered, item)
+		for _, port := range []uint16{bound, 80, 443} {
+			answered = append(answered, authority{name: item.name, port: port})
+		}
 	}
 
 	return answered

@@ -74,6 +74,7 @@ Each shared section has an entry file in `spec/cli/`. Individual command rules l
 - [`varve inventory cancel`](cli/commands/inventory-cancel.md)
 - [`varve inventory resume`](cli/commands/inventory-resume.md)
 - [`varve serve`](cli/commands/serve.md)
+- [`varve ui`](cli/commands/ui.md)
 
 ## HTTP API
 

@@ -73,6 +73,7 @@ Two commands can show different figures for one folder. See [The source of a fig
 ## Browser, server and scripts
 
 - [Open the browser](open-the-browser.md)
+- [Serve the browser behind a proxy](serve-behind-a-proxy.md)
 - [Serve a record](serve-a-record.md)
 - [Connect to a server](connect-to-a-server.md)
 - [Use output in scripts](use-output-in-scripts.md)

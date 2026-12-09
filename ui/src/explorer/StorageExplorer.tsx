@@ -16,6 +16,7 @@ import type { EntryPage } from "../api/v1/contents";
 import { APIFailure } from "../api/v1/request";
 import { AppError } from "../app/App";
 import { useCanWrite } from "../app/access";
+import { absoluteAddress } from "../basePath";
 import { tagField, valuesTerm } from "../record/query";
 import { absolutePath, ADD_STORAGE_HREF, filesState, inventoriesHref, machineAddressPath, machineHref, pathComponents, recordHref, resourceHref, type MountedAt, type RecordSearch } from "../navigation";
 import type { LocationSegment, LocationSegmentPart } from "../paths/LocationBreadcrumb";
@@ -433,7 +434,7 @@ function LocationName({ current, kind, relativePath, resource, stableHref }: Loc
 
   return <div className="location-name">
     <h1 aria-label={relativePath || storageName(resource)} className="page-title">{locationName(relativePath, storageName(resource))}</h1>
-    {stableHref && <CopySelector label="Copy stable link" value={new URL(stableHref, window.location.origin).href} />}
+    {stableHref && <CopySelector label="Copy stable link" value={absoluteAddress(stableHref)} />}
     {badge && <Badge title={badgeTitle}>{badge}</Badge>}
     {storageAccount && <span className="account-name secondary text-sm" title="Storage account">{storageAccount}</span>}
     {cloudAccountID && <CloudAccountName awsProfile={resource.aws_profile ?? null} cloudAccountID={cloudAccountID} />}
