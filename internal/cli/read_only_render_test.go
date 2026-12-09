@@ -4,9 +4,13 @@
 package cli
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// createdLast matches an inventory row that ends at CREATED's age, after COVERAGE.
+var createdLast = regexp.MustCompile(`full +\S+ ago *$`)
 
 // TestNullLocationsAsAReadOnlyServerSendsThem reads the answers of a
 // read-only server, which sends home_path, an inventory's location and
@@ -40,8 +44,8 @@ func TestNullLocationsAsAReadOnlyServerSendsThem(t *testing.T) {
 		t.Errorf("inventory list -o tsv: %+v, want location \\N", run)
 	}
 	run = runAgainst(t, server, "inventory", "list", "-o", "wide")
-	// The row's last word is the age in CREATED: LOCATION, last, is empty.
-	if lines := strings.Split(run.stdout, "\n"); run.exit != 0 || len(lines) != 3 || !strings.HasSuffix(lines[0], "LOCATION") || !strings.HasSuffix(strings.TrimRight(lines[1], " "), "full      14d ago") {
+	// The row's last words are the age in CREATED, whatever today is: LOCATION, last, is empty.
+	if lines := strings.Split(run.stdout, "\n"); run.exit != 0 || len(lines) != 3 || !strings.HasSuffix(lines[0], "LOCATION") || !createdLast.MatchString(lines[1]) {
 		t.Errorf("inventory list -o wide: %+v, want LOCATION empty", run)
 	}
 
