@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -32,6 +33,10 @@ type Options struct {
 	// that passes the path through: empty for the root, or /PREFIX. A value
 	// is given as the flag takes it; one trailing slash is dropped.
 	BasePath string
+	// Site is the content of the site file (LoadSite), or nil without one.
+	// Its read_only block is accepted only with ReadOnly, so a server meant
+	// to be read-only is never started writable by leaving a flag out.
+	Site *Site
 }
 
 // Validate checks options without opening a listener or accessing storage.
@@ -58,6 +63,9 @@ func (options Options) validate() (loopback.HostMatcher, string, error) {
 	basePath, err := cleanBasePath(options.BasePath)
 	if err != nil {
 		return nil, "", err
+	}
+	if options.Site != nil && options.Site.ReadOnly != nil && !options.ReadOnly {
+		return nil, "", errors.New("the site file has a read_only member, which describes a read-only server: add --read-only, or remove the member")
 	}
 
 	hosts, err := loopback.ParseAllowedHosts(options.AllowedHosts)

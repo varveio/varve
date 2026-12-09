@@ -53,3 +53,32 @@ The page, its files, `/ui/config`, `/ui/session` and `/api/v1` are all under the
 ## The health route
 
 `GET` or `HEAD` of `/ui/health`, under the base path when there is one, answers 200 with `{"status":"ok"}` and `Cache-Control: no-store`. It needs no session, reads nothing of the record, and is answered whatever the request's `Host` and `Origin`: a probe names the address it dials. Another method is 405.
+
+## The site file
+
+--site takes the path of a JSON file, and `VARVE_SITE` names one when the flag is not given; the flag wins. The file belongs to whoever hosts the instance: it says who serves it and on what terms. `varve serve` takes no site file: it serves no browser.
+
+The file is one JSON object of at most 65,536 bytes. Every member is optional:
+
+| Member | Value |
+|---|---|
+| `notice.text` | text for every page; required in `notice` |
+| `notice.links` | at most three links |
+| `notice.button` | one link, shown as a button where the page has no sidebar |
+| `footer.text` | text under every page |
+| `footer.links` | links under every page |
+| `read_only.controls` | `hide`, the default, or `show` |
+| `read_only.save_message` | text that explains a refused edit, in place of the browser's own |
+
+A link is an object with two members, both required: `label`, its text, and `url`. A label has at most 20 characters in `notice.links`, 24 in `notice.button` and 40 in `footer.links`. Two rules hold for a `url`: its scheme is `https`, and it names a host, with a port of at most 65535 when it gives one. A `footer` has text, links or both. An empty list is the same as none.
+
+Varve reads the file once, when it starts. A mistake in it is a usage error, exit 2: a file that cannot be read, is too long or is not one JSON object, a member not listed here, a member of the wrong type, blank text, a label that is too long, a `url` that breaks a rule, a fourth notice link, or another value of `controls`. The message names the file and, for a member at fault, the member. A `read_only` member on a server started without --read-only is the same mistake, and its message names the member and the flag. No record is opened and no address is bound.
+
+The browser reads the content as the `site` member of `GET /ui/config`, which needs no session: the file must hold nothing private. It shows text as text and a link as a link, never as markup.
+
+`read_only` says what the browser of a read-only server offers. Such a server refuses every write, whatever the file says:
+
+- With `controls` absent or `hide`, the browser offers no control that changes the record.
+- With `show`, it offers the controls that edit what the record says about a path or a machine. Each edit is sent and refused, and the browser says so with `save_message`, or with its own sentence. Nothing is kept.
+
+When a read-only server's record holds exactly one storage, the browser shows no sidebar, and `/` under the base path opens that storage's page.

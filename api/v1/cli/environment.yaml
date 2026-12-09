@@ -19,6 +19,10 @@ environment:
     help: |-
       Hosts a plain http:// endpoint may name,
       separated by commas: --allow-http-host.
+  - name: VARVE_SITE
+    flag: site
+    reads: 'Read by `varve ui` alone. [The site file](spec/cli/commands/ui.md#the-site-file).'
+    help: 'The site file of varve ui: --site.'
   - name: VARVE_OUTPUT
     flag: output
     reads: 'A value the command does not take, or no format at all, is read as `table`.'

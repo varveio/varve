@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
-import { useCanWrite } from "../app/access";
+import { useCanEdit } from "../app/access";
 import { useAddTag } from "../paths/addTag";
 import { savedSizeBound } from "../paths/metrics";
 import { measureText, Panel, shareLabel, Strip, type StripPart } from "./charts";
@@ -116,7 +116,7 @@ function TagBlock({ groupHref, kind, links, measure, overview, tag }: { groupHre
  */
 function NoTags({ paths }: { paths: string }) {
   const addTag = useAddTag();
-  const canTag = useCanWrite();
+  const canTag = useCanEdit();
 
   return <>
     <p className="secondary">No tags on files here yet.</p>

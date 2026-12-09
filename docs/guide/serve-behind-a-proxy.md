@@ -17,17 +17,56 @@ The setup adds `archive` to that record and makes a private folder for the serve
 varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
 ```
 
-## 1. Start Varve for the public address
+## 1. Say who hosts the instance
+
+Write a site file: a notice for the top of every page and a footer for the bottom.
+Varve shows both as plain text and `https://` links, never as markup.
+
+<!-- example: continue -->
+```sh
+(
+cat > site.json <<'JSON'
+{
+  "notice": {
+    "text": "A public, read-only copy of the example archive.",
+    "links": [ { "label": "About this copy", "url": "https://example.org/about" } ],
+    "button": { "label": "Get the data", "url": "https://example.org/data" }
+  },
+  "footer": {
+    "text": "Hosted by Example Lab.",
+    "links": [ { "label": "Terms", "url": "https://example.org/terms" } ]
+  },
+  "read_only": { "controls": "show" }
+}
+JSON
+)
+```
+
+You can leave out `notice`, `footer` or `read_only`.
+`read_only.save_message` gives your own sentence for an edit that was refused.
+Visitors read the file's content before they sign in, so put nothing private in it.
+With `"controls": "show"`, visitors see the controls that edit the record:
+
+- a path's description, tags and attributes, and Register on a path that is not registered;
+- a machine's description and tags;
+- a storage's pinned views and featured tag keys.
+
+Varve still refuses each edit, and the browser says that the change was not saved.
+Varve refuses to start with a file it cannot serve, and names the member.
+[Every member and its rules](../../api/v1/spec/cli/commands/ui.md#the-site-file).
+
+## 2. Start Varve for the public address
 
 Start the server with the host name your visitors use and the path you serve it under.
 
 - With `--insecure-no-auth`, anyone who can reach the proxy can read everything the record holds.
 - `--read-only` refuses every edit and reads no storage, so a visitor costs the Bucket's owner nothing.
 - `--base-path` makes Varve answer only under `/demo`. Leave it out to serve at the root of a host.
+- `--site` names the site file. Its `read_only` member needs `--read-only`, so a public instance never starts editable by mistake.
 
 <!-- example: continue -->
 ```console
-$ varve ui --read-only --insecure-no-auth --no-open --listen 127.0.0.1:0 --allowed-host varve.example.com --base-path /demo 2>ui-launch/url & ui=$!
+$ varve ui --read-only --insecure-no-auth --no-open --listen 127.0.0.1:0 --allowed-host varve.example.com --base-path /demo --site site.json 2>ui-launch/url & ui=$!
 $ until grep -q '^http://' ui-launch/url || ! kill -0 "$ui" 2>/dev/null; do sleep 0.1; done
 $ grep -m 1 '^http://' ui-launch/url
 http://varve.example.com:…/demo/
@@ -35,7 +74,7 @@ http://varve.example.com:…/demo/
 
 The printed address names the port Varve listens on. Your visitors use the proxy's address.
 
-## 2. Pass the path through the proxy
+## 3. Pass the path through the proxy
 
 Forward `/demo` and everything under it to Varve without removing the prefix, and keep the `Host` header.
 Varve redirects `/demo` to `/demo/` and answers 404 outside the prefix.
@@ -64,16 +103,18 @@ Varve accepts such an address only with `--read-only` and `--allowed-host`, and 
 
 ```text
 varve ui --read-only --insecure-no-auth --no-open \
-  --listen 0.0.0.0:8080 --allowed-host varve.example.com --base-path /demo
+  --listen 0.0.0.0:8080 --allowed-host varve.example.com --base-path /demo \
+  --site /etc/varve/site.json
 ```
 
 - In the load balancer's URL map, send both `/demo` and `/demo/*` on your host to the service, with no path rewrite. The load balancer forwards the `Host` it received.
 - Set the service's ingress to `internal-and-cloud-load-balancing`, so its `run.app` address cannot be used to go round the load balancer.
 - Leave end-to-end HTTP/2 off. Varve speaks HTTP/1.1 to the proxy in front.
+- Put the site file in the image too. `VARVE_SITE` can name it in place of `--site`.
 - Put the home in the image and set `VARVE_HOME` to it: `db/varve.db` and the `inventories` folder, made by the same release.
 - Where the home's folder cannot be written, the image must also hold `db/varve.db-wal` and `db/varve.db-shm`. Varve cannot create them there and refuses to start without them.
 
-## 3. Point the health check at Varve
+## 4. Point the health check at Varve
 
 Use `/demo/ui/health` for a startup or liveness probe.
 It needs no session, reads nothing of the record, and answers whatever `Host` the probe sends.
@@ -99,7 +140,19 @@ $ curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: other.example.com' "http://
 403
 ```
 
+The page reads the site file's content from Varve under the prefix:
+
+<!-- example: continue -->
+```console
+$ curl -s -H 'Host: varve.example.com' "http://127.0.0.1:$port/demo/ui/config" | grep -o '"text":"[^"]*"'
+"text":"A public, read-only copy of the example archive."
+"text":"Hosted by Example Lab."
+```
+
 Then open the public address in a browser, follow a link and reload the page.
+The record holds one storage, so the page opens on `archive` without a sidebar.
+One bar above it holds the Varve logo, your notice's links and its button.
+Your notice's text is a line under the bar, and your footer is under the page.
 
 When you finish the example, interrupt the server and wait for it to exit.
 

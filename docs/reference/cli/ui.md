@@ -23,6 +23,12 @@ path, which the proxy must pass through. --listen takes an address
 that is not loopback only with --read-only and --allowed-host;
 Varve serves plain HTTP, so end TLS in front of it.
 
+With --site, whoever hosts the instance gives it a notice above
+every page and a footer under it, as plain text and https links
+in a JSON file. On a read-only server the file can also show the
+editing controls: each edit is still refused, and the browser
+says that nothing is kept.
+
 ## Usage
 
 ```text
@@ -39,6 +45,7 @@ varve ui
 | `--listen HOST:PORT` | Listen on this loopback address. By default, try 127.0.0.1:7400, then a free port. Another address needs --read-only and --allowed-host. |
 | `--no-open` | Print the launch URL on standard error without opening a browser. |
 | `--read-only` | Serve the local record read-only. Nothing in it can be changed, and no storage is read. |
+| `--site FILE` | Read the instance's notice, footer and read-only presentation from this JSON file. |
 
 ## Global flags
 
@@ -57,6 +64,7 @@ varve ui
 varve ui
 varve ui --no-open
 varve ui --read-only --insecure-no-auth --no-open --listen 0.0.0.0:8080 --allowed-host varve.example.com --base-path /demo
+varve ui --read-only --insecure-no-auth --no-open --site site.json
 ```
 
 ## Rules

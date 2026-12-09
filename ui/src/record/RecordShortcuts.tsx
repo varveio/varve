@@ -59,6 +59,9 @@ export function useRowKey(scopeFilters: RecordFilters, row: string | undefined, 
   return { key: row ?? fallback, fallback, scope: scopeFilters };
 }
 
+/** FeatureKey features `key`, and calls `done` once the server has kept it. */
+export type FeatureKey = (key: string, done: () => void) => void;
+
 /**
  * useFeatureKey makes a key the storage's first featured key (`ui.featured-tags` on its root),
  * the others after it in their order.
@@ -69,7 +72,7 @@ export function useFeatureKey(storageID: string, featured: string[]) {
     mutationFn: (key: string) => updatePath(storageID, "", { attributes: { "ui.featured-tags": JSON.stringify([key, ...featured.filter((item) => item !== key)]) } }),
     onSuccess: (result) => void applyPathWrite(queryClient, storageID, result),
   });
-  return write.mutate;
+  return ((key, done) => write.mutate(key, { onSuccess: done })) satisfies FeatureKey;
 }
 
 /**
@@ -78,7 +81,7 @@ export function useFeatureKey(storageID: string, featured: string[]) {
  */
 function RowKeyPicker({ fallback, feature, filters, onNavigate, search, tagKey }: {
   fallback: string | null | undefined;
-  feature?(key: string): void;
+  feature?: FeatureKey;
   filters: RecordFilters;
   onNavigate(next: RecordSearch): void;
   search: RecordSearch;
@@ -106,8 +109,8 @@ function RowKeyPicker({ fallback, feature, filters, onNavigate, search, tagKey }
       {feature && <div className="columns-foot">
         <Button onClick={() => {
           setOpen(false);
-          feature(tagKey);
-          onNavigate({ ...search, row: undefined });
+          // The row follows the featured keys once the record holds this one; a refused press leaves the row as it is.
+          feature(tagKey, () => onNavigate({ ...search, row: undefined }));
         }} size="sm" variant="ghost">Feature this key</Button>
       </div>}
     </PopoverContent>
@@ -126,7 +129,7 @@ function RowKeyPicker({ fallback, feature, filters, onNavigate, search, tagKey }
  */
 export function ValueRow({ feature, filters, onMore, onNavigate, rowKey, search }: {
   /** Features the row's key on the storage's root; absent where it cannot be, or already leads. */
-  feature?(key: string): void;
+  feature?: FeatureKey;
   filters: RecordFilters;
   onMore(key: string, anchor: HTMLElement): void;
   onNavigate(next: RecordSearch, focusList?: boolean): void;

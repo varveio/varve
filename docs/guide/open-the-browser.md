@@ -71,7 +71,8 @@ To connect from another terminal, see [Serve a record](serve-a-record.md).
 
 Use `varve ui --read-only` to show the local record to people who should only read it.
 The browser can read the record, and Varve refuses every edit.
-The browser marks the server **Read-only** where it shows the server's address, and offers nothing that would change the record: no Edit, Register, Refresh, pinning, Add storage or Settings.
+The browser marks the server **Read-only**, and offers nothing that would change the record: no Edit, Register, Refresh, pinning, Add storage or Settings.
+A site file can have it show the controls that edit the record, each of which Varve still refuses; see [the server](../concepts/server.md#a-read-only-server-in-the-browser).
 It reads no storage live and nothing of this machine for the browser, so a folder's contents come from its storage's inventory in use; an inventory kept in an object store is not read.
 It does not show cloud accounts, AWS profiles, a machine's own Overview, or where this machine keeps the home and its inventories.
 A Filesystem that holds the home still shows the home's path, among its folders and in Varve's own registered paths, so keep a public record's home on a disk that is not one of its Filesystems.

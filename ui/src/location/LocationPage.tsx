@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { inventoryQuery } from "../api/v1/inventories";
 import { storageListQuery, storageQuery } from "../api/v1/storage";
-import { useCanWrite } from "../app/access";
+import { useCanEdit, useCanWrite } from "../app/access";
 import { buttonVariants } from "../components/ui/button";
 import { LoadingRegion } from "../components/ui/region";
 import { Skeleton } from "../components/ui/skeleton";
@@ -92,6 +92,7 @@ export function LocationPage({ location, now, search }: {
   const address = location && linkAddress(location.resource, location.relativePath);
   const base = location ? resourceHref(location.kind, address!, location.relativePath) : "/";
   const canWrite = useCanWrite();
+  const canEdit = useCanEdit();
 
   // One storage's own read names its inventory in use, which decides what Files lists unasked;
   // the inventory's own read says when its listing ended.
@@ -191,7 +192,7 @@ export function LocationPage({ location, now, search }: {
       <div className="view-row-end">
         {view === "overview" && <MeasureSwitch base={base} relativePath={location.relativePath} search={search} storageID={location.resource.id} />}
         {viewChanged && <ResetView href={resetHref} wordsMayHide={view === "overview"} />}
-        {location.relativePath === "" && <ViewsMenu base={base} canPin={canWrite} query={recordHref({ ...walking, [view === "overview" ? "q" : "o.q"]: undefined }, "").replace(/^\?/, "")} registered={display.registered} storageID={location.resource.id} taken={display.takenSlugs} views={display.views} />}
+        {location.relativePath === "" && <ViewsMenu base={base} canPin={canEdit} query={recordHref({ ...walking, [view === "overview" ? "q" : "o.q"]: undefined }, "").replace(/^\?/, "")} registered={display.registered} storageID={location.resource.id} taken={display.takenSlugs} views={display.views} />}
       </div>
     </div>
 

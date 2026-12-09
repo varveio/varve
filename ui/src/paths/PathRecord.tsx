@@ -68,7 +68,7 @@ type RecordExtras = {
  * and folds the rest behind "Show all"; a card shows everything.
  */
 export function PathRecord({ canEdit, detailsID, extras, filesystems, layout, offersAdd = false, path, row, storage }: {
-  /** canEdit lets the person edit the description, the tags and the attributes (useCanWrite). */
+  /** canEdit lets the person edit the description, the tags and the attributes (useCanEdit). */
   canEdit: boolean;
   /** detailsID names Refresh details, so the page can open it. */
   detailsID?: string;

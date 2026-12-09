@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useCanWrite } from "../app/access";
+import { useCanEdit } from "../app/access";
 import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { Filesystem } from "../storage/machines";
 import type { PathRow } from "../explorer/legacyRows";
@@ -88,7 +88,7 @@ function stepWithArrows(event: KeyboardEvent<HTMLDivElement>, onPrevious: PathIn
 
 function InspectorBody({ filesystems, held, listingFacts, locationHref, onNext, onOpenPage, onPrevious, path, row, storage, unregistered }: Omit<PathInspectorProps, "finalFocus" | "keyboard" | "onOpenChange" | "open"> & { held: boolean }) {
   const current = useQuery(pathRecordQuery(storage.id, path));
-  const canEdit = useCanWrite();
+  const canEdit = useCanEdit();
   // The row's own record shows until the read answers; null means the path is not registered.
   const data = current.data !== undefined ? current.data : row ?? null;
   const record = data?.registered ? data : undefined;

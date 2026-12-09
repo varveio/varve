@@ -159,8 +159,78 @@
 
 /* One resource navigator at every width: a 248 px sidebar from 1024 px, a 56 px icon rail from 600 px
    whose expansion overlays the page, and a drawer with a slim top row below 600 px. */
-.app-column { flex: 1; min-width: 0; }
-.mobile-top-bar { display: none; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; background: var(--background); border-bottom: 1px solid var(--divider); position: sticky; top: 0; z-index: 10; }
+.app-column { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* The bars that stay at the top of the page, the top bar of a server without a sidebar and the slim
+   row that opens the sidebar on a phone, are one material: the page's own colour, let through and
+   blurred, so the page is seen passing under them. Whoever asks for less transparency, and a
+   browser that cannot blur, gets the plain colour. --top-bar-height is the room they take, which
+   the page's own sticky rows and whatever is scrolled into view keep clear of. */
+html:has(.site-top-bar) { --top-bar-height: 56px; }
+html { scroll-padding-top: calc(var(--top-bar-height, 0px) + 12px); }
+.site-top-bar, .mobile-top-bar { position: sticky; top: 0; z-index: 20; background: var(--background); border-bottom: 1px solid var(--divider); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .site-top-bar, .mobile-top-bar { background: color-mix(in srgb, var(--background) 86%, transparent); -webkit-backdrop-filter: saturate(1.5) blur(14px); backdrop-filter: saturate(1.5) blur(14px); }
+}
+@media (prefers-reduced-transparency: reduce) { .site-top-bar, .mobile-top-bar { background: var(--background); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+/* Without a sidebar, one bar: what Varve says of itself at its start, where a visitor can go at
+   its end. Its edges are the page's. Once the page is scrolled it casts a soft shadow. */
+.site-top-bar { display: flex; align-items: center; column-gap: 8px; height: 56px; padding-inline: 32px; transition: box-shadow 160ms, border-color 160ms; }
+/* At the top of the page the notice's strip is the bar's edge: its tint begins where the bar ends. */
+.site-top-bar:not([data-scrolled]):has(+ .site-notice) { border-bottom-color: transparent; }
+.site-top-bar[data-scrolled] { box-shadow: 0 8px 20px -12px rgb(0 0 0 / 14%); }
+.dark .site-top-bar[data-scrolled] { box-shadow: 0 8px 20px -10px rgb(0 0 0 / 60%); }
+/* The mark is drawn 3 px inside its box, so the box is pulled out for the mark to meet the page's left edge. */
+.site-top-brand { flex: none; display: flex; align-items: center; gap: 12px; margin-left: -3px; }
+.site-top-brand > a { display: block; border-radius: 6px; }
+.site-top-bar .varve-logo { height: 24px; }
+/* The badge is the bar's word on the server, not a count or a kind: an outline, not a chip. */
+.site-top-badge { display: flex; }
+.site-top-badge > span { height: 22px; padding-inline: 8px; border-color: var(--control-border); border-radius: 11px; background: none; }
+/* The navigation takes the room that is left and stands at its end. What it has no room for is
+   cut off there, never drawn over the logo; its own 3 px keep a focus ring whole. */
+.site-top-nav { flex: 1 1 0; align-self: stretch; min-width: 0; overflow: hidden; margin-inline: -3px; padding-inline: 3px; display: flex; align-items: center; justify-content: flex-end; column-gap: 12px; }
+.site-top-links { flex: none; display: flex; align-items: center; column-gap: 4px; list-style: none; margin: 0; padding: 0; }
+/* Without a button the last link's text, not its padding, ends at the page's right edge. */
+.site-top-nav:not(:has(.site-top-button)) { margin-right: -13px; }
+/* A link of the bar is navigation, not prose: quiet until it is pointed at. */
+.site-top-link, .site-top-button { position: relative; display: inline-flex; align-items: center; height: 32px; border-radius: 6px; font-size: 14px; line-height: 20px; white-space: nowrap; text-decoration-line: none; transition: color 80ms, background-color 80ms; }
+.site-top-link { padding-inline: 10px; color: var(--secondary-text); }
+a.site-top-link:hover { color: var(--foreground); background: var(--hover); }
+/* The bar's one button is the site's: ink, 6 px corners. Its end is the page's right edge. */
+.site-top-button { padding-inline: 14px; background: var(--action); color: var(--action-foreground); font-weight: 500; }
+a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, transparent); }
+/* The menu's lines end at the page's right edge; the square around them is for the pointer. */
+.site-top-menu { display: none; flex: none; width: 36px; height: 36px; margin-right: -10px; color: var(--foreground); }
+.site-top-popup { min-width: 200px; max-width: min(320px, calc(100vw - 32px)); }
+.site-top-popup [data-slot="dropdown-menu-item"] { white-space: normal; overflow-wrap: anywhere; color: var(--foreground); }
+.site-top-popup .site-top-popup-button { display: none; justify-content: center; margin-top: 4px; background: var(--action); color: var(--action-foreground); font-weight: 500; text-align: center; }
+.site-top-popup .site-top-popup-button:focus { background: color-mix(in srgb, var(--action) 85%, transparent); color: var(--action-foreground); }
+/* Where the bar has a menu, the links are in it below 1024 px, and the button too below 600 px:
+   the widths at which labels of the site file's greatest length still fit. */
+@media (max-width: 1023px) { .site-top-menu { display: inline-flex; } .site-top-bar:has(.site-top-menu) .site-top-links { display: none; } .site-top-bar:has(.site-top-menu) .site-top-nav { margin-right: -3px; } }
+@media (max-width: 599px) { .site-top-bar .site-top-button { display: none; } .site-top-popup .site-top-popup-button { display: flex; } }
+/* The bar says the connection only once it is lost. */
+.site-top-bar .server-status { gap: 6px; min-height: 24px; padding-inline: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--error) 10%, transparent); color: var(--error); font-size: 12px; font-weight: 500; }
+/* The one explanation of a refused save lies over the foot of the page, above any dialog. */
+.refused-save { position: fixed; inset: auto 16px 16px; z-index: 100; display: flex; justify-content: center; pointer-events: none; }
+.refused-save > p { pointer-events: auto; display: flex; align-items: center; gap: 8px; max-width: 560px; padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--popover); color: var(--foreground); box-shadow: var(--popup-shadow); outline: 1px solid var(--divider); font-size: 14px; line-height: 20px; }
+/* The site file's notice above the page and its footer under it: text and links, no markup. In
+   each the links stand at the far end of the text's line; where both do not fit on one line the
+   links take a line of their own under the text, from its left edge. */
+.site-notice, .site-footer { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 24px; overflow-wrap: anywhere; font-size: 13px; line-height: 24px; }
+/* A line of text is as tall as a link, 24 px, and wrapped text keeps its own 20 px lines. */
+.site-text { flex: 1 1 auto; padding-block: 2px; line-height: 20px; text-wrap: pretty; }
+.site-links { display: flex; flex-wrap: wrap; column-gap: 20px; list-style: none; margin: 0; padding: 0; }
+.site-links a { position: relative; min-height: 24px; display: inline-flex; align-items: center; text-decoration-line: none; }
+.site-links a:hover { text-decoration-line: underline; }
+.site-notice { padding: 6px 32px; background: color-mix(in srgb, var(--accent) 7%, var(--background)); border-bottom: 1px solid var(--divider); color: var(--foreground); }
+.site-notice .site-links a { font-weight: 500; }
+.site-footer { margin-top: auto; padding: 10px 32px; border-top: 1px solid var(--divider); color: var(--secondary-text); }
+.site-footer .site-links a { color: var(--secondary-text); }
+.site-footer .site-links a:hover { color: var(--foreground); }
+/* A finger gets 44 px of each link, around the line it is drawn in. */
+@media (max-width: 768px), (pointer: coarse) { .site-top-link::after, .site-top-button::after, .site-links a::after { content: ""; position: absolute; inset: -6px 0; } .site-links a::after { inset-block: -10px; } .site-top-menu { width: 44px; margin-right: -14px; } }
+.mobile-top-bar { display: none; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; }
 .mobile-status { display: flex; align-items: center; margin-left: auto; }
 /* 16 px puts the first line of every page (breadcrumb or title) level with the 56 px logo row. */
 .app-main { padding: 16px 32px 48px; outline: none; min-width: 0; }
@@ -191,7 +261,7 @@
 .status-dot { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: var(--success); }
 .connecting .status-dot { background: var(--warning); }
 .offline .status-dot { background: var(--error); }
-.varve-logo { height: 20px; display: block; color: var(--foreground); }
+.varve-logo { height: 20px; width: auto; flex: none; display: block; color: var(--foreground); }
 .varve-logo .mark-start { stroke: var(--mark-1); }
 .varve-logo .mark-middle { stroke: var(--mark-2); }
 .varve-logo .mark-end { stroke: var(--mark-3); }
@@ -201,14 +271,16 @@
 [data-slot="sidebar-menu-button"][data-active] svg { color: var(--brand); }
 [data-slot="sidebar"][data-collapsible="icon"] .resource-navigation { padding: 8px 5px; }
 [data-slot="sidebar"][data-collapsible="icon"] [data-slot="sidebar-menu-button"] { margin-inline: auto; }
-@media (max-width: 1199px) { .app-main { padding: 16px 24px 40px; } [data-slot="sidebar-menu-button"] { min-height: 44px; } }
+@media (max-width: 1199px) { .app-main { padding: 16px 24px 40px; } .site-notice, .site-footer, .site-top-bar { padding-inline: 24px; } [data-slot="sidebar-menu-button"] { min-height: 44px; } }
 @media (min-width: 600px) and (max-width: 1023px) {
   [data-slot="sidebar-gap"] { width: var(--sidebar-width-icon) !important; }
   [data-slot="sidebar"][data-state="expanded"] [data-slot="sidebar-container"] { z-index: 30; box-shadow: var(--popup-shadow); }
 }
 @media (max-width: 599px) {
+  html:has(.mobile-top-bar) { --top-bar-height: 48px; }
   .mobile-top-bar { display: flex; }
   .app-main { padding: 20px 16px 40px; }
+  .site-notice, .site-footer, .site-top-bar { padding-inline: 16px; }
 }
 @media (max-width: 768px), (pointer: coarse) { [data-slot="sidebar"][data-collapsible="icon"] [data-slot="sidebar-menu-button"] { min-width: 44px; } }
 
@@ -337,17 +409,18 @@
 .loading-line.detail { height: 20px; margin-top: 2px; }
 /* The toolbar sits above the list's grid, so it wraps instead of scrolling with wide columns, and stays at the top of the page while the list scrolls. */
 /* The toolbar covers the rows' 12 px bleed, so none peeks out beside it once stuck. */
-.record-toolbar { position: sticky; top: 0; z-index: 10; margin-inline: -12px; padding: 8px 12px; background: var(--background); border-bottom: 1px solid transparent; transition: border-color 120ms; }
+.record-toolbar { position: sticky; top: var(--top-bar-height, 0px); z-index: 10; margin-inline: -12px; padding: 8px 12px; background: var(--background); border-bottom: 1px solid transparent; transition: border-color 120ms; }
 .record-toolbar[data-stuck] { border-bottom-color: var(--divider); }
-.sticky-marker { height: 1px; margin-bottom: -1px; }
+/* The marker leaves the screen where the toolbar sticks: under the page's top bar, where there is one. */
+.sticky-marker { position: relative; top: calc(-1 * var(--top-bar-height, 0px)); height: 1px; margin-bottom: -1px; }
 /*
  * A record list or table that fits the page clips instead of scrolling, so its headings stick under
  * the toolbar. A wider one scrolls inside itself, both ways, no taller than the room below the
  * toolbar, with its headings stuck to its own top.
  */
 .record-home .path-list-grid:not([data-scrolls]) { overflow-x: clip; }
-.record-home .path-list-grid .path-list-header { position: sticky; top: var(--record-toolbar-height, 0px); z-index: 5; background-color: var(--background); }
-.record-home .path-list-grid[data-scrolls] { max-height: calc(100dvh - var(--record-toolbar-height, 0px) - 8px); overflow: auto; }
+.record-home .path-list-grid .path-list-header { position: sticky; top: calc(var(--top-bar-height, 0px) + var(--record-toolbar-height, 0px)); z-index: 5; background-color: var(--background); }
+.record-home .path-list-grid[data-scrolls] { max-height: calc(100dvh - var(--top-bar-height, 0px) - var(--record-toolbar-height, 0px) - 8px); overflow: auto; }
 .record-home .path-list-grid[data-scrolls] .path-list-header { top: 0; }
 .record-message { margin: 12px; padding: 16px; color: var(--secondary-text); }
 /* Group lens: one table for one key or two, the All row first; cells shade by their share of the largest. */
@@ -355,8 +428,8 @@
 .group-section[data-stale] { opacity: 0.6; }
 .group-scroll { overflow-x: auto; border: 1px solid var(--divider); border-radius: 12px; background: var(--surface); }
 .group-scroll:not([data-scrolls]) { overflow-x: clip; }
-.group-scroll thead th { position: sticky; top: var(--record-toolbar-height, 0px); z-index: 2; background: var(--surface); }
-.group-scroll[data-scrolls] { max-height: calc(100dvh - var(--record-toolbar-height, 0px) - 8px); overflow: auto; }
+.group-scroll thead th { position: sticky; top: calc(var(--top-bar-height, 0px) + var(--record-toolbar-height, 0px)); z-index: 2; background: var(--surface); }
+.group-scroll[data-scrolls] { max-height: calc(100dvh - var(--top-bar-height, 0px) - var(--record-toolbar-height, 0px) - 8px); overflow: auto; }
 .group-scroll[data-scrolls] thead th { top: 0; }
 /* Scrolling sideways keeps each row's value in view. */
 .group-scroll[data-scrolls] :is(thead, tbody) th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: inset -1px 0 var(--divider); }
@@ -617,7 +690,7 @@
   .location-body:not([data-about]) > * { grid-row: 1; grid-column: 1; }
   /* The column keeps in view and scrolls on its own; it always holds a control, so the keyboard reaches
      its scroll. Its padding keeps a focus ring at its edge whole. */
-  .location-body:not([data-about]) > .about { display: flex; align-items: stretch; grid-column: 2; position: sticky; top: 16px; max-width: none; max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; margin-inline: -6px; padding: 0 6px 6px; }
+  .location-body:not([data-about]) > .about { display: flex; align-items: stretch; grid-column: 2; position: sticky; top: calc(var(--top-bar-height, 0px) + 16px); max-width: none; max-height: calc(100dvh - var(--top-bar-height, 0px) - 32px); overflow-y: auto; overscroll-behavior: contain; margin-inline: -6px; padding: 0 6px 6px; }
 }
 /* On a phone a folded section shows only its heading and Show all, which counts its rows. */
 @container location (max-width: 599px) {

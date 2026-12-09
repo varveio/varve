@@ -9,7 +9,7 @@ import { withQuery, type RecordSearch } from "../navigation";
 import { utcTime } from "../paths/RelativeTime";
 import { FilterPicker, type FilterStep } from "./FilterPicker";
 import { tokenStep } from "./pills";
-import { ValueRow, type RowKey } from "./RecordShortcuts";
+import { type FeatureKey, ValueRow, type RowKey } from "./RecordShortcuts";
 import type { RecordFilters } from "./model";
 import { fieldTerms, tokenizeQuery, withTerms, type QueryToken } from "./query";
 
@@ -38,7 +38,7 @@ type RecordFilterBarProps = {
   /** The value row's key, absent where the row is not shown, as on a grouped table. */
   rowKey?: RowKey;
   /** Features the row's key on the storage's root, where it can be. */
-  featureRowKey?(key: string): void;
+  featureRowKey?: FeatureKey;
 };
 
 /** machineSummary names the selected machine filter, or its raw URL value when no group matches it. */

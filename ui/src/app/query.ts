@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { machineKeys } from "../api/v1/machines";
 import { APIFailure, whenRefusedReadOnly } from "../api/v1/request";
+import { reportRefusedSave } from "./RefusedSave";
 
 /**
  * retryQuery retries a failed read up to three times, except a 4xx answer: the server has
@@ -23,4 +24,8 @@ export const queryClient = new QueryClient({
 });
 
 // A server refused a request as read-only: the record's read says so again, and the pages follow it.
-whenRefusedReadOnly(() => void queryClient.invalidateQueries({ queryKey: machineKeys.record }));
+// This is the one place a refused write is explained (RefusedSave): no control handles it itself.
+whenRefusedReadOnly((write) => {
+  void queryClient.invalidateQueries({ queryKey: machineKeys.record });
+  return write ? reportRefusedSave() : undefined;
+});

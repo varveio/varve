@@ -21,8 +21,8 @@ varve ui --no-open --insecure-no-auth --listen 127.0.0.1:$UI --allowed-host varv
 waitfor tcp 127.0.0.1:$UI
 env URL=http://127.0.0.1:$UI
 
-exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o page.html -w '%{http_code} %{content_type}\n' $URL/demo/
-stdout '(?-m)\A200 text/html(;[^\n]*)?\n\z'
+exec curl -s --noproxy 127.0.0.1 -H 'Host: varve.example.com' -o page.html -w '%{http_code} %{content_type}' $URL/demo/
+stdout '(?-m)\A200 text/html(;[^\n]*)?\z'
 grep '<meta name="varve-base-path" content="/demo"' page.html
 
 # Every address the page names starts with /demo/. Each is fetched and is

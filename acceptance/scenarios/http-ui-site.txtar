@@ -1,0 +1,70 @@
+# http-ui-site: ui reads the file --site or VARVE_SITE names before it
+# opens a record or binds an address. A file it refuses is a mistake of the
+# command line: exit 2, a message that names the file, and no server. A
+# read-only ui serves the file's content in the answer of /ui/config, under
+# the base path, and puts none of it in the page.
+
+[!exec:curl] skip 'curl speaks to the server'
+
+! varve ui --no-open --site absent.json
+status 2
+empty stdout
+stderr '(?-m)\Aerror: site file absent\.json: [^\n]+\n'
+
+! varve ui --no-open --site unknown-member.json
+status 2
+stderr '(?-m)\Aerror: site file unknown-member\.json: [^\n]*html'
+
+env VARVE_SITE=http-link.json
+! varve ui --no-open
+status 2
+stderr '(?-m)\Aerror: site file http-link\.json: [^\n]*footer\.links\[0\]\.url'
+
+# A read_only member describes a read-only server.
+env VARVE_SITE=site.json
+! varve ui --no-open
+status 2
+stderr '(?-m)\Aerror: [^\n]*read_only[^\n]*--read-only'
+
+# None of them opened a record.
+absent $VARVE_HOME/db/varve.db
+
+# A read-only server opens a record that exists, so one is made first.
+varve storage add s3://example-archive --slug archive --s3-region eu-west-1
+
+freeport UI
+# The server reads the file VARVE_SITE still names.
+varve ui --no-open --read-only --insecure-no-auth --listen 127.0.0.1:$UI --base-path /demo &
+waitfor tcp 127.0.0.1:$UI
+env URL=http://127.0.0.1:$UI
+
+exec curl -s --noproxy 127.0.0.1 -o config.json -w '%{http_code}' $URL/demo/ui/config
+stdout '(?-m)\A200\z'
+exec jq -e --slurpfile want site.json '.auth_required == false and .site == $want[0]' config.json
+
+# The file's markup is text in that answer and no part of the page.
+exec curl -s --noproxy 127.0.0.1 -o page.html -w '%{http_code}' $URL/demo/
+stdout '(?-m)\A200\z'
+! grep 'Example' page.html
+
+interrupt
+[!windows] status 0
+empty stdout
+
+-- site.json --
+{
+  "notice": {
+    "text": "A public, read-only copy of <b>Example</b> data.",
+    "links": [ { "label": "About this copy", "url": "https://example.org/about" } ],
+    "button": { "label": "Run your own", "url": "https://example.org/install" }
+  },
+  "footer": {
+    "text": "Hosted by Example Lab.",
+    "links": [ { "label": "Source data", "url": "https://example.org/data?set=1#files" } ]
+  },
+  "read_only": { "controls": "show", "save_message": "This copy is read-only, so your change was not saved." }
+}
+-- unknown-member.json --
+{ "notice": { "text": "A public copy.", "html": "<b>bold</b>" } }
+-- http-link.json --
+{ "footer": { "links": [ { "label": "Terms", "url": "http://example.org/terms" } ] } }

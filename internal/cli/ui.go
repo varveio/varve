@@ -15,6 +15,7 @@ import (
 
 func (a *app) newUICommand(run func(context.Context, io.Writer, ui.Options, bool) error) *cobra.Command {
 	var uiOptions ui.Options
+	var siteFile string
 	command := &cobra.Command{
 		Use:   "ui",
 		Short: "Open the record in a browser",
@@ -24,6 +25,20 @@ func (a *app) newUICommand(run func(context.Context, io.Writer, ui.Options, bool
 			// --listen is rejected rather than silently taking the default and its fallback.
 			if command.Flags().Changed("listen") && uiOptions.ListenAddress == "" {
 				return mistake("UI listen address must be host:port")
+			}
+			// The site file is read here, before a record is opened or a port
+			// is bound: a file the server refuses starts nothing.
+			if !command.Flags().Changed("site") {
+				siteFile = a.env.get("VARVE_SITE")
+			} else if siteFile == "" {
+				return mistake("--site needs FILE")
+			}
+			if siteFile != "" {
+				site, err := ui.LoadSite(siteFile)
+				if err != nil {
+					return mistake(err.Error())
+				}
+				uiOptions.Site = site
 			}
 			if err := uiOptions.Validate(); err != nil {
 				return mistake(err.Error())
@@ -56,6 +71,7 @@ func (a *app) newUICommand(run func(context.Context, io.Writer, ui.Options, bool
 	command.Flags().StringVar(&uiOptions.BasePath, "base-path", "", "serve the UI under this /PREFIX, for a proxy that passes the path through")
 	command.Flags().BoolVar(&uiOptions.NoOpen, "no-open", false, "print the launch URL without opening a browser")
 	command.Flags().BoolVar(&uiOptions.ReadOnly, "read-only", false, "serve the local record read-only")
+	stringFlag(command, &siteFile, "site", "", "FILE", "read the notice, the footer and the read-only presentation from this JSON file")
 	command.Flags().BoolVar(&uiOptions.NoAuth, "insecure-no-auth", false, "disable UI launch and session authentication")
 
 	return command

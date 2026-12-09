@@ -68,9 +68,12 @@ type handler struct {
 	// compressed is route, gzipped for a client that accepts it where the
 	// answer is of a kind and size worth it.
 	compressed http.Handler
+	// site is the content of the site file, or nil without one: the server
+	// sets it. It is served in the answer of /ui/config.
+	site *Site
 }
 
-func newHandler(assets fs.FS, api http.Handler, hosts loopback.HostMatcher, basePath, bootstrap, session string, expires time.Time, now func() time.Time, authRequired bool) http.Handler {
+func newHandler(assets fs.FS, api http.Handler, hosts loopback.HostMatcher, basePath, bootstrap, session string, expires time.Time, now func() time.Time, authRequired bool) *handler {
 	handler := &handler{
 		assets:       assets,
 		api:          api,
@@ -204,6 +207,12 @@ func (handler *handler) serveHealth(response http.ResponseWriter, request *http.
 	handler.writeJSON(response, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// uiConfig is the answer of /ui/config.
+type uiConfig struct {
+	AuthRequired bool  `json:"auth_required"`
+	Site         *Site `json:"site,omitempty"`
+}
+
 func (handler *handler) serveConfig(response http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet {
 		response.Header().Set("Allow", http.MethodGet)
@@ -211,7 +220,7 @@ func (handler *handler) serveConfig(response http.ResponseWriter, request *http.
 		return
 	}
 
-	handler.writeJSON(response, http.StatusOK, map[string]bool{"auth_required": handler.authRequired})
+	handler.writeJSON(response, http.StatusOK, uiConfig{AuthRequired: handler.authRequired, Site: handler.site})
 }
 
 func (handler *handler) exchange(response http.ResponseWriter, request *http.Request) {

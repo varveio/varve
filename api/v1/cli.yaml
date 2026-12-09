@@ -2316,6 +2316,12 @@ commands:
       path, which the proxy must pass through. --listen takes an address
       that is not loopback only with --read-only and --allowed-host;
       Varve serves plain HTTP, so end TLS in front of it.
+
+      With --site, whoever hosts the instance gives it a notice above
+      every page and a footer under it, as plain text and https links
+      in a JSON file. On a read-only server the file can also show the
+      editing controls: each edit is still refused, and the browser
+      says that nothing is kept.
     flags:
       - name: listen
         value: HOST:PORT
@@ -2331,12 +2337,16 @@ commands:
         help: Print the launch URL on standard error without opening a browser
       - name: read-only
         help: Serve the local record read-only. Nothing in it can be changed, and no storage is read
+      - name: site
+        value: FILE
+        help: Read the instance's notice, footer and read-only presentation from this JSON file
       - name: insecure-no-auth
         help: Skip the launch token and session checks. Anyone who reaches the port can read and edit the record
     examples:
       - varve ui
       - varve ui --no-open
       - varve ui --read-only --insecure-no-auth --no-open --listen 0.0.0.0:8080 --allowed-host varve.example.com --base-path /demo
+      - varve ui --read-only --insecure-no-auth --no-open --site site.json
 
   - name: completion
     group: other
@@ -2909,6 +2919,10 @@ environment:
     help: |-
       Hosts a plain http:// endpoint may name,
       separated by commas: --allow-http-host.
+  - name: VARVE_SITE
+    flag: site
+    reads: 'Read by `varve ui` alone. [The site file](spec/cli/commands/ui.md#the-site-file).'
+    help: 'The site file of varve ui: --site.'
   - name: VARVE_OUTPUT
     flag: output
     reads: 'A value the command does not take, or no format at all, is read as `table`.'

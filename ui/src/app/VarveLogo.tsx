@@ -1,5 +1,5 @@
 
-/** VarveLogo renders the local outlined lockup, or the chevron mark alone, with scheme-aware strokes. */
+/** VarveLogo renders the local outlined lockup, or the chevron mark alone, with scheme-aware strokes. Its height is the style's, 20 px unless a bar says otherwise, and its width follows. */
 export function VarveLogo({ markOnly = false }: { markOnly?: boolean }) {
   return <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -7,7 +7,6 @@ export function VarveLogo({ markOnly = false }: { markOnly?: boolean }) {
     aria-hidden="true"
     focusable="false"
     className="varve-logo"
-    style={{ width: markOnly ? 32 : 98 }}
   >
     <g transform="translate(0,4)" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3.4">
       <path className="mark-start" d="M8 15 L32 28 L56 15" />

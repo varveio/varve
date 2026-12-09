@@ -7,7 +7,7 @@ import { LoadingRegion, Notice } from "../components/ui/region";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { resourceHref, type RecordSearch } from "../navigation";
 import { tagField, valuesTerm } from "../record/query";
-import { useCanWrite } from "../app/access";
+import { useCanEdit } from "../app/access";
 import { useAddTag } from "../paths/addTag";
 import { keyOrder } from "../record/keyOrder";
 import { pathFilter, type PathGroupValue } from "../record/model";
@@ -120,7 +120,7 @@ function TagBlock({ group, hrefs, kind, measure, tagKey }: { group: TagGroup; hr
  */
 function NoTags({ hrefs }: { hrefs: Hrefs }) {
   const addTag = useAddTag();
-  const canTag = useCanWrite();
+  const canTag = useCanEdit();
 
   return <>
     <p className="secondary">No tags on the registered paths below here yet.</p>

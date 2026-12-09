@@ -1,4 +1,5 @@
 import { withBase } from "../basePath";
+import { setSite, type Site } from "./site";
 
 const sessionStorageKey = "varve.ui.session";
 const sessionHeaderName = "X-Varve-UI-Session";
@@ -17,8 +18,10 @@ type SessionEnvironment = {
   write(token: string): void;
 };
 
+/** UIConfig is the answer of `/ui/config`: whether the page needs a session, and the site file's content. */
 type UIConfig = {
   auth_required: boolean;
+  site?: Site;
 };
 
 function browserEnvironment(): SessionEnvironment {
@@ -70,6 +73,7 @@ export async function initializeSession(
   if (!response.ok || typeof config.auth_required !== "boolean") {
     throw new Error("The UI configuration is unavailable. Restart varve ui.");
   }
+  setSite(config.site ?? {});
   if (!config.auth_required) {
     activeToken = "";
     return;
