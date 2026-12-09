@@ -109,7 +109,7 @@ export function pathSelector(kind: "filesystem" | "bucket", address: StorageAddr
 export function CopySelector({ label, value }: { label?: string; value: string }) {
   const [copied, setCopied] = useState(false);
   const name = label ?? `Copy ${value}`;
-  return <Button variant="ghost" size="icon-xs" className="copy-selector" aria-label={name} title={copied ? "Copied" : name} onBlur={() => setCopied(false)} onClick={() => { void copyText(value).then(() => setCopied(true), () => undefined); }}>
+  return <Button variant="ghost" size="icon-xs" className="copy-selector" data-copied={copied || undefined} aria-label={name} title={copied ? "Copied" : name} onBlur={() => setCopied(false)} onClick={() => { void copyText(value).then(() => setCopied(true), () => undefined); }}>
     {copied ? <Check /> : <Copy />}
   </Button>;
 }

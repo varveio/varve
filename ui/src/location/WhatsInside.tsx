@@ -1,0 +1,287 @@
+import type { UseQueryResult } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
+import { Fragment, type ReactNode, useId, useState } from "react";
+import type { components } from "../api/v1.gen";
+import { vocabulary } from "../api/vocabulary.gen";
+import { APIFailure, get, route } from "../api/v1/request";
+import { AppError } from "../app/App";
+import type { PathUsage } from "../api/v1/usage";
+import { LocationLink } from "../components/LocationLink";
+import { CopySelector, pathSelector } from "../components/PathRowParts";
+import { Skeleton } from "../components/ui/skeleton";
+import type { StorageResource } from "../explorer/StorageExplorer";
+import { outsideInventoryScope, scopeAddress } from "../inventories/scope";
+import { varveCommand } from "../lib/command";
+import { resourceHref } from "../navigation";
+import { isBigOverview } from "../overview/analysis";
+import { amount, type Amount, fieldLines, filesText, type FoldersView, type LayoutGroup, type LayoutsView, plainWords, share, sizeText, summaryView, titleParts } from "../overview/layoutNotation";
+import { RelativeTime } from "../paths/RelativeTime";
+import { linkAddress, rowAddress } from "../storage/addresses";
+
+type FilePatternSummary = components["schemas"]["FilePatternSummary"];
+type StorageKind = "filesystem" | "bucket";
+
+/** CAP_SENTENCES say what a limit the answer met (`caps`) left out. */
+const CAP_SENTENCES: Record<string, string> = {
+  depth_limit: vocabulary["depth-limit"].sentence,
+  field_limit: vocabulary["field-limit"].sentence,
+  key_length: vocabulary["key-length"].sentence,
+};
+
+/** FIRST_LINES is how many lines a table shows before its "Show all". */
+const FIRST_LINES = 8;
+
+/** filePatternsQuery reads a path's summary (`getFilePatterns`) from the inventory `inventoryID`, which its key names. */
+export function filePatternsQuery(storageID: string, path: string, inventoryID: string | null | undefined) {
+  return {
+    queryKey: ["file-patterns", storageID, path, inventoryID] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => get<FilePatternSummary>(route`/storage/${storageID}/file-patterns`, { path }, signal),
+    retry: false,
+  };
+}
+
+/**
+ * ownSplit divides what a path holds between the registered paths below it and the rest, where
+ * the usage read already says so: for a path that is not registered, the files no registered path
+ * holds (`unregistered`); for a registered one, its own figure when it is among the few the read
+ * names (`registered`). Undefined where the read does not say, or where nothing is registered below.
+ */
+export function ownSplit(usage: PathUsage, onDisk: boolean, selfRegistered: boolean): { below: Amount; here: Amount } | undefined {
+  const total = amount(usage.subtree, onDisk);
+  const self = usage.registered.find((path) => path.path === usage.path);
+  const here = self ? amount(self.own, onDisk) : !selfRegistered && usage.registered.length > 0 ? amount(usage.unregistered, onDisk) : undefined;
+  if (!here || here.files >= total.files) return undefined;
+
+  return { here, below: { files: total.files - here.files, bytes: total.bytes === null || here.bytes === null ? null : total.bytes - here.bytes } };
+}
+
+/**
+ * WhatsInside is Varve's answer about what a folder or key prefix holds, the answer `varve summary`
+ * prints, at the head of Inside: the layouts its file names repeat, with the files and bytes each
+ * holds, or the sentence that no layout sums the folder up, and its largest files. The folders
+ * directly under the path and the files directly in it are the list under this card, so the card
+ * leaves them out. It names the command that prints the same. It reads the inventory in use, and
+ * says so plainly where there is none, where the inventory does not cover the path, where the
+ * path holds more files than a summary reads, and where reading took too long.
+ */
+export function WhatsInside({ kind, offered, patterns, relativePath, resource, selfRegistered, usage }: {
+  kind: StorageKind;
+  /** offered says the server looks for layouts (its `file-patterns` feature). */
+  offered: boolean;
+  /** patterns is the path's summary read (filePatternsQuery), which the page asks beside its usage and its listing. */
+  patterns: UseQueryResult<FilePatternSummary>;
+  relativePath: string;
+  resource: StorageResource;
+  /** selfRegistered says the path is itself a registered path; undefined until its own read answers. */
+  selfRegistered: boolean | undefined;
+  /** usage is the path's usage read (pageQuery). */
+  usage: UseQueryResult<PathUsage>;
+}) {
+  const onDisk = kind === "filesystem";
+  // An answer without its figures is no answer.
+  const counted = usage.data?.subtree ? usage.data : undefined;
+  const big = isBigOverview(counted);
+  const target = pathSelector(kind, rowAddress(resource, relativePath), relativePath, resource.id);
+
+  const folderPath = (name: string) => kind === "filesystem" ? [relativePath, name].filter(Boolean).join("/") : `${relativePath}${name}/`;
+  const folderHref = (name: string) => resourceHref(kind, linkAddress(resource, folderPath(name)), folderPath(name));
+
+  const outside = outsideInventoryScope(usage.error, resource.id) ?? outsideInventoryScope(patterns.error, resource.id);
+  const limit = patterns.error instanceof APIFailure && (patterns.error.code === "FILE_PATTERNS_TIME_LIMIT" || patterns.error.code === "FILE_PATTERNS_ROW_LIMIT") ? patterns.error : undefined;
+  // The command that prints this answer: the folders by size where a summary reads too many files.
+  const command = varveCommand([big || limit?.code === "FILE_PATTERNS_ROW_LIMIT" ? "du" : "summary", target]);
+
+  // A summary of another inventory than the one the usage counts is not this page's: it waits for its own.
+  const summary = patterns.data && (!counted || patterns.data.inventory_id === counted.inventory_id) ? patterns.data : undefined;
+  const failed = patterns.error && !limit ? patterns.error : !summary && !counted ? usage.error : undefined;
+
+  let body: ReactNode;
+  if (outside !== null) {
+    body = <p className="inside-lead">The inventory in use covers <code>{scopeAddress(kind, resource, outside)}</code> only, and this path is outside it.</p>;
+  } else if (summary && !big) {
+    const view = summaryView(summary, onDisk);
+    body = <>
+      {summary.coverage === "truncated" && counted?.unread_entries_only == null && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
+      {view.view === "empty" && <p className="inside-lead">No files here.</p>}
+      {view.view === "layouts" && <Layouts ambiguous={summary.caps.includes("ambiguous_title")} folderHref={folderHref} onDisk={onDisk} view={view} total={view.total} />}
+      {view.view === "folders" && <>
+        <p className="inside-lead"><Figure>{view.found === 0
+          ? "No layout repeats here."
+          : `${view.found === 1 ? "1 layout repeats" : `${view.found} layouts repeat`} here, holding ${share(view.covered.files, view.total.files)} of the files and ${share(view.covered.bytes, view.total.bytes)} of the bytes: too little to sum this folder up.`}</Figure>
+          {" "}<span className="inside-aside">{view.allDirect ? "Its files are listed below."
+            : view.direct && view.direct.bytes !== null && view.total.bytes !== null && view.direct.bytes > view.total.bytes - view.direct.bytes
+            ? `${sizeText(view.direct.bytes)} of its ${sizeText(view.total.bytes)} is in files directly in this folder.`
+            : "Its folders and files are listed below. Open a folder to browse into it."}</span></p>
+        <Folders view={view} />
+      </>}
+      {view.view === "layouts" && summary.caps.some((cap) => Object.hasOwn(CAP_SENTENCES, cap)) && <div className="inside-foot">
+        {summary.caps.flatMap((cap) => Object.hasOwn(CAP_SENTENCES, cap) ? [<p key={cap}>{CAP_SENTENCES[cap]}</p>] : [])}
+      </div>}
+      <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />
+    </>;
+  } else if (big || limit || (!offered && counted)) {
+    body = <>
+      <p className="inside-lead">
+        {limit?.code === "FILE_PATTERNS_TIME_LIMIT"
+          ? `Reading this folder took longer than ${String(limit.body.details.limit_seconds ?? 30)} seconds, so no layouts are shown.`
+          : limit ? `This folder holds more than the ${Number(limit.body.details.limit_rows ?? 1_000_000).toLocaleString("en-US")} entries a summary reads, so no layouts are looked for. Open a folder to see its layouts.`
+          : big && counted ? <><Figure>{filesText(counted.subtree.file_count ?? 0)}</Figure> here, more than the 1,000,000 a summary reads, so no layouts are looked for. Open a folder to see its layouts.</>
+          : "This server does not look for layouts."}
+        {" "}<span className="inside-aside">Its folders are listed below.</span>
+      </p>
+      <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />
+    </>;
+  } else if (failed) {
+    body = <AppError error={failed} />;
+  } else {
+    body = <InsideSkeleton />;
+  }
+
+  return <section aria-label="What’s inside" className="inside">
+    <div className="inside-card panel">
+      {outside === null && <div className="inside-command" data-reveal>
+        <code title={command}><span aria-hidden className="inside-prompt">$ </span>{command}</code>
+        {(patterns.data ?? counted) && <span className="inside-source">inventory of <RelativeTime value={(patterns.data ?? counted)!.observed_at} /></span>}
+        <CopySelector label="Copy command" value={command} />
+      </div>}
+      <div className="inside-body">{body}</div>
+    </div>
+  </section>;
+}
+
+function Figure({ children }: { children: ReactNode }) {
+  return <span className="inside-figure">{children}</span>;
+}
+
+/** InsideSkeleton holds the answer's place while it is read, which can take seconds under a big folder. */
+function InsideSkeleton() {
+  return <div aria-label="Reading what is inside" className="inside-skeleton" role="status">
+    <Skeleton className="inside-skeleton-lead" />
+    {[72, 88, 64, 80].map((width) => <Skeleton className="inside-skeleton-row" key={width} style={{ width: `${width}%` }} />)}
+    <span className="inside-note">Reading the inventory…</span>
+  </div>;
+}
+
+/** Title is a layout's title in monospace, breaking after a `/`, each brace tinted. */
+function Title({ title }: { title: string }) {
+  return <>{titleParts(title).map((part, index) => part.brace
+    ? <span className="inside-brace" key={index}>{part.text}</span>
+    : <Fragment key={index}>{part.text.split("/").map((piece, at, pieces) => <Fragment key={at}>{piece}{at < pieces.length - 1 && <>/<wbr /></>}</Fragment>)}</Fragment>)}</>;
+}
+
+/** Layouts is the layouts view: the sentence of what all layouts hold, the table, the smaller layouts, and what is outside. */
+function Layouts({ ambiguous, folderHref, onDisk, total, view }: {
+  /** ambiguous says some layouts would read the same and one of them was shown, which the CLI says with `--all` alone: a footnote of the smaller layouts, once they are shown. */
+  ambiguous: boolean;
+  /** folderHref addresses a folder directly under the path. */
+  folderHref(name: string): string;
+  onDisk: boolean;
+  total: Amount;
+  view: LayoutsView;
+}) {
+  const [all, setAll] = useState(false);
+  const [smaller, setSmaller] = useState(false);
+  const lines = [...view.shown, ...(smaller ? view.smaller : [])];
+  const shown = all || smaller ? lines : lines.slice(0, FIRST_LINES);
+
+  return <>
+    <p className="inside-lead">
+      <Figure>{view.count === 1 ? "1 layout holds" : `${view.count} layouts hold`} {filesText(view.covered.files)}</Figure> ({share(view.covered.files, total.files)})
+      {view.covered.bytes !== null && <> · <Figure>{sizeText(view.covered.bytes)}</Figure> ({share(view.covered.bytes, total.bytes)})</>}
+      <span className="inside-aside"> · from {view.sampled.toLocaleString("en-US")} sampled names</span>
+    </p>
+    <table aria-label="Layouts" className="inside-table">
+      <thead>
+        <tr><th className="inside-number" scope="col">Files</th><th className="inside-number" scope="col">{onDisk ? "On disk" : "Size"}</th><th className="inside-layout-head" scope="col">Layout</th></tr>
+      </thead>
+      <tbody>
+        {shown.map((group) => <LayoutRow group={group} key={group.rows[0].template} />)}
+      </tbody>
+    </table>
+    {!smaller && lines.length > FIRST_LINES && <button className="inside-more" onClick={() => setAll(!all)} type="button">{all ? "Show fewer layouts" : `Show all ${lines.length} layouts`}</button>}
+    <div className="inside-foot">
+      {view.smaller.length > 0 && <p>
+        + {view.smaller.length} smaller {view.smaller.length === 1 ? "layout" : "layouts"} · {filesText(view.smallerAmount.files)} · {sizeText(view.smallerAmount.bytes)}
+        {view.morePast !== undefined && ` · more past the limit of ${view.morePast}`}
+        {" · "}<button aria-expanded={smaller} className="inside-inline" onClick={() => setSmaller(!smaller)} type="button">{smaller ? "hide them" : "show them"}</button>
+      </p>}
+      <p>
+        Outside {view.count === 1 ? "the layout" : `all ${view.count} layouts`}: {filesText(view.outside.files)} · {sizeText(view.outside.bytes)}
+        {view.outsideUnnamed > 0 && ` · ${view.outsideUnnamed.toLocaleString("en-US")} empty, invalid or folder-marker ${view.outsideUnnamed === 1 ? "name" : "names"}`}
+        {view.branches.length > 0 && <> · largest share in {view.branches.map((branch, index) => <Fragment key={branch.name}>
+          {index > 0 && ", "}<LocationLink className="inside-folder font-mono" href={folderHref(branch.name)}>{branch.name}/</LocationLink> ({sizeText(branch.bytes)})
+        </Fragment>)}</>}
+      </p>
+      {view.dominant && <p>One file is {share(view.dominant.bytes, total.bytes)} of the bytes: <span className="font-mono inside-path">{view.dominant.path}</span> ({sizeText(view.dominant.bytes)})</p>}
+      {view.example && <p>e.g. <span className="font-mono inside-path">{view.example}</span></p>}
+      {ambiguous && smaller && <p className="inside-footnote">{vocabulary["ambiguous-title"].sentence}</p>}
+    </div>
+  </>;
+}
+
+/** LayoutRow is one line of the layouts table; it opens on its varying parts, as `--fields` profiles them, and its example files. */
+function LayoutRow({ group }: { group: LayoutGroup }) {
+  const [open, setOpen] = useState(false);
+  const detailsID = useId();
+
+  return <>
+    <tr className="inside-row" data-open={open || undefined}>
+      <td className="inside-number">{group.amount.files.toLocaleString("en-US")}</td>
+      <td className="inside-number">{sizeText(group.amount.bytes)}</td>
+      <td>
+        <button aria-controls={detailsID} aria-expanded={open} aria-label={group.title} className="inside-layout font-mono" onClick={() => setOpen(!open)} title={open ? "Hide its values and examples" : "Show its values and examples"} type="button">
+          <ChevronRight aria-hidden /><span><Title title={group.title} /></span>
+        </button>
+        {plainWords(group.title) && <p className="inside-members inside-plain">{plainWords(group.title)}</p>}
+        {group.members.length > 0 && <p className="inside-members">{group.members.map((member, index) => <Fragment key={member.suffix}>
+          {index > 0 && " | "}<span className="font-mono">{member.suffix}</span> {filesText(member.amount.files)} · {sizeText(member.amount.bytes)}
+        </Fragment>)}</p>}
+      </td>
+    </tr>
+    {open && <tr className="inside-details" id={detailsID}>
+      <td colSpan={2} />
+      <td>
+        {group.rows.map((row, index) => {
+          const fields = fieldLines(row);
+          return <div className="inside-detail" key={row.template}>
+            {group.members.length > 0 && <p className="inside-detail-head">in the <span className="font-mono">{group.members[index].suffix}</span> files</p>}
+            {fields.length > 0 && <dl className="inside-fields">
+              {fields.map((field, at) => <div key={at}>
+                <dt><span className="inside-brace font-mono" title={field.detail.includes("every one of") ? vocabulary["range-complete"].sentence : undefined}>{field.brace}</span></dt>
+                <dd>
+                  <span className="inside-kind">{field.kind}</span> {field.detail}
+                  {field.values.length > 0 && <> · commonest {field.values.map((value, n) => <Fragment key={value.value}>{n > 0 && ", "}<span className="font-mono inside-path">{value.value}</span> ({filesText(value.files)})</Fragment>)}</>}
+                </dd>
+              </div>)}
+            </dl>}
+            <ul aria-label="Example files" className="inside-examples">
+              {row.examples.map((example) => <li className="font-mono inside-path" key={example}>{example}</li>)}
+            </ul>
+          </div>;
+        })}
+      </td>
+    </tr>}
+  </>;
+}
+
+/** Folders is what the folders view says that the list under the card does not: that every file is directly here, and the largest files. */
+function Folders({ view }: { view: FoldersView }) {
+  return <div className="inside-foot">
+    {view.allDirect && view.direct && <p>All {filesText(view.direct.files)} {view.direct.files === 1 ? "is" : "are"} directly in this folder, in no folder under it.</p>}
+    {view.largest.length > 0 && <p>Largest files: {view.largest.map((file, index) => <Fragment key={file.path}>
+      {index > 0 && ", "}<span className="font-mono inside-path">{file.path}</span> ({sizeText(file.bytes)})
+    </Fragment>)}</p>}
+  </div>;
+}
+
+/** OwnSplit says how much of the path its registered paths below hold and how much is under none of them. */
+function OwnSplit({ onDisk, selfRegistered, usage }: { onDisk: boolean; selfRegistered: boolean | undefined; usage: PathUsage | undefined }) {
+  const split = usage && selfRegistered !== undefined ? ownSplit(usage, onDisk, selfRegistered) : undefined;
+  if (!split) return null;
+
+  return <p className="inside-foot inside-split">
+    In registered paths below: <Figure>{filesText(split.below.files)}</Figure> · {sizeText(split.below.bytes)}
+    <span aria-hidden> — </span>
+    in none of them: <Figure>{filesText(split.here.files)}</Figure> · {sizeText(split.here.bytes)}
+  </p>;
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import golden from "../../../api/v1/spec/api/filter-query.golden.json";
 import fileGolden from "../../../api/v1/spec/api/usage-query.golden.json";
-import { BUILTINS, fieldValues, hasMissing, orItems, quoteValue, queryReady, queryWords, sizeBytes, sizeText, tagField, termValues, tokenizeQuery, utf16Offset, valuesTerm, withFieldTerms, withFieldValues, withMissing, withoutField, withoutToken, withTerms } from "./query";
+import { BUILTINS, fieldValues, hasMissing, orItems, quoteValue, queryReady, queryWords, sizeBytes, sizeText, syntaxHint, tagField, termValues, tokenizeQuery, utf16Offset, valuesTerm, withFieldTerms, withFieldValues, withMissing, withoutField, withoutToken, withTerms } from "./query";
 
 type GoldenRow = { query: string; tokens?: Array<{ start: number; end: number; kind: string; field?: string; negated?: boolean }>; error?: { start: number; end: number } };
 
@@ -208,4 +208,12 @@ describe("tagField", () => {
     expect(tagField("file-size")).toBe('"file-size"');
     expect(tagField("team.owner")).toBe("team.owner");
   });
+});
+
+it("rewrites a comparison written as other languages write it, and leaves this language's own alone", () => {
+  expect(syntaxHint("pipeline=sigma")).toBe("pipeline:sigma");
+  expect(syntaxHint("status == failed sigma")).toBe("status:failed sigma");
+  expect(syntaxHint("cost > 50")).toBe("cost:>50");
+  expect(syntaxHint('owner = "Ana Diaz" size>=1GiB')).toBe('owner:"Ana Diaz" size:>=1GiB');
+  for (const query of ["env:prod size:>10GiB", "@task.exit-code:137", "sigma", 'note:"a = b"', ""]) expect(syntaxHint(query)).toBeUndefined();
 });

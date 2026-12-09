@@ -1,6 +1,7 @@
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
-import { useId, type ReactNode } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import type { Measure as Counted } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
 import { APPARENT_SIZE, ON_DISK, sizeFacts } from "../paths/metrics";
@@ -188,8 +189,40 @@ export function Columns({ axis, bands, basis, bound = false, kind, label, measur
 /** PanelToggle controls a panel whose content can be opened or closed. */
 export type PanelToggle = { open: boolean; toggle(): void };
 
-/** Panel is one bounded dashboard region: its heading, an optional control beside it, and its content. */
+/**
+ * PanelFolds, where a page provides it, folds every Panel inside to one row: its title and one
+ * line that sums it up, by the panel's `id`, which opens the panel in place. A page that provides
+ * none shows its panels open.
+ */
+export const PanelFolds = createContext<Record<string, ReactNode> | undefined>(undefined);
+
+/**
+ * Panel is one bounded dashboard region: its heading, an optional control beside it, and its
+ * content. With a `toggle` its heading opens and closes it, and closed it says that it is read
+ * when opened, so it is never an empty box. Folded (PanelFolds), it is one row until opened; its
+ * `toggle` then follows the row, so what it reads on opening is read then.
+ */
 export function Panel({ children, control, id, span, testID, title, toggle }: { children: ReactNode; control?: ReactNode; id: string; span?: 8 | 12; testID?: string; title: string; toggle?: PanelToggle }) {
+  const folds = useContext(PanelFolds);
+  const [unfolded, setUnfolded] = useState(false);
+
+  if (folds) {
+    const open = toggle ? toggle.open : unfolded;
+    return <section aria-label={title} className="overview-fold" data-open={open || undefined} data-testid={testID} id={id}>
+      <h2 className="overview-fold-head">
+        <button aria-expanded={open} className="overview-fold-toggle" onClick={toggle ? toggle.toggle : () => setUnfolded(!unfolded)} type="button">
+          {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+          <span className="overview-fold-title">{title}</span>
+          {folds[id] && <span className="overview-fold-summary">{folds[id]}</span>}
+        </button>
+      </h2>
+      {open && <div className="overview-fold-body">
+        {control && <div className="overview-fold-control">{control}</div>}
+        {children}
+      </div>}
+    </section>;
+  }
+
   return <section aria-label={title} className="panel overview-panel" data-span={span} data-testid={testID} id={id}>
     <div className="overview-panel-head">
       <h2 className="section-title">{toggle
@@ -197,6 +230,7 @@ export function Panel({ children, control, id, span, testID, title, toggle }: { 
         : title}</h2>
       {(!toggle || toggle.open) && control}
     </div>
+    {toggle && !toggle.open && <p className="overview-note">Read when opened: there are too many files here to count this with the rest.</p>}
     {(!toggle || toggle.open) && children}
   </section>;
 }

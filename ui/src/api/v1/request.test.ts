@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { establishSession, resetSessionForTest, whenSessionEnds } from "../session";
 import { getPath, type Path } from "./paths";
-import { APIFailure, every, getConnectionState, lookupHandle, route, type ErrorBody } from "./request";
+import { APIFailure, every, getConnectionState, lookupHandle, route, TOO_MANY_REQUESTS, type ErrorBody } from "./request";
 
 beforeEach(() => resetSessionForTest());
 afterEach(() => vi.unstubAllGlobals());
@@ -181,4 +181,16 @@ it("looks up a slug whose end resembles an ID, and an ID only by a lookup of its
   expect(lookupHandle("storage", "FS_D6JC2S8FCTC5G3P2M7G0")).toBe("fs_d6jc2s8fctc5g3p2m7g0");
   expect(lookupHandle("machine", "fs_d6jc2s8fctc5g3p2m7g0")).toBeNull();
   expect(lookupHandle("storage", "zz_00000000000000000000")).toBeNull();
+});
+
+it("reads a 429 as a plain request to slow down, whatever its body, with the wait its Retry-After asks for, and as contact", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("<html><body>429 Too Many Requests</body></html>", { status: 429, headers: { "content-type": "text/html" } })));
+  const plain = await failureOf(getPath("work", ""));
+  expect([plain.status, plain.message, plain.body.details]).toEqual([429, TOO_MANY_REQUESTS, {}]);
+  // The server was reached: the page is not offline.
+  expect(getConnectionState()).not.toBe("offline");
+
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("slow down", { status: 429, headers: { "retry-after": "2" } })));
+  const timed = await failureOf(getPath("work", ""));
+  expect([timed.message, timed.body.details]).toEqual([TOO_MANY_REQUESTS, { retry_after_seconds: 2 }]);
 });

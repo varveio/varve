@@ -14,7 +14,7 @@ import { TooltipProvider } from "./ui/tooltip";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const display: ListDisplay = { descriptions: true, kindTag: true, project: true, showTags: true, apparentSize: false, kind: true, registered: true, modified: false, refreshed: false };
+const display: ListDisplay = { descriptions: true, kindTag: true, project: true, showTags: true, apparentSize: false, kind: true, registered: true, modified: false, refreshed: false, files: true, cost: true, listedModified: true };
 const path = "reports/space #?%/résumé.csv";
 const href = resourceHref("filesystem", "work", path, { view: "files", q: "project:\"a & b\"" });
 

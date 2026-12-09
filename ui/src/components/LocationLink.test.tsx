@@ -17,7 +17,7 @@ function renderLink(href: string, current = "/") {
 }
 
 it("does not announce an ancestor or partial-search link as the current page", async () => {
-  renderLink("/", "/?view=files");
+  renderLink("/", "/?view=inside");
   const link = await screen.findByRole("link", { name: "Open the place" });
   expect(link.hasAttribute("aria-current")).toBe(false);
 });

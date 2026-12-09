@@ -160,11 +160,20 @@ export function addressedFilesystem(pathname: string, lists: StorageLists): Mach
   }
 }
 
+/** namedBelow names a path below a storage by its last component before the storage, `runs/ · archive`; a storage's root is the storage alone. */
+function namedBelow(pathname: string, storage: string) {
+  const below = pathname.split("/").slice(3).filter(Boolean).at(-1);
+  if (below === undefined) return storage;
+
+  try { return `${decodeURIComponent(below)}${pathname.endsWith("/") ? "/" : ""} · ${storage}`; } catch { return storage; }
+}
+
 /**
  * addressTitle names a `/s/…` address the way its page shows it, from the same raw path the page
  * reads: a machine's name for its page, `machine › /path` for any other address on a machine, and
  * for a Filesystem's ID when that machine address leads back to the same row; otherwise the first
- * segment as written. It is undefined for an address it cannot read.
+ * segment as written, after the path's last component where the address is below the storage's
+ * root. It is undefined for an address it cannot read.
  */
 export function addressTitle(pathname: string, lists: StorageLists): string | undefined {
   const raw = pathname.split("/")[2];
@@ -181,7 +190,7 @@ export function addressTitle(pathname: string, lists: StorageLists): string | un
   }
 
   const opened = addressedFilesystem(pathname, lists);
-  if (!opened || opened.filesystem.slug !== null) return segment;
+  if (!opened || opened.filesystem.slug !== null) return namedBelow(pathname, segment);
 
   const named = { filesystems: lists.filesystems, id: opened.filesystem.id, mountedAt: filesystemMountedAt(opened.filesystem), slug: null };
   const address = rowAddress(named, opened.relativePath);

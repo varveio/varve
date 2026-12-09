@@ -141,7 +141,8 @@ export type FormattedValue = { text: string; title?: string; numeric: boolean; h
 const grouped = (value: number, digits: number) => value.toLocaleString("en-US", { maximumFractionDigits: digits });
 
 function numberValue(value: number, unit: Unit | undefined): FormattedValue {
-  const exact = grouped(value, 20);
+  // Fifteen significant digits: a sum of stored figures shows none of the noise floating point adds.
+  const exact = grouped(Number(value.toPrecision(15)), 20);
   const shown = (text: string, title = exact): FormattedValue => ({ text, title, numeric: true });
   switch (unit) {
     case "bytes": return shown(formatBytes(value), `${exact} bytes`);
@@ -184,7 +185,7 @@ export function formatAttribute(key: string, value: unknown, resolver?: LinkReso
   const web = webLink(text);
   if (web) return { text: middle(`${web.host}${web.pathname === "/" ? "" : web.pathname}${web.search}`), title: text, numeric: false, href: web.href, external: true };
   const internal = /^(?:s3|gs|az):\/\/[^/\s]+/.test(text) ? resolver?.storageURL?.(text)
-    : keyUnit(key) === "place" && text.includes("/") && !/\s|^\/|(?:^|\/)\.\.?(?:\/|$)/.test(text) ? resolver?.path?.(text) : undefined;
+    : keyUnit(key) === "place" && text !== "" && !/\s|^\/|(?:^|\/)\.\.?(?:\/|$)/.test(text) ? resolver?.path?.(text) : undefined;
   // A place here is shown as its path in that storage, shortened in the middle; the title keeps it whole.
   if (internal) return { text: middle(text.replace(/^\w+:\/\/[^/]+\//, "")), title: text, numeric: false, href: internal };
   return { text, title: text.length > 80 ? text : undefined, numeric: false };

@@ -48,6 +48,35 @@ export function recordRows<Row extends { key: string }>(entries: Row[], lead: st
   return { lead: leadRows, loose: rest.filter((entry) => !grouped.has(entry)), groups, total: shown.length };
 }
 
+/** GROUP_FOLD is the most rows a prefix's group shows whole on a page; a longer one shows GROUP_LEAD and "+ N more". */
+export const GROUP_FOLD = 8;
+
+/** GROUP_LEAD is how many rows a folded group shows. */
+export const GROUP_LEAD = 6;
+
+/**
+ * prefixRows orders a page's attributes by key prefix: the keys with no dot first, loose, then
+ * one group for each prefix, a prefix with a single key included: `error` first, then the largest
+ * group first, and what records where a value came from (`description`, `derived`) last. Inside a group the keys
+ * of `lead` come first, in that order, then the rest by key bytes. The UI's own `ui.` keys are
+ * dropped, and no key shows twice.
+ */
+export function prefixRows<Row extends { key: string }>(entries: Row[], lead: string[]): RecordRows<Row> {
+  const rank = new Map([...new Set(lead)].map((key, index) => [key, index]));
+  const shown = entries.filter((entry) => !isReservedKey(entry.key))
+    .sort((left, right) => (rank.get(left.key) ?? lead.length) - (rank.get(right.key) ?? lead.length) || byKey(left.key, right.key));
+  const spaces = new Map<string, Row[]>();
+  for (const entry of shown) {
+    const space = namespace(entry.key);
+    if (space !== undefined) spaces.set(space, [...spaces.get(space) ?? [], entry]);
+  }
+  // What went wrong is read first; what records where a value came from, last.
+  const last = (space: string) => space === "error" ? -1 : Number(space === "description" || space === "derived");
+  const groups = [...spaces].map(([space, rows]) => ({ namespace: space, rows }))
+    .sort((left, right) => last(left.namespace) - last(right.namespace) || right.rows.length - left.rows.length || byKey(left.namespace, right.namespace));
+  return { lead: [], loose: shown.filter((entry) => namespace(entry.key) === undefined), groups, total: shown.length };
+}
+
 /**
  * tagLead is the keys that lead a path's tags: the storage's featured keys the path carries, in the
  * owner's order, topped up with its other tags, those set here before inherited ones, each by key;
@@ -98,4 +127,17 @@ const LONG_KEY = { card: 28, page: 21 };
  */
 export function isLong(text: string, label: string, layout: "card" | "page") {
   return text.length > LONG_VALUE[layout] || text.includes("\n") || label.length > LONG_KEY[layout];
+}
+
+/** CATEGORY_LENGTH is the longest value read as a category; a longer one, a command or a message say, is text to read and copy. */
+const CATEGORY_LENGTH = 48;
+
+/**
+ * isCategorical says an attribute's value is a category, a word or a short phrase that other paths
+ * may share, so a click on it filters by it as a tag's value does. A number, a boolean, a date or
+ * time, an ISO 8601 duration and a long or multi-line value are figures or text to read.
+ */
+export function isCategorical(value: unknown): value is string {
+  if (typeof value !== "string" || value.trim() === "" || value.length > CATEGORY_LENGTH || value.includes("\n")) return false;
+  return !/^[-+]?[\d.,]+$/.test(value) && !/^\d{4}-\d{2}-\d{2}/.test(value) && !/^P(?=\d|T\d)[\dYMWDTHS.,]+$/.test(value);
 }

@@ -94,7 +94,7 @@ function MachineHeader({ actions, children, machine, own }: { actions?: ReactNod
   const canEdit = useCanEdit();
   return <section aria-label="About this machine" className="location-header">
     <div className="location-title-row">
-      <div className="location-name">
+      <div className="location-name" data-reveal>
         <h1 className="page-title">{machine.slug}</h1>
         <CopySelector label={`Copy machine ID ${machine.id}`} value={machine.id} />
         {machine.id === own?.id && <Badge>This machine</Badge>}

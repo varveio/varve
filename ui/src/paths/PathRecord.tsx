@@ -27,7 +27,7 @@ import { type EditSwitch, useEditSwitch } from "./MetadataForm";
 import { lengthLabel, ON_DISK } from "./metrics";
 import { Detail, observationFacts, RefreshDetails } from "./Observation";
 import { useOfferAddTag } from "./addTag";
-import { attributeLead, FLAT_ROWS, isLong, namespace, recordRows, type RecordRows, tagLead } from "./recordRows";
+import { attributeLead, GROUP_FOLD, GROUP_LEAD, isCategorical, isLong, namespace, prefixRows, recordRows, type RecordRows, tagLead } from "./recordRows";
 import { ExactTime, RelativeTime } from "./RelativeTime";
 import { TagsEditor, tagsSave } from "./TagsField";
 
@@ -43,6 +43,19 @@ export type PathStorage = {
   /** href addresses a path of this storage, with a search. */
   href(path: string, search?: RecordSearch): string;
 };
+
+/**
+ * valueFilter is where a click on a tag's or an attribute's value goes: the storage's Registered
+ * paths with the same value, across the whole storage, and the words that say so in the link's
+ * hover and accessible name. `field` is the key as the query names it, `KEY` or `@KEY`.
+ */
+function valueFilter(storage: PathStorage, field: string, value: string) {
+  const attribute = field.startsWith("@");
+  return {
+    href: storage.href("", { q: valuesTerm(attribute ? field : tagField(field), [value]), view: "paths" }),
+    hint: attribute ? `Show paths in ${storage.name} where ${field.slice(1)} is ${value}` : `Show paths in ${storage.name} tagged ${field}:${value}`,
+  };
+}
 
 /** RecordExtras are what a caller knows of a path beyond its read, which Refresh details lead with. */
 type RecordExtras = {
@@ -61,11 +74,13 @@ type RecordExtras = {
 };
 
 /**
- * PathRecord draws a registered path's record, the same in a list's card and on the path's own
- * page: its description, its facts, its tags, its attributes, and Refresh details. Values read as
+ * PathRecord draws a registered path's record, in a list's card and on the path's own page: its
+ * description and its figures (in a card; a page says both under its title), when it was
+ * registered, its tags, its attributes, and Refresh details. Values read as
  * text and links; each part the person may edit has one Edit control that swaps it for its
- * editor. On a page (`layout` "page") a section of more than FLAT_ROWS rows shows its lead rows
- * and folds the rest behind "Show all"; a card shows everything.
+ * editor. On a page (`layout` "page") the tags are chips, the inherited ones dashed with their
+ * source named under them, and the attributes are grouped by key prefix, a long group folded
+ * behind "+ N more"; a card shows rows, and everything.
  */
 export function PathRecord({ canEdit, detailsID, extras, filesystems, layout, offersAdd = false, path, row, storage }: {
   /** canEdit lets the person edit the description, the tags and the attributes (useCanEdit). */
@@ -87,9 +102,10 @@ export function PathRecord({ canEdit, detailsID, extras, filesystems, layout, of
   const recorded = Boolean(row.description) || [...Object.keys(tags), ...Object.keys(attributes)].some((key) => !isReservedKey(key));
 
   return <>
-    {(row.description || canEdit) && <DescriptionField canEdit={canEdit} clamp={layout === "page"} description={row.description} heading path={path} storageID={storage.id} />}
-    {/* A root's page says its figures in its header line, with the inventory they come from. */}
-    <RecordFacts figures={!(layout === "page" && path === "")} kind={storage.kind} row={row} />
+    {/* A page says the path's description under its title and its figures in its header line. */}
+    {layout === "card" && (row.description || canEdit) && <DescriptionField canEdit={canEdit} description={row.description} heading path={path} storageID={storage.id} />}
+    {/* A page's Registered card says when the path was registered in its head. */}
+    {layout === "card" && <RecordFacts figures kind={storage.kind} row={row} />}
     {!recorded && !canEdit
       ? <p className="secondary">Nothing is recorded about this path beyond its figures.</p>
       : <>
@@ -155,25 +171,68 @@ export function TagsPart({ canEdit, entryNote, layout, offersAdd = false, path, 
   useOfferAddTag(offersAdd && canEdit ? edit.open : undefined);
   const shown: (ShownRow & { source: string | null })[] = Object.entries(tags).filter(([key]) => !isReservedKey(key)).map(([key, tag]) => ({
     key,
-    content: <LocationLink className="record-filter" href={storage.href("", { q: valuesTerm(tagField(key), [tag.value]), view: "paths" })} title={`Registered paths with ${key}: ${tag.value}`}>{breakable(tag.value)}</LocationLink>,
+    content: <LocationLink aria-label={valueFilter(storage, key, tag.value).hint} className="record-filter" href={valueFilter(storage, key, tag.value).href} title={valueFilter(storage, key, tag.value).hint}>{breakable(tag.value)}</LocationLink>,
     copy: tag.value,
     note: tag.inherited_from !== null && <InheritedMark source={tag.inherited_from} />,
     source: tag.inherited_from,
     text: tag.value,
   }));
 
+  const editor = (close: () => void) => <>
+    <TagsEditor effective={tags} onClose={close} write={tagsSave(queryClient, storage.id, path)} />
+    {entryNote}
+  </>;
+  if (layout === "page") return <TagChips edit={edit} editor={editor} featured={featuredTags} legend={<InheritedLegend dashed rows={shown} storage={storage} />} storage={storage} tags={tags} />;
+
   return <RecordSection
     edit={edit}
-    editor={(close) => <>
-      <TagsEditor effective={tags} onClose={close} write={tagsSave(queryClient, storage.id, path)} />
-      {entryNote}
-    </>}
+    editor={editor}
     layout={layout}
     legend={<InheritedLegend rows={shown} storage={storage} />}
     noun="tag"
     rows={recordRows(shown, tagLead(featuredTags, tags))}
     title="Tags"
   />;
+}
+
+/**
+ * TagChips is a page's tags as chips: the keys the storage features first, then the tags set on
+ * the path, then the inherited ones, dashed and ending in the inherited mark, each a link to the
+ * registered paths with the same value. `legend` names where the inherited ones come from.
+ */
+function TagChips({ edit, editor, featured, legend, storage, tags }: {
+  edit: EditSwitch;
+  editor(close: () => void): ReactNode;
+  featured: string[];
+  legend: ReactNode;
+  storage: PathStorage;
+  tags: Tags;
+}) {
+  const headingID = useId();
+  const keys = Object.keys(tags).filter((key) => !isReservedKey(key));
+  const rank = (key: string) => tags[key].inherited_from !== null ? 2 : featured.includes(key) ? 0 : 1;
+  const ordered = [...keys].sort((left, right) => rank(left) - rank(right) || (rank(left) === 0 ? featured.indexOf(left) - featured.indexOf(right) : 0));
+
+  return <section aria-labelledby={headingID} className="record-section" data-reveal data-section="tags">
+    <div className="record-section-head">
+      <h3 id={headingID}>Tags{keys.length > 0 && <> <span className="record-tally">{keys.length.toLocaleString()}</span></>}</h3>
+      {keys.length > 0 && edit.edit("Edit tags")}
+    </div>
+    {edit.editing ? editor(edit.close) : keys.length === 0 ? edit.canEdit ? edit.add("+ Add tag") : <p className="secondary">No tags.</p> : <>
+      <ul aria-label="Tags" className="record-chips">
+        {ordered.map((key) => {
+          const tag = tags[key];
+          const inherited = tag.inherited_from !== null;
+          return <li key={key}>
+            <LocationLink aria-label={`${valueFilter(storage, key, tag.value).hint}${inherited ? `. ${inheritedWords(tag.inherited_from!)}` : ""}`} className={cn("tag-chip", inherited && "inherited")} href={valueFilter(storage, key, tag.value).href} title={`${valueFilter(storage, key, tag.value).hint}${inherited ? `. ${inheritedWords(tag.inherited_from!)}` : ""}`}>
+              <span className="tag-content"><span className="tag-key">{key}</span><span className="tag-value">{tag.value}</span>{inherited && <><CornerLeftUp aria-hidden className="record-chip-mark" /><span className="visually-hidden">{inheritedWords(tag.inherited_from!)}</span></>}</span>
+            </LocationLink>
+          </li>;
+        })}
+      </ul>
+      {legend}
+    </>}
+  </section>;
 }
 
 /**
@@ -195,16 +254,23 @@ function AttributesPart({ attributes, canEdit, layout, path, storage }: {
     // A link shortened in its middle is shortened again to fit a page's column on one line.
     const shortened = formatted.text.includes("…") && Boolean(formatted.href);
     const text = shortened && layout === "page" ? middle(formatted.text, 40) : formatted.text;
+    // A categorical value, a word or a short phrase shown as it is stored, filters as a tag chip does;
+    // a number, a duration, a size or a date is a figure to read, and a long value is text to copy.
+    const categorical = layout === "page" && !formatted.numeric && formatted.text === value && isCategorical(value);
+    const filter = categorical ? valueFilter(storage, `@${key}`, value) : undefined;
     return {
       key,
-      content: formatted.href ? <ValueLink value={{ ...formatted, text }} /> : <span title={formatted.title}>{breakable(formatted.text)}</span>,
+      content: formatted.href ? <ValueLink value={{ ...formatted, text, title: `Open ${formatted.title ?? formatted.text}${formatted.external ? " in a new tab" : ""}` }} />
+        : filter ? <LocationLink aria-label={filter.hint} className="record-filter" href={filter.href} title={filter.hint}>{breakable(formatted.text)}</LocationLink>
+        : <span title={formatted.title}>{breakable(formatted.text)}</span>,
       shortened,
       copy: typeof value === "string" ? value : formatted.text,
       mono: /(?:command|script)$/.test(key) || formatted.text.includes("\n"),
       text: formatted.text,
     };
   });
-  const rows = recordRows(shown, attributeLead(headerAttributes, attributes));
+  const lead = attributeLead(headerAttributes, attributes);
+  const rows = layout === "page" ? prefixRows(shown, lead) : recordRows(shown, lead);
   if (rows.total === 0 && !canEdit) return null;
 
   return <RecordSection
@@ -232,34 +298,53 @@ function RecordSection({ edit, editor, layout, legend, noun, rows, title }: {
   rows: RecordRows<ShownRow>;
   title: string;
 }) {
-  const [all, setAll] = useState(false);
   const headingID = useId();
-  const rowsID = useId();
-  const folds = layout === "page" && rows.total > FLAT_ROWS;
-  const folded = folds && !all;
   const row = (item: ShownRow, label: ReactNode, labelText: string) => <RecordRow key={item.key} label={label} long={isLong(item.text, labelText, layout)} noun={noun} row={item} />;
 
-  return <section aria-labelledby={headingID} className="record-section" data-folded={folded || undefined} data-section={`${noun}s`}>
+  return <section aria-labelledby={headingID} className="record-section" data-reveal data-section={`${noun}s`}>
     <div className="record-section-head">
       <h3 id={headingID}>{title}{rows.total > 0 && <> <span className="record-tally">{rows.total.toLocaleString()}</span></>}</h3>
       {rows.total > 0 && edit.edit(`Edit ${noun}s`)}
     </div>
     {edit.editing ? editor(edit.close) : <>
       {legend}
-      {rows.total === 0 ? edit.canEdit ? edit.add(`+ Add ${noun}`) : <p className="secondary">No {noun}s.</p> : <div className="record-list" id={rowsID}>
+      {rows.total === 0 ? edit.canEdit ? edit.add(`+ Add ${noun}`) : <p className="secondary">No {noun}s.</p> : <div className="record-list">
         <dl className="record-rows">
           {rows.lead.map((item) => row(item, <WholeKey value={item.key} />, item.key))}
-          {!folded && rows.loose.map((item) => row(item, <WholeKey value={item.key} />, item.key))}
+          {rows.loose.map((item) => row(item, <WholeKey value={item.key} />, item.key))}
         </dl>
-        {!folded && rows.groups.map((group) => <div aria-labelledby={`${headingID}-${group.namespace}`} className="record-group" key={group.namespace} role="group">
-          <h4 className="record-group-head" id={`${headingID}-${group.namespace}`}>{group.namespace} <span className="record-tally">{group.rows.length}</span></h4>
+        {rows.groups.map((group) => <RecordGroup folds={layout === "page"} headingID={`${headingID}-${group.namespace}`} key={group.namespace} namespace={group.namespace} noun={noun} rows={group.rows}>
           {/* A group's key is indented about two characters. */}
-          <dl className="record-rows">{group.rows.map((item) => row(item, item.key.slice(group.namespace.length + 1), `  ${item.key.slice(group.namespace.length + 1)}`))}</dl>
-        </div>)}
+          {(item) => row(item, item.key.slice(group.namespace.length + 1), `  ${item.key.slice(group.namespace.length + 1)}`)}
+        </RecordGroup>)}
       </div>}
-      {folds && <Button aria-controls={rowsID} aria-expanded={all} className="record-more" onClick={() => setAll((open) => !open)} size="xs" variant="ghost">{all ? "Show fewer" : `Show all ${rows.total.toLocaleString()} ${noun}s`}</Button>}
     </>}
   </section>;
+}
+
+/**
+ * RecordGroup is one prefix's rows under its heading, `nextflow.` on a page. Where it `folds`, a
+ * group of more than GROUP_FOLD rows shows its first GROUP_LEAD and "+ N more", which opens the
+ * rest in place.
+ */
+function RecordGroup({ children, folds, headingID, namespace: space, noun, rows }: {
+  children(row: ShownRow): ReactNode;
+  folds: boolean;
+  headingID: string;
+  namespace: string;
+  noun: string;
+  rows: ShownRow[];
+}) {
+  const [all, setAll] = useState(false);
+  const rowsID = useId();
+  const long = folds && rows.length > GROUP_FOLD;
+  const shown = long && !all ? rows.slice(0, GROUP_LEAD) : rows;
+
+  return <div aria-labelledby={headingID} className="record-group" role="group">
+    <h4 className="record-group-head" id={headingID}>{folds ? <code>{space}.</code> : space} <span className="record-tally">{rows.length}</span></h4>
+    <dl className="record-rows" id={rowsID}>{shown.map(children)}</dl>
+    {long && <button aria-controls={rowsID} aria-expanded={all} aria-label={all ? `Show fewer ${space} ${noun}s` : `Show ${rows.length - GROUP_LEAD} more ${space} ${noun}s`} className="record-group-more" onClick={() => setAll(!all)} type="button">{all ? "Show fewer" : `+ ${rows.length - GROUP_LEAD} more`}</button>}
+  </div>;
 }
 
 /** WholeKey is a key as it is typed in the query bar, its namespace dim. */
@@ -274,7 +359,7 @@ function WholeKey({ value }: { value: string }) {
  * a copy button.
  */
 function RecordRow({ label, long, noun, row }: { label: ReactNode; long: boolean; noun: string; row: ShownRow }) {
-  return <div className="record-row" data-long={long || undefined}>
+  return <div className="record-row" data-long={long || undefined} data-reveal>
     <dt title={row.key}>{label}</dt>
     <dd>
       {long ? <LongValue name={`${noun} ${row.key}`} row={row} /> : row.mono ? <span className="font-mono">{row.content}</span> : row.content}
@@ -310,15 +395,15 @@ function InheritedMark({ source }: { source: string }) {
 }
 
 /** InheritedLegend names each source of the inherited tags once, with how many it gives and a link to it. */
-function InheritedLegend({ rows, storage }: { rows: { key: string; source: string | null }[]; storage: PathStorage }) {
+function InheritedLegend({ dashed = false, rows, storage }: { dashed?: boolean; rows: { key: string; source: string | null }[]; storage: PathStorage }) {
   const sources = new Map<string, number>();
   for (const row of rows) if (row.source !== null) sources.set(row.source, (sources.get(row.source) ?? 0) + 1);
   if (sources.size === 0) return null;
 
   return <ul aria-label="Where inherited tags come from" className="record-legend">
-    {[...sources].map(([source, count]) => <li key={source}>
+    {[...sources].map(([source, count], index) => <li key={source}>
       <CornerLeftUp aria-hidden className="record-legend-icon" />
-      <span>{count}<span className="visually-hidden"> inherited</span> from <LocationLink href={storage.href(source)} title={source || storage.name}>{source ? middle(locationName(source, storage.name), 24) : "the root"}</LocationLink></span>
+      <span>{dashed && index === 0 && "dashed: "}{count}{dashed ? " inherited" : <span className="visually-hidden"> inherited</span>} from <LocationLink href={storage.href(source)} title={source || storage.name}>{source ? middle(locationName(source, storage.name), 24) : "the root"}</LocationLink></span>
     </li>)}
   </ul>;
 }
@@ -329,8 +414,8 @@ function InheritedLegend({ rows, storage }: { rows: { key: string; source: strin
  */
 function StableLink({ href }: { href: string }) {
   const [copied, setCopied] = useState(false);
-  return <span className="inline-flex flex-wrap items-center gap-1">
+  return <span className="inline-flex flex-wrap items-center gap-1" data-reveal>
     <LocationLink href={href} title="A registered path is identified by its storage and its path. This link uses the Filesystem ID, which never changes.">{href}</LocationLink>
-    <Button aria-label="Copy stable link" onClick={() => void copyText(absoluteAddress(href)).then(() => setCopied(true), () => undefined)} size="icon-xs" title={copied ? "Copied!" : "Copy stable link"} variant="ghost">{copied ? <Check aria-hidden /> : <Copy aria-hidden />}</Button>
+    <Button aria-label="Copy stable link" className="copy-selector" data-copied={copied || undefined} onClick={() => void copyText(absoluteAddress(href)).then(() => setCopied(true), () => undefined)} size="icon-xs" title={copied ? "Copied!" : "Copy stable link"} variant="ghost">{copied ? <Check aria-hidden /> : <Copy aria-hidden />}</Button>
   </span>;
 }

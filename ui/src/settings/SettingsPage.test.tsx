@@ -101,7 +101,7 @@ it.each([
   renderPage();
 
   const record = await screen.findByRole("region", { name: "This record" });
-  expect(await within(record).findByText(`${code}:`)).toBeTruthy();
+  expect(await within(record).findByTitle(code)).toBeTruthy();
   expect(within(record).queryByText("Home folder")).toBeNull();
   expect(within(record).queryByLabelText("This machine is recorded as")).toBeNull();
 });
@@ -164,7 +164,7 @@ it("says why the inventories could not be read", async () => {
   serve(undefined, { "/api/v1/inventories": 404 }, "NOT_FOUND");
   renderPage();
 
-  expect(await within(await screen.findByRole("region", { name: "Inventories" })).findByText("NOT_FOUND:")).toBeTruthy();
+  expect(await within(await screen.findByRole("region", { name: "Inventories" })).findByTitle("NOT_FOUND")).toBeTruthy();
 });
 
 it("says once, for the page, that the server cannot be reached, not under each section", async () => {
@@ -224,7 +224,7 @@ it("shows no remembered home when the current read fails", async () => {
   renderPage(warmClient());
 
   await waitFor(() => expect(sent.some((request) => request.url === "/api/v1/record")).toBe(true));
-  await screen.findByText("UNAVAILABLE:");
+  await screen.findByTitle("UNAVAILABLE");
   await waitFor(() => expect(screen.queryByText("/stale/.varveio")).toBeNull());
   expect(screen.queryByText("Home folder")).toBeNull();
 });
@@ -246,7 +246,7 @@ it("reads the inventories once, even where the client retries other reads", asyn
   renderPage(new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 0 } } }));
 
   const inventories = await screen.findByRole("region", { name: "Inventories" });
-  await within(inventories).findByText(/UNAVAILABLE/);
+  await within(inventories).findByTitle("UNAVAILABLE");
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(sent.filter((request) => request.url.startsWith("/api/v1/inventories"))).toHaveLength(1);
 });

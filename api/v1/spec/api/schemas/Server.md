@@ -26,7 +26,7 @@ for.
 
 The command line sends what was typed whatever the list says and shows the server's refusal.
 It may use the list only to word a note or a next step.
-The browser reads the list before offering live browsing, machine refresh or the File patterns panel.
+The browser reads the list before offering live browsing, machine refresh or file patterns.
 
 | Feature | The server | Without it, a client |
 |---|---|---|

@@ -50,7 +50,7 @@ function writeControls() {
 
 const pages: [string, string, () => Promise<unknown>][] = [
   ["the whole record and the sidebar", "/", () => screen.findByRole("link", { name: "work:atlas" })],
-  ["a Bucket's root", "/s/archive/", () => screen.findByRole("complementary", { name: "About archive" })],
+  ["a Bucket's root", "/s/archive/", () => screen.findByRole("complementary", { name: "Registered: archive" })],
   ["a Filesystem's root", "/s/work/", () => screen.findByText("Scratch")],
   ["a machine", "/s/devbox/", () => screen.findByText("The lab's shared dev box")],
   ["a storage's inventories", "/inventories/archive", () => screen.findByText(archiveInUse.id)],

@@ -88,6 +88,19 @@ function errorBody(answer: unknown, status: number): ErrorBody {
   };
 }
 
+/** TOO_MANY_REQUESTS is what a read says while it is asked to slow down; the retry rule asks again by itself. */
+export const TOO_MANY_REQUESTS = "Too many requests just now. This will try again shortly.";
+
+/**
+ * tooManyRequests is the failure of a 429, whatever its body: a rate limit in front of the server
+ * answers in its own words, often a page of HTML. `details.retry_after_seconds` is the wait its
+ * `Retry-After` header asks for, where it gives one in seconds.
+ */
+function tooManyRequests(response: Response): ErrorBody {
+  const seconds = Number(response.headers.get("retry-after") ?? "");
+  return { code: "UNAVAILABLE", message: TOO_MANY_REQUESTS, details: Number.isFinite(seconds) && seconds > 0 ? { retry_after_seconds: seconds } : {}, request_id: null };
+}
+
 /** get reads one api/v1 route with the UI session and throws an APIFailure for every failure. */
 export async function get<T>(path: Route, query?: Query, signal?: AbortSignal): Promise<T> {
   return send<T>(withQuery(path, query), {}, signal);
@@ -182,8 +195,10 @@ async function send<T>(url: string, init: { method?: string; headers?: Record<st
     if (signal?.aborted) throw failure("CANCELLED", "The request was cancelled", null);
     answer = undefined;
   }
-  const refused = response.ok ? undefined : errorBody(answer, response.status);
-  if (response.status === 401) {
+  const refused = response.ok ? undefined : response.status === 429 ? tooManyRequests(response) : errorBody(answer, response.status);
+  if (response.status === 429) {
+    // Something in front of the server asked the page to slow down: the server was reached, and said nothing of its own.
+  } else if (response.status === 401) {
     // The browser server refused this tab's session, so the tab is no longer connected to it.
     endSession();
   } else {

@@ -184,3 +184,16 @@ it("bounds both saved subtree figures and keeps exact entries and unread-only fi
     expect(screen.getByText("On disk").parentElement?.textContent).toBe("On disk 3.1 MiB");
   }
 });
+
+it("ends the line with how many of its files the summary calls empty, invalid or folder-marker names, and leaves its own count as it is", () => {
+  render(<HeaderLine row={measured({ storage_id: "bk_00000000000000000000", kind: "prefix", stats: { bytes: 1024 ** 3, count: 83, modified_at: null } })} unnamed={75} />);
+  expect(line()).toMatch(/^1\.0 GiB in 83 files · .* · 75 of them folder-marker or empty names$/);
+  // What they are is a hint the keyboard opens too: the words take focus and name their description.
+  const hinted = screen.getByText(/folder-marker or empty names/).closest<HTMLElement>(".header-unnamed")!;
+  expect([hinted.tabIndex, hinted.hasAttribute("aria-describedby")]).toEqual([0, true]);
+  cleanup();
+
+  // A count the figures cannot hold is not one of theirs: the line stays as the refresh wrote it.
+  render(<HeaderLine row={measured({ storage_id: "bk_00000000000000000000", kind: "prefix", stats: { bytes: 1024 ** 3, count: 83, modified_at: null } })} unnamed={90} />);
+  expect(line()).toMatch(/^1\.0 GiB in 83 files/);
+});

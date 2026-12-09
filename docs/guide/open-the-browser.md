@@ -16,18 +16,25 @@ Keep the terminal open while you work.
 ## 2. Open your folder
 
 Click your folder’s path in the list on the **Record** page.
-A storage opens on **Registered paths** when it has any, and on **Files** when it has none.
-For a Bucket, the provider may charge the owner for LIST requests.
-In **Files**, click **List this folder live** to see one level.
+A folder's page has tabs under its title: **Inside**, **Registered paths** and **Overview**. A Filesystem with no inventory in use has no **Overview**.
+A folder opens on **Inside**. A storage's root opens on its **Overview** where it has one.
 
-A registered folder's page shows **About** beside its tabs, or above them on a narrow window.
+The **Overview** leads with **Ask this record**, where the storage has pinned views: each is a question that opens on its answer and the `varve find` command that prints it.
+
+**Inside** answers what the folder holds, as `varve summary` does, and lists what is directly in it.
+With no inventory in use it lists the registered paths below and the folders that lead to them.
+There, click **List this folder live** to see one level.
+For a Bucket, the provider may charge the owner for LIST requests.
+
+The **Registered** panel shows what the record says of the folder. It is docked at the right of a wide window, where its head can hide it, and sits above the tabs on a narrow one.
 It holds the folder's description, tags and attributes. Click a tag's value to list the paths with that value.
+On a folder that is not registered, the panel says so and shows the tags that apply there.
 To look at a row without leaving the list, click anywhere but its path to open its **Details**.
 
 ## Check it worked
 
-Check that **Files** shows your folder and its immediate contents.
-For an empty folder, look for **No contents at this level**.
+Check that **Inside** shows your folder and its immediate contents.
+For an empty folder, look for **No files at this level**.
 When you finish, press Ctrl-C in the terminal to stop the server.
 
 ## Next

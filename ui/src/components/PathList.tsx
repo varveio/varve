@@ -277,7 +277,7 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
     onOpen?.(event);
   }
 
-  return <li className="path-subgrid path-list-row" aria-level={nest && nest.depth + 1} data-depth={nest?.depth} style={nest && { "--nest-depth": nest.depth } as CSSProperties} data-inspectable={onOpen ? true : undefined} data-selected={selected || undefined} aria-label={row.registered_at ? undefined : `${row.description ?? (row.path || "/")}; registered_at is null`} onClick={onOpen ? openFromRow : undefined}>
+  return <li className="path-subgrid path-list-row" data-reveal aria-level={nest && nest.depth + 1} data-depth={nest?.depth} style={nest && { "--nest-depth": nest.depth } as CSSProperties} data-inspectable={onOpen ? true : undefined} data-selected={selected || undefined} aria-label={row.registered_at ? undefined : `${row.description ?? (row.path || "/")}; registered_at is null`} onClick={onOpen ? openFromRow : undefined}>
     <div className="path-identity">
       <div className="path-name">{kindIcon && <PathKindIcon kind={row.kind} />}{nest?.disclosure}
         {/* The path and its marker share one line; the path is cut in its middle, never wrapped. */}
@@ -470,7 +470,7 @@ export function LoadingRows({ display }: { display: ListDisplay }) {
 export function pathListStyle(columns: RowColumns): CSSProperties {
   // Wide (1200 px and up) gives the path the most room; compact (600-767 px) also drops Project.
   const tracks = (width: "wide" | "narrow" | "compact") => [
-    width === "wide" ? "minmax(320px, 1fr)" : width === "narrow" ? "minmax(240px, 1fr)" : "minmax(200px, 1fr)",
+    width === "wide" ? "minmax(320px, 1fr)" : width === "narrow" ? "minmax(200px, 1fr)" : "minmax(160px, 1fr)",
     columns.kindTag ? width === "wide" ? "minmax(88px, 120px)" : "88px" : null,
     columns.project && width !== "compact" ? width === "wide" ? "minmax(112px, 160px)" : "112px" : null,
     // A key column is as wide as its widest value up to the cell's cap, and never narrower than 64 px.

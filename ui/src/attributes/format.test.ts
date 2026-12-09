@@ -66,3 +66,12 @@ it("reads typed range ends by the key's suffix, and writes them back the same wa
   expect(formatAttributeBound("task.peak-rss-bytes", 10737418240)).toBe("10GiB");
   expect(formatAttributeBound("task.exit-code", 143)).toBe("143");
 });
+
+it("links a place key's value of one component, a folder at the storage's root, as it links a longer path", () => {
+  const resolver = { path: (value: string) => `/s/bucket/${value}` };
+  expect(formatAttribute("run.out-dir", "out", resolver).href).toBe("/s/bucket/out");
+  // A value that is no path stays text: white space, a leading slash, a dot component.
+  for (const value of ["two words", "/abs", "..", ""]) expect(formatAttribute("run.out-dir", value, resolver).href).toBeUndefined();
+  // A key that names no place links nothing.
+  expect(formatAttribute("run.name", "out", resolver).href).toBeUndefined();
+});

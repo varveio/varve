@@ -104,8 +104,8 @@ it("shows a row's facts and metadata, steps between rows, and returns focus to t
   expect(within(sheet).getByText("stage", { selector: "dt" }).getAttribute("title")).toBe("stage");
   // The path's own read wins over the row it was opened from.
   expect(within(sheet).getByText("About runs/a")).toBeTruthy();
-  // A tag's value reads as a link to the paths with the same value; editing is behind one Edit per section.
-  expect(within(sheet).getByRole("link", { name: "raw" }).getAttribute("href")).toBe("/s/work?view=paths&q=stage%3Araw");
+  // A tag's value reads as a link to the paths with the same value, and says so; editing is behind one Edit per section.
+  expect(within(sheet).getByRole("link", { name: "Show paths in work tagged stage:raw" }).getAttribute("href")).toBe("/s/work?view=paths&q=stage%3Araw");
   expect(within(sheet).getByRole("button", { name: "Edit tags" })).toBeTruthy();
 
   expect(within(sheet).getByRole("button", { name: "Previous path" }).getAttribute("aria-disabled")).toBe("true");
@@ -193,7 +193,7 @@ it("draws an unregistered row as unregistered, with no edit controls, while its 
   expect(within(sheet).queryByRole("list", { name: "Facts" })).toBeNull();
   expect(within(sheet).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["Previous path", "Next path", "Close details"]);
   // The tags it inherits show read only.
-  expect(within(sheet).getByRole("link", { name: "results" })).toBeTruthy();
+  expect(within(sheet).getByRole("link", { name: "Show paths in work tagged area:results" })).toBeTruthy();
 
   cleanup();
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "INTERNAL", message: "the record is unavailable", details: null, request_id: null } }, { status: 500 })));

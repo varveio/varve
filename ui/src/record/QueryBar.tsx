@@ -27,7 +27,7 @@ const SINCE_LAST_VISIT = { key: "registered:", value: "since last visit" };
 type Population = "paths" | "files";
 
 const POPULATIONS = {
-  paths: { clear: "Clear the search", label: "Search and filter paths", noun: "Paths", parameter: "q", placeholder: "Search, or filter as env:prod @task.exit-code:137 size:>1GiB", short: "Search" },
+  paths: { clear: "Clear the search", label: "Search and filter paths", noun: "Paths", parameter: "q", placeholder: "Search, or filter as key:value size:>1GiB", short: "Search" },
   files: { clear: "Clear the filter", label: "Filter files", noun: "Files", parameter: "o.q", placeholder: "Filter files, as env:prod ext:bam modified:<now-90d", short: "Filter files" },
 } as const;
 
@@ -349,10 +349,11 @@ export function QueryBar({ describedBy, editing, fault, onApply, onEditTerm, pop
             event.preventDefault();
             cancel();
             if (draft !== latest.current) setDraft(latest.current);
-            else {
-              // Leaving the text keeps the keyboard's place: on the pill it was last on, where pills show.
+            else if (tokens.length > 0 && !fault) {
+              // Leaving the text keeps the keyboard's place: on the pill it was last on, where pills
+              // show. With no pill to stand on, the keyboard stays in the bar.
               event.currentTarget.blur();
-              if (tokens.length > 0 && !fault) setRefocus(Math.max(0, Math.min(active, visible - 1)));
+              setRefocus(Math.max(0, Math.min(active, visible - 1)));
             }
           } else if (event.key === "Backspace" && !text && tokens.length > 0) {
             // In pill state the empty input's Backspace steps back onto the last pill.

@@ -123,14 +123,14 @@ it.each([
 ])("says why when the storage read is %s, and never takes it for a machine", async (_, failure) => {
   const router = renderPage("/s/work", { ...storyAnswers(), "/api/v1/storage/work": failure });
 
-  expect(await screen.findByText(`${failure.code}:`)).toBeTruthy();
+  expect(await screen.findByTitle(failure.code)).toBeTruthy();
   expect(requested(router)).not.toContain("/api/v1/machines/work");
 });
 
 it("says why when the machine read fails", async () => {
   renderPage("/s/devbox", { ...machineAnswers(), "/api/v1/machines": page([labbox]), "/api/v1/machines/devbox": new Failure(501, "NOT_IMPLEMENTED") });
 
-  expect(await screen.findByText("NOT_IMPLEMENTED:")).toBeTruthy();
+  expect(await screen.findByTitle("NOT_IMPLEMENTED")).toBeTruthy();
 });
 
 it("opens a listed machine by slug without requesting it as storage", async () => {
@@ -215,7 +215,7 @@ it("says no Filesystem of a machine contains a path, naming both, with the machi
 it("says why a path on a machine cannot be opened when the storage list fails", async () => {
   renderPage("/s/devbox/a", { ...machineAnswers(), "/api/v1/storage": new Failure(403, "FORBIDDEN") });
 
-  expect(await screen.findByText("FORBIDDEN:")).toBeTruthy();
+  expect(await screen.findByTitle("FORBIDDEN")).toBeTruthy();
 });
 
 it.each([

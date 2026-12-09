@@ -79,8 +79,8 @@ function PinDialog({ onClose, pinning, registered, storageID, taken }: { onClose
   });
 
   function save() {
-    // An edit keeps the view's place among the others.
-    const view: PinnedView = { slug: editing?.slug ?? viewSlug(title, taken), title: title.trim(), note: note.trim() || undefined, order: editing?.order, query: pinning.query };
+    // An edit keeps the view's place among the others, and its question and answer.
+    const view: PinnedView = { slug: editing?.slug ?? viewSlug(title, taken), title: title.trim(), note: note.trim() || undefined, order: editing?.order, query: pinning.query, question: editing?.question, answer: editing?.answer };
     write.mutate(viewAttribute(view));
   }
 

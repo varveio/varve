@@ -13,7 +13,8 @@ import { parseSort, sortKey, sortOn } from "../record/sort";
  * shared by everyone who opens it, and can be written from the CLI:
  * - `ui.view.<slug>` is a pinned view, a JSON string `{"title", "note"?, "order"?, "query"}` whose
  *   query is the Paths or Overview URL's search string without its `?`, and whose number `order`
- *   places it among the others;
+ *   places it among the others; it may also hold `question`, the view asked in plain words, and
+ *   `answer`, one line that answers it for the whole storage, which the Overview shows;
  * - `ui.featured-tags` and `ui.header-attributes` are JSON arrays of keys.
  * The UI hides `ui.` keys everywhere else.
  */
@@ -25,7 +26,7 @@ export const VIEW_PREFIX = "ui.view.";
 export const VIEW_QUERY_MAX = 8192;
 
 /** PinnedView is one view pinned on a storage. */
-export type PinnedView = { slug: string; title: string; note?: string; order?: number; query: string };
+export type PinnedView = { slug: string; title: string; note?: string; order?: number; query: string; question?: string; answer?: string };
 
 /**
  * pinnedViews reads the views on a storage root's attributes in the owner's order: those with an
@@ -40,9 +41,10 @@ export function pinnedViews(attributes: Record<string, unknown> | null | undefin
     try {
       const view: unknown = JSON.parse(value);
       if (!view || typeof view !== "object") continue;
-      const { title, note, order, query } = view as Record<string, unknown>;
+      const { title, note, order, query, question, answer } = view as Record<string, unknown>;
+      const line = (name: string, value: unknown) => typeof value === "string" && value.trim() ? { [name]: value } : {};
       if (typeof title !== "string" || !title.trim() || typeof query !== "string" || query.startsWith("?") || new Blob([query]).size > VIEW_QUERY_MAX) continue;
-      views.push({ slug, title, query, ...(typeof note === "string" && note.trim() ? { note } : {}), ...(typeof order === "number" && Number.isFinite(order) ? { order } : {}) });
+      views.push({ slug, title, query, ...line("note", note), ...(typeof order === "number" && Number.isFinite(order) ? { order } : {}), ...line("question", question), ...line("answer", answer) });
     } catch {
       // A value that is not a view is someone else's attribute.
     }
@@ -52,7 +54,7 @@ export function pinnedViews(attributes: Record<string, unknown> | null | undefin
 
 /** viewAttribute is the attribute that stores a view. */
 export function viewAttribute(view: PinnedView): Record<string, string> {
-  return { [`${VIEW_PREFIX}${view.slug}`]: JSON.stringify({ title: view.title, ...(view.note ? { note: view.note } : {}), ...(view.order !== undefined ? { order: view.order } : {}), query: view.query }) };
+  return { [`${VIEW_PREFIX}${view.slug}`]: JSON.stringify({ title: view.title, ...(view.note ? { note: view.note } : {}), ...(view.order !== undefined ? { order: view.order } : {}), query: view.query, ...(view.question ? { question: view.question } : {}), ...(view.answer ? { answer: view.answer } : {}) }) };
 }
 
 /** viewKeys is the slug of every `ui.view.` key on a storage root, a view or not, which a new view must not take. */
@@ -89,7 +91,7 @@ export function useStorageDisplay(storageID: string | undefined) {
   };
 }
 
-const VIEW_TABS = { paths: "Registered paths", files: "Files", overview: "Overview" } as const;
+const VIEW_TABS = { paths: "Registered paths", files: "Inside", overview: "Overview" } as const;
 
 /**
  * viewSummary says what a view's address shows, a label and its value each: its tab, its tab's
