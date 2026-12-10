@@ -22,6 +22,8 @@ export function GroupByMenu({ filters, group, onChange }: { filters: RecordFilte
   const keys = useKeys(filters);
   const label = group ? groupingLabel(group) : undefined;
   const columns = group && slot === "columns";
+  // Tag keys are counted over the whole record (`listTagKeys`), which is not this list's scope: no count is shown where the two differ.
+  const scoped = Boolean(filters.storageIDs || filters.machineID || filters.pathPrefix);
 
   return <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) setSlot("rows"); }}>
     <PopoverTrigger render={<Button aria-label={label ? `Group by: ${label}` : "Group by"} className="filter-select-trigger" size="sm" variant="ghost" />}>
@@ -48,7 +50,7 @@ export function GroupByMenu({ filters, group, onChange }: { filters: RecordFilte
         }}
         placeholder={columns ? "Split columns by…" : "Group by…"}
         trailing={(option) => option.kind === "field" ? (option.key === "" && (columns ? !group.columns : !group) ? <Check size={16} /> : null)
-          : option.key === (columns ? group.columns : group?.rows) ? <Check size={16} /> : keys.tags.find((entry) => entry.key === option.key)?.pathCount.toLocaleString()}
+          : option.key === (columns ? group.columns : group?.rows) ? <Check size={16} /> : scoped ? null : keys.tags.find((entry) => entry.key === option.key)?.pathCount.toLocaleString()}
       />
     </PopoverContent>
   </Popover>;

@@ -56,7 +56,7 @@ export type RecordSearch = {
   /** The unit of the Overview's Last modified timeline (RESOLUTIONS); absent, the server chooses. */
   "o.res"?: string;
   /**
-   * The question the Overview's Ask this record has open: a pinned view's slug, or `-` for none;
+   * The question the Overview's Ask this record has open: a saved view's slug, or `-` for none;
    * absent, the first is open.
    */
   ask?: string;
@@ -101,7 +101,8 @@ export function parseRecordSearch(search: Record<string, unknown>): RecordSearch
     machine: text(search.machine),
     path: storage?.length === 1 ? text(search.path) : undefined,
     q: text(search.q),
-    sort: sortParam(sort),
+    // `path` is kept where it is written: Inside opens largest first where an inventory sizes it, so the name ascending is an order its address spells.
+    sort: search.sort === "path" ? "path" : sortParam(sort),
     source: search.source === "live" ? "live" : undefined,
     storage: storage?.length ? storage.join(",") : undefined,
     view: search.view === "filesystems" ? "filesystems" : parseLocationView(search.view),

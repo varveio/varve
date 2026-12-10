@@ -3,6 +3,7 @@ import { Textarea } from "../components/ui/textarea";
 import { type QueryClient, useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { pathKeys, updatePath } from "../api/v1/paths";
+import { ownError } from "../api/v1/request";
 import { EditorActions, type Save, useEditSwitch } from "./MetadataForm";
 import { applyPathWrite } from "./pathMetadataCache";
 import { sentence } from "../lib/utils";
@@ -86,6 +87,9 @@ function DescriptionEditor({ description, onClose, placeholder, write }: {
   useEffect(() => {
     if (mutation.isError && !pending) inputRef.current?.focus();
   }, [mutation.isError, pending]);
+  // A refusal the page has explained in its own place is not said here again.
+  const failed = ownError(mutation.error);
+  const placed = useRef(false);
 
   function cancel() {
     if (!pending) onClose();
@@ -109,9 +113,11 @@ function DescriptionEditor({ description, onClose, placeholder, write }: {
   }}>
     <Textarea
       aria-label="Description"
-      aria-invalid={Boolean(mutation.error) || undefined}
-      aria-describedby={mutation.error ? errorID : undefined}
+      aria-invalid={Boolean(failed) || undefined}
+      aria-describedby={failed ? errorID : undefined}
       autoFocus
+      // The editor opens ready to add to what is written: the caret at its end.
+      onFocus={(event) => { if (!placed.current) { placed.current = true; event.currentTarget.setSelectionRange(event.currentTarget.value.length, event.currentTarget.value.length); } }}
       className="description-input"
       disabled={pending}
       ref={inputRef}
@@ -126,7 +132,7 @@ function DescriptionEditor({ description, onClose, placeholder, write }: {
         }
       }}
     />
-    {mutation.error && <Notice id={errorID} kind="error">{sentence(mutation.error.message)}</Notice>}
+    {failed && <Notice id={errorID} kind="error">{sentence(failed.message)}</Notice>}
     <EditorActions busy={pending} canSave cancelLabel="Cancel description edit" onCancel={cancel} onSave={save} saveLabel="Save description" />
   </div>;
 }

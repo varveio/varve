@@ -19,7 +19,7 @@ Click your folder’s path in the list on the **Record** page.
 A folder's page has tabs under its title: **Inside**, **Registered paths** and **Overview**. A Filesystem with no inventory in use has no **Overview**.
 Every page opens on **Inside**, a storage's root included.
 
-At a storage's root, its saved views stand above the listing: the first, where it is a list, is drawn as its first path, with that path's description, related paths and the `varve show` command that prints it; the next three are cards that open their views in **Registered paths**.
+At a storage's root, its saved views stand above the listing: the first, where it is a list, is drawn as its first path, with that path's description, related paths and the `varve show` command that prints it; the next three are cards that open their views in **Registered paths**, and **All saved views** lists every one in place, each with its note. **Registered paths** names the saved view it shows and says its note above the list. The **Views** menu lists them on every tab, and **Save this view…** there keeps the view on screen as a new one.
 
 **Inside** answers what the folder holds, as `varve summary` does, and lists what is directly in it.
 Where an inventory in use sizes the list, it is ordered by size, the largest first, as `varve du` prints it; otherwise by name. Click a heading to change the order.
@@ -80,7 +80,7 @@ To connect from another terminal, see [Serve a record](serve-a-record.md).
 
 Use `varve ui --read-only` to show the local record to people who should only read it.
 The browser can read the record, and Varve refuses every edit.
-The browser marks the server **Read-only**, and offers nothing that would change the record: no Edit, Register, Refresh, pinning, Add storage or Settings.
+The browser marks the server **Read-only**, and offers nothing that would change the record: no Edit, Register, Refresh, saving a view, Add storage or Settings.
 A site file can have it show the controls that edit the record, each of which Varve still refuses; see [the server](../concepts/server.md#a-read-only-server-in-the-browser).
 It reads no storage live and nothing of this machine for the browser, so a folder's contents come from its storage's inventory in use; an inventory kept in an object store is not read.
 It does not show cloud accounts, AWS profiles, a machine's own Overview, or where this machine keeps the home and its inventories.

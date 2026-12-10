@@ -18,8 +18,8 @@ export function factWords(key: string) {
  * `ui.header-attributes`, on the storage's root, that this path carries, in that order, the first
  * `limit` of them, each under its label, the key read as words, with its value as the record
  * formats it. A key the path lacks is skipped; a value that names a place is left to the related
- * paths, which show it; with no such key, or no setting, there is no row. A value whose label
- * already names its unit, as "cpu hours" does, is written without it. Each fact's hover names its
+ * paths, which show it; with no such key, or no setting, there is no row. A value whose key
+ * already names its unit, as `cpu-hours` does, is written without it, here as in the panel. Each fact's hover names its
  * attribute key and its whole value. A key of the `error.` namespace is marked as one, as a
  * related path's is; nothing else is colored.
  */
@@ -33,10 +33,10 @@ export function FactsLine({ attributes, limit, storageID }: { attributes?: Recor
   }).slice(0, limit);
   if (facts.length === 0) return null;
 
-  return <dl aria-label="Key facts" className="facts-row">
+  return <dl aria-label="Key facts" className="key-facts">
     {facts.map(({ key, value }) => {
       const label = factWords(key);
-      const text = /\bhours\b/.test(label) ? value.text.replace(/ h$/, "") : value.text;
+      const text = value.text;
       return <div className="fact" data-kind={key.startsWith("error.") ? "error" : undefined} data-long={text.length > LONG_VALUE || undefined} key={key} title={`${key}: ${value.title ?? value.text}`}>
         <dt>{label}</dt>
         <dd>{value.href ? <ValueLink value={{ ...value, text }} /> : text}</dd>

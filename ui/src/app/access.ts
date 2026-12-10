@@ -19,7 +19,7 @@ export function useServerAccess(): ServerAccess {
 
 /*
  * The one rule for which controls a page offers. A control that edits what the record says about a
- * path or a machine (a description, tags, attributes, registering a path, a pinned view, a featured
+ * path or a machine (a description, tags, attributes, registering a path, a saved view, a featured
  * key) asks useCanEdit. Every other control a read-only server withholds asks useCanWrite: what
  * reads a storage or this machine as it is now, what makes or changes storage, inventories and
  * cloud accounts, Settings and setup, and where the server keeps its files. A control does nothing

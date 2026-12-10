@@ -84,6 +84,10 @@ it("shows the layouts as the command prints them, under the command, and opens a
   // What is outside names the folder that holds the most of it, a link into that folder.
   expect(inside.getByText(/^Outside the layout/).textContent).toBe("Outside the layout: 22 files · 4.0 MiB · largest share in drafts/ (3.5 MiB)");
   expect(inside.getByRole("link", { name: "drafts/" }).getAttribute("href")).toMatch(/^\/s\/archive\/atlas\/drafts\/?$/);
+  // The example is a file of the first layout and is said to be, before what is outside every layout.
+  const example = inside.getByText(/^The first layout holds, for example,/);
+  expect(example.textContent).toBe("The first layout holds, for example, 2026/run-001.safetensors");
+  expect(example.compareDocumentPosition(inside.getByText(/^Outside the layout/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
   fireEvent.click(inside.getByRole("button", { name: "2026/run-{001..300}.safetensors", expanded: false }));
   expect(within(inside.getByRole("list", { name: "Example files" })).getByText("2026/run-001.safetensors")).toBeTruthy();
@@ -114,6 +118,12 @@ it("says how far the layouts found go where they do not sum the path up, and tha
   expect((await inside.findByText(/^1 layout repeats here/)).closest("p")?.textContent).toMatch(/^1 layout repeats here, holding \S+ of the files and \S+ of the bytes: too little to sum this folder up\. Its folders and files are listed below\.$/);
   cleanup();
 
+  // A layout of a few large files holds nearly all the bytes and too few of the files: the reason says which.
+  renderInside({ [patternsURL]: { ...folders, candidate_count: 1, covered: measure(40, 8_000_000_000), outside_unnamed_count: 1, rows: [{ ...row, matched: measure(40, 8_000_000_000) }] } });
+  const heavy = within(await screen.findByRole("region", { name: "What’s inside" }));
+  expect((await heavy.findByText(/^1 layout repeats here/)).closest("p")?.textContent).toMatch(/^1 layout repeats here, holding 12% of the files and 9\d% of the bytes: too few of the files to sum this folder up\. Its folders and files are listed below\. 1 of its files is an empty, invalid or folder-marker name\.$/);
+  cleanup();
+
   renderInside({ [patternsURL]: summary({ abstained: true, direct: atlasUsage.subtree }) });
   const direct = within(await screen.findByRole("region", { name: "What’s inside" }));
   expect((await direct.findByText("No layout repeats here.")).closest("p")?.textContent).toBe("No layout repeats here. Its files are listed below.");
@@ -126,6 +136,33 @@ it("says how much is in files directly in the folder where they hold more than h
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   expect((await inside.findByText("No layout repeats here.")).closest("p")?.textContent).toBe("No layout repeats here. 7.7 GiB of its 7.7 GiB is in files directly in this folder.");
+});
+
+it("keeps the three largest layouts when collapsed, in the order the command prints, and folds everything back with one control", async () => {
+  const row = (name: string, files: number, bytes: number, group: number) => ({ template: `${name}/f-{1}.${name}`, group, matched: measure(files, bytes), fields: [counter], examples: [`${name}/f-001.${name}`] });
+  // As the answer orders them, by files; the bytes are in the fourth.
+  const rows = [row("log", 100, 1_000_000, 1), row("idx", 80, 1_000_000, 2), row("tmp", 60, 1_000_000, 3), row("bam", 40, 8_000_000_000, 4), row("vcf", 30, 200_000_000, 5), row("txt", 1, 100, 6)];
+  renderInside({ [patternsURL]: { ...layouts, covered: measure(311, 8_203_000_100), outside: measure(11, 4_200_000), rows } });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const templates = () => inside.getAllByRole("row").slice(1).map((line) => line.textContent!.replace(/^.*?(?=[a-z]+\/f-)/, ""));
+
+  const more = await inside.findByRole("button", { name: "Show 2 more layouts", expanded: false });
+  // The two that hold the bytes and the largest of the rest, where the command prints them.
+  expect(templates()).toEqual(["log/f-{001..300}.log", "bam/f-{001..300}.bam", "vcf/f-{001..300}.vcf"]);
+  expect(inside.getByText(/the 3 largest shown/)).toBeTruthy();
+
+  fireEvent.click(more);
+  expect(templates()).toEqual(["log/f-{001..300}.log", "idx/f-{001..300}.idx", "tmp/f-{001..300}.tmp", "bam/f-{001..300}.bam", "vcf/f-{001..300}.vcf"]);
+  expect(inside.queryByText(/the 3 largest shown/)).toBeNull();
+  fireEvent.click(inside.getByRole("button", { name: "show them", expanded: false }));
+  expect(templates()).toHaveLength(6);
+  // The one control is still there with the smaller layouts open, and folds them back too.
+  fireEvent.click(inside.getByRole("button", { name: "Show less", expanded: true }));
+  expect(templates()).toHaveLength(3);
+  expect(inside.queryByRole("button", { name: "hide them" })).toBeNull();
+  fireEvent.click(inside.getByRole("button", { name: "Show 2 more layouts" }));
+  expect(templates()).toHaveLength(5);
+  expect(inside.getByRole("button", { name: "show them", expanded: false })).toBeTruthy();
 });
 
 it("says that some layouts would read the same only as a footnote of the smaller layouts, once they are shown", async () => {

@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 /** WRITE is the name of any control that writes, reads storage live, or leads to a page that does. */
-const WRITE = /\b(refresh|edit|add|register|pin|unpin|list .* live|import|list again|start|stop|cancel|resume|delete|feature|settings)\b/i;
+const WRITE = /\b(refresh|edit|add|register|save|list .* live|import|list again|start|stop|cancel|resume|delete|feature|settings)\b/i;
 
 /** open shows `address` in the whole app, over the record's story, as a server that writes or a read-only one tells it. */
 function open(address: string, readOnly: boolean) {

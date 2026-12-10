@@ -7,7 +7,7 @@ import { tagField, tokenizeQuery } from "../record/query";
 import { parseSort, type Sort, sortKey, sortOn } from "../record/sort";
 
 /**
- * Ask this record answers a storage's pinned views in place, each as the question it asks. A
+ * Ask this record answers a storage's saved views in place, each as the question it asks. A
  * view's address is read strictly: where any of it is not understood, as an address in an older
  * form is not, the question has no answer here rather than a wrong one, and still opens. This
  * module alone reads a view's stored address; the rest of the Overview takes what it returns.

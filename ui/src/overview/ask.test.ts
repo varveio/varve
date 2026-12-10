@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { pinnedViews } from "../views/model";
+import { savedViews } from "../views/model";
 import { answerQuery, readView, viewSearch } from "./ask";
 
 /** viewsFixture is a storage root's views as the record stores them: in the current form, and one in the older. */
@@ -10,14 +10,14 @@ const viewsFixture = {
 };
 
 it("reads a view's question and answer beside its title and note", () => {
-  const [failed, grouped] = pinnedViews(viewsFixture);
+  const [failed, grouped] = savedViews(viewsFixture);
   expect(failed).toMatchObject({ slug: "failed-runs", question: "Which runs failed and still hold the most data?", answer: "499 run folders" });
   expect(grouped.question).toBeUndefined();
-  expect(pinnedViews({ "ui.view.a": JSON.stringify({ title: "A", query: "", question: " ", answer: 3 }) })).toEqual([{ slug: "a", title: "A", query: "" }]);
+  expect(savedViews({ "ui.view.a": JSON.stringify({ title: "A", query: "", question: " ", answer: 3 }) })).toEqual([{ slug: "a", title: "A", query: "" }]);
 });
 
 it("reads a view in the current form as a list or a grouping", () => {
-  const [failed, grouped] = pinnedViews(viewsFixture).map((view) => readView(view.query));
+  const [failed, grouped] = savedViews(viewsFixture).map((view) => readView(view.query));
   expect(failed).toMatchObject({
     kind: "list",
     query: "@nextflow.latest-status:* direct:nextflow.run-outcome:failed",
@@ -31,7 +31,7 @@ it("reads a view in the current form as a list or a grouping", () => {
 });
 
 it("gives no answer for a view it does not read exactly, the older form among them", () => {
-  const old = pinnedViews(viewsFixture)[2];
+  const old = savedViews(viewsFixture)[2];
   expect(readView(old.query)).toBeUndefined();
   // It still opens, as the page reads its address today.
   expect(viewSearch(old.query)).toMatchObject({ view: "paths" });

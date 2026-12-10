@@ -17,7 +17,9 @@ it("totals peaks and maxima by the greatest, sizes, durations and counts by the 
 it("formats numbers by the key's suffix and keeps the exact value in the title", () => {
   expect(formatAttribute("task.peak-rss-bytes", 3372724224)).toMatchObject({ text: "3.1 GiB", title: "3,372,724,224 bytes", numeric: true });
   expect(formatAttribute("nextflow.duration-s", 24410).text).toBe("6h 46m");
-  expect(formatAttribute("nextflow.cpu-hours", 124.8).text).toBe("124.8 h");
+  // A key that spells its unit out is read beside its value, so the value does not repeat it; a suffix that abbreviates it leaves it to the value.
+  expect(formatAttribute("nextflow.cpu-hours", 124.8)).toMatchObject({ text: "124.8", title: "124.8 h" });
+  expect(formatAttribute("task.wall-h", 2).text).toBe("2 h");
   expect(formatAttribute("task.cpu-pct", 57.14).text).toBe("57.1 %");
   expect(formatAttribute("task.exit-code", 143).text).toBe("143");
   expect(formatAttribute("nextflow.resumed", true).text).toBe("yes");
@@ -77,7 +79,7 @@ it("links a place key's value of one component, a folder at the storage's root, 
 });
 
 it("reads a time or a day with no zone in the style of a zoned one, and says no zone", () => {
-  expect(formatAttribute("run.started", "2026-12-09T14:40:57")).toMatchObject({ text: "9 Dec 2026, 14:40", title: "2026-12-09T14:40:57" });
+  expect(formatAttribute("run.started", "2026-12-09T14:40:57")).toMatchObject({ text: "9 Dec 2026, 14:40", title: "2026-12-09T14:40:57, with no time zone recorded" });
   expect(formatAttribute("run.started", "2026-12-09T14:40:57.250").text).toBe("9 Dec 2026, 14:40");
   expect(formatAttribute("run.day", "2026-12-09")).toMatchObject({ text: "9 Dec 2026", title: "2026-12-09" });
   // A zoned one keeps its zone's word; a day that is none stays as written.

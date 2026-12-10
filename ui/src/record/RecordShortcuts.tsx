@@ -104,7 +104,8 @@ function RowKeyPicker({ fallback, feature, filters, onNavigate, search, tagKey }
           onNavigate({ ...search, row: option.key === fallback ? undefined : option.key });
         }}
         placeholder="Show the values of…"
-        trailing={(option) => option.key === tagKey ? <Check size={16} /> : keys.tags.find((entry) => entry.key === option.key)?.pathCount.toLocaleString()}
+        // A count is the whole record's (`listTagKeys`), so a list of one place shows none.
+        trailing={(option) => option.key === tagKey ? <Check size={16} /> : filters.storageIDs || filters.machineID || filters.pathPrefix ? null : keys.tags.find((entry) => entry.key === option.key)?.pathCount.toLocaleString()}
       />
       {feature && <div className="columns-foot">
         <Button onClick={() => {

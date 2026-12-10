@@ -8,7 +8,7 @@ import { RelativeTime } from "../paths/RelativeTime";
 /**
  * InventoryFigures is the header line of a path that is not registered, and so has no figures of
  * its own in the record: what the inventory in use counts under it (the path's usage read), and
- * when that inventory was taken. It shows nothing until the read answers, and nothing where it
+ * when that inventory was taken; for a file, the file's own size and time. It shows nothing until the read answers, and nothing where it
  * fails; Inside says why.
  */
 export function InventoryFigures({ kind, usage }: {
@@ -16,6 +16,16 @@ export function InventoryFigures({ kind, usage }: {
   usage: PathUsage | undefined;
 }) {
   if (!usage?.subtree) return null;
+
+  // A file is counted in no figure of its usage: its own entry says its size and its time.
+  if ((usage.kind === "file" || usage.kind === "object") && usage.entry) {
+    const { allocated_bytes: onDisk, last_modified_at: modified, size_bytes: length } = usage.entry;
+    return <p aria-label="Path facts" className="header-line">
+      <span className="header-figure">{kind === "filesystem" ? <FilesystemSizeText length={length} onDisk={onDisk} /> : <SizeText value={sizeLabel(length, false)} />}</span>
+      {modified && <>{" · "}modified <RelativeTime value={modified} /></>}
+      {" · "}inventory of <RelativeTime value={usage.observed_at} />
+    </p>;
+  }
 
   // An inventory that left entries out counts from below, as a registered path's own line says.
   const bound = savedSizeBound(usage);

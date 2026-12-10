@@ -799,7 +799,7 @@ it("separates provider facts from Varve's registration in Contents", async () =>
   const unregisteredRow = screen.getByRole("row", { name: /raw\.csv/ });
   const unregisteredCells = within(unregisteredRow).getAllByRole("cell");
   expect(unregisteredCells[3].textContent).toBe("—");
-  expect(unregisteredCells[3].querySelector("[title]")?.getAttribute("title")).toBe("From listing · On disk: unavailable · Apparent size: 0 B");
+  expect(unregisteredCells[3].querySelector("[title]")?.getAttribute("title")).toBe("From the listing · On disk: unavailable · Apparent size: 0 B");
   expect(unregisteredCells[4].textContent).toBe("—");
   expect(unregisteredCells[0].querySelector("svg.lucide-file")).toBeTruthy();
   expect(within(unregisteredCells[2]).getByRole("button", { name: "Register raw.csv" })).toBeTruthy();
@@ -809,7 +809,7 @@ it("separates provider facts from Varve's registration in Contents", async () =>
   const fileRow = screen.getByRole("row", { name: /summary\.txt/ });
   const fileCells = within(fileRow).getAllByRole("cell");
   expect(fileCells[3].textContent).toBe("4.0 KiB");
-  expect(fileCells[3].querySelector("[title]")?.getAttribute("title")).toBe("From listing · On disk: 4.0 KiB · Apparent size: 25 B");
+  expect(fileCells[3].querySelector("[title]")?.getAttribute("title")).toBe("From the listing · On disk: 4.0 KiB · Apparent size: 25 B");
   expect(fileCells[5].textContent).toBe("3h ago");
   expect(within(fileCells[2]).getByRole("button", { name: "Registered: summary.txt" })).toBeTruthy();
   expect(fileCells[2].textContent).toBe("Executive summary");
@@ -844,10 +844,10 @@ it("sizes, counts and dates folders from the inventory's totals, and leaves what
 
   const listed = within(await screen.findByRole("row", { name: /crawl-data/ })).getAllByRole("cell");
   expect(listed[3].textContent).toBe("3.0 MiB");
-  expect(listed[3].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · Size: 3.0 MiB");
+  expect(listed[3].querySelector("[title]")?.getAttribute("title")).toBe("From the listing · Size: 3.0 MiB");
   expect(listed[4].textContent).toBe("31,601");
   // Modified for a folder is the newest time among what the inventory counted beneath it.
-  expect(listed[5].querySelector("[title]")?.getAttribute("title")).toMatch(/^From the inventory · /);
+  expect(listed[5].querySelector("[title]")?.getAttribute("title")).toMatch(/^From the listing · /);
 
   const unsummed = within(screen.getByRole("row", { name: /projects/ })).getAllByRole("cell");
   expect(unsummed[3].textContent).toBe("—");
@@ -933,12 +933,12 @@ it("marks both sizes of a Filesystem folder under a truncated listing, and the f
 
   const cells = within(await screen.findByRole("row", { name: /Open path d\b/ })).getAllByRole("cell");
   expect(cells.slice(3, 5).map((cell) => cell.textContent)).toEqual(["≥3.1 MiB", "≥1"]);
-  expect(cells[3].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · On disk: ≥3.1 MiB · Apparent size: ≥9.6 MiB");
+  expect(cells[3].querySelector("[title]")?.getAttribute("title")).toBe("From the listing · On disk: ≥3.1 MiB · Apparent size: ≥9.6 MiB");
   fireEvent.click(screen.getByRole("button", { name: "Details for d" }));
   const listed = await within(await screen.findByRole("dialog")).findByLabelText("Listed facts");
-  expect(within(listed).getByText("On disk").parentElement?.textContent).toBe("On disk≥3.1 MiB From the inventory");
-  expect(within(listed).getByText("Apparent size").parentElement?.textContent).toBe("Apparent size≥9.6 MiB From the inventory");
-  expect(within(listed).getByText("Files").parentElement?.textContent).toBe("Files≥1 From the inventory");
+  expect(within(listed).getByText("On disk").parentElement?.textContent).toBe("On disk≥3.1 MiB From the listing");
+  expect(within(listed).getByText("Apparent size").parentElement?.textContent).toBe("Apparent size≥9.6 MiB From the listing");
+  expect(within(listed).getByText("Files").parentElement?.textContent).toBe("Files≥1 From the listing");
 });
 
 it.each([
@@ -973,7 +973,7 @@ it.each([
   const row = await screen.findByRole("row", { name: /data/ });
   const size = within(row).getAllByRole("cell")[3];
   expect(size.textContent).toBe(cell);
-  expect(size.querySelector("[title]")?.getAttribute("title")).toBe(`${exact ? "From listing" : "From the inventory"} · ${hover}`);
+  expect(size.querySelector("[title]")?.getAttribute("title")).toBe(`${exact ? "From the listing" : "From the listing"} · ${hover}`);
   fireEvent.click(within(row).getByRole("button", { name: "Details for data" }));
   const listed = await within(await screen.findByRole("dialog")).findByLabelText("Listed facts");
   const fields = Array.from(listed.querySelectorAll("dt")).filter((term) => term.textContent === "Size" || term.textContent === "Apparent size" || term.textContent === "On disk");
@@ -3157,10 +3157,10 @@ it("states space on disk beside the size of a listed file and of a registered fo
   renderExplorer({ search: { view: "contents" } });
 
   const row = await screen.findByRole("row", { name: /one-byte\.dat/ });
-  expect(row.querySelector(".contents-number [title]")?.getAttribute("title")).toBe("From listing · On disk: 4.0 KiB · Apparent size: 1 B");
+  expect(row.querySelector(".contents-number [title]")?.getAttribute("title")).toBe("From the listing · On disk: 4.0 KiB · Apparent size: 1 B");
   await user.click(within(row).getByRole("button", { name: "Details for one-byte.dat" }));
   const listed = within(await screen.findByRole("dialog")).getByLabelText("Listed facts");
-  expect(within(listed).getByText("On disk").parentElement?.textContent).toBe("On disk4.0 KiB From listing");
+  expect(within(listed).getByText("On disk").parentElement?.textContent).toBe("On disk4.0 KiB From the listing");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -3189,7 +3189,7 @@ it("shows a listed Filesystem entry's two sizes in its Size cell, labelled, and 
   expect(file[3].textContent).toBe("4.0 KiB");
   const folder = within(screen.getByRole("row", { name: /reports/ })).getAllByRole("cell");
   expect(folder[3].textContent).toBe("—");
-  expect(folder[3].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · On disk: unavailable · Apparent size: 2.0 KiB");
+  expect(folder[3].querySelector("[title]")?.getAttribute("title")).toBe("From the listing · On disk: unavailable · Apparent size: 2.0 KiB");
 });
 
 it("shows a listed Filesystem folder's known space on disk when its length is unknown", async () => {

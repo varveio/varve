@@ -185,6 +185,7 @@ html { scroll-padding-top: calc(var(--top-bar-height, 0px) + 12px); }
 .site-top-bar .varve-logo { height: 24px; }
 /* The badge is the bar's word on the server, not a count or a kind: an outline, not a chip. */
 .site-top-badge { display: flex; }
+.site-top-lock { display: none; }
 .site-top-badge > span { height: 22px; padding-inline: 8px; border-color: var(--control-border); border-radius: 11px; background: none; }
 /* The navigation takes the room that is left and stands at its end. What it has no room for is
    cut off there, never drawn over the logo; its own 3 px keep a focus ring whole. */
@@ -204,7 +205,7 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .site-top-popup { min-width: 200px; max-width: min(320px, calc(100vw - 32px)); }
 .site-top-popup [data-slot="dropdown-menu-item"] { white-space: normal; overflow-wrap: anywhere; color: var(--foreground); }
 /* The site's button stays in the bar on a phone, whole: it is set smaller there, and the Read-only badge gives it the room. The notice under the bar and each refused edit still say the server is read-only. */
-@media (max-width: 599px) { .site-top-bar .site-top-button { height: 30px; padding-inline: 10px; font-size: 13px; } .site-top-bar:has(.site-top-button) .site-top-badge { display: none; } }
+@media (max-width: 599px) { .site-top-bar .site-top-button { height: 30px; padding-inline: 10px; font-size: 13px; } .site-top-bar:has(.site-top-button) .site-top-badge { display: none; } .site-top-bar .site-top-lock { display: flex; } }
 /* Where the bar has a menu, the links are in it below 1024 px, and the button too below 600 px:
    the widths at which labels of the site file's greatest length still fit. */
 @media (max-width: 1023px) { .site-top-menu { display: inline-flex; } .site-top-bar:has(.site-top-menu) .site-top-links { display: none; } .site-top-bar:has(.site-top-menu) .site-top-nav { margin-right: -3px; } }
@@ -376,7 +377,7 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .path-tag-line { margin-top: 2px; height: 20px; overflow: hidden; }
 .path-tag-line :is(.tag-action, .tag-content) { min-height: 18px; }
 .path-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mobile-facts { display: none; }
+.mobile-facts, .mobile-keys { display: none; }
 .tag-cell { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 20px; }
 .project-value { min-height: 20px; max-width: 100%; padding: 0; border-radius: 4px; background: transparent; font-size: 14px; line-height: 20px; color: var(--foreground); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-value:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -480,6 +481,12 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
   .path-tag-line, .path-detail .tag-overflow-trigger { display: none; }
   .path-detail:not(:has(.path-description)) { display: none; }
   .mobile-facts { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
+  /* The list's key columns, as labeled facts under the path: a phone's row has no columns. */
+  .mobile-keys { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 3px 0 0; font-size: 13px; line-height: 18px; }
+  .mobile-keys > div { display: flex; gap: 5px; min-width: 0; max-width: 100%; }
+  .mobile-keys dt { flex: none; color: var(--secondary-text); }
+  .mobile-keys dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .path-list-header > .key-heading-extra { display: none; }
 }
 
 .record-filters { display: flex; flex-direction: column; gap: 8px; }
@@ -589,23 +596,26 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
   .view-row-end:has(> .segmented) .reset-view-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 }
 .view-row-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-/* Pinned views: cards on the Overview, the Views menu in the tab row, and the Pin dialog. */
-/* Pinned views: one line of cards above a storage's registered paths, the rest behind +N. */
+/* Saved views: the Views menu in the tab row, its dialog, and one line of cards above a storage's registered paths, the rest behind +N. */
 .views-strip { display: flex; align-items: center; gap: 8px; height: 44px; min-width: 0; }
 .views-strip-label { flex: none; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
 .views-strip-cards { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 1 auto; min-width: 0; height: 32px; overflow: hidden; }
 .view-card { display: inline-flex; align-items: center; flex: none; max-width: 260px; height: 32px; padding: 0 12px; border: 1px solid var(--divider); border-radius: 8px; background: var(--surface); color: var(--foreground); font-size: 13px; line-height: 18px; font-weight: 500; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-card:hover { background: var(--hover); }
+.view-card[aria-current] { border-color: var(--control-border); background: var(--hover); }
+/* The saved view the list shows, and its note: a quiet line that wraps on a narrow page, to three lines at most. */
+.opened-view { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0 0 6px; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.opened-view-title { color: var(--foreground); font-weight: 500; }
 .views-strip-skeleton { height: 44px; border-radius: 8px; }
 .views-menu { min-width: 240px; }
-.pin-dialog { position: fixed; z-index: 50; top: 20vh; left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 12px; background: var(--popover); color: var(--foreground); box-shadow: var(--popup-shadow); outline: 1px solid var(--divider); font-size: 14px; line-height: 20px; }
-.pin-dialog-title { font-size: 16px; font-weight: 600; }
-.pin-dialog-form { display: flex; flex-direction: column; gap: 12px; }
-.pin-dialog-field { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
-.pin-dialog-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
-.pin-dialog-summary dt { color: var(--secondary-text); }
-.pin-dialog-summary dd { margin: 0; }
-.pin-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.view-dialog { position: fixed; z-index: 50; top: 20vh; left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 12px; background: var(--popover); color: var(--foreground); box-shadow: var(--popup-shadow); outline: 1px solid var(--divider); font-size: 14px; line-height: 20px; }
+.view-dialog-title { font-size: 16px; font-weight: 600; }
+.view-dialog-form { display: flex; flex-direction: column; gap: 12px; }
+.view-dialog-field { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
+.view-dialog-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.view-dialog-summary dt { color: var(--secondary-text); }
+.view-dialog-summary dd { margin: 0; }
+.view-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .segmented { display: inline-flex; flex-wrap: wrap; align-self: flex-start; max-width: 100%; gap: 2px; padding: 2px; border-radius: 8px; background: var(--sunken); }
 .segment { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: 28px; padding: 0 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: var(--secondary-text); white-space: nowrap; text-decoration: none; transition: color 80ms, background-color 80ms; }
 .segment:hover { color: var(--foreground); }
@@ -1359,32 +1369,36 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .saved-path-foot .related-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .saved-path-foot .related-row { padding-block: 3px; border-radius: 8px; }
 .saved-path-foot .related-link { display: none; }
+.saved-path-skeleton { height: 156px; border-radius: 12px; }
+.inside-skeleton-command { width: 220px; height: 16px; border-radius: 6px; }
 .saved-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 2px; font-size: 13px; }
 .saved-heading h2 { font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: .06em; text-transform: uppercase; color: var(--secondary-text); }
-.saved-heading a { color: var(--link); }
+.saved-all { color: var(--link); font-size: 13px; line-height: 18px; border-radius: 4px; }
+.saved-all:hover { text-decoration: underline; text-underline-offset: 3px; }
 .saved-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .saved-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; height: 100%; padding: 8px 14px; text-decoration-line: none; }
 .saved-card:hover { background: var(--hover); border-color: var(--control-border); }
 .saved-card svg { flex: none; width: 16px; height: 16px; color: var(--dim); }
 .saved-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .saved-card-title { font-size: 14px; font-weight: 550; line-height: 20px; }
+.saved-card-note { font-size: 12.5px; line-height: 17px; color: var(--secondary-text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .saved-card-answer { font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .location-source { font-size: 12.5px; color: var(--secondary-text); overflow-wrap: anywhere; }
 .related-size { color: var(--secondary-text); }
 /* A summary card that holds its quiet line alone is as low as that line. */
 .inside-body:has(> .inside-note:only-child) { padding-block: 8px; }
 /* A path's key facts close its header as a row of small labeled values, each label above its value: two rows at most. On a phone a label stands before its value, three rows at most. A long value is cut once, at its end, whole in its hover. An error's value is marked as a related path's is. */
-.facts-row { display: flex; flex-wrap: wrap; gap: 8px 28px; max-height: 88px; overflow: hidden; margin: 10px 0 0; padding: 0; min-width: 0; }
+.key-facts { display: flex; flex-wrap: wrap; gap: 8px 28px; max-height: 88px; overflow: hidden; margin: 10px 0 0; padding: 0; min-width: 0; }
 .fact { display: flex; flex: none; flex-direction: column; gap: 0; min-width: 0; max-width: 100%; }
 /* A long value gives way before the row wraps: it counts as short when the row is laid out, takes the room that is left, and is cut where that is not enough. */
 .fact[data-long] { flex: 1 1 14ch; max-width: max-content; }
 .fact dt { margin: 0; padding: 0; font-size: 11.5px; line-height: 16px; color: var(--secondary-text); white-space: nowrap; }
 .fact dd { margin: 0; padding: 0; max-width: 60ch; font-size: 14.5px; font-weight: 550; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fact[data-kind="error"] dd { color: var(--error); }
-.saved-path .facts-row { margin: 2px 0; gap: 4px 24px; max-height: 36px; }
+.saved-path .key-facts { margin: 2px 0; gap: 4px 24px; max-height: 36px; }
 .saved-path .fact dd { font-size: 13.5px; line-height: 20px; }
 @media (max-width: 599px) {
-  .facts-row, .saved-path .facts-row { gap: 2px 16px; max-height: 70px; }
+  .key-facts, .saved-path .key-facts { gap: 2px 16px; max-height: 70px; }
   .fact { flex-direction: row; align-items: baseline; gap: 6px; }
   .fact dd { flex: 1 1 auto; min-width: 0; font-size: 14px; line-height: 22px; }
 }
@@ -1553,7 +1567,7 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .contents-table[data-inside]:not(:has(td.contents-about > :not(.contents-register))) td.contents-name, .contents-table[data-inside][data-no-about] td.contents-name { width: 100%; }
 .contents-table[data-inside]:not(:has(td.contents-about > :not(.contents-register))) td.contents-about { width: 1%; }
 /* A location's Overview leads with its totals on one quiet line and Ask this record: the storage's
-   pinned views as questions, one open at a time with its answer, the command that prints it and
+   saved views as questions, one open at a time with its answer, the command that prints it and
    a way to all of it. The folders follow, then every other panel folded to one row. */
 .overview-lead { gap: 14px; margin-bottom: 22px; }
 .overview-totals[data-slim] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 28px; padding: 0 2px; }

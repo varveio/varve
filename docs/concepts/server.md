@@ -61,7 +61,7 @@ browser then sorts what it offers by one rule: does the control edit
 what the record says about a path or a machine?
 
 - **Edits of the record:** a description, tags and attributes,
-  registering a path, a storage's pinned views and featured tag keys.
+  registering a path, a storage's saved views and featured tag keys.
   The browser hides these, unless the site file shows them.
 - **Everything else:** Add storage, Settings, setup, Refresh and live
   listing, making, importing, resuming and removing an inventory, a

@@ -17,7 +17,7 @@ import { isReservedKey } from "../record/keyOrder";
 import { tagField, valuesTerm } from "../record/query";
 import type { BucketProvider, Filesystem } from "../storage/machines";
 import { FilesystemsBelowLine } from "../storage/NestedFilesystems";
-import { retentionCommand } from "../storage/InventoryRetentionNote";
+import { retentionCommand, RetentionValue } from "../storage/InventoryRetentionNote";
 import { storageLabel } from "../storage/storageLabels";
 import { useStorageDisplay } from "../views/model";
 import { AttributesField } from "./AttributesField";
@@ -118,7 +118,7 @@ export function PathRecord({ canEdit, detailsID, extras, filesystems, layout, of
       {extras?.placement && <Detail label="Machine path" value={<PathText value={extras.placement.machinePath} />} />}
       {extras?.placement && <Detail label="Scan location" value={<PathText value={extras.placement.scanLocation} />} />}
       {extras?.inventory && <Detail label={extras.inventory.publishedAt ? vocabulary["inventory-date"].term : vocabulary["inventory"].term} value={<>{extras.inventory.publishedAt ? <RelativeTime value={extras.inventory.publishedAt} /> : "None"} · <LocationLink href={extras.inventory.href}>All inventories</LocationLink></>} />}
-      {extras?.inventory?.retention && <Detail label="Inventory retention" value={<>{extras.inventory.retention.value}.{extras.inventory.retention.storageRef && <> Change it with <code>{retentionCommand(extras.inventory.retention.storageRef)}</code>.</>}</>} />}
+      {extras?.inventory?.retention && <Detail label="Inventory retention" value={<><RetentionValue value={extras.inventory.retention.value} />.{extras.inventory.retention.storageRef && <> Change it with <code>{retentionCommand(extras.inventory.retention.storageRef)}</code>.</>}</>} />}
       {extras?.stableHref && <Detail label="Stable link" value={<StableLink href={extras.stableHref} />} />}
     </RefreshDetails>
   </>;

@@ -1193,7 +1193,7 @@ it("measures the storage classes by cost: amounts and shares of the estimate, or
   } satisfies PathUsage;
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: classed }, { relativePath: "atlas/", search: { measure: "cost" } });
 
-  const what = await screen.findByRole("region", { name: "What the files are" });
+  const what = await screen.findByRole("region", { name: "Storage classes" });
   expect(within(what).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Class", "Per month", "Share"]);
   expect(within(what).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
     ["Glacier", "", "$9$9.00", "71%"],
@@ -2011,7 +2011,7 @@ it("marks class and file-tag costs for truncated coverage only when it adds a bo
     renderOverview({
       [`/api/v1/storage/${archive.id}/usage`]: analysisOf(overview, panelsOf({ types: null, tags })),
     }, { relativePath: "atlas/", search: { measure: "cost" } });
-    const classes = await screen.findByRole("region", { name: "What the files are" });
+    const classes = await screen.findByRole("region", { name: "Storage classes" });
     const tag = await screen.findByRole("region", { name: "Tag kind" });
     const glacier = within(classes).getByText("Glacier").closest("tr")!;
     const dataset = within(tag).getByText("dataset").closest("li")!;

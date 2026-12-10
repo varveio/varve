@@ -1,3 +1,4 @@
+import { useLedTitle } from "./pageTitle";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Query, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -104,7 +105,9 @@ export function App() {
   // same page, so focus stays where it is.
   const page = pathname.replace(/(.)\/+$/, "$1");
   // The title reads the same raw address the page does, not the router's decoded one.
-  const title = titleFor(appPathname(), useStorageLists(), useServerAccess() === "read-only");
+  // It is read again once a navigation has settled: the address bar may be written after the router's own state moves.
+  useRouterState({ select: (state) => state.resolvedLocation?.href });
+  const title = useLedTitle(titleFor(appPathname(), useStorageLists(), useServerAccess() === "read-only"));
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   // The icon rail is persistent from 600 to 1023 px; expanding it is a transient overlay, not the saved preference.
   const rail = useIsRail();

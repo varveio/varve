@@ -80,6 +80,8 @@ export function SiteTopBar() {
       <div className="site-top-brand">
         <Link to={home} replace={atHome} aria-label="Varve"><VarveLogo /></Link>
         <ReadOnlyBadge className="site-top-badge" />
+        {/* Beside the site's button a phone has no room for the word: the lock says it, with the same name and note. */}
+        {button && <ReadOnlyBadge className="site-top-lock" icon />}
         {offline && <ServerStatus />}
       </div>
       <nav aria-label="Site" className="site-top-nav">

@@ -145,7 +145,7 @@ export type FormattedValue = { text: string; title?: string; numeric: boolean; h
 
 const grouped = (value: number, digits: number) => value.toLocaleString("en-US", { maximumFractionDigits: digits });
 
-function numberValue(value: number, unit: Unit | undefined): FormattedValue {
+function numberValue(value: number, unit: Unit | undefined, named = false): FormattedValue {
   // Fifteen significant digits: a sum of stored figures shows none of the noise floating point adds.
   const exact = grouped(Number(value.toPrecision(15)), 20);
   const shown = (text: string, title = exact): FormattedValue => ({ text, title, numeric: true });
@@ -153,7 +153,8 @@ function numberValue(value: number, unit: Unit | undefined): FormattedValue {
     case "bytes": return shown(formatBytes(value), `${exact} bytes`);
     case "seconds": return shown(formatDuration(value), `${exact} s`);
     case "milliseconds": return shown(formatDuration(value / 1000), `${exact} ms`);
-    case "hours": return shown(`${grouped(value, 1)} h`, `${exact} h`);
+    // A key that spells its unit out, as `cpu-hours` does, is read beside its value everywhere, so the value does not say it again.
+    case "hours": return shown(named ? grouped(value, 1) : `${grouped(value, 1)} h`, `${exact} h`);
     case "percent": return shown(`${grouped(value, 1)} %`, `${exact} %`);
     case "usd": return shown(value.toLocaleString("en-US", { currency: "USD", style: "currency" }), `${exact} USD`);
   }
@@ -183,14 +184,14 @@ export function middle(text: string, limit = 56) {
 export function formatAttribute(key: string, value: unknown, resolver?: LinkResolver): FormattedValue {
   if (value === null || value === undefined) return { text: "—", numeric: false };
   if (typeof value === "boolean") return { text: value ? "yes" : "no", numeric: false };
-  if (typeof value === "number") return numberValue(value, keyUnit(key));
+  if (typeof value === "number") return numberValue(value, keyUnit(key), keySuffix(key) === "hours");
   const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
 
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(text) && utcTime(text)) return { text: utcTime(text)!, title: text, numeric: false };
   // A time or a day its source gave no zone reads in the same style, and says no zone: the record asserts none.
   const local = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?)?$/.exec(text);
   const day = local && utcDate(`${local[1]}T00:00:00Z`);
-  if (local && day) return { text: local[2] ? `${day}, ${local[2]}` : day, title: text, numeric: false };
+  if (local && day) return { text: local[2] ? `${day}, ${local[2]}` : day, title: local[2] ? `${text}, with no time zone recorded` : text, numeric: false };
   const web = webLink(text);
   if (web) return { text: middle(`${web.host}${web.pathname === "/" ? "" : web.pathname}${web.search}`), title: text, numeric: false, href: web.href, external: true };
   const internal = /^(?:s3|gs|az):\/\/[^/\s]+/.test(text) ? resolver?.storageURL?.(text)

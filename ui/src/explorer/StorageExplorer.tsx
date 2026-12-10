@@ -15,7 +15,7 @@ import { pageQuery } from "../overview/analysis";
 import { Skeleton } from "../components/ui/skeleton";
 import { registerPath, listedAnew, refreshPath, registrationOf } from "../api/v1/paths";
 import type { EntryPage } from "../api/v1/contents";
-import { APIFailure } from "../api/v1/request";
+import { APIFailure, ownError } from "../api/v1/request";
 import { AppError } from "../app/App";
 import { useCanEdit, useCanWrite } from "../app/access";
 import { absoluteAddress } from "../basePath";
@@ -254,9 +254,12 @@ function subtreeBound(child: Child, lowerBounds: boolean) {
   return lowerBounds && !child.listing_exact && child.listing_stats !== null;
 }
 
+/** LISTED says where a row's figures are from, a file's own and a folder's alike: the listing shown, an inventory or a live one. */
+const LISTED = "From the listing";
+
 function contentsSize(child: Child, lowerBounds: boolean): ContentsFact | null {
-  if (child.listing_exact) return { source: "From listing", text: formatBytes(child.listing_exact.bytes) };
-  if (typeof child.listing_stats?.bytes === "number") return { source: "From the inventory", text: sizeLabel(child.listing_stats.bytes, subtreeBound(child, lowerBounds)) };
+  if (child.listing_exact) return { source: LISTED, text: formatBytes(child.listing_exact.bytes) };
+  if (typeof child.listing_stats?.bytes === "number") return { source: LISTED, text: sizeLabel(child.listing_stats.bytes, subtreeBound(child, lowerBounds)) };
   return null;
 }
 
@@ -268,21 +271,21 @@ function contentsSizeCell(child: Child, kind: "filesystem" | "bucket", lowerBoun
   const bound = subtreeBound(child, lowerBounds);
   const size = sizeLabel(measured.bytes, bound);
   const onDisk = sizeLabel(measured.allocated_bytes ?? null, bound);
-  const source = child.listing_exact ? "From listing" : "From the inventory";
+  const source = LISTED;
   return { source, text: kind === "filesystem" ? onDisk : size, detail: sizeFacts(kind, size, onDisk) };
 }
 
 function contentsItems(child: Child, lowerBounds: boolean): ContentsFact | null {
   if (child.listing_stats?.count == null) return null;
 
-  return { source: "From the inventory", text: `${subtreeBound(child, lowerBounds) ? "≥" : ""}${child.listing_stats.count.toLocaleString()}` };
+  return { source: LISTED, text: `${subtreeBound(child, lowerBounds) ? "≥" : ""}${child.listing_stats.count.toLocaleString()}` };
 }
 
 function contentsModified(child: Child): ContentsFact | null {
   const modified = child.listing_exact ? child.listing_exact.modified_at : child.listing_stats?.modified_at;
   if (!modified) return null;
 
-  const source = child.listing_exact ? "From listing" : "From the inventory";
+  const source = LISTED;
   return { source: `${source} · ${utcTime(modified) ?? modified}`, text: relativeTime(modified) };
 }
 
@@ -322,9 +325,12 @@ const SIZE_SORT: Sort = { field: "size", dir: "desc" };
 /**
  * filesSort is the order a listing takes from the URL: by path, size or modified time. One rule
  * for an address that names none: where the listing's sizes come from an inventory in use
- * (`sized`), the largest first, as `varve du` prints them; otherwise by name.
+ * (`sized`), the largest first, as `varve du` prints them; otherwise by name. The name ascending
+ * is then written `sort=path`, which the address keeps (parseRecordSearch).
  */
 function filesSort(sort: Sort | undefined, sized: boolean): Sort {
+  // `name` is the column's word, and a listing has no tag of that name to sort by: it reads as the path.
+  if (sort?.field === "name") return { field: "path", dir: sort.dir };
   return sort && ["path", "size", "modified"].includes(sort.field) ? sort : sized ? SIZE_SORT : PATH_SORT;
 }
 
@@ -440,7 +446,9 @@ function LocationDetailsForPath(props: LocationProps) {
  * locationBadge names what the breadcrumb and sidebar icon do not: the observed kind, or at a
  * Bucket's root its provider. A Filesystem's root has none.
  */
-function locationBadge(kind: "filesystem" | "bucket", resource: StorageResource, relativePath: string, current?: PathRow | null) {
+function locationBadge(kind: "filesystem" | "bucket", resource: StorageResource, relativePath: string, current?: PathRow | null, absent = false) {
+  // A path that is neither registered nor listed is not known to be anything.
+  if (absent) return undefined;
   if (!relativePath) return kind === "bucket" && resource.provider ? storageLabel(kind, resource.provider) : undefined;
   // A Bucket prefix that is not registered has no observed kind; its address still says it is a folder.
   return current?.kind ? kindLabels[current.kind] : kind === "bucket" && relativePath.endsWith("/") ? "folder" : undefined;
@@ -458,9 +466,9 @@ const KIND_HINTS: Partial<Record<NonNullable<PathRow["kind"]>, string>> = {
  * at most one badge, and at a Bucket's root an Azure container's storage account and, where the
  * server writes, and so lets the browser read its cloud accounts, the one it belongs to.
  */
-function LocationName({ current, kind, relativePath, resource, stableHref }: LocationProps & { current?: PathRow | null }) {
+function LocationName({ absent, current, kind, relativePath, resource, stableHref }: LocationProps & { current?: PathRow | null }) {
   const canWrite = useCanWrite();
-  const badge = locationBadge(kind, resource, relativePath, current);
+  const badge = locationBadge(kind, resource, relativePath, current, absent);
   const badgeTitle = relativePath && current?.kind ? KIND_HINTS[current.kind] : undefined;
   const cloudAccountID = kind === "bucket" && !relativePath && canWrite ? resource.cloud_account_id : null;
   const storageAccount = kind === "bucket" && !relativePath ? resource.storage_account : null;
@@ -493,7 +501,7 @@ function UnregisteredLocation(props: LocationProps) {
       {canRegister && <div className="location-actions"><Button aria-label="Register this path" disabled={register.isPending} onClick={() => register.mutate(relativePath)} variant="outline">{register.isPending ? "Registering…" : "Register"}</Button></div>}
     </div>
     {props.below}
-    {register.error && <Notice kind="error">Registration failed: {register.error.message}</Notice>}
+    {ownError(register.error) && <Notice kind="error">Registration failed: {register.error!.message}</Notice>}
     {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
   </>;
 }
@@ -1004,7 +1012,7 @@ function unreadNote(count: number) {
 function ListedFacts({ bound, child, kind }: { bound: boolean; child: Child; kind: "filesystem" | "bucket" }) {
   const measured = child.listing_exact ?? child.listing_stats;
   const onDisk = kind === "filesystem" && measured ? {
-    source: child.listing_exact ? "From listing" : "From the inventory",
+    source: LISTED,
     text: measured.allocated_bytes == null ? "unavailable" : sizeLabel(measured.allocated_bytes, subtreeBound(child, bound)),
   } : null;
   const facts: Array<[string, ContentsFact | null, boolean]> = [[ON_DISK, onDisk, true], [lengthLabel(kind), contentsSize(child, bound), true], ["Files", contentsItems(child, bound), false], ["Modified", contentsModified(child), false]];
@@ -1410,7 +1418,7 @@ function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, re
   if (inventoryView && !live) return inventoryView(controls, <FilesView base={base} hasRun={false} kind={kind} relativePath={relativePath} resource={resource} search={search} where={where} />);
 
   return <section aria-label="Files">
-    {register.error && <Notice kind="error">Registration failed: {register.error.message}</Notice>}
+    {ownError(register.error) && <Notice kind="error">Registration failed: {register.error!.message}</Notice>}
     {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
     {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canEdit} controls={controls} here={here} inside={inside} kind={kind} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.error || collection.data?.partial ? null : collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} where={where} />
       : noInventory}

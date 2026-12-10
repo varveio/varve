@@ -451,6 +451,15 @@ it("lists Inside as one list, the largest first where an inventory sizes it, fol
   // The name ascending is then an order the address spells out.
   fireEvent.click(within(table).getByRole("button", { name: /^Sort by name/ }));
   await waitFor(() => expect(router.state.location.searchStr).toBe("?view=inside&sort=path"));
+  // The address is read back as that order: the table says so and the listing is asked by name.
+  const shown = () => screen.getByRole("table", { name: "Files" });
+  await waitFor(() => expect([sortOf(shown(), "path"), sortOf(shown(), "size")]).toEqual(["ascending", null]));
+  await waitFor(() => expect(asked("/entries").at(-1)!.get("sort")).toBeNull());
+  // Pressed again it turns around, and once more it is the name ascending again: never the size by default.
+  fireEvent.click(within(shown()).getByRole("button", { name: /^Sort by name/ }));
+  await waitFor(() => expect(router.state.location.searchStr).toBe("?view=inside&sort=-path"));
+  await waitFor(() => expect(sortOf(shown(), "path")).toBe("descending"));
+  expect([asked("/entries").at(-1)!.get("sort"), asked("/entries").at(-1)!.get("direction")]).toEqual(["name", "desc"]);
   // A share bar beside the price, whose heading says it is an estimate at list prices.
   expect(within(table).getByRole("columnheader", { name: "Share of the size here" })).toBeTruthy();
   const cost = within(table).getByRole("columnheader", { name: "Cost per month" });
@@ -461,6 +470,22 @@ it("lists Inside as one list, the largest first where an inventory sizes it, fol
   // The listing's rows as it gave them, under no group.
   await waitFor(() => expect(insideRows(table)).toEqual(["2026/", "drafts/", "README.md"]));
   expect(table.querySelector("tr.contents-group, tr.contents-fold")).toBeNull();
+});
+
+it.each([
+  ["?sort=path", "ascending", null, null],
+  ["?view=inside&sort=name", "ascending", null, null],
+  ["?view=inside&sort=-name", "descending", "name", "desc"],
+  ["?sort=-path", "descending", "name", "desc"],
+  ["", null, "size", "desc"],
+])("reads Inside's order from a typed address %s: the name either way, and the size only where none is named", async (query, name, sort, direction) => {
+  const { asked } = openAtlas(query);
+
+  const table = await screen.findByRole("table", { name: "Files" });
+  await within(table).findByRole("link", { name: "Open path 2026" });
+  expect(sortOf(table, "path")).toBe(name);
+  expect(sortOf(table, "size")).toBe(name ? null : "descending");
+  expect([asked("/entries").at(-1)!.get("sort"), asked("/entries").at(-1)!.get("direction")]).toEqual([sort, direction]);
 });
 
 it("draws a share bar on every row of Inside, a file's too, against the largest row, and says the row's share of the folder", async () => {
@@ -638,6 +663,70 @@ it("shows a path that is not registered and that the inventory does not list as 
   expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
   expect(screen.queryByLabelText("Path facts")).toBeNull();
   expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+/** openKey opens a Bucket key that is not registered; `usageOf` answers the usage read of each path, and `under` is how many registered paths the record counts under the key's text. */
+function openKey(relativePath: string, usageOf: (path: string) => unknown, under = 0) {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const api = fakeAPI({
+    ...storyAnswers(),
+    [`/api/v1/storage/${archive.id}`]: archive,
+    [`/api/v1/storage/${archive.id}/path`]: new Failure(404, "PATH_NOT_REGISTERED", "not registered", { nearest_registered_path: "" }),
+    [`/api/v1/storage/${archive.id}/usage`]: (url: URL) => usageOf(url.searchParams.get("path") ?? ""),
+    "/api/v1/paths/query": { ...page([]), total: under },
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const location = { kind: "bucket" as const, relativePath, resource: storageResource(archive, [], null, []) };
+  const root = createRootRoute({ component: () => <StorageLocationPage location={location} now={Date.now} search={parseRecordSearch(root.useSearch())} /> });
+  const history = createMemoryHistory({ initialEntries: ["/", `/s/archive/${relativePath}`] });
+  const router = createRouter({ routeTree: root, history, parseSearch, stringifySearch, trailingSlash: "preserve" });
+  render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
+  const asked = () => api.fetcher.mock.calls.map(([input]) => new URL(String(input), "http://varve.test").pathname.replace(`/api/v1/storage/${archive.id}`, ""));
+  return { asked, history, router };
+}
+
+const nothingAt = { ...atlasUsage, kind: null, entry: null, children: [], registered: [], subtree: { ...atlasUsage.subtree, file_count: 0, size_bytes: 0 } };
+
+it("shows a file the inventory lists as a file: its own size, no lenses, and no listing or summary asked of it", async () => {
+  const object = { ...nothingAt, kind: "object", entry: { size_bytes: 2230153, allocated_bytes: null, last_modified_at: "2026-10-15T21:51:00.000000000Z" } };
+  const { asked, router } = openKey("atlas/report.html", () => object);
+
+  const facts = await screen.findByLabelText("Path facts");
+  // Its own size, and no count of files: a file's usage counts nothing under it.
+  expect(facts.textContent).toMatch(/^2\.1 MiB · modified .+ · inventory of /);
+  expect(facts.textContent).not.toMatch(/files?\b|\$/);
+  expect(await screen.findByRole("complementary", { name: "Not registered: report.html" })).toBeTruthy();
+  expect(document.querySelector(".location-grid")?.getAttribute("data-record")).toBe("alone");
+  expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "What’s inside" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  await waitFor(() => expect(asked()).toContain("/usage"));
+  expect(asked().filter((path) => path === "/entries" || path === "/file-patterns" || path === "/paths")).toEqual([]);
+  expect(router.state.location.href).toBe("/s/archive/atlas/report.html");
+});
+
+it("opens a folder addressed without its closing slash as the folder, replacing the address, whatever is registered under it", async () => {
+  // Ten paths are registered under the folder, which the count of the slashless text finds too.
+  const { asked, history, router } = openKey("atlas", (path) => path === "atlas/" ? atlasUsage : nothingAt, 10);
+
+  await waitFor(() => expect(router.state.location.href).toBe("/s/archive/atlas/"));
+  // The address is replaced: Back leaves the storage, and does not return to the slashless one.
+  expect(history.length).toBe(2);
+  // Nothing claimed figures, a registration or a listing for the slashless key meanwhile.
+  expect(asked().filter((path) => path === "/entries" || path === "/file-patterns")).toEqual([]);
+  expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+it("shows a slashless key that is neither a file nor a folder as nothing at this path, though paths are registered under its text", async () => {
+  const { asked, router } = openKey("atl", () => nothingAt, 10);
+
+  const gone = await screen.findByRole("region", { name: "Nothing at this path" });
+  expect(await within(gone).findByRole("heading", { level: 2 })).toBeTruthy();
+  expect(within(gone).getByRole("heading", { level: 2 }).textContent).toBe("Nothing is recorded or listed at this path");
+  expect(router.state.location.href).toBe("/s/archive/atl");
+  expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
+  expect(asked().filter((path) => path === "/entries" || path === "/file-patterns")).toEqual([]);
 });
 
 it("keeps Reset view on Registered paths where the address opened it by a query alone", async () => {
