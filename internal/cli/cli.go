@@ -55,14 +55,17 @@ type app struct {
 	// sentToken is whether connectEndpoint gave this run's client a
 	// bearer token, so a 401 says that token was refused.
 	sentToken bool
+	// userAgent is the User-Agent of every request to an endpoint.
+	userAgent string
 }
 
 // New returns the root command. A command that only reads connects with
 // read, one that writes with write, so a read never creates a record that
 // does not exist.
 func New(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
-	a := &app{read: read, write: write, now: time.Now, format: formatTable, screen: screenOf(stdout, stderr)}
-	version := versionLines(build)
+	shown := shownVersion(build)
+	a := &app{read: read, write: write, now: time.Now, format: formatTable, screen: screenOf(stdout, stderr), userAgent: userAgent(shown)}
+	version := versionLines(shown)
 
 	root := &cobra.Command{
 		Use:           programName,

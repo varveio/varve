@@ -28,3 +28,10 @@ An explicit `--token-file` supplies the token for the HTTP or HTTPS endpoint the
 For example, leave the endpoint variable unset and set `VARVE_TOKEN_FILE`.
 Then `varve ls --endpoint https://h:8443` sends no token.
 With `varve ls --endpoint https://h:8443 --token-file FILE`, the client sends the token in FILE.
+
+## Identify the command line to an endpoint
+
+The command line sends `User-Agent: varve/VERSION` with each request to an
+endpoint, where VERSION is this build's version without a leading `v`,
+such as `varve/0.2.0`. A proxy in front of the server can recognize the
+command line by the `varve/` prefix. The server does not read the header.

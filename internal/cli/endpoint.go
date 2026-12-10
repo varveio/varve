@@ -49,7 +49,7 @@ func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*api
 			return nil, nil, invalidEndpoint(endpoint)
 		}
 		socket := parsed.Path
-		return localClient(func(ctx context.Context) (net.Conn, error) {
+		return a.localClient(func(ctx context.Context) (net.Conn, error) {
 			var dialer net.Dialer
 			return dialer.DialContext(ctx, "unix", socket)
 		}, unreachable)
@@ -58,7 +58,7 @@ func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*api
 		if dial == nil {
 			return nil, nil, invalidEndpoint(endpoint)
 		}
-		return localClient(dial, unreachable)
+		return a.localClient(dial, unreachable)
 	case "http", "https":
 		if parsed.Hostname() == "" || parsed.Opaque != "" || redactedEndpoint(endpoint) != endpoint {
 			return nil, nil, invalidEndpoint(endpoint)
@@ -101,7 +101,7 @@ func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*api
 	}
 
 	baseURL := strings.TrimSuffix(endpoint, "/") + "/api/v1"
-	client, err := apiclient.RemoteWithBearer(baseURL, noRedirects(failing{direct, unreachable}), token)
+	client, err := apiclient.RemoteWithBearer(baseURL, noRedirects(identified{failing{direct, unreachable}, a.userAgent}), token)
 
 	return client, func() error {
 		direct.CloseIdleConnections()
@@ -111,11 +111,11 @@ func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*api
 
 // localClient is a client of the server on this machine that dial reaches.
 // It sends no token, and a failed dial is unreachable's error.
-func localClient(dial func(context.Context) (net.Conn, error), unreachable func(error) error) (*apiv1.ClientWithResponses, func() error, error) {
+func (a *app) localClient(dial func(context.Context) (net.Conn, error), unreachable func(error) error) (*apiv1.ClientWithResponses, func() error, error) {
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return dial(ctx)
 	}}
-	client, err := apiclient.Remote("http://varve.local/api/v1", noRedirects(failing{transport, unreachable}))
+	client, err := apiclient.Remote("http://varve.local/api/v1", noRedirects(identified{failing{transport, unreachable}, a.userAgent}))
 
 	return client, noRelease, err
 }
@@ -262,6 +262,48 @@ func (f failing) RoundTrip(request *http.Request) (*http.Response, error) {
 	}
 
 	return response, err
+}
+
+// identified sends each request, a retried one included, with userAgent
+// as its one User-Agent. It sets it on a copy and leaves the caller's
+// request as it was.
+type identified struct {
+	next      http.RoundTripper
+	userAgent string
+}
+
+func (i identified) RoundTrip(request *http.Request) (*http.Response, error) {
+	request = request.Clone(request.Context())
+	if request.Header == nil {
+		request.Header = make(http.Header)
+	}
+	request.Header.Set("User-Agent", i.userAgent)
+
+	return i.next.RoundTrip(request)
+}
+
+// userAgent is the User-Agent the command line sends an endpoint
+// (files-and-the-environment.md): varve/ and version without a leading v.
+// A version that is then empty or not an HTTP token is the development
+// version, so the header always has that form.
+func userAgent(version string) string {
+	version = strings.TrimPrefix(version, "v")
+	if version == "" || strings.ContainsFunc(version, notTokenChar) {
+		version = developmentVersion
+	}
+
+	return programName + "/" + version
+}
+
+// notTokenChar is whether r cannot be in an HTTP token (RFC 9110,
+// section 5.6.2).
+func notTokenChar(r rune) bool {
+	switch {
+	case r >= '0' && r <= '9', r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+		return false
+	}
+
+	return !strings.ContainsRune("!#$%&'*+-.^_`|~", r)
 }
 
 // traceRequests writes a --verbose line for each request the client makes.
