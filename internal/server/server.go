@@ -299,7 +299,7 @@ func invalidRequest(w http.ResponseWriter, _ *http.Request, err error) {
 		return
 	}
 
-	writeError(w, apierr.New(apierr.CodeInvalidRequest, err.Error(), requestDetails(err)))
+	writeError(w, apierr.New(apierr.CodeInvalidRequest, requestMessage(err), requestDetails(err)))
 }
 
 func operationError(w http.ResponseWriter, r *http.Request, err error) {

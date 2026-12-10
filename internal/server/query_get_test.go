@@ -37,6 +37,11 @@ func TestQueryPathsGetAnswersAsTheBody(t *testing.T) {
 		{"Varve's own", "include_varve=true&limit=1", `{"filter":{"include_varve":true},"limit":1}`, http.StatusOK},
 		{"an invalid query", "query=" + url.QueryEscape("project:("), `{"filter":{"query":"project:("}}`, http.StatusBadRequest},
 		{"an unknown sort", "sort=Size", `{"sort":"Size"}`, http.StatusBadRequest},
+		{"a sort by a tag", "sort=bogus", `{"sort":"bogus"}`, http.StatusOK},
+		{"an unknown direction", "direction=sideways", `{"direction":"sideways"}`, http.StatusBadRequest},
+		{"an unknown part", "include=bogus", `{"include":["bogus"]}`, http.StatusBadRequest},
+		{"an unknown group sort", "include=groups&group_by=project&group_sort=bogus", `{"include":["groups"],"group_by":["project"],"group_sort":"bogus"}`, http.StatusBadRequest},
+		{"unknown group figures", "include=groups&group_by=project&group_figures=bogus", `{"include":["groups"],"group_by":["project"],"group_figures":"bogus"}`, http.StatusBadRequest},
 		{"an empty list", "storage_ids=", `{"filter":{"storage_ids":[]}}`, http.StatusBadRequest},
 		{"a machine path alone", "machine_path=/srv", `{"filter":{"machine":{"id":"","path":"/srv"}}}`, http.StatusBadRequest},
 	} {
