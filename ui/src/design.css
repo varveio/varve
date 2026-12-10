@@ -203,12 +203,11 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .site-top-menu { display: none; flex: none; width: 36px; height: 36px; margin-right: -10px; color: var(--foreground); }
 .site-top-popup { min-width: 200px; max-width: min(320px, calc(100vw - 32px)); }
 .site-top-popup [data-slot="dropdown-menu-item"] { white-space: normal; overflow-wrap: anywhere; color: var(--foreground); }
-.site-top-popup .site-top-popup-button { display: none; justify-content: center; margin-top: 4px; background: var(--action); color: var(--action-foreground); font-weight: 500; text-align: center; }
-.site-top-popup .site-top-popup-button:focus { background: color-mix(in srgb, var(--action) 85%, transparent); color: var(--action-foreground); }
+/* The site's button stays in the bar on a phone, whole: it is set smaller there, and the Read-only badge gives it the room. The notice under the bar and each refused edit still say the server is read-only. */
+@media (max-width: 599px) { .site-top-bar .site-top-button { height: 30px; padding-inline: 10px; font-size: 13px; } .site-top-bar:has(.site-top-button) .site-top-badge { display: none; } }
 /* Where the bar has a menu, the links are in it below 1024 px, and the button too below 600 px:
    the widths at which labels of the site file's greatest length still fit. */
 @media (max-width: 1023px) { .site-top-menu { display: inline-flex; } .site-top-bar:has(.site-top-menu) .site-top-links { display: none; } .site-top-bar:has(.site-top-menu) .site-top-nav { margin-right: -3px; } }
-@media (max-width: 599px) { .site-top-bar .site-top-button { display: none; } .site-top-popup .site-top-popup-button { display: flex; } }
 /* The bar says the connection only once it is lost. */
 .site-top-bar .server-status { gap: 6px; min-height: 24px; padding-inline: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--error) 10%, transparent); color: var(--error); font-size: 12px; font-weight: 500; }
 /* The one explanation of a refused save lies over the foot of the page, above any dialog. */
@@ -725,6 +724,9 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 /* Attributes by key prefix: each group under its prefix, a rule between groups. */
 .registered-card .record-rows { grid-template-columns: min(42%, 124px) minmax(0, 1fr); column-gap: 12px; }
 .registered-card .record-row dt, .registered-card .record-row dd { padding: 3px 0; font-size: 13px; line-height: 18px; }
+/* A value never runs past the panel's edge: a long link wraps. */
+.registered-card .record-row dd { min-width: 0; overflow-wrap: anywhere; }
+.registered-card .record-row dd a { white-space: normal; overflow-wrap: anywhere; }
 .registered-card .record-row[data-long] dt { padding-bottom: 0; }
 .registered-card .record-row[data-long] dd { padding-top: 0; }
 .registered-card .record-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--row-divider); }
@@ -754,9 +756,11 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 /* From 1040 px the card is a panel docked to the window's right edge: flush right, from under
    the top bar to the bottom of the window, with a hairline at its left. It stays while the main
    column scrolls and scrolls on its own, a shadow at an edge saying more lies past it. At the
-   end of the page it gives way to the footer, which keeps the full width. Its head hides it, and
-   the main column then takes the whole width; a button in the title row brings it back. */
-.registered-hide, .registered-show { display: none; }
+   end of the page it gives way to the footer, which keeps the full width. One button shows and
+   hides it: it stands at the right end of the page's top, in the panel's head while the panel
+   shows and over the main column's end while it does not, so it never moves. The head leaves the
+   panel's name to it, and the panel's content ends on the page's right margin, under it. */
+.registered-toggle { display: none; }
 @container location (min-width: 1040px) {
   .location-grid:not([data-record], [data-panel]) { grid-template-columns: minmax(0, 1fr) clamp(340px, 30cqw, 400px); grid-template-rows: auto 1fr; column-gap: 32px; row-gap: 0; align-items: start; }
   .location-grid:not([data-record], [data-panel]) > .location-head { grid-column: 1; grid-row: 1; }
@@ -775,10 +779,17 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
       linear-gradient(var(--edge), transparent) top / 100% 10px no-repeat scroll,
       linear-gradient(transparent, var(--edge)) bottom / 100% 10px no-repeat scroll;
   }
-  .location-grid:not([data-record]) .registered-hide { display: inline-flex; margin: 0 -6px 0 auto; }
-  .registered-when + .registered-hide { margin-left: 0; }
   .location-grid[data-panel]:not([data-record]) > .registered-card { display: none; }
-  .location-grid[data-panel]:not([data-record]) .registered-show { display: inline-flex; }
+  .location-grid:not([data-record], [data-panel]) .record-show-lead { display: none; }
+  .location-grid:not([data-record]) > .registered-card > .inside-command.record-show-panel { display: flex; padding-right: var(--main-inline); }
+  .location-grid:not([data-record]) { position: relative; }
+  .location-grid:not([data-record]) > .registered-toggle { display: inline-flex; position: absolute; z-index: 1; top: calc(4px - var(--main-top)); right: 0; }
+  .location-grid:not([data-record]) > .registered-card > :is(.registered-head, .registered-body) { padding-right: var(--main-inline); }
+  .location-grid:not([data-record]) > .registered-card > .registered-head { padding-right: calc(var(--main-inline) + 190px); }
+  .location-grid:not([data-record]) > .registered-card > .registered-head > :is(svg, h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .location-grid:not([data-record]) > .registered-card .registered-when { margin-left: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  /* With the panel hidden, the title row's own controls leave the button its place. */
+  .location-grid[data-panel]:not([data-record]) .location-breadcrumb { padding-right: 200px; }
 }
 .location-unregistered { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .facts-label { font-size: 13px; line-height: 18px; color: var(--dim); }
@@ -1312,8 +1323,8 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .related-row[data-kind="error"] .related-icon { background: color-mix(in srgb, var(--error) 10%, transparent); color: var(--error); }
 .related-text { display: flex; flex-direction: column; min-width: 0; }
 .related-label { font-size: 12px; line-height: 16px; color: var(--secondary-text); }
-.related-link { display: block; min-width: 0; font-size: 12.5px; line-height: 18px; color: var(--link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.related-arrow { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+.related-link { display: flex; align-items: center; min-width: 0; font-size: 12.5px; line-height: 18px; color: var(--link); white-space: nowrap; }
+.related-arrow { display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
 
 /* What's inside: the answer `varve summary` prints, under the command that prints it. Figures
    are in ink, a layout is monospace with each varying part tinted, and what the table leaves
@@ -1322,7 +1333,83 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .inside-layout svg { flex: none; width: 14px; height: 14px; color: var(--dim); transition: transform 150ms; }
 .inside-source { flex: none; font-size: 12px; line-height: 18px; color: var(--dim); }
 .inside-card { overflow: hidden; }
+/* A registered path's lead: what its owner wrote of it, under its title, then the command that prints the same. */
+.record-lead { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin-top: 12px; max-width: 920px; }
+.record-lead .description-field { max-width: 920px; }
+.record-lead .description-static { font-size: 14.5px; line-height: 22px; text-wrap: pretty; }
+/* Chips sit side by side where two fit at a modest width, each growing to its path, and stack where they cannot. */
+.record-lead .related-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.record-lead .related-list > li { flex: 1 1 300px; min-width: 0; max-width: max-content; }
+/* On a path's page a related path is one compact line: its mark, its label and size, then its path, which is the part that gives way. */
+.record-lead .related-row { gap: 8px; min-height: 34px; padding: 4px 12px 4px 6px; }
+.record-lead .related-icon { width: 22px; height: 22px; }
+.record-lead .related-text { flex-direction: row; align-items: baseline; gap: 8px; }
+.record-lead .related-label { flex: none; white-space: nowrap; font-size: 12.5px; line-height: 18px; }
+.record-lead .related-link { flex: 1 1 auto; overflow: hidden; }
+/* Saved views over a storage root's listing: one path drawn as its record, then small cards, each a link to its view. */
+.saved-views { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.saved-label { margin: 0; font-size: 12px; line-height: 18px; color: var(--secondary-text); }
+.saved-path { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; }
+.saved-path-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.saved-path-link { min-width: 0; overflow-wrap: anywhere; font-size: 13.5px; color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+.saved-path-figures { flex: none; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.saved-path-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; margin: 0; font-size: 14px; line-height: 21px; }
+.saved-path-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; }
+.saved-path-foot .related { min-width: 0; }
+.saved-path-foot .related-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.saved-path-foot .related-row { padding-block: 3px; border-radius: 8px; }
+.saved-path-foot .related-link { display: none; }
+.saved-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 2px; font-size: 13px; }
+.saved-heading h2 { font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: .06em; text-transform: uppercase; color: var(--secondary-text); }
+.saved-heading a { color: var(--link); }
+.saved-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.saved-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; height: 100%; padding: 8px 14px; text-decoration-line: none; }
+.saved-card:hover { background: var(--hover); border-color: var(--control-border); }
+.saved-card svg { flex: none; width: 16px; height: 16px; color: var(--dim); }
+.saved-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.saved-card-title { font-size: 14px; font-weight: 550; line-height: 20px; }
+.saved-card-answer { font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.location-source { font-size: 12.5px; color: var(--secondary-text); overflow-wrap: anywhere; }
+.related-size { color: var(--secondary-text); }
+/* A summary card that holds its quiet line alone is as low as that line. */
+.inside-body:has(> .inside-note:only-child) { padding-block: 8px; }
+/* A path's key facts close its header as a row of small labeled values, each label above its value: two rows at most. On a phone a label stands before its value, three rows at most. A long value is cut once, at its end, whole in its hover. An error's value is marked as a related path's is. */
+.facts-row { display: flex; flex-wrap: wrap; gap: 8px 28px; max-height: 88px; overflow: hidden; margin: 10px 0 0; padding: 0; min-width: 0; }
+.fact { display: flex; flex: none; flex-direction: column; gap: 0; min-width: 0; max-width: 100%; }
+/* A long value gives way before the row wraps: it counts as short when the row is laid out, takes the room that is left, and is cut where that is not enough. */
+.fact[data-long] { flex: 1 1 14ch; max-width: max-content; }
+.fact dt { margin: 0; padding: 0; font-size: 11.5px; line-height: 16px; color: var(--secondary-text); white-space: nowrap; }
+.fact dd { margin: 0; padding: 0; max-width: 60ch; font-size: 14.5px; font-weight: 550; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fact[data-kind="error"] dd { color: var(--error); }
+.saved-path .facts-row { margin: 2px 0; gap: 4px 24px; max-height: 36px; }
+.saved-path .fact dd { font-size: 13.5px; line-height: 20px; }
+@media (max-width: 599px) {
+  .facts-row, .saved-path .facts-row { gap: 2px 16px; max-height: 70px; }
+  .fact { flex-direction: row; align-items: baseline; gap: 6px; }
+  .fact dd { flex: 1 1 auto; min-width: 0; font-size: 14px; line-height: 22px; }
+}
+/* The command that prints a record is a strip on what it prints: the Registered panel's own, over its tags, where the panel is docked and shows; otherwise framed, under the page's lead. The root's card keeps its quiet one. */
+.inside-command.record-show-panel { display: none; }
+.record-show-lead { border: 1px solid var(--divider); border-radius: 8px; }
+/* One line of text cut in its middle by its width (MiddleText): the head gives way, the tail stays. */
+.middle-text { display: flex; min-width: 0; white-space: pre; }
+.middle-whole { display: block; min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.middle-head { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+.middle-tail { flex: none; }
+/* A strip is one line: its command is cut in its middle to the strip's width. */
+.inside-command code, .record-command code { display: flex; }
+:is(.inside-command, .record-command) code > .inside-prompt { flex: none; white-space: pre; }
+.record-command { display: flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; }
+.record-command code { min-width: 0; font-size: 12px; line-height: 18px; color: var(--secondary-text); white-space: nowrap; overflow: hidden; }
+/* A command strip is one button: it copies on a click anywhere, and its mark, always shown, gives way to its word for a moment. */
+.command-strip { cursor: pointer; }
+.command-strip:hover { background: var(--hover); }
+.command-strip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.command-strip code { cursor: text; }
+.command-copied { display: inline-flex; flex: none; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; color: var(--secondary-text); white-space: nowrap; }
+.command-copied svg { width: 14px; height: 14px; }
 .inside-command { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 2px 8px 2px 16px; background: var(--sunken); border-bottom: 1px solid var(--divider); }
+.inside-command:last-child { border-bottom: 0; }
 .inside-command code { flex: 1; min-width: 0; font-size: 12.5px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inside-prompt { color: var(--dim); user-select: none; }
 .inside-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px 16px; }
@@ -1479,49 +1566,11 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .overview-heading h2 { font-size: 15px; font-weight: 600; line-height: 22px; }
 .overview-heading-note { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
 .overview-heading-end { margin-left: auto; font-size: 13px; line-height: 18px; }
-.ask-list { margin: 0; padding: 0; list-style: none; overflow: hidden; }
-.ask-row + .ask-row { border-top: 1px solid var(--divider); }
-.ask-toggle { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1.05fr); column-gap: 10px; align-items: center; width: 100%; padding: 13px 16px; text-align: left; cursor: pointer; }
-.ask-toggle:hover { background: var(--hover); }
-.ask-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.ask-toggle svg { width: 16px; height: 16px; color: var(--dim); }
-.ask-question { font-size: 15px; font-weight: 600; line-height: 22px; text-wrap: balance; }
-.ask-line { min-width: 0; font-size: 13.5px; line-height: 20px; color: var(--secondary-text); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ask-line b { color: var(--foreground); font-weight: 550; }
-.ask-row[data-open] .ask-toggle { padding-bottom: 8px; }
-.ask-body { padding: 0 16px 14px 44px; }
-.ask-scroll { overflow-x: auto; }
-/* A list sizes its key columns to what they hold, so a date is never cut; the path takes what is left, and cuts. */
-.ask-table { width: 100%; border-collapse: collapse; }
-.ask-groups { table-layout: fixed; }
-.ask-table:not(.ask-groups) td { max-width: 32ch; }
-.ask-table:not(.ask-groups) td.ask-path { width: 40%; max-width: 0; }
-.ask-table th { padding: 2px 12px 4px 0; font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: .04em; text-transform: uppercase; text-align: left; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ask-table td { padding: 7px 12px 7px 0; border-top: 1px solid var(--row-divider); font-size: 13px; line-height: 19px; vertical-align: top; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ask-table :is(th, td).ask-number { text-align: right; font-variant-numeric: tabular-nums; }
-.ask-table :is(th, td):last-child { padding-right: 0; }
-.ask-table th:first-child { width: 38%; }
-.ask-table[data-columns="0"] th:first-child { width: auto; }
-.ask-table th:last-child { width: 84px; }
-.ask-path-link { display: block; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; }
-.ask-parent { color: var(--secondary-text); }
-.ask-path small { display: block; font-size: 12px; line-height: 17px; color: var(--secondary-text); overflow: hidden; text-overflow: ellipsis; }
-.ask-groups th:first-child { width: 28%; }
-.ask-groups .ask-bar { width: 26%; vertical-align: middle; }
-.ask-groups th:last-child { width: 104px; }
-.ask-command { display: flex; align-items: center; gap: 8px; min-height: 34px; margin-top: 10px; padding: 2px 4px 2px 12px; background: var(--sunken); border: 1px solid var(--divider); border-radius: 8px; }
-.ask-command code { flex: 1; min-width: 0; padding-block: 5px; font-size: 12.5px; line-height: 18px; overflow-wrap: anywhere; }
-.ask-command .copy-selector { opacity: 1; }
-.ask-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin-top: 8px; font-size: 13px; line-height: 18px; }
-.ask-source { margin-left: auto; font-size: 12px; color: var(--dim); }
-.ask-note { margin: 2px 0 4px; font-size: 13.5px; line-height: 20px; color: var(--secondary-text); }
-.ask-skeleton { display: grid; gap: 12px; padding: 8px 0 6px; }
-.ask-skeleton-line { height: 16px; }
 .overview[data-asks] { gap: 0; }
 .overview[data-asks] > .overview-note, .overview[data-asks] > [role="status"] { margin-bottom: 12px; }
 .overview[data-asks] > .overview-panel { padding: 0; border: 0; background: none; }
 .overview[data-asks] > .overview-panel .section-title { font-size: 15px; line-height: 22px; }
-.overview-command { font-size: 12.5px; line-height: 18px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.overview-command { margin-left: 0; padding: 2px 6px; border-radius: 6px; }
 .overview-folds { display: flex; flex-direction: column; margin-top: 20px; border-top: 1px solid var(--divider); }
 .overview-fold { min-width: 0; border-bottom: 1px solid var(--divider); }
 .overview-fold-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 2px; font-size: 14px; font-weight: 550; line-height: 20px; text-align: left; cursor: pointer; }
@@ -1537,24 +1586,9 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .summary-toggle::before { content: "›"; color: var(--dim); transition: transform 120ms; }
 .summary-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
 @media (max-width: 768px) {
-  .ask-toggle { grid-template-columns: 18px minmax(0, 1fr); row-gap: 2px; padding: 12px; }
-  .ask-line { grid-column: 2; text-align: left; }
-  .ask-body { padding: 0 12px 12px; }
-  .ask-table { min-width: 520px; }
-  .ask-groups { min-width: 0; }
-  .ask-groups .ask-bar { display: none; }
-  .ask-groups th:first-child { width: auto; }
-  .ask-groups th.ask-number { width: 62px; }
-  .ask-groups th:last-child { width: 78px; }
-  .ask-command { align-items: flex-start; }
   .overview-fold-toggle { flex-wrap: wrap; row-gap: 0; }
   .overview-fold-summary { flex-basis: 100%; margin-left: 24px; }
   .overview-fold-body { padding-left: 2px; }
   .overview-command { display: none; }
 }
-.ask-more { margin: 8px 2px 0; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
 .overview-lead > .overview-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A long path keeps both its folders above and its own name in view, each cut where it is too long. */
-.ask-path-link { display: flex; }
-.ask-path-link > * { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-.ask-path-link > .ask-parent { flex-shrink: 0; max-width: 55%; }

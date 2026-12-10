@@ -49,19 +49,19 @@ const folders = summary({
 const registeredBelow = page([{ ...archiveRoot, path: "atlas/2026/", description: "Atlas results kept for the 2026 paper" }]);
 
 /** Card reads what the page reads for the card: the usage and, where the server looks for layouts, the summary. */
-function Card({ offered, selfRegistered }: { offered: boolean; selfRegistered: boolean }) {
-  const usage = useQuery(pageQuery(archive.id, "atlas/"));
-  const patterns = useQuery({ ...filePatternsQuery(archive.id, "atlas/", atlasUsage.inventory_id), enabled: offered && !isBigOverview(usage.data) });
-  return <WhatsInside kind="bucket" offered={offered} patterns={patterns} relativePath="atlas/" resource={{ id: archive.id, slug: archive.slug }} selfRegistered={selfRegistered} usage={usage} />;
+function Card({ offered, path = "atlas/", selfRegistered }: { offered: boolean; path?: string; selfRegistered: boolean }) {
+  const usage = useQuery(pageQuery(archive.id, path));
+  const patterns = useQuery({ ...filePatternsQuery(archive.id, path, atlasUsage.inventory_id), enabled: offered && !isBigOverview(usage.data) });
+  return <WhatsInside kind="bucket" offered={offered} patterns={patterns} relativePath={path} resource={{ id: archive.id, slug: archive.slug }} selfRegistered={selfRegistered} usage={usage} />;
 }
 
-function renderInside(answers: Record<string, unknown>, { features = ["file-patterns"], selfRegistered = false } = {}) {
+function renderInside(answers: Record<string, unknown>, { features = ["file-patterns"], path, selfRegistered = false }: { features?: string[]; path?: string; selfRegistered?: boolean } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const api = fakeAPI({ [usageURL]: atlasUsage, [pathsURL]: registeredBelow, ...answers });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(machineKeys.record, { ...record, server: { features } });
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}>
-    <Card offered={features.includes("file-patterns")} selfRegistered={selfRegistered} />
+    <Card offered={features.includes("file-patterns")} path={path} selfRegistered={selfRegistered} />
   </QueryClientProvider> });
   render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
   return { asked: (url: string) => api.fetcher.mock.calls.filter(([request]) => String(request).startsWith(url)).length };
@@ -74,10 +74,13 @@ it("shows the layouts as the command prints them, under the command, and opens a
   expect(inside.getByRole("status", { name: "Reading what is inside" })).toBeTruthy();
   expect((await inside.findByText(/1 layout holds 300 files/)).closest("p")?.textContent).toBe("1 layout holds 300 files (93%) · 7.7 GiB (>99%) · from 320 sampled names");
   expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
-  expect(inside.getByRole("button", { name: "Copy command" })).toBeTruthy();
+  expect(inside.getByRole("button", { name: /^Copy command: varve summary/ })).toBeTruthy();
   expect(inside.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Files", "Size", "Layout"]);
   expect(inside.getAllByRole("row")[1].textContent).toBe("3007.7 GiB2026/run-{001..300}.safetensors");
   expect(inside.getByText("{001..300}").className).toContain("inside-brace");
+  // Collapsed, the card ends at its layouts: what is outside them is behind the button.
+  expect(inside.queryByText(/^Outside the layout/)).toBeNull();
+  fireEvent.click(inside.getByRole("button", { name: "Show more", expanded: false }));
   // What is outside names the folder that holds the most of it, a link into that folder.
   expect(inside.getByText(/^Outside the layout/).textContent).toBe("Outside the layout: 22 files · 4.0 MiB · largest share in drafts/ (3.5 MiB)");
   expect(inside.getByRole("link", { name: "drafts/" }).getAttribute("href")).toMatch(/^\/s\/archive\/atlas\/drafts\/?$/);
@@ -91,7 +94,7 @@ it("says that no layout repeats and leaves the folders and the files directly he
   const { asked } = renderInside({ [patternsURL]: folders });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
-  expect((await inside.findByText("No layout repeats here.")).closest("p")?.textContent).toBe("No layout repeats here. Its folders and files are listed below. Open a folder to browse into it.");
+  expect((await inside.findByText("No layout repeats here.")).closest("p")?.textContent).toBe("No layout repeats here. Its folders and files are listed below.");
   // The list under the card shows the folders and the files directly here, a registered one's description among them.
   expect(inside.queryByRole("table")).toBeNull();
   expect(inside.queryByRole("link")).toBeNull();
@@ -108,7 +111,7 @@ it("says how far the layouts found go where they do not sum the path up, and tha
   renderInside({ [patternsURL]: { ...folders, candidate_count: 1, covered: measure(40, 1000000), rows: [row] } });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
-  expect((await inside.findByText(/^1 layout repeats here/)).closest("p")?.textContent).toMatch(/^1 layout repeats here, holding \S+ of the files and \S+ of the bytes: too little to sum this folder up\. Its folders and files are listed below\. Open a folder to browse into it\.$/);
+  expect((await inside.findByText(/^1 layout repeats here/)).closest("p")?.textContent).toMatch(/^1 layout repeats here, holding \S+ of the files and \S+ of the bytes: too little to sum this folder up\. Its folders and files are listed below\.$/);
   cleanup();
 
   renderInside({ [patternsURL]: summary({ abstained: true, direct: atlasUsage.subtree }) });
@@ -132,6 +135,7 @@ it("says that some layouts would read the same only as a footnote of the smaller
   const sentence = "Some layouts would read the same. At most one of those layouts was considered for display.";
 
   // As the command says it with --all alone: nothing of it stands on the card as it opens.
+  fireEvent.click(await inside.findByRole("button", { name: /^Show .*more/, expanded: false }));
   const show = await inside.findByRole("button", { name: "show them", expanded: false });
   expect(inside.queryByText(sentence)).toBeNull();
   fireEvent.click(show);
@@ -225,4 +229,14 @@ it("says a summary read too many entries in the limit's own figure, and offers T
   const failed = within(await screen.findByRole("region", { name: "What’s inside" }));
   expect(await failed.findByText("the summary failed")).toBeTruthy();
   expect(failed.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+it("says nothing at a storage's root with more files than a summary reads: the command over the list is the whole card", async () => {
+  const many = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
+  renderInside({ [usageURL]: many, [patternsURL]: layouts }, { path: "" });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+
+  expect(await inside.findByText("varve du archive:")).toBeTruthy();
+  expect(inside.queryByText(/a summary reads/)).toBeNull();
+  expect(inside.queryByText(/listed below/)).toBeNull();
 });

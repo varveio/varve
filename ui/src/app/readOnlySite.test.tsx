@@ -228,6 +228,7 @@ it("leaves the refusal of a write to the request layer: no component names READ_
   expect(naming("useCanEdit()")).toEqual([
     "../explorer/StorageExplorer.tsx", // Register
     "../location/LocationPage.tsx", // Pin this view
+    "../location/RecordLead.tsx", // a path's description
     "../location/RegisteredCard.tsx", // a path's description, tags and attributes
     "../overview/FileTags.tsx", // Add tag
     "../overview/TagsPanel.tsx", // Add tag
@@ -376,8 +377,9 @@ it("shows the notice's links as the top bar's navigation after Docs, then its bu
   // The style sheet shows the menu, and hides what it holds from the bar, by the screen's width.
   await userEvent.click(within(bar).getByRole("button", { name: "Menu" }));
   const items = within(await screen.findByRole("menu")).getAllByRole("menuitem");
-  expect(items.map((item) => item.textContent)).toEqual(["Docs", "About", "Source", "Install"]);
-  expect(items.map((item) => item.getAttribute("href"))).toEqual(["https://varve.io/docs", "https://example.org/about", "https://example.org/source", "https://example.org/install"]);
+  // The button stays in the bar at every width, so the menu holds the links alone.
+  expect(items.map((item) => item.textContent)).toEqual(["Docs", "About", "Source"]);
+  expect(items.map((item) => item.getAttribute("href"))).toEqual(["https://varve.io/docs", "https://example.org/about", "https://example.org/source"]);
   for (const link of [...shown, ...items]) {
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(link.getAttribute("target")).toBe("_blank");

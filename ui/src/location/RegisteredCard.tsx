@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { nearestPathQuery, pathAbove } from "../api/v1/paths";
-import { Bookmark, ChevronsRight } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Bookmark } from "lucide-react";
+import { useId, useState } from "react";
 import { useCanEdit, useCanWrite } from "../app/access";
 import { LocationLink } from "../components/LocationLink";
 import { locationName } from "../components/PathRowParts";
@@ -10,12 +10,11 @@ import { Skeleton } from "../components/ui/skeleton";
 import { pathRowFromRegistration, type PathRow, type Tags } from "../explorer/legacyRows";
 import { pathStorage, type StorageResource } from "../explorer/StorageExplorer";
 import { middle } from "../attributes/format";
-import { DescriptionField } from "../paths/DescriptionField";
 import type { AttachedRun } from "../paths/Observation";
 import { PathRecord, TagsPart } from "../paths/PathRecord";
+import { ShowCommand } from "./RecordLead";
 import { ExactTime } from "../paths/RelativeTime";
 import { locatorPath, storageName, storageRef } from "../storage/storageLabels";
-import { RelatedPaths } from "./RelatedPaths";
 
 type StorageKind = "filesystem" | "bucket";
 
@@ -24,26 +23,22 @@ const PANEL_KEY = "varve.registered.open";
 
 /**
  * useRegisteredPanel is whether a path's page shows its Registered panel beside its contents, the
- * default, or leaves the contents the whole width: one choice for every path's page, kept in this
- * browser and read before the first paint. After a press, `focus` names the control that took the
- * place of the one pressed, for the keyboard to land on.
+ * default on a path under a storage's root, or leaves the contents the whole width, the default
+ * at the root: once chosen, one choice for every path's page, kept in this browser. Both the
+ * choice and whether the page is a root are known before the first paint.
  */
-export function useRegisteredPanel(showID: string, hideID: string) {
-  const [open, setOpen] = useState(() => {
-    try { return window.localStorage.getItem(PANEL_KEY) !== "false"; } catch { return true; }
+export function useRegisteredPanel(root: boolean) {
+  // null until the person chooses: the panel then arrives hidden at a storage's root, where the
+  // page is the storage's contents, and shown on any path under it, where the record is the page.
+  const [chosen, setChosen] = useState<boolean | null>(() => {
+    try { const stored = window.localStorage.getItem(PANEL_KEY); return stored === null ? null : stored !== "false"; } catch { return null; }
   });
-  const moved = useRef(false);
-  useEffect(() => {
-    if (!moved.current) return;
-    moved.current = false;
-    document.getElementById(open ? hideID : showID)?.focus();
-  }, [hideID, open, showID]);
+  const open = chosen ?? !root;
 
   return {
     open,
     toggle() {
-      moved.current = true;
-      setOpen(!open);
+      setChosen(!open);
       try { window.localStorage.setItem(PANEL_KEY, String(!open)); } catch { /* Browser preferences are optional. */ }
     },
   };
@@ -64,15 +59,15 @@ function appliedTags(ancestor: PathRow): Tags {
  * contents) keeps it open. A root's Refresh details also name its inventory and, on a Mac's boot
  * Data volume, where it is shown and scanned.
  */
-export function RegisteredCard({ alone = false, contentsID, detailsID, hide, inventoriesHref, kind, pending = false, relativePath, resource, row, run, stableHref }: {
+export function RegisteredCard({ alone = false, contentsID, detailsID, id, inventoriesHref, kind, pending = false, relativePath, resource, row, run, stableHref }: {
   /** alone says the page has nothing but this card under its header. */
   alone?: boolean;
   /** contentsID names the page's lenses, which Skip to contents moves focus to; a file's page has none. */
   contentsID?: string;
   /** detailsID names its Refresh details, which a refresh's result opens. */
   detailsID: string;
-  /** hide is the control in the panel's head that hides it where it is docked beside the contents (HidePanel). */
-  hide?: ReactNode;
+  /** id names the panel for the control that shows and hides it (PanelToggle). */
+  id?: string;
   /** At a root whose inventories are read, its inventories page. */
   inventoriesHref?: string;
   kind: StorageKind;
@@ -99,8 +94,8 @@ export function RegisteredCard({ alone = false, contentsID, detailsID, hide, inv
   const above = { pending: nearest.isLoading, row: nearest.data ? pathRowFromRegistration(nearest.data) : undefined };
 
   if (pending) {
-    return <aside aria-label={`Registered: ${name}`} className="registered-card panel" data-alone={alone || undefined}>
-      <div className="registered-head"><Bookmark aria-hidden /><h2>Registered</h2>{hide}</div>
+    return <aside aria-label={`Registered: ${name}`} className="registered-card panel" id={id} data-alone={alone || undefined}>
+      <div className="registered-head"><Bookmark aria-hidden /><h2>Registered</h2></div>
       <div aria-label="Reading the record" className="registered-body registered-skeleton" role="status">
         {[96, 88, 92, 60].map((width) => <Skeleton className="registered-skeleton-row" key={width} style={{ width: `${width}%` }} />)}
       </div>
@@ -109,8 +104,8 @@ export function RegisteredCard({ alone = false, contentsID, detailsID, hide, inv
 
   if (!row) {
     const tags = above.row ? appliedTags(above.row) : {};
-    return <aside aria-label={`Not registered: ${name}`} className="registered-card panel" data-alone={alone || undefined} data-expanded={shown || undefined} data-unregistered>
-      <div className="registered-head"><Bookmark aria-hidden /><h2>Not registered</h2>{hide}</div>
+    return <aside aria-label={`Not registered: ${name}`} className="registered-card panel" id={id} data-alone={alone || undefined} data-expanded={shown || undefined} data-unregistered>
+      <div className="registered-head"><Bookmark aria-hidden /><h2>Not registered</h2></div>
       <div className="registered-body" id={bodyID}>
         <p className="registered-plain">
           This path has no description, tags or attributes of its own.
@@ -131,17 +126,16 @@ export function RegisteredCard({ alone = false, contentsID, detailsID, hide, inv
     stableHref,
   };
 
-  return <aside aria-label={`Registered: ${name}`} className="registered-card panel" data-alone={alone || undefined} data-expanded={shown || undefined}>
+  return <aside aria-label={`Registered: ${name}`} className="registered-card panel" id={id} data-alone={alone || undefined} data-expanded={shown || undefined}>
     <div className="registered-head">
       <Bookmark aria-hidden fill="currentColor" />
       <h2>Registered</h2>
       {row.registered_at && <span className="registered-when">registered <ExactTime value={row.registered_at} /></span>}
-      {hide}
     </div>
     {contentsID && <Button className="registered-skip" onClick={() => document.getElementById(contentsID)?.querySelector<HTMLElement>("a, button")?.focus()} size="xs" variant="ghost">Skip to contents</Button>}
+    {/* varve show prints what this panel holds, so its strip is the panel's own, over the tags. */}
+    <ShowCommand className="record-show-panel" kind={kind} relativePath={relativePath} resource={resource} />
     <div className="registered-body" id={bodyID}>
-      {(row.description || canEdit) && <DescriptionField canEdit={canEdit} description={row.description} key={JSON.stringify([resource.id, relativePath, "description"])} path={relativePath} storageID={resource.id} />}
-      <RelatedPaths attributes={row.attributes} listed={Boolean(run || resource.inventory_id)} storageID={resource.id} />
       <PathRecord canEdit={canEdit} detailsID={detailsID} extras={extras} filesystems={resource.filesystems} key={JSON.stringify([resource.id, relativePath])} layout="page" offersAdd path={relativePath} row={row} storage={storage} />
     </div>
     {!alone && <button aria-controls={bodyID} aria-expanded={shown} className="registered-more" onClick={() => setShown(!shown)} type="button">{shown ? "Show less of the record" : "Show record"}</button>}
@@ -157,18 +151,14 @@ function bootPlacement(resource: StorageResource) {
   return group && resource.locator ? { machinePath: group.root, scanLocation: locatorPath(resource.locator) } : undefined;
 }
 
-/** HidePanel is the control in the Registered panel's head that hides the panel; it shows only where the panel is docked. */
-export function HidePanel({ id, onHide }: { id: string; onHide(): void }) {
-  return <Button aria-expanded aria-label="Hide the Registered panel" className="registered-hide" id={id} onClick={onHide} size="icon-xs" title="Hide this panel" variant="ghost"><ChevronsRight /></Button>;
-}
-
 /**
- * ShowPanel stands at the end of a page's title row while its Registered panel is hidden, and
- * brings it back: "Registered", "Not registered" for a path that is not, with how many related
- * paths the panel holds where it has any.
+ * PanelToggle is the one control of a docked Registered panel: it stands at the right end of the
+ * page's top, over the panel's column, in the same place whether the panel shows or not, pressed
+ * while it shows. It reads "Registered", or "Not registered" for a path that is not. It shows
+ * only where the panel is docked.
  */
-export function ShowPanel({ id, links, onShow, registered }: { id: string; links: number; onShow(): void; registered: boolean }) {
-  return <Button aria-expanded={false} className="registered-show" id={id} onClick={onShow} title="Show what the record says of this path" variant="outline">
-    <Bookmark aria-hidden fill={registered ? "currentColor" : "none"} />{registered ? "Registered" : "Not registered"}{links > 0 && <span className="secondary"> · {links} {links === 1 ? "link" : "links"}</span>}
+export function PanelToggle({ controls, onToggle, open, registered }: { controls: string; onToggle(): void; open: boolean; registered: boolean }) {
+  return <Button aria-controls={controls} aria-expanded={open} aria-pressed={open} className="registered-toggle" onClick={onToggle} title={`${open ? "Hide" : "Show"} what the record says of this path`} variant="outline">
+    <Bookmark aria-hidden fill={registered ? "currentColor" : "none"} />{registered ? "Registered" : "Not registered"}
   </Button>;
 }

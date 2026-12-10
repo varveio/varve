@@ -64,7 +64,7 @@ it.each(pages)("offers nothing that writes on %s of a read-only server, and send
   expect(writeControls()).toEqual([]);
   // Nor does it show where the server keeps an inventory's files, with the inventory's details open.
   if (address === "/s/archive/") {
-    await userEvent.click(screen.getByRole("button", { expanded: false, name: /inventory/ }));
+    await userEvent.click(screen.getByRole("button", { expanded: false, name: /^inventory of/ }));
     const details = await screen.findByRole("region", { name: "Inventory in use" });
     await waitFor(() => expect(details.textContent).toContain("Managed: Varve's own files"));
   }

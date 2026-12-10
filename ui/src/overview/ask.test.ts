@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { pinnedViews } from "../views/model";
-import { answerQuery, findCommand, readView, viewSearch } from "./ask";
+import { answerQuery, readView, viewSearch } from "./ask";
 
 /** viewsFixture is a storage root's views as the record stores them: in the current form, and one in the older. */
 const viewsFixture = {
@@ -51,23 +51,6 @@ it("gives no answer for a view it does not read exactly, the older form among th
     "measure=files",
     "nest=1",
   ]) expect(readView(address), address).toBeUndefined();
-});
-
-it("writes the varve find command that gives a view's answer", () => {
-  const command = (target: string, address: string) => findCommand(target, readView(address)!);
-  expect(command("archive:", "view=paths&q=@nextflow.latest-status:* direct:nextflow.run-outcome:failed&sort=-size&cols=t:my-core.pipeline"))
-    .toBe("varve find archive: -q '@nextflow.latest-status:* direct:nextflow.run-outcome:failed' --sort size --reverse -L 5");
-  expect(command("archive:sigma/", "q=folder.kind:task&sort=-@task.peak-rss-bytes")).toBe("varve find archive:sigma/ -q folder.kind:task --sort @task.peak-rss-bytes --reverse -L 5");
-  // The path ascending is the command's own order; a tag named like a built-in word is quoted as the query quotes it, and again for the shell.
-  expect(command("archive:", "")).toBe("varve find archive: -L 5");
-  expect(command("archive:", "sort=-path")).toBe("varve find archive: --sort path --reverse -L 5");
-  expect(command("archive:", "sort=my-core.pipeline")).toBe("varve find archive: --sort my-core.pipeline -L 5");
-  expect(command("archive:", "sort=%22size%22")).toBe(`varve find archive: --sort '"size"' -L 5`);
-  expect(command("archive:", "group=t:my-core.pipeline&across=t:area")).toBe("varve find archive: --group-by my-core.pipeline --group-limit 6");
-  expect(command("archive:", "q=my-core.release-status:superseded&group=t:nextflow.failure&measure=paths"))
-    .toBe("varve find archive: -q my-core.release-status:superseded --group-by nextflow.failure --group-sort paths --group-limit 6");
-  // A shell reads neither the target nor the query.
-  expect(command("archive:my runs/it's/", `q=owner:"o'brien" size:>1GiB`)).toBe(`varve find 'archive:my runs/it'\\''s/' -q 'owner:"o'\\''brien" size:>1GiB' -L 5`);
 });
 
 it("asks one small read for an answer, of the paths inside the location", () => {

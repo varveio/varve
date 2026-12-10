@@ -2,7 +2,6 @@ import type { PathQuery } from "../api/v1/query";
 import { parseRecordSearch, parseSearch, type RecordSearch } from "../navigation";
 import { type Field, parseColumns, validKey } from "../record/fields";
 import { grouping } from "../record/group";
-import { varveCommand } from "../lib/command";
 import { insideFilter, type RecordFilters } from "../record/model";
 import { tagField, tokenizeQuery } from "../record/query";
 import { parseSort, type Sort, sortKey, sortOn } from "../record/sort";
@@ -74,9 +73,6 @@ export function readView(address: string): Asked | undefined {
   return { kind: "list", search, query, sort, columns: parseColumns(raw.cols) };
 }
 
-/** ASK_VIEWS is the most pinned views Ask this record shows; the rest are behind a link to Registered paths. */
-export const ASK_VIEWS = 8;
-
 /**
  * viewSearch is where a view's address opens, understood or not: its search as the page reads it
  * today, on Registered paths unless it names another lens.
@@ -86,37 +82,9 @@ export function viewSearch(address: string): RecordSearch {
   return { ...search, view: search.view ?? "paths" };
 }
 
-/** sortField is a sort's field as the query and `--sort` name it: a tag as its key, quoted where it is a built-in word, an attribute as `@KEY`. */
+/** sortField is a sort's field as the query names it: a tag as its key, quoted where it is a built-in word, an attribute as `@KEY`. */
 function sortField(sort: Sort) {
   return sortOn(sort.field) === "tag" ? tagField(sortKey(sort.field)) : sort.field;
-}
-
-/**
- * findCommand is the `varve find` command that gives a question's answer: the paths under
- * `target`, the location as the command line addresses it, that meet the query, in the view's
- * order, `--reverse` for a descending one, the first ANSWER_ROWS of them; or the values of the
- * grouping's key, in its order, the first ANSWER_GROUPS. It is written as every command the page
- * shows (varveCommand): each word quoted where a shell would read it otherwise, and the server
- * named where the page is not on this machine.
- */
-export function findCommand(target: string, asked: Asked) {
-  const words = ["find", target];
-  if (asked.query) words.push("-q", asked.query);
-
-  if (asked.kind === "group") {
-    words.push("--group-by", asked.key);
-    if (asked.order !== "size") words.push("--group-sort", asked.order);
-    words.push("--group-limit", String(ANSWER_GROUPS));
-    return varveCommand(words);
-  }
-
-  const { sort } = asked;
-  if (sort && !(sort.field === "path" && sort.dir === "asc")) {
-    words.push("--sort", sortField(sort));
-    if (sort.dir === "desc") words.push("--reverse");
-  }
-  words.push("-L", String(ANSWER_ROWS));
-  return varveCommand(words);
 }
 
 /**

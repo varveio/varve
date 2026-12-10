@@ -182,7 +182,8 @@ export function TagsPart({ canEdit, entryNote, layout, offersAdd = false, path, 
     <TagsEditor effective={tags} onClose={close} write={tagsSave(queryClient, storage.id, path)} />
     {entryNote}
   </>;
-  if (layout === "page") return <TagChips edit={edit} editor={editor} featured={featuredTags} legend={<InheritedLegend dashed rows={shown} storage={storage} />} storage={storage} tags={tags} />;
+  // A page's chips say where an inherited tag comes from in their own hover, so no legend stands under them.
+  if (layout === "page") return <TagChips edit={edit} editor={editor} featured={featuredTags} storage={storage} tags={tags} />;
 
   return <RecordSection
     edit={edit}
@@ -198,13 +199,12 @@ export function TagsPart({ canEdit, entryNote, layout, offersAdd = false, path, 
 /**
  * TagChips is a page's tags as chips: the keys the storage features first, then the tags set on
  * the path, then the inherited ones, dashed and ending in the inherited mark, each a link to the
- * registered paths with the same value. `legend` names where the inherited ones come from.
+ * registered paths with the same value; its hover names where an inherited one comes from.
  */
-function TagChips({ edit, editor, featured, legend, storage, tags }: {
+function TagChips({ edit, editor, featured, storage, tags }: {
   edit: EditSwitch;
   editor(close: () => void): ReactNode;
   featured: string[];
-  legend: ReactNode;
   storage: PathStorage;
   tags: Tags;
 }) {
@@ -230,7 +230,6 @@ function TagChips({ edit, editor, featured, legend, storage, tags }: {
           </li>;
         })}
       </ul>
-      {legend}
     </>}
   </section>;
 }
@@ -315,7 +314,8 @@ function RecordSection({ edit, editor, layout, legend, noun, rows, title }: {
         </dl>
         {rows.groups.map((group) => <RecordGroup folds={layout === "page"} headingID={`${headingID}-${group.namespace}`} key={group.namespace} namespace={group.namespace} noun={noun} rows={group.rows}>
           {/* A group's key is indented about two characters. */}
-          {(item) => row(item, item.key.slice(group.namespace.length + 1), `  ${item.key.slice(group.namespace.length + 1)}`)}
+          {/* A unit suffix the value already shows is dropped from the label, as a column heading drops it (factLabel). */}
+          {(item) => { const label = item.key.slice(group.namespace.length + 1).replace(/-(?:s|ms|bytes)$/, ""); return row(item, label, `  ${label}`); }}
         </RecordGroup>)}
       </div>}
     </>}
@@ -395,15 +395,15 @@ function InheritedMark({ source }: { source: string }) {
 }
 
 /** InheritedLegend names each source of the inherited tags once, with how many it gives and a link to it. */
-function InheritedLegend({ dashed = false, rows, storage }: { dashed?: boolean; rows: { key: string; source: string | null }[]; storage: PathStorage }) {
+function InheritedLegend({ rows, storage }: { rows: { key: string; source: string | null }[]; storage: PathStorage }) {
   const sources = new Map<string, number>();
   for (const row of rows) if (row.source !== null) sources.set(row.source, (sources.get(row.source) ?? 0) + 1);
   if (sources.size === 0) return null;
 
   return <ul aria-label="Where inherited tags come from" className="record-legend">
-    {[...sources].map(([source, count], index) => <li key={source}>
+    {[...sources].map(([source, count]) => <li key={source}>
       <CornerLeftUp aria-hidden className="record-legend-icon" />
-      <span>{dashed && index === 0 && "dashed: "}{count}{dashed ? " inherited" : <span className="visually-hidden"> inherited</span>} from <LocationLink href={storage.href(source)} title={source || storage.name}>{source ? middle(locationName(source, storage.name), 24) : "the root"}</LocationLink></span>
+      <span>{count}<span className="visually-hidden"> inherited</span> from <LocationLink href={storage.href(source)} title={source || storage.name}>{source ? middle(locationName(source, storage.name), 24) : "the root"}</LocationLink></span>
     </li>)}
   </ul>;
 }

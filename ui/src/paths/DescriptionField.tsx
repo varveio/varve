@@ -34,13 +34,14 @@ function descriptionSave(queryClient: QueryClient, storageID: string, path: stri
  */
 export function DescriptionField(props: {
   canEdit: boolean;
-  clamp?: boolean;
+  /** clamp shows a long description's first lines, four or the number given, until "more". */
+  clamp?: boolean | 3;
   description?: string | null;
   heading?: boolean;
   placeholder?: string;
 } & SaveTarget<string | null>) {
   const { canEdit, clamp, description, heading, placeholder = "What is this path for?" } = props;
-  const clamped = useClamp(Boolean(clamp && description), { lines: 4, name: "the description" });
+  const clamped = useClamp(Boolean(clamp && description), { lines: clamp === 3 ? 3 : 4, name: "the description" });
   const queryClient = useQueryClient();
   const write = props.save !== undefined ? props.save : descriptionSave(queryClient, props.storageID, props.path);
   const edit = useEditSwitch(canEdit, write.key);

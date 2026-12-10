@@ -32,10 +32,17 @@ it("draws a registered path's Registered card beside its lenses, before them in 
 
   const card = await screen.findByRole("complementary", { name: "Registered: archive" });
   expect(await within(card).findByRole("heading", { level: 2, name: "Registered" })).toBeTruthy();
-  // Its head says when the path was registered; the description is the card's first part, whole.
+  // Its head says when the path was registered; the description is the card's first part. It is
+  // clamped to four lines, so a long one does not fill the panel: a short one fits and offers nothing more.
   expect(card.querySelector(".registered-when")?.textContent).toBe("registered 19 Nov 2026, 11:41 UTC");
-  expect(within(card).getByText("The lab's archive.")).toBeTruthy();
-  expect(within(card).queryByRole("button", { name: /more/i })).toBeNull();
+  const lead = screen.getByRole("region", { name: "About this path" });
+  // A root's description has four lines before "more"; a folder's, three.
+  expect(within(lead).getByText("The lab's archive.").className).toBe("description-text description-clamped clamp-4");
+  expect(within(lead).queryByRole("button", { name: /more/i })).toBeNull();
+  // A root shows no command here, its listing's own is the one on the page; the panel does not say the description again.
+  expect(within(lead).queryByText(/^varve show/)).toBeNull();
+  expect(within(card).queryByText("The lab's archive.")).toBeNull();
+  expect(lead.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   // The card and the lenses share one grid, the card first, whatever the width.
   const tabs = screen.getByRole("navigation", { name: "Location views" });
   const grid = card.parentElement!;
@@ -77,7 +84,7 @@ it("gives a registered file's page its record alone, with no views and nothing t
   const router = open("atlas/a.csv", "object");
   const card = await screen.findByRole("complementary", { name: "Registered: a.csv" });
   // The card holds the whole record, its description first, and stays open: there are no contents to fold it above.
-  expect(await within(card).findByText("One table.")).toBeTruthy();
+  expect(await screen.findByText("One table.")).toBeTruthy();
   expect(card.parentElement!.getAttribute("data-record")).toBe("alone");
   expect(card.hasAttribute("data-alone")).toBe(true);
   expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
@@ -135,7 +142,8 @@ it("keeps the page's grid and its views mounted while the next path is read, its
   expect(screen.getByRole("navigation", { name: "Location views" })).toBe(tabs);
 
   release();
-  expect(await within(await screen.findByRole("complementary", { name: "Registered: atlas/" })).findByText("The atlas.")).toBeTruthy();
+  await screen.findByRole("complementary", { name: "Registered: atlas/" });
+  expect(await screen.findByText("The atlas.")).toBeTruthy();
   expect(screen.queryByRole("status", { name: "Reading the record" })).toBeNull();
   expect(document.querySelector(".location-grid")).toBe(grid);
   expect(screen.getByRole("navigation", { name: "Location views" })).toBe(tabs);
@@ -156,7 +164,8 @@ it("names no view in a file's address, while its read is pending though its coun
   expect(router.state.location.href).toBe("/s/archive/atlas/a.csv");
 
   release();
-  expect(await within(await screen.findByRole("complementary", { name: "Registered: a.csv" })).findByText("One table.")).toBeTruthy();
+  await screen.findByRole("complementary", { name: "Registered: a.csv" });
+  expect(await screen.findByText("One table.")).toBeTruthy();
   expect(router.state.location.href).toBe("/s/archive/atlas/a.csv");
   expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
 });
@@ -214,10 +223,10 @@ it("honours an explicit Bucket Overview before and after an inventory is in use,
 });
 
 it.each([
-  // Unasked, a storage's root opens on its Overview and any folder below it on Inside.
-  ["the Overview at a storage's root where paths are registered inside", "", "", 3, "overview"],
-  ["the Overview at a storage's root where nothing is registered inside", "", "", 0, "overview"],
-  ["the Overview at a storage's root where the URL asks an order Inside has", "", "?sort=-size", 3, "overview"],
+  // Unasked, a storage's root opens on Inside, as every folder below it does.
+  ["Inside at a storage's root where paths are registered inside", "", "", 3, "files"],
+  ["Inside at a storage's root where nothing is registered inside", "", "", 0, "files"],
+  ["Inside at a storage's root where the URL asks an order Inside has", "", "?sort=-size", 3, "files"],
   ["Inside at a folder below the root where paths are registered inside", "atlas/", "", 3, "files"],
   ["Inside at a folder below the root where nothing is registered inside", "atlas/", "", 0, "files"],
   ["Inside at a folder below the root where the URL asks an order Inside has", "atlas/", "?sort=-size", 3, "files"],
@@ -428,17 +437,20 @@ const shareBars = (table: HTMLElement) => within(table).getAllByRole("img").filt
   return [bar.getAttribute("aria-label"), drawn ? Math.round(parseFloat(drawn.style.width)) : null];
 });
 
-it("lists Inside as one list by name, folders and files together, with its Cost column and no scope strip", async () => {
+it("lists Inside as one list, the largest first where an inventory sizes it, folders and files together, with its Cost column and no scope strip", async () => {
   const { asked, router } = openAtlas("");
 
   const table = await screen.findByRole("table", { name: "Files" });
   expect(table.hasAttribute("data-inside")).toBe(true);
   await within(table).findByRole("link", { name: "Open path 2026" });
-  // By name, unasked: the listing is asked in its own order, and the address says nothing of it.
+  // The largest first, unasked, as an inventory sizes the level: the listing is asked in that order, and the address says nothing of it.
   expect(asked("/entries").length).toBeGreaterThan(0);
-  expect(asked("/entries").every((search) => !search.has("sort") && !search.has("direction"))).toBe(true);
+  expect(asked("/entries").every((search) => search.get("sort") === "size" && search.get("direction") === "desc")).toBe(true);
   expect(router.state.location.searchStr).toBe("");
-  expect([sortOf(table, "path"), sortOf(table, "size")]).toEqual(["ascending", null]);
+  expect([sortOf(table, "path"), sortOf(table, "size")]).toEqual([null, "descending"]);
+  // The name ascending is then an order the address spells out.
+  fireEvent.click(within(table).getByRole("button", { name: /^Sort by name/ }));
+  await waitFor(() => expect(router.state.location.searchStr).toBe("?view=inside&sort=path"));
   // A share bar beside the price, whose heading says it is an estimate at list prices.
   expect(within(table).getByRole("columnheader", { name: "Share of the size here" })).toBeTruthy();
   const cost = within(table).getByRole("columnheader", { name: "Cost per month" });
@@ -564,9 +576,9 @@ it("says an unregistered path is not registered in its Registered card, with the
   // The card reads the nearest registered path above, which the path's own refusal names: here the root.
   const chips = await within(card).findByRole("list", { name: "Tags" });
   expect(card.querySelector(".registered-plain")?.textContent).toBe("This path has no description, tags or attributes of its own. It is inside the root, a registered path, whose tags apply here.");
-  expect(within(card).getAllByRole("link", { name: "the root" }).map((link) => link.getAttribute("href"))).toEqual(["/s/archive", "/s/archive"]);
+  expect(within(card).getAllByRole("link", { name: "the root" }).map((link) => link.getAttribute("href"))).toEqual(["/s/archive"]);
   expect(within(chips).getAllByRole("link").map((link) => [link.className, link.getAttribute("title")])).toEqual([["tag-chip inherited", "Show paths in archive tagged project:atlas. Inherited from the root"]]);
-  expect(card.querySelector(".record-legend")?.textContent).toBe("dashed: 1 inherited from the root");
+  expect(card.querySelector(".record-legend")).toBeNull();
   // Nothing of it can be edited there: the tags are the path's above.
   expect(within(card).queryByRole("button", { name: /^Edit|^\+ Add/ })).toBeNull();
   expect([...new Set(asked("/path").map((search) => search.get("path")))]).toEqual(["atlas/", ""]);
@@ -578,29 +590,32 @@ it("says an unregistered path is not registered in its Registered card, with the
   expect(register.closest(".location-unregistered")).toBeNull();
 });
 
-it("hides the Registered panel by the browser's stored choice, before the first paint, and brings it back from the title row", async () => {
+it("shows and hides the Registered panel with one button, by the browser's stored choice from the first paint", async () => {
   window.localStorage.setItem("varve.registered.open", "false");
   openAtlas("");
 
   // The layout is collapsed from the page's first render: nothing moves once it has loaded.
   await waitFor(() => expect(document.querySelector(".location-grid")).toBeTruthy());
   expect(document.querySelector(".location-grid")?.getAttribute("data-panel")).toBe("hidden");
-  const show = await screen.findByRole("button", { name: "Not registered" });
-  expect(show.getAttribute("aria-expanded")).toBe("false");
-  expect(show.closest(".location-title-row")).toBeTruthy();
+  const toggle = await screen.findByRole("button", { name: "Not registered" });
+  const state = () => [toggle.getAttribute("aria-pressed"), toggle.getAttribute("aria-expanded"), toggle.getAttribute("title")];
+  expect(state()).toEqual(["false", "false", "Show what the record says of this path"]);
+  // It names the panel it shows, which stays in the page while hidden.
+  await waitFor(() => expect(document.getElementById(toggle.getAttribute("aria-controls")!)?.classList.contains("registered-card")).toBe(true));
 
-  fireEvent.click(show);
+  toggle.focus();
+  fireEvent.click(toggle);
   expect(document.querySelector(".location-grid")?.hasAttribute("data-panel")).toBe(false);
   expect(window.localStorage.getItem("varve.registered.open")).toBe("true");
-  // The keyboard lands on the control that hides it again, in the panel's head.
-  const hide = screen.getByRole("button", { name: "Hide the Registered panel" });
-  expect(hide.getAttribute("aria-expanded")).toBe("true");
-  await waitFor(() => expect(document.activeElement).toBe(hide));
+  // The same button, in the same place, now pressed; the keyboard stays on it.
+  expect(screen.getAllByRole("button", { name: "Not registered" })).toEqual([toggle]);
+  expect(state()).toEqual(["true", "true", "Hide what the record says of this path"]);
+  expect(document.activeElement).toBe(toggle);
 
-  fireEvent.click(hide);
+  fireEvent.click(toggle);
   expect(document.querySelector(".location-grid")?.getAttribute("data-panel")).toBe("hidden");
   expect(window.localStorage.getItem("varve.registered.open")).toBe("false");
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Not registered" })));
+  expect(document.activeElement).toBe(toggle);
   window.localStorage.clear();
 });
 
@@ -631,4 +646,24 @@ it("keeps Reset view on Registered paths where the address opened it by a query 
   await waitFor(() => expect(screen.getByRole("link", { current: "page" }).textContent).toMatch(/^Registered paths/));
   // Without the query the bare address would open the Overview: the reset names the lens it stays on.
   await waitFor(() => expect(resetSearch()).toBe("?view=paths"));
+});
+
+it("arrives with the Registered panel hidden at a storage's root and shown on a path under it, until the person chooses", async () => {
+  window.localStorage.clear();
+  openForReset("/s/archive/", 3);
+  await waitFor(() => expect(document.querySelector(".location-grid")).toBeTruthy());
+  expect(document.querySelector(".location-grid")?.getAttribute("data-panel")).toBe("hidden");
+  cleanup();
+
+  openAtlas("");
+  await waitFor(() => expect(document.querySelector(".location-grid")).toBeTruthy());
+  expect(document.querySelector(".location-grid")?.hasAttribute("data-panel")).toBe(false);
+  cleanup();
+
+  // A choice made anywhere holds everywhere, the root included.
+  window.localStorage.setItem("varve.registered.open", "true");
+  openForReset("/s/archive/", 3);
+  await waitFor(() => expect(document.querySelector(".location-grid")).toBeTruthy());
+  expect(document.querySelector(".location-grid")?.hasAttribute("data-panel")).toBe(false);
+  window.localStorage.clear();
 });

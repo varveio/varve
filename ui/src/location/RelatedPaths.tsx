@@ -3,6 +3,8 @@ import { ArrowRight, CircleAlert, Link2 } from "lucide-react";
 import { listsNothing, usageQuery } from "../api/v1/usage";
 import { formatAttribute, useLinkResolver } from "../attributes/format";
 import { LocationLink } from "../components/LocationLink";
+import { MiddleText } from "../components/MiddleText";
+import { formatBytes } from "../paths/metrics";
 import { isReservedKey } from "../record/keyOrder";
 
 /** WORDS spells out the suffixes a key abbreviates. */
@@ -20,11 +22,15 @@ export function useRelated(attributes: Record<string, unknown> | null | undefine
   return Object.entries(attributes ?? {}).flatMap(([key, value]) => {
     if (isReservedKey(key)) return [];
     const formatted = formatAttribute(key, value, links);
-    // A value that is a path of this storage can be asked of its inventory.
-    const path = typeof value === "string" && formatted.href !== undefined && links.path?.(value) === formatted.href ? value : undefined;
+    // A value that is a path of this storage, plain or as a storage URL of this same storage, can
+    // be asked of its inventory; a URL of another storage stays a link, unasked.
+    const path = typeof value !== "string" || formatted.href === undefined ? undefined : links.path?.(value) === formatted.href ? value : links.ownPath?.(value);
     return formatted.href && !formatted.external ? [{ key, path, ...formatted }] : [];
   });
 }
+
+/** PATH_TAIL is how much of a related path's end always shows: its own name. */
+const PATH_TAIL = 12;
 
 /**
  * LISTED_CHECKS is the most related paths asked of the inventory, one usage read each; a path has
@@ -40,24 +46,32 @@ const LISTED_CHECKS = 16;
  * storage are asked of it, and one it does not list says so in place of leading there.
  * Any such attribute is listed; with none, nothing is shown.
  */
-export function RelatedPaths({ attributes, listed = false, storageID }: { attributes?: Record<string, unknown> | null; listed?: boolean; storageID: string }) {
+export function RelatedPaths({ attributes, bare = false, listed = false, storageID }: {
+  attributes?: Record<string, unknown> | null;
+  /** bare leaves the heading out, where the rows stand in a card that names them. */
+  bare?: boolean;
+  listed?: boolean;
+  storageID: string;
+}) {
   const related = useRelated(attributes, storageID);
   const asked = related.flatMap((item) => item.path === undefined ? [] : [item.path]).slice(0, LISTED_CHECKS);
   // An answer is kept while the inventory in use stays: a change of it, or a refresh, marks every usage read old.
   const reads = useQueries({ queries: asked.map((path) => ({ ...usageQuery(storageID, path), enabled: listed, staleTime: Infinity })) });
   const gone = new Set(asked.filter((_, index) => reads[index].data !== undefined && listsNothing(reads[index].data)));
+  // What the inventory counts under a related path, said beside it where it answered.
+  const sizes = new Map(asked.flatMap((path, index) => { const bytes = reads[index].data?.subtree?.size_bytes; return bytes != null && !gone.has(path) ? [[path, bytes] as const] : []; }));
   if (related.length === 0) return null;
 
   return <section aria-label="Related paths" className="related">
-    <h3 className="related-title">Related paths <span className="record-tally">{related.length}</span></h3>
+    {!bare && <h3 className="related-title">Related paths <span className="record-tally">{related.length}</span></h3>}
     <ul className="related-list">
       {related.map((item) => {
         const error = item.key.startsWith("error.");
         const body = <>
           <span aria-hidden className="related-icon">{error ? <CircleAlert /> : <Link2 />}</span>
           <span className="related-text">
-            <span className="related-label">{relatedLabel(item.key)}</span>
-            <span className="related-link font-mono"><ArrowRight aria-hidden className="related-arrow" />{item.text}</span>
+            <span className="related-label">{relatedLabel(item.key)}{item.path !== undefined && sizes.has(item.path) && <span className="related-size"> · {formatBytes(sizes.get(item.path)!)}</span>}</span>
+            <span className="related-link font-mono"><ArrowRight aria-hidden className="related-arrow" /><MiddleText tail={PATH_TAIL} text={item.path ?? item.text} /></span>
           </span>
         </>;
         return <li key={item.key}>

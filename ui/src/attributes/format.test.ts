@@ -75,3 +75,12 @@ it("links a place key's value of one component, a folder at the storage's root, 
   // A key that names no place links nothing.
   expect(formatAttribute("run.name", "out", resolver).href).toBeUndefined();
 });
+
+it("reads a time or a day with no zone in the style of a zoned one, and says no zone", () => {
+  expect(formatAttribute("run.started", "2026-12-09T14:40:57")).toMatchObject({ text: "9 Dec 2026, 14:40", title: "2026-12-09T14:40:57" });
+  expect(formatAttribute("run.started", "2026-12-09T14:40:57.250").text).toBe("9 Dec 2026, 14:40");
+  expect(formatAttribute("run.day", "2026-12-09")).toMatchObject({ text: "9 Dec 2026", title: "2026-12-09" });
+  // A zoned one keeps its zone's word; a day that is none stays as written.
+  expect(formatAttribute("run.started", "2026-12-09T14:40:57Z").text).toBe("9 Dec 2026, 14:40 UTC");
+  expect(formatAttribute("run.day", "2026-13-45").text).toBe("2026-13-45");
+});

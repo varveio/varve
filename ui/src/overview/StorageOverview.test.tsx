@@ -41,6 +41,8 @@ afterEach(() => {
 type PathAnswers = Record<string, () => Response | Promise<Response>>;
 
 type OverviewOptions = {
+  /** asks draws the Overview as a location's lens does: the slim totals, Ask this record, the panels folded. */
+  asks?: boolean;
   address?: string;
   cached?: [readonly unknown[], unknown][];
   controls?: React.ReactNode;
@@ -60,7 +62,7 @@ type OverviewOptions = {
  * visit, and waits for any hold on a request before returning the answer.
  */
 function renderOverview(answers: Record<string, unknown>, {
-  address = "/s/archive", cached = [], controls, header, hold, kind = "bucket",
+  address = "/s/archive", asks, cached = [], controls, header, hold, kind = "bucket",
   machine, paths, relativePath = "", resource = bucket, search = {}, staleTime,
 }: OverviewOptions = {}) {
   const api = fakeAPI({ "/api/v1/tag-keys": page([]), ...answers });
@@ -78,7 +80,7 @@ function renderOverview(answers: Record<string, unknown>, {
     if (useRouterState({ select: (state) => state.location.pathname }) === "/away") return null;
     const page = <>
       <MeasureSwitch base="/s/archive" relativePath={relativePath} search={current} storageID={resource.id} />
-      <StorageOverview controls={controls} kind={kind} machine={machine} relativePath={relativePath} resource={resource} search={current} />
+      <StorageOverview asks={asks} controls={controls} kind={kind} machine={machine} relativePath={relativePath} resource={resource} search={current} />
     </>;
     return header === undefined ? page : <AddTagProvider>{header}{page}</AddTagProvider>;
   };
@@ -1146,6 +1148,17 @@ const pricedAtlas = {
     { ...usageChild("atlas/drafts/", "prefix", measure(400, 3661768)), estimated_storage_cost: usd("10.200000") },
   ],
 } satisfies PathUsage;
+
+it("keeps a location's estimate to a short caveat beside it, the rest behind an info control the keyboard reaches", async () => {
+  renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: pricedAtlas }, { asks: true, relativePath: "atlas/" });
+
+  const totals = await screen.findByRole("region", { name: "Totals" });
+  expect(totals.textContent).toContain("est. at eu-west-1 list price");
+  const info = within(totals).getByRole("button", { name: "About this estimate" });
+  expect(info.hasAttribute("aria-describedby")).toBe(true);
+  // The sentences are the control's, and no paragraph of the page.
+  expect(screen.queryByText(/^Estimated at \d+ \w{3} \d{4} /)).toBeNull();
+});
 
 it("adds a priced Bucket's monthly estimate to the totals, with du's notes, and offers Cost without a new read", async () => {
   const user = userEvent.setup();

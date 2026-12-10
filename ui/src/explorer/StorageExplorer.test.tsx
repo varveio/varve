@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { AddTagProvider, useAddTag } from "../paths/addTag";
 import { utcTime } from "../paths/RelativeTime";
 import { RegisteredCard } from "../location/RegisteredCard";
+import { RecordLead } from "../location/RecordLead";
 import { FilesView, LocationDetails, storageSegments } from "./StorageExplorer";
 import { locatorPath, namedStorage } from "../storage/storageLabels";
 import { resolveMachinePath } from "../storage/addresses";
@@ -103,12 +104,15 @@ function renderExplorer(props: Partial<ComponentProps<typeof LocationDetails>> &
 
 const ABOUT_DETAILS = "about-details";
 
-/** ExplorerAbout is a registered path's Registered card, as its page draws it beside the explorer: its description, then its record. */
+/** ExplorerAbout is a registered path's lead and its Registered card, as its page draws them: its description, then its record. */
 function ExplorerAbout(props: Omit<ComponentProps<typeof RegisteredCard>, "detailsID" | "row">) {
   const current = useQuery(pathRecordQuery(props.resource.id, props.relativePath));
   if (!current.data?.registered) return null;
 
-  return <RegisteredCard {...props} detailsID={ABOUT_DETAILS} row={current.data} />;
+  return <>
+    <RecordLead kind={props.kind} listed={false} relativePath={props.relativePath} resource={props.resource} row={current.data} />
+    <RegisteredCard {...props} detailsID={ABOUT_DETAILS} row={current.data} />
+  </>;
 }
 
 /** stubRefresh serves one never-refreshed path and collects the bodies of the refreshes requested for it. */
@@ -216,8 +220,8 @@ it("says the refresh's facts in the header line, the same on every view, and ope
   };
 
   header({});
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk in 5 files · refreshed 2d ago · inventory"));
-  fireEvent.click(screen.getByRole("button", { name: "inventory" }));
+  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^— on disk in 5 files · inventory of \d+ \w{3} \d{4}$/));
+  fireEvent.click(screen.getByRole("button", { name: /^inventory of/ }));
   expect(onToggle).toHaveBeenCalledOnce();
 
   // A folder that is not registered has no facts line on any view.
@@ -288,7 +292,7 @@ it("keeps Browse's unread note on its listing's line, the one place a listing te
   renderExplorer({ search: { view: "contents" } });
 
   expect(await screen.findByText("17 entries could not be read in this inventory.")).toBeTruthy();
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^— on disk in 5 files · refreshed .+ ago · inventory$/));
+  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^— on disk in 5 files · inventory of \d+ \w{3} \d{4}$/));
   // The measurement's own count is in Details, not beside the listing's.
   expect(screen.queryByText(/18 entries/)).toBeNull();
   expect(screen.queryByText(/could not open/)).toBeNull();
@@ -1013,9 +1017,9 @@ it("adds a Per month column only to a listing that prices its rows, in whole dol
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { view: "contents" } });
 
   const table = await screen.findByRole("table", { name: "Files" });
-  // The icon column leads and the Name header also says the sort, so the columns are checked after them.
+  // The icon and Name columns lead; the Size header also says the order, the largest first where an inventory sizes the level.
   const headers = within(table).getAllByRole("columnheader").slice(2).map((header) => header.textContent);
-  expect(headers).toEqual(["Description", "Size", "Files", "Cost / month", "Modified", "Details"]);
+  expect(headers).toEqual(["Description", "Sorted by size, largest firstSize", "Files", "Cost / month", "Modified", "Details"]);
   const priced = within(await within(table).findByRole("row", { name: /whole/ })).getAllByRole("cell");
   expect(priced[5].querySelector("[aria-hidden]")?.textContent).toBe("$1");
   expect(priced[5].querySelector(".visually-hidden")?.textContent).toBe("$1.23");
@@ -1036,7 +1040,7 @@ it("adds a Per month column only to a listing that prices its rows, in whole dol
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { view: "contents" } });
   const unpricedTable = await screen.findByRole("table", { name: "Files" });
   await within(unpricedTable).findByRole("row", { name: /whole/ });
-  expect(within(unpricedTable).getAllByRole("columnheader").slice(2).map((header) => header.textContent)).toEqual(["Description", "Size", "Files", "Modified", "Details"]);
+  expect(within(unpricedTable).getAllByRole("columnheader").slice(2).map((header) => header.textContent)).toEqual(["Description", "Sorted by size, largest firstSize", "Files", "Modified", "Details"]);
 });
 
 it("shows a priced object and a dash for an uncounted prefix on live Contents", async () => {
@@ -1298,12 +1302,14 @@ it("heads the location with its name and actions, then the Registered card with 
   const heading = within(aside).getByRole("heading", { level: 2, name: "Registered" });
   expect(aside.querySelector(".registered-when")?.textContent).toBe("registered 24 Aug 2026, 07:00 UTC");
   expect(within(aside).queryByLabelText("Facts")).toBeNull();
-  const description = within(aside).getByRole("region", { name: "Description" });
+  // The description leads the page, under the title; the card does not repeat it.
+  const description = screen.getByRole("region", { name: "Description" });
+  expect(within(aside).queryByRole("region", { name: "Description" })).toBeNull();
   const tags = within(aside).getByRole("region", { name: /^Tags/ });
   const attributes = within(aside).getByRole("region", { name: /^Attributes/ });
   const details = within(aside).getByText("Refresh details").closest("details")!;
   expect(details.open).toBe(false);
-  for (const [before, after] of [[path, aside], [heading, description], [description, tags], [tags, attributes], [attributes, details], [aside, children]] as const) {
+  for (const [before, after] of [[path, description], [description, aside], [heading, tags], [tags, attributes], [attributes, details], [aside, children]] as const) {
     expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
 
@@ -1342,10 +1348,11 @@ it("orders Contents on the server, keeping the server's order for the first page
   const { router } = renderExplorer({ search: { view: "contents" } });
   await screen.findByRole("row", { name: /gamma/ });
   expect(names()).toEqual(["Open path gamma", "Open path alpha", "Open path beta"]);
-  expect(requests[0].searchParams.has("sort")).toBe(false);
+  // An inventory sizes the level, so with no order asked the largest come first.
+  expect([requests[0].searchParams.get("sort"), requests[0].searchParams.get("direction")]).toEqual(["size", "desc"]);
 
-  await user.click(screen.getByRole("button", { name: "Sort by on disk, largest first" }));
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "-size", view: "inside" }));
+  await user.click(screen.getByRole("button", { name: /^Sort by on disk, smallest first/ }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "size", view: "inside" }));
   cleanup();
 
   requests = mockContentsPages({ "": children(items) });
@@ -1361,6 +1368,16 @@ it("orders Contents on the server, keeping the server's order for the first page
   await screen.findByRole("row", { name: /gamma/ });
   expect(requests[0].searchParams.get("sort")).toBe("size");
   expect(requests[0].searchParams.get("direction")).toBe("desc");
+  cleanup();
+
+  // A live listing has no inventory's sizes, so with no order asked it is by name.
+  requests = mockContentsPages({ "": children(items) });
+  renderExplorer({ search: { view: "contents" } });
+  await screen.findByRole("row", { name: /gamma/ });
+  const before = requests.length;
+  await user.click(await screen.findByRole("button", { name: "List this folder live" }));
+  await waitFor(() => expect(requests.length).toBeGreaterThan(before));
+  expect(requests.at(-1)!.searchParams.has("sort")).toBe(false);
 });
 
 it("shows no bookmark on an unregistered row when registration is unavailable, and keeps a registered row's", async () => {

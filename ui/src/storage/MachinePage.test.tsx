@@ -584,9 +584,9 @@ it("keeps the root line's figures plain, and leaves what the listing could not r
   });
 
   const line = await treeHeader();
-  await waitFor(() => expect(within(line).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 3 files · refreshed .+ ago · inventory · 7 filesystems$/));
-  // Its one hover is the figure's two sizes, plain, with nothing of the coverage.
-  expect([...within(line).getByLabelText("Path facts").querySelectorAll("[title]")].map((node) => node.getAttribute("title"))).toEqual(["On disk: unavailable · Apparent size: 2.0 KiB"]);
+  await waitFor(() => expect(within(line).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 3 files · inventory of \d+ \w{3} \d{4} · 7 filesystems$/));
+  // The figure's hover is its two sizes, plain, with nothing of the coverage; the date's is its time.
+  expect([...within(line).getByLabelText("Path facts").querySelectorAll("[title]:not(time)")].map((node) => node.getAttribute("title"))).toEqual(["On disk: unavailable · Apparent size: 2.0 KiB"]);
   // Files' own line names what its listing could not read; nothing else does until a read says so.
   expect(await screen.findByText("5 entries could not be read in this inventory.")).toBeTruthy();
   expect(screen.queryByText(/could not open|not counting|Couldn't open/)).toBeNull();

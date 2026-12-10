@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { storageListQuery } from "../api/v1/storage";
 import { resourceHref } from "../navigation";
 import { formatBytes } from "../paths/metrics";
-import { utcTime } from "../paths/RelativeTime";
+import { utcDate, utcTime } from "../paths/RelativeTime";
 import { isReservedKey } from "../record/keyOrder";
 import { keyLeaf, keySuffix, numberText } from "../record/fields";
 import { sizeBytes, sizeText } from "../record/query";
@@ -133,7 +133,12 @@ export function formatAttributeBound(key: string, value: number | string): strin
 }
 
 /** LinkResolver places values that name storage: a storage URL of a storage here, and a path of the page's storage. */
-export type LinkResolver = { storageURL?(url: string): string | undefined; path?(value: string): string | undefined };
+export type LinkResolver = {
+  storageURL?(url: string): string | undefined;
+  path?(value: string): string | undefined;
+  /** ownPath is the path inside the page's storage that a storage URL of that same storage names; undefined for any other value. */
+  ownPath?(url: string): string | undefined;
+};
 
 /** FormattedValue is a value ready to show, its exact form in `title`, and where it leads. */
 export type FormattedValue = { text: string; title?: string; numeric: boolean; href?: string; external?: boolean };
@@ -182,6 +187,10 @@ export function formatAttribute(key: string, value: unknown, resolver?: LinkReso
   const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
 
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(text) && utcTime(text)) return { text: utcTime(text)!, title: text, numeric: false };
+  // A time or a day its source gave no zone reads in the same style, and says no zone: the record asserts none.
+  const local = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?)?$/.exec(text);
+  const day = local && utcDate(`${local[1]}T00:00:00Z`);
+  if (local && day) return { text: local[2] ? `${day}, ${local[2]}` : day, title: text, numeric: false };
   const web = webLink(text);
   if (web) return { text: middle(`${web.host}${web.pathname === "/" ? "" : web.pathname}${web.search}`), title: text, numeric: false, href: web.href, external: true };
   const internal = /^(?:s3|gs|az):\/\/[^/\s]+/.test(text) ? resolver?.storageURL?.(text)
@@ -198,15 +207,23 @@ export function formatAttribute(key: string, value: unknown, resolver?: LinkReso
 export function useLinkResolver(here?: string): LinkResolver {
   const storage = useQuery(storageListQuery);
   const own = here === undefined ? undefined : storage.data?.find((item) => item.id === here);
+  /** placed is the storage of this record a storage URL names, and the key prefix in it. */
+  const placed = (url: string) => {
+    const match = /^(s3|gs|az):\/\/([^/]+)\/?(.*)$/.exec(url);
+    const protocol = match && { s3: "s3", gs: "gcs", az: "azure" }[match[1]];
+    const found = match && storage.data?.find((item) => item.kind === "bucket" && item.protocol === protocol
+      && [(item.settings as { bucket?: string }).bucket, (item.settings as { container?: string }).container].includes(match[2]));
+    if (!found || !match) return undefined;
+    return { found, rest: match[3].endsWith("/") || !match[3] ? match[3] : `${match[3]}/` };
+  };
   return {
     storageURL(url) {
-      const match = /^(s3|gs|az):\/\/([^/]+)\/?(.*)$/.exec(url);
-      const protocol = match && { s3: "s3", gs: "gcs", az: "azure" }[match[1]];
-      const found = match && storage.data?.find((item) => item.kind === "bucket" && item.protocol === protocol
-        && [(item.settings as { bucket?: string }).bucket, (item.settings as { container?: string }).container].includes(match[2]));
-      if (!found || !match) return undefined;
-      const rest = match[3].endsWith("/") || !match[3] ? match[3] : `${match[3]}/`;
-      return resourceHref("bucket", found.slug ?? found.id, rest);
+      const place = placed(url);
+      return place && resourceHref("bucket", place.found.slug ?? place.found.id, place.rest);
+    },
+    ownPath(url) {
+      const place = placed(url);
+      return place && place.found.id === here ? place.rest : undefined;
     },
     path: own ? (value) => resourceHref(own.kind, own.slug ?? own.id, value) : undefined,
   };
