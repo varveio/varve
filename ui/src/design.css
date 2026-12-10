@@ -411,7 +411,7 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .record-toolbar { position: sticky; top: var(--top-bar-height, 0px); z-index: 10; margin-inline: -12px; padding: 8px 12px; background: var(--background); border-bottom: 1px solid transparent; transition: border-color 120ms; }
 .record-toolbar[data-stuck] { border-bottom-color: var(--divider); }
 /* The marker leaves the screen where the toolbar sticks: under the page's top bar, where there is one. */
-.sticky-marker { position: relative; top: calc(-1 * var(--top-bar-height, 0px)); height: 1px; margin-bottom: -1px; }
+.sticky-marker { position: relative; top: calc(-1 * var(--top-bar-height, 0px)); height: 1px; margin-bottom: -1px; pointer-events: none; }
 /*
  * A record list or table that fits the page clips instead of scrolling, so its headings stick under
  * the toolbar. A wider one scrolls inside itself, both ways, no taller than the room below the
