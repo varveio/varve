@@ -64,7 +64,7 @@ it("posts a query whose address would be longer than the limit, the longest quer
 it("names each member as GET /api/v1/paths takes it", () => {
   expect(pathQueryParameters({
     filter: { machine: { id: "mch_d6jc2rofctc5g3p2m7f0", path: "/srv/atlas" }, include_varve: true, strictly_under: false },
-    item_attributes: [],
+    item_attributes: [""],
     group_by: ["project", "area"],
     group_limit: 5,
   })).toEqual({
@@ -72,28 +72,35 @@ it("names each member as GET /api/v1/paths takes it", () => {
     machine_path: "/srv/atlas",
     include_varve: "true",
     strictly_under: "false",
-    item_attributes: "",
-    group_by: "project,area",
+    item_attributes: [""],
+    group_by: ["project", "area"],
     group_limit: "5",
   });
   expect(pathQueryParameters({ filter: { under_path: "" } })).toEqual({ under_path: "" });
-  expect(pathQueryParameters({ group_by: ["project,area"] })).toBeNull();
-  expect(pathQueryParameters({ item_attributes: [""] })).toBeNull();
-  expect(pathQueryParameters({ filter: { storage_ids: [""] } })).toBeNull();
+  expect(pathQueryParameters({ item_attributes: [] })).toBeNull();
+  expect(pathQueryParameters({ filter: { storage_ids: [] } })).toBeNull();
 });
 
-it("posts a query with a key the query string cannot carry", async () => {
+it("asks a list as its parameter once per element, in order, whatever the element holds", async () => {
   const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => Response.json(firstPage));
   vi.stubGlobal("fetch", fetcher);
 
-  for (const key of ["project,area", ""]) {
-    const grouped = { include: ["groups"], group_by: [key] } satisfies PathQuery;
-    await expect(queryPaths(grouped)).resolves.toEqual(firstPage);
-    const [address, init] = fetcher.mock.calls.at(-1) ?? [];
-    expect(address).toBe("/api/v1/paths/query");
-    expect(init?.method).toBe("POST");
-    expect(JSON.parse(String(init?.body))).toEqual(grouped);
-  }
+  await expect(queryPaths({ include: ["groups"], group_by: ["project,area", "", "a&b=c", "project", "project"] })).resolves.toEqual(firstPage);
+  const [address, init] = fetcher.mock.calls[0] ?? [];
+  expect(address).toBe("/api/v1/paths?include=groups&group_by=project%2Carea&group_by=&group_by=a%26b%3Dc&group_by=project&group_by=project");
+  expect(init?.method).toBeUndefined();
+});
+
+it("posts a query with an empty list, which the query string cannot carry", async () => {
+  const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => Response.json(firstPage));
+  vi.stubGlobal("fetch", fetcher);
+
+  const bare = { filter: { query: "atlas" }, item_attributes: [] } satisfies PathQuery;
+  await expect(queryPaths(bare)).resolves.toEqual(firstPage);
+  const [address, init] = fetcher.mock.calls[0] ?? [];
+  expect(address).toBe("/api/v1/paths/query");
+  expect(init?.method).toBe("POST");
+  expect(JSON.parse(String(init?.body))).toEqual(bare);
 });
 
 it("asks the next page with the same query and the cursor of the page before", async () => {

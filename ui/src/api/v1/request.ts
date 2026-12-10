@@ -50,13 +50,18 @@ export function route(strings: TemplateStringsArray, ...segments: string[]): Rou
   return built as Route;
 }
 
-/** Query is a request's query parameters; an undefined value is left out and an empty string is kept. */
-export type Query = Record<string, string | number | boolean | undefined>;
+/**
+ * Query is a request's query parameters; an undefined value is left out and an empty string is
+ * kept. A list is its parameter once per element, in order.
+ */
+export type Query = Record<string, string | number | boolean | readonly string[] | undefined>;
 
-function withQuery(path: Route, query: Query | undefined): string {
+/** withQuery is the address of `path` with `query`, as `get` sends it. */
+export function withQuery(path: Route, query: Query | undefined): string {
   const parameters = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) {
-    if (value !== undefined) parameters.set(key, String(value));
+    if (Array.isArray(value)) for (const element of value) parameters.append(key, element);
+    else if (value !== undefined) parameters.set(key, String(value));
   }
 
   return parameters.size === 0 ? path : `${path}?${parameters}`;
