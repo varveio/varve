@@ -13,8 +13,9 @@ import (
 // TestQueryPathsGetParamsReadBackTheBody writes bodies as the parameters
 // of queryPathsGet, sends them in the address the generated client builds
 // and binds them as the generated server does: each reads back as the body
-// it was, odd characters, list elements that are empty, repeated or hold a
-// comma, false and zero values included, and an empty filter as none.
+// it was, odd characters, empty lists, list elements that are empty,
+// repeated or hold a comma, false and zero values included, and an empty
+// filter as none.
 func TestQueryPathsGetParamsReadBackTheBody(t *testing.T) {
 	odd := "a+b %41 & c=d #e ;f, g\th é 文"
 	for name, body := range map[string]PathQuery{
@@ -50,6 +51,13 @@ func TestQueryPathsGetParamsReadBackTheBody(t *testing.T) {
 			GroupBy:         &[]Key{"project,area", "a&b=c", "project", "project", ""},
 			GroupAttributes: &[]Key{odd, "cpu-hours"},
 		},
+		"empty lists": {
+			Filter:          &PathFilter{StorageIds: &[]StorageID{}},
+			Include:         &[]PathQueryInclude{},
+			ItemAttributes:  &[]Key{},
+			GroupBy:         &[]Key{},
+			GroupAttributes: &[]Key{},
+		},
 		"false and zero": {
 			Filter:              &PathFilter{UnderPath: new(""), StrictlyUnder: new(false), IncludeVarve: new(false), Query: new("")},
 			Limit:               new(0),
@@ -83,9 +91,10 @@ func TestQueryPathsGetParamsReadBackTheBody(t *testing.T) {
 }
 
 // TestQueryPathsGetRepeatsAListParameter writes a list as its parameter
-// once per element, in order, and an empty element as an empty value.
+// once per element, in order, an empty element as an empty value, and the
+// empty list as one empty value.
 func TestQueryPathsGetRepeatsAListParameter(t *testing.T) {
-	params, ok := QueryPathsGetParamsOf(PathQuery{GroupBy: &[]Key{"project,area", "", "a&b=c"}})
+	params, ok := QueryPathsGetParamsOf(PathQuery{GroupBy: &[]Key{"project,area", "", "a&b=c"}, ItemAttributes: &[]Key{}})
 	if !ok {
 		t.Fatal("no parameters")
 	}
@@ -93,21 +102,21 @@ func TestQueryPathsGetRepeatsAListParameter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := request.URL.RawQuery, "group_by=project%2Carea&group_by=&group_by=a%26b%3Dc"; got != want {
+	if got, want := request.URL.RawQuery, "item_attributes=&group_by=project%2Carea&group_by=&group_by=a%26b%3Dc"; got != want {
 		t.Errorf("query = %s, want %s", got, want)
 	}
 }
 
-// TestABodyWithoutParametersSaysSo writes bodies with an empty list,
-// which queryPaths reads otherwise than an absent one and a query string
-// cannot give: each has no parameters, and is asked with queryPaths.
+// TestABodyWithoutParametersSaysSo writes bodies with a list that is
+// exactly [""], whose one empty value would be read as the empty list:
+// each has no parameters, and is asked with queryPaths.
 func TestABodyWithoutParametersSaysSo(t *testing.T) {
 	for name, body := range map[string]PathQuery{
-		"no storages":   {Filter: &PathFilter{StorageIds: &[]StorageID{}}},
-		"no parts":      {Include: &[]PathQueryInclude{}},
-		"no attributes": {ItemAttributes: &[]Key{}},
-		"no keys":       {GroupBy: &[]Key{}, Include: &[]PathQueryInclude{PathQueryIncludeGroups}},
-		"no sums":       {GroupAttributes: &[]Key{}},
+		"an empty storage":   {Filter: &PathFilter{StorageIds: &[]StorageID{""}}},
+		"an empty part":      {Include: &[]PathQueryInclude{""}},
+		"an empty attribute": {ItemAttributes: &[]Key{""}},
+		"an empty key":       {GroupBy: &[]Key{""}, Include: &[]PathQueryInclude{PathQueryIncludeGroups}},
+		"an empty sum":       {GroupAttributes: &[]Key{""}},
 	} {
 		if _, ok := QueryPathsGetParamsOf(body); ok {
 			t.Errorf("%s: has parameters", name)

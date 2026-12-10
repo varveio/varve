@@ -372,9 +372,11 @@ paths:
         prefix; `filter.machine` is `machine` and `machine_path`. A list is
         its parameter given once per element, in order:
         `group_by=project&group_by=area` is `["project","area"]`, and
-        `group_by=` is `[""]`. An absent parameter is an absent member, so a
-        body with an empty list, which differs from an absent one, has no
-        GET form and is asked with `queryPaths`. A parameter the query
+        `group_by=&group_by=area` is `["","area"]`. A list parameter given
+        once with an empty value, `group_by=`, is the empty list, and an
+        absent one is an absent member. A list that is exactly `[""]`,
+        which every list refuses, has no GET form: it is asked with
+        `queryPaths`. A parameter the query
         string cannot give, as `limit=x` or `limit` twice, is refused
         naming the parameter; every other refusal is the one
         `queryPaths` gives for that body, naming the body's member. A question
@@ -2085,7 +2087,7 @@ components:
       in: query
       style: form
       explode: true
-      description: '`PathFilter.storage_ids`, the parameter once per element.'
+      description: '`PathFilter.storage_ids`, the parameter once per element; given once, empty, an empty list.'
       schema:
         type: array
         minItems: 1
@@ -2128,7 +2130,7 @@ components:
       in: query
       style: form
       explode: true
-      description: '`PathQuery.include`, the parameter once per element.'
+      description: '`PathQuery.include`, the parameter once per element; given once, empty, an empty list.'
       schema:
         type: array
         minItems: 1
@@ -2149,7 +2151,7 @@ components:
       in: query
       style: form
       explode: true
-      description: '`PathQuery.item_attributes`, the parameter once per element.'
+      description: '`PathQuery.item_attributes`, the parameter once per element; given once, empty, an empty list.'
       schema:
         type: array
         maxItems: 64
@@ -2162,7 +2164,7 @@ components:
       in: query
       style: form
       explode: true
-      description: '`PathQuery.group_by`, the parameter once per element.'
+      description: '`PathQuery.group_by`, the parameter once per element; given once, empty, an empty list.'
       schema:
         type: array
         minItems: 1
@@ -2200,7 +2202,7 @@ components:
       in: query
       style: form
       explode: true
-      description: '`PathQuery.group_attributes`, the parameter once per element.'
+      description: '`PathQuery.group_attributes`, the parameter once per element; given once, empty, an empty list.'
       schema:
         type: array
         minItems: 1
