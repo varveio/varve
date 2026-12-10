@@ -118,8 +118,11 @@ adjacent cleanup and deferred features out of the change.
   Change generated code through its inputs.
 - For each future schema change, add one numbered SQL migration in
   `internal/sqlite/migrations/`. Follow the five-digit prefix used in
-  `internal/sqlite/migrations/00001_schema.sql`. The binary refuses a record
-  at another schema version and leaves it as it is.
+  `internal/sqlite/migrations/00001_schema.sql`. An open that is not
+  read-only upgrades a record at an older schema version in place, under
+  the migration lock, each migration in one transaction. The binary refuses
+  a record at a newer version, and a read-only server one at any other
+  version, and leaves it as it is.
 
 ## Structural maintainability
 

@@ -134,19 +134,6 @@ func TestFreshRecordSpellsCanceled(t *testing.T) {
 	}
 }
 
-// TestOpenRefusesVersionOne checks that a record at the previous schema
-// version is refused and left as it is, as no open upgrades it.
-func TestOpenRefusesVersionOne(t *testing.T) {
-	assertOpenRefusesUnchanged(t, func(t *testing.T) string {
-		path, db := versionOneRecord(t)
-		execAll(t, db, "PRAGMA journal_mode = DELETE")
-		if err := db.Close(); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}, "schema version 1 is older than supported version 2")
-}
-
 // versionOneRecord creates a record at schema version 1 and returns its
 // path and an open connection to it, with foreign keys on as an open has
 // them.

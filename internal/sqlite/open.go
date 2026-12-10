@@ -37,8 +37,9 @@ type Store struct {
 }
 
 // Open creates the private application directory and opens the database,
-// creating its schema when it has none. A database at another schema version
-// is refused.
+// creating its schema when it has none and upgrading in place one at an
+// older schema version, under the migration lock. A database at a newer
+// schema version is refused.
 func Open(ctx context.Context, path string) (*Store, error) {
 	store, err := openWritable(ctx, path)
 	return store, classifyRecordError(err, path)
@@ -169,7 +170,9 @@ func enableWAL(ctx context.Context, db *sql.DB) error {
 }
 
 // OpenRead opens an existing database, creating the schema of one that has
-// none before serving reads. A missing database is not created.
+// none, or upgrading one at an older schema version, under the migration
+// lock before serving reads, as Open does. A missing database is not
+// created.
 func OpenRead(ctx context.Context, path string) (*Store, bool, error) {
 	store, exists, err := openRead(ctx, path)
 	return store, exists, classifyRecordError(err, path)
@@ -234,16 +237,12 @@ func openReadOnly(ctx context.Context, path string) (*Store, bool, error) {
 		return nil, exists, err
 	}
 	if version == 0 {
-		return nil, true, errors.Join(
-			fmt.Errorf("database %s holds no record yet: no open has finished it, and a read-only server finishes none. Open it once without --read-only", path),
-			db.Close(),
-		)
+		message := fmt.Sprintf("database %s holds no record yet: no open has finished it, and a read-only server finishes none. Open it once without --read-only", path)
+		return nil, true, errors.Join(apierr.New(apierr.CodeUnavailable, message, nil), db.Close())
 	}
 	if version != latestSchemaVersion {
-		return nil, true, errors.Join(
-			fmt.Errorf("database %s is at schema version %d, and a read-only server reads only version %d", path, version, latestSchemaVersion),
-			db.Close(),
-		)
+		message := fmt.Sprintf("database %s is at schema version %d, from an earlier Varve, and a read-only server reads only version %d and upgrades none. Run a varve command without --read-only once, such as varve status, to upgrade it", path, version, latestSchemaVersion)
+		return nil, true, errors.Join(apierr.New(apierr.CodeUnavailable, message, nil), db.Close())
 	}
 
 	// A writer serializes on one connection; reads need not, so one slow

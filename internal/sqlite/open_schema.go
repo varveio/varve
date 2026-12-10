@@ -30,6 +30,15 @@ const versionTable = "goose_db_version"
 // file header: VRV1 in big-endian order.
 const varveApplicationID = 0x56525631
 
+// RecordUpgraded, when set, is called once a record at an older schema
+// version has been upgraded in place, with the version it was at and the
+// version it is at now. It is not called for a record an open creates. The
+// command sets it to say so on standard error.
+var RecordUpgraded func(from, to int64)
+
+// migrate applies the migrations the database has not applied, each in
+// its own transaction, and reports an upgrade of an existing record
+// (RecordUpgraded).
 func migrate(ctx context.Context, db *sql.DB) error {
 	migrationFiles, err := fs.Sub(migrations, "migrations")
 	if err != nil {
@@ -39,8 +48,13 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("create migration provider: %w", err)
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	applied, err := provider.Up(ctx)
+	if err != nil {
 		return fmt.Errorf("migrate database: %w", err)
+	}
+
+	if len(applied) > 0 && applied[0].Source.Version > 1 && RecordUpgraded != nil {
+		RecordUpgraded(applied[0].Source.Version-1, applied[len(applied)-1].Source.Version)
 	}
 	return nil
 }
@@ -93,8 +107,9 @@ func openValidatedRead(ctx context.Context, path string) (*sql.DB, bool, int64, 
 // A database that holds no stored object, or only goose's version table as a
 // first open cut short leaves it, is version 0, which an open completes. Any
 // other database with no applied version is refused before a writable
-// connection opens, as is a version this binary does not create. A database
-// whose header carries another application's ID, or a database at an applied
+// connection opens, as is a version newer than this binary writes. An older
+// version is returned, for an open to upgrade or refuse. A database whose
+// header carries another application's ID, or a database at an applied
 // version without varve's, is refused before an open changes it. It reads in
 // one read transaction, so a first open that another process commits between
 // two reads cannot make a valid record look foreign. It reads the application
@@ -159,9 +174,6 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 	if version.Int64 > latestSchemaVersion {
 		message := fmt.Sprintf("%s: schema version %d is newer than supported version %d. Use the newer Varve that wrote this record or set VARVE_HOME to another record folder", path, version.Int64, latestSchemaVersion)
 		return 0, apierr.New(apierr.CodeUnavailable, message, nil)
-	}
-	if version.Int64 != 0 && version.Int64 < latestSchemaVersion {
-		return 0, fmt.Errorf("database schema version %d is older than supported version %d and is not upgraded", version.Int64, latestSchemaVersion)
 	}
 
 	return version.Int64, nil

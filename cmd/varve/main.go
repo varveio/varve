@@ -25,6 +25,7 @@ import (
 	"github.com/varveio/varve/internal/loopback"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
+	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/swathlist"
 	browserui "github.com/varveio/varve/internal/ui"
 )
@@ -38,6 +39,10 @@ var (
 func main() {
 	if swathlist.IsChild(os.Args[1:]) {
 		os.Exit(swathlist.RunChild(os.Stdin, os.Stdout, os.Stderr))
+	}
+
+	sqlite.RecordUpgraded = func(from, to int64) {
+		fmt.Fprintf(os.Stderr, "varve: record upgraded from schema %d to %d\n", from, to)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

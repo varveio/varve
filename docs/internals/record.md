@@ -67,8 +67,11 @@ updates Varve's corresponding folder tags in the same transaction.
 ## Opening and changing the schema
 
 Check the application ID (`0x56525631`) and supported schema version before writing an
-existing record. Goose records the migration version in `goose_db_version`. Preserve
-the existing file on refusal.
+existing record. Goose records the migration version in `goose_db_version`. An open
+that is not read-only applies the migrations an older record lacks, under the
+migration lock, each in one transaction, and says so on standard error. Refuse a
+newer version, and in a read-only open any other version. Preserve the existing
+file on refusal.
 
 Use the adapter's fixed UTC text format so timestamp comparisons retain subsecond
 order. [Schema checks](../../internal/sqlite/open_schema.go) ·

@@ -102,6 +102,7 @@ To see this machine's disks, run varve machine mounts.
 ```
 
 Compare the version with the latest tag on the releases page. A new record shows zero counts.
+The first command of a newer release that opens a record an earlier release wrote upgrades it in place and says so. The earlier release cannot open it after that, so [back it up](backup.md) first if you may go back.
 See the [version reference](../reference/cli/version.md)
 and the [status reference](../reference/cli/status.md).
 
