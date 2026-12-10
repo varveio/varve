@@ -23,6 +23,7 @@ Steps:
 - For `storage add` of a folder refused on `settings.path`, name the typed folder and explain which folders can be added. [Rules](../../api/v1/spec/cli/errors.md#the-folder-selection-step).
 - For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](../../api/v1/spec/cli/errors.md#the-cloud-account-selection-step).
 - For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](../../api/v1/spec/cli/errors.md#the-batch-size-step).
+- For `du` refused on `view`, as a read-only server refuses the largest view, give the depth view. [Rules](../../api/v1/spec/cli/errors.md#the-depth-view-step).
 
 Made by the command line: For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch. A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.
 
@@ -391,7 +392,7 @@ Sentence: Show the time limit and how many entries Varve read. [Rules](../../api
 
 Steps:
 
-- `to see its folders by size: varve du TARGET`, TARGET as it was typed
+- `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
 - Show how to summarize one folder under the original target. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-smaller-summary-step).
 
 ## [FILE_PATTERNS_ROW_LIMIT](../../api/v1/cli/errors/FILE_PATTERNS_ROW_LIMIT.yaml)
@@ -403,7 +404,7 @@ Sentence: Report the entry limit and, for a live summary, how much Varve counted
 Steps:
 
 - for a live summary, give only `to take an inventory: varve inventory create SLUG`
-- For an inventory summary: `to see its folders by size: varve du TARGET`, TARGET as it was typed
+- For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
 - For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `FILE_PATTERNS_TIME_LIMIT`.
 
 ## [CANCELLED](../../api/v1/cli/errors/CANCELLED.yaml)

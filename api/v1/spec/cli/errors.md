@@ -219,6 +219,12 @@ If the account belongs to another provider, print advice without a command: `to 
 For `register -f`, `details.limit_bytes` in the refusal means the request built from FILE exceeds the [body size limit](../api/request-checks.md#the-size-of-a-body) in `spec/api/request-checks.md`.
 Print advice without a command: `to register them all: give the paths in several files, each under 1 MiB`.
 
+## The depth view step
+
+For `du`, a refusal with `details.field` `view` comes from a server that answers no largest view, as a read-only server does.
+Print `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed.
+A TARGET whose credentials the output hides gets no step.
+
 ## The server base address step
 
 When the endpoint's path ends in `/api/v1`, give advice without a command: `give the server's base address without /api/v1: Varve adds the API path`.

@@ -264,7 +264,7 @@ func TestSummaryTimeLimit(t *testing.T) {
 
 	runAgainst(t, server, "summary", "archive:lake/").check(t, commandRun{
 		stderr: "error: summary exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
-			"  to see its folders by size: varve du archive:lake/\n" +
+			"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
 			"  to summarize one folder of it: varve summary archive:lake/FOLDER/\n",
 		exit: 1,
 	})
@@ -293,7 +293,7 @@ func TestSummaryRowLimit(t *testing.T) {
 
 	runAgainst(t, server, "summary", "archive:lake/").check(t, commandRun{
 		stderr: "error: summary reads at most 1,000,000 entries: archive:lake/ holds more\n" +
-			"  to see its folders by size: varve du archive:lake/\n" +
+			"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
 			"  to summarize one folder of it: varve summary archive:lake/FOLDER/\n",
 		exit: 1,
 	})
@@ -314,7 +314,7 @@ func TestSummaryTimeLimitMappedLocal(t *testing.T) {
 
 	runAgainst(t, server, "summary", local).check(t, commandRun{
 		stderr: "error: summary exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
-			"  to see its folders by size: " + commandLine(programName+" du", local) + "\n" +
+			"  to see its folders by size: " + commandLine(programName+" du", local, "--depth", "1") + "\n" +
 			"  to summarize one folder of it: varve summary archive:lake/FOLDER/\n",
 		exit: 1,
 	})
