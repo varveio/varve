@@ -179,7 +179,7 @@ func (a *app) newInventoryList() *cobra.Command {
 	}
 	operationCommand(command)
 	setFormats(command, listFormats)
-	arrayFlag(command, &statuses, "status", "", "STATUS", "Only: pending, running, cancelling, completed, failed, cancelled or interrupted; given more than once, any of them")
+	arrayFlag(command, &statuses, "status", "", "STATUS", "Only: pending, running, canceling, completed, failed, canceled or interrupted; given more than once, any of them")
 	paging.add(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {

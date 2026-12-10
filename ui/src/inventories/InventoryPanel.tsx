@@ -191,7 +191,7 @@ export function useReadThrough(storageID: string, inventoryID: string | undefine
  * which name it; the storage's registered paths and Files levels, which carry its observations;
  * every Overview, since a machine's counts its Filesystems'; the record's lists; and the
  * storage's file patterns. A read still in flight may list through the inventory used before,
- * and invalidating alone would reuse it, so it is cancelled first. Reads of anything else, such
+ * and invalidating alone would reuse it, so it is canceled first. Reads of anything else, such
  * as the record's machines, are left alone.
  */
 export function invalidateAfterUse(queryClient: QueryClient, storageID: string) {

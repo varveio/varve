@@ -3,7 +3,7 @@
 The checks, in this order:
 
 1. the inventory (`INVENTORY_NOT_FOUND`);
-2. one that is `pending`, `running` or `cancelling` is refused
+2. one that is `pending`, `running` or `canceling` is refused
    with `INVENTORY_ACTIVE`: cancel it first;
 3. the one in use is refused with `INVENTORY_IN_USE`: put
    another in use, or none ([`StoragePatch.inventory_id`](schemas/StoragePatch.md#inventory_id)), first.

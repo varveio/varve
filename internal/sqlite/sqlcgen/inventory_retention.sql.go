@@ -15,7 +15,7 @@ DELETE FROM inventories
 WHERE inventories.storage_pk = ?1
   AND inventories.ownership = 'managed'
   AND inventories.location IS NULL
-  AND inventories.status IN ('completed', 'failed', 'cancelled', 'interrupted')
+  AND inventories.status IN ('completed', 'failed', 'canceled', 'interrupted')
   AND inventories.scope_prefix IS ?2
   AND inventories.id <> ?3
   AND NOT EXISTS (
@@ -133,7 +133,7 @@ SELECT
 FROM inventories
 WHERE inventories.ownership = 'managed'
   AND inventories.location IS NULL
-  AND inventories.status IN ('completed', 'failed', 'cancelled', 'interrupted')
+  AND inventories.status IN ('completed', 'failed', 'canceled', 'interrupted')
 ORDER BY
   inventories.storage_pk,
   inventories.inventory_pk

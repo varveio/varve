@@ -4,7 +4,7 @@ A registered path is one row keyed by storage and path text. Keep its metadata a
 latest observation in the record. Listing entries live in the inventory files.
 
 Before changing persistence, read the
-[schema migration](../../internal/sqlite/migrations/00001_schema.sql) and the
+[schema migrations](../../internal/sqlite/migrations/) and the
 [fresh-record and constraint tests](../../internal/sqlite/schema_baseline_test.go). To
 inspect actual rows, use the [scratch-record procedure](inspect-record.md).
 

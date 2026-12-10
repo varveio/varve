@@ -150,12 +150,12 @@ func TestReadManifestVerifiesFilesystemRows(t *testing.T) {
 		t.Fatalf("without an opener = (%+v, %v), want something left out", manifest, err)
 	}
 
-	cancelled, cancel := context.WithCancel(t.Context())
+	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	failing := func(ctx context.Context, _ string) (OpenedListing, error) {
 		return OpenedListing{}, ctx.Err()
 	}
-	if manifest, err := ReadManifest(cancelled, folder, source, failing); !errors.Is(err, context.Canceled) {
+	if manifest, err := ReadManifest(canceled, folder, source, failing); !errors.Is(err, context.Canceled) {
 		t.Fatalf("ReadManifest after the end of its context = (%+v, %v), want the context's error", manifest, err)
 	}
 }

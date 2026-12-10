@@ -61,7 +61,7 @@ func (selected *Server) Handler() http.Handler {
 // Run calls serve with the handler and returns what it returns. Varve's
 // own folders are registered in the background meanwhile, so serving
 // never waits for them. Once serve returns, that registration is
-// cancelled, and Run returns only after it has returned, so the record
+// canceled, and Run returns only after it has returned, so the record
 // Close closes has no writer of them left.
 func (selected *Server) Run(ctx context.Context, serve func(context.Context, http.Handler) error) error {
 	stop := startOwnFolders(ctx, selected.registerOwnFolders)

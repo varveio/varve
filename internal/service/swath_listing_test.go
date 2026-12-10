@@ -432,7 +432,7 @@ func TestInventoryAttachmentThroughALinkIsRefused(t *testing.T) {
 func TestUnsupportedFeatureIsNamed(t *testing.T) {
 	unsupported := fmt.Errorf("read part: %w", &seekparquet.UnsupportedError{Code: "unsupported_encoding", Detail: "codec LZO in part data/part-00000.parquet"})
 	storageFailure := errors.New("dial tcp 10.0.0.1:443: secret-host refused")
-	cancelled, cancel := context.WithCancel(context.Background())
+	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 
 	var portable *apierr.Error
@@ -456,9 +456,9 @@ func TestUnsupportedFeatureIsNamed(t *testing.T) {
 		t.Fatalf("admission storage failure = %v, want it sanitized", err)
 	}
 
-	for operation, err := range map[string]error{"admission": swathOpenError(cancelled, unsupported), "refresh": inventoryRefreshError(cancelled, unsupported)} {
+	for operation, err := range map[string]error{"admission": swathOpenError(canceled, unsupported), "refresh": inventoryRefreshError(canceled, unsupported)} {
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("cancelled %s = %v, want the context's error", operation, err)
+			t.Fatalf("canceled %s = %v, want the context's error", operation, err)
 		}
 	}
 }

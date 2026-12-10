@@ -106,7 +106,7 @@ func TestPlainHTTPEndpointNoteOnCredentialedUse(t *testing.T) {
 
 	// The handler counts the unsigned requests, and the signed ones by the
 	// access key they carry, which check sets for each command: a request
-	// that the command before cancelled can reach the handler after that
+	// that the command before canceled can reach the handler after that
 	// command has returned.
 	var unsigned atomic.Int64
 	var signedMutex sync.Mutex
@@ -193,7 +193,7 @@ func TestPlainHTTPEndpointNoteOnCredentialedUse(t *testing.T) {
 
 	// The anonymous commands come last, and the refresh last of them. An
 	// unsigned request carries no key to count it by, and the probe that a
-	// refresh cancelled can reach the handler after the refresh has
+	// refresh canceled can reach the handler after the refresh has
 	// returned: no other window may follow it.
 	check(noteSession(t, home), false, "unsigned", "ls", "--live", "--anonymous", "archive-http:atlas/", "-o", "table")
 	check(noteSession(t, home), false, "unsigned", "inventory", "create", "archive-http", "--anonymous")

@@ -43,7 +43,7 @@ func (ops *operations) featuresWithFilePatterns() []string {
 
 // GetFilePatterns describes repeating layouts under a Bucket prefix in its
 // current inventory. The time limit covers the whole operation: a caller that
-// gives up is answered CANCELLED first, whatever the read returned, then a
+// gives up is answered CANCELED first, whatever the read returned, then a
 // read its own deadline ended, even one that finished after it,
 // FILE_PATTERNS_TIME_LIMIT, unless the read failed of itself.
 func (ops *operations) GetFilePatterns(ctx context.Context, request apiv1.GetFilePatternsRequestObject) (apiv1.GetFilePatternsResponseObject, error) {

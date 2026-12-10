@@ -71,10 +71,10 @@ func readBody(r *http.Request) string {
 	return string(body)
 }
 
-// TestDeadlineIsCancelled checks that a call the command's own time limit
-// ended is reported as CANCELLED, as the server reports a deadline it
+// TestDeadlineIsCanceled checks that a call the command's own time limit
+// ended is reported as CANCELED, as the server reports a deadline it
 // sees, and not as INTERNAL.
-func TestDeadlineIsCancelled(t *testing.T) {
+func TestDeadlineIsCanceled(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("the server was asked although the deadline had passed")
 	}))
@@ -91,8 +91,8 @@ func TestDeadlineIsCancelled(t *testing.T) {
 	}
 
 	for format, want := range map[outputFormat]string{
-		formatTable: "error: cancelled\n",
-		formatJSON:  "{\n  \"error\": {\n    \"code\": \"CANCELLED\",\n    \"details\": {},\n    \"message\": \"the request was cancelled\",\n    \"request_id\": null\n  }\n}\n",
+		formatTable: "error: canceled\n",
+		formatJSON:  "{\n  \"error\": {\n    \"code\": \"CANCELED\",\n    \"details\": {},\n    \"message\": \"the request was canceled\",\n    \"request_id\": null\n  }\n}\n",
 	} {
 		var stderr bytes.Buffer
 		root := New(nil, nil, io.Discard, &stderr, BuildInfo{}, Runners{})

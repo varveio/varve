@@ -23,7 +23,7 @@ func TestDeleteInventoryRemovesRowAndFolderRegistrationOnly(t *testing.T) {
 	holder := testFilesystemAt(t, store, disk)
 	home := disk.Address.Path + "/home"
 	place := storage.OwnFolderPlace{Filesystem: holder, Home: "home"}
-	deleted := settleTestInventory(t, store, holder, insertTestInventory(t, store, holder, 1), storage.InventoryCancelled)
+	deleted := settleTestInventory(t, store, holder, insertTestInventory(t, store, holder, 1), storage.InventoryCanceled)
 	kept := insertTestInventory(t, store, holder, 2)
 	settleTestListing(t, store, storage.ListingSettlement{
 		ID:           kept,
@@ -37,7 +37,7 @@ func TestDeleteInventoryRemovesRowAndFolderRegistrationOnly(t *testing.T) {
 	folder := storage.InventoryFolderPath(place, holder, deleted)
 	keptFolder := storage.InventoryFolderPath(place, holder, kept)
 	ownFolder := "home/inventories/" + holder.String()
-	tags := map[string]string{"varve.inventory_status": "cancelled", "keep": "yes"}
+	tags := map[string]string{"varve.inventory_status": "canceled", "keep": "yes"}
 	registerTestInventoryFolder(t, store, holder, folder, deleted, tags)
 	for _, path := range []string{ownFolder, folder + "/mine", keptFolder} {
 		if _, err := store.RegisterPath(ctx, holder, path, tags, inventoryTestTime); err != nil {
@@ -49,7 +49,7 @@ func TestDeleteInventoryRemovesRowAndFolderRegistrationOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.ID != deleted || record.Status != storage.InventoryCancelled || record.Ownership != storage.InventoryManaged {
+	if record.ID != deleted || record.Status != storage.InventoryCanceled || record.Ownership != storage.InventoryManaged {
 		t.Fatalf("deleted record = %+v", record)
 	}
 	want := storage.ListingFiles{StorageID: holder, InventoryID: deleted, Attempts: 1}

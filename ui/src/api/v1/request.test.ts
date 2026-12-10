@@ -95,7 +95,7 @@ it("refuses a successful answer that is not JSON", async () => {
   expect(failure.status).toBe(200);
 });
 
-it("tells an unreachable server from a cancelled request", async () => {
+it("tells an unreachable server from a canceled request", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
   expect((await failureOf(getPath("work", ""))).body).toMatchObject({ code: "UNAVAILABLE", request_id: null });
 
@@ -103,7 +103,7 @@ it("tells an unreachable server from a cancelled request", async () => {
   controller.abort();
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("aborted", "AbortError")));
   const failure = await failureOf(getPath("work", "", controller.signal));
-  expect(failure.code).toBe("CANCELLED");
+  expect(failure.code).toBe("CANCELED");
   expect(failure.status).toBeNull();
 });
 
@@ -156,7 +156,7 @@ it("keeps a cancellation while the body is read a cancellation", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reading));
 
   const failure = await failureOf(getPath("work", "", controller.signal));
-  expect(failure.code).toBe("CANCELLED");
+  expect(failure.code).toBe("CANCELED");
   expect(failure.status).toBeNull();
 });
 

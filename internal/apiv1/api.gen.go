@@ -251,7 +251,7 @@ func (e EntryWarningCode) Valid() bool {
 
 // Defines values for ErrorCode.
 const (
-	ErrorCodeCANCELLED             ErrorCode = "CANCELLED"
+	ErrorCodeCANCELED              ErrorCode = "CANCELED"
 	ErrorCodeCLOUDACCOUNTCONFLICT  ErrorCode = "CLOUD_ACCOUNT_CONFLICT"
 	ErrorCodeCLOUDACCOUNTINUSE     ErrorCode = "CLOUD_ACCOUNT_IN_USE"
 	ErrorCodeCLOUDACCOUNTNOTFOUND  ErrorCode = "CLOUD_ACCOUNT_NOT_FOUND"
@@ -298,7 +298,7 @@ const (
 // Valid indicates whether the value is a known member of the ErrorCode enum.
 func (e ErrorCode) Valid() bool {
 	switch e {
-	case ErrorCodeCANCELLED:
+	case ErrorCodeCANCELED:
 		return true
 	case ErrorCodeCLOUDACCOUNTCONFLICT:
 		return true
@@ -647,8 +647,8 @@ func (e InventoryStage) Valid() bool {
 
 // Defines values for InventoryStatus.
 const (
-	InventoryStatusCancelled   InventoryStatus = "cancelled"
-	InventoryStatusCancelling  InventoryStatus = "cancelling"
+	InventoryStatusCanceled    InventoryStatus = "canceled"
+	InventoryStatusCanceling   InventoryStatus = "canceling"
 	InventoryStatusCompleted   InventoryStatus = "completed"
 	InventoryStatusFailed      InventoryStatus = "failed"
 	InventoryStatusInterrupted InventoryStatus = "interrupted"
@@ -659,9 +659,9 @@ const (
 // Valid indicates whether the value is a known member of the InventoryStatus enum.
 func (e InventoryStatus) Valid() bool {
 	switch e {
-	case InventoryStatusCancelled:
+	case InventoryStatusCanceled:
 		return true
-	case InventoryStatusCancelling:
+	case InventoryStatusCanceling:
 		return true
 	case InventoryStatusCompleted:
 		return true
@@ -2361,7 +2361,7 @@ type ErrorBody struct {
 	// | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
 	// | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 	// | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
-	// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `cancelling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
+	// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
 	// | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
 	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getFilePatterns` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getFilePatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
 	// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
@@ -2371,7 +2371,7 @@ type ErrorBody struct {
 	// | `FILE_PATTERNS_TIME_LIMIT` | 422 | The experimental `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
 	// | `FILE_PATTERNS_ROW_LIMIT` | 422 | The experimental `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
 	// | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
-	// | `CANCELLED` | 499 | The caller gave up | |
+	// | `CANCELED` | 499 | The caller gave up | |
 	// | `INTERNAL` | 500 | A fault in the server | |
 	// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or the experimental `getFilePatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getFilePatterns`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` (experimental) |
 	// | `UNAVAILABLE` | 503 | The server cannot answer now | |
@@ -2423,7 +2423,7 @@ type ErrorBody struct {
 // | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
 // | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 // | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
-// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `cancelling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
+// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
 // | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
 // | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getFilePatterns` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getFilePatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
 // | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
@@ -2433,7 +2433,7 @@ type ErrorBody struct {
 // | `FILE_PATTERNS_TIME_LIMIT` | 422 | The experimental `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
 // | `FILE_PATTERNS_ROW_LIMIT` | 422 | The experimental `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
 // | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
-// | `CANCELLED` | 499 | The caller gave up | |
+// | `CANCELED` | 499 | The caller gave up | |
 // | `INTERNAL` | 500 | A fault in the server | |
 // | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or the experimental `getFilePatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getFilePatterns`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` (experimental) |
 // | `UNAVAILABLE` | 503 | The server cannot answer now | |
@@ -3061,7 +3061,7 @@ type Inventory struct {
 	// Example: managed
 	Ownership InventoryOwnership `json:"ownership"`
 
-	// Progress How far the current attempt has got, while the inventory is `running` or `cancelling`; null before its first report and in every other status.
+	// Progress How far the current attempt has got, while the inventory is `running` or `canceling`; null before its first report and in every other status.
 	Progress *InventoryProgress `json:"progress"`
 
 	// Result What the listing holds, once it is `completed`; null in every other status.
@@ -3082,7 +3082,7 @@ type Inventory struct {
 	// The full rules are in spec/api/schemas/Inventory.md#stage, beside this file.
 	Stage *InventoryStage `json:"stage,omitempty"`
 
-	// Status Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `cancelling` are active; `completed`, `failed`, `cancelled` and `interrupted` have ended. The tag `varve.inventory_status` on a managed inventory's folder holds one of these words.
+	// Status Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `canceling` are active; `completed`, `failed`, `canceled` and `interrupted` have ended. The tag `varve.inventory_status` on a managed inventory's folder holds one of these words.
 	//
 	// Example: completed
 	Status InventoryStatus `json:"status"`
@@ -3108,9 +3108,9 @@ type Inventory struct {
 
 // InventoryChangeResult An inventory, and whether this call changed it. It is the answer of `cancelInventory` and of `resumeInventory`.
 //
-// Example: {"changed":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-26T09:14:03.018440771Z","cancel_requested_at":"2026-11-26T09:21:40.730016294Z","created_at":"2026-11-26T09:14:02.660127045Z","error":null,"finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","ownership":"managed","progress":null,"result":null,"resumable":false,"scope_prefix":null,"status":"cancelling","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
+// Example: {"changed":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-26T09:14:03.018440771Z","cancel_requested_at":"2026-11-26T09:21:40.730016294Z","created_at":"2026-11-26T09:14:02.660127045Z","error":null,"finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","ownership":"managed","progress":null,"result":null,"resumable":false,"scope_prefix":null,"status":"canceling","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
 type InventoryChangeResult struct {
-	// Changed True when this call did what it asks for: `cancelInventory` recorded the request to stop (`cancel_requested_at`), or `resumeInventory` started the attempt. False when the inventory is answered as the call found it: `cancelling` already, or ended. Settling a listing that had stopped, which any call does first (`createInventory`, *Who carries the listing* in spec/api/createInventory.md), is not this call's change.
+	// Changed True when this call did what it asks for: `cancelInventory` recorded the request to stop (`cancel_requested_at`), or `resumeInventory` started the attempt. False when the inventory is answered as the call found it: `canceling` already, or ended. Settling a listing that had stopped, which any call does first (`createInventory`, *Who carries the listing* in spec/api/createInventory.md), is not this call's change.
 	Changed bool `json:"changed"`
 
 	// Inventory One listing of what a storage holds, kept as files. It covers
@@ -3237,10 +3237,10 @@ type InventoryResumeReason string
 // Example: two
 type InventoryRetention string
 
-// InventoryStage Experimental. A step of an active inventory that its status does not tell apart (`Inventory.stage`), in the order the server records them: `requested` and then `starting` on a `pending` one, `importing` on a `running` or `cancelling` one.
+// InventoryStage Experimental. A step of an active inventory that its status does not tell apart (`Inventory.stage`), in the order the server records them: `requested` and then `starting` on a `pending` one, `importing` on a `running` or `canceling` one.
 type InventoryStage string
 
-// InventoryStatus Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `cancelling` are active; `completed`, `failed`, `cancelled` and `interrupted` have ended. The tag `varve.inventory_status` on a managed inventory's folder holds one of these words.
+// InventoryStatus Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `canceling` are active; `completed`, `failed`, `canceled` and `interrupted` have ended. The tag `varve.inventory_status` on a managed inventory's folder holds one of these words.
 //
 // Example: completed
 type InventoryStatus string
@@ -4748,12 +4748,12 @@ type RecordScope struct {
 //
 // The full rules are in spec/api/schemas/RecordStatus.md, beside this file.
 //
-// Example: {"activity":{"cancelling_inventory_count":0,"interrupted_inventory_count":0,"pending_inventory_count":0,"running_inventory_count":0},"conventions":{"items":[],"more":false,"scope":"none","tags":{},"under":null},"counts":{"bucket_count":0,"filesystem_count":0,"registered_path_count":0},"here":{"nearest":null,"state":"outside_recorded_filesystem","target":null},"measurements":{"example_storage_id":null,"never_refreshed_path_count":0,"newer_observation_storage_count":0}}
+// Example: {"activity":{"canceling_inventory_count":0,"interrupted_inventory_count":0,"pending_inventory_count":0,"running_inventory_count":0},"conventions":{"items":[],"more":false,"scope":"none","tags":{},"under":null},"counts":{"bucket_count":0,"filesystem_count":0,"registered_path_count":0},"here":{"nearest":null,"state":"outside_recorded_filesystem","target":null},"measurements":{"example_storage_id":null,"never_refreshed_path_count":0,"newer_observation_storage_count":0}}
 type RecordStatus struct {
 	// Activity The inventories of the record that are on their way or stopped, by `Inventory.status`, across all storages.
 	Activity struct {
-		// CancellingInventoryCount The inventories that are `cancelling`.
-		CancellingInventoryCount int64 `json:"cancelling_inventory_count"`
+		// CancelingInventoryCount The inventories that are `canceling`.
+		CancelingInventoryCount int64 `json:"canceling_inventory_count"`
 
 		// InterruptedInventoryCount The inventories that are `interrupted` and not superseded. An interrupted inventory is superseded when a whole-storage inventory of the same storage was recorded after it and is `completed`. A superseded one is still an inventory and is still listed by `listInventories`; it is left out here alone, which is the count the command line's `Needs attention` line prints.
 		InterruptedInventoryCount int64 `json:"interrupted_inventory_count"`
@@ -7426,15 +7426,15 @@ type ClientInterface interface {
 
 	// GetInventory Get an inventory and its listing status
 	//
-	// Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `cancelled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
+	// Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `canceled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
 	//
 	// Corresponds with GET /inventories/{inventory} (the `GetInventory` operationId).
 	GetInventory(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CancelInventory Request cancellation of an inventory listing
 	//
-	// Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `cancelling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
-	// Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already cancelling, it returns `changed: false`.
+	// Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `canceling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
+	// Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already canceling, it returns `changed: false`.
 	//
 	// Corresponds with POST /inventories/{inventory}/cancel (the `CancelInventory` operationId).
 	CancelInventory(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -8232,7 +8232,7 @@ func (c *Client) DeleteInventory(ctx context.Context, inventory InventoryParam, 
 
 // GetInventory Get an inventory and its listing status
 //
-// Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `cancelled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
+// Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `canceled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
 //
 // Corresponds with GET /inventories/{inventory} (the `GetInventory` operationId).
 func (c *Client) GetInventory(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -8249,8 +8249,8 @@ func (c *Client) GetInventory(ctx context.Context, inventory InventoryParam, req
 
 // CancelInventory Request cancellation of an inventory listing
 //
-// Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `cancelling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
-// Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already cancelling, it returns `changed: false`.
+// Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `canceling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
+// Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already canceling, it returns `changed: false`.
 //
 // Corresponds with POST /inventories/{inventory}/cancel (the `CancelInventory` operationId).
 func (c *Client) CancelInventory(ctx context.Context, inventory InventoryParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -12722,7 +12722,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetInventoryWithResponse Get an inventory and its listing status
 	//
-	// Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `cancelled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
+	// Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `canceled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -12731,8 +12731,8 @@ type ClientWithResponsesInterface interface {
 
 	// CancelInventoryWithResponse Request cancellation of an inventory listing
 	//
-	// Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `cancelling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
-	// Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already cancelling, it returns `changed: false`.
+	// Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `canceling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
+	// Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already canceling, it returns `changed: false`.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -15754,7 +15754,7 @@ func (c *ClientWithResponses) DeleteInventoryWithResponse(ctx context.Context, i
 
 // GetInventoryWithResponse Get an inventory and its listing status
 //
-// Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `cancelled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
+// Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `canceled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -15769,8 +15769,8 @@ func (c *ClientWithResponses) GetInventoryWithResponse(ctx context.Context, inve
 
 // CancelInventoryWithResponse Request cancellation of an inventory listing
 //
-// Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `cancelling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
-// Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already cancelling, it returns `changed: false`.
+// Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `canceling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
+// Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already canceling, it returns `changed: false`.
 //
 // Returns a wrapper object for the known response body format(s).
 //

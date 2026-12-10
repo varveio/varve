@@ -49,7 +49,7 @@ const (
 	CodeFilePatternsTimeLimit Code = "FILE_PATTERNS_TIME_LIMIT"
 	CodeFilePatternsRowLimit  Code = "FILE_PATTERNS_ROW_LIMIT"
 	CodeListingFailed         Code = "LISTING_FAILED"
-	CodeCancelled             Code = "CANCELLED"
+	CodeCanceled              Code = "CANCELED"
 	CodeInternal              Code = "INTERNAL"
 	CodeNotImplemented        Code = "NOT_IMPLEMENTED"
 	CodeUnavailable           Code = "UNAVAILABLE"
@@ -95,7 +95,7 @@ var statusByCode = map[Code]int{
 	CodeFilePatternsTimeLimit: 422,
 	CodeFilePatternsRowLimit:  422,
 	CodeListingFailed:         0,
-	CodeCancelled:             499,
+	CodeCanceled:              499,
 	CodeInternal:              500,
 	CodeNotImplemented:        501,
 	CodeUnavailable:           503,

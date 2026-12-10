@@ -12,7 +12,7 @@ properties:
       True when this call did what it asks for: `cancelInventory`
       recorded the request to stop (`cancel_requested_at`), or
       `resumeInventory` started the attempt. False when the
-      inventory is answered as the call found it: `cancelling`
+      inventory is answered as the call found it: `canceling`
       already, or ended. Settling a listing that had stopped,
       which any call does first (`createInventory`, *Who carries
       the listing* in spec/api/createInventory.md), is not this call's
@@ -22,7 +22,7 @@ example:
     id: inv_d6jf8q0fctc5g3p2m7k0
     storage_id: bk_d6jc2u0fctc5g3p2m7hg
     ownership: managed
-    status: cancelling
+    status: canceling
     in_use: false
     location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
     scope_prefix: null

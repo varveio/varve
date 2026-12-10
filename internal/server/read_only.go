@@ -182,7 +182,7 @@ func newScanGate(turns, waiting int) scanGate {
 
 // enter takes a turn, and returns what gives it back. Without one free it
 // waits at most scanWait, among at most cap(waiting) others; past either
-// bound it answers UNAVAILABLE, and a request given up answers CANCELLED.
+// bound it answers UNAVAILABLE, and a request given up answers CANCELED.
 func (gate scanGate) enter(ctx context.Context) (func(), error) {
 	leave := func() { <-gate.turns }
 	select {

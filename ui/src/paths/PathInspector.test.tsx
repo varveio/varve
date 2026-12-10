@@ -113,7 +113,7 @@ it("shows a row's facts and metadata, steps between rows, and returns focus to t
   await user.click(within(sheet).getByRole("button", { name: "Edit attribute owner" }));
   await user.type(within(sheet).getByLabelText("Value"), " team");
   const next = within(sheet).getByRole("button", { name: "Next path" });
-  // An open editor holds stepping; once it is cancelled, Next steps and keeps focus.
+  // An open editor holds stepping; once it is canceled, Next steps and keeps focus.
   expect(next.getAttribute("aria-disabled")).toBe("true");
   await user.click(within(sheet).getByRole("button", { name: /^Cancel/ }));
   await user.click(next);

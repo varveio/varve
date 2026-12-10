@@ -75,8 +75,8 @@ func TestInventoryUseTSVMatchesStorageList(t *testing.T) {
 }
 
 func TestInventoryCancelTSVMatchesList(t *testing.T) {
-	const inventory = `{"id":"` + standInInventoryID + `","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","status":"cancelling","ownership":"managed","in_use":false,"scope_prefix":null,"result":null,"created_at":"2026-11-19T14:00:00Z","location":"/runs/a"}`
-	const row = standInInventoryID + "\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\tcancelling\tmanaged\tfalse\t\\N\t\\N\t\\N\t\\N\t2026-11-19T14:00:00.000000000Z\t/runs/a\t\\N\t\\N\n"
+	const inventory = `{"id":"` + standInInventoryID + `","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","status":"canceling","ownership":"managed","in_use":false,"scope_prefix":null,"result":null,"created_at":"2026-11-19T14:00:00Z","location":"/runs/a"}`
+	const row = standInInventoryID + "\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\tcanceling\tmanaged\tfalse\t\\N\t\\N\t\\N\t\\N\t2026-11-19T14:00:00.000000000Z\t/runs/a\t\\N\t\\N\n"
 	checkInventoryListRow(t, inventory, row,
 		map[string][]standInAnswer{"POST /api/v1/inventories/" + standInInventoryID + "/cancel": {ok(changedInventory(inventory, true))}},
 		"inventory", "cancel", standInInventoryID)

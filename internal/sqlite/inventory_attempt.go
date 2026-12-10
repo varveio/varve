@@ -16,7 +16,7 @@ import (
 )
 
 // RequestListingCancel makes a pending or running managed inventory
-// cancelling, asked to stop at at, with its registered folder's
+// canceling, asked to stop at at, with its registered folder's
 // varve.inventory_status, and returns it as that transaction left it, with
 // true. Any other inventory is left as it is, and false.
 func (store *Store) RequestListingCancel(ctx context.Context, id extid.Payload, at time.Time) (storage.InventoryRecord, bool, error) {

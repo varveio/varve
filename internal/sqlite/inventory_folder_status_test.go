@@ -47,7 +47,7 @@ func TestStatusChangesMoveTheFolderStatus(t *testing.T) {
 	if _, requested, err := fixture.store.RequestListingCancel(ctx, id, inventoryTestTime.Add(2*time.Hour)); err != nil || !requested {
 		t.Fatalf("cancel = (%t, %v)", requested, err)
 	}
-	fixture.statusAgrees(t, "cancelled", id, storage.InventoryCancelling)
+	fixture.statusAgrees(t, "canceled", id, storage.InventoryCanceling)
 }
 
 // statusAgrees fails unless the inventory id and its folder's

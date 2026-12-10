@@ -23,19 +23,19 @@ func TestOpenRefusesPreReleaseFixture(t *testing.T) {
 	}, "carries application ID 1448236613, not varve's")
 }
 
-// TestOpenRefusesVersionTwo checks the version boundary with the current
+// TestOpenRefusesVersionThree checks the version boundary with the current
 // application ID.
-func TestOpenRefusesVersionTwo(t *testing.T) {
+func TestOpenRefusesVersionThree(t *testing.T) {
 	assertOpenRefusesUnchanged(t, func(t *testing.T) string {
 		path := freshRecord(t)
 		db := rawDatabase(t, path)
 		execAll(t, db, "PRAGMA journal_mode = DELETE")
-		execAll(t, db, "INSERT INTO goose_db_version (version_id, is_applied) VALUES (2, 1)")
+		execAll(t, db, "INSERT INTO goose_db_version (version_id, is_applied) VALUES (3, 1)")
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
 		return path
-	}, "schema version 2 is newer than supported version 1")
+	}, "schema version 3 is newer than supported version 2")
 }
 
 func assertOpenRefusesUnchanged(t *testing.T, record func(*testing.T) string, refusal string) {

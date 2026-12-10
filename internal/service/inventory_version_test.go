@@ -84,7 +84,7 @@ func (record versionedRecord) list(t *testing.T) string {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	id := at(answer, "inventory.id").(string)
-	if ended := record.lister.waitFor(t, id, "completed", "failed", "interrupted", "cancelled"); ended["status"] != "completed" {
+	if ended := record.lister.waitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
 		t.Fatalf("listing = %v", ended)
 	}
 	return id

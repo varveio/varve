@@ -45,7 +45,7 @@ type credentialDeadlineResolver struct {
 	cancel func()
 }
 
-// Resolve returns a credential deadline, after cancelling the caller when requested.
+// Resolve returns a credential deadline, after canceling the caller when requested.
 func (resolver credentialDeadlineResolver) Resolve(context.Context, extid.StorageID, storage.RefreshBinding) (observation.MultiSource, error) {
 	if resolver.cancel != nil {
 		resolver.cancel()
@@ -86,9 +86,9 @@ func TestRefreshCredentialDeadline(t *testing.T) {
 		path   string
 	}{
 		{"provider deadline", http.StatusConflict, apiv1.ErrorCodeSTORAGEUNREACHABLE, "access_denied", "path/refresh?path=atlas", "{}", "atlas"},
-		{"caller cancelled", 499, apiv1.ErrorCodeCANCELLED, "", "path/refresh?path=atlas", "{}", "atlas"},
-		{"register cancelled", 499, apiv1.ErrorCodeCANCELLED, "", "paths", `{"path":"single"}`, "single"},
-		{"batch register cancelled", 499, apiv1.ErrorCodeCANCELLED, "", "paths/batch", `{"items":[{"path":"batch","refresh":true}]}`, "batch"},
+		{"caller canceled", 499, apiv1.ErrorCodeCANCELED, "", "path/refresh?path=atlas", "{}", "atlas"},
+		{"register canceled", 499, apiv1.ErrorCodeCANCELED, "", "paths", `{"path":"single"}`, "single"},
+		{"batch register canceled", 499, apiv1.ErrorCodeCANCELED, "", "paths/batch", `{"items":[{"path":"batch","refresh":true}]}`, "batch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -131,14 +131,14 @@ func TestListEntriesCredentialDeadline(t *testing.T) {
 		Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region, LiveListing: new(true),
 	})
 
-	for _, cancelled := range []bool{false, true} {
+	for _, canceled := range []bool{false, true} {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		resolver := credentialDeadlineResolver{}
 		status, code, reason := http.StatusConflict, apiv1.ErrorCodeSTORAGEUNREACHABLE, "access_denied"
-		if cancelled {
+		if canceled {
 			resolver.cancel = cancel
-			status, code, reason = 499, apiv1.ErrorCodeCANCELLED, ""
+			status, code, reason = 499, apiv1.ErrorCodeCANCELED, ""
 		}
 		backend.Service = storage.New(backend.Store, storage.Machine{}, storage.Readers{Buckets: credentialDeadlineChildren{resolver}}, nil, nil)
 		request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/storage/archive/entries?source=live", nil)

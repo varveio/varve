@@ -144,7 +144,7 @@ func (lister *InventoryLister) settleUncarried(ctx context.Context, record Inven
 }
 
 // settleUnreadable settles record, an active managed inventory whose files
-// cannot be read, failed with the reason unknown, or cancelled when a
+// cannot be read, failed with the reason unknown, or canceled when a
 // cancel was asked for: no reader can tell whether a process carries its
 // listing, or how the listing ended. The cause is logged (LoggingTo).
 func (lister *InventoryLister) settleUnreadable(ctx context.Context, record InventoryRecord, cause error, by SettledBy) error {
@@ -256,7 +256,7 @@ func (lister *InventoryLister) observeRegistered(ctx context.Context, settled ex
 // committed, what the lister wrote for each inventory its retention
 // deleted, with the remover that deleteInventory uses. A removal that
 // fails leaves the settlement as committed: why is logged (LoggingTo), and
-// what is left is for a person to remove. The removal is not cancelled
+// what is left is for a person to remove. The removal is not canceled
 // with ctx.
 func (lister *InventoryLister) removeDropped(ctx context.Context, settled extid.Payload, dropped []ListingFiles) {
 	remove := lister.service.listingFiles
@@ -400,7 +400,7 @@ func listingEnd(record InventoryRecord, stop listingStop) (InventoryStatus, *Inv
 	case listing != nil && listing.OfStorage && listing.Whole && listing.ListingFinishedAt != nil && stop.reachedEnd:
 		return InventoryCompleted, listingResult(*listing), nil
 	case record.CancelRequestedAt != nil:
-		return InventoryCancelled, nil, nil
+		return InventoryCanceled, nil, nil
 	case stop.notStarted:
 		return InventoryFailed, nil, &InventoryError{Code: listingFailed, Details: map[string]any{"reason": "unknown"}}
 	case outcome != nil && outcome.Failed:

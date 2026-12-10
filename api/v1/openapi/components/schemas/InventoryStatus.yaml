@@ -2,8 +2,8 @@ type: string
 description: >-
   Where an inventory's listing is; `Inventory` says what each
   value means and what it can become. `pending`, `running` and
-  `cancelling` are active; `completed`, `failed`, `cancelled` and
+  `canceling` are active; `completed`, `failed`, `canceled` and
   `interrupted` have ended. The tag `varve.inventory_status` on a
   managed inventory's folder holds one of these words.
-enum: [pending, running, cancelling, completed, failed, cancelled, interrupted]
+enum: [pending, running, canceling, completed, failed, canceled, interrupted]
 example: completed
