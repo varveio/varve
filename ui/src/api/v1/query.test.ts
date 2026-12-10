@@ -64,7 +64,7 @@ it("posts a query whose address would be longer than the limit, the longest quer
 it("names each member as GET /api/v1/paths takes it", () => {
   expect(pathQueryParameters({
     filter: { machine: { id: "mch_d6jc2rofctc5g3p2m7f0", path: "/srv/atlas" }, include_varve: true, strictly_under: false },
-    item_attributes: [""],
+    item_attributes: [],
     group_by: ["project", "area"],
     group_limit: 5,
   })).toEqual({
@@ -77,8 +77,9 @@ it("names each member as GET /api/v1/paths takes it", () => {
     group_limit: "5",
   });
   expect(pathQueryParameters({ filter: { under_path: "" } })).toEqual({ under_path: "" });
-  expect(pathQueryParameters({ item_attributes: [] })).toBeNull();
-  expect(pathQueryParameters({ filter: { storage_ids: [] } })).toBeNull();
+  expect(pathQueryParameters({ item_attributes: [""] })).toBeNull();
+  expect(pathQueryParameters({ filter: { storage_ids: [""] } })).toBeNull();
+  expect(pathQueryParameters({ group_by: ["", "area"] })).toEqual({ group_by: ["", "area"] });
 });
 
 it("asks a list as its parameter once per element, in order, whatever the element holds", async () => {
@@ -91,16 +92,20 @@ it("asks a list as its parameter once per element, in order, whatever the elemen
   expect(init?.method).toBeUndefined();
 });
 
-it("posts a query with an empty list, which the query string cannot carry", async () => {
+it("asks an empty list with GET as one empty value, and posts a list of one empty element", async () => {
   const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => Response.json(firstPage));
   vi.stubGlobal("fetch", fetcher);
 
-  const bare = { filter: { query: "atlas" }, item_attributes: [] } satisfies PathQuery;
-  await expect(queryPaths(bare)).resolves.toEqual(firstPage);
-  const [address, init] = fetcher.mock.calls[0] ?? [];
+  await expect(queryPaths({ filter: { query: "atlas" }, item_attributes: [] })).resolves.toEqual(firstPage);
+  expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/paths?query=atlas&item_attributes=");
+  expect(fetcher.mock.calls[0]?.[1]?.method).toBeUndefined();
+
+  const empty = { include: ["groups"], group_by: [""] } satisfies PathQuery;
+  await expect(queryPaths(empty)).resolves.toEqual(firstPage);
+  const [address, init] = fetcher.mock.calls[1] ?? [];
   expect(address).toBe("/api/v1/paths/query");
   expect(init?.method).toBe("POST");
-  expect(JSON.parse(String(init?.body))).toEqual(bare);
+  expect(JSON.parse(String(init?.body))).toEqual(empty);
 });
 
 it("asks the next page with the same query and the cursor of the page before", async () => {

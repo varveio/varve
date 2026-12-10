@@ -44,8 +44,9 @@ export function setGetAddressLimitForTest(limit: number) {
 /**
  * pathQueryParameters is `query` as the parameters of `GET /api/v1/paths`: each member under its
  * own name, the filter's without the prefix, its machine as `machine` and `machine_path`, and a
- * list as its parameter once per element. A query with an empty list has no such parameters, since
- * a list of no element is an absent parameter, which the server reads otherwise: it is null.
+ * list as its parameter once per element, the empty list as one empty value. A query with a list
+ * that is exactly `[""]`, which every list refuses, has no such parameters, since its one empty
+ * value would be read as the empty list: it is null, and is posted.
  */
 export function pathQueryParameters(query: PathQuery): Query | null {
   const { filter, ...rest } = query;
@@ -53,8 +54,8 @@ export function pathQueryParameters(query: PathQuery): Query | null {
   const parameters: Query = {};
   for (const [name, value] of Object.entries({ ...where, machine: machine?.id, machine_path: machine?.path, ...rest })) {
     if (value === undefined || value === null) continue;
-    if (Array.isArray(value) && value.length === 0) return null;
-    parameters[name] = Array.isArray(value) ? value.map(String) : String(value);
+    if (Array.isArray(value) && value.length === 1 && value[0] === "") return null;
+    parameters[name] = Array.isArray(value) ? value.length === 0 ? [""] : value.map(String) : String(value);
   }
 
   return parameters;
