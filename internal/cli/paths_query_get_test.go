@@ -10,7 +10,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -88,8 +90,9 @@ func TestFindAsksAShortQueryWithGet(t *testing.T) {
 		t.Fatalf("a short query printed %q", short)
 	}
 	id, _, _ := strings.Cut(strings.Split(short, "\n")[1], "\t")
-	if want := "GET /api/v1/paths?storage_ids=" + id + "&under_path=&query=path%3A%2A"; len(requests) != 1 || requests[0] != want {
-		t.Fatalf("a short query asked %q, want %q", requests, want)
+	want := url.Values{"storage_ids": {id}, "under_path": {""}, "query": {"path:*"}}
+	if len(requests) != 1 || !askedGet(requests[0], want) {
+		t.Fatalf("a short query asked %q, want GET /api/v1/paths with %v", requests, want)
 	}
 
 	long := strings.TrimSpace(strings.Repeat("path:* ", 400))
@@ -141,4 +144,13 @@ func pageOfOne(t *testing.T, r *http.Request) {
 		t.Fatal(err)
 	}
 	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(data)), int64(len(data))
+}
+
+// askedGet reports whether request, as "METHOD URI", is a GET of
+// /api/v1/paths whose parameters are want, in any order.
+func askedGet(request string, want url.Values) bool {
+	method, uri, _ := strings.Cut(request, " ")
+	path, query, _ := strings.Cut(uri, "?")
+	got, err := url.ParseQuery(query)
+	return method == http.MethodGet && path == "/api/v1/paths" && err == nil && reflect.DeepEqual(got, want)
 }
