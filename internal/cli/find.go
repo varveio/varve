@@ -417,15 +417,12 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 		var rows []pathRow
 		result, err := readEachPage(all, func(cursor *string) ([]byte, error) {
 			query.Cursor = cursor
-			response, err := s.client.QueryPathsWithResponse(ctx, query)
+			answer, body, err := s.queryPaths(ctx, query)
 			if err != nil {
 				return nil, err
 			}
-			if response.JSON200 == nil {
-				return nil, unexpected(response.Status())
-			}
-			groups = response.JSON200.Groups
-			return response.Body, nil
+			groups = answer.Groups
+			return body, nil
 		}, func(items []apiv1.PathQueryItem, answered pageInfo) error {
 			pageRows := make([]pathRow, len(items))
 			for i, item := range items {

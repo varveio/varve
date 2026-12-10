@@ -409,8 +409,9 @@ PathQueryStorageIDsParam:
   name: storage_ids
   in: query
   style: form
-  explode: false
-  description: '`PathFilter.storage_ids`, comma-separated.'
+  explode: true
+  allowEmptyValue: true
+  description: '`PathFilter.storage_ids`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
   schema:
     type: array
     minItems: 1
@@ -452,8 +453,9 @@ PathQueryIncludeParam:
   name: include
   in: query
   style: form
-  explode: false
-  description: '`PathQuery.include`, comma-separated.'
+  explode: true
+  allowEmptyValue: true
+  description: '`PathQuery.include`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
   schema:
     type: array
     minItems: 1
@@ -473,8 +475,9 @@ PathQueryItemAttributesParam:
   name: item_attributes
   in: query
   style: form
-  explode: false
-  description: '`PathQuery.item_attributes`, comma-separated; empty for none.'
+  explode: true
+  allowEmptyValue: true
+  description: '`PathQuery.item_attributes`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
   schema:
     type: array
     maxItems: 64
@@ -486,8 +489,9 @@ PathQueryGroupByParam:
   name: group_by
   in: query
   style: form
-  explode: false
-  description: '`PathQuery.group_by`, comma-separated.'
+  explode: true
+  allowEmptyValue: true
+  description: '`PathQuery.group_by`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
   schema:
     type: array
     minItems: 1
@@ -524,8 +528,9 @@ PathQueryGroupAttributesParam:
   name: group_attributes
   in: query
   style: form
-  explode: false
-  description: '`PathQuery.group_attributes`, comma-separated.'
+  explode: true
+  allowEmptyValue: true
+  description: '`PathQuery.group_attributes`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
   schema:
     type: array
     minItems: 1

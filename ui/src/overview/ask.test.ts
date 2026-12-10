@@ -1,4 +1,5 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { MAX_GET_ADDRESS, queryPaths, setGetAddressLimitForTest } from "../api/v1/query";
 import { savedViews } from "../views/model";
 import { answerQuery, readView, viewSearch } from "./ask";
 
@@ -51,6 +52,19 @@ it("gives no answer for a view it does not read exactly, the older form among th
     "measure=files",
     "nest=1",
   ]) expect(readView(address), address).toBeUndefined();
+});
+
+it("asks a saved view's answer with no attribute column with GET", async () => {
+  setGetAddressLimitForTest(MAX_GET_ADDRESS);
+  const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => Response.json({ items: [], total: 0, next_cursor: null }));
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    await queryPaths({ ...answerQuery({ pathPrefix: "", storageIDs: ["bk_1"] }, readView("q=area:work&sort=-size&cols=t:tool")!, false)!, limit: 1 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/paths?storage_ids=bk_1&query=area%3Awork&under_path=&strictly_under=true&sort=file_size&direction=desc&item_attributes=&limit=1");
+  expect(fetcher.mock.calls[0]?.[1]?.method).toBeUndefined();
 });
 
 it("asks one small read for an answer, of the paths inside the location", () => {

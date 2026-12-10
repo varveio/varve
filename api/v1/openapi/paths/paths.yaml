@@ -7,9 +7,18 @@ get:
     parameters, and the same answer. Each member of `PathQuery` is the
     parameter of its name, and each member of `filter` too, without the
     prefix; `filter.machine` is `machine` and `machine_path`. A list is
-    comma-separated, and an empty value is an empty list. A parameter
-    the query string cannot give, as `limit=x` or `limit` twice, is
-    refused naming the parameter; every other refusal is the one
+    its parameter given once per element, in order:
+    `group_by=project&group_by=area` is `["project","area"]`. The empty
+    list is the parameter given once with an empty value:
+    `item_attributes=` is `[]`, which returns no attributes. A client
+    writes it so and never leaves the parameter out, since an absent
+    parameter is an absent member: absent `item_attributes` returns
+    every attribute. A parameter written without `=` has an empty
+    value, as form decoding reads it. A list that is exactly `[""]`,
+    which every list refuses, has no GET form: it is asked with
+    `queryPaths`. A parameter the query
+    string cannot give, as `limit=x` or `limit` twice, is refused
+    naming the parameter; every other refusal is the one
     `queryPaths` gives for that body, naming the body's member. A question
     too long for a URL is sent with `queryPaths`.
   parameters:

@@ -1,6 +1,6 @@
 import { withBase } from "../../basePath";
 import type { components } from "../v1.gen";
-import { every, get, post, route } from "./request";
+import { every, get, post, route, withQuery, type Query } from "./request";
 
 /** PathQuery is a question about the registered paths of the record, on any storage. */
 export type PathQuery = components["schemas"]["PathQuery"];
@@ -16,14 +16,18 @@ export type PathQueryResult = components["schemas"]["PathQueryResult"];
  */
 export async function queryPaths(query: PathQuery, signal?: AbortSignal) {
   const parameters = pathQueryParameters(query);
-  const search = new URLSearchParams(parameters).toString();
-  const address = withBase(search ? `${route`/paths`}?${search}` : route`/paths`);
-  if (address.length <= getAddressLimit) return get<PathQueryResult>(route`/paths`, parameters, signal);
+  if (parameters) {
+    const address = withBase(withQuery(route`/paths`, parameters));
+    if (address.length <= getAddressLimit) return get<PathQueryResult>(route`/paths`, parameters, signal);
+  }
 
   return post<PathQueryResult>(route`/paths/query`, query, signal);
 }
 
-/** MAX_GET_ADDRESS is the longest address, base path, path and query, at which `queryPaths` asks with GET. */
+/**
+ * MAX_GET_ADDRESS is the longest request target, in bytes, at which `queryPaths` asks with GET: the
+ * base path, the path and the encoded query string, all ASCII once encoded.
+ */
 export const MAX_GET_ADDRESS = 2000;
 
 let getAddressLimit = MAX_GET_ADDRESS;
@@ -40,14 +44,18 @@ export function setGetAddressLimitForTest(limit: number) {
 /**
  * pathQueryParameters is `query` as the parameters of `GET /api/v1/paths`: each member under its
  * own name, the filter's without the prefix, its machine as `machine` and `machine_path`, and a
- * list comma-separated, empty for an empty list.
+ * list as its parameter once per element, the empty list as one empty value. A query with a list
+ * that is exactly `[""]`, which every list refuses, has no such parameters, since its one empty
+ * value would be read as the empty list: it is null, and is posted.
  */
-export function pathQueryParameters(query: PathQuery): Record<string, string> {
+export function pathQueryParameters(query: PathQuery): Query | null {
   const { filter, ...rest } = query;
   const { machine, ...where } = filter ?? {};
-  const parameters: Record<string, string> = {};
+  const parameters: Query = {};
   for (const [name, value] of Object.entries({ ...where, machine: machine?.id, machine_path: machine?.path, ...rest })) {
-    if (value !== undefined && value !== null) parameters[name] = Array.isArray(value) ? value.join(",") : String(value);
+    if (value === undefined || value === null) continue;
+    if (Array.isArray(value) && value.length === 1 && value[0] === "") return null;
+    parameters[name] = Array.isArray(value) ? value.length === 0 ? [""] : value.map(String) : String(value);
   }
 
   return parameters;

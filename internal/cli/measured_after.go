@@ -100,14 +100,11 @@ func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filt
 	var count int
 	var paths []string
 	for {
-		response, err := s.client.QueryPathsWithResponse(ctx, query)
+		answer, _, err := s.queryPaths(ctx, query)
 		if err != nil {
 			return 0, nil, err
 		}
-		if response.JSON200 == nil {
-			return 0, nil, unexpected(response.Status())
-		}
-		for _, item := range response.JSON200.Items {
+		for _, item := range answer.Items {
 			if item.StorageID != id || ofInventory(item.Observation, storage.InventoryID) {
 				continue
 			}
@@ -116,10 +113,10 @@ func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filt
 				paths = append(paths, item.Path)
 			}
 		}
-		if response.JSON200.NextCursor == nil {
+		if answer.NextCursor == nil {
 			return count, paths, nil
 		}
-		query.Cursor = response.JSON200.NextCursor
+		query.Cursor = answer.NextCursor
 	}
 }
 

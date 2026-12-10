@@ -34,6 +34,7 @@ func TestNoteMeasuredAfter(t *testing.T) {
 
 	var asked []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asPathsQuery(t, r)
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/api/v1/storage/work" || r.URL.Path == "/api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0":
@@ -191,6 +192,7 @@ func TestFindGroupsNoteKeepsScope(t *testing.T) {
 
 	var asked []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asPathsQuery(t, r)
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg":

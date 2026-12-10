@@ -16,7 +16,7 @@ entry pages list their parts in reading order. Contributors use the
 ## Command line
 
 `varve` is a client of the [HTTP operations](../openapi/paths/). Without an endpoint it opens the local record and acts as its own server.
-With an endpoint (`--endpoint`, `VARVE_ENDPOINT`), it sends the same requests over HTTP. Commands behave the same in both modes.
+With an endpoint (`--endpoint`, `VARVE_ENDPOINT`), it sends the same requests over HTTP, a query of paths in its GET form where it has one ([One command, one operation](cli/one-command-one-operation.md)). Commands behave the same in both modes.
 
 The [CLI contract](../cli/) names sections of the contract in italics, such as (*Targets*).
 Each shared section has an entry file in `spec/cli/`. Individual command rules live in `spec/cli/commands/`.

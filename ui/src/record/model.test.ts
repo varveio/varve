@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Path } from "../api/v1/paths";
+import { MAX_GET_ADDRESS, queryPaths, setGetAddressLimitForTest } from "../api/v1/query";
 import { activeRecordFilterCount, modifiedPresetChoices, pathFilter, refreshedPresetChoices, registeredPresetChoices, recordPathQuery, rowFields, rowModifiedAt, sortRows, tagGroupQuery, type RecordFilters, type RecordRow, type RowFields } from "./model";
 
 describe("modified time", () => {
@@ -55,6 +56,19 @@ describe("the query the filters ask", () => {
       limit: 200,
       cursor: "c1",
     });
+  });
+
+  it("asks the list with its default columns, no attribute among them, with GET", async () => {
+    setGetAddressLimitForTest(MAX_GET_ADDRESS);
+    const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => Response.json({ items: [], total: 0, next_cursor: null }));
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await queryPaths(recordPathQuery({ pathPrefix: "", storageIDs: [work], itemAttributes: [] }, { field: "path", dir: "asc" })!);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(fetcher.mock.calls[0]?.[0]).toBe(`/api/v1/paths?storage_ids=${work}&under_path=&strictly_under=true&sort=path&direction=asc&item_attributes=&limit=200`);
+    expect(fetcher.mock.calls[0]?.[1]?.method).toBeUndefined();
   });
 
   it("names a machine only where no storage is named, and asks nothing of an empty storage list", () => {

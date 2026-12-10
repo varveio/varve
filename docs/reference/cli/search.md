@@ -63,7 +63,8 @@ varve search TERM...
 
 ## Operation
 
-It calls [`queryPaths`](../api.md#querypaths).
+- through a server, for a query with a GET form whose request target is at most 2,000 bytes: [`queryPathsGet`](../api.md#querypathsget), the same question in the query string
+- otherwise: [`queryPaths`](../api.md#querypaths)
 
 - `--sort`: sort: FIELD, as typed.
 

@@ -94,7 +94,8 @@ varve find [TARGET]
 
 ## Operation
 
-It calls [`queryPaths`](../api.md#querypaths).
+- through a server, for a query with a GET form whose request target is at most 2,000 bytes: [`queryPathsGet`](../api.md#querypathsget), the same question in the query string
+- otherwise: [`queryPaths`](../api.md#querypaths)
 
 - `TARGET`: TARGET limits the search to a path in one storage or to a machine and its Filesystems.
 - `--group-by`: Shows totals by tag value.

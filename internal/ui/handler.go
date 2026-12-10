@@ -313,7 +313,8 @@ func (handler *handler) serveAPI(response http.ResponseWriter, request *http.Req
 type requestShape int
 
 const (
-	// v1Query admits the query keys of the matched api/v1 route, each once.
+	// v1Query admits the query keys of the matched api/v1 route, each once
+	// unless the route repeats it (v1Route.queryAdmitted).
 	v1Query requestShape = iota
 	// v1Body admits no query, the media type application/json and a JSON
 	// object of at most maxShapedBody bytes; the API checks its members.
@@ -374,14 +375,16 @@ type bridgeRoute struct {
 
 // v1Route is one api/v1 operation the browser calls: its method, its route
 // below /api/v1 with each parameter segment in braces, and the query keys the
-// contract gives it. A request admits each key at most once and must carry
-// every required key. A route with a body shape
-// checks the body against that shape.
+// contract gives it. A request admits each key at most once, a key of a list
+// in repeated any number of times, and must carry every required key. A route
+// with a body shape checks the body against that shape.
 type v1Route struct {
 	method   string
 	pattern  string
 	required []string
 	optional []string
+	// repeated are the keys of a list given once per element.
+	repeated []string
 	// queryValue checks each value of a matched query key when set.
 	queryValue func(key, value string) bool
 	// body is one of the v1 body shapes for a route checked by its body, and
@@ -421,7 +424,7 @@ var v1Routes = []v1Route{
 	},
 	{method: http.MethodGet, pattern: "/cloud-accounts", optional: []string{"limit", "cursor"}},
 	{method: http.MethodGet, pattern: "/tag-keys", optional: []string{"include_varve", "limit", "cursor"}},
-	{method: http.MethodGet, pattern: "/paths", optional: []string{"storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"}, emptyBody: true},
+	{method: http.MethodGet, pattern: "/paths", optional: []string{"storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"}, repeated: []string{"storage_ids", "include", "item_attributes", "group_by", "group_attributes"}, emptyBody: true},
 	{method: http.MethodPost, pattern: "/paths/query", body: v1Body},
 	{method: http.MethodGet, pattern: "/inventories", optional: []string{"storage", "status", "limit", "cursor"}, emptyBody: true},
 	{method: http.MethodGet, pattern: "/inventories/{inventory}", emptyBody: true},
@@ -565,9 +568,18 @@ func v1Slug(segment string) bool {
 	return len(segment) != 1 || segment[0] < 'a' || segment[0] > 'z'
 }
 
+// maxQueryPairs is the most &-separated pairs a bridged query may hold, empty
+// ones included: net/url's default limit, held here so that no GODEBUG
+// setting moves it. ui/proxy-policy.mjs holds the same figure.
+const maxQueryPairs = 10_000
+
 // queryAdmitted reports whether a raw query carries the route's required keys
-// and only its allowed keys and values, each key once.
+// and only its allowed keys and values, each key once unless it is repeated,
+// in at most maxQueryPairs pairs.
 func (route *v1Route) queryAdmitted(rawQuery string) bool {
+	if strings.Count(rawQuery, "&")+1 > maxQueryPairs {
+		return false
+	}
 	values, err := url.ParseQuery(rawQuery)
 	if err != nil {
 		return false
@@ -577,7 +589,7 @@ func (route *v1Route) queryAdmitted(rawQuery string) bool {
 		if !slices.Contains(route.required, key) && !slices.Contains(route.optional, key) {
 			return false
 		}
-		if len(list) != 1 {
+		if len(list) != 1 && !slices.Contains(route.repeated, key) {
 			return false
 		}
 		if route.queryValue != nil {

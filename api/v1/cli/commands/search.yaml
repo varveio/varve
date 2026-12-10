@@ -3,6 +3,9 @@
     summary: Search registered paths and their metadata for text
     usage: varve search TERM...
     operation: queryPaths
+    operation_when:
+      - 'through a server, for a query with a GET form whose request target is at most 2,000 bytes: `queryPathsGet`, the same question in the query string'
+      - 'otherwise: `queryPaths`'
     formats: [table, wide, tsv, json]
     description: |
       Varve looks for every term in the path, its description, directly

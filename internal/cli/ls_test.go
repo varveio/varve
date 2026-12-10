@@ -33,6 +33,7 @@ import (
 func listingServer(t *testing.T, answer string, sent *[]string) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asPathsQuery(t, r)
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/storage/work":
@@ -759,6 +760,7 @@ func TestLsContentsReportsMultiNameLimitOnlyInText(t *testing.T) {
 
 func TestDuAndGroupedFindReportMultiNameLimitWithoutRecoverySteps(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asPathsQuery(t, r)
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/usage"), r.URL.Path == "/api/v1/paths/query":
