@@ -80,6 +80,8 @@ export function SiteTopBar() {
       <div className="site-top-brand">
         <Link to={home} replace={atHome} aria-label="Varve"><VarveLogo /></Link>
         <ReadOnlyBadge className="site-top-badge" />
+        {/* Beside the site's button a phone has no room for the word: the lock says it, with the same name and note. */}
+        {button && <ReadOnlyBadge className="site-top-lock" icon />}
         {offline && <ServerStatus />}
       </div>
       <nav aria-label="Site" className="site-top-nav">
@@ -89,11 +91,10 @@ export function SiteTopBar() {
         {button && <SiteAnchor className="site-top-button" link={button} />}
       </nav>
       {/* Without anything of the site's, Docs alone always fits and there is no menu. */}
-      {(links.length > 1 || button) && <DropdownMenu>
+      {links.length > 1 && <DropdownMenu>
         <DropdownMenuTrigger render={<Button aria-label="Menu" className="site-top-menu" size="icon" variant="ghost" />}><Menu aria-hidden /></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="site-top-popup">
           {links.map((link, index) => <DropdownMenuLinkItem closeOnClick href={link.url} key={index} {...EXTERNAL}>{link.label}</DropdownMenuLinkItem>)}
-          {button && <DropdownMenuLinkItem className="site-top-popup-button" closeOnClick href={button.url} {...EXTERNAL}>{button.label}</DropdownMenuLinkItem>}
         </DropdownMenuContent>
       </DropdownMenu>}
     </header>

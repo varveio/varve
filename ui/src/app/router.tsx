@@ -1,4 +1,4 @@
-import { createRootRoute, createRoute, createRouter, type RouterHistory, useRouter } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, type RouterHistory, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { HomePage } from "../location/LocationPage";
 import { parseRecordSearch, parseSearch, stringifySearch } from "../navigation";
@@ -90,11 +90,20 @@ const storageRoute = createRoute({
   validateSearch: parseRecordSearch,
   component: () => <StoragePage pathname={appPathname()} search={storageRoute.useSearch()} slug={storageRoute.useParams().slug} />,
 });
+/**
+ * StoragePathPage is a path's page. It follows the router's own address as well as its match, so
+ * an address that gains a closing slash, which is the same match, is read again as the folder it names.
+ */
+function StoragePathPage() {
+  useRouterState({ select: (state) => state.location.href });
+  return <StoragePage pathname={appPathname()} search={storagePathRoute.useSearch()} slug={storagePathRoute.useParams().slug} />;
+}
+
 const storagePathRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/s/$slug/$",
   validateSearch: parseRecordSearch,
-  component: () => <StoragePage pathname={appPathname()} search={storagePathRoute.useSearch()} slug={storagePathRoute.useParams().slug} />,
+  component: StoragePathPage,
 });
 const routeTree = rootRoute.addChildren([homeRoute, setupRoute, settingsRoute, addStorageRoute, allInventoriesRoute, inventoriesRoute, oldAddStorageRoute, oldAllInventoriesRoute, oldInventoriesRoute, storageRoute, storagePathRoute]);
 

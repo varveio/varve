@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import { queryOptions, useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPath, pathKeys, updatePath } from "../api/v1/paths";
 import { useCanEdit } from "../app/access";
-import { APIFailure } from "../api/v1/request";
+import { APIFailure, ownError } from "../api/v1/request";
 import type { Filesystem } from "./machines";
 import { pathRowFromRegistration, type Tags } from "../explorer/legacyRows";
 import { LocationLink } from "../components/LocationLink";
@@ -135,7 +135,7 @@ export function FolderTagsNotApplied({ filesystems, root, storageID }: { filesys
           Add {count.toLocaleString()} {count === 1 ? "tag" : "tags"} here
         </Button>}
       </div>
-      {add.error && <Notice kind="error">Adding the tags failed: {add.error.message}</Notice>}
+      {ownError(add.error) && <Notice kind="error">Adding the tags failed: {add.error!.message}</Notice>}
     </div>
   </section>;
 }

@@ -22,14 +22,14 @@ const classed = {
 
 /** classRows are the Storage class table's rows, each its cells' text. */
 async function classRows() {
-  const panel = await screen.findByRole("region", { name: "What the files are" });
+  const panel = await screen.findByRole("region", { name: "Storage classes" });
   return within(panel).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
 }
 
 it("lists a Bucket's storage classes by size with their shares, the objects with no class as No value", async () => {
   renderOverviewPage((url) => url.pathname.endsWith("/usage") ? classed : undefined, { relativePath: "atlas/", resource: { id: archive.id, slug: "archive" } });
 
-  expect(within(await screen.findByRole("region", { name: "What the files are" })).getByRole("button", { name: "Storage class" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(await screen.findByRole("region", { name: "Storage classes" })).getByRole("button", { name: "Storage class" }).getAttribute("aria-pressed")).toBe("true");
   expect(await classRows()).toEqual([
     ["Standard", "", "5.6 GiB", "73%"],
     ["Glacier", "", "1.9 GiB", "24%"],
@@ -67,7 +67,7 @@ it("shows no storage classes for a Filesystem, whose files have none", async () 
   renderOverviewPage((url) => url.pathname.endsWith("/usage") ? workUsage : undefined, { kind: "filesystem", resource: { id: work.id, slug: "work" } });
 
   await screen.findByRole("region", { name: "Folders" });
-  expect(screen.queryByRole("region", { name: "What the files are" })).toBeNull();
+  expect(screen.queryByRole("region", { name: /What the files are|Storage classes/ })).toBeNull();
 });
 
 /** billed is a priced estimate of $1 a month with `objects_at_minimum` as given. */

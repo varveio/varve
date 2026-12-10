@@ -71,3 +71,27 @@ it("asks the inventory in use of every related path of the storage, and says of 
   expect(related.getAllByRole("link")).toHaveLength(5);
   vi.unstubAllGlobals();
 });
+
+it("asks the inventory of a storage URL of this same storage as of a plain path, and leaves a URL of another storage a link, unasked", async () => {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+    const url = new URL(input, "http://varve.test");
+    if (url.pathname.endsWith("/usage")) asked.push(`${url.pathname.split("/").at(-2)}:${url.searchParams.get("path")}`);
+    return Response.json({ kind: "prefix", entry: null, children: [], subtree: { file_count: 3, size_bytes: 2048 } });
+  }));
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const other = { ...archive, id: "bk_00000000000000000001", slug: "other", uri: "s3://other-bucket", settings: { ...archive.settings, bucket: "other-bucket" } };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(storageListQuery.queryKey, [archive, other]);
+  const bucket = (archive.settings as { bucket: string }).bucket;
+  const attributes = { "run.work-dir": `s3://${bucket}/work/sigma`, "run.cache-dir": "s3://other-bucket/cache" };
+  const root = createRootRoute({ component: () => <QueryClientProvider client={client}><RelatedPaths attributes={attributes} listed storageID={archive.id} /></QueryClientProvider> });
+  render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
+
+  const related = within(await screen.findByRole("region", { name: "Related paths" }));
+  // This storage's own address is asked as its path, and its size is said; the other storage's is a link alone.
+  expect((await related.findByText(/2\.0 KiB/)).closest("li")?.textContent).toContain("Run work directory");
+  expect([...new Set(asked)]).toEqual([`${archive.id}:work/sigma/`]);
+  expect(related.getAllByRole("link")).toHaveLength(2);
+  vi.unstubAllGlobals();
+});

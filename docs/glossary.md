@@ -62,13 +62,15 @@ When this page and a contract disagree, the contract is right.
 | Term | One line | In the contract |
 |---|---|---|
 | **Registered paths** (view) | The registered paths at and under a location, at every depth, as one list that can be searched, filtered and grouped. It reads the record and never an inventory. | `queryPaths` |
-| **Inside** (view) | What a storage holds at one folder or key prefix: the answer of `varve summary` for it, then its files and folders, one level at a time, registered or not, from the inventory in use or read live. A Bucket's objects are called files here. | `getFilePatterns`, `listEntries` |
-| **Overview** (view) | Totals and breakdowns of the files under a location, from the inventory in use, and what the record says about them. It leads with **Ask this record**: the storage's pinned views as questions, each opening on its first rows or groups, the `varve find` command that prints the same, and a link to all of it in Registered paths. Its panels open from one row each. Its search bar filters the files. Its **Tags by size** panel (by files, or cost, under those measures) splits them by tag value; a path's tags are in its Registered card. | `getUsage` |
+| **Inside** (view) | The view every page opens on. What a storage holds at one folder or key prefix: the answer of `varve summary` for it, then its files and folders, one level at a time, registered or not, from the inventory in use or read live. A Bucket's objects are called files here. | `getFilePatterns`, `listEntries` |
+| **Overview** (view) | Totals and breakdowns of the files under a location, from the inventory in use, and what the record says about them. Its panels open from one row each. Its search bar filters the files. Its **Tags by size** panel (by files, or cost, under those measures) splits them by tag value; a path's tags are in its Registered card. | `getUsage` |
 | **Description** (column) | The column of Inside that says what the record holds for a row: its description, the bookmark that opens its Details, and how many registered paths it leads to. A listing with none of these has no Description column. | `listEntries` |
-| **Registered** (card) | A path's own record on its page: its description, the paths its attributes name, its tags, attributes and refresh details. It is a panel docked at the right of a wide window, which its head hides, else it sits above the views; a registered file's page is the card alone. On a path that is not registered it says so. | `getPath` |
+| **Registered** (card) | A path's own record on its page: its tags, attributes and refresh details. Its description and the paths its attributes name lead the page, under its title. It is a panel docked at the right of a wide window, which the **Registered** button above it shows and hides, else it sits above the views; a registered file's page is the card alone. On a path that is not registered it says so. | `getPath` |
 | **Details** | The card a row of a list opens over the list, for a quick look: the same record as the Registered card, with **Open** for the path's page. Arrow keys step to the next row. | `getPath` |
 | **Nested** (Registered paths) | Registered paths level by level: the nearest registered paths under the location, each opened in place to list its own. It needs no query, no grouping and the path order. Registered paths opens in place; Inside walks. | `listPaths` (`nearest_descendants`) |
+| **saved view** | A named query kept on a storage's root as the attribute `ui.view.<slug>`: a title, the address of a view of the storage's page, and optionally a note and a one-line answer. Everyone who opens the storage sees its saved views, above its root's listing and in the **Views** menu. | `Attributes` |
 | **featured keys** | The tag keys a storage lists first, in the owner's order, wherever keys are listed. Kept as the root's attribute `ui.featured-tags`. | `Attributes` |
+| **header attributes** | The attribute keys a storage's owner lists as a path's key facts, in order. A registered path's page shows those it carries as one line under its figures, the first leading, and they lead its attributes in the Registered panel. A value that names a place is shown with the related paths instead. Kept as the root's attribute `ui.header-attributes`, a JSON array of keys; with none, a page has no facts line. | `Attributes` |
 
 ## Words Varve does not use
 
@@ -78,7 +80,7 @@ When this page and a contract disagree, the contract is right.
 | `storage root` | root |
 | `stats` | `subtree` |
 | `capability` | feature |
-| `pin` | register |
+| `pin` | register, for a path; save, for a view (**saved view**) |
 | `inventory handle` | inventory in use |
 | `attached inventory` | inventory in use |
 | `exact facts` | `entry` |
@@ -93,5 +95,5 @@ Other words imply more than Varve records.
 |---|---|
 | **catalog** or **index** for the record | They promise automatic discovery and completeness. The record holds what was registered. |
 | **scan** | It suggests a walk of everything. A refresh measures the paths it is asked to. |
-| **fresh**, **aging**, **stale** | A label needs a threshold nobody has set. Varve shows when a path was refreshed and leaves the judgement to the reader. |
+| **fresh**, **aging**, **stale** | A label needs a threshold nobody has set. Varve shows when a path was refreshed and leaves the judgment to the reader. |
 | **backup**, **sync**, **versioning** | Varve keeps a record of where data is. It does not copy data or keep it. |

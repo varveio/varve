@@ -28,7 +28,7 @@ type Population = "paths" | "files";
 
 const POPULATIONS = {
   paths: { clear: "Clear the search", label: "Search and filter paths", noun: "Paths", parameter: "q", placeholder: "Search, or filter as key:value size:>1GiB", short: "Search" },
-  files: { clear: "Clear the filter", label: "Filter files", noun: "Files", parameter: "o.q", placeholder: "Filter files, as env:prod ext:bam modified:<now-90d", short: "Filter files" },
+  files: { clear: "Clear the filter", label: "Filter files", noun: "Files", parameter: "o.q", placeholder: "Filter files, as ext:bam file_size:>=1MiB modified:<now-90d", short: "Filter files" },
 } as const;
 
 /** message starts a message as a sentence, unless it starts with a field as a query writes it, as `path:` or `size`. */

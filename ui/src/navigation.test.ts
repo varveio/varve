@@ -187,7 +187,9 @@ describe("record URL state", () => {
       sort: undefined,
       storage: undefined,
     });
-    expect(parseRecordSearch({ sort: "path" }).sort).toBeUndefined();
+    // The name ascending stays where it is written: on Inside it is not the order an address with none has.
+    expect(parseRecordSearch({ sort: "path" }).sort).toBe("path");
+    expect(parseRecordSearch({ sort: "-path" }).sort).toBe("-path");
   });
 
   it("keeps column keys that would also read as JSON as their text", () => {

@@ -11,30 +11,30 @@ import { parseSort, sortKey, sortOn } from "../record/sort";
 /**
  * A storage's display settings are attributes on its root path, so they live in the record, are
  * shared by everyone who opens it, and can be written from the CLI:
- * - `ui.view.<slug>` is a pinned view, a JSON string `{"title", "note"?, "order"?, "query"}` whose
+ * - `ui.view.<slug>` is a saved view, a JSON string `{"title", "note"?, "order"?, "query"}` whose
  *   query is the Paths or Overview URL's search string without its `?`, and whose number `order`
  *   places it among the others; it may also hold `question`, the view asked in plain words, and
- *   `answer`, one line that answers it for the whole storage, which the Overview shows;
+ *   `answer`, one line that answers it for the whole storage, which the view's card shows;
  * - `ui.featured-tags` and `ui.header-attributes` are JSON arrays of keys.
  * The UI hides `ui.` keys everywhere else.
  */
 
-/** VIEW_PREFIX leads the key of each pinned view. */
+/** VIEW_PREFIX leads the key of each saved view. */
 export const VIEW_PREFIX = "ui.view.";
 
 /** VIEW_QUERY_MAX is the longest query a view keeps, in bytes. */
 export const VIEW_QUERY_MAX = 8192;
 
-/** PinnedView is one view pinned on a storage. */
-export type PinnedView = { slug: string; title: string; note?: string; order?: number; query: string; question?: string; answer?: string };
+/** SavedView is one view saved on a storage. */
+export type SavedView = { slug: string; title: string; note?: string; order?: number; query: string; question?: string; answer?: string };
 
 /**
- * pinnedViews reads the views on a storage root's attributes in the owner's order: those with an
+ * savedViews reads the views on a storage root's attributes in the owner's order: those with an
  * `order` by it, then the rest, each by title. A malformed view is left out. Its slug takes the
  * characters of any key: lowercase letters, digits, `.`, `_` and `-`.
  */
-export function pinnedViews(attributes: Record<string, unknown> | null | undefined): PinnedView[] {
-  const views: PinnedView[] = [];
+export function savedViews(attributes: Record<string, unknown> | null | undefined): SavedView[] {
+  const views: SavedView[] = [];
   for (const [key, value] of Object.entries(attributes ?? {})) {
     const slug = key.slice(VIEW_PREFIX.length);
     if (!key.startsWith(VIEW_PREFIX) || !/^[a-z0-9._-]+$/.test(slug) || typeof value !== "string") continue;
@@ -53,7 +53,7 @@ export function pinnedViews(attributes: Record<string, unknown> | null | undefin
 }
 
 /** viewAttribute is the attribute that stores a view. */
-export function viewAttribute(view: PinnedView): Record<string, string> {
+export function viewAttribute(view: SavedView): Record<string, string> {
   return { [`${VIEW_PREFIX}${view.slug}`]: JSON.stringify({ title: view.title, ...(view.note ? { note: view.note } : {}), ...(view.order !== undefined ? { order: view.order } : {}), query: view.query, ...(view.question ? { question: view.question } : {}), ...(view.answer ? { answer: view.answer } : {}) }) };
 }
 
@@ -82,7 +82,7 @@ export function useStorageDisplay(storageID: string | undefined) {
     registered: root.isSuccess ? Boolean(root.data?.registered) : undefined,
     /** Whether the root's read has answered, or failed. */
     settled: root.isSuccess || root.isError,
-    views: pinnedViews(attributes),
+    views: savedViews(attributes),
     /** The slugs a new view must not take: every `ui.view.` key, including a malformed view's. */
     takenSlugs: viewKeys(attributes),
     featuredTags: keyListSetting(attributes, "ui.featured-tags") ?? [],

@@ -66,7 +66,7 @@ their length, which bounds the answers and not the server's memory. It
 forgets them all when another process changes the record.
 
 - **Edits of the record:** a description, tags and attributes,
-  registering a path, a storage's pinned views and featured tag keys.
+  registering a path, a storage's saved views and featured tag keys.
   The browser hides these, unless the site file shows them.
 - **Everything else:** Add storage, Settings, setup, Refresh and live
   listing, making, importing, resuming and removing an inventory, a

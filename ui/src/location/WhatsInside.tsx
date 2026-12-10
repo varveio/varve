@@ -7,7 +7,8 @@ import { APIFailure, get, route } from "../api/v1/request";
 import { AppError } from "../app/App";
 import type { PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
-import { CopySelector, pathSelector } from "../components/PathRowParts";
+import { CommandStrip } from "../components/CommandLine";
+import { pathSelector } from "../components/PathRowParts";
 import { Skeleton } from "../components/ui/skeleton";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { outsideInventoryScope, scopeAddress } from "../inventories/scope";
@@ -28,8 +29,19 @@ const CAP_SENTENCES: Record<string, string> = {
   key_length: vocabulary["key-length"].sentence,
 };
 
-/** FIRST_LINES is how many lines a table shows before its "Show all". */
-const FIRST_LINES = 8;
+/** FIRST_LINES is how many layouts the table shows before its button for the rest, the largest ones, so the folder's own list stays on the first screen. */
+const FIRST_LINES = 3;
+
+/**
+ * tooLittle says which share of a folder its layouts fall short in, as the summary weighs them:
+ * they sum a folder up only where they hold half of its files and a quarter of its bytes. A
+ * layout of a few large files holds nearly all the bytes and still too few of the files.
+ */
+function tooLittle(covered: Amount, total: Amount) {
+  const files = covered.files * 2 < total.files;
+  const bytes = covered.bytes !== null && total.bytes !== null && covered.bytes * 4 < total.bytes;
+  return files && !bytes ? "too few of the files" : bytes && !files ? "too few of the bytes" : "too little";
+}
 
 /** filePatternsQuery reads a path's summary (`getFilePatterns`) from the inventory `inventoryID`, which its key names. */
 export function filePatternsQuery(storageID: string, path: string, inventoryID: string | null | undefined) {
@@ -64,7 +76,7 @@ export function ownSplit(usage: PathUsage, onDisk: boolean, selfRegistered: bool
  * says so plainly where there is none, where the inventory does not cover the path, where the
  * path holds more files than a summary reads, and where reading took too long.
  */
-export function WhatsInside({ kind, offered, patterns, relativePath, resource, selfRegistered, usage }: {
+export function WhatsInside({ kind, offered, patterns, relativePath, resource, rootSize, selfRegistered, usage }: {
   kind: StorageKind;
   /** offered says the server looks for layouts (its `file-patterns` feature). */
   offered: boolean;
@@ -72,6 +84,12 @@ export function WhatsInside({ kind, offered, patterns, relativePath, resource, s
   patterns: UseQueryResult<FilePatternSummary>;
   relativePath: string;
   resource: StorageResource;
+  /**
+   * rootSize is what the inventory's own read says of a storage's root, which is as large as the
+   * inventory: `over` the files a summary reads, `under`, or `pending` until that read answers.
+   * The card then names its command once, and draws nothing it would take back.
+   */
+  rootSize?: "over" | "under" | "pending";
   /** selfRegistered says the path is itself a registered path; undefined until its own read answers. */
   selfRegistered: boolean | undefined;
   /** usage is the path's usage read (pageQuery). */
@@ -80,7 +98,7 @@ export function WhatsInside({ kind, offered, patterns, relativePath, resource, s
   const onDisk = kind === "filesystem";
   // An answer without its figures is no answer.
   const counted = usage.data?.subtree ? usage.data : undefined;
-  const big = isBigOverview(counted);
+  const big = isBigOverview(counted) || rootSize === "over";
   const target = pathSelector(kind, rowAddress(resource, relativePath), relativePath, resource.id);
 
   const folderPath = (name: string) => kind === "filesystem" ? [relativePath, name].filter(Boolean).join("/") : `${relativePath}${name}/`;
@@ -105,13 +123,16 @@ export function WhatsInside({ kind, offered, patterns, relativePath, resource, s
       {view.view === "empty" && <p className="inside-lead">No files here.</p>}
       {view.view === "layouts" && <Layouts ambiguous={summary.caps.includes("ambiguous_title")} folderHref={folderHref} onDisk={onDisk} view={view} total={view.total} />}
       {view.view === "folders" && <>
-        <p className="inside-lead"><Figure>{view.found === 0
+        {/* One rule: a summary leads Inside with a headline only where its layouts sum the folder up.
+            Where they do not, that is no finding: it is said in the quiet line, and the list below leads. */}
+        <p className="inside-note"><span>{view.found === 0
           ? "No layout repeats here."
-          : `${view.found === 1 ? "1 layout repeats" : `${view.found} layouts repeat`} here, holding ${share(view.covered.files, view.total.files)} of the files and ${share(view.covered.bytes, view.total.bytes)} of the bytes: too little to sum this folder up.`}</Figure>
-          {" "}<span className="inside-aside">{view.allDirect ? "Its files are listed below."
+          : `${view.found === 1 ? "1 layout repeats" : `${view.found} layouts repeat`} here, holding ${share(view.covered.files, view.total.files)} of the files and ${share(view.covered.bytes, view.total.bytes)} of the bytes: ${tooLittle(view.covered, view.total)} to sum this folder up.`}</span>
+          {" "}{view.allDirect ? "Its files are listed below."
             : view.direct && view.direct.bytes !== null && view.total.bytes !== null && view.direct.bytes > view.total.bytes - view.direct.bytes
             ? `${sizeText(view.direct.bytes)} of its ${sizeText(view.total.bytes)} is in files directly in this folder.`
-            : "Its folders and files are listed below. Open a folder to browse into it."}</span></p>
+            : "Its folders and files are listed below."}
+          {summary.outside_unnamed_count > 0 && ` ${summary.outside_unnamed_count === 1 ? "1 of its files is an empty, invalid or folder-marker name" : `${summary.outside_unnamed_count.toLocaleString("en-US")} of its files are empty, invalid or folder-marker names`}.`}</p>
         <Folders view={view} />
       </>}
       {view.view === "layouts" && summary.caps.some((cap) => Object.hasOwn(CAP_SENTENCES, cap)) && <div className="inside-foot">
@@ -119,32 +140,38 @@ export function WhatsInside({ kind, offered, patterns, relativePath, resource, s
       </div>}
       <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />
     </>;
+  } else if (relativePath === "" && (big || limit?.code === "FILE_PATTERNS_ROW_LIMIT")) {
+    // A storage's root over the summary's limit says nothing: the command over the list is its whole card.
+    body = null;
   } else if (big || limit || (!offered && counted)) {
+    // No summary is no finding: it is said in the quiet line, under the command that lists the folders.
     body = <>
-      <p className="inside-lead">
+      <p className="inside-note">
         {limit?.code === "FILE_PATTERNS_TIME_LIMIT"
           ? `Reading this folder took longer than ${String(limit.body.details.limit_seconds ?? 30)} seconds, so no layouts are shown.`
           : limit ? `This folder holds more than the ${Number(limit.body.details.limit_rows ?? 1_000_000).toLocaleString("en-US")} entries a summary reads, so no layouts are looked for. Open a folder to see its layouts.`
-          : big && counted ? <><Figure>{filesText(counted.subtree.file_count ?? 0)}</Figure> here, more than the 1,000,000 a summary reads, so no layouts are looked for. Open a folder to see its layouts.</>
+          : big && counted ? `${filesText(counted.subtree.file_count ?? 0)} here, more than the 1,000,000 a summary reads, so no layouts are looked for. Open a folder to see its layouts.`
           : "This server does not look for layouts."}
-        {" "}<span className="inside-aside">Its folders are listed below.</span>
+        {" "}Its folders are listed below.
       </p>
       <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />
     </>;
   } else if (failed) {
     body = <AppError error={failed} />;
+  } else if (rootSize === "pending") {
+    // A root's card may be its command alone: nothing stands under it until that is known.
+    body = null;
   } else {
     body = <InsideSkeleton />;
   }
 
   return <section aria-label="What’s inside" className="inside">
     <div className="inside-card panel">
-      {outside === null && <div className="inside-command" data-reveal>
-        <code title={command}><span aria-hidden className="inside-prompt">$ </span>{command}</code>
+      {outside === null && rootSize === "pending" && <div aria-hidden className="command-strip inside-command"><Skeleton className="inside-skeleton-command" /></div>}
+      {outside === null && rootSize !== "pending" && <CommandStrip className="inside-command" command={command}>
         {(patterns.data ?? counted) && <span className="inside-source">inventory of <RelativeTime value={(patterns.data ?? counted)!.observed_at} /></span>}
-        <CopySelector label="Copy command" value={command} />
-      </div>}
-      <div className="inside-body">{body}</div>
+      </CommandStrip>}
+      {body !== null && <div className="inside-body">{body}</div>}
     </div>
   </section>;
 }
@@ -181,14 +208,18 @@ function Layouts({ ambiguous, folderHref, onDisk, total, view }: {
 }) {
   const [all, setAll] = useState(false);
   const [smaller, setSmaller] = useState(false);
-  const lines = [...view.shown, ...(smaller ? view.smaller : [])];
-  const shown = all || smaller ? lines : lines.slice(0, FIRST_LINES);
+  // Collapsed, the table keeps the layouts that hold the most bytes, in the order the command prints
+  // them, which is by files: the command on the card still prints these rows, in this order, among its own.
+  const largest = [...view.shown].sort((left, right) => (right.amount.bytes ?? 0) - (left.amount.bytes ?? 0) || right.amount.files - left.amount.files).slice(0, FIRST_LINES);
+  const shown = all ? [...view.shown, ...(smaller ? view.smaller : [])] : view.shown.filter((group) => largest.includes(group));
+  const more = view.shown.length - shown.length;
 
   return <>
     <p className="inside-lead">
       <Figure>{view.count === 1 ? "1 layout holds" : `${view.count} layouts hold`} {filesText(view.covered.files)}</Figure> ({share(view.covered.files, total.files)})
       {view.covered.bytes !== null && <> · <Figure>{sizeText(view.covered.bytes)}</Figure> ({share(view.covered.bytes, total.bytes)})</>}
       <span className="inside-aside"> · from {view.sampled.toLocaleString("en-US")} sampled names</span>
+      {!all && more > 0 && <span className="inside-aside"> · the {FIRST_LINES} largest shown</span>}
     </p>
     <table aria-label="Layouts" className="inside-table">
       <thead>
@@ -198,8 +229,12 @@ function Layouts({ ambiguous, folderHref, onDisk, total, view }: {
         {shown.map((group) => <LayoutRow group={group} key={group.rows[0].template} />)}
       </tbody>
     </table>
-    {!smaller && lines.length > FIRST_LINES && <button className="inside-more" onClick={() => setAll(!all)} type="button">{all ? "Show fewer layouts" : `Show all ${lines.length} layouts`}</button>}
-    <div className="inside-foot">
+    {/* Collapsed, the card is its headline and first layouts, so the folder's own list stays on the first screen; the button opens the other layouts and what lies outside them. */}
+    {/* One control folds the card back, whatever was opened inside it. */}
+    <button aria-expanded={all} className="inside-more" onClick={() => { setAll(!all); setSmaller(false); }} type="button">{all ? "Show less" : more > 0 ? `Show ${more} more ${more === 1 ? "layout" : "layouts"}` : "Show more"}</button>
+    {all && <div className="inside-foot">
+      {/* The example is a file of the first layout, so it stands before what is outside every layout. */}
+      {view.example && <p>The first layout holds, for example, <span className="font-mono inside-path">{view.example}</span></p>}
       {view.smaller.length > 0 && <p>
         + {view.smaller.length} smaller {view.smaller.length === 1 ? "layout" : "layouts"} · {filesText(view.smallerAmount.files)} · {sizeText(view.smallerAmount.bytes)}
         {view.morePast !== undefined && ` · more past the limit of ${view.morePast}`}
@@ -213,9 +248,8 @@ function Layouts({ ambiguous, folderHref, onDisk, total, view }: {
         </Fragment>)}</>}
       </p>
       {view.dominant && <p>One file is {share(view.dominant.bytes, total.bytes)} of the bytes: <span className="font-mono inside-path">{view.dominant.path}</span> ({sizeText(view.dominant.bytes)})</p>}
-      {view.example && <p>e.g. <span className="font-mono inside-path">{view.example}</span></p>}
       {ambiguous && smaller && <p className="inside-footnote">{vocabulary["ambiguous-title"].sentence}</p>}
-    </div>
+    </div>}
   </>;
 }
 
