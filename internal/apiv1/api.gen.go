@@ -6310,7 +6310,7 @@ type GetMachineUsageParamsResolution string
 
 // QueryPathsGetParams defines parameters for QueryPathsGet.
 type QueryPathsGetParams struct {
-	// StorageIds `PathFilter.storage_ids`, the parameter once per element; given once, empty, an empty list.
+	// StorageIds `PathFilter.storage_ids`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
 	StorageIds *PathQueryStorageIDsParam `form:"storage_ids,omitempty" json:"storage_ids,omitempty"`
 
 	// UnderPath Only paths at or under this one. It matches whole components in a Filesystem and in a Bucket (`atlas` never matches `atlas-old`), and in a Bucket a path that ends in `/` matches every key that begins with it. This selects; it is not the *above* rule of spec/api/wire-rules.md.
@@ -6331,13 +6331,13 @@ type QueryPathsGetParams struct {
 	// Query `PathFilter.query`.
 	Query *PathQueryQueryParam `form:"query,omitempty" json:"query,omitempty"`
 
-	// Include `PathQuery.include`, the parameter once per element; given once, empty, an empty list.
+	// Include `PathQuery.include`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
 	Include *PathQueryIncludeParam `form:"include,omitempty" json:"include,omitempty"`
 
 	// Sort `PathQuery.sort`.
 	Sort *PathQuerySortParam `form:"sort,omitempty" json:"sort,omitempty"`
 
-	// ItemAttributes `PathQuery.item_attributes`, the parameter once per element; given once, empty, an empty list.
+	// ItemAttributes `PathQuery.item_attributes`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
 	ItemAttributes *PathQueryItemAttributesParam `form:"item_attributes,omitempty" json:"item_attributes,omitempty"`
 	Direction      *DirectionParam               `form:"direction,omitempty" json:"direction,omitempty"`
 
@@ -6347,7 +6347,7 @@ type QueryPathsGetParams struct {
 	// Cursor The `next_cursor` of the page before, with the same request otherwise.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// GroupBy `PathQuery.group_by`, the parameter once per element; given once, empty, an empty list.
+	// GroupBy `PathQuery.group_by`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
 	GroupBy *PathQueryGroupByParam `form:"group_by,omitempty" json:"group_by,omitempty"`
 
 	// GroupSort `PathQuery.group_sort`.
@@ -6359,7 +6359,7 @@ type QueryPathsGetParams struct {
 	// GroupUnfilteredKeys `PathQuery.group_unfiltered_keys`.
 	GroupUnfilteredKeys *PathQueryGroupUnfilteredKeysParam `form:"group_unfiltered_keys,omitempty" json:"group_unfiltered_keys,omitempty"`
 
-	// GroupAttributes `PathQuery.group_attributes`, the parameter once per element; given once, empty, an empty list.
+	// GroupAttributes `PathQuery.group_attributes`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
 	GroupAttributes *PathQueryGroupAttributesParam `form:"group_attributes,omitempty" json:"group_attributes,omitempty"`
 
 	// GroupFigures `PathQuery.group_figures`.
@@ -7534,7 +7534,7 @@ type ClientInterface interface {
 
 	// QueryPathsGet Search and group registered paths, asked in the query string
 	//
-	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`, and `group_by=&group_by=area` is `["","area"]`. A list parameter given once with an empty value, `group_by=`, is the empty list, and an absent one is an absent member. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`. The empty list is the parameter given once with an empty value: `item_attributes=` is `[]`, which returns no attributes. A client writes it so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A parameter written without `=` has an empty value, as form decoding reads it. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
 	//
 	// Corresponds with GET /paths (the `QueryPathsGet` operationId).
 	QueryPathsGet(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -8450,7 +8450,7 @@ func (c *Client) GetMachineUsage(ctx context.Context, machine MachineOrOwnParam,
 
 // QueryPathsGet Search and group registered paths, asked in the query string
 //
-// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`, and `group_by=&group_by=area` is `["","area"]`. A list parameter given once with an empty value, `group_by=`, is the empty list, and an absent one is an absent member. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`. The empty list is the parameter given once with an empty value: `item_attributes=` is `[]`, which returns no attributes. A client writes it so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A parameter written without `=` has an empty value, as form decoding reads it. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
 //
 // Corresponds with GET /paths (the `QueryPathsGet` operationId).
 func (c *Client) QueryPathsGet(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -12848,7 +12848,7 @@ type ClientWithResponsesInterface interface {
 
 	// QueryPathsGetWithResponse Search and group registered paths, asked in the query string
 	//
-	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`, and `group_by=&group_by=area` is `["","area"]`. A list parameter given once with an empty value, `group_by=`, is the empty list, and an absent one is an absent member. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`. The empty list is the parameter given once with an empty value: `item_attributes=` is `[]`, which returns no attributes. A client writes it so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A parameter written without `=` has an empty value, as form decoding reads it. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -15946,7 +15946,7 @@ func (c *ClientWithResponses) GetMachineUsageWithResponse(ctx context.Context, m
 
 // QueryPathsGetWithResponse Search and group registered paths, asked in the query string
 //
-// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`, and `group_by=&group_by=area` is `["","area"]`. A list parameter given once with an empty value, `group_by=`, is the empty list, and an absent one is an absent member. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`. The empty list is the parameter given once with an empty value: `item_attributes=` is `[]`, which returns no attributes. A client writes it so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A parameter written without `=` has an empty value, as form decoding reads it. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
 //
 // Returns a wrapper object for the known response body format(s).
 //

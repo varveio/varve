@@ -64,6 +64,11 @@ func (params QueryPathsGetParams) Body() PathQuery {
 // such parameters when one of its lists is exactly [""], whose one empty
 // value is read as the empty list: it is asked with queryPaths, which
 // refuses it, as every list refuses an empty element.
+//
+// Build the parameters of the generated client's QueryPathsGet with it,
+// never by hand: that client writes both [] and [""] as one empty value,
+// which the server reads as [], so a hand-built [""] would be answered as
+// [] instead of refused.
 func QueryPathsGetParamsOf(body PathQuery) (params QueryPathsGetParams, ok bool) {
 	params = QueryPathsGetParams{
 		Sort:                body.Sort,

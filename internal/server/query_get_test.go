@@ -44,6 +44,7 @@ func TestQueryPathsGetAnswersAsTheBody(t *testing.T) {
 		{"unknown group figures", "include=groups&group_by=project&group_figures=bogus", `{"include":["groups"],"group_by":["project"],"group_figures":"bogus"}`, http.StatusBadRequest},
 		{"an empty list", "storage_ids=", `{"filter":{"storage_ids":[]}}`, http.StatusBadRequest},
 		{"no attributes", "item_attributes=&include=items", `{"item_attributes":[],"include":["items"]}`, http.StatusOK},
+		{"no attributes without =", "item_attributes&include=items", `{"item_attributes":[],"include":["items"]}`, http.StatusOK},
 		{"an empty attribute among others", "item_attributes=&item_attributes=cpu-hours", `{"item_attributes":["","cpu-hours"]}`, http.StatusBadRequest},
 		{"a key with a comma", "include=groups&group_by=project,area", `{"include":["groups"],"group_by":["project,area"]}`, http.StatusBadRequest},
 		{"parts with a comma", "include=items,groups", `{"include":["items,groups"]}`, http.StatusBadRequest},

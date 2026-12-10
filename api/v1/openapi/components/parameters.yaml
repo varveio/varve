@@ -410,7 +410,8 @@ PathQueryStorageIDsParam:
   in: query
   style: form
   explode: true
-  description: '`PathFilter.storage_ids`, the parameter once per element; given once, empty, an empty list.'
+  allowEmptyValue: true
+  description: '`PathFilter.storage_ids`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
   schema:
     type: array
     minItems: 1
@@ -453,7 +454,8 @@ PathQueryIncludeParam:
   in: query
   style: form
   explode: true
-  description: '`PathQuery.include`, the parameter once per element; given once, empty, an empty list.'
+  allowEmptyValue: true
+  description: '`PathQuery.include`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
   schema:
     type: array
     minItems: 1
@@ -474,7 +476,8 @@ PathQueryItemAttributesParam:
   in: query
   style: form
   explode: true
-  description: '`PathQuery.item_attributes`, the parameter once per element; given once, empty, an empty list.'
+  allowEmptyValue: true
+  description: '`PathQuery.item_attributes`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
   schema:
     type: array
     maxItems: 64
@@ -487,7 +490,8 @@ PathQueryGroupByParam:
   in: query
   style: form
   explode: true
-  description: '`PathQuery.group_by`, the parameter once per element; given once, empty, an empty list.'
+  allowEmptyValue: true
+  description: '`PathQuery.group_by`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
   schema:
     type: array
     minItems: 1
@@ -525,7 +529,8 @@ PathQueryGroupAttributesParam:
   in: query
   style: form
   explode: true
-  description: '`PathQuery.group_attributes`, the parameter once per element; given once, empty, an empty list.'
+  allowEmptyValue: true
+  description: '`PathQuery.group_attributes`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
   schema:
     type: array
     minItems: 1

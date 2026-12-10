@@ -204,7 +204,7 @@ export interface paths {
         };
         /**
          * Search and group registered paths, asked in the query string
-         * @description The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`, and `group_by=&group_by=area` is `["","area"]`. A list parameter given once with an empty value, `group_by=`, is the empty list, and an absent one is an absent member. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+         * @description The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`. The empty list is the parameter given once with an empty value: `item_attributes=` is `[]`, which returns no attributes. A client writes it so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A parameter written without `=` has an empty value, as form decoding reads it. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
          */
         get: operations["queryPathsGet"];
         put?: never;
@@ -6328,7 +6328,7 @@ export interface components {
          */
         InventoryStatusParam: components["schemas"]["InventoryStatus"][];
         /**
-         * @description `PathFilter.storage_ids`, the parameter once per element; given once, empty, an empty list.
+         * @description `PathFilter.storage_ids`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
          * @example [
          *       "fs_d6jc2s8fctc5g3p2m7g0"
          *     ]
@@ -6355,7 +6355,7 @@ export interface components {
          */
         PathQueryQueryParam: string;
         /**
-         * @description `PathQuery.include`, the parameter once per element; given once, empty, an empty list.
+         * @description `PathQuery.include`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
          * @example [
          *       "items",
          *       "groups"
@@ -6368,14 +6368,14 @@ export interface components {
          */
         PathQuerySortParam: components["schemas"]["PathSort"];
         /**
-         * @description `PathQuery.item_attributes`, the parameter once per element; given once, empty, an empty list.
+         * @description `PathQuery.item_attributes`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
          * @example [
          *       "owner"
          *     ]
          */
         PathQueryItemAttributesParam: components["schemas"]["Key"][];
         /**
-         * @description `PathQuery.group_by`, the parameter once per element; given once, empty, an empty list.
+         * @description `PathQuery.group_by`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
          * @example [
          *       "retention"
          *     ]
@@ -6397,7 +6397,7 @@ export interface components {
          */
         PathQueryGroupUnfilteredKeysParam: boolean;
         /**
-         * @description `PathQuery.group_attributes`, the parameter once per element; given once, empty, an empty list.
+         * @description `PathQuery.group_attributes`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
          * @example [
          *       "cpu-hours"
          *     ]
@@ -6745,7 +6745,7 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `PathFilter.storage_ids`, the parameter once per element; given once, empty, an empty list.
+                 * @description `PathFilter.storage_ids`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
                  * @example [
                  *       "fs_d6jc2s8fctc5g3p2m7g0"
                  *     ]
@@ -6782,7 +6782,7 @@ export interface operations {
                  */
                 query?: components["parameters"]["PathQueryQueryParam"];
                 /**
-                 * @description `PathQuery.include`, the parameter once per element; given once, empty, an empty list.
+                 * @description `PathQuery.include`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
                  * @example [
                  *       "items",
                  *       "groups"
@@ -6795,7 +6795,7 @@ export interface operations {
                  */
                 sort?: components["parameters"]["PathQuerySortParam"];
                 /**
-                 * @description `PathQuery.item_attributes`, the parameter once per element; given once, empty, an empty list.
+                 * @description `PathQuery.item_attributes`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
                  * @example [
                  *       "owner"
                  *     ]
@@ -6814,7 +6814,7 @@ export interface operations {
                  */
                 cursor?: components["parameters"]["CursorParam"];
                 /**
-                 * @description `PathQuery.group_by`, the parameter once per element; given once, empty, an empty list.
+                 * @description `PathQuery.group_by`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
                  * @example [
                  *       "retention"
                  *     ]
@@ -6836,7 +6836,7 @@ export interface operations {
                  */
                 group_unfiltered_keys?: components["parameters"]["PathQueryGroupUnfilteredKeysParam"];
                 /**
-                 * @description `PathQuery.group_attributes`, the parameter once per element; given once, empty, an empty list.
+                 * @description `PathQuery.group_attributes`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
                  * @example [
                  *       "cpu-hours"
                  *     ]
