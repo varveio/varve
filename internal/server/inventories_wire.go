@@ -27,8 +27,10 @@ import (
 // rule of the contract the schema does not hold (checkInventoryRow), is
 // not shown at all: it is an INTERNAL failure, never a partial or invalid
 // inventory. home is the record's home, which holds the folder of a
-// managed inventory.
-func inventoryWire(record storage.InventoryRecord, home string) (apiv1.Inventory, error) {
+// managed inventory. Whether an interrupted managed inventory is resumable
+// is read from its folder only when probe is set: a read-only server, which
+// resumes none, looks at no folder of its machine and reports false.
+func inventoryWire(record storage.InventoryRecord, home string, probe bool) (apiv1.Inventory, error) {
 	if err := checkInventoryRow(record); err != nil {
 		return apiv1.Inventory{}, err
 	}
@@ -52,7 +54,7 @@ func inventoryWire(record storage.InventoryRecord, home string) (apiv1.Inventory
 		StoredBytes:       record.StoredBytes,
 		CreatedAt:         wire.Time{Time: record.CreatedAt},
 		CancelRequestedAt: optionalWireTime(record.CancelRequestedAt),
-		Resumable:         managed && status == storage.InventoryInterrupted && isFolder(location),
+		Resumable:         probe && managed && status == storage.InventoryInterrupted && isFolder(location),
 	}
 	if record.StorageMatch != "" {
 		match := apiv1.StorageMatch(record.StorageMatch)
@@ -83,7 +85,7 @@ func inventoryWire(record storage.InventoryRecord, home string) (apiv1.Inventory
 		inventory.InterruptionReason = &reason
 		if reason := apiv1.InventoryResumeReason(record.ResumeReason); reason.Valid() {
 			inventory.ResumeReason = &reason
-			inventory.Resumable = record.ResumeReason != storage.InventoryResumeMissing
+			inventory.Resumable = probe && record.ResumeReason != storage.InventoryResumeMissing
 		}
 	}
 

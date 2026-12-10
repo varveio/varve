@@ -357,7 +357,7 @@ func TestRunNoAuthReadOnlyWarnsOfReads(t *testing.T) {
 	cancel()
 	var output bytes.Buffer
 
-	err := run(ctx, nil, &output, Options{NoOpen: true, NoAuth: true, ReadOnly: true}, runtimeDependencies{
+	err := run(ctx, readOnlyStub{http.NotFoundHandler()}, &output, Options{NoOpen: true, NoAuth: true, ReadOnly: true}, runtimeDependencies{
 		listen: net.Listen,
 		open:   func(string) error { return nil },
 		now:    time.Now,
@@ -505,5 +505,33 @@ func TestRunBridgesTheV1PathRoute(t *testing.T) {
 	case <-marks:
 		t.Error("the bridge passed a request it refuses")
 	default:
+	}
+}
+
+// readOnlyStub is an API handler that says it answers only reads.
+type readOnlyStub struct {
+	http.Handler
+}
+
+func (readOnlyStub) ReadOnly() bool {
+	return true
+}
+
+// TestRunRefusesAReadOnlyServerOverAnAPIThatWrites asks for a read-only
+// browser server over an API handler that does not say it is read-only:
+// it is refused before any address is bound, since its bridge would let
+// every write through.
+func TestRunRefusesAReadOnlyServerOverAnAPIThatWrites(t *testing.T) {
+	listened := false
+	err := run(t.Context(), http.NotFoundHandler(), io.Discard, Options{NoOpen: true, NoAuth: true, ReadOnly: true}, runtimeDependencies{
+		listen: func(network, address string) (net.Listener, error) {
+			listened = true
+			return net.Listen(network, address)
+		},
+		open: func(string) error { return nil },
+		now:  time.Now,
+	})
+	if err == nil || listened {
+		t.Fatalf("run = %v, listened %v; want a refusal before listening", err, listened)
 	}
 }

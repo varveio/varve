@@ -97,6 +97,12 @@ export const v1Routes = [
   },
   { method: "GET", pattern: "/cloud-accounts", optional: ["limit", "cursor"] },
   { method: "GET", pattern: "/tag-keys", optional: ["include_varve", "limit", "cursor"] },
+  {
+    method: "GET",
+    pattern: "/paths",
+    optional: ["storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"],
+    emptyBody: true,
+  },
   { method: "POST", pattern: "/paths/query", body: "v1Body" },
   { method: "GET", pattern: "/inventories", optional: ["storage", "status", "limit", "cursor"], emptyBody: true },
   { method: "GET", pattern: "/inventories/{inventory}", emptyBody: true },

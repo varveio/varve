@@ -1,0 +1,44 @@
+get:
+  operationId: queryPathsGet
+  tags: [query]
+  summary: Search and group registered paths, asked in the query string
+  description: >-
+    The `GET` form of `queryPaths`: the same question in query
+    parameters, and the same answer. Each member of `PathQuery` is the
+    parameter of its name, and each member of `filter` too, without the
+    prefix; `filter.machine` is `machine` and `machine_path`. A list is
+    comma-separated, and an empty value is an empty list. A parameter
+    the query string cannot give, as `limit=x` or `limit` twice, is
+    refused naming the parameter; every other refusal is the one
+    `queryPaths` gives for that body, naming the body's member. A question
+    too long for a URL is sent with `queryPaths`.
+  parameters:
+    - $ref: '../components/parameters.yaml#/PathQueryStorageIDsParam'
+    - $ref: '../components/parameters.yaml#/UnderPathParam'
+    - $ref: '../components/parameters.yaml#/PathQueryStrictlyUnderParam'
+    - $ref: '../components/parameters.yaml#/PathQueryMachineParam'
+    - $ref: '../components/parameters.yaml#/PathQueryMachinePathParam'
+    - $ref: '../components/parameters.yaml#/IncludeVarveParam'
+    - $ref: '../components/parameters.yaml#/PathQueryQueryParam'
+    - $ref: '../components/parameters.yaml#/PathQueryIncludeParam'
+    - $ref: '../components/parameters.yaml#/PathQuerySortParam'
+    - $ref: '../components/parameters.yaml#/PathQueryItemAttributesParam'
+    - $ref: '../components/parameters.yaml#/DirectionParam'
+    - $ref: '../components/parameters.yaml#/LimitParam'
+    - $ref: '../components/parameters.yaml#/CursorParam'
+    - $ref: '../components/parameters.yaml#/PathQueryGroupByParam'
+    - $ref: '../components/parameters.yaml#/PathQueryGroupSortParam'
+    - $ref: '../components/parameters.yaml#/PathQueryGroupLimitParam'
+    - $ref: '../components/parameters.yaml#/PathQueryGroupUnfilteredKeysParam'
+    - $ref: '../components/parameters.yaml#/PathQueryGroupAttributesParam'
+    - $ref: '../components/parameters.yaml#/PathQueryGroupFiguresParam'
+    - $ref: '../components/parameters.yaml#/PathQueryGroupColumnsParam'
+  responses:
+    '200':
+      description: One page of matching paths, and the groups asked for.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/PathQueryResult.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

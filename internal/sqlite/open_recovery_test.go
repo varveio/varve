@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pressly/goose/v3/database"
 	"github.com/varveio/varve/internal/apierr"
@@ -692,5 +693,71 @@ func denyCreatingFiles(t *testing.T, folder string) {
 	}
 	if !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("creating a file in the denied folder = %v, want permission denied", err)
+	}
+}
+
+// TestOpenReadOnlyReadsAtOnce holds one read transaction of a read-only
+// store open and begins another: a slow read holds no other read.
+func TestOpenReadOnlyReadsAtOnce(t *testing.T) {
+	store, _, err := OpenReadOnly(t.Context(), freshRecord(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	held, err := store.db.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Rollback() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	other, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatalf("a second read while one is open = %v", err)
+	}
+	_ = other.Rollback()
+}
+
+// TestDataVersionChangesWithEachCommitOfAnotherConnection reads the
+// data_version of a read-only store while another store writes the
+// record: it changes with a commit, and not with a read. A store that
+// writes reads none.
+func TestDataVersionChangesWithEachCommitOfAnotherConnection(t *testing.T) {
+	path := freshRecord(t)
+	writer, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	reader, _, err := OpenReadOnly(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	version := func() int64 {
+		t.Helper()
+		v, err := reader.DataVersion(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+
+	first := version()
+	if _, err := reader.db.ExecContext(t.Context(), "SELECT count(*) FROM paths"); err != nil {
+		t.Fatal(err)
+	}
+	if again := version(); again != first {
+		t.Fatalf("data_version %d after a read, want %d", again, first)
+	}
+	if _, err := writer.db.ExecContext(t.Context(), "CREATE TABLE probe_commit (id INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	if after := version(); after == first {
+		t.Error("data_version did not change after another connection committed")
+	}
+	if _, err := writer.DataVersion(t.Context()); err == nil {
+		t.Error("a store that writes read its data_version")
 	}
 }

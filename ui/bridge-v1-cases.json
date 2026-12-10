@@ -207,7 +207,9 @@
     "GET /api/v1/machines/-/mounts",
     "GET /api/v1/machines/-/mounts?all=true",
     "GET /api/v1/machines/devbox/mounts",
-    "GET /api/v1/machines/mch_d6jc2rofctc5g3p2m7f0/mounts?all=false"
+    "GET /api/v1/machines/mch_d6jc2rofctc5g3p2m7f0/mounts?all=false",
+    "GET /api/v1/paths",
+    "GET /api/v1/paths?storage_ids=fs_d6jc2s8fctc5g3p2m7g0&under_path=&query=project%3Aatlas&include=items,groups&group_by=retention&limit=50"
   ],
   "refused": [
     "GET /api/v1/tag-keys/retention/values?limit=10",
@@ -1248,7 +1250,15 @@
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
       "body": "{\"slug\":{\"name\":\"a\",\"name\":\"b\"},\"kind\":\"bucket\",\"protocol\":\"gcs\",\"settings\":{\"bucket\":\"example-results\"}}"
-    }
+    },
+    "GET /api/v1/paths?filter=x",
+    "GET /api/v1/paths?limit=1&limit=2",
+    {
+      "request": "GET /api/v1/paths",
+      "content_type": "application/json",
+      "body": "{}"
+    },
+    "POST /api/v1/paths"
   ],
   "old_routes": {
     "admitted": [],
