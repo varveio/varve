@@ -180,14 +180,14 @@ it("says a root's inventory retention in its record's Refresh details, and nowhe
   renderRoot(liveRoot);
 
   const sheet = await screen.findByRole("complementary", { name: /^Registered: / });
-  expect(within(sheet).getByText("Inventory retention").nextElementSibling?.textContent).toBe(`two. Change it with varve storage edit ${filesystemID} --inventory-retention RETENTION.`);
+  expect(within(sheet).getByText("Inventory retention").nextElementSibling?.textContent).toBe(`the two latest inventories (two). Change it with varve storage edit ${filesystemID} --inventory-retention RETENTION.`);
   expect(screen.getAllByText(/Inventory retention/)).toHaveLength(1);
 
   // A read-only server gives the retention without the command that changes it.
   cleanup();
   renderRoot(liveRoot, undefined, undefined, false);
   const readOnly = await screen.findByRole("complementary", { name: /^Registered: / });
-  expect(within(readOnly).getByText("Inventory retention").nextElementSibling?.textContent).toBe("two.");
+  expect(within(readOnly).getByText("Inventory retention").nextElementSibling?.textContent).toBe("the two latest inventories (two).");
 });
 
 it("opens the attached inventory's details from the header line of a root measured live, and closes them", async () => {

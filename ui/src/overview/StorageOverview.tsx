@@ -1,3 +1,5 @@
+import { Hint } from "../components/ui/hint";
+import { Info } from "lucide-react";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
@@ -22,9 +24,9 @@ import { RelativeTime, relativeTime, utcTime } from "../paths/RelativeTime";
 import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStrip";
 import { queryFault } from "../record/QueryBar";
 import { tokenizeQuery } from "../record/query";
+import { CommandStrip } from "../components/CommandLine";
 import { varveCommand } from "../lib/command";
 import { Skeleton } from "../components/ui/skeleton";
-import { AskRecord } from "./AskRecord";
 import { bigPageParts, isBigOverview, type MachineUsage, machineUsageQuery, namesObject, overviewParameters, overviewPartsQuery, pageParts, pageQuery, type UsagePart } from "./analysis";
 import { Bar, basisName, bytesOf, exactCount, type MeasureKey, Panel, PanelFolds, type PanelToggle, rowBasis, shareLabel, Strip, type StripPart, Tabs } from "./charts";
 import { FileTags } from "./FileTags";
@@ -770,11 +772,13 @@ function Undescribed({ inspectionScope, kind, links, overview, panels }: { inspe
  * optional bar, and one quiet line saying what the figure is. The figure carries no share or
  * aside unless the share is the figure; the rest is the cell's hover.
  */
-function Total({ bar, children, detail, title }: { bar?: ReactNode; children: ReactNode; detail: string; title?: string }) {
+function Total({ bar, children, detail, info, title }: { bar?: ReactNode; children: ReactNode; detail: string; info?: string; title?: string }) {
   return <div className="overview-total" title={title}>
     <span className="overview-total-value">{children}</span>
     {bar}
     <span className="overview-total-detail">{detail}</span>
+    {/* What the figure is and leaves out, in full, for the pointer and the keyboard alike. */}
+    {info && <Hint title={info}><button aria-label="About this estimate" className="overview-info" type="button"><Info aria-hidden /></button></Hint>}
   </div>;
 }
 
@@ -852,7 +856,7 @@ function TotalsStrip({ combined, filtered, kind, measure, overview, panels, slim
     <Total detail={median != null ? `${files} · typical ${combined ? "about " : ""}${formatBytes(median)}` : files}>
       {countLabel(subtree.file_count, truncated)}
     </Total>
-    {pricing && <Total detail={slim ? `est. at ${pricing.region} list price` : `${pricing.region} list price`} title={slim?.costNotes || undefined}>
+    {pricing && <Total detail={slim ? `est. at ${pricing.region} list price` : `${pricing.region} list price`} info={slim?.costNotes || undefined}>
       <UsdText bounded={bounded(cost, truncated)} cost={cost} />{cost?.monthly_usd != null && <span className="meta dim"> / month</span>}
     </Total>}
     {!pricing && space && <DiskTotal space={space} />}
@@ -1039,15 +1043,13 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
     what={noneHere || (machineRead.failure && !fault) || (!combined && overview.error && !fault) ? null : applied ? whole && matched && `${sized(matched)} of ${sized(whole)} (${shareLabel(bytes(matched), bytes(whole))})` : whole && `${sized(whole)} in ${filesLabel(whole.file_count)}`}
     where={stripWhere}
   />;
-  // The questions are of the registered paths, so they neither wait for the inventory nor follow the files filter.
-  const ask = asks && !filtered && !machine ? <AskRecord base={page} kind={kind} relativePath={relativePath} resource={resource} search={search} /> : null;
   const frame = (dashboard: ReactNode, filterable = true, totals?: ReactNode) => {
-    const lead = (totals || ask) && <div className="overview overview-lead">{totals}{ask}</div>;
+    const lead = totals && <div className="overview overview-lead">{totals}</div>;
     const bar = <>
       {strip}
       {filterable && <OverviewBar base={page} fault={fault} search={search} />}
     </>;
-    // A lens's section holds all of it, the totals and questions that lead it too.
+    // A lens's section holds all of it, the totals that lead it too.
     if (asks && sectionLabel !== undefined) return <section aria-label={sectionLabel}>{lead}{bar}{dashboard}</section>;
     return <>
       {lead}
@@ -1101,7 +1103,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const uncounted = combined?.uncounted_filesystems ?? [];
   const note = <UncountedFilesystems filesystems={resource.filesystems} uncounted={uncounted} />;
   const target = pathSelector(kind, rowAddress(resource, asked), asked, resource.id);
-  const duCommand = asks && !combined ? <code className="overview-command" title="The command that prints these folders"><span aria-hidden className="inside-prompt">$ </span>{varveCommand(["du", target])}</code> : undefined;
+  const duCommand = asks && !combined ? <CommandStrip className="record-command overview-command" command={varveCommand(["du", target])} /> : undefined;
   const where = <WherePanel asked={asked} control={duCommand} filtered={filtered} hints={panels?.hints} kind={kind} links={links} measure={measure} note={note} overview={result} placed={placed} reportVolumeUnread={reportVolumeUnread} startOf={startOf} volumes={volumes} />;
   const scope = combined && machineTags(resource, page, search);
   const tags = scope
@@ -1161,10 +1163,9 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
 
   if (asks) {
     const costNotesText = costNotes(resource.slug, result).join(" ");
-    const totals = result.subtree.file_count === 0 ? undefined : <>
-      <TotalsStrip filtered={filtered} kind={kind} measure={sizedMeasure(measure)} overview={result} panels={panels} slim={{ costNotes: costNotesText }} waiting={parts.isLoading} />
-      <CostNotes name={resource.slug} overview={result} />
-    </>;
+    // The estimate keeps its short caveat beside it, "est. at … list price"; the rest is its info control's.
+    const totals = result.subtree.file_count === 0 ? undefined
+      : <TotalsStrip filtered={filtered} kind={kind} measure={sizedMeasure(measure)} overview={result} panels={panels} slim={{ costNotes: costNotesText }} waiting={parts.isLoading} />;
     return frame(<div className="overview" data-asks="">
       {notes}
       {result.subtree.file_count === 0 && <Notice kind="info">{empty}</Notice>}

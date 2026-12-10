@@ -68,11 +68,12 @@ function usdLabel(cost: Cost, bounded: boolean) {
   return dollars.format(Number((amount + (bounded ? 0n : 500_000n)) / 1_000_000n));
 }
 
-/** usdExact writes an amount to the cent, rounding once, halves away from zero; a lower bound (`bounded`) is a millionth less and rounds down instead. */
+/** usdExact writes an amount to the cent, rounding once, halves away from zero; a lower bound (`bounded`) is a millionth less and rounds down instead. Under a cent it says so, and `$0.00` only where no byte is billed. */
 function usdExact(cost: Cost, bounded: boolean) {
   const wire = micros(cost) ?? 0n;
   const amount = bounded ? boundMicros(wire) : wire;
-  if (!bounded && amount > 0n && amount < 10_000n) return `under ${cents.format(0.01)}`;
+  // Bytes that are billed cost something, though the wire's six places round it to nothing: zero is said of zero bytes alone.
+  if (!bounded && amount < 10_000n && (amount > 0n || cost.billable_bytes > 0)) return `under ${cents.format(0.01)}`;
 
   return cents.format(Number((amount + (bounded ? 0n : 5_000n)) / 10_000n) / 100);
 }

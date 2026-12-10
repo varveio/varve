@@ -132,9 +132,8 @@ it("shows a page's tags as chips, the storage's featured keys first, then the pa
   const href = new URL(links[11].getAttribute("href")!, "http://x");
   expect([href.pathname, href.searchParams.get("view"), href.searchParams.get("q")]).toEqual(["/s/my-core-archive", "paths", "my-core.pipeline:sigma"]);
 
-  const legend = tagsSection.querySelector(".record-legend")!;
-  expect(legend.textContent).toBe("dashed: 6 inherited from results-0123…ef01234567/");
-  expect(within(legend as HTMLElement).getByRole("link").getAttribute("href")).toBe(`/s/my-core-archive/${results}`);
+  // No legend stands under a page's chips: each inherited one says its source in its own hover.
+  expect(tagsSection.querySelector(".record-legend")).toBeNull();
 });
 
 it("groups a page's attributes by key prefix, the largest group first, and folds a long group to its first 6 behind + N more", async () => {
@@ -172,7 +171,7 @@ it("leads a page's group of attributes with the storage's header attributes, in 
 
   expect(within(attributes).getAllByRole("group").map((group) => [document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent, keys(group)])).toEqual([
     ["error. 3", ["process", "message", "task-dir"]],
-    ["nextflow. 4", ["latest-status", "cpu-hours", "duration-s", "resumed"]],
+    ["nextflow. 4", ["latest-status", "cpu-hours", "duration", "resumed"]],
     ["task. 1", ["command"]],
   ]);
   // The page's Registered card says when the path was registered in its head, so the record has no Facts of its own.

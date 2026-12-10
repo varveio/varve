@@ -81,7 +81,7 @@ Varve registers the folder that holds its own record, and folders inside it, and
 They are registered paths like any other, with one difference.
 
 Whole-record operations leave out paths at or under the record folder unless `include_varve` is true.
-These operations are `queryPaths` without a storage or a machine path in its filter, `listTagKeys` and `listTagValues`.
+These operations are `queryPaths` and `queryPathsGet` without a storage or a machine path in its filter, `listTagKeys` and `listTagValues`.
 Every operation that names a storage shows them as it shows any path.
 
 ## Sizes

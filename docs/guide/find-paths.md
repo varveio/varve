@@ -176,7 +176,7 @@ the path order back. Registered paths opens a folder in place; Inside
 walks into it.
 
 The **Overview** has its own search bar, over the files rather than the
-registered paths, as `env:prod ext:bam modified:<now-90d`. A click on a
+registered paths, as `ext:bam file_size:>=1MiB modified:<now-90d`. A click on a
 tag value or a file type writes its condition into that bar, in place of
 the one on that field. A click on a size band or a bar of the timeline
 narrows to it, keeping the bounds you typed. It reads a file's fields: tags, `ext`, `size`,

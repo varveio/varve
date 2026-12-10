@@ -41,6 +41,8 @@ afterEach(() => {
 type PathAnswers = Record<string, () => Response | Promise<Response>>;
 
 type OverviewOptions = {
+  /** asks draws the Overview as a location's lens does: the slim totals, Ask this record, the panels folded. */
+  asks?: boolean;
   address?: string;
   cached?: [readonly unknown[], unknown][];
   controls?: React.ReactNode;
@@ -60,7 +62,7 @@ type OverviewOptions = {
  * visit, and waits for any hold on a request before returning the answer.
  */
 function renderOverview(answers: Record<string, unknown>, {
-  address = "/s/archive", cached = [], controls, header, hold, kind = "bucket",
+  address = "/s/archive", asks, cached = [], controls, header, hold, kind = "bucket",
   machine, paths, relativePath = "", resource = bucket, search = {}, staleTime,
 }: OverviewOptions = {}) {
   const api = fakeAPI({ "/api/v1/tag-keys": page([]), ...answers });
@@ -78,7 +80,7 @@ function renderOverview(answers: Record<string, unknown>, {
     if (useRouterState({ select: (state) => state.location.pathname }) === "/away") return null;
     const page = <>
       <MeasureSwitch base="/s/archive" relativePath={relativePath} search={current} storageID={resource.id} />
-      <StorageOverview controls={controls} kind={kind} machine={machine} relativePath={relativePath} resource={resource} search={current} />
+      <StorageOverview asks={asks} controls={controls} kind={kind} machine={machine} relativePath={relativePath} resource={resource} search={current} />
     </>;
     return header === undefined ? page : <AddTagProvider>{header}{page}</AddTagProvider>;
   };
@@ -1147,6 +1149,17 @@ const pricedAtlas = {
   ],
 } satisfies PathUsage;
 
+it("keeps a location's estimate to a short caveat beside it, the rest behind an info control the keyboard reaches", async () => {
+  renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: pricedAtlas }, { asks: true, relativePath: "atlas/" });
+
+  const totals = await screen.findByRole("region", { name: "Totals" });
+  expect(totals.textContent).toContain("est. at eu-west-1 list price");
+  const info = within(totals).getByRole("button", { name: "About this estimate" });
+  expect(info.hasAttribute("aria-describedby")).toBe(true);
+  // The sentences are the control's, and no paragraph of the page.
+  expect(screen.queryByText(/^Estimated at \d+ \w{3} \d{4} /)).toBeNull();
+});
+
 it("adds a priced Bucket's monthly estimate to the totals, with du's notes, and offers Cost without a new read", async () => {
   const user = userEvent.setup();
   const { fetcher, router } = renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: pricedAtlas }, { relativePath: "atlas/" });
@@ -1180,7 +1193,7 @@ it("measures the storage classes by cost: amounts and shares of the estimate, or
   } satisfies PathUsage;
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: classed }, { relativePath: "atlas/", search: { measure: "cost" } });
 
-  const what = await screen.findByRole("region", { name: "What the files are" });
+  const what = await screen.findByRole("region", { name: "Storage classes" });
   expect(within(what).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Class", "Per month", "Share"]);
   expect(within(what).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
     ["Glacier", "", "$9$9.00", "71%"],
@@ -1998,7 +2011,7 @@ it("marks class and file-tag costs for truncated coverage only when it adds a bo
     renderOverview({
       [`/api/v1/storage/${archive.id}/usage`]: analysisOf(overview, panelsOf({ types: null, tags })),
     }, { relativePath: "atlas/", search: { measure: "cost" } });
-    const classes = await screen.findByRole("region", { name: "What the files are" });
+    const classes = await screen.findByRole("region", { name: "Storage classes" });
     const tag = await screen.findByRole("region", { name: "Tag kind" });
     const glacier = within(classes).getByText("Glacier").closest("tr")!;
     const dataset = within(tag).getByText("dataset").closest("li")!;

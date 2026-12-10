@@ -5,6 +5,13 @@ export function retentionCommand(storageRef: string) {
   return `varve storage edit ${storageRef} --inventory-retention RETENTION`;
 }
 
+const RETENTION_WORDS: Record<string, string> = { latest: "the latest inventory only", two: "the two latest inventories", all: "every inventory" };
+
+/** RetentionValue says how many inventories a storage keeps in words, with the setting's own value, the one the command takes, beside them. */
+export function RetentionValue({ value }: { value: string }) {
+  return <>{RETENTION_WORDS[value] ? <>{RETENTION_WORDS[value]} (<code>{value}</code>)</> : value}</>;
+}
+
 export function InventoryRetentionNote({ storage }: { storage: Storage }) {
-  return <p className="meta">Inventory retention: {storage.inventory_retention}. Change it with <code>{retentionCommand(storage.slug ?? storage.id)}</code>.</p>;
+  return <p className="meta">Inventory retention: <RetentionValue value={storage.inventory_retention} />. Change it with <code>{retentionCommand(storage.slug ?? storage.id)}</code>.</p>;
 }

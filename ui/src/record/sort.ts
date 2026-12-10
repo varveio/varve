@@ -1,4 +1,4 @@
-import { validKey } from "./fields";
+import { keySuffix, validKey } from "./fields";
 import { BUILTINS } from "./query";
 
 /**
@@ -74,9 +74,14 @@ export function nextSort(current: Sort | undefined, field: string): Sort {
 /** SortKind is how a field's values read, and so how its directions are named. */
 type SortKind = "text" | "number" | "time";
 
+/** TIME_WORDS end the leaf of an attribute that holds a time, as `run.started` and `run.finished-at` do. */
+const TIME_WORDS = new Set(["at", "on", "date", "started", "finished", "completed", "ended", "created", "updated"]);
+
 function sortKind(field: string, numeric: boolean): SortKind {
   if (field === "size" || field === "files") return "number";
   if (field === "modified" || field === "registered" || field === "refreshed") return "time";
+  // A time sorts as its text does, and its two directions are still the oldest and the newest first.
+  if (sortOn(field) === "attribute" && TIME_WORDS.has(keySuffix(sortKey(field)))) return "time";
   return sortOn(field) === "attribute" && numeric ? "number" : "text";
 }
 

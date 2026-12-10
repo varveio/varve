@@ -15,12 +15,17 @@ function isLoopback(hostname: string) {
   return hostname === "localhost" || hostname.endsWith(".localhost") || /^127(\.\d{1,3}){3}$/.test(hostname) || hostname === "[::1]" || hostname === "::1";
 }
 
+/** Command is a `varve` command line in its two forms: `shown`, as the page writes it, and `full`, as it is copied. They differ only where `remote`. */
+export type Command = { shown: string; full: string; remote: boolean };
+
 /**
  * varveCommand is a `varve` command line as every page shows and copies it, each word quoted for a
- * shell. Where the page is served from another machine, the reader's own `varve` has another
- * record, so the command names this server with `--endpoint`; on this machine it is the short form.
+ * shell. The page shows the short form. Where the page is served from another machine, the
+ * reader's own `varve` has another record, so the copied form names this server with
+ * `--endpoint`; on this machine the two are one.
  */
-export function varveCommand(words: string[], location: Pick<Location, "hostname" | "origin"> = window.location) {
-  const endpoint = isLoopback(location.hostname) ? [] : ["--endpoint", serverEndpoint(location)];
-  return ["varve", ...words, ...endpoint].map(shellWord).join(" ");
+export function varveCommand(words: string[], location: Pick<Location, "hostname" | "origin"> = window.location): Command {
+  const shown = ["varve", ...words].map(shellWord).join(" ");
+  const remote = !isLoopback(location.hostname);
+  return { shown, full: remote ? `${shown} --endpoint ${shellWord(serverEndpoint(location))}` : shown, remote };
 }

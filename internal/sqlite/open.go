@@ -25,6 +25,15 @@ type Store struct {
 	db          *sql.DB
 	children    *childsqlc.Queries
 	listingHome string
+
+	// readOnly is set for a store OpenReadOnly opened, whose pool keeps a
+	// connection for DataVersion.
+	readOnly bool
+	// version is the connection DataVersion asks on, held from its first
+	// ask until Close: data_version compares only the reads of one
+	// connection. versionMu guards it.
+	versionMu sync.Mutex
+	version   *sql.Conn
 }
 
 // Open creates the private application directory and opens the database,
@@ -237,16 +246,63 @@ func openReadOnly(ctx context.Context, path string) (*Store, bool, error) {
 		)
 	}
 
+	// A writer serializes on one connection; reads need not, so one slow
+	// read does not hold every other.
+	db.SetMaxOpenConns(readOnlyConnections + 1)
+	db.SetMaxIdleConns(readOnlyConnections + 1)
+
 	store, err := newStore(ctx, db)
+	if store != nil {
+		store.readOnly = true
+	}
 	return store, true, err
 }
 
+// readOnlyConnections is the most connections a read-only server reads its
+// record with at once, besides the one DataVersion holds.
+const readOnlyConnections = 4
+
 // Close releases the database connection.
 func (store *Store) Close() error {
-	if store.children == nil {
-		return store.db.Close()
+	store.versionMu.Lock()
+	var version error
+	if store.version != nil {
+		version = store.version.Close()
+		store.version = nil
 	}
-	return errors.Join(store.children.Close(), store.db.Close())
+	store.versionMu.Unlock()
+	if store.children == nil {
+		return errors.Join(version, store.db.Close())
+	}
+	return errors.Join(version, store.children.Close(), store.db.Close())
+}
+
+var errNoDataVersion = errors.New("only a store opened read-only reads its data_version")
+
+// DataVersion is SQLite's data_version of the record, as one connection
+// held for it reads it: it changes whenever another connection, of this
+// process or another, commits to the record, and at no other time. Only a
+// store OpenReadOnly opened, whose pool keeps a connection free for it,
+// reads it; any other answers errNoDataVersion, since holding its one
+// connection would stop every other read.
+func (store *Store) DataVersion(ctx context.Context) (int64, error) {
+	if !store.readOnly {
+		return 0, errNoDataVersion
+	}
+	store.versionMu.Lock()
+	defer store.versionMu.Unlock()
+	if store.version == nil {
+		conn, err := store.db.Conn(ctx)
+		if err != nil {
+			return 0, err
+		}
+		store.version = conn
+	}
+
+	var version int64
+	// Inline: sqlc cannot express a PRAGMA.
+	err := store.version.QueryRowContext(ctx, "PRAGMA data_version").Scan(&version)
+	return version, err
 }
 
 func newStore(ctx context.Context, db *sql.DB) (*Store, error) {

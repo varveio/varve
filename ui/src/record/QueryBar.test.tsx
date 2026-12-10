@@ -197,7 +197,7 @@ it("filters files under its own name and example, reads a pasted link's files qu
   expect(document.activeElement).toBe(field);
   expect([field.selectionStart, field.selectionEnd]).toEqual([8, 16]);
   await user.clear(field);
-  expect(field.placeholder).toBe("Filter files, as env:prod ext:bam modified:<now-90d");
+  expect(field.placeholder).toBe("Filter files, as ext:bam file_size:>=1MiB modified:<now-90d");
   await user.paste("http://127.0.0.1:8085/s/archive?view=overview&q=%40x%3A1&o.q=ext%3Abam");
   expect(field.value).toBe("ext:bam");
   // A link to Registered paths gives its tag terms; a link with no query, its text.

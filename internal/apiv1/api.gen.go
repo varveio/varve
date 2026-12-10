@@ -1509,6 +1509,51 @@ func (e UsageView) Valid() bool {
 	}
 }
 
+// Defines values for PathQueryGroupFiguresParam.
+const (
+	PathQueryGroupFiguresParamAll    PathQueryGroupFiguresParam = "all"
+	PathQueryGroupFiguresParamRecord PathQueryGroupFiguresParam = "record"
+)
+
+// Valid indicates whether the value is a known member of the PathQueryGroupFiguresParam enum.
+func (e PathQueryGroupFiguresParam) Valid() bool {
+	switch e {
+	case PathQueryGroupFiguresParamAll:
+		return true
+	case PathQueryGroupFiguresParamRecord:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PathQueryGroupSortParam.
+const (
+	PathQueryGroupSortParamFileSize PathQueryGroupSortParam = "file_size"
+	PathQueryGroupSortParamFiles    PathQueryGroupSortParam = "files"
+	PathQueryGroupSortParamOnDisk   PathQueryGroupSortParam = "on_disk"
+	PathQueryGroupSortParamPaths    PathQueryGroupSortParam = "paths"
+	PathQueryGroupSortParamSize     PathQueryGroupSortParam = "size"
+)
+
+// Valid indicates whether the value is a known member of the PathQueryGroupSortParam enum.
+func (e PathQueryGroupSortParam) Valid() bool {
+	switch e {
+	case PathQueryGroupSortParamFileSize:
+		return true
+	case PathQueryGroupSortParamFiles:
+		return true
+	case PathQueryGroupSortParamOnDisk:
+		return true
+	case PathQueryGroupSortParamPaths:
+		return true
+	case PathQueryGroupSortParamSize:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TagValueBasisParam.
 const (
 	TagValueBasisParamEffective TagValueBasisParam = "effective"
@@ -1587,6 +1632,75 @@ func (e GetMachineUsageParamsResolution) Valid() bool {
 	case GetMachineUsageParamsResolutionWeek:
 		return true
 	case GetMachineUsageParamsResolutionYear:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryPathsGetParamsInclude.
+const (
+	QueryPathsGetParamsIncludeAttributeKeys QueryPathsGetParamsInclude = "attribute_keys"
+	QueryPathsGetParamsIncludeGroups        QueryPathsGetParamsInclude = "groups"
+	QueryPathsGetParamsIncludeItems         QueryPathsGetParamsInclude = "items"
+	QueryPathsGetParamsIncludeSummary       QueryPathsGetParamsInclude = "summary"
+)
+
+// Valid indicates whether the value is a known member of the QueryPathsGetParamsInclude enum.
+func (e QueryPathsGetParamsInclude) Valid() bool {
+	switch e {
+	case QueryPathsGetParamsIncludeAttributeKeys:
+		return true
+	case QueryPathsGetParamsIncludeGroups:
+		return true
+	case QueryPathsGetParamsIncludeItems:
+		return true
+	case QueryPathsGetParamsIncludeSummary:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryPathsGetParamsGroupSort.
+const (
+	QueryPathsGetParamsGroupSortFileSize QueryPathsGetParamsGroupSort = "file_size"
+	QueryPathsGetParamsGroupSortFiles    QueryPathsGetParamsGroupSort = "files"
+	QueryPathsGetParamsGroupSortOnDisk   QueryPathsGetParamsGroupSort = "on_disk"
+	QueryPathsGetParamsGroupSortPaths    QueryPathsGetParamsGroupSort = "paths"
+	QueryPathsGetParamsGroupSortSize     QueryPathsGetParamsGroupSort = "size"
+)
+
+// Valid indicates whether the value is a known member of the QueryPathsGetParamsGroupSort enum.
+func (e QueryPathsGetParamsGroupSort) Valid() bool {
+	switch e {
+	case QueryPathsGetParamsGroupSortFileSize:
+		return true
+	case QueryPathsGetParamsGroupSortFiles:
+		return true
+	case QueryPathsGetParamsGroupSortOnDisk:
+		return true
+	case QueryPathsGetParamsGroupSortPaths:
+		return true
+	case QueryPathsGetParamsGroupSortSize:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryPathsGetParamsGroupFigures.
+const (
+	QueryPathsGetParamsGroupFiguresAll    QueryPathsGetParamsGroupFigures = "all"
+	QueryPathsGetParamsGroupFiguresRecord QueryPathsGetParamsGroupFigures = "record"
+)
+
+// Valid indicates whether the value is a known member of the QueryPathsGetParamsGroupFigures enum.
+func (e QueryPathsGetParamsGroupFigures) Valid() bool {
+	switch e {
+	case QueryPathsGetParamsGroupFiguresAll:
+		return true
+	case QueryPathsGetParamsGroupFiguresRecord:
 		return true
 	default:
 		return false
@@ -5986,6 +6100,62 @@ type PathDirectionParam = Direction
 // PathParam defines model for PathParam.
 type PathParam = string
 
+// PathQueryGroupAttributesParam defines model for PathQueryGroupAttributesParam.
+type PathQueryGroupAttributesParam = []Key
+
+// PathQueryGroupByParam defines model for PathQueryGroupByParam.
+type PathQueryGroupByParam = []Key
+
+// PathQueryGroupColumnsParam A tag or attribute key: lowercase letters, digits, `.`, `_` and `-`, starting with a letter or digit. Keys that begin `varve.` are written by Varve itself; a request that sets or removes one is refused with `INVALID_KEY`. Reading, filtering and grouping by one is allowed.
+//
+// Example: git.commit
+type PathQueryGroupColumnsParam = Key
+
+// PathQueryGroupFiguresParam defines model for PathQueryGroupFiguresParam.
+type PathQueryGroupFiguresParam string
+
+// PathQueryGroupLimitParam defines model for PathQueryGroupLimitParam.
+type PathQueryGroupLimitParam = int
+
+// PathQueryGroupSortParam defines model for PathQueryGroupSortParam.
+type PathQueryGroupSortParam string
+
+// PathQueryGroupUnfilteredKeysParam defines model for PathQueryGroupUnfilteredKeysParam.
+type PathQueryGroupUnfilteredKeysParam = bool
+
+// PathQueryIncludeParam defines model for PathQueryIncludeParam.
+type PathQueryIncludeParam = []string
+
+// PathQueryItemAttributesParam defines model for PathQueryItemAttributesParam.
+type PathQueryItemAttributesParam = []Key
+
+// PathQueryMachineParam A machine's ID. It never changes. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+//
+// Example: mch_d6jc2rofctc5g3p2m7f0
+type PathQueryMachineParam = MachineID
+
+// PathQueryMachinePathParam defines model for PathQueryMachinePathParam.
+type PathQueryMachinePathParam = string
+
+// PathQueryQueryParam defines model for PathQueryQueryParam.
+type PathQueryQueryParam = string
+
+// PathQuerySortParam What to order paths by: a field as `PathFilter.query` names it. One
+// of `path`, `size`, `file_size`, `on_disk`, `files`, `modified`,
+// `registered`, `refreshed`; or, experimental, `KEY` for a tag's
+// effective value and `@KEY` for an attribute.
+//
+// The full rules are in spec/api/schemas/PathSort.md, beside this file.
+//
+// Example: size
+type PathQuerySortParam = PathSort
+
+// PathQueryStorageIDsParam defines model for PathQueryStorageIDsParam.
+type PathQueryStorageIDsParam = []StorageID
+
+// PathQueryStrictlyUnderParam defines model for PathQueryStrictlyUnderParam.
+type PathQueryStrictlyUnderParam = bool
+
 // PathSortParam Experimental. What `listPaths` orders paths by: a `PathSort` built-in word, ordering as it does, or one of two more; a tag or attribute reference is not taken here. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
 //
 // Example: size
@@ -6137,6 +6307,76 @@ type GetMachineUsageParams struct {
 
 // GetMachineUsageParamsResolution defines parameters for GetMachineUsage.
 type GetMachineUsageParamsResolution string
+
+// QueryPathsGetParams defines parameters for QueryPathsGet.
+type QueryPathsGetParams struct {
+	// StorageIds `PathFilter.storage_ids`, comma-separated.
+	StorageIds *PathQueryStorageIDsParam `form:"storage_ids,omitempty" json:"storage_ids,omitempty"`
+
+	// UnderPath Only paths at or under this one. It matches whole components in a Filesystem and in a Bucket (`atlas` never matches `atlas-old`), and in a Bucket a path that ends in `/` matches every key that begins with it. This selects; it is not the *above* rule of spec/api/wire-rules.md.
+	UnderPath *UnderPathParam `form:"under_path,omitempty" json:"under_path,omitempty"`
+
+	// StrictlyUnder `PathFilter.strictly_under`.
+	StrictlyUnder *PathQueryStrictlyUnderParam `form:"strictly_under,omitempty" json:"strictly_under,omitempty"`
+
+	// Machine `MachineScope.id` of `PathFilter.machine`.
+	Machine *PathQueryMachineParam `form:"machine,omitempty" json:"machine,omitempty"`
+
+	// MachinePath `MachineScope.path` of `PathFilter.machine`, with `machine`.
+	MachinePath *PathQueryMachinePathParam `form:"machine_path,omitempty" json:"machine_path,omitempty"`
+
+	// IncludeVarve Count Varve's own paths as well, which brings in the `varve.` keys they carry. spec/api/wire-rules.md says which paths those are.
+	IncludeVarve *IncludeVarveParam `form:"include_varve,omitempty" json:"include_varve,omitempty"`
+
+	// Query `PathFilter.query`.
+	Query *PathQueryQueryParam `form:"query,omitempty" json:"query,omitempty"`
+
+	// Include `PathQuery.include`, comma-separated.
+	Include *PathQueryIncludeParam `form:"include,omitempty" json:"include,omitempty"`
+
+	// Sort `PathQuery.sort`.
+	Sort *PathQuerySortParam `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// ItemAttributes `PathQuery.item_attributes`, comma-separated; empty for none.
+	ItemAttributes *PathQueryItemAttributesParam `form:"item_attributes,omitempty" json:"item_attributes,omitempty"`
+	Direction      *DirectionParam               `form:"direction,omitempty" json:"direction,omitempty"`
+
+	// Limit The most items to return.
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the page before, with the same request otherwise.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// GroupBy `PathQuery.group_by`, comma-separated.
+	GroupBy *PathQueryGroupByParam `form:"group_by,omitempty" json:"group_by,omitempty"`
+
+	// GroupSort `PathQuery.group_sort`.
+	GroupSort *QueryPathsGetParamsGroupSort `form:"group_sort,omitempty" json:"group_sort,omitempty"`
+
+	// GroupLimit `PathQuery.group_limit`.
+	GroupLimit *PathQueryGroupLimitParam `form:"group_limit,omitempty" json:"group_limit,omitempty"`
+
+	// GroupUnfilteredKeys `PathQuery.group_unfiltered_keys`.
+	GroupUnfilteredKeys *PathQueryGroupUnfilteredKeysParam `form:"group_unfiltered_keys,omitempty" json:"group_unfiltered_keys,omitempty"`
+
+	// GroupAttributes `PathQuery.group_attributes`, comma-separated.
+	GroupAttributes *PathQueryGroupAttributesParam `form:"group_attributes,omitempty" json:"group_attributes,omitempty"`
+
+	// GroupFigures `PathQuery.group_figures`.
+	GroupFigures *QueryPathsGetParamsGroupFigures `form:"group_figures,omitempty" json:"group_figures,omitempty"`
+
+	// GroupColumns `PathQuery.group_columns`.
+	GroupColumns *PathQueryGroupColumnsParam `form:"group_columns,omitempty" json:"group_columns,omitempty"`
+}
+
+// QueryPathsGetParamsInclude defines parameters for QueryPathsGet.
+type QueryPathsGetParamsInclude string
+
+// QueryPathsGetParamsGroupSort defines parameters for QueryPathsGet.
+type QueryPathsGetParamsGroupSort string
+
+// QueryPathsGetParamsGroupFigures defines parameters for QueryPathsGet.
+type QueryPathsGetParamsGroupFigures string
 
 // ListPublicBucketEntriesParams defines parameters for ListPublicBucketEntries.
 type ListPublicBucketEntriesParams struct {
@@ -7292,6 +7532,13 @@ type ClientInterface interface {
 	// Corresponds with GET /machines/{machine}/usage (the `GetMachineUsage` operationId).
 	GetMachineUsage(ctx context.Context, machine MachineOrOwnParam, params *GetMachineUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// QueryPathsGet Search and group registered paths, asked in the query string
+	//
+	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is comma-separated, and an empty value is an empty list. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+	//
+	// Corresponds with GET /paths (the `QueryPathsGet` operationId).
+	QueryPathsGet(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// QueryPathsWithBody Search and group registered paths
 	//
 	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations or inventories in use. Reading a remote inventory can bill the account that hosts it.
@@ -8191,6 +8438,23 @@ func (c *Client) RefreshMachine(ctx context.Context, machine MachineParam, reqEd
 // Corresponds with GET /machines/{machine}/usage (the `GetMachineUsage` operationId).
 func (c *Client) GetMachineUsage(ctx context.Context, machine MachineOrOwnParam, params *GetMachineUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetMachineUsageRequest(c.Server, machine, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// QueryPathsGet Search and group registered paths, asked in the query string
+//
+// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is comma-separated, and an empty value is an empty list. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+//
+// Corresponds with GET /paths (the `QueryPathsGet` operationId).
+func (c *Client) QueryPathsGet(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewQueryPathsGetRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -9930,6 +10194,288 @@ func NewGetMachineUsageRequest(server string, machine MachineOrOwnParam, params 
 		if params.Resolution != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resolution", *params.Resolution, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewQueryPathsGetRequest constructs an http.Request for the QueryPathsGet method
+func NewQueryPathsGetRequest(server string, params *QueryPathsGetParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/paths"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.StorageIds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "storage_ids", *params.StorageIds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.UnderPath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "under_path", *params.UnderPath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.StrictlyUnder != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "strictly_under", *params.StrictlyUnder, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Machine != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "machine", *params.Machine, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MachinePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "machine_path", *params.MachinePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.IncludeVarve != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include_varve", *params.IncludeVarve, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Query != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "query", *params.Query, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Include != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Sort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "sort", *params.Sort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ItemAttributes != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "item_attributes", *params.ItemAttributes, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Direction != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "direction", *params.Direction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupBy != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "group_by", *params.GroupBy, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupSort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group_sort", *params.GroupSort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupLimit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group_limit", *params.GroupLimit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupUnfilteredKeys != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group_unfiltered_keys", *params.GroupUnfilteredKeys, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupAttributes != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "group_attributes", *params.GroupAttributes, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupFigures != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group_figures", *params.GroupFigures, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupColumns != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group_columns", *params.GroupColumns, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -12300,6 +12846,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /machines/{machine}/usage (the `GetMachineUsage` operationId).
 	GetMachineUsageWithResponse(ctx context.Context, machine MachineOrOwnParam, params *GetMachineUsageParams, reqEditors ...RequestEditorFn) (*GetMachineUsageResponse, error)
 
+	// QueryPathsGetWithResponse Search and group registered paths, asked in the query string
+	//
+	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is comma-separated, and an empty value is an empty list. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /paths (the `QueryPathsGet` operationId).
+	QueryPathsGetWithResponse(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*QueryPathsGetResponse, error)
+
 	// QueryPathsWithBodyWithResponse Search and group registered paths
 	//
 	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations or inventories in use. Reading a remote inventory can bill the account that hosts it.
@@ -13654,6 +14209,54 @@ func (r GetMachineUsageResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetMachineUsageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type QueryPathsGetResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PathQueryResult
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r QueryPathsGetResponse) GetJSON200() *PathQueryResult {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r QueryPathsGetResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r QueryPathsGetResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r QueryPathsGetResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r QueryPathsGetResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r QueryPathsGetResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -15341,6 +15944,21 @@ func (c *ClientWithResponses) GetMachineUsageWithResponse(ctx context.Context, m
 	return ParseGetMachineUsageResponse(rsp)
 }
 
+// QueryPathsGetWithResponse Search and group registered paths, asked in the query string
+//
+// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is comma-separated, and an empty value is an empty list. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /paths (the `QueryPathsGet` operationId).
+func (c *ClientWithResponses) QueryPathsGetWithResponse(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*QueryPathsGetResponse, error) {
+	rsp, err := c.QueryPathsGet(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseQueryPathsGetResponse(rsp)
+}
+
 // QueryPathsWithBodyWithResponse Search and group registered paths
 //
 // Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations or inventories in use. Reading a remote inventory can bill the account that hosts it.
@@ -16679,6 +17297,39 @@ func ParseGetMachineUsageResponse(rsp *http.Response) (*GetMachineUsageResponse,
 	return response, nil
 }
 
+// ParseQueryPathsGetResponse parses an HTTP response from a QueryPathsGetWithResponse call
+func ParseQueryPathsGetResponse(rsp *http.Response) (*QueryPathsGetResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &QueryPathsGetResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PathQueryResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseQueryPathsResponse parses an HTTP response from a QueryPathsWithResponse call
 func ParseQueryPathsResponse(rsp *http.Response) (*QueryPathsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -17658,6 +18309,9 @@ type ServerInterface interface {
 	// GetMachineUsage Get usage for a folder across a machine's Filesystems
 	// (GET /machines/{machine}/usage)
 	GetMachineUsage(w http.ResponseWriter, r *http.Request, machine MachineOrOwnParam, params GetMachineUsageParams)
+	// QueryPathsGet Search and group registered paths, asked in the query string
+	// (GET /paths)
+	QueryPathsGet(w http.ResponseWriter, r *http.Request, params QueryPathsGetParams)
 	// QueryPaths Search and group registered paths
 	// (POST /paths/query)
 	QueryPaths(w http.ResponseWriter, r *http.Request)
@@ -18367,6 +19021,286 @@ func (siw *ServerInterfaceWrapper) GetMachineUsage(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMachineUsage(w, r, machine, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// QueryPathsGet operation middleware
+func (siw *ServerInterfaceWrapper) QueryPathsGet(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params QueryPathsGetParams
+
+	// ------------- Optional query parameter "storage_ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "storage_ids", r.URL.Query(), &params.StorageIds, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "storage_ids"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage_ids", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "under_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "under_path", r.URL.Query(), &params.UnderPath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "under_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "under_path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "strictly_under" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "strictly_under", r.URL.Query(), &params.StrictlyUnder, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "strictly_under"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "strictly_under", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "machine" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "machine", r.URL.Query(), &params.Machine, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "machine"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "machine", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "machine_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "machine_path", r.URL.Query(), &params.MachinePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "machine_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "machine_path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include_varve" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_varve", r.URL.Query(), &params.IncludeVarve, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_varve"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_varve", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "query" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", r.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "query"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "query", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "item_attributes" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "item_attributes", r.URL.Query(), &params.ItemAttributes, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "item_attributes"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item_attributes", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", r.URL.Query(), &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "direction"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "direction", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_by" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "group_by", r.URL.Query(), &params.GroupBy, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_by"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_by", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_sort", r.URL.Query(), &params.GroupSort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_limit", r.URL.Query(), &params.GroupLimit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_unfiltered_keys" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_unfiltered_keys", r.URL.Query(), &params.GroupUnfilteredKeys, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_unfiltered_keys"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_unfiltered_keys", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_attributes" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "group_attributes", r.URL.Query(), &params.GroupAttributes, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_attributes"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_attributes", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_figures" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_figures", r.URL.Query(), &params.GroupFigures, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_figures"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_figures", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_columns" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_columns", r.URL.Query(), &params.GroupColumns, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_columns"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_columns", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QueryPathsGet(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -20080,6 +21014,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/machines/{machine}/mounts", wrapper.ListMachineMounts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/machines/{machine}/refresh", wrapper.RefreshMachine)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/machines/{machine}/usage", wrapper.GetMachineUsage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/paths", wrapper.QueryPathsGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/paths/query", wrapper.QueryPaths)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/entries", wrapper.ListPublicBucketEntries)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/file-patterns", wrapper.GetPublicBucketLayouts)
@@ -20783,6 +21718,45 @@ type GetMachineUsagedefaultJSONResponse struct {
 }
 
 func (response GetMachineUsagedefaultJSONResponse) VisitGetMachineUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryPathsGetRequestObject struct {
+	Params QueryPathsGetParams
+}
+
+type QueryPathsGetResponseObject interface {
+	VisitQueryPathsGetResponse(w http.ResponseWriter) error
+}
+
+type QueryPathsGet200JSONResponse PathQueryResult
+
+func (response QueryPathsGet200JSONResponse) VisitQueryPathsGetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryPathsGetdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response QueryPathsGetdefaultJSONResponse) VisitQueryPathsGetResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -21991,6 +22965,9 @@ type StrictServerInterface interface {
 	// GetMachineUsage Get usage for a folder across a machine's Filesystems
 	// (GET /machines/{machine}/usage)
 	GetMachineUsage(ctx context.Context, request GetMachineUsageRequestObject) (GetMachineUsageResponseObject, error)
+	// QueryPathsGet Search and group registered paths, asked in the query string
+	// (GET /paths)
+	QueryPathsGet(ctx context.Context, request QueryPathsGetRequestObject) (QueryPathsGetResponseObject, error)
 	// QueryPaths Search and group registered paths
 	// (POST /paths/query)
 	QueryPaths(ctx context.Context, request QueryPathsRequestObject) (QueryPathsResponseObject, error)
@@ -22572,6 +23549,32 @@ func (sh *strictHandler) GetMachineUsage(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMachineUsageResponseObject); ok {
 		if err := validResponse.VisitGetMachineUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// QueryPathsGet operation middleware
+func (sh *strictHandler) QueryPathsGet(w http.ResponseWriter, r *http.Request, params QueryPathsGetParams) {
+	var request QueryPathsGetRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.QueryPathsGet(ctx, request.(QueryPathsGetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "QueryPathsGet")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(QueryPathsGetResponseObject); ok {
+		if err := validResponse.VisitQueryPathsGetResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

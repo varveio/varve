@@ -21,7 +21,7 @@ export type NestBlock = "query" | "group" | "sort";
 export function nestBlock(search: RecordSearch): NestBlock | undefined {
   if (search.q?.trim()) return "query";
   if (search.group) return "group";
-  if (search.sort) return "sort";
+  if (search.sort && search.sort !== "path") return "sort";
   return undefined;
 }
 

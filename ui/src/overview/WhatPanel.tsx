@@ -140,7 +140,7 @@ function RollupRows({ bound, emptyLabel, field, kind, links, rollup, total }: { 
 type WhatTab = "types" | "classes";
 
 /**
- * WhatPanel is What the files are: the files by extension where the analysis gives them, each
+ * WhatPanel is What the files are, or Storage classes where it shows those alone: the files by extension where the analysis gives them, each
  * label a filter, and a Bucket's storage classes where its objects here have any, one
  * tab at a time, the tabs beside its heading. A Filesystem has no class, so with no analysis it
  * has no such panel. Its tab labels are short so the tabs stay on one line in a third of the page
@@ -163,11 +163,13 @@ export function WhatPanel({ kind, links, measure, overview, readTypes, types, ty
     }
     setTab(name);
   };
+  // With the storage classes alone the panel is named for what it shows.
+  const heading = tabs.length === 1 && tabs[0][0] === "classes" ? "Storage classes" : "What the files are";
   const rollup = tab === "types" ? types : undefined;
   const total = typesTotal ?? overview.subtree;
   const lengthOnly = kind === "filesystem" && rollup !== undefined && sizeBasis(kind, [...rollup.top.slice(0, 6).map((group) => group.subtree), wholeOf(total, [...rollup.top.map((group) => group.subtree), rollup.other])]) === "length";
 
-  return <Panel control={<Tabs<WhatTab> label="What the files are" names={tabs} onChange={choose} oneLine selected={tab} />} id="overview-what" span={tabs.length === 1 && tab === "classes" ? 12 : undefined} title="What the files are">
+  return <Panel control={<Tabs<WhatTab> label={heading} names={tabs} onChange={choose} oneLine selected={tab} />} id="overview-what" span={tabs.length === 1 && tab === "classes" ? 12 : undefined} title={heading}>
     {tab === "types" && readTypes && !types && typesStatus}
     {tab === "types" && types && <RollupRows bound={savedSizeBound(overview)} emptyLabel={NO_EXTENSION} field="ext" kind={kind} links={links} rollup={types} total={total} />}
     {tab === "classes" && <ClassRows measure={measure} overview={overview} />}

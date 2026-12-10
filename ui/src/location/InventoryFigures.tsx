@@ -3,34 +3,39 @@ import { FilesystemSizeText } from "../components/PathList";
 import { SizeText } from "../components/PathRowParts";
 import { headerCost, sizeLabel } from "../overview/cost";
 import { savedSizeBound } from "../paths/metrics";
-import { unnamedPart } from "../paths/Observation";
 import { RelativeTime } from "../paths/RelativeTime";
 
 /**
  * InventoryFigures is the header line of a path that is not registered, and so has no figures of
  * its own in the record: what the inventory in use counts under it (the path's usage read), and
- * when that inventory was taken. It shows nothing until the read answers, and nothing where it
+ * when that inventory was taken; for a file, the file's own size and time. It shows nothing until the read answers, and nothing where it
  * fails; Inside says why.
  */
-export function InventoryFigures({ kind, unnamed, usage }: {
+export function InventoryFigures({ kind, usage }: {
   kind: "filesystem" | "bucket";
-  /** unnamed is the summary's count of empty, invalid or folder-marker names among these files; the line sets them apart. */
-  unnamed?: number;
   usage: PathUsage | undefined;
 }) {
   if (!usage?.subtree) return null;
+
+  // A file is counted in no figure of its usage: its own entry says its size and its time.
+  if ((usage.kind === "file" || usage.kind === "object") && usage.entry) {
+    const { allocated_bytes: onDisk, last_modified_at: modified, size_bytes: length } = usage.entry;
+    return <p aria-label="Path facts" className="header-line">
+      <span className="header-figure">{kind === "filesystem" ? <FilesystemSizeText length={length} onDisk={onDisk} /> : <SizeText value={sizeLabel(length, false)} />}</span>
+      {modified && <>{" · "}modified <RelativeTime value={modified} /></>}
+      {" · "}inventory of <RelativeTime value={usage.observed_at} />
+    </p>;
+  }
 
   // An inventory that left entries out counts from below, as a registered path's own line says.
   const bound = savedSizeBound(usage);
   const cost = headerCost(null, usage);
   const files = usage.subtree.file_count ?? 0;
-  const apart = unnamedPart(files, unnamed);
   return <p aria-label="Path facts" className="header-line">
     <span className="header-figure">{kind === "filesystem"
       ? <FilesystemSizeText length={usage.subtree.size_bytes} onDisk={usage.subtree.allocated_bytes} />
       : <SizeText value={sizeLabel(usage.subtree.size_bytes, bound)} />}</span> in <span className="header-figure">{bound ? "≥" : ""}{files.toLocaleString()}</span> {files === 1 ? "file" : "files"}
     {" · "}inventory of <RelativeTime value={usage.observed_at} />
     {cost && <>{" · "}{cost}</>}
-    {apart && <>{" · "}{apart}</>}
   </p>;
 }

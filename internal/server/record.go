@@ -61,9 +61,12 @@ func (ops *operations) GetRecord(ctx context.Context, request apiv1.GetRecordReq
 		return apiv1.GetRecord200JSONResponse(record), nil
 	}
 
-	record.DefaultMachineSlug, err = ops.backend.Service.DefaultMachineSlug(ctx)
-	if err != nil {
-		return nil, machineError(err, "")
+	// A read-only server reads no host name: it reports none.
+	if !ops.backend.ReadOnly {
+		record.DefaultMachineSlug, err = ops.backend.Service.DefaultMachineSlug(ctx)
+		if err != nil {
+			return nil, machineError(err, "")
+		}
 	}
 
 	return apiv1.GetRecord200JSONResponse(record), nil

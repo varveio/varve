@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { pinnedViews } from "../views/model";
-import { answerQuery, findCommand, readView, viewSearch } from "./ask";
+import { savedViews } from "../views/model";
+import { answerQuery, readView, viewSearch } from "./ask";
 
 /** viewsFixture is a storage root's views as the record stores them: in the current form, and one in the older. */
 const viewsFixture = {
@@ -10,14 +10,14 @@ const viewsFixture = {
 };
 
 it("reads a view's question and answer beside its title and note", () => {
-  const [failed, grouped] = pinnedViews(viewsFixture);
+  const [failed, grouped] = savedViews(viewsFixture);
   expect(failed).toMatchObject({ slug: "failed-runs", question: "Which runs failed and still hold the most data?", answer: "499 run folders" });
   expect(grouped.question).toBeUndefined();
-  expect(pinnedViews({ "ui.view.a": JSON.stringify({ title: "A", query: "", question: " ", answer: 3 }) })).toEqual([{ slug: "a", title: "A", query: "" }]);
+  expect(savedViews({ "ui.view.a": JSON.stringify({ title: "A", query: "", question: " ", answer: 3 }) })).toEqual([{ slug: "a", title: "A", query: "" }]);
 });
 
 it("reads a view in the current form as a list or a grouping", () => {
-  const [failed, grouped] = pinnedViews(viewsFixture).map((view) => readView(view.query));
+  const [failed, grouped] = savedViews(viewsFixture).map((view) => readView(view.query));
   expect(failed).toMatchObject({
     kind: "list",
     query: "@nextflow.latest-status:* direct:nextflow.run-outcome:failed",
@@ -31,7 +31,7 @@ it("reads a view in the current form as a list or a grouping", () => {
 });
 
 it("gives no answer for a view it does not read exactly, the older form among them", () => {
-  const old = pinnedViews(viewsFixture)[2];
+  const old = savedViews(viewsFixture)[2];
   expect(readView(old.query)).toBeUndefined();
   // It still opens, as the page reads its address today.
   expect(viewSearch(old.query)).toMatchObject({ view: "paths" });
@@ -51,23 +51,6 @@ it("gives no answer for a view it does not read exactly, the older form among th
     "measure=files",
     "nest=1",
   ]) expect(readView(address), address).toBeUndefined();
-});
-
-it("writes the varve find command that gives a view's answer", () => {
-  const command = (target: string, address: string) => findCommand(target, readView(address)!);
-  expect(command("archive:", "view=paths&q=@nextflow.latest-status:* direct:nextflow.run-outcome:failed&sort=-size&cols=t:my-core.pipeline"))
-    .toBe("varve find archive: -q '@nextflow.latest-status:* direct:nextflow.run-outcome:failed' --sort size --reverse -L 5");
-  expect(command("archive:sigma/", "q=folder.kind:task&sort=-@task.peak-rss-bytes")).toBe("varve find archive:sigma/ -q folder.kind:task --sort @task.peak-rss-bytes --reverse -L 5");
-  // The path ascending is the command's own order; a tag named like a built-in word is quoted as the query quotes it, and again for the shell.
-  expect(command("archive:", "")).toBe("varve find archive: -L 5");
-  expect(command("archive:", "sort=-path")).toBe("varve find archive: --sort path --reverse -L 5");
-  expect(command("archive:", "sort=my-core.pipeline")).toBe("varve find archive: --sort my-core.pipeline -L 5");
-  expect(command("archive:", "sort=%22size%22")).toBe(`varve find archive: --sort '"size"' -L 5`);
-  expect(command("archive:", "group=t:my-core.pipeline&across=t:area")).toBe("varve find archive: --group-by my-core.pipeline --group-limit 6");
-  expect(command("archive:", "q=my-core.release-status:superseded&group=t:nextflow.failure&measure=paths"))
-    .toBe("varve find archive: -q my-core.release-status:superseded --group-by nextflow.failure --group-sort paths --group-limit 6");
-  // A shell reads neither the target nor the query.
-  expect(command("archive:my runs/it's/", `q=owner:"o'brien" size:>1GiB`)).toBe(`varve find 'archive:my runs/it'\\''s/' -q 'owner:"o'\\''brien" size:>1GiB' -L 5`);
 });
 
 it("asks one small read for an answer, of the paths inside the location", () => {

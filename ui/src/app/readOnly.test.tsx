@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 /** WRITE is the name of any control that writes, reads storage live, or leads to a page that does. */
-const WRITE = /\b(refresh|edit|add|register|pin|unpin|list .* live|import|list again|start|stop|cancel|resume|delete|feature|settings)\b/i;
+const WRITE = /\b(refresh|edit|add|register|save|list .* live|import|list again|start|stop|cancel|resume|delete|feature|settings)\b/i;
 
 /** open shows `address` in the whole app, over the record's story, as a server that writes or a read-only one tells it. */
 function open(address: string, readOnly: boolean) {
@@ -64,7 +64,7 @@ it.each(pages)("offers nothing that writes on %s of a read-only server, and send
   expect(writeControls()).toEqual([]);
   // Nor does it show where the server keeps an inventory's files, with the inventory's details open.
   if (address === "/s/archive/") {
-    await userEvent.click(screen.getByRole("button", { expanded: false, name: /inventory/ }));
+    await userEvent.click(screen.getByRole("button", { expanded: false, name: /^inventory of/ }));
     const details = await screen.findByRole("region", { name: "Inventory in use" });
     await waitFor(() => expect(details.textContent).toContain("Managed: Varve's own files"));
   }

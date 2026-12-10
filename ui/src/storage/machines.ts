@@ -78,6 +78,8 @@ export function storageResource(storage: Storage, machines: Machine[], own: Mach
     live_listing: storage.live_listing,
     liveSupported: features?.includes(`live.${protocol}`),
     inventory_id: storage.inventory_id,
+    locator: storage.uri,
+    region: storageSettings(storage, "s3")?.region ?? undefined,
     provider: protocol ? legacyProviders[protocol] : undefined,
     slug: storage.slug,
     storage_account: storageSettings(storage, "azure_blob")?.storage_account ?? null,

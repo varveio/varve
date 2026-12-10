@@ -264,7 +264,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   now: () => number;
   scope?: RecordScope;
   search: RecordSearch;
-  /** The storage's pinned views, between the scope strip and the toolbar. */
+  /** The storage's saved views, between the scope strip and the toolbar. */
   views?: ReactNode;
   /** Where the list looks, which its scope strip names; the whole record's by default. */
   where?: ScopeWhere;

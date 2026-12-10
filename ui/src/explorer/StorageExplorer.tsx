@@ -15,7 +15,7 @@ import { pageQuery } from "../overview/analysis";
 import { Skeleton } from "../components/ui/skeleton";
 import { registerPath, listedAnew, refreshPath, registrationOf } from "../api/v1/paths";
 import type { EntryPage } from "../api/v1/contents";
-import { APIFailure } from "../api/v1/request";
+import { APIFailure, ownError } from "../api/v1/request";
 import { AppError } from "../app/App";
 import { useCanEdit, useCanWrite } from "../app/access";
 import { absoluteAddress } from "../basePath";
@@ -47,7 +47,7 @@ import { PathKindIcon } from "../components/Icons";
 import { Hint } from "../components/ui/hint";
 import { type Boundary, BoundaryNote, FolderRow, listColumnChoices, otherDiskNote, type VolumeFacts, ROW_CONTROLS, PathListHeader, PathListRow, pathListStyle, promotedTags, rowColumns, ariaSort, SortHeading, useCompactList, useRowInspector } from "../components/PathList";
 import { sortRows } from "../record/model";
-import { parseSort, PATH_SORT, sortOn, sortParam, type Sort } from "../record/sort";
+import { parseSort, PATH_SORT, sameSort, sortOn, sortParam, type Sort } from "../record/sort";
 import { type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, pathRecordQuery, type PathRow, REGISTERED_LAYER_LIMIT, registeredLayerQuery } from "./legacyRows";
 
 /**
@@ -58,7 +58,7 @@ import { type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, 
  * live_listing is false where Varve may not list the storage live.
  * byID marks a page reached by the storage's ID, whose links keep that ID.
  */
-export type StorageResource = { aws_profile?: string | null; byID?: boolean; cloud_account_id?: string | null; filesystems?: Filesystem[]; id: string; inventory_retention?: string; live_listing?: boolean; liveSupported?: boolean; inventory_id?: string | null; locator?: string; machine?: string | null; mountedAt?: MountedAt; provider?: BucketProvider; slug: string | null; storage_account?: string | null };
+export type StorageResource = { aws_profile?: string | null; byID?: boolean; cloud_account_id?: string | null; filesystems?: Filesystem[]; id: string; inventory_retention?: string; live_listing?: boolean; liveSupported?: boolean; inventory_id?: string | null; locator?: string; machine?: string | null; mountedAt?: MountedAt; provider?: BucketProvider; region?: string; slug: string | null; storage_account?: string | null };
 
 /** locationSegments renders the one breadcrumb of a location page; `search` is the current view's state, kept while walking up. */
 export function locationSegments(kind: "filesystem" | "bucket", resource: StorageResource, relativePath: string, search: RecordSearch = {}): LocationSegment[] {
@@ -254,9 +254,12 @@ function subtreeBound(child: Child, lowerBounds: boolean) {
   return lowerBounds && !child.listing_exact && child.listing_stats !== null;
 }
 
+/** LISTED says where a row's figures are from, a file's own and a folder's alike: the listing shown, an inventory or a live one. */
+const LISTED = "From the listing";
+
 function contentsSize(child: Child, lowerBounds: boolean): ContentsFact | null {
-  if (child.listing_exact) return { source: "From listing", text: formatBytes(child.listing_exact.bytes) };
-  if (typeof child.listing_stats?.bytes === "number") return { source: "From the inventory", text: sizeLabel(child.listing_stats.bytes, subtreeBound(child, lowerBounds)) };
+  if (child.listing_exact) return { source: LISTED, text: formatBytes(child.listing_exact.bytes) };
+  if (typeof child.listing_stats?.bytes === "number") return { source: LISTED, text: sizeLabel(child.listing_stats.bytes, subtreeBound(child, lowerBounds)) };
   return null;
 }
 
@@ -268,21 +271,21 @@ function contentsSizeCell(child: Child, kind: "filesystem" | "bucket", lowerBoun
   const bound = subtreeBound(child, lowerBounds);
   const size = sizeLabel(measured.bytes, bound);
   const onDisk = sizeLabel(measured.allocated_bytes ?? null, bound);
-  const source = child.listing_exact ? "From listing" : "From the inventory";
+  const source = LISTED;
   return { source, text: kind === "filesystem" ? onDisk : size, detail: sizeFacts(kind, size, onDisk) };
 }
 
 function contentsItems(child: Child, lowerBounds: boolean): ContentsFact | null {
   if (child.listing_stats?.count == null) return null;
 
-  return { source: "From the inventory", text: `${subtreeBound(child, lowerBounds) ? "≥" : ""}${child.listing_stats.count.toLocaleString()}` };
+  return { source: LISTED, text: `${subtreeBound(child, lowerBounds) ? "≥" : ""}${child.listing_stats.count.toLocaleString()}` };
 }
 
 function contentsModified(child: Child): ContentsFact | null {
   const modified = child.listing_exact ? child.listing_exact.modified_at : child.listing_stats?.modified_at;
   if (!modified) return null;
 
-  const source = child.listing_exact ? "From listing" : "From the inventory";
+  const source = LISTED;
   return { source: `${source} · ${utcTime(modified) ?? modified}`, text: relativeTime(modified) };
 }
 
@@ -316,9 +319,26 @@ function Unreadable() {
   return <span className="secondary" title="The listing could not read this entry, so it has no figures">unreadable</span>;
 }
 
-/** filesSort is the order a listing takes from the URL: by path, size or modified time, else by path. */
-function filesSort(sort: Sort | undefined): Sort {
-  return sort && ["path", "size", "modified"].includes(sort.field) ? sort : PATH_SORT;
+/** SIZE_SORT is the largest first. */
+const SIZE_SORT: Sort = { field: "size", dir: "desc" };
+
+/**
+ * filesSort is the order a listing takes from the URL: by path, size or modified time. One rule
+ * for an address that names none: where the listing's sizes come from an inventory in use
+ * (`sized`), the largest first, as `varve du` prints them; otherwise by name. The name ascending
+ * is then written `sort=path`, which the address keeps (parseRecordSearch).
+ */
+function filesSort(sort: Sort | undefined, sized: boolean): Sort {
+  // `name` is the column's word, and a listing has no tag of that name to sort by: it reads as the path.
+  if (sort?.field === "name") return { field: "path", dir: sort.dir };
+  return sort && ["path", "size", "modified"].includes(sort.field) ? sort : sized ? SIZE_SORT : PATH_SORT;
+}
+
+/** filesSortParam spells a listing's order for the URL: none for the one an address with no order has, and the name ascending by its word where that is not it. */
+function filesSortParam(sort: Sort | undefined, sized: boolean) {
+  const order = sort ?? PATH_SORT;
+  if (sameSort(order, filesSort(undefined, sized))) return undefined;
+  return sortParam(order) ?? "path";
 }
 
 /**
@@ -367,12 +387,10 @@ type LocationProps = {
   about?: { detailsID: string };
   /** Content shown directly under the title row. */
   below?: ReactNode;
-  /** actions end the title row, after the path's own: the page's control that shows its Registered panel. */
-  actions?: ReactNode;
+  /** end closes a registered path's figures line: at a storage's root, how many paths are registered in it. */
+  end?: ReactNode;
   /** absent says the inventory in use lists nothing at the path, which is not registered: Register is then not offered. */
   absent?: boolean;
-  /** unnamed is how many of the path's files the summary names as empty, invalid or folder-marker names (HeaderLine). */
-  unnamed?: number;
   /** cost is the path's estimated monthly cost, said in the figures line after its size and files. */
   cost?: ReactNode;
   kind: "filesystem" | "bucket";
@@ -428,7 +446,9 @@ function LocationDetailsForPath(props: LocationProps) {
  * locationBadge names what the breadcrumb and sidebar icon do not: the observed kind, or at a
  * Bucket's root its provider. A Filesystem's root has none.
  */
-function locationBadge(kind: "filesystem" | "bucket", resource: StorageResource, relativePath: string, current?: PathRow | null) {
+function locationBadge(kind: "filesystem" | "bucket", resource: StorageResource, relativePath: string, current?: PathRow | null, absent = false) {
+  // A path that is neither registered nor listed is not known to be anything.
+  if (absent) return undefined;
   if (!relativePath) return kind === "bucket" && resource.provider ? storageLabel(kind, resource.provider) : undefined;
   // A Bucket prefix that is not registered has no observed kind; its address still says it is a folder.
   return current?.kind ? kindLabels[current.kind] : kind === "bucket" && relativePath.endsWith("/") ? "folder" : undefined;
@@ -446,9 +466,9 @@ const KIND_HINTS: Partial<Record<NonNullable<PathRow["kind"]>, string>> = {
  * at most one badge, and at a Bucket's root an Azure container's storage account and, where the
  * server writes, and so lets the browser read its cloud accounts, the one it belongs to.
  */
-function LocationName({ current, kind, relativePath, resource, stableHref }: LocationProps & { current?: PathRow | null }) {
+function LocationName({ absent, current, kind, relativePath, resource, stableHref }: LocationProps & { current?: PathRow | null }) {
   const canWrite = useCanWrite();
-  const badge = locationBadge(kind, resource, relativePath, current);
+  const badge = locationBadge(kind, resource, relativePath, current, absent);
   const badgeTitle = relativePath && current?.kind ? KIND_HINTS[current.kind] : undefined;
   const cloudAccountID = kind === "bucket" && !relativePath && canWrite ? resource.cloud_account_id : null;
   const storageAccount = kind === "bucket" && !relativePath ? resource.storage_account : null;
@@ -456,6 +476,8 @@ function LocationName({ current, kind, relativePath, resource, stableHref }: Loc
   return <div className="location-name" data-reveal>
     <h1 aria-label={relativePath || storageName(resource)} className="page-title">{locationName(relativePath, storageName(resource))}</h1>
     {badge && <Badge title={badgeTitle}>{badge}</Badge>}
+    {/* A Bucket's root says where it is, as the record holds it: its address, quiet beside its name. */}
+    {kind === "bucket" && !relativePath && resource.locator && <span className="location-source font-mono">{resource.locator}{resource.region && ` (${resource.region})`}</span>}
     <CopySelector label="Copy path" value={pathSelector(kind, rowAddress(resource, relativePath), relativePath, resource.id)} />
     {stableHref && <CopySelector label="Copy stable link" value={absoluteAddress(stableHref)} />}
     {storageAccount && <span className="account-name secondary text-sm" title="Storage account">{storageAccount}</span>}
@@ -476,13 +498,10 @@ function UnregisteredLocation(props: LocationProps) {
   return <>
     <div className="location-title-row">
       <LocationName {...props} />
-      <div className="location-actions">
-        {canRegister && <Button aria-label="Register this path" disabled={register.isPending} onClick={() => register.mutate(relativePath)} variant="outline">{register.isPending ? "Registering…" : "Register"}</Button>}
-        {props.actions}
-      </div>
+      {canRegister && <div className="location-actions"><Button aria-label="Register this path" disabled={register.isPending} onClick={() => register.mutate(relativePath)} variant="outline">{register.isPending ? "Registering…" : "Register"}</Button></div>}
     </div>
     {props.below}
-    {register.error && <Notice kind="error">Registration failed: {register.error.message}</Notice>}
+    {ownError(register.error) && <Notice kind="error">Registration failed: {register.error!.message}</Notice>}
     {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
   </>;
 }
@@ -583,7 +602,6 @@ function RegisteredLocation(props: LocationProps & { current: PathRow }) {
       <LocationName {...props} />
       <div className="location-actions">
         {refresh.button}
-        {props.actions}
       </div>
     </div>
     {refresh.failure}
@@ -594,7 +612,7 @@ function RegisteredLocation(props: LocationProps & { current: PathRow }) {
         // A breadcrumb that names the machine says it once; the line then does not.
         machine={!root || resource.mountedAt ? undefined : resource.machine ?? undefined}
         cost={props.cost}
-        unnamed={props.unnamed}
+        end={props.end}
         overviewHref={overviewHref}
         row={current}
         refresh={refresh.press}
@@ -994,7 +1012,7 @@ function unreadNote(count: number) {
 function ListedFacts({ bound, child, kind }: { bound: boolean; child: Child; kind: "filesystem" | "bucket" }) {
   const measured = child.listing_exact ?? child.listing_stats;
   const onDisk = kind === "filesystem" && measured ? {
-    source: child.listing_exact ? "From listing" : "From the inventory",
+    source: LISTED,
     text: measured.allocated_bytes == null ? "unavailable" : sizeLabel(measured.allocated_bytes, subtreeBound(child, bound)),
   } : null;
   const facts: Array<[string, ContentsFact | null, boolean]> = [[ON_DISK, onDisk, true], [lengthLabel(kind), contentsSize(child, bound), true], ["Files", contentsItems(child, bound), false], ["Modified", contentsModified(child), false]];
@@ -1184,7 +1202,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, live,
   // The column says what its amounts are, as the Overview's note does: an estimate at list prices.
   const rates = pages.find((page) => page.pricing)?.pricing;
   const pricingNote = rates ? `${costWords.estimate}${utcDate(rates.rates_as_of) ?? rates.rates_as_of}${costWords.estimateEnd} ${costWords.exclusions}` : undefined;
-  const headingSort = { onSelect: (next: Sort | undefined) => sortTo(here({ ...state, sort: sortParam(next) })), selected: sort };
+  const headingSort = { onSelect: (next: Sort | undefined) => sortTo(here({ ...state, sort: filesSortParam(next, !live) })), selected: sort };
   const contentsHeader = (field: "path" | "size" | "modified", label: string) => <TableHead className={field === "path" ? undefined : `wide-only contents-${field} text-right`} scope="col" aria-sort={ariaSort(sort, field)}><SortHeading field={field} label={label} sort={headingSort} /></TableHead>;
 
   const header = <TableHeader><TableRow>
@@ -1352,12 +1370,13 @@ function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, re
     && (kind === "filesystem" || resource.provider === "s3" || resource.provider === "gcs" || resource.provider === "azblob");
   const state = filesState(search);
   const listed = useMemo(() => parseSort(search.sort), [search.sort]);
-  const sort = filesSort(listed);
   // The record's level sorts by its built-in fields alone.
   const recordSort = listed && sortOn(listed.field) === "builtin" ? listed : undefined;
   const router = useRouter();
   const href = useRouterState({ select: (current) => current.location.href });
   const listingLive = useRouterState({ select: (current) => current.location.state.liveListing === liveListingOf }) && canLive;
+  const sized = hasRun && !listingLive;
+  const sort = filesSort(listed, sized);
   const read = useInfiniteQuery({ ...contentsPagesQuery(resource.id, relativePath, contentsOrder(sort), "live"), enabled: listingLive });
 
   // This view keeps observing the live read after it closes, so the read is dropped then by hand:
@@ -1399,7 +1418,7 @@ function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, re
   if (inventoryView && !live) return inventoryView(controls, <FilesView base={base} hasRun={false} kind={kind} relativePath={relativePath} resource={resource} search={search} where={where} />);
 
   return <section aria-label="Files">
-    {register.error && <Notice kind="error">Registration failed: {register.error.message}</Notice>}
+    {ownError(register.error) && <Notice kind="error">Registration failed: {register.error!.message}</Notice>}
     {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
     {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canEdit} controls={controls} here={here} inside={inside} kind={kind} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.error || collection.data?.partial ? null : collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} where={where} />
       : noInventory}

@@ -1,6 +1,7 @@
 import { type CSSProperties, type FormEvent, type ReactNode, type Ref, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useIsMutating } from "@tanstack/react-query";
 import { Pencil } from "lucide-react";
+import { ownError } from "../api/v1/request";
 import { Button } from "../components/ui/button";
 import { Notice } from "../components/ui/region";
 import { sentence } from "../lib/utils";
@@ -86,7 +87,7 @@ export function EditorActions({ busy, canSave, cancelLabel, onCancel, onSave, sa
 }
 
 /** MetadataForm is the keyed entry row of the tag and attribute editors: labeled fields, then the shared actions. */
-export function MetadataForm({ busy, canSave, children, columns, error, onClose, onSave, saveLabel }: {
+export function MetadataForm({ busy, canSave, children, columns, error: raised, onClose, onSave, saveLabel }: {
   busy: boolean;
   canSave: boolean;
   children: ReactNode;
@@ -100,8 +101,10 @@ export function MetadataForm({ busy, canSave, children, columns, error, onClose,
   const formRef = useRef<HTMLFormElement>(null);
   const errorID = useId();
   useEffect(() => {
-    if (error && !busy) formRef.current?.querySelector<HTMLInputElement>("input, select")?.focus();
-  }, [error, busy]);
+    if (raised && !busy) formRef.current?.querySelector<HTMLInputElement>("input, select")?.focus();
+  }, [raised, busy]);
+  // A refusal the page has explained in its own place is not said here again.
+  const error = ownError(raised);
 
   function submit(event: FormEvent) {
     event.preventDefault();

@@ -79,6 +79,8 @@ type FileQuery struct {
 	MatchesNothing bool
 	// Condition is the rest, or nil.
 	Condition *Condition
+	// ReadsNow is set when a time is written relative to now.
+	ReadsNow bool
 }
 
 // ParseFiles reads a usage report's query, which takes the syntax of a
@@ -101,6 +103,7 @@ func ParseFiles(text string, now time.Time) (FileQuery, error) {
 		Ext:            lw.ext,
 		MatchesNothing: query.MatchesNothing,
 		Condition:      query.Condition,
+		ReadsNow:       query.ReadsNow,
 	}, nil
 }
 

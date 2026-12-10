@@ -26,21 +26,21 @@ afterEach(() => {
 });
 
 /** EDIT names a control that edits what the record says about a path: what `useCanEdit` gates. */
-const EDIT = /\b(edit|add (description|tag|attribute)|register|pin|unpin|feature)\b/i;
+const EDIT = /\b(edit|add (description|tag|attribute)|register|save|feature)\b/i;
 
 /** OTHER names a control `useCanWrite` gates: what a read-only server never offers. */
 const OTHER = /\b(refresh|add storage|list .* live|take inventory|import|list again|start|stop|cancel|resume|delete|remove inventory|settings)\b/i;
 
 const workRoot = registered(work, "", { description: "Scratch", tags: { site: "lab-2" } });
 
-type Options = { readOnly?: boolean; storage?: Storage[]; site?: Site; holdStorage?: Promise<void> };
+type Options = { readOnly?: boolean; storage?: Storage[]; site?: Site; holdStorage?: Promise<void>; root?: typeof workRoot };
 
 /**
  * open shows `address` in the whole app over the record's story. Like a read-only server, the
  * fake refuses every request that would change the record as 403 `READ_ONLY`; `writes` lists
  * each one sent. `holdStorage` keeps the storage list unanswered until it resolves.
  */
-function open(address: string, { readOnly = true, storage, site = {}, holdStorage }: Options = {}) {
+function open(address: string, { readOnly = true, storage, site = {}, holdStorage, root = workRoot }: Options = {}) {
   setSite(site);
   window.history.replaceState(null, "", address);
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
@@ -51,7 +51,7 @@ function open(address: string, { readOnly = true, storage, site = {}, holdStorag
       [`/api/v1/storage/${archive.id}`]: archive,
       [`/api/v1/storage/${archive.id}/path`]: archiveRoot,
       [`/api/v1/storage/${work.id}`]: work,
-      [`/api/v1/storage/${work.id}/path`]: workRoot,
+      [`/api/v1/storage/${work.id}/path`]: root,
       "/api/v1/inventories": (url: URL) => page(!url.searchParams.has("status") && url.searchParams.get("storage") === archive.id ? [archiveInUse] : []),
       [`/api/v1/inventories/${archiveInUse.id}`]: archiveInUse,
     },
@@ -105,9 +105,9 @@ it("shows every control that edits the record on a read-only server whose site f
   await screen.findByText("Scratch");
 
   await waitFor(() => expect([...new Set(controls(EDIT))].sort()).toEqual(["+ Add attribute", "Edit description", "Edit tags"]));
-  // Pinning a view and featuring a key each write an attribute on the storage's root.
+  // Saving a view and featuring a key each write an attribute on the storage's root.
   await userEvent.click(screen.getByRole("button", { name: "Views" }));
-  expect(await screen.findByRole("menuitem", { name: "Pin this view…" })).toBeTruthy();
+  expect(await screen.findByRole("menuitem", { name: "Save this view…" })).toBeTruthy();
   await userEvent.keyboard("{Escape}");
   await userEvent.click(await screen.findByRole("button", { name: "Row of kind values; choose another key" }));
   expect(await screen.findByRole("button", { name: "Feature this key" })).toBeTruthy();
@@ -144,6 +144,8 @@ it("explains a refused Save once, in the app's own line, and keeps the form and 
   await userEvent.click(await screen.findByRole("button", { name: "Edit description" }));
   expect(refusal()).toBeNull();
   const input = screen.getByRole("textbox", { name: "Description" });
+  // It opens ready to add to what is written.
+  expect([(input as HTMLTextAreaElement).selectionStart, (input as HTMLTextAreaElement).selectionEnd]).toEqual([7, 7]);
   await userEvent.clear(input);
   await userEvent.type(input, "A visitor's own words");
   await userEvent.click(screen.getByRole("button", { name: "Save description" }));
@@ -151,8 +153,9 @@ it("explains a refused Save once, in the app's own line, and keeps the form and 
   // The server is asked, and it is the one that refuses.
   await waitFor(() => expect(writes).toEqual([`PATCH /api/v1/storage/${work.id}/path {"description":"A visitor's own words"}`]));
   await waitFor(() => expect(refusal()?.textContent).toBe(REFUSED_SAVE));
-  // The editor's own error, which knows nothing of read-only servers, says the same sentence and not the server's.
-  expect(screen.getAllByText(REFUSED_SAVE)).toHaveLength(2);
+  // It is said once: the editor, which knows nothing of read-only servers, adds no error of its own, nor the server's words.
+  expect(screen.getAllByText(REFUSED_SAVE)).toHaveLength(1);
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(document.body.textContent).not.toContain("this server is read-only");
   expect(refusal()?.parentElement?.getAttribute("aria-live")).toBe("polite");
   // The form stays open with what was typed, and leaving it shows what the record holds.
@@ -184,10 +187,10 @@ it("explains every refused edit with the site file's own message, and keeps noth
 
   // A dialog, which stays open with its title.
   await userEvent.click(screen.getByRole("button", { name: "Views" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: "Pin this view…" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Save this view…" }));
   const dialog = await screen.findByRole("dialog");
   await userEvent.type(within(dialog).getByRole("textbox", { name: "Title" }), "Lab runs");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Pin" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await refused("ui.view.");
   expect((within(dialog).getByRole("textbox", { name: "Title" }) as HTMLInputElement).value).toBe("Lab runs");
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -197,6 +200,60 @@ it("explains every refused edit with the site file's own message, and keeps noth
   await userEvent.click(await screen.findByRole("button", { name: "Feature this key" }));
   await refused("ui.featured-tags");
   expect(new URLSearchParams(window.location.search).get("row")).toBe("kind");
+});
+
+/** viewed is the work root with one saved view on it. */
+const viewed = registered(work, "", { description: "Scratch", attributes: { "ui.view.big": JSON.stringify({ title: "Largest folders", note: "What to look at first", query: "view=paths&sort=-size" }) } });
+
+it("lists a storage's saved views on a read-only server and offers to save, edit or remove none, unless its site file shows the controls", async () => {
+  const { writes } = open("/s/work/", { root: viewed });
+  await screen.findByText("Scratch");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Views, 1 saved" }));
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Largest folders"]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  expect(writes).toEqual([]);
+  cleanup();
+
+  open("/s/work/", { root: viewed, site: { read_only: { controls: "hide" } } });
+  await userEvent.click(await screen.findByRole("button", { name: "Views, 1 saved" }));
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Largest folders"]);
+  cleanup();
+
+  open("/s/work/", { root: viewed, site: SHOW });
+  await userEvent.click(await screen.findByRole("button", { name: "Views, 1 saved" }));
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Largest folders", "Save this view…", "Edit or remove"]);
+});
+
+it("ends saving and removing a saved view in the one refusal, as editing a description does, and keeps the view", async () => {
+  const message = "This copy is read-only. Install Varve to edit your own record.";
+  const { writes } = open("/s/work/", { root: viewed, site: { read_only: { controls: "show", save_message: message } } });
+  await screen.findByText("Scratch");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Views, 1 saved" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Edit or remove" }));
+  await userEvent.click(within(await screen.findByRole("menu", { name: "Edit or remove" })).getByRole("menuitem", { name: "Largest folders" }));
+  const dialog = await screen.findByRole("dialog", { name: "Edit saved view" });
+
+  await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(writes).toEqual([`PATCH /api/v1/storage/${work.id}/path {"attributes":{"ui.view.big":null}}`]));
+  await waitFor(() => expect(refusal()?.textContent).toBe(message));
+  // The dialog stays open and adds nothing of its own: the sentence is on the page once.
+  expect(screen.getAllByText(message)).toHaveLength(1);
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+  expect(document.body.textContent).not.toContain("this server is read-only");
+
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(writes).toHaveLength(2));
+  await waitFor(() => expect(refusal()?.textContent).toBe(message));
+  expect(writes[1]).toContain("ui.view.big");
+
+  // The view is still listed.
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Views, 1 saved" }));
+  expect(await screen.findByRole("menuitem", { name: "Largest folders" })).toBeTruthy();
 });
 
 it("explains a write refused as read-only whatever sent it, and no read", async () => {
@@ -227,7 +284,8 @@ it("leaves the refusal of a write to the request layer: no component names READ_
   // EDITING: where the controls that edit the record are offered, each by asking useCanEdit and nothing more.
   expect(naming("useCanEdit()")).toEqual([
     "../explorer/StorageExplorer.tsx", // Register
-    "../location/LocationPage.tsx", // Pin this view
+    "../location/LocationPage.tsx", // Save this view
+    "../location/RecordLead.tsx", // a path's description
     "../location/RegisteredCard.tsx", // a path's description, tags and attributes
     "../overview/FileTags.tsx", // Add tag
     "../overview/TagsPanel.tsx", // Add tag
@@ -376,8 +434,9 @@ it("shows the notice's links as the top bar's navigation after Docs, then its bu
   // The style sheet shows the menu, and hides what it holds from the bar, by the screen's width.
   await userEvent.click(within(bar).getByRole("button", { name: "Menu" }));
   const items = within(await screen.findByRole("menu")).getAllByRole("menuitem");
-  expect(items.map((item) => item.textContent)).toEqual(["Docs", "About", "Source", "Install"]);
-  expect(items.map((item) => item.getAttribute("href"))).toEqual(["https://varve.io/docs", "https://example.org/about", "https://example.org/source", "https://example.org/install"]);
+  // The button stays in the bar at every width, so the menu holds the links alone.
+  expect(items.map((item) => item.textContent)).toEqual(["Docs", "About", "Source"]);
+  expect(items.map((item) => item.getAttribute("href"))).toEqual(["https://varve.io/docs", "https://example.org/about", "https://example.org/source"]);
   for (const link of [...shown, ...items]) {
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(link.getAttribute("target")).toBe("_blank");

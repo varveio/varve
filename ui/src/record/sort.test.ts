@@ -46,5 +46,9 @@ describe("sort", () => {
     expect(directionWords("modified")).toEqual(["Oldest first", "Newest first"]);
     expect(directionWords("@task.exit-code")).toEqual(["Smallest first", "Largest first"]);
     expect(directionWords("@error.message", false)).toEqual(["A to Z", "Z to A"]);
+    // An attribute named for a time reads as one, whatever its values are counted as: a date is not the largest first.
+    expect(directionWords("@run.started", false)).toEqual(["Oldest first", "Newest first"]);
+    expect(directionWords("@run.finished-at")).toEqual(["Oldest first", "Newest first"]);
+    expect(directionWords("@task.realtime")).toEqual(["Smallest first", "Largest first"]);
   });
 });

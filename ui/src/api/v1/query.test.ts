@@ -2,10 +2,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { archiveRoot } from "../../test/v1";
 import { establishSession, resetSessionForTest } from "../session";
 import type { components } from "../v1.gen";
-import { listTagKeys, queryPaths, type PathQuery, type PathQueryResult } from "./query";
+import { listTagKeys, MAX_GET_ADDRESS, pathQueryParameters, queryPaths, setGetAddressLimitForTest, type PathQuery, type PathQueryResult } from "./query";
 import { APIFailure, BRIDGE_BODY_LIMIT, type ErrorBody } from "./request";
 
-beforeEach(() => resetSessionForTest());
+beforeEach(() => {
+  resetSessionForTest();
+  setGetAddressLimitForTest(MAX_GET_ADDRESS);
+});
 afterEach(() => vi.unstubAllGlobals());
 
 type TagKeyPage = components["schemas"]["TagKeyPage"];
@@ -32,27 +35,58 @@ async function failureOf(promise: Promise<unknown>) {
   return error as APIFailure;
 }
 
-it("posts the query as JSON with the session and no query string", async () => {
+it("asks a short query with GET, its members as parameters, with the session", async () => {
   await establishSession({ hash: "", pathAndQuery: "/", replaceURL: vi.fn(), read: () => "session", write: vi.fn() });
   const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => Response.json(firstPage));
   vi.stubGlobal("fetch", fetcher);
 
   await expect(queryPaths(query)).resolves.toEqual(firstPage);
   const [address, init] = fetcher.mock.calls[0] ?? [];
+  expect(address).toBe(`/api/v1/paths?storage_ids=${archiveRoot.storage_id}&query=atlas&include=items&sort=file_size&direction=desc&limit=50`);
+  expect(init?.method).toBeUndefined();
+  expect(init?.body).toBeUndefined();
+  expect(init?.headers).toMatchObject({ accept: "application/json", "X-Varve-UI-Session": "session" });
+});
+
+it("posts a query whose address would be longer than the limit, the longest query text included", async () => {
+  const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => Response.json(firstPage));
+  vi.stubGlobal("fetch", fetcher);
+  const long = { ...query, filter: { ...query.filter, query: "a".repeat(4096) } } satisfies PathQuery;
+
+  await expect(queryPaths(long)).resolves.toEqual(firstPage);
+  const [address, init] = fetcher.mock.calls[0] ?? [];
   expect(address).toBe("/api/v1/paths/query");
   expect(init?.method).toBe("POST");
-  expect(JSON.parse(String(init?.body))).toEqual(query);
-  expect(init?.headers).toMatchObject({ accept: "application/json", "content-type": "application/json", "X-Varve-UI-Session": "session" });
+  expect(JSON.parse(String(init?.body))).toEqual(long);
+  expect(init?.headers).toMatchObject({ "content-type": "application/json" });
+});
+
+it("names each member as GET /api/v1/paths takes it", () => {
+  expect(pathQueryParameters({
+    filter: { machine: { id: "mch_d6jc2rofctc5g3p2m7f0", path: "/srv/atlas" }, include_varve: true, strictly_under: false },
+    item_attributes: [],
+    group_by: ["project", "area"],
+    group_limit: 5,
+  })).toEqual({
+    machine: "mch_d6jc2rofctc5g3p2m7f0",
+    machine_path: "/srv/atlas",
+    include_varve: "true",
+    strictly_under: "false",
+    item_attributes: "",
+    group_by: "project,area",
+    group_limit: "5",
+  });
+  expect(pathQueryParameters({ filter: { under_path: "" } })).toEqual({ under_path: "" });
 });
 
 it("asks the next page with the same query and the cursor of the page before", async () => {
   const lastPage = { ...firstPage, items: [], next_cursor: null } satisfies PathQueryResult;
-  const fetcher = vi.fn(async (_input: string, init?: RequestInit) => Response.json("cursor" in JSON.parse(String(init?.body)) ? lastPage : firstPage));
+  const fetcher = vi.fn(async (input: string) => Response.json(input.includes("cursor=") ? lastPage : firstPage));
   vi.stubGlobal("fetch", fetcher);
 
   const page = await queryPaths(query);
   await expect(queryPaths({ ...query, cursor: page.next_cursor ?? undefined })).resolves.toEqual(lastPage);
-  expect(fetcher.mock.calls.map((call) => JSON.parse(String(call[1]?.body)))).toEqual([query, { ...query, cursor: "eyJhZnRlciI6IiJ9" }]);
+  expect(fetcher.mock.calls.map((call) => new URL(call[0], "http://example.org").searchParams.get("cursor"))).toEqual([null, "eyJhZnRlciI6IiJ9"]);
 });
 
 it("throws the server's failure as an APIFailure", async () => {
