@@ -49,7 +49,7 @@ With `"controls": "show"`, visitors see the controls that edit the record:
 
 - a path's description, tags and attributes, and Register on a path that is not registered;
 - a machine's description and tags;
-- a storage's pinned views and featured tag keys.
+- a storage's saved views and featured tag keys.
 
 Varve still refuses each edit, and the browser says that the change was not saved.
 Varve refuses to start with a file it cannot serve, and names the member.

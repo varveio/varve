@@ -47,23 +47,28 @@ const filesystems = [
 ];
 const mountedAt = { machine: "devbox", path: "/people/alice" };
 
-it("shows a Filesystem without an alias as machine › path, copies machine:/path, and keeps its ID as the stable link in About's Refresh details", async () => {
+/** header is the page's header, whose title names the page and copies its path. */
+function header() {
+  return screen.getByRole("region", { name: "Current Filesystem path" });
+}
+
+it("shows a Filesystem without an alias as machine › path, copies machine:/path, and keeps its ID as the stable link in its record's Refresh details", async () => {
   const { writeText } = renderLocation({ filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null }, { own: true });
 
   const trail = await screen.findByRole("navigation", { name: "Path location" });
-  expect(trail.textContent).toMatch(/^Record\/devbox › \/people\/alice\/projects/);
+  expect(trail.textContent).toBe("Record/devbox › /people/alice/");
   expect(within(trail).getByRole("link", { name: "devbox" }).getAttribute("href")).toBe("/s/devbox");
   expect(within(trail).getByRole("link", { name: "alice" }).getAttribute("href")).toBe("/s/devbox/people/alice?view=paths");
   // Each folder above it is that folder on the machine, in whichever Filesystem holds it.
   expect(within(trail).getByRole("link", { name: "people" }).getAttribute("href")).toBe("/s/devbox/people?view=paths");
   expect(within(trail).getByRole("link", { name: "/" }).getAttribute("href")).toBe("/s/devbox?view=paths");
-  // The breadcrumb holds Copy path and nothing more; the stable link is in About's Refresh details.
+  // The trail is the places above the page; the title holds Copy path, and the stable link is in the Registered card's Refresh details.
   expect(within(trail).queryByRole("link", { name: "Stable link" })).toBeNull();
-  fireEvent.click(within(trail).getByRole("button", { name: "Copy path" }));
+  fireEvent.click(within(header()).getByRole("button", { name: "Copy path" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("devbox:/people/alice/projects"));
   expect(screen.getByRole("link", { name: /^Registered paths/ }).getAttribute("href")).toBe("/s/devbox/people/alice/projects?view=paths");
 
-  const sheet = await screen.findByRole("complementary", { name: "About projects" });
+  const sheet = await screen.findByRole("complementary", { name: "Registered: projects" });
   fireEvent.click(within(sheet).getByText("Refresh details"));
   expect(within(sheet).getByRole("link", { name: `/s/${filesystemID}/projects` }).getAttribute("href")).toBe(`/s/${filesystemID}/projects`);
   fireEvent.click(within(sheet).getByRole("button", { name: "Copy stable link" }));
@@ -74,7 +79,7 @@ it("leaves a folder above a Filesystem as plain text in its trail where no Files
   renderLocation({ filesystems: [filesystems[1]], id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null });
 
   const trail = await screen.findByRole("navigation", { name: "Path location" });
-  expect(trail.textContent).toMatch(/^Record\/devbox › \/people\/alice\/projects/);
+  expect(trail.textContent).toBe("Record/devbox › /people/alice/");
   expect(within(trail).queryByRole("link", { name: "people" })).toBeNull();
   expect(within(trail).queryByRole("link", { name: "/" })).toBeNull();
   expect(within(trail).getByRole("link", { name: "alice" }).getAttribute("href")).toBe("/s/devbox/people/alice?view=paths");
@@ -84,11 +89,11 @@ it("keeps an aliased Filesystem's links, breadcrumb and copied path as they were
   const { writeText } = renderLocation({ filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: "people" });
 
   const trail = await screen.findByRole("navigation", { name: "Path location" });
-  expect(trail.textContent).toMatch(/^Record\/devbox\/people\/projects/);
+  expect(trail.textContent).toBe("Record/devbox/people/");
   expect(within(trail).getByRole("link", { name: "devbox" }).getAttribute("href")).toBe("/s/devbox");
   expect(within(trail).getByRole("link", { name: "people" }).getAttribute("href")).toBe("/s/people?view=paths");
   expect(within(trail).queryByRole("link", { name: "Stable link" })).toBeNull();
-  fireEvent.click(within(trail).getByRole("button", { name: "Copy path" }));
+  fireEvent.click(within(header()).getByRole("button", { name: "Copy path" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("people:projects"));
 });
 
@@ -98,13 +103,13 @@ it("names a row a deeper Filesystem shadows by its ID: links, copied path, and n
 
   const trail = await screen.findByRole("navigation", { name: "Path location" });
   // The Filesystem at `/` is inside no other: its trail is the machine, then `/` and its folders.
-  expect(trail.textContent).toMatch(/^Record\/devbox › \/\/people\/alice\/projects/);
+  expect(trail.textContent).toBe("Record/devbox › //people/alice/");
   expect(within(trail).getByRole("link", { name: "devbox" }).getAttribute("href")).toBe("/s/devbox");
   // The folder `/` is the machine's page.
   expect(within(trail).getByRole("link", { name: "/" }).getAttribute("href")).toBe("/s/devbox?view=paths");
   expect(within(trail).getByRole("link", { name: "alice" }).getAttribute("href")).toBe("/s/fs_00000000000000000010/people/alice?view=paths");
   expect(within(trail).queryByRole("link", { name: "Stable link" })).toBeNull();
-  fireEvent.click(within(trail).getByRole("button", { name: "Copy path" }));
+  fireEvent.click(within(header()).getByRole("button", { name: "Copy path" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("fs_00000000000000000010:people/alice/projects"));
   expect(screen.getByRole("link", { name: /^Registered paths/ }).getAttribute("href")).toBe("/s/fs_00000000000000000010/people/alice/projects?view=paths");
 });
@@ -113,19 +118,25 @@ it("copies the root of the Filesystem at / as the folder / on its machine", asyn
   const root = { filesystems, id: "fs_00000000000000000010", locator: "file:///", machine: null, mountedAt: { machine: "devbox", path: "/" }, slug: null };
   const { writeText } = renderLocation({ ...root, byID: true }, { relativePath: "" });
 
+  // The trail keeps the machine's segment; the title copies the path.
   const trail = await screen.findByRole("navigation", { name: "Path location" });
-  fireEvent.click(within(trail).getByRole("button", { name: "Copy path" }));
+  expect(within(trail).queryByRole("button", { name: "Copy path" })).toBeNull();
+  fireEvent.click(await within(header()).findByRole("button", { name: "Copy path" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("devbox:/"));
 });
 
-it("keeps a page reached by a Filesystem's ID on that ID when it names its view, and copies the machine form", async () => {
+it("keeps a page reached by a Filesystem's ID on that ID, its bare address as it is and its views' links on the ID, and copies the machine form", async () => {
   const entry = `/s/${filesystemID}/projects`;
   const { router, writeText } = renderLocation({ byID: true, filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null }, { entry, search: {} });
 
-  await waitFor(() => expect(router.state.location.href).toBe(`${entry}?view=files`));
+  // A bare address opens Inside without naming it; each view's link names it on the same ID.
+  const views = await screen.findByRole("navigation", { name: "Location views" });
+  expect(within(views).getByRole("link", { name: "Inside" }).getAttribute("href")).toBe(`${entry}?view=inside`);
+  expect(within(views).getByRole("link", { name: /^Registered paths/ }).getAttribute("href")).toBe(`${entry}?view=paths`);
+  expect(router.state.location.href).toBe(entry);
   const trail = screen.getByRole("navigation", { name: "Path location" });
   expect(within(trail).queryByRole("link", { name: "Stable link" })).toBeNull();
-  fireEvent.click(within(trail).getByRole("button", { name: "Copy path" }));
+  fireEvent.click(await within(header()).findByRole("button", { name: "Copy path" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("devbox:/people/alice/projects"));
 });
 
@@ -165,18 +176,18 @@ function renderRoot(root?: Record<string, unknown>, search: RecordSearch = { vie
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 }
 
-it("says a root's inventory retention in its About's Refresh details, and nowhere else", async () => {
+it("says a root's inventory retention in its record's Refresh details, and nowhere else", async () => {
   renderRoot(liveRoot);
 
-  const sheet = await screen.findByRole("complementary", { name: /^About / });
-  expect(within(sheet).getByText("Inventory retention").nextElementSibling?.textContent).toBe(`two. Change it with varve storage edit ${filesystemID} --inventory-retention RETENTION.`);
+  const sheet = await screen.findByRole("complementary", { name: /^Registered: / });
+  expect(within(sheet).getByText("Inventory retention").nextElementSibling?.textContent).toBe(`the two latest inventories (two). Change it with varve storage edit ${filesystemID} --inventory-retention RETENTION.`);
   expect(screen.getAllByText(/Inventory retention/)).toHaveLength(1);
 
   // A read-only server gives the retention without the command that changes it.
   cleanup();
   renderRoot(liveRoot, undefined, undefined, false);
-  const readOnly = await screen.findByRole("complementary", { name: /^About / });
-  expect(within(readOnly).getByText("Inventory retention").nextElementSibling?.textContent).toBe("two.");
+  const readOnly = await screen.findByRole("complementary", { name: /^Registered: / });
+  expect(within(readOnly).getByText("Inventory retention").nextElementSibling?.textContent).toBe("the two latest inventories (two).");
 });
 
 it("opens the attached inventory's details from the header line of a root measured live, and closes them", async () => {
@@ -221,9 +232,10 @@ it("keeps the inventory and All inventories reachable when the root's own read f
 it("gives an unregistered folder addressed by its machine its stable link behind the copy button beside its title", async () => {
   const { writeText } = renderLocation({ filesystems, id: filesystemID, locator: "file:///people/alice", machine: null, mountedAt, slug: null });
 
-  await screen.findByText("This path is not registered");
-  expect(screen.queryByRole("button", { name: "About beside the contents" })).toBeNull();
-  expect(screen.queryByRole("complementary")).toBeNull();
+  // The Registered card says the path is not registered; the header does not say it again.
+  const card = await screen.findByRole("complementary", { name: "Registered: projects" });
+  expect(await within(card).findByRole("heading", { level: 2, name: "Not registered" })).toBeTruthy();
+  expect(screen.queryByText("This path is not registered")).toBeNull();
   // No row of its own: the title's copy button holds it.
   expect(screen.queryByText(/Stable link/)).toBeNull();
   const name = screen.getByRole("heading", { level: 1 }).parentElement!;

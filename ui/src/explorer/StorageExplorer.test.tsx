@@ -7,7 +7,8 @@ import { useState, type ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AddTagProvider, useAddTag } from "../paths/addTag";
 import { utcTime } from "../paths/RelativeTime";
-import { AboutPath } from "../location/AboutPath";
+import { RegisteredCard } from "../location/RegisteredCard";
+import { RecordLead } from "../location/RecordLead";
 import { FilesView, LocationDetails, storageSegments } from "./StorageExplorer";
 import { locatorPath, namedStorage } from "../storage/storageLabels";
 import { resolveMachinePath } from "../storage/addresses";
@@ -91,7 +92,7 @@ function renderExplorer(props: Partial<ComponentProps<typeof LocationDetails>> &
     const sort = sortParam(parseSort(useRouterState({ select: (state) => (state.location.search as { sort?: string }).sort }) ?? search?.sort));
 
     return <AddTagProvider>
-      <LocationDetails {...shared} about={{ detailsID: ABOUT_DETAILS, side: { pressed: true, onToggle: () => undefined } }} />
+      <LocationDetails {...shared} about={{ detailsID: ABOUT_DETAILS }} />
       <ExplorerAbout {...shared} />
       <FilesView {...shared} hasRun={search?.view === "contents"} inventoryView={inventoryView} search={{ inventory: search?.inventory, sort, source: search?.source }} />
     </AddTagProvider>;
@@ -103,10 +104,15 @@ function renderExplorer(props: Partial<ComponentProps<typeof LocationDetails>> &
 
 const ABOUT_DETAILS = "about-details";
 
-/** ExplorerAbout is a registered path's About, as its page draws it beside the explorer. */
-function ExplorerAbout(props: Omit<ComponentProps<typeof AboutPath>, "detailsID" | "row">) {
+/** ExplorerAbout is a registered path's lead and its Registered card, as its page draws them: its description, then its record. */
+function ExplorerAbout(props: Omit<ComponentProps<typeof RegisteredCard>, "detailsID" | "row">) {
   const current = useQuery(pathRecordQuery(props.resource.id, props.relativePath));
-  return current.data?.registered ? <AboutPath {...props} detailsID={ABOUT_DETAILS} row={current.data} /> : null;
+  if (!current.data?.registered) return null;
+
+  return <>
+    <RecordLead kind={props.kind} listed={false} relativePath={props.relativePath} resource={props.resource} row={current.data} />
+    <RegisteredCard {...props} detailsID={ABOUT_DETAILS} row={current.data} />
+  </>;
 }
 
 /** stubRefresh serves one never-refreshed path and collects the bodies of the refreshes requested for it. */
@@ -132,9 +138,9 @@ function mockReads(currentRow: Record<string, unknown>, items: Record<string, un
   )));
 }
 
-/** about is the location's About, its own record beside the explorer. */
+/** about is the location's Registered card, its own record beside the explorer. */
 function about() {
-  return screen.findByRole("complementary", { name: /^About / });
+  return screen.findByRole("complementary", { name: /^Registered: / });
 }
 
 it("reads the location's own path with getPath, its registered time from the contract", async () => {
@@ -154,15 +160,15 @@ it("offers to register a location getPath answers PATH_NOT_REGISTERED for", asyn
   vi.stubGlobal("fetch", vi.fn(async (input: string) => input.includes("/path?") ? Response.json({ error }, { status: 404 }) : Response.json({ items: [], total: 0, next_cursor: null })));
 
   renderExplorer({ relativePath: "atlas/runs/43", resource: { id: pathRun42.storage_id, slug: "work" } });
-  expect(await screen.findByText("This path is not registered")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Register this path" })).toBeTruthy();
+  // The header offers Register; the page's Registered card is what says the path is not registered.
+  expect(await screen.findByRole("button", { name: "Register this path" })).toBeTruthy();
   expect(screen.queryByText(error.message)).toBeNull();
 });
 
-/** aboutFacts reads About's figures, one "label: value" line each. */
+/** aboutFacts reads what the Registered card's head says, one "label: value" line: when the path was registered. */
 async function aboutFacts() {
-  const list = within(await about()).getByLabelText("Facts");
-  return [...list.querySelectorAll("dt")].map((term) => `${term.textContent}: ${term.parentElement!.querySelector("dd")!.textContent}`);
+  const when = (await about()).querySelector(".registered-when");
+  return when ? [when.textContent!.replace(/^registered /, "Registered: ")] : [];
 }
 
 function factValue(name: string) {
@@ -170,7 +176,7 @@ function factValue(name: string) {
   return facts?.parentElement?.querySelector("dd")?.textContent;
 }
 
-it("uses the navigable fact precedence, a partial refresh's size a lower bound in About", async () => {
+it("uses the navigable fact precedence, the figures in the header line and About left with the registered time", async () => {
   vi.spyOn(Date, "now").mockReturnValue(new Date("2026-08-25T12:00:00Z").valueOf());
   mockReads(pathRow({
     kind: "directory",
@@ -182,10 +188,9 @@ it("uses the navigable fact precedence, a partial refresh's size a lower bound i
   renderExplorer({ relativePath: "runs/current" });
 
   expect(await screen.findByRole("heading", { level: 1, name: "runs/current" })).toBeTruthy();
-  // About's figures, as the card's: no badge; the newest write is in Refresh details.
-  expect(await aboutFacts()).toEqual(["On disk: unavailable", "Apparent size: ≥1.0 KiB in 5 files", "Refreshed: 1d ago, read live", "Registered: 24 Aug 2026, 07:00 UTC"]);
-  // Below the root the header has no facts line.
-  expect(screen.queryByLabelText("Path facts")).toBeNull();
+  // About says when the path was registered; its figures are the header's one line, below the root as at it.
+  expect(await aboutFacts()).toEqual(["Registered: 24 Aug 2026, 07:00 UTC"]);
+  expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk in 5 files · refreshed 1d ago");
   expect(screen.queryByText("Partly refreshed")).toBeNull();
 });
 
@@ -215,18 +220,19 @@ it("says the refresh's facts in the header line, the same on every view, and ope
   };
 
   header({});
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk in 5 files · refreshed 2d ago · inventory"));
-  fireEvent.click(screen.getByRole("button", { name: "inventory" }));
+  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^— on disk in 5 files · inventory of \d+ \w{3} \d{4}$/));
+  fireEvent.click(screen.getByRole("button", { name: /^inventory of/ }));
   expect(onToggle).toHaveBeenCalledOnce();
 
   // A folder that is not registered has no facts line on any view.
   cleanup();
   header({ relativePath: "data" });
-  await screen.findByText("This path is not registered");
+  await screen.findByRole("heading", { level: 1, name: "data" });
+  await waitFor(() => expect(document.querySelector(".location-title-row")).toBeTruthy());
   expect(screen.queryByLabelText("Path facts")).toBeNull();
 });
 
-it("offers the page About's tag editor where About can add a tag, and nothing where it cannot", async () => {
+it("offers the page's Registered card's tag editor where the card can add a tag, and nothing where it cannot", async () => {
   function Caller() {
     const addTag = useAddTag();
     return addTag ? <button onClick={(event) => addTag(event.currentTarget)} type="button">Add a tag elsewhere</button> : <p>No tag action</p>;
@@ -286,13 +292,13 @@ it("keeps Browse's unread note on its listing's line, the one place a listing te
   renderExplorer({ search: { view: "contents" } });
 
   expect(await screen.findByText("17 entries could not be read in this inventory.")).toBeTruthy();
-  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^— on disk in 5 files · refreshed .+ ago · inventory$/));
+  await waitFor(() => expect(screen.getByLabelText("Path facts").textContent).toMatch(/^— on disk in 5 files · inventory of \d+ \w{3} \d{4}$/));
   // The measurement's own count is in Details, not beside the listing's.
   expect(screen.queryByText(/18 entries/)).toBeNull();
   expect(screen.queryByText(/could not open/)).toBeNull();
 });
 
-it("says once in a refresh's result what it could not open, its count opening About's Refresh details at the coverage", async () => {
+it("says once in a refresh's result what it could not open, its count opening the Registered card's Refresh details at the coverage", async () => {
   const user = userEvent.setup();
   const exclusions = { permission_denied: 12, nested_mount: 3, symlink: 0, budget: 0, io_error: 5 };
   stubFetch(vi.fn(async (input: string | URL | Request) => {
@@ -353,7 +359,8 @@ it("uses exact leaf facts and omits the invented entry count", async () => {
 
   await screen.findByRole("heading", { level: 1, name: "runs/result.json" });
   // A file has no file count, and complete coverage is not stated.
-  expect(await aboutFacts()).toEqual(["On disk: unavailable", "Apparent size: 512 B", "Refreshed: 1h ago, read live", "Registered: 24 Aug 2026, 07:00 UTC"]);
+  expect(await aboutFacts()).toEqual(["Registered: 24 Aug 2026, 07:00 UTC"]);
+  expect(screen.getByLabelText("Path facts").textContent).toBe("— on disk · refreshed 1h ago");
   expect(screen.queryByText("Complete")).toBeNull();
   expect(screen.queryByText("Partly refreshed")).toBeNull();
 });
@@ -390,8 +397,8 @@ it("titles and links a Filesystem without an alias by its machine and path", asy
   renderExplorer({ resource: { filesystems, id: filesystemID, locator: "file:///people/alice", mountedAt: { machine: "devbox", path: "/people/alice" }, slug: null }, search: { view: "contents" } });
 
   expect(await screen.findByRole("heading", { level: 1, name: "devbox:/people/alice" })).toBeTruthy();
-  expect((await screen.findByRole("link", { name: "Open path runs" })).getAttribute("href")).toBe("/s/devbox/people/alice/runs?view=files");
-  expect(screen.getByRole("link", { name: "Open path a:b" }).getAttribute("href")).toBe("/s/devbox/people/alice/a%3Ab?view=files");
+  expect((await screen.findByRole("link", { name: "Open path runs" })).getAttribute("href")).toBe("/s/devbox/people/alice/runs?view=inside");
+  expect(screen.getByRole("link", { name: "Open path a:b" }).getAttribute("href")).toBe("/s/devbox/people/alice/a%3Ab?view=inside");
 });
 
 const devbox = { id: "mch_00000000000000000000", name: "devbox" };
@@ -436,7 +443,7 @@ it("marks a listed folder where another Filesystem of the machine starts, and op
   expect(within(row).queryByText("Filesystem")).toBeNull();
   expect(within(row).queryByRole("button", { name: /Register/ })).toBeNull();
   // A Filesystem of another machine at the same path is not an edge here.
-  expect(screen.getByRole("link", { name: "Open path srv" }).getAttribute("href")).toBe("/s/devbox/srv?view=files");
+  expect(screen.getByRole("link", { name: "Open path srv" }).getAttribute("href")).toBe("/s/devbox/srv?view=inside");
   expect(screen.getByRole("link", { name: "Open path etc" })).toBeTruthy();
 });
 
@@ -489,10 +496,10 @@ it("keeps a page opened by its ID linking by that ID, while each row copies the 
   renderExplorer({ writes: false, resource: { ...rootOfDevbox, byID: true } });
 
   const etc = await screen.findByRole("link", { name: "devbox:/etc" });
-  expect(etc.getAttribute("href")).toBe(`/s/${filesystemID}/etc?view=files`);
+  expect(etc.getAttribute("href")).toBe(`/s/${filesystemID}/etc?view=inside`);
   expect(screen.getByRole("button", { name: "Copy devbox:/etc" })).toBeTruthy();
   // A connecting folder of this page stays on its ID too.
-  expect(screen.getByRole("link", { name: "Open folder people" }).getAttribute("href")).toBe(`/s/${filesystemID}/people?view=files`);
+  expect(screen.getByRole("link", { name: "Open folder people" }).getAttribute("href")).toBe(`/s/${filesystemID}/people?view=inside`);
 });
 
 it("shows only the absent badge for a fully observed absent path", async () => {
@@ -727,7 +734,7 @@ it("marks a registered row with a bookmark that opens its details, offers Regist
 
   renderExplorer({ resource: { id: filesystemID, slug: "work", mountedAt: { machine: "devbox", path: "/workspaces" } }, search: { view: "contents" } });
 
-  const open = await screen.findByRole("button", { name: "Details for backups/" });
+  const open = await screen.findByRole("button", { name: "Registered: backups/" });
   expect(open.querySelector("svg.lucide-bookmark")?.getAttribute("fill")).toBe("currentColor");
   expect(open.closest("td")?.classList.contains("contents-about")).toBe(true);
 
@@ -739,7 +746,7 @@ it("marks a registered row with a bookmark that opens its details, offers Regist
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === "PUT").map(([input]) => String(input))).toEqual([`/api/storage/id/${filesystemID}/registration/logs`]);
 
   // The registration is visible, while the inventory still has no figures for this folder.
-  await screen.findByRole("button", { name: "Details for logs/" });
+  await screen.findByRole("button", { name: "Registered: logs/" });
   const figures = within(screen.getByRole("row", { name: /logs/ })).getAllByRole("cell").slice(3, -1);
   expect(figures.map((cell) => cell.textContent)).toEqual(["—", "—", "—"]);
 });
@@ -786,13 +793,13 @@ it("separates provider facts from Varve's registration in Contents", async () =>
   expect(within(directoryRow).queryByText(/\+\d+ tags?/)).toBeNull();
   expect(directoryCells.slice(3, 6).map((cell) => cell.textContent)).toEqual(["—", "—", "—"]);
   // About leads with the filled bookmark, which opens the row's details.
-  expect(within(directoryCells[2]).getByRole("button", { name: "Details for reports/" })).toBeTruthy();
+  expect(within(directoryCells[2]).getByRole("button", { name: "Registered: reports/" })).toBeTruthy();
   expect(directoryCells[0].querySelector("svg.lucide-folder")).toBeTruthy();
 
   const unregisteredRow = screen.getByRole("row", { name: /raw\.csv/ });
   const unregisteredCells = within(unregisteredRow).getAllByRole("cell");
   expect(unregisteredCells[3].textContent).toBe("—");
-  expect(unregisteredCells[3].querySelector("[title]")?.getAttribute("title")).toBe("From listing · On disk: unavailable · Apparent size: 0 B");
+  expect(unregisteredCells[3].querySelector("[title]")?.getAttribute("title")).toBe("From the listing · On disk: unavailable · Apparent size: 0 B");
   expect(unregisteredCells[4].textContent).toBe("—");
   expect(unregisteredCells[0].querySelector("svg.lucide-file")).toBeTruthy();
   expect(within(unregisteredCells[2]).getByRole("button", { name: "Register raw.csv" })).toBeTruthy();
@@ -802,9 +809,9 @@ it("separates provider facts from Varve's registration in Contents", async () =>
   const fileRow = screen.getByRole("row", { name: /summary\.txt/ });
   const fileCells = within(fileRow).getAllByRole("cell");
   expect(fileCells[3].textContent).toBe("4.0 KiB");
-  expect(fileCells[3].querySelector("[title]")?.getAttribute("title")).toBe("From listing · On disk: 4.0 KiB · Apparent size: 25 B");
+  expect(fileCells[3].querySelector("[title]")?.getAttribute("title")).toBe("From the listing · On disk: 4.0 KiB · Apparent size: 25 B");
   expect(fileCells[5].textContent).toBe("3h ago");
-  expect(within(fileCells[2]).getByRole("button", { name: "Details for summary.txt" })).toBeTruthy();
+  expect(within(fileCells[2]).getByRole("button", { name: "Registered: summary.txt" })).toBeTruthy();
   expect(fileCells[2].textContent).toBe("Executive summary");
 });
 
@@ -837,10 +844,10 @@ it("sizes, counts and dates folders from the inventory's totals, and leaves what
 
   const listed = within(await screen.findByRole("row", { name: /crawl-data/ })).getAllByRole("cell");
   expect(listed[3].textContent).toBe("3.0 MiB");
-  expect(listed[3].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · Size: 3.0 MiB");
+  expect(listed[3].querySelector("[title]")?.getAttribute("title")).toBe("From the listing · Size: 3.0 MiB");
   expect(listed[4].textContent).toBe("31,601");
   // Modified for a folder is the newest time among what the inventory counted beneath it.
-  expect(listed[5].querySelector("[title]")?.getAttribute("title")).toMatch(/^From the inventory · /);
+  expect(listed[5].querySelector("[title]")?.getAttribute("title")).toMatch(/^From the listing · /);
 
   const unsummed = within(screen.getByRole("row", { name: /projects/ })).getAllByRole("cell");
   expect(unsummed[3].textContent).toBe("—");
@@ -926,12 +933,12 @@ it("marks both sizes of a Filesystem folder under a truncated listing, and the f
 
   const cells = within(await screen.findByRole("row", { name: /Open path d\b/ })).getAllByRole("cell");
   expect(cells.slice(3, 5).map((cell) => cell.textContent)).toEqual(["≥3.1 MiB", "≥1"]);
-  expect(cells[3].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · On disk: ≥3.1 MiB · Apparent size: ≥9.6 MiB");
+  expect(cells[3].querySelector("[title]")?.getAttribute("title")).toBe("From the listing · On disk: ≥3.1 MiB · Apparent size: ≥9.6 MiB");
   fireEvent.click(screen.getByRole("button", { name: "Details for d" }));
   const listed = await within(await screen.findByRole("dialog")).findByLabelText("Listed facts");
-  expect(within(listed).getByText("On disk").parentElement?.textContent).toBe("On disk≥3.1 MiB From the inventory");
-  expect(within(listed).getByText("Apparent size").parentElement?.textContent).toBe("Apparent size≥9.6 MiB From the inventory");
-  expect(within(listed).getByText("Files").parentElement?.textContent).toBe("Files≥1 From the inventory");
+  expect(within(listed).getByText("On disk").parentElement?.textContent).toBe("On disk≥3.1 MiB From the listing");
+  expect(within(listed).getByText("Apparent size").parentElement?.textContent).toBe("Apparent size≥9.6 MiB From the listing");
+  expect(within(listed).getByText("Files").parentElement?.textContent).toBe("Files≥1 From the listing");
 });
 
 it.each([
@@ -966,7 +973,7 @@ it.each([
   const row = await screen.findByRole("row", { name: /data/ });
   const size = within(row).getAllByRole("cell")[3];
   expect(size.textContent).toBe(cell);
-  expect(size.querySelector("[title]")?.getAttribute("title")).toBe(`${exact ? "From listing" : "From the inventory"} · ${hover}`);
+  expect(size.querySelector("[title]")?.getAttribute("title")).toBe(`${exact ? "From the listing" : "From the listing"} · ${hover}`);
   fireEvent.click(within(row).getByRole("button", { name: "Details for data" }));
   const listed = await within(await screen.findByRole("dialog")).findByLabelText("Listed facts");
   const fields = Array.from(listed.querySelectorAll("dt")).filter((term) => term.textContent === "Size" || term.textContent === "Apparent size" || term.textContent === "On disk");
@@ -1010,9 +1017,9 @@ it("adds a Per month column only to a listing that prices its rows, in whole dol
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { view: "contents" } });
 
   const table = await screen.findByRole("table", { name: "Files" });
-  // The icon column leads and the Name header also says the sort, so the columns are checked after them.
+  // The icon and Name columns lead; the Size header also says the order, the largest first where an inventory sizes the level.
   const headers = within(table).getAllByRole("columnheader").slice(2).map((header) => header.textContent);
-  expect(headers).toEqual(["Description", "Size", "Files", "Cost / month", "Modified", "Details"]);
+  expect(headers).toEqual(["Description", "Sorted by size, largest firstSize", "Files", "Cost / month", "Modified", "Details"]);
   const priced = within(await within(table).findByRole("row", { name: /whole/ })).getAllByRole("cell");
   expect(priced[5].querySelector("[aria-hidden]")?.textContent).toBe("$1");
   expect(priced[5].querySelector(".visually-hidden")?.textContent).toBe("$1.23");
@@ -1033,7 +1040,7 @@ it("adds a Per month column only to a listing that prices its rows, in whole dol
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { view: "contents" } });
   const unpricedTable = await screen.findByRole("table", { name: "Files" });
   await within(unpricedTable).findByRole("row", { name: /whole/ });
-  expect(within(unpricedTable).getAllByRole("columnheader").slice(2).map((header) => header.textContent)).toEqual(["Description", "Size", "Files", "Modified", "Details"]);
+  expect(within(unpricedTable).getAllByRole("columnheader").slice(2).map((header) => header.textContent)).toEqual(["Description", "Sorted by size, largest firstSize", "Files", "Modified", "Details"]);
 });
 
 it("shows a priced object and a dash for an uncounted prefix on live Contents", async () => {
@@ -1157,18 +1164,19 @@ it("counts loaded contents against a known total", async () => {
   expect((await screen.findAllByText("50 of 31,601 entries")).length).toBeGreaterThan(0);
 });
 
-it("heads a Filesystem's root with no badge, Refresh and About on the title row, and its stable link behind the copy button beside the title", async () => {
+it("heads a Filesystem's root with no badge, Refresh on the title row, and its stable link behind the copy button beside the title", async () => {
   const user = userEvent.setup();
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   mockReads(pathRow({ kind: "directory", coverage: "full", stats: { count: 2, bytes: 1024, modified_at: null }, observed_at: "2026-08-25T10:00:00Z" }));
   renderExplorer({ resource: { id: filesystemID, slug: null, locator: "file:///people/alice", mountedAt: { machine: "devbox", path: "/people/alice" } }, stableHref: `/s/${filesystemID}` });
 
-  const toggle = await screen.findByRole("button", { name: "About beside the contents" });
-  const title = toggle.closest(".location-title-row") as HTMLElement;
+  const refresh = await screen.findByRole("button", { name: "Refresh" });
+  const title = refresh.closest(".location-title-row") as HTMLElement;
   // The breadcrumb and sidebar icon say it is a Filesystem; no badge repeats it.
   expect(title.querySelector("[data-slot=badge]")).toBeNull();
-  expect(within(title).getByRole("button", { name: "Refresh" })).toBeTruthy();
+  // The record has one place, beside the contents, so the title row has nothing that moves it.
+  expect(within(title).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).not.toContain("About beside the contents");
   // The stable link has no row on the page; the copy button beside the title copies it.
   expect(screen.queryByText(/Stable link/)?.closest("details")?.open ?? false).toBe(false);
   const copy = within(title.querySelector(".location-name") as HTMLElement).getByRole("button", { name: "Copy stable link" });
@@ -1213,7 +1221,9 @@ it("shows no cloud account for a Bucket that belongs to none", async () => {
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive", provider: "s3", cloud_account_id: null, aws_profile: null } });
 
   const title = (await screen.findByRole("heading", { level: 1, name: "archive" })).closest(".location-name") as HTMLElement;
-  expect([...title.children].map((child) => child.textContent)).toEqual(["archive", "S3 bucket"]);
+  // The title's Copy path button has no text of its own.
+  expect([...title.children].map((child) => child.textContent)).toEqual(["archive", "S3 bucket", ""]);
+  expect(within(title).getByRole("button", { name: "Copy path" })).toBeTruthy();
   expect(screen.queryByText("Production")).toBeNull();
   expect(fetch.mock.calls.some(([input]) => String(input).includes("/cloud-accounts"))).toBe(false);
 });
@@ -1233,7 +1243,7 @@ it("names an Azure container and its storage account beside the cloud account, a
 
   const title = (await screen.findByRole("heading", { level: 1, name: "photos" })).closest(".location-name") as HTMLElement;
   await within(title).findByText("Production");
-  expect([...title.children].map((child) => child.textContent)).toEqual(["photos", "Azure container", "mediastore", "Production"]);
+  expect([...title.children].map((child) => child.textContent)).toEqual(["photos", "Azure container", "", "mediastore", "Production"]);
   expect(within(title).getByText("mediastore").getAttribute("title")).toBe("Storage account");
   expect(await screen.findByRole("button", { name: "List this folder live" })).toBeTruthy();
 });
@@ -1260,7 +1270,7 @@ it("offers List live beside an attached inventory for an S3 bucket and an Azure 
   expect(screen.queryByRole("button", { name: "List this folder live" })).toBeNull();
 });
 
-it("heads the location with its name and actions, then About with the path's record, then the list", async () => {
+it("heads the location with its name and actions, then the Registered card with the path's record, then the list", async () => {
   const user = userEvent.setup();
   mockReads(pathRow({
     attributes: { owner: "team" },
@@ -1275,29 +1285,31 @@ it("heads the location with its name and actions, then About with the path's rec
   const path = await screen.findByRole("heading", { level: 1, name: "runs" });
   const header = screen.getByRole("region", { name: "Current Filesystem path" });
   const refresh = screen.getByRole("button", { name: "Refresh" });
-  const toggle = screen.getByRole("button", { name: "About beside the contents" });
   const aside = await about();
   const children = screen.getByRole("region", { name: "Files" });
-  for (const part of [path, refresh, toggle]) expect(header.contains(part)).toBe(true);
-  expect(toggle.getAttribute("aria-pressed")).toBe("true");
-  // Below the root the header has no chips, no facts line and no Details.
-  expect(screen.queryByLabelText("Path facts")).toBeNull();
+  for (const part of [path, refresh]) expect(header.contains(part)).toBe(true);
+  expect(screen.queryByRole("button", { name: "About beside the contents" })).toBeNull();
+  // Below the root the header has its one line of figures, and no chips and no Details.
+  expect(within(header).getByLabelText("Path facts").textContent).toMatch(/^— on disk in 2 files · refreshed /);
   expect(header.querySelector(".tag-row")).toBeNull();
   expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByLabelText("Observation status")).toBeNull();
   expect(within(header).getByText("folder").getAttribute("data-slot")).toBe("badge");
 
-  // About holds the record: description, figures, tags, attributes, then Refresh details, closed.
-  expect(aside.getAttribute("aria-label")).toBe("About runs");
-  expect(within(aside).getByRole("heading", { level: 2, name: "About" })).toBeTruthy();
-  const description = within(aside).getByRole("region", { name: "Description" });
-  const facts = within(aside).getByLabelText("Facts");
+  // The card holds the whole record: when it was registered in its head, then the description, tags, attributes, and Refresh details, closed.
+  expect(aside.getAttribute("aria-label")).toBe("Registered: runs");
+  const heading = within(aside).getByRole("heading", { level: 2, name: "Registered" });
+  expect(aside.querySelector(".registered-when")?.textContent).toBe("registered 24 Aug 2026, 07:00 UTC");
+  expect(within(aside).queryByLabelText("Facts")).toBeNull();
+  // The description leads the page, under the title; the card does not repeat it.
+  const description = screen.getByRole("region", { name: "Description" });
+  expect(within(aside).queryByRole("region", { name: "Description" })).toBeNull();
   const tags = within(aside).getByRole("region", { name: /^Tags/ });
   const attributes = within(aside).getByRole("region", { name: /^Attributes/ });
   const details = within(aside).getByText("Refresh details").closest("details")!;
   expect(details.open).toBe(false);
-  for (const [before, after] of [[path, aside], [aside, description], [description, facts], [facts, tags], [tags, attributes], [attributes, details], [aside, children]] as const) {
+  for (const [before, after] of [[path, description], [description, aside], [heading, tags], [tags, attributes], [attributes, details], [aside, children]] as const) {
     expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
 
@@ -1336,10 +1348,11 @@ it("orders Contents on the server, keeping the server's order for the first page
   const { router } = renderExplorer({ search: { view: "contents" } });
   await screen.findByRole("row", { name: /gamma/ });
   expect(names()).toEqual(["Open path gamma", "Open path alpha", "Open path beta"]);
-  expect(requests[0].searchParams.has("sort")).toBe(false);
+  // An inventory sizes the level, so with no order asked the largest come first.
+  expect([requests[0].searchParams.get("sort"), requests[0].searchParams.get("direction")]).toEqual(["size", "desc"]);
 
-  await user.click(screen.getByRole("button", { name: "Sort by on disk, largest first" }));
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "-size", view: "files" }));
+  await user.click(screen.getByRole("button", { name: /^Sort by on disk, smallest first/ }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "size", view: "inside" }));
   cleanup();
 
   requests = mockContentsPages({ "": children(items) });
@@ -1355,6 +1368,16 @@ it("orders Contents on the server, keeping the server's order for the first page
   await screen.findByRole("row", { name: /gamma/ });
   expect(requests[0].searchParams.get("sort")).toBe("size");
   expect(requests[0].searchParams.get("direction")).toBe("desc");
+  cleanup();
+
+  // A live listing has no inventory's sizes, so with no order asked it is by name.
+  requests = mockContentsPages({ "": children(items) });
+  renderExplorer({ search: { view: "contents" } });
+  await screen.findByRole("row", { name: /gamma/ });
+  const before = requests.length;
+  await user.click(await screen.findByRole("button", { name: "List this folder live" }));
+  await waitFor(() => expect(requests.length).toBeGreaterThan(before));
+  expect(requests.at(-1)!.searchParams.has("sort")).toBe(false);
 });
 
 it("shows no bookmark on an unregistered row when registration is unavailable, and keeps a registered row's", async () => {
@@ -1365,7 +1388,7 @@ it("shows no bookmark on an unregistered row when registration is unavailable, a
   const row = await screen.findByRole("row", { name: /logs/ });
   expect(within(row).queryByRole("button", { name: /^Register/ })).toBeNull();
   expect(within(row).getAllByRole("cell")[2].childElementCount).toBe(0);
-  expect(screen.getByRole("button", { name: "Details for reports/" }).querySelector("svg.lucide-bookmark")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Registered: reports/" }).querySelector("svg.lucide-bookmark")).toBeTruthy();
 });
 
 it("shows next-level registered paths as rows and unregistered intermediate folders as navigation", async () => {
@@ -1384,7 +1407,7 @@ it("shows next-level registered paths as rows and unregistered intermediate fold
   const folder = screen.getByRole("link", { name: "Open folder runs" }).closest("li")!;
   const link = within(folder).getByRole("link", { name: "Open folder runs" });
   expect(link.textContent).toBe("runs/");
-  expect(link.getAttribute("href")).toBe("/s/work/runs?view=files");
+  expect(link.getAttribute("href")).toBe("/s/work/runs?view=inside");
   expect(within(folder).getByText("2 registered paths inside")).toBeTruthy();
   expect(within(folder).queryByText(/MiB|KiB|ago/)).toBeNull();
   expect(screen.queryByText("Run logs")).toBeNull();
@@ -1408,7 +1431,7 @@ it("lists Browse rows with the registered-path list's columns, sorts, and tag fi
   expect(within(list).getAllByRole("listitem")[0].textContent).toContain("7");
 
   fireEvent.click(screen.getByRole("button", { name: "Sort by on disk, smallest first" }));
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "size", view: "files" }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: "size", view: "inside" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Filter to lifecycle: durable" }));
   await waitFor(() => expect(router.state.location.search).toEqual({ q: "lifecycle:durable", view: "paths" }));
@@ -1420,7 +1443,7 @@ it("keeps the Bucket's selected inventory when sorting Browse", async () => {
 
   await screen.findByRole("list", { name: "Files list" });
   fireEvent.click(screen.getByRole("button", { name: "Sort by size, smallest first" }));
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ inventory: "inv_1", sort: "size", view: "files" }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ inventory: "inv_1", sort: "size", view: "inside" }));
 });
 
 it("opens a Browse row's details from the row, linking to its location and skipping folders when stepping", async () => {
@@ -1438,7 +1461,7 @@ it("opens a Browse row's details from the row, linking to its location and skipp
   await user.click(within(agent).getByText("Agent checkout"));
   const sheet = await screen.findByRole("dialog");
   expect(within(sheet).getByRole("heading", { name: "agent" })).toBeTruthy();
-  expect(within(sheet).getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/s/work/agent?view=files");
+  expect(within(sheet).getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/s/work/agent?view=inside");
 
   await user.click(within(sheet).getByRole("button", { name: "Next path" }));
   expect(within(sheet).getByRole("heading", { name: "tools" })).toBeTruthy();
@@ -1449,7 +1472,8 @@ it("opens a Browse row's details from the row, linking to its location and skipp
   await user.keyboard("{Escape}");
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Details for work:tools" })));
   // The location header's own Details still opens the location's inspector.
-  expect((await about()).textContent).toContain("Project source");
+  await about();
+  expect(screen.getByRole("region", { name: "Description" }).textContent).toContain("Project source");
   delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
 });
 
@@ -1527,7 +1551,7 @@ it("groups Bucket keys by their next literal component", async () => {
   renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, relativePath: "study/" });
 
   expect(await screen.findByRole("link", { name: "archive:study/attempt.s1/" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Open folder study/noaa/" }).getAttribute("href")).toBe("/s/archive/study/noaa/?view=files");
+  expect(screen.getByRole("link", { name: "Open folder study/noaa/" }).getAttribute("href")).toBe("/s/archive/study/noaa/?view=inside");
 });
 it("treats an empty Bucket component as its own Browse level and copies each row's selector", async () => {
   mockReads(pathRow({ storage_id: bucketID, path: "" }), [
@@ -1673,9 +1697,8 @@ it("reads a Filesystem path live on Refresh when an inventory is in use, and lis
   renderExplorer({ relativePath: "runs", run });
   const below = await screen.findByRole("button", { name: "Refresh" });
   expect(below.getAttribute("title")).toBe("Reads storage live at runs and refreshes the observation of that path and the registered paths under it. It never runs on page load.");
-  // Below the root the header says only what About's figures do not: what Refresh will read.
-  expect(screen.getByText("Not refreshed yet. Refresh reads this path live.").tagName).toBe("P");
-  expect(screen.queryByLabelText("Path facts")).toBeNull();
+  // Below the root the header's line says, of a path not refreshed yet, what Refresh will read.
+  expect(screen.getByLabelText("Path facts").textContent).toBe("Not refreshed yet. Refresh reads this path live.");
   fireEvent.click(below);
   await waitFor(() => expect(bodies).toEqual([{ path: "runs", coverage_requirement: "allow_truncated", from: "live" }]));
 
@@ -1756,8 +1779,8 @@ it("offers a Filesystem on another machine Refresh from its inventory only, and 
   cleanup();
   stubRefresh("runs");
   renderExplorer({ relativePath: "runs", resource });
-  expect(await aboutFacts()).toContain("Refreshed: Not refreshed yet");
-  expect(screen.queryByText(/^Not refreshed yet\./)).toBeNull();
+  expect(await aboutFacts()).toEqual(["Registered: 24 Aug 2026, 07:00 UTC"]);
+  expect(screen.getByLabelText("Path facts").textContent).toBe("Not refreshed yet.");
   expect(factValue("Storage")).toBe("work · Filesystem on workstation");
   expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
 });
@@ -1797,7 +1820,8 @@ it("shows the server's reason when the inventory in use cannot feed a refresh", 
   fireEvent.click(button);
 
   const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toBe(`Refresh failed · INVALID_REQUEST: ${refusal.error.message}`);
+  expect(alert.textContent).toBe(`Refresh failed: ${refusal.error.message}`);
+  expect(alert.querySelector("[data-code]")?.getAttribute("data-code")).toBe("INVALID_REQUEST");
   // The reason sits directly under the title row that holds the button, before the description.
   expect(button.closest(".location-title-row")?.nextElementSibling).toBe(alert);
   expect(screen.queryByText(/Registered paths:/)).toBeNull();
@@ -1874,8 +1898,8 @@ it("opens a folder and a registered file in Browse, and leaves an unregistered f
   renderExplorer({ search: { view: "contents" } });
 
   await screen.findByRole("row", { name: /errors\.jsonl/ });
-  expect(screen.getByRole("link", { name: "Open path reports" }).getAttribute("href")).toBe("/s/work/reports?view=files");
-  expect(screen.getByRole("link", { name: "Open path notes.md" }).getAttribute("href")).toBe("/s/work/notes.md?view=files");
+  expect(screen.getByRole("link", { name: "Open path reports" }).getAttribute("href")).toBe("/s/work/reports?view=inside");
+  expect(screen.getByRole("link", { name: "Open path notes.md" }).getAttribute("href")).toBe("/s/work/notes.md?view=inside");
   expect(screen.queryByRole("link", { name: "Open path errors.jsonl" })).toBeNull();
   expect(screen.getByText("errors.jsonl")).toBeTruthy();
 });
@@ -2100,7 +2124,7 @@ it("offers no live listing for a Filesystem on another machine and says why", as
   expect(screen.queryByRole("button", { name: "List this folder live" })).toBeNull();
 });
 
-it("counts the registered paths under a registered folder, and links them, as an unregistered folder's", async () => {
+it("asks no count of the registered paths under a registered folder: no row has a request of its own", async () => {
   const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" };
   const asked: unknown[] = [];
   stubFetch(vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -2118,10 +2142,8 @@ it("counts the registered paths under a registered folder, and links them, as an
   renderExplorer({ search: { view: "contents" } });
 
   const reports = await screen.findByRole("row", { name: /reports/ });
-  const link = await within(reports).findByRole("link", { name: "4 registered" });
-  expect(link.getAttribute("href")).toBe("/s/work/reports?view=paths");
-  // A file has nothing under it, so nothing is asked for it.
-  expect(asked).toEqual([{ storage_ids: [expect.any(String)], under_path: "reports", strictly_under: true }]);
+  expect(within(reports).queryByRole("link", { name: /registered$/ })).toBeNull();
+  expect(asked).toEqual([]);
 });
 
 it("keeps registered paths the listing did not return as Record only rows once the level is loaded", async () => {
@@ -2139,8 +2161,8 @@ it("keeps registered paths the listing did not return as Record only rows once t
 
   const gone = await screen.findByRole("row", { name: /gone/ });
   expect(within(gone).getByText("Record only")).toBeTruthy();
-  expect(within(gone).getByRole("link", { name: "Open path gone" }).getAttribute("href")).toBe("/s/work/gone?view=files");
-  expect(within(gone).getAllByRole("button", { name: "Details for gone" })[0].querySelector("svg.lucide-bookmark")).toBeTruthy();
+  expect(within(gone).getByRole("link", { name: "Open path gone" }).getAttribute("href")).toBe("/s/work/gone?view=inside");
+  expect(within(gone).getByRole("button", { name: "Registered: gone" }).querySelector("svg.lucide-bookmark")).toBeTruthy();
   // A folder that only leads to a registered path is kept too, with no bookmark of its own.
   const deep = screen.getByRole("row", { name: /deep/ });
   expect(within(deep).getByRole("link", { name: "1 registered" }).getAttribute("href")).toBe("/s/work/deep?view=paths");
@@ -2312,7 +2334,7 @@ it("shows at a nested Filesystem's root the tags of the folder it is in, and add
   expect(within(panel).queryByText("team")).toBeNull();
   expect(within(panel).getByText("project")).toBeTruthy();
   expect(within(panel).getByText("varve.kind")).toBeTruthy();
-  // A screen reader is given this root's value with the words: nothing of it is hidden or relabelled.
+  // A screen reader is given this root's value with the words: nothing of it is hidden or relabeled.
   const differs = within(panel).getByText("differs here");
   expect(differs.textContent).toBe("differs here (here: bo)");
   expect(differs.closest("[aria-hidden]") ?? differs.querySelector("[aria-hidden], [aria-label]")).toBeNull();
@@ -2755,7 +2777,7 @@ it("explains a file opened as contents instead of showing the server error", asy
       expect(await screen.findByText("The last refresh found a file here, so it has no contents to list.")).toBeTruthy();
       expect(screen.queryByText(/not a container|INVALID_PATH/)).toBeNull();
     } else {
-      expect(await screen.findByText("INVALID_PATH:")).toBeTruthy();
+      expect(await screen.findByTitle("INVALID_PATH")).toBeTruthy();
       expect(screen.getByText(/selected path does not exist/)).toBeTruthy();
       expect(screen.queryByText(/no contents to list/)).toBeNull();
     }
@@ -3135,21 +3157,21 @@ it("states space on disk beside the size of a listed file and of a registered fo
   renderExplorer({ search: { view: "contents" } });
 
   const row = await screen.findByRole("row", { name: /one-byte\.dat/ });
-  expect(row.querySelector(".contents-number [title]")?.getAttribute("title")).toBe("From listing · On disk: 4.0 KiB · Apparent size: 1 B");
+  expect(row.querySelector(".contents-number [title]")?.getAttribute("title")).toBe("From the listing · On disk: 4.0 KiB · Apparent size: 1 B");
   await user.click(within(row).getByRole("button", { name: "Details for one-byte.dat" }));
   const listed = within(await screen.findByRole("dialog")).getByLabelText("Listed facts");
-  expect(within(listed).getByText("On disk").parentElement?.textContent).toBe("On disk4.0 KiB From listing");
+  expect(within(listed).getByText("On disk").parentElement?.textContent).toBe("On disk4.0 KiB From the listing");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-  // A root's figures are its header line's; its About keeps when it was registered.
-  const facts = within(await about()).getByLabelText("Facts");
-  expect(within(facts).queryByText("On disk")).toBeNull();
-  expect(within(facts).getByText("Registered")).toBeTruthy();
+  // A root's figures are its header line's; its Registered card keeps when it was registered.
+  const card = await about();
+  expect(within(card).queryByText("On disk")).toBeNull();
+  expect(card.querySelector(".registered-when")?.textContent).toMatch(/^registered \d/);
   expect(screen.getByRole("region", { name: "Current Filesystem path" }).textContent).toContain("12 KiB");
 });
 
-it("shows a listed Filesystem entry's two sizes in its Size cell, labelled, and a dash for space on disk it does not know", async () => {
+it("shows a listed Filesystem entry's two sizes in its Size cell, labeled, and a dash for space on disk it does not know", async () => {
   stubFetch(vi.fn(async (input: string | URL | Request) => {
     const url = new URL(String(input), "http://varve.test");
     if (url.pathname.includes("/children")) {
@@ -3167,7 +3189,7 @@ it("shows a listed Filesystem entry's two sizes in its Size cell, labelled, and 
   expect(file[3].textContent).toBe("4.0 KiB");
   const folder = within(screen.getByRole("row", { name: /reports/ })).getAllByRole("cell");
   expect(folder[3].textContent).toBe("—");
-  expect(folder[3].querySelector("[title]")?.getAttribute("title")).toBe("From the inventory · On disk: unavailable · Apparent size: 2.0 KiB");
+  expect(folder[3].querySelector("[title]")?.getAttribute("title")).toBe("From the listing · On disk: unavailable · Apparent size: 2.0 KiB");
 });
 
 it("shows a listed Filesystem folder's known space on disk when its length is unknown", async () => {

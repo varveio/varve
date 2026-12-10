@@ -1,7 +1,7 @@
 output_formats:
   - name: table
     help: |-
-      For people, and the default: a table for a list, labelled
+      For people, and the default: a table for a list, labeled
       lines for one thing, one line for a write.
   - name: wide
     help: A list's table with more columns.

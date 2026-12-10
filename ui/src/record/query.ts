@@ -448,3 +448,16 @@ export function utf16Offset(text: string, codePoint: number) {
   return Math.min(at, text.length);
 }
 
+
+/**
+ * syntaxHint rewrites a query that compares as other languages do, `key=value`, `key == value` or
+ * `size > 50GiB`, into this one's `key:value` and `size:>50GiB`; undefined where it has none of
+ * those. Such a query is valid, as words to look for, so nothing refuses it: an empty result
+ * offers the rewrite.
+ */
+export function syntaxHint(query: string): string | undefined {
+  const rewritten = query
+    .replace(/(^|\s)([A-Za-z@][\w.@-]*)\s*={1,2}\s*("[^"]*"|[^\s"]+)/g, "$1$2:$3")
+    .replace(/(^|\s)([A-Za-z@][\w.@-]*)\s*(>=|<=|>|<)\s*([^\s"]+)/g, "$1$2:$3$4");
+  return rewritten === query ? undefined : rewritten;
+}

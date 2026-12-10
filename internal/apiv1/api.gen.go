@@ -1509,6 +1509,51 @@ func (e UsageView) Valid() bool {
 	}
 }
 
+// Defines values for PathQueryGroupFiguresParam.
+const (
+	PathQueryGroupFiguresParamAll    PathQueryGroupFiguresParam = "all"
+	PathQueryGroupFiguresParamRecord PathQueryGroupFiguresParam = "record"
+)
+
+// Valid indicates whether the value is a known member of the PathQueryGroupFiguresParam enum.
+func (e PathQueryGroupFiguresParam) Valid() bool {
+	switch e {
+	case PathQueryGroupFiguresParamAll:
+		return true
+	case PathQueryGroupFiguresParamRecord:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PathQueryGroupSortParam.
+const (
+	PathQueryGroupSortParamFileSize PathQueryGroupSortParam = "file_size"
+	PathQueryGroupSortParamFiles    PathQueryGroupSortParam = "files"
+	PathQueryGroupSortParamOnDisk   PathQueryGroupSortParam = "on_disk"
+	PathQueryGroupSortParamPaths    PathQueryGroupSortParam = "paths"
+	PathQueryGroupSortParamSize     PathQueryGroupSortParam = "size"
+)
+
+// Valid indicates whether the value is a known member of the PathQueryGroupSortParam enum.
+func (e PathQueryGroupSortParam) Valid() bool {
+	switch e {
+	case PathQueryGroupSortParamFileSize:
+		return true
+	case PathQueryGroupSortParamFiles:
+		return true
+	case PathQueryGroupSortParamOnDisk:
+		return true
+	case PathQueryGroupSortParamPaths:
+		return true
+	case PathQueryGroupSortParamSize:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TagValueBasisParam.
 const (
 	TagValueBasisParamEffective TagValueBasisParam = "effective"
@@ -1587,6 +1632,75 @@ func (e GetMachineUsageParamsResolution) Valid() bool {
 	case GetMachineUsageParamsResolutionWeek:
 		return true
 	case GetMachineUsageParamsResolutionYear:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryPathsGetParamsInclude.
+const (
+	QueryPathsGetParamsIncludeAttributeKeys QueryPathsGetParamsInclude = "attribute_keys"
+	QueryPathsGetParamsIncludeGroups        QueryPathsGetParamsInclude = "groups"
+	QueryPathsGetParamsIncludeItems         QueryPathsGetParamsInclude = "items"
+	QueryPathsGetParamsIncludeSummary       QueryPathsGetParamsInclude = "summary"
+)
+
+// Valid indicates whether the value is a known member of the QueryPathsGetParamsInclude enum.
+func (e QueryPathsGetParamsInclude) Valid() bool {
+	switch e {
+	case QueryPathsGetParamsIncludeAttributeKeys:
+		return true
+	case QueryPathsGetParamsIncludeGroups:
+		return true
+	case QueryPathsGetParamsIncludeItems:
+		return true
+	case QueryPathsGetParamsIncludeSummary:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryPathsGetParamsGroupSort.
+const (
+	QueryPathsGetParamsGroupSortFileSize QueryPathsGetParamsGroupSort = "file_size"
+	QueryPathsGetParamsGroupSortFiles    QueryPathsGetParamsGroupSort = "files"
+	QueryPathsGetParamsGroupSortOnDisk   QueryPathsGetParamsGroupSort = "on_disk"
+	QueryPathsGetParamsGroupSortPaths    QueryPathsGetParamsGroupSort = "paths"
+	QueryPathsGetParamsGroupSortSize     QueryPathsGetParamsGroupSort = "size"
+)
+
+// Valid indicates whether the value is a known member of the QueryPathsGetParamsGroupSort enum.
+func (e QueryPathsGetParamsGroupSort) Valid() bool {
+	switch e {
+	case QueryPathsGetParamsGroupSortFileSize:
+		return true
+	case QueryPathsGetParamsGroupSortFiles:
+		return true
+	case QueryPathsGetParamsGroupSortOnDisk:
+		return true
+	case QueryPathsGetParamsGroupSortPaths:
+		return true
+	case QueryPathsGetParamsGroupSortSize:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryPathsGetParamsGroupFigures.
+const (
+	QueryPathsGetParamsGroupFiguresAll    QueryPathsGetParamsGroupFigures = "all"
+	QueryPathsGetParamsGroupFiguresRecord QueryPathsGetParamsGroupFigures = "record"
+)
+
+// Valid indicates whether the value is a known member of the QueryPathsGetParamsGroupFigures enum.
+func (e QueryPathsGetParamsGroupFigures) Valid() bool {
+	switch e {
+	case QueryPathsGetParamsGroupFiguresAll:
+		return true
+	case QueryPathsGetParamsGroupFiguresRecord:
 		return true
 	default:
 		return false
@@ -2243,7 +2357,7 @@ type ErrorBody struct {
 	// | `STORAGE_NOT_EMPTY` | 409 | Removing without `force` a storage that has registered paths that count, as `removeStorage` says, or inventories | `storage_id`, `path_count`, `inventory_count` |
 	// | `NOT_A_MOUNT` | 409 | A Filesystem's place must be the top of a mount, and the folder is not | `path`, `mount_path`, `path_in_mount` |
 	// | `MARKER_CONFLICT` | 409 | What is, or is not, at the top of a mount does not allow adding a Filesystem there, moving one there or writing its marker; `addStorage` lists the reasons | `reason`, `marker_path`, `marker_id` (null when the file holds no ID or is not there), `found_path`; for `recorded_elsewhere` and `other_machine` also `storage_id`, `slug` (null for a Filesystem that has none), `machine_id`, `recorded_path` of the Filesystem the marker names; for `missing` also `storage_id`, `slug` of the Filesystem that requires it |
-	// | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialled (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
+	// | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
 	// | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
 	// | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 	// | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
@@ -2305,7 +2419,7 @@ type ErrorBody struct {
 // | `STORAGE_NOT_EMPTY` | 409 | Removing without `force` a storage that has registered paths that count, as `removeStorage` says, or inventories | `storage_id`, `path_count`, `inventory_count` |
 // | `NOT_A_MOUNT` | 409 | A Filesystem's place must be the top of a mount, and the folder is not | `path`, `mount_path`, `path_in_mount` |
 // | `MARKER_CONFLICT` | 409 | What is, or is not, at the top of a mount does not allow adding a Filesystem there, moving one there or writing its marker; `addStorage` lists the reasons | `reason`, `marker_path`, `marker_id` (null when the file holds no ID or is not there), `found_path`; for `recorded_elsewhere` and `other_machine` also `storage_id`, `slug` (null for a Filesystem that has none), `machine_id`, `recorded_path` of the Filesystem the marker names; for `missing` also `storage_id`, `slug` of the Filesystem that requires it |
-// | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialled (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
+// | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
 // | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
 // | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 // | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
@@ -2447,7 +2561,7 @@ type FilePatternSummary struct {
 	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
 	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
 
-	// Path The path summarised; empty for the root.
+	// Path The path summarized; empty for the root.
 	Path string `json:"path"`
 
 	// Rows The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getFilePatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`.
@@ -2483,7 +2597,7 @@ type FilePatternSummaryBranch struct {
 	// Covered The folder's files that are in the summary's `rows`, added up, or in the one row that is counted where the summary's `abstained` is true (`FilePatternSummary.uncovered_branches`), as `subtree` counts them: `size_bytes` is their length on every storage, and `allocated_bytes` their space on disk on a Filesystem and null on a Bucket. The share of the folder that the rows hold is its `size_bytes` of `subtree.size_bytes` on a Bucket, and its `allocated_bytes` of `subtree.allocated_bytes` on a Filesystem (`FilePatternSummary`, *Which size*); it is given as the figures and not as a share, as the coverage of the path is (`FilePatternSummary.covered`), so that nothing is rounded on the wire.
 	Covered Measure `json:"covered"`
 
-	// Name Its name, without a `/`, as `FilePatternSummaryFolder.name` is: the summary's `path`, the name and a `/` are its path inside the storage, which is the path to summarise to see its layout.
+	// Name Its name, without a `/`, as `FilePatternSummaryFolder.name` is: the summary's `path`, the name and a `/` are its path inside the storage, which is the path to summarize to see its layout.
 	Name string `json:"name"`
 
 	// Subtree Every file under the folder, as `FilePatternSummaryFolder.subtree` is. Its size, `size_bytes` on a Bucket and `allocated_bytes` on a Filesystem (`FilePatternSummary`, *Which size*), is never null here: a folder is given only where the sizes are known.
@@ -2503,7 +2617,7 @@ type FilePatternSummaryDescriptor struct {
 	// Name The name the files have, without a folder and as it is spelled (`README.md`).
 	Name string `json:"name"`
 
-	// Nearest The path of the one nearest the path summarised, relative to it: the one with the fewest `/`, and of two such the one that sorts first. Null where that path cannot be given here (`FilePatternSummaryFile.path`).
+	// Nearest The path of the one nearest the path summarized, relative to it: the one with the fewest `/`, and of two such the one that sorts first. Null where that path cannot be given here (`FilePatternSummaryFile.path`).
 	Nearest *string `json:"nearest"`
 }
 
@@ -2683,7 +2797,7 @@ type FilePatternSummaryFields struct {
 	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
 	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
 
-	// Path The path summarised; empty for the root.
+	// Path The path summarized; empty for the root.
 	Path string `json:"path"`
 
 	// Rows The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getFilePatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`.
@@ -3368,7 +3482,7 @@ type MachineUsage struct {
 	// ObservedFrom The one of `inputs` that supplies `observed_at`, for an empty scope as for any other. Among inputs whose listings ended at the same earliest time it is the one with the smallest `storage_id`, then the smallest `inventory_id`, comparing bytes.
 	ObservedFrom FilesystemInventory `json:"observed_from"`
 
-	// PanelPath The path the panels summarise: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
+	// PanelPath The path the panels summarize: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
 	PanelPath *string `json:"panel_path,omitempty"`
 
 	// Path The absolute folder on the machine. Paths in this usage are absolute machine paths.
@@ -4330,10 +4444,10 @@ type PathUsage struct {
 	// ObservedAt When the listing ended.
 	ObservedAt Timestamp `json:"observed_at"`
 
-	// PanelPath The path the panels summarise: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
+	// PanelPath The path the panels summarize: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
 	PanelPath *string `json:"panel_path,omitempty"`
 
-	// Path The folder or key prefix summarised; empty for the root.
+	// Path The folder or key prefix summarized; empty for the root.
 	Path string `json:"path"`
 
 	// Pricing The prices every cost of this usage was worked out with. It is given once, here, and not on each cost, because a price line belongs to the Bucket and not to a set of its objects: every cost of one usage report has the same. Null for a Filesystem, and for a Bucket that has no price line (`StoragePricing`), where no cost of the usage has an amount.
@@ -4487,10 +4601,10 @@ type PathUsageFields struct {
 	// ObservedAt When the listing ended.
 	ObservedAt Timestamp `json:"observed_at"`
 
-	// PanelPath The path the panels summarise: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
+	// PanelPath The path the panels summarize: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
 	PanelPath *string `json:"panel_path,omitempty"`
 
-	// Path The folder or key prefix summarised; empty for the root.
+	// Path The folder or key prefix summarized; empty for the root.
 	Path string `json:"path"`
 
 	// Pricing The prices every cost of this usage was worked out with. It is given once, here, and not on each cost, because a price line belongs to the Bucket and not to a set of its objects: every cost of one usage report has the same. Null for a Filesystem, and for a Bucket that has no price line (`StoragePricing`), where no cost of the usage has an amount.
@@ -4651,7 +4765,7 @@ type RecordStatus struct {
 		RunningInventoryCount int64 `json:"running_inventory_count"`
 	} `json:"activity"`
 
-	// Conventions Present only when requested, and left out, with `conventions_error` in its place, when the read that makes it failed. Prefer described registered directories or prefixes, nearest first, then by storage and path. Include at most one labelled shared example with evidence. Label a broader sample explicitly when there is no local match. Do not suggest placement for ambiguous or conflicting mappings or privilege particular tag keys. Fetch one extra candidate to determine more.
+	// Conventions Present only when requested, and left out, with `conventions_error` in its place, when the read that makes it failed. Prefer described registered directories or prefixes, nearest first, then by storage and path. Include at most one labeled shared example with evidence. Label a broader sample explicitly when there is no local match. Do not suggest placement for ambiguous or conflicting mappings or privilege particular tag keys. Fetch one extra candidate to determine more.
 	Conventions *struct {
 		Items []struct {
 			// Description Direct description capped at 256 UTF-8 bytes.
@@ -5162,16 +5276,16 @@ type StoragePricing struct {
 	// Dimensions Every other setting the provider prices by, as words: a GCS Bucket's location type, an Azure container's account kind and redundancy. Empty for S3.
 	Dimensions map[string]string `json:"dimensions"`
 
-	// PriceBasis `provider` when this is the list of the Bucket's own provider, at the location used for the estimate; the lists of Cloudflare R2 and of Backblaze B2 are so. `assumed` when the Bucket is at an endpoint the server does not recognise: the list is then Amazon S3's for us-east-1, taken because nobody can tell that service's prices, and what the service charges may differ. `assumed` also at an endpoint of Tigris: the tariff is then Global / Single-Region, taken because the Bucket's placement is not recorded, and its actual placement may cost more.
+	// PriceBasis `provider` when this is the list of the Bucket's own provider, at the location used for the estimate; the lists of Cloudflare R2 and of Backblaze B2 are so. `assumed` when the Bucket is at an endpoint the server does not recognize: the list is then Amazon S3's for us-east-1, taken because nobody can tell that service's prices, and what the service charges may differ. `assumed` also at an endpoint of Tigris: the tariff is then Global / Single-Region, taken because the Bucket's placement is not recorded, and its actual placement may cost more.
 	PriceBasis PriceBasis `json:"price_basis"`
 
 	// RatesAsOf The day the table was fetched from the provider's price list, as `YYYY-MM-DD`. It is a day and not a time, so it is not a `Timestamp`.
 	RatesAsOf openapi_types.Date `json:"rates_as_of"`
 
-	// Region The provider's region or location the prices are for. For a Bucket at an endpoint of its own it is not taken from the Bucket's `region`; at an endpoint the server does not recognise it is `us-east-1`. A table that has no regions, as those of Cloudflare R2, of Backblaze B2 and of Tigris have none, gives `global`.
+	// Region The provider's region or location the prices are for. For a Bucket at an endpoint of its own it is not taken from the Bucket's `region`; at an endpoint the server does not recognize it is `us-east-1`. A table that has no regions, as those of Cloudflare R2, of Backblaze B2 and of Tigris have none, gives `global`.
 	Region string `json:"region"`
 
-	// Service The price table read: `aws-s3`, `gcp-gcs` or `azure-blob`; for an S3 Bucket at an endpoint the server recognises, `cloudflare-r2`, `backblaze-b2` or `tigris`.
+	// Service The price table read: `aws-s3`, `gcp-gcs` or `azure-blob`; for an S3 Bucket at an endpoint the server recognizes, `cloudflare-r2`, `backblaze-b2` or `tigris`.
 	Service string `json:"service"`
 }
 
@@ -5714,7 +5828,7 @@ type UsageParts struct {
 	// MedianBytes An estimate of the median file's size. Null and 0 as for `largest_one_percent_size_bytes`.
 	MedianBytes *int64 `json:"median_bytes,omitempty"`
 
-	// PanelPath The path the panels summarise: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
+	// PanelPath The path the panels summarize: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
 	PanelPath *string `json:"panel_path,omitempty"`
 
 	// SizeBands The files by size, one row for each band, in the order of `UsageSizeBand`.
@@ -5986,6 +6100,62 @@ type PathDirectionParam = Direction
 // PathParam defines model for PathParam.
 type PathParam = string
 
+// PathQueryGroupAttributesParam defines model for PathQueryGroupAttributesParam.
+type PathQueryGroupAttributesParam = []Key
+
+// PathQueryGroupByParam defines model for PathQueryGroupByParam.
+type PathQueryGroupByParam = []Key
+
+// PathQueryGroupColumnsParam A tag or attribute key: lowercase letters, digits, `.`, `_` and `-`, starting with a letter or digit. Keys that begin `varve.` are written by Varve itself; a request that sets or removes one is refused with `INVALID_KEY`. Reading, filtering and grouping by one is allowed.
+//
+// Example: git.commit
+type PathQueryGroupColumnsParam = Key
+
+// PathQueryGroupFiguresParam defines model for PathQueryGroupFiguresParam.
+type PathQueryGroupFiguresParam string
+
+// PathQueryGroupLimitParam defines model for PathQueryGroupLimitParam.
+type PathQueryGroupLimitParam = int
+
+// PathQueryGroupSortParam defines model for PathQueryGroupSortParam.
+type PathQueryGroupSortParam string
+
+// PathQueryGroupUnfilteredKeysParam defines model for PathQueryGroupUnfilteredKeysParam.
+type PathQueryGroupUnfilteredKeysParam = bool
+
+// PathQueryIncludeParam defines model for PathQueryIncludeParam.
+type PathQueryIncludeParam = []string
+
+// PathQueryItemAttributesParam defines model for PathQueryItemAttributesParam.
+type PathQueryItemAttributesParam = []Key
+
+// PathQueryMachineParam A machine's ID. It never changes. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+//
+// Example: mch_d6jc2rofctc5g3p2m7f0
+type PathQueryMachineParam = MachineID
+
+// PathQueryMachinePathParam defines model for PathQueryMachinePathParam.
+type PathQueryMachinePathParam = string
+
+// PathQueryQueryParam defines model for PathQueryQueryParam.
+type PathQueryQueryParam = string
+
+// PathQuerySortParam What to order paths by: a field as `PathFilter.query` names it. One
+// of `path`, `size`, `file_size`, `on_disk`, `files`, `modified`,
+// `registered`, `refreshed`; or, experimental, `KEY` for a tag's
+// effective value and `@KEY` for an attribute.
+//
+// The full rules are in spec/api/schemas/PathSort.md, beside this file.
+//
+// Example: size
+type PathQuerySortParam = PathSort
+
+// PathQueryStorageIDsParam defines model for PathQueryStorageIDsParam.
+type PathQueryStorageIDsParam = []StorageID
+
+// PathQueryStrictlyUnderParam defines model for PathQueryStrictlyUnderParam.
+type PathQueryStrictlyUnderParam = bool
+
 // PathSortParam Experimental. What `listPaths` orders paths by: a `PathSort` built-in word, ordering as it does, or one of two more; a tag or attribute reference is not taken here. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
 //
 // Example: size
@@ -6137,6 +6307,76 @@ type GetMachineUsageParams struct {
 
 // GetMachineUsageParamsResolution defines parameters for GetMachineUsage.
 type GetMachineUsageParamsResolution string
+
+// QueryPathsGetParams defines parameters for QueryPathsGet.
+type QueryPathsGetParams struct {
+	// StorageIds `PathFilter.storage_ids`, comma-separated.
+	StorageIds *PathQueryStorageIDsParam `form:"storage_ids,omitempty" json:"storage_ids,omitempty"`
+
+	// UnderPath Only paths at or under this one. It matches whole components in a Filesystem and in a Bucket (`atlas` never matches `atlas-old`), and in a Bucket a path that ends in `/` matches every key that begins with it. This selects; it is not the *above* rule of spec/api/wire-rules.md.
+	UnderPath *UnderPathParam `form:"under_path,omitempty" json:"under_path,omitempty"`
+
+	// StrictlyUnder `PathFilter.strictly_under`.
+	StrictlyUnder *PathQueryStrictlyUnderParam `form:"strictly_under,omitempty" json:"strictly_under,omitempty"`
+
+	// Machine `MachineScope.id` of `PathFilter.machine`.
+	Machine *PathQueryMachineParam `form:"machine,omitempty" json:"machine,omitempty"`
+
+	// MachinePath `MachineScope.path` of `PathFilter.machine`, with `machine`.
+	MachinePath *PathQueryMachinePathParam `form:"machine_path,omitempty" json:"machine_path,omitempty"`
+
+	// IncludeVarve Count Varve's own paths as well, which brings in the `varve.` keys they carry. spec/api/wire-rules.md says which paths those are.
+	IncludeVarve *IncludeVarveParam `form:"include_varve,omitempty" json:"include_varve,omitempty"`
+
+	// Query `PathFilter.query`.
+	Query *PathQueryQueryParam `form:"query,omitempty" json:"query,omitempty"`
+
+	// Include `PathQuery.include`, comma-separated.
+	Include *PathQueryIncludeParam `form:"include,omitempty" json:"include,omitempty"`
+
+	// Sort `PathQuery.sort`.
+	Sort *PathQuerySortParam `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// ItemAttributes `PathQuery.item_attributes`, comma-separated; empty for none.
+	ItemAttributes *PathQueryItemAttributesParam `form:"item_attributes,omitempty" json:"item_attributes,omitempty"`
+	Direction      *DirectionParam               `form:"direction,omitempty" json:"direction,omitempty"`
+
+	// Limit The most items to return.
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the page before, with the same request otherwise.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// GroupBy `PathQuery.group_by`, comma-separated.
+	GroupBy *PathQueryGroupByParam `form:"group_by,omitempty" json:"group_by,omitempty"`
+
+	// GroupSort `PathQuery.group_sort`.
+	GroupSort *QueryPathsGetParamsGroupSort `form:"group_sort,omitempty" json:"group_sort,omitempty"`
+
+	// GroupLimit `PathQuery.group_limit`.
+	GroupLimit *PathQueryGroupLimitParam `form:"group_limit,omitempty" json:"group_limit,omitempty"`
+
+	// GroupUnfilteredKeys `PathQuery.group_unfiltered_keys`.
+	GroupUnfilteredKeys *PathQueryGroupUnfilteredKeysParam `form:"group_unfiltered_keys,omitempty" json:"group_unfiltered_keys,omitempty"`
+
+	// GroupAttributes `PathQuery.group_attributes`, comma-separated.
+	GroupAttributes *PathQueryGroupAttributesParam `form:"group_attributes,omitempty" json:"group_attributes,omitempty"`
+
+	// GroupFigures `PathQuery.group_figures`.
+	GroupFigures *QueryPathsGetParamsGroupFigures `form:"group_figures,omitempty" json:"group_figures,omitempty"`
+
+	// GroupColumns `PathQuery.group_columns`.
+	GroupColumns *PathQueryGroupColumnsParam `form:"group_columns,omitempty" json:"group_columns,omitempty"`
+}
+
+// QueryPathsGetParamsInclude defines parameters for QueryPathsGet.
+type QueryPathsGetParamsInclude string
+
+// QueryPathsGetParamsGroupSort defines parameters for QueryPathsGet.
+type QueryPathsGetParamsGroupSort string
+
+// QueryPathsGetParamsGroupFigures defines parameters for QueryPathsGet.
+type QueryPathsGetParamsGroupFigures string
 
 // ListPublicBucketEntriesParams defines parameters for ListPublicBucketEntries.
 type ListPublicBucketEntriesParams struct {
@@ -7292,6 +7532,13 @@ type ClientInterface interface {
 	// Corresponds with GET /machines/{machine}/usage (the `GetMachineUsage` operationId).
 	GetMachineUsage(ctx context.Context, machine MachineOrOwnParam, params *GetMachineUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// QueryPathsGet Search and group registered paths, asked in the query string
+	//
+	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is comma-separated, and an empty value is an empty list. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+	//
+	// Corresponds with GET /paths (the `QueryPathsGet` operationId).
+	QueryPathsGet(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// QueryPathsWithBody Search and group registered paths
 	//
 	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations or inventories in use. Reading a remote inventory can bill the account that hosts it.
@@ -7570,7 +7817,7 @@ type ClientInterface interface {
 	// WriteStorageMarkerWithBody Write a Filesystem marker on disk
 	//
 	// Varve creates `.varveio-fs` at the top of a local Filesystem's mount.
-	// The marker holds the Filesystem ID, so Varve can recognise the disk when
+	// The marker holds the Filesystem ID, so Varve can recognize the disk when
 	// it mounts again.
 	//
 	// Varve leaves any existing marker in place. Once the call succeeds, the
@@ -7587,7 +7834,7 @@ type ClientInterface interface {
 	// WriteStorageMarker Write a Filesystem marker on disk
 	//
 	// Varve creates `.varveio-fs` at the top of a local Filesystem's mount.
-	// The marker holds the Filesystem ID, so Varve can recognise the disk when
+	// The marker holds the Filesystem ID, so Varve can recognize the disk when
 	// it mounts again.
 	//
 	// Varve leaves any existing marker in place. Once the call succeeds, the
@@ -8201,6 +8448,23 @@ func (c *Client) GetMachineUsage(ctx context.Context, machine MachineOrOwnParam,
 	return c.Client.Do(req)
 }
 
+// QueryPathsGet Search and group registered paths, asked in the query string
+//
+// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is comma-separated, and an empty value is an empty list. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+//
+// Corresponds with GET /paths (the `QueryPathsGet` operationId).
+func (c *Client) QueryPathsGet(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewQueryPathsGetRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // QueryPathsWithBody Search and group registered paths
 //
 // Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations or inventories in use. Reading a remote inventory can bill the account that hosts it.
@@ -8689,7 +8953,7 @@ func (c *Client) ImportInventory(ctx context.Context, storage StorageParam, body
 // WriteStorageMarkerWithBody Write a Filesystem marker on disk
 //
 // Varve creates `.varveio-fs` at the top of a local Filesystem's mount.
-// The marker holds the Filesystem ID, so Varve can recognise the disk when
+// The marker holds the Filesystem ID, so Varve can recognize the disk when
 // it mounts again.
 //
 // Varve leaves any existing marker in place. Once the call succeeds, the
@@ -8716,7 +8980,7 @@ func (c *Client) WriteStorageMarkerWithBody(ctx context.Context, storage Storage
 // WriteStorageMarker Write a Filesystem marker on disk
 //
 // Varve creates `.varveio-fs` at the top of a local Filesystem's mount.
-// The marker holds the Filesystem ID, so Varve can recognise the disk when
+// The marker holds the Filesystem ID, so Varve can recognize the disk when
 // it mounts again.
 //
 // Varve leaves any existing marker in place. Once the call succeeds, the
@@ -9930,6 +10194,288 @@ func NewGetMachineUsageRequest(server string, machine MachineOrOwnParam, params 
 		if params.Resolution != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resolution", *params.Resolution, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewQueryPathsGetRequest constructs an http.Request for the QueryPathsGet method
+func NewQueryPathsGetRequest(server string, params *QueryPathsGetParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/paths"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.StorageIds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "storage_ids", *params.StorageIds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.UnderPath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "under_path", *params.UnderPath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.StrictlyUnder != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "strictly_under", *params.StrictlyUnder, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Machine != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "machine", *params.Machine, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MachinePath != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "machine_path", *params.MachinePath, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.IncludeVarve != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include_varve", *params.IncludeVarve, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Query != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "query", *params.Query, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Include != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Sort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "sort", *params.Sort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ItemAttributes != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "item_attributes", *params.ItemAttributes, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Direction != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "direction", *params.Direction, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupBy != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "group_by", *params.GroupBy, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupSort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group_sort", *params.GroupSort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupLimit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group_limit", *params.GroupLimit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupUnfilteredKeys != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group_unfiltered_keys", *params.GroupUnfilteredKeys, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupAttributes != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "group_attributes", *params.GroupAttributes, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupFigures != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group_figures", *params.GroupFigures, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GroupColumns != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group_columns", *params.GroupColumns, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -12300,6 +12846,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /machines/{machine}/usage (the `GetMachineUsage` operationId).
 	GetMachineUsageWithResponse(ctx context.Context, machine MachineOrOwnParam, params *GetMachineUsageParams, reqEditors ...RequestEditorFn) (*GetMachineUsageResponse, error)
 
+	// QueryPathsGetWithResponse Search and group registered paths, asked in the query string
+	//
+	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is comma-separated, and an empty value is an empty list. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /paths (the `QueryPathsGet` operationId).
+	QueryPathsGetWithResponse(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*QueryPathsGetResponse, error)
+
 	// QueryPathsWithBodyWithResponse Search and group registered paths
 	//
 	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations or inventories in use. Reading a remote inventory can bill the account that hosts it.
@@ -12596,7 +13151,7 @@ type ClientWithResponsesInterface interface {
 	// WriteStorageMarkerWithBodyWithResponse Write a Filesystem marker on disk
 	//
 	// Varve creates `.varveio-fs` at the top of a local Filesystem's mount.
-	// The marker holds the Filesystem ID, so Varve can recognise the disk when
+	// The marker holds the Filesystem ID, so Varve can recognize the disk when
 	// it mounts again.
 	//
 	// Varve leaves any existing marker in place. Once the call succeeds, the
@@ -12613,7 +13168,7 @@ type ClientWithResponsesInterface interface {
 	// WriteStorageMarkerWithResponse Write a Filesystem marker on disk
 	//
 	// Varve creates `.varveio-fs` at the top of a local Filesystem's mount.
-	// The marker holds the Filesystem ID, so Varve can recognise the disk when
+	// The marker holds the Filesystem ID, so Varve can recognize the disk when
 	// it mounts again.
 	//
 	// Varve leaves any existing marker in place. Once the call succeeds, the
@@ -13654,6 +14209,54 @@ func (r GetMachineUsageResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetMachineUsageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type QueryPathsGetResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PathQueryResult
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r QueryPathsGetResponse) GetJSON200() *PathQueryResult {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r QueryPathsGetResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r QueryPathsGetResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r QueryPathsGetResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r QueryPathsGetResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r QueryPathsGetResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -15341,6 +15944,21 @@ func (c *ClientWithResponses) GetMachineUsageWithResponse(ctx context.Context, m
 	return ParseGetMachineUsageResponse(rsp)
 }
 
+// QueryPathsGetWithResponse Search and group registered paths, asked in the query string
+//
+// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is comma-separated, and an empty value is an empty list. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /paths (the `QueryPathsGet` operationId).
+func (c *ClientWithResponses) QueryPathsGetWithResponse(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*QueryPathsGetResponse, error) {
+	rsp, err := c.QueryPathsGet(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseQueryPathsGetResponse(rsp)
+}
+
 // QueryPathsWithBodyWithResponse Search and group registered paths
 //
 // Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations or inventories in use. Reading a remote inventory can bill the account that hosts it.
@@ -15763,7 +16381,7 @@ func (c *ClientWithResponses) ImportInventoryWithResponse(ctx context.Context, s
 // WriteStorageMarkerWithBodyWithResponse Write a Filesystem marker on disk
 //
 // Varve creates `.varveio-fs` at the top of a local Filesystem's mount.
-// The marker holds the Filesystem ID, so Varve can recognise the disk when
+// The marker holds the Filesystem ID, so Varve can recognize the disk when
 // it mounts again.
 //
 // Varve leaves any existing marker in place. Once the call succeeds, the
@@ -15786,7 +16404,7 @@ func (c *ClientWithResponses) WriteStorageMarkerWithBodyWithResponse(ctx context
 // WriteStorageMarkerWithResponse Write a Filesystem marker on disk
 //
 // Varve creates `.varveio-fs` at the top of a local Filesystem's mount.
-// The marker holds the Filesystem ID, so Varve can recognise the disk when
+// The marker holds the Filesystem ID, so Varve can recognize the disk when
 // it mounts again.
 //
 // Varve leaves any existing marker in place. Once the call succeeds, the
@@ -16662,6 +17280,39 @@ func ParseGetMachineUsageResponse(rsp *http.Response) (*GetMachineUsageResponse,
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest MachineUsage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseQueryPathsGetResponse parses an HTTP response from a QueryPathsGetWithResponse call
+func ParseQueryPathsGetResponse(rsp *http.Response) (*QueryPathsGetResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &QueryPathsGetResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PathQueryResult
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -17658,6 +18309,9 @@ type ServerInterface interface {
 	// GetMachineUsage Get usage for a folder across a machine's Filesystems
 	// (GET /machines/{machine}/usage)
 	GetMachineUsage(w http.ResponseWriter, r *http.Request, machine MachineOrOwnParam, params GetMachineUsageParams)
+	// QueryPathsGet Search and group registered paths, asked in the query string
+	// (GET /paths)
+	QueryPathsGet(w http.ResponseWriter, r *http.Request, params QueryPathsGetParams)
 	// QueryPaths Search and group registered paths
 	// (POST /paths/query)
 	QueryPaths(w http.ResponseWriter, r *http.Request)
@@ -18367,6 +19021,286 @@ func (siw *ServerInterfaceWrapper) GetMachineUsage(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMachineUsage(w, r, machine, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// QueryPathsGet operation middleware
+func (siw *ServerInterfaceWrapper) QueryPathsGet(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params QueryPathsGetParams
+
+	// ------------- Optional query parameter "storage_ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "storage_ids", r.URL.Query(), &params.StorageIds, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "storage_ids"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage_ids", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "under_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "under_path", r.URL.Query(), &params.UnderPath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "under_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "under_path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "strictly_under" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "strictly_under", r.URL.Query(), &params.StrictlyUnder, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "strictly_under"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "strictly_under", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "machine" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "machine", r.URL.Query(), &params.Machine, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "machine"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "machine", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "machine_path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "machine_path", r.URL.Query(), &params.MachinePath, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "machine_path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "machine_path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include_varve" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_varve", r.URL.Query(), &params.IncludeVarve, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_varve"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_varve", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "query" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", r.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "query"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "query", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "item_attributes" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "item_attributes", r.URL.Query(), &params.ItemAttributes, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "item_attributes"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item_attributes", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", r.URL.Query(), &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "direction"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "direction", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_by" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "group_by", r.URL.Query(), &params.GroupBy, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_by"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_by", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_sort", r.URL.Query(), &params.GroupSort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_limit", r.URL.Query(), &params.GroupLimit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_unfiltered_keys" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_unfiltered_keys", r.URL.Query(), &params.GroupUnfilteredKeys, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_unfiltered_keys"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_unfiltered_keys", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_attributes" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "group_attributes", r.URL.Query(), &params.GroupAttributes, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_attributes"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_attributes", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_figures" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_figures", r.URL.Query(), &params.GroupFigures, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_figures"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_figures", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_columns" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_columns", r.URL.Query(), &params.GroupColumns, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_columns"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_columns", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QueryPathsGet(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -20080,6 +21014,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/machines/{machine}/mounts", wrapper.ListMachineMounts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/machines/{machine}/refresh", wrapper.RefreshMachine)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/machines/{machine}/usage", wrapper.GetMachineUsage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/paths", wrapper.QueryPathsGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/paths/query", wrapper.QueryPaths)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/entries", wrapper.ListPublicBucketEntries)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/file-patterns", wrapper.GetPublicBucketLayouts)
@@ -20783,6 +21718,45 @@ type GetMachineUsagedefaultJSONResponse struct {
 }
 
 func (response GetMachineUsagedefaultJSONResponse) VisitGetMachineUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryPathsGetRequestObject struct {
+	Params QueryPathsGetParams
+}
+
+type QueryPathsGetResponseObject interface {
+	VisitQueryPathsGetResponse(w http.ResponseWriter) error
+}
+
+type QueryPathsGet200JSONResponse PathQueryResult
+
+func (response QueryPathsGet200JSONResponse) VisitQueryPathsGetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryPathsGetdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response QueryPathsGetdefaultJSONResponse) VisitQueryPathsGetResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -21991,6 +22965,9 @@ type StrictServerInterface interface {
 	// GetMachineUsage Get usage for a folder across a machine's Filesystems
 	// (GET /machines/{machine}/usage)
 	GetMachineUsage(ctx context.Context, request GetMachineUsageRequestObject) (GetMachineUsageResponseObject, error)
+	// QueryPathsGet Search and group registered paths, asked in the query string
+	// (GET /paths)
+	QueryPathsGet(ctx context.Context, request QueryPathsGetRequestObject) (QueryPathsGetResponseObject, error)
 	// QueryPaths Search and group registered paths
 	// (POST /paths/query)
 	QueryPaths(ctx context.Context, request QueryPathsRequestObject) (QueryPathsResponseObject, error)
@@ -22572,6 +23549,32 @@ func (sh *strictHandler) GetMachineUsage(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMachineUsageResponseObject); ok {
 		if err := validResponse.VisitGetMachineUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// QueryPathsGet operation middleware
+func (sh *strictHandler) QueryPathsGet(w http.ResponseWriter, r *http.Request, params QueryPathsGetParams) {
+	var request QueryPathsGetRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.QueryPathsGet(ctx, request.(QueryPathsGetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "QueryPathsGet")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(QueryPathsGetResponseObject); ok {
+		if err := validResponse.VisitQueryPathsGetResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

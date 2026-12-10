@@ -85,6 +85,8 @@ function renderRecord({ canEdit = true, layout = "card", row = busy }: { canEdit
 const section = (name: RegExp) => screen.getByRole("region", { name });
 const keys = (element: HTMLElement) => [...element.querySelectorAll("dt")].map((term) => term.textContent);
 const row = (element: HTMLElement, key: string) => element.querySelector(`dt[title="${key}"]`)!.parentElement!;
+/** tagged is the hover and the accessible name of a tag's value: where a click on it goes. */
+const tagged = (key: string, value: string) => `Show paths in ${storage.name} tagged ${key}:${value}`;
 
 it("shows every tag in a card, lead rows first, with no Show all", async () => {
   renderRecord();
@@ -103,28 +105,77 @@ it("shows every tag in a card, lead rows first, with no Show all", async () => {
   expect([...tagsSection.querySelectorAll("dt")].every((term) => term.parentElement!.parentElement!.tagName === "DL" && term.nextElementSibling?.tagName === "DD")).toBe(true);
 });
 
-it("folds a busy section on a page to its 6 lead rows, and opens the rest in place", async () => {
-  const user = userEvent.setup();
+it("shows a page's tags as chips, the storage's featured keys first, then the path's own, then the inherited ones, whose source is named once", async () => {
   renderRecord({ layout: "page" });
   const tagsSection = await screen.findByRole("region", { name: /^Tags/ });
 
-  expect(keys(tagsSection)).toHaveLength(6);
-  const more = within(tagsSection).getByRole("button", { name: "Show all 16 tags" });
-  expect(more.getAttribute("aria-expanded")).toBe("false");
-  expect(document.getElementById(more.getAttribute("aria-controls")!)?.className).toBe("record-list");
+  expect(within(tagsSection).getByRole("heading", { level: 3 }).textContent).toBe("Tags 16");
+  const chips = within(tagsSection).getByRole("list", { name: "Tags" });
+  expect(chips.className).toBe("record-chips");
+  const links = within(chips).getAllByRole("link");
+  // Every tag shows: nothing folds a page's tags. A featured key the path inherits stays with the inherited ones.
+  expect(links.map((link) => link.querySelector(".tag-key")?.textContent)).toEqual([
+    "nextflow.run-outcome", "nextflow.failure",
+    "folder.kind", "nextflow.profile", "nextflow.variant", "nextflow.version", "my-core.test-size", "params.aligner", "params.genome", "runner.fusion",
+    "area", "my-core.pipeline", "my-core.ref", "my-core.release", "my-core.release-status", "written.year",
+  ]);
+  expect(within(tagsSection).queryByRole("button", { name: /^Show all/ })).toBeNull();
+  expect(tagsSection.querySelector("[data-folded]")).toBeNull();
 
-  await user.click(more);
-  expect(keys(tagsSection)).toHaveLength(16);
-  expect(within(tagsSection).getAllByRole("group").map((group) => group.getAttribute("aria-labelledby") && document.getElementById(group.getAttribute("aria-labelledby")!)?.firstChild?.textContent))
-    .toEqual(["my-core", "nextflow", "params"]);
-  expect(more.textContent).toBe("Show fewer");
-  expect(more.getAttribute("aria-expanded")).toBe("true");
-  expect(document.activeElement).toBe(more);
+  // A chip is one link to the registered paths with its value; an inherited one is dashed and says its source.
+  expect(links.map((link) => link.className)).toEqual([...Array(10).fill("tag-chip"), ...Array(6).fill("tag-chip inherited")]);
+  expect(links[0].getAttribute("title")).toBe("Show paths in my-core-archive tagged nextflow.run-outcome:run-outcome-value");
+  expect(links[11].getAttribute("title")).toBe(`Show paths in my-core-archive tagged my-core.pipeline:sigma. Inherited from ${results}`);
+  // The hover is the accessible name too, so a screen reader hears where the chip goes.
+  expect(links.every((link) => link.getAttribute("aria-label") === link.getAttribute("title"))).toBe(true);
+  expect(links[11].textContent).toBe(`my-core.pipelinesigmaInherited from ${results}`);
+  const href = new URL(links[11].getAttribute("href")!, "http://x");
+  expect([href.pathname, href.searchParams.get("view"), href.searchParams.get("q")]).toEqual(["/s/my-core-archive", "paths", "my-core.pipeline:sigma"]);
 
-  // Attributes lead with the storage's header attributes, in its order.
-  const attributes = section(/^Attributes/);
-  expect(keys(attributes).slice(0, 6)).toEqual(["nextflow.latest-status", "nextflow.cpu-hours", "nextflow.duration-s", "error.process", "error.message", "error.task-dir"]);
+  // No legend stands under a page's chips: each inherited one says its source in its own hover.
+  expect(tagsSection.querySelector(".record-legend")).toBeNull();
+});
+
+it("groups a page's attributes by key prefix, the largest group first, and folds a long group to its first 6 behind + N more", async () => {
+  const user = userEvent.setup();
+  const params = Object.fromEntries([...Array(10).keys()].map((index) => [`params.p${index}`, `v${index}`]));
+  renderRecord({ layout: "page", row: { ...busy, attributes: { "derived.from": "inventory", "derived.by": "varve", "task.cpu": 2, ...params, owner: "ana", "ui.header-attributes": "[]" } } });
+  const attributes = await screen.findByRole("region", { name: /^Attributes/ });
+
+  // A key with no dot is loose, ahead of the groups; what records where a value came from is last, whatever its size.
+  expect(within(attributes).getByRole("heading", { level: 3 }).textContent).toBe("Attributes 14");
+  const groups = within(attributes).getAllByRole("group");
+  expect(groups.map((group) => document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["params. 10", "task. 1", "derived. 2"]);
+  expect(groups[0].querySelector("h4 code")?.textContent).toBe("params.");
+  // A group's rows show their leaf; a group of more than 8 shows its first 6.
+  expect(keys(attributes)).toEqual(["owner", "p0", "p1", "p2", "p3", "p4", "p5", "cpu", "by", "from"]);
   expect(within(attributes).queryByRole("button", { name: /^Show all/ })).toBeNull();
+
+  const more = within(groups[0]).getByRole("button", { name: "Show 4 more params attributes" });
+  expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["+ 4 more", "false"]);
+  expect(document.getElementById(more.getAttribute("aria-controls")!)).toBe(groups[0].querySelector("dl"));
+  expect(within(groups[2]).queryByRole("button")).toBeNull();
+
+  // The rest opens in place, and the button that opened it closes it.
+  await user.click(more);
+  expect(keys(groups[0])).toEqual(["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"]);
+  expect([more.textContent, more.getAttribute("aria-label"), more.getAttribute("aria-expanded")]).toEqual(["Show fewer", "Show fewer params attributes", "true"]);
+  expect(document.activeElement).toBe(more);
+  await user.click(more);
+  expect(keys(groups[0])).toHaveLength(6);
+});
+
+it("leads a page's group of attributes with the storage's header attributes, in its order, and says when the path was registered nowhere", async () => {
+  renderRecord({ layout: "page" });
+  const attributes = await screen.findByRole("region", { name: /^Attributes/ });
+
+  expect(within(attributes).getAllByRole("group").map((group) => [document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent, keys(group)])).toEqual([
+    ["error. 3", ["process", "message", "task-dir"]],
+    ["nextflow. 4", ["latest-status", "cpu-hours", "duration", "resumed"]],
+    ["task. 1", ["command"]],
+  ]);
+  // The page's Registered card says when the path was registered in its head, so the record has no Facts of its own.
+  expect(screen.queryByText("Registered")).toBeNull();
 });
 
 it("marks an inherited tag on its row in normal ink and names its source once", async () => {
@@ -141,20 +192,22 @@ it("marks an inherited tag on its row in normal ink and names its source once", 
   const marks = [...tagsSection.querySelectorAll(".record-inherited")];
   expect(marks).toHaveLength(6);
   expect(marks.every((mark) => mark.textContent === `Inherited from ${results}` && mark.getAttribute("title") === mark.textContent)).toBe(true);
-  const inherited = within(tagsSection).getByRole("link", { name: "sigma" });
+  const inherited = within(tagsSection).getByRole("link", { name: tagged("my-core.pipeline", "sigma") });
   expect(inherited.closest("dd")?.querySelector(".record-inherited")).toBeTruthy();
   expect(inherited.closest(".secondary, .dim")).toBeNull();
-  expect(inherited.className).toBe(within(tagsSection).getByRole("link", { name: "failure-value" }).className);
+  expect(inherited.className).toBe(within(tagsSection).getByRole("link", { name: tagged("nextflow.failure", "failure-value") }).className);
 });
 
 it("links a tag's value to the storage's registered paths with that value", async () => {
   renderRecord();
-  const link = await screen.findByRole("link", { name: "sigma" });
+  // The link shows the value; its hover and its accessible name say where it goes.
+  const link = await screen.findByRole("link", { name: tagged("my-core.pipeline", "sigma") });
+  expect([link.textContent, link.getAttribute("title")]).toEqual(["sigma", tagged("my-core.pipeline", "sigma")]);
   const href = new URL(link.getAttribute("href")!, "http://x");
   expect(href.pathname).toBe("/s/my-core-archive");
   expect(href.searchParams.get("view")).toBe("paths");
   expect(href.searchParams.get("q")).toBe("my-core.pipeline:sigma");
-  expect(new URL(screen.getByRole("link", { name: "results" }).getAttribute("href")!, "http://x").searchParams.get("q")).toBe("area:results");
+  expect(new URL(screen.getByRole("link", { name: tagged("area", "results") }).getAttribute("href")!, "http://x").searchParams.get("q")).toBe("area:results");
 });
 
 it("quotes a tag value the query bar would read otherwise, so its link finds that value", async () => {
@@ -163,10 +216,53 @@ it("quotes a tag value the query bar would read otherwise, so its link finds tha
   await screen.findByRole("region", { name: /^Tags/ });
 
   for (const [index, value] of values.entries()) {
-    const q = new URL(screen.getByTitle(`Registered paths with k${index}: ${value}`).getAttribute("href")!, "http://x").searchParams.get("q")!;
+    const q = new URL(screen.getByTitle(tagged(`k${index}`, value)).getAttribute("href")!, "http://x").searchParams.get("q")!;
     const { tokens } = tokenizeQuery(q);
     expect(tokens).toHaveLength(1);
     expect(tokens[0]).toMatchObject({ kind: "term", key: `k${index}` });
+    expect(termValues(tokens[0].kind === "term" ? tokens[0].match : "")).toEqual([value]);
+  }
+});
+
+it("links a page's attribute value by its kind: a word to the paths with that value, a path to that path, and a figure nowhere", async () => {
+  const attributes = { "nextflow.latest-status": "failed", "nextflow.cpu-hours": 996.5, "nextflow.duration-s": 69229, "error.task-dir": "work/sigma/work-759/39/e2277/", "my-core.homepage": "https://example.org/sigma", "error.log": "x".repeat(81), "ui.header-attributes": "[]" };
+  renderRecord({ layout: "page", row: { ...busy, attributes } });
+  const section = await screen.findByRole("region", { name: /^Attributes/ });
+
+  // A word shown as it is stored filters: the storage's Registered paths, across the whole storage, where the attribute is that word.
+  const status = within(row(section, "nextflow.latest-status")).getByRole("link");
+  expect([status.className, status.textContent, status.getAttribute("title")]).toEqual(["record-filter", "failed", "Show paths in my-core-archive where nextflow.latest-status is failed"]);
+  expect(status.getAttribute("aria-label")).toBe(status.getAttribute("title"));
+  const href = new URL(status.getAttribute("href")!, "http://x");
+  expect([href.pathname, href.searchParams.get("view"), href.searchParams.get("q")]).toEqual(["/s/my-core-archive", "paths", "@nextflow.latest-status:failed"]);
+
+  // A number and a duration are figures to read, and a value too long to be a category is text to copy.
+  for (const key of ["nextflow.cpu-hours", "nextflow.duration-s", "error.log"]) expect(within(row(section, key)).queryByRole("link")).toBeNull();
+  expect(within(row(section, "error.log")).getByRole("button", { name: "Copy error.log" })).toBeTruthy();
+
+  // A value that names a path of the storage, or a page of the web, goes there: it is no filter.
+  const place = within(row(section, "error.task-dir")).getByRole("link");
+  expect([place.className.includes("record-filter"), place.getAttribute("href"), place.getAttribute("title")]).toEqual([false, "/s/my-core-archive/work/sigma/work-759/39/e2277/", "Open work/sigma/work-759/39/e2277/"]);
+  const web = within(row(section, "my-core.homepage")).getByRole("link");
+  expect([web.getAttribute("href"), web.getAttribute("title")]).toEqual(["https://example.org/sigma", "Open https://example.org/sigma in a new tab"]);
+  cleanup();
+
+  // A card's attribute values stay text: only a page's filter.
+  renderRecord({ row: { ...busy, attributes } });
+  expect(within(row(await screen.findByRole("region", { name: /^Attributes/ }), "nextflow.latest-status")).queryByRole("link")).toBeNull();
+});
+
+it("quotes an attribute value the query bar would read otherwise, so its link finds that value", async () => {
+  const values = ["Job attempt duration exceeded timeout", "MYCORE_SIGMA:SIGMA", 'say "hi"', "a,b"];
+  renderRecord({ layout: "page", row: { ...busy, attributes: { ...Object.fromEntries(values.map((value, index) => [`k${index}`, value])), "ui.header-attributes": "[]" } } });
+  await screen.findByRole("region", { name: /^Attributes/ });
+
+  expect(new URL(screen.getByTitle(`Show paths in my-core-archive where k0 is ${values[0]}`).getAttribute("href")!, "http://x").searchParams.get("q")).toBe('@k0:"Job attempt duration exceeded timeout"');
+  for (const [index, value] of values.entries()) {
+    const q = new URL(screen.getByTitle(`Show paths in my-core-archive where k${index} is ${value}`).getAttribute("href")!, "http://x").searchParams.get("q")!;
+    const { tokens } = tokenizeQuery(q);
+    expect(tokens).toHaveLength(1);
+    expect(tokens[0]).toMatchObject({ kind: "term", key: `k${index}`, on: "attribute" });
     expect(termValues(tokens[0].kind === "term" ? tokens[0].match : "")).toEqual([value]);
   }
 });
@@ -205,11 +301,14 @@ it("gives a long value its own line, clamped, with Show more and copy", async ()
   cleanup();
 
   // A short command is monospace too; a key too long for its column takes its own line, never cut.
-  renderRecord({ layout: "page", row: { ...busy, attributes: { "task.script": "ls -la", "my-core.docs-match-basis": "tag" } } });
+  // A page shows a key under its prefix by its leaf, so it is the leaf that must fit the column.
+  renderRecord({ layout: "page", row: { ...busy, attributes: { "task.script": "ls -la", "my-core.docs-match-basis": "tag", "my-core.docs-match-basis-of-the-release": "tag" } } });
   const page = await screen.findByRole("region", { name: /^Attributes/ });
   expect(row(page, "task.script").hasAttribute("data-long")).toBe(false);
   expect(within(row(page, "task.script")).getByText("ls -la").closest(".font-mono")).toBeTruthy();
-  expect(row(page, "my-core.docs-match-basis").hasAttribute("data-long")).toBe(true);
+  expect(row(page, "my-core.docs-match-basis").hasAttribute("data-long")).toBe(false);
+  expect(row(page, "my-core.docs-match-basis-of-the-release").hasAttribute("data-long")).toBe(true);
+  expect(row(page, "my-core.docs-match-basis-of-the-release").querySelector("dt")?.textContent).toBe("docs-match-basis-of-the-release");
   // Booleans read yes and no; a place in this storage is a link to it.
   expect(within(attributes).getByText("no")).toBeTruthy();
   expect(within(attributes).getByRole("link", { name: "work/sigma/work-759/39/e2277/" }).getAttribute("href")).toBe("/s/my-core-archive/work/sigma/work-759/39/e2277/");

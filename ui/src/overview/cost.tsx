@@ -1,3 +1,4 @@
+import { Hint } from "../components/ui/hint";
 import type { components } from "../api/v1.gen";
 import type { PathUsage } from "../api/v1/usage";
 import { formatBytes } from "../paths/metrics";
@@ -67,11 +68,12 @@ function usdLabel(cost: Cost, bounded: boolean) {
   return dollars.format(Number((amount + (bounded ? 0n : 500_000n)) / 1_000_000n));
 }
 
-/** usdExact writes an amount to the cent, rounding once, halves away from zero; a lower bound (`bounded`) is a millionth less and rounds down instead. */
+/** usdExact writes an amount to the cent, rounding once, halves away from zero; a lower bound (`bounded`) is a millionth less and rounds down instead. Under a cent it says so, and `$0.00` only where no byte is billed. */
 function usdExact(cost: Cost, bounded: boolean) {
   const wire = micros(cost) ?? 0n;
   const amount = bounded ? boundMicros(wire) : wire;
-  if (!bounded && amount > 0n && amount < 10_000n) return `under ${cents.format(0.01)}`;
+  // Bytes that are billed cost something, though the wire's six places round it to nothing: zero is said of zero bytes alone.
+  if (!bounded && amount < 10_000n && (amount > 0n || cost.billable_bytes > 0)) return `under ${cents.format(0.01)}`;
 
   return cents.format(Number((amount + (bounded ? 0n : 5_000n)) / 10_000n) / 100);
 }
@@ -111,14 +113,15 @@ export function costFact(cost: WireCost, bounded: boolean) {
 }
 
 /**
- * UsdText shows whole dollars, with "≥" before a lower bound and cents in its hover and accessible name.
+ * UsdText shows whole dollars, with "≥" before a lower bound and cents in its hover and accessible
+ * name. With `cents` it shows the amount to the cent, as a header line does, "<$0.01" for less.
  */
-export function UsdText({ bounded, cost }: { bounded: boolean; cost: WireCost }) {
+export function UsdText({ bounded, cents: toCent = false, cost }: { bounded: boolean; cents?: boolean; cost: WireCost }) {
   if (!cost || cost.monthly_usd === null) return <span>—</span>;
 
   const exact = exactText(cost, bounded);
   return <span title={exact}>
-    <span aria-hidden>{bounded ? "≥" : ""}{usdLabel(cost, bounded)}</span>
+    <span aria-hidden>{bounded ? "≥" : ""}{toCent ? usdExact(cost, bounded).replace("under ", "<") : usdLabel(cost, bounded)}</span>
     <span className="visually-hidden">{exact}</span>
   </span>;
 }
@@ -190,9 +193,17 @@ function tierAssumed(overview: PathUsage) {
  * that nothing here could be priced.
  */
 export function CostNotes({ name, overview }: { name: string | null; overview: PathUsage }) {
+  const notes = costNotes(name, overview);
+  if (notes.length === 0) return null;
+
+  return <p className="overview-note">{notes.join(" ")}</p>;
+}
+
+/** costNotes are the sentences CostNotes says, which a header's estimate also carries in its hover; none where the read prices nothing. */
+export function costNotes(name: string | null, overview: PathUsage): string[] {
   const cost = overview.estimated_storage_cost;
   const pricing = overview.pricing;
-  if (!cost) return null;
+  if (!cost) return [];
 
   // The qualifiers describe an amount; with none, as show omits its cost line, only the unpriced message remains.
   const priced = cost.monthly_usd !== null;
@@ -208,7 +219,21 @@ export function CostNotes({ name, overview }: { name: string | null; overview: P
       : `${unpricedLabel(cost, overview.coverage === "truncated" && overview.unread_entries_only == null)}${costWords.unpriced}.`),
     cost.price_basis === "assumed" && listNote,
   ].filter((note) => typeof note === "string");
-  if (notes.length === 0) return null;
+  return notes;
+}
 
-  return <p className="overview-note">{notes.join(" ")}</p>;
+/**
+ * headerCost is a path's estimated monthly storage cost for its header line, "est. $2.44 / month",
+ * to the cent, "at least" before a lower bound: what the inventory in use prices under the path at
+ * list prices. Its hover says what the estimate is and leaves out, in CostNotes' words. It is
+ * undefined where the read names no price or could price nothing.
+ */
+export function headerCost(name: string | null, overview: PathUsage | undefined) {
+  if (!overview?.subtree || !priced(overview)) return undefined;
+  const cost = overview.estimated_storage_cost;
+  const fact = costFact(cost, bounded(cost, overview.coverage === "truncated" && overview.unread_entries_only == null));
+  if (!fact) return undefined;
+
+  const notes = costNotes(name, overview).join(" ");
+  return <Hint title={notes}><span className="header-cost" tabIndex={0}>est. <span className="header-figure">{fact.replace(" / month", "")}</span> / month</span></Hint>;
 }

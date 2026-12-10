@@ -58,7 +58,7 @@ screen each request with `screenUnauthenticatedAPI` from `proxy-policy.mjs`:
 the route, query and body shapes that `server.mjs` and the Go bridge admit.
 It performs no session exchange and sets no CSP response headers, and it does
 not check Host or Origin, so use `npm run serve` or a production-style run before trusting
-behaviour that depends on those. Binding a non-loopback `VARVE_UI_DEV_HOST`
+behavior that depends on those. Binding a non-loopback `VARVE_UI_DEV_HOST`
 exposes read and metadata-write access to anything that can reach it, and the
 server prints a warning when you do.
 

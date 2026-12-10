@@ -1,3 +1,5 @@
+import { Hint } from "../components/ui/hint";
+import { Info } from "lucide-react";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
@@ -5,13 +7,13 @@ import { vocabulary } from "../api/vocabulary.gen";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { type Measure, type MeasuredSpace, type PathUsage, usageQuery } from "../api/v1/usage";
-import { getPath, pathKeys } from "../api/v1/paths";
+import { getPath, nearestPathQuery, pathAbove, pathKeys } from "../api/v1/paths";
 import { APIFailure } from "../api/v1/request";
 import { AppError } from "../app/App";
 import { OutsideInventory, outsideInventoryScope, scopeAddress, useAncestorScope } from "../inventories/scope";
 import { LocationLink } from "../components/LocationLink";
 import { BoundaryNote, otherDiskNote } from "../components/PathList";
-import { SizeText } from "../components/PathRowParts";
+import { pathSelector, SizeText } from "../components/PathRowParts";
 import { LoadingRegion, Notice } from "../components/ui/region";
 import { pathRecordQuery } from "../explorer/legacyRows";
 import type { StorageResource } from "../explorer/StorageExplorer";
@@ -22,9 +24,11 @@ import { RelativeTime, relativeTime, utcTime } from "../paths/RelativeTime";
 import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStrip";
 import { queryFault } from "../record/QueryBar";
 import { tokenizeQuery } from "../record/query";
+import { CommandStrip } from "../components/CommandLine";
+import { varveCommand } from "../lib/command";
+import { Skeleton } from "../components/ui/skeleton";
 import { bigPageParts, isBigOverview, type MachineUsage, machineUsageQuery, namesObject, overviewParameters, overviewPartsQuery, pageParts, pageQuery, type UsagePart } from "./analysis";
-import { Bar, basisName, bytesOf, exactCount, type MeasureKey, Panel, type PanelToggle, rowBasis, shareLabel, Strip, type StripPart, Tabs } from "./charts";
-import { FilePatternsPanel } from "./FilePatternsPanel";
+import { Bar, basisName, bytesOf, exactCount, type MeasureKey, Panel, PanelFolds, type PanelToggle, rowBasis, shareLabel, Strip, type StripPart, Tabs } from "./charts";
 import { FileTags } from "./FileTags";
 import { InTheRecord, RecordPart } from "./InTheRecord";
 import { type FilterLinks, filterLinks, navigateTo, OverviewBar } from "./filters";
@@ -32,11 +36,11 @@ import { foldFolders, useCollapsed, useInspectionScope } from "./folders";
 import { folderEntry, levelFoldersQuery } from "./levelFolders";
 import { ModifiedPanel, recentTitle, type RecentWrites, recentWrites } from "./modified";
 import { SizesPanel, WhatPanel } from "./WhatPanel";
-import { bounded, costFact, CostNotes, descending, filesLabel, micros, type OverviewMeasure, priced, sizeLabel, tagsTitle, UsdText } from "./cost";
+import { bounded, costFact, CostNotes, costNotes, descending, filesLabel, micros, type OverviewMeasure, priced, sizeLabel, tagsTitle, UsdText } from "./cost";
 import { groupMeasure, type TagScope, TagsPanel } from "./TagsPanel";
 import { useStorageDisplay } from "../views/model";
 import { type FolderList, FolderLists } from "./WorthALook";
-import { linkAddress } from "../storage/addresses";
+import { linkAddress, rowAddress } from "../storage/addresses";
 import { namedStorage, storageRef } from "../storage/storageLabels";
 import { boundaryOf, type FilesystemStart, filesystemStarts, foldersHoldingVolumes, type PinnedVolume, pinnedVolumes, useSeen, useUnfailed, VolumesInside, volumesOf, volumeSize, type Volumes } from "../storage/volumes";
 
@@ -525,8 +529,8 @@ function RemainderRow({ cost, kind, label, measure, overview, part, unsummed = f
 }
 
 /** WherePanel is the Folders panel, beside Tags. */
-function WherePanel({ asked, note, ...props }: { asked: string; filtered: boolean; hints: PathUsage["hints"]; kind: Kind; links: Links; measure: OverviewMeasure; note?: ReactNode; overview: PathUsage; placed: FolderVolumes; reportVolumeUnread: ReportVolumeUnread; startOf?: (path: string) => FilesystemStart | undefined; volumes: Volumes }) {
-  return <Panel id="overview-where" span={8} title="Folders">
+function WherePanel({ asked, control, note, ...props }: { asked: string; control?: ReactNode; filtered: boolean; hints: PathUsage["hints"]; kind: Kind; links: Links; measure: OverviewMeasure; note?: ReactNode; overview: PathUsage; placed: FolderVolumes; reportVolumeUnread: ReportVolumeUnread; startOf?: (path: string) => FilesystemStart | undefined; volumes: Volumes }) {
+  return <Panel control={control} id="overview-where" span={8} title="Folders">
     {note}
     {props.overview.path !== asked && <p className="overview-note">Showing <code>{relativePath(props.kind, props.overview.path, asked)}</code>, the only folder at this level.</p>}
     <FolderRows {...props} />
@@ -544,38 +548,6 @@ function registeredLabel(kind: Kind, path: string, scope: string) {
 
 /** Owner is the nearest registered path above an Overview's path: it holds the Overview's `unregistered` files. */
 type Owner = { path: string; description: string | null };
-
-/**
- * pathAbove is the path whose nearest registered path at or above it is the nearest above `path`:
- * a Bucket key's prefix through its last "/" before the end, a Filesystem path's parent folder.
- */
-function pathAbove(kind: Kind, path: string) {
-  const trimmed = kind === "bucket" ? path.slice(0, -1) : path;
-  const slash = trimmed.lastIndexOf("/");
-
-  return kind === "bucket" ? trimmed.slice(0, slash + 1) : trimmed.slice(0, Math.max(slash, 0));
-}
-
-/**
- * ownerQuery reads the nearest registered path at or above `path` (`getPath`): the path itself, or
- * the one its PATH_NOT_REGISTERED refusal names; null when none is.
- */
-function ownerQuery(storageID: string, path: string) {
-  return queryOptions({
-    queryKey: [...pathKeys.path(storageID, path), "owner"] as const,
-    queryFn: async ({ signal }): Promise<Owner | null> => {
-      try {
-        return await getPath(storageID, path, signal);
-      } catch (error) {
-        if (!(error instanceof APIFailure) || error.code !== "PATH_NOT_REGISTERED") throw error;
-        const nearest = error.body.details.nearest_registered_path;
-        if (nearest === null) return null;
-        if (typeof nearest !== "string") throw error;
-        return await getPath(storageID, nearest, signal);
-      }
-    },
-  });
-}
 
 /**
  * ownedRows are the Overview's registered paths with the owner above its path, when it holds files
@@ -598,7 +570,7 @@ function ownedRows(kind: Kind, overview: PathUsage, owner: Owner | null | undefi
  */
 function RegisteredRows({ kind, links, measure, overview, storageID }: { kind: Kind; links: Links; measure: MeasureKey; overview: PathUsage; storageID: string }) {
   const needed = overview.path !== "" && overview.unregistered.file_count !== null && overview.unregistered.file_count > 0;
-  const above = useQuery({ ...ownerQuery(storageID, pathAbove(kind, overview.path)), enabled: needed });
+  const above = useQuery({ ...nearestPathQuery(storageID, pathAbove(kind, overview.path)), enabled: needed });
   const owner = !needed ? null : above.isSuccess && above.fetchStatus === "idle" ? above.data : undefined;
   const registered = ownedRows(kind, overview, owner, measure);
   const truncated = overview.coverage === "truncated" && overview.unread_entries_only == null;
@@ -800,11 +772,13 @@ function Undescribed({ inspectionScope, kind, links, overview, panels }: { inspe
  * optional bar, and one quiet line saying what the figure is. The figure carries no share or
  * aside unless the share is the figure; the rest is the cell's hover.
  */
-function Total({ bar, children, detail, title }: { bar?: ReactNode; children: ReactNode; detail: string; title?: string }) {
+function Total({ bar, children, detail, info, title }: { bar?: ReactNode; children: ReactNode; detail: string; info?: string; title?: string }) {
   return <div className="overview-total" title={title}>
     <span className="overview-total-value">{children}</span>
     {bar}
     <span className="overview-total-detail">{detail}</span>
+    {/* What the figure is and leaves out, in full, for the pointer and the keyboard alike. */}
+    {info && <Hint title={info}><button aria-label="About this estimate" className="overview-info" type="button"><Info aria-hidden /></button></Hint>}
   </div>;
 }
 
@@ -860,9 +834,11 @@ function RecentTotal({ recent }: { recent: RecentWrites }) {
  * analysis where it gives them, the typical file, a priced Bucket's monthly estimate at the list
  * price of the region it names or the available space of the volume holding a Filesystem, and the
  * share modified in the last 30 days. Every cell follows Total's one rule. Under a filter (`filtered`)
- * the size says so, and every figure is of the files the filters keep.
+ * the size says so, and every figure is of the files the filters keep. `slim` is the strip as one
+ * quiet line, the cost's notes its hover; while the analysis is read (`waiting`) the line holds
+ * the place of what it adds.
  */
-function TotalsStrip({ combined, filtered, kind, measure, overview, panels }: { combined?: boolean; filtered: boolean; kind: Kind; measure: MeasureKey; overview: PathUsage; panels: PathUsage | undefined }) {
+function TotalsStrip({ combined, filtered, kind, measure, overview, panels, slim, waiting }: { combined?: boolean; filtered: boolean; kind: Kind; measure: MeasureKey; overview: PathUsage; panels: PathUsage | undefined; slim?: { costNotes: string }; waiting?: boolean }) {
   const { estimated_storage_cost: cost, subtree } = overview;
   const pricing = overview.pricing;
   const space = kind === "filesystem" ? panels?.space : undefined;
@@ -873,18 +849,19 @@ function TotalsStrip({ combined, filtered, kind, measure, overview, panels }: { 
   const sized = kind === "filesystem" ? ON_DISK.toLowerCase() : "size";
   const files = subtree.file_count === 1 ? "file" : "files";
 
-  return <section aria-label="Totals" className="panel overview-totals" data-cells={cells > 2 ? cells : undefined}>
+  return <section aria-label="Totals" className={slim ? "overview-totals" : "panel overview-totals"} data-cells={cells > 2 ? cells : undefined} data-slim={slim ? "" : undefined}>
     <Total detail={filtered ? `${sized} · filtered` : sized} title={kind === "filesystem" ? sizeFacts(kind, sizeLabel(subtree.size_bytes, truncated), sizeLabel(subtree.allocated_bytes, truncated)) : undefined}>
       <SizeText value={sizeLabel(figure(kind, subtree, "bytes"), truncated)} />
     </Total>
     <Total detail={median != null ? `${files} · typical ${combined ? "about " : ""}${formatBytes(median)}` : files}>
       {countLabel(subtree.file_count, truncated)}
     </Total>
-    {pricing && <Total detail={`${pricing.region} list price`}>
+    {pricing && <Total detail={slim ? `est. at ${pricing.region} list price` : `${pricing.region} list price`} info={slim?.costNotes || undefined}>
       <UsdText bounded={bounded(cost, truncated)} cost={cost} />{cost?.monthly_usd != null && <span className="meta dim"> / month</span>}
     </Total>}
     {!pricing && space && <DiskTotal space={space} />}
     {recent && <RecentTotal recent={recent} />}
+    {slim && !recent && waiting && <Skeleton className="overview-total-waiting" />}
   </section>;
 }
 
@@ -962,17 +939,20 @@ function inventoryRequired(error: unknown) {
  * machine's, and the filters stay on the machine's page; where a server refuses the machine's
  * route, the page reads that Filesystem's.
  */
-export function StorageOverview({ kind, machine, noInventory, relativePath, resource, search, sectionLabel, showPatterns, where: stripWhere = locationWhere(kind, resource, relativePath) }: {
+export function StorageOverview({ asks = false, kind, machine, noInventory, relativePath, resource, search, sectionLabel, where: stripWhere = locationWhere(kind, resource, relativePath) }: {
+  /**
+   * A location's lens: the totals are one line, Ask this record leads with the storage's pinned
+   * views, the folders follow, and every other panel is folded to one row.
+   */
+  asks?: boolean;
   /** Ignored: the Overview is the inventory's dashboard and offers no live listing in its place. */
   controls?: React.ReactNode;
   noInventory?: React.ReactNode;
   kind: Kind;
   /** The ID of the machine whose page this is, at its root, with `resource` its Filesystem at `/`. */
   machine?: string;
-  /** Accessible label for the dashboard section, separate from File patterns. */
+  /** Accessible label for the dashboard section. */
   sectionLabel?: string;
-  /** Show File patterns using this visit’s confirmed plain read. */
-  showPatterns?: boolean;
   relativePath: string;
   resource: StorageResource;
   search: RecordSearch;
@@ -980,6 +960,7 @@ export function StorageOverview({ kind, machine, noInventory, relativePath, reso
   where?: ScopeWhere;
 }) {
   const [volumeUnread, setVolumeUnread] = useState<Record<string, number>>({});
+  const { featuredTags } = useStorageDisplay(asks ? resource.id : undefined);
   const reportVolumeUnread = useCallback<ReportVolumeUnread>((key, unread) => {
     setVolumeUnread((previous) => {
       if (previous[key] === unread) return previous;
@@ -1045,7 +1026,6 @@ export function StorageOverview({ kind, machine, noInventory, relativePath, reso
   const ancestorScope = useAncestorScope(resource.id, scopedRead?.coverage === "truncated" ? scopedRead.inventory_id : null, relativePath);
   const collapsed = useCollapsed(kind, resource, !machineRead.storage || filtered ? undefined : overview.data);
   const inspectionScope = useInspectionScope(resource.id, big && filtered && pagePanels?.inspection && pagePanels.panel_path === undefined ? confirmed : undefined);
-  const patterns = showPatterns && <FilePatternsPanel filtered={filtered} kind={kind} plain={confirmed} relativePath={relativePath} resource={resource} search={search} />;
   // A query the bar cannot split, or one the server refuses, is said under the bar, and nothing is
   // shown as if it applied: the strip says the size and files here, as with no filter.
   const problem = tokenizeQuery(filters.query).problem;
@@ -1063,12 +1043,20 @@ export function StorageOverview({ kind, machine, noInventory, relativePath, reso
     what={noneHere || (machineRead.failure && !fault) || (!combined && overview.error && !fault) ? null : applied ? whole && matched && `${sized(matched)} of ${sized(whole)} (${shareLabel(bytes(matched), bytes(whole))})` : whole && `${sized(whole)} in ${filesLabel(whole.file_count)}`}
     where={stripWhere}
   />;
-  const frame = (dashboard: ReactNode, filterable = true) => <>
-    {strip}
-    {filterable && <OverviewBar base={page} fault={fault} search={search} />}
-    {sectionLabel === undefined ? dashboard : <section aria-label={sectionLabel}>{dashboard}</section>}
-    {patterns}
-  </>;
+  const frame = (dashboard: ReactNode, filterable = true, totals?: ReactNode) => {
+    const lead = totals && <div className="overview overview-lead">{totals}</div>;
+    const bar = <>
+      {strip}
+      {filterable && <OverviewBar base={page} fault={fault} search={search} />}
+    </>;
+    // A lens's section holds all of it, the totals that lead it too.
+    if (asks && sectionLabel !== undefined) return <section aria-label={sectionLabel}>{lead}{bar}{dashboard}</section>;
+    return <>
+      {lead}
+      {bar}
+      {sectionLabel === undefined ? dashboard : <section aria-label={sectionLabel}>{dashboard}</section>}
+    </>;
+  };
   const startOf = combined ? countedStarts(resource, combined) : undefined;
   const linksIn = (state: RecordSearch) => startOf ? machineLinks(resource, state, startOf) : pageLinks(kind, resource, state);
   const links = linksIn(overviewState(search));
@@ -1114,7 +1102,9 @@ export function StorageOverview({ kind, machine, noInventory, relativePath, reso
   const volumes = volumesOf(kind === "filesystem" && !combined ? resource.filesystems : undefined, resource.id, true, true);
   const uncounted = combined?.uncounted_filesystems ?? [];
   const note = <UncountedFilesystems filesystems={resource.filesystems} uncounted={uncounted} />;
-  const where = <WherePanel asked={asked} filtered={filtered} hints={panels?.hints} kind={kind} links={links} measure={measure} note={note} overview={result} placed={placed} reportVolumeUnread={reportVolumeUnread} startOf={startOf} volumes={volumes} />;
+  const target = pathSelector(kind, rowAddress(resource, asked), asked, resource.id);
+  const duCommand = asks && !combined ? <CommandStrip className="record-command overview-command" command={varveCommand(["du", target])} /> : undefined;
+  const where = <WherePanel asked={asked} control={duCommand} filtered={filtered} hints={panels?.hints} kind={kind} links={links} measure={measure} note={note} overview={result} placed={placed} reportVolumeUnread={reportVolumeUnread} startOf={startOf} volumes={volumes} />;
   const scope = combined && machineTags(resource, page, search);
   const tags = scope
     ? panels?.tags
@@ -1146,7 +1136,7 @@ export function StorageOverview({ kind, machine, noInventory, relativePath, reso
 
   const diskNote = kind === "filesystem" && otherDiskNote(nestedMounts(result));
 
-  return frame(<div className="overview">
+  const notes = <>
     {diskNote && <p className="overview-note">{diskNote}</p>}
     <CoverageNote overview={result} />
     {placed.pinned.map((volume) => {
@@ -1156,6 +1146,38 @@ export function StorageOverview({ kind, machine, noInventory, relativePath, reso
         <span>{unreadInventoryText(unread)}</span>
       </p>;
     })}
+  </>;
+  const panelsBelow = <>
+    {tags}
+    {big ? deferred("timeline", (data, toggle, status) =>
+      <ModifiedPanel ages={panels?.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} listingEnd={data?.observed_at ?? result.observed_at} measure={sizedMeasure(measure)} status={status} subtree={data?.subtree ?? result.subtree} timeline={data?.timeline} toggle={toggle} />)
+      : panels?.timeline && <ModifiedPanel ages={panels.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} listingEnd={result.observed_at} measure={sizedMeasure(measure)} subtree={result.subtree} timeline={panels.timeline} />}
+    {big ? deferred("size_bands", (data, toggle, status) =>
+      <SizesPanel bands={data?.size_bands} bound={bound} kind={kind} links={filtering} median={panels?.median_bytes} status={status} total={data?.subtree ?? result.subtree} toggle={toggle} />)
+      : panels?.size_bands && <SizesPanel bands={panels.size_bands} bound={bound} combined={combined !== undefined} kind={kind} links={filtering} median={panels.median_bytes} total={result.subtree} />}
+    {big ? deferred("types", (data, toggle, status) => <WhatPanel kind={kind} links={filtering} measure={measure} overview={result} readTypes={toggle.load} types={data?.types} typesTotal={data?.subtree} typesStatus={status} />)
+      : <WhatPanel kind={kind} links={filtering} measure={measure} overview={result} types={panels?.types} />}
+    {record}
+    <LookPanel filtered={filtered} inspectionScope={lookScope} kind={kind} links={links} machine={combined !== undefined} overview={result} panels={panels} />
+  </>;
+
+  if (asks) {
+    const costNotesText = costNotes(resource.slug, result).join(" ");
+    // The estimate keeps its short caveat beside it, "est. at … list price"; the rest is its info control's.
+    const totals = result.subtree.file_count === 0 ? undefined
+      : <TotalsStrip filtered={filtered} kind={kind} measure={sizedMeasure(measure)} overview={result} panels={panels} slim={{ costNotes: costNotesText }} waiting={parts.isLoading} />;
+    return frame(<div className="overview" data-asks="">
+      {notes}
+      {result.subtree.file_count === 0 && <Notice kind="info">{empty}</Notice>}
+      {(result.subtree.file_count !== 0 || hasFolders) && where}
+      {(result.subtree.file_count !== 0 || !filtered) && <PanelFolds.Provider value={foldSummaries(kind, result, panels, pagePanels?.tags, sizedMeasure(measure), featuredTags)}>
+        <div className="overview-folds">{result.subtree.file_count === 0 ? tags : panelsBelow}</div>
+      </PanelFolds.Provider>}
+    </div>, true, filtered ? undefined : totals);
+  }
+
+  return frame(<div className="overview">
+    {notes}
     {result.subtree.file_count === 0
       ? <>
         <Notice kind="info">{empty}</Notice>
@@ -1166,20 +1188,41 @@ export function StorageOverview({ kind, machine, noInventory, relativePath, reso
         <CostNotes name={resource.slug} overview={result} />
         <div className="overview-grid">
           {where}
-          {tags}
-          {big ? deferred("timeline", (data, toggle, status) =>
-            <ModifiedPanel ages={panels?.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} listingEnd={data?.observed_at ?? result.observed_at} measure={sizedMeasure(measure)} status={status} subtree={data?.subtree ?? result.subtree} timeline={data?.timeline} toggle={toggle} />)
-            : panels?.timeline && <ModifiedPanel ages={panels.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} listingEnd={result.observed_at} measure={sizedMeasure(measure)} subtree={result.subtree} timeline={panels.timeline} />}
-          {big ? deferred("size_bands", (data, toggle, status) =>
-            <SizesPanel bands={data?.size_bands} bound={bound} kind={kind} links={filtering} median={panels?.median_bytes} status={status} total={data?.subtree ?? result.subtree} toggle={toggle} />)
-            : panels?.size_bands && <SizesPanel bands={panels.size_bands} bound={bound} combined={combined !== undefined} kind={kind} links={filtering} median={panels.median_bytes} total={result.subtree} />}
-          {big ? deferred("types", (data, toggle, status) => <WhatPanel kind={kind} links={filtering} measure={measure} overview={result} readTypes={toggle.load} types={data?.types} typesTotal={data?.subtree} typesStatus={status} />)
-            : <WhatPanel kind={kind} links={filtering} measure={measure} overview={result} types={panels?.types} />}
-          {record}
-          <LookPanel filtered={filtered} inspectionScope={lookScope} kind={kind} links={links} machine={combined !== undefined} overview={result} panels={panels} />
+          {panelsBelow}
         </div>
       </>}
   </div>);
+}
+
+/** leading joins the first `limit` of some labeled shares in one line: `bam 52% · cram 11%`. */
+function leading(rows: { label: string; amount: number | null }[], whole: number | null, limit: number) {
+  return [...rows].sort((left, right) => (right.amount ?? 0) - (left.amount ?? 0)).slice(0, limit)
+    .filter((row) => row.amount !== null && row.amount > 0).map((row) => `${row.label} ${shareLabel(row.amount, whole)}`).join(" · ");
+}
+
+/**
+ * foldSummaries sums each folded panel up in one line, by the panel's id, from what the page has
+ * already read: the tag keys the files divide by, the share modified in 30 days, the typical file,
+ * the leading types and storage classes by size, the size under a description, and the largest
+ * file; the keys the storage features (`featured`) lead the tags. A panel with nothing read yet to say has no line.
+ */
+function foldSummaries(kind: Kind, overview: PathUsage, panels: PathUsage | undefined, tags: PathUsage["tags"], measure: MeasureKey, featured: string[]): Record<string, ReactNode> {
+  const rank = (key: string) => featured.includes(key) ? featured.indexOf(key) : featured.length;
+  const keys = (tags ?? []).filter((tag) => tag.distinct > 1).map((tag) => tag.key).sort((left, right) => rank(left) - rank(right));
+  const recent = recentWrites(panels?.ages, overview.subtree, measure, kind);
+  const types = panels?.types && leading(panels.types.top.map((group) => ({ label: group.label || "no extension", amount: group.subtree.size_bytes })), overview.subtree.size_bytes, 4);
+  const classes = leading(overview.classes.map((row) => ({ label: row.storage_class ?? "no class", amount: row.subtree.size_bytes })), overview.subtree.size_bytes, 2);
+  const largest = panels?.largest_files?.[0];
+  const largestSize = largest && (kind === "filesystem" ? largest.allocated_bytes ?? null : largest.size_bytes);
+
+  return {
+    "overview-tags": keys.length > 0 && [...keys.slice(0, 3), keys.length > 3 && `${keys.length - 3} more ${keys.length === 4 ? "tag" : "tags"}`].filter(Boolean).join(" · "),
+    "overview-modified": recent && (recent.files === 0 ? recent.unknown ? "no known recent changes" : "nothing modified in the last 30 days" : `${recent.share} modified in the last 30 days`),
+    "overview-size": panels?.median_bytes != null && `typical file ${formatBytes(panels.median_bytes)}`,
+    "overview-what": [types, classes].filter(Boolean).join(" · "),
+    "overview-record": panels?.described && describedLine(kind, panels.described, overview.subtree),
+    "overview-look": largest ? `largest file ${formatBytes(largestSize ?? null)} · no recent writes · many small files` : "no recent writes · many small files",
+  };
 }
 
 type DeferredPartProps = {

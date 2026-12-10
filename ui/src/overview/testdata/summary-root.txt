@@ -1,0 +1,17 @@
+work:lab/work  94 files · 4.6 MiB on disk
+  7 layouts hold 84 files (89%) · 1.7 MiB (37%) · from 94 sampled names
+      FILES     ON DISK  LAYOUT
+         30   120.0 KiB  atlas/tiles/z3/tile_{001..030}.png
+         12   760.0 KiB  per suffix: sigma/results-3/align/sample_{01..06}{.bam,.bam.bai}
+                .bam 6 files · 736.0 KiB | .bam.bai 6 files · 24.0 KiB
+         12   524.0 KiB  per suffix: sigma/results-2/align/sample_{01..06}{.bam,.bam.bai}
+                .bam 6 files · 500.0 KiB | .bam.bai 6 files · 24.0 KiB
+         12   292.0 KiB  per suffix: sigma/results-1/align/sample_{01..06}{.bam,.bam.bai}
+                .bam 6 files · 268.0 KiB | .bam.bai 6 files · 24.0 KiB
+          6    24.0 KiB  sigma/results-1/qc/sample_{01..06}.html
+          6    24.0 KiB  sigma/results-2/qc/sample_{01..06}.html
+          6    24.0 KiB  sigma/results-3/qc/sample_{01..06}.html
+  Outside all 7 layouts: 10 files · 2.9 MiB · largest share in atlas/ (2.9 MiB)
+  One file is 62% of the bytes: atlas/big.tar (2.9 MiB)
+  e.g. atlas/tiles/z3/tile_001.png
+  Next: varve summary work:lab/work/atlas/

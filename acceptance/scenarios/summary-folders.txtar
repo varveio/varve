@@ -1,6 +1,6 @@
 # Where no layout sums a prefix up, summary shows the folders directly
 # under it, largest first, the one a layout fills marked; the files
-# directly in it; the largest files; and the command that summarises the
+# directly in it; the largest files; and the command that summarizes the
 # folder with a layout. Exit 0. --layouts shows the layouts all the same,
 # --folders shows folders where layouts would be shown, and --all shows
 # both where no layout sums the prefix up. A prefix with nothing under it

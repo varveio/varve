@@ -110,7 +110,7 @@ type pathCost struct {
 	inInventory bool
 }
 
-// writePath writes a registered path as labelled lines (cli.yaml, show's
+// writePath writes a registered path as labeled lines (cli.yaml, show's
 // `lines`). Values are escaped here.
 func (s *session) writePath(writer io.Writer, at resolved, path apiv1.Path, cost pathCost) error {
 	if err := writeFields(writer, s.pathFields(at, path, cost.line)); err != nil {

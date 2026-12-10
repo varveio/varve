@@ -7,7 +7,7 @@ which it takes.
 
 | Format | What it prints |
 |---|---|
-| `table` | For people, and the default: a table for a list, labelled lines for one thing, one line for a write. |
+| `table` | For people, and the default: a table for a list, labeled lines for one thing, one line for a write. |
 | `wide` | A list's table with more columns. For people. Lists only. |
 | `tsv` | Tab-separated rows with a header row of column names. Null is \N. For cut, awk and spreadsheets. One row a line. Lists, and one item of a list. |
 | `json` | The answer of the API, whole. For programs. |

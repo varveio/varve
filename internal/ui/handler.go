@@ -71,6 +71,12 @@ type handler struct {
 	// site is the content of the site file, or nil without one: the server
 	// sets it. It is served in the answer of /ui/config.
 	site *Site
+	// readOnly is set for a server over a read-only API handler
+	// (server.Backend.ReadOnly): the server sets it. The bridge then
+	// leaves which operations and parameters are answered to that
+	// handler's own classification, which refuses every write and every
+	// read past the record and bounds the costly reads.
+	readOnly bool
 }
 
 func newHandler(assets fs.FS, api http.Handler, hosts loopback.HostMatcher, basePath, bootstrap, session string, expires time.Time, now func() time.Time, authRequired bool) *handler {
@@ -280,6 +286,16 @@ func (handler *handler) serveAPI(response http.ResponseWriter, request *http.Req
 		handler.writeError(response, http.StatusMethodNotAllowed, "INVALID_REQUEST", "the UI does not permit this API operation")
 		return
 	}
+	// A read-only server's API handler answers what it reads and refuses
+	// the rest; its routes need no escape in their path.
+	if handler.readOnly {
+		if strings.Contains(request.URL.EscapedPath(), "%") {
+			handler.writeError(response, http.StatusMethodNotAllowed, "INVALID_REQUEST", "the UI does not permit this API operation")
+			return
+		}
+		handler.api.ServeHTTP(response, request)
+		return
+	}
 	route, allowed := allowedAPI(request.Method, request.URL.EscapedPath())
 	if !allowed {
 		handler.writeError(response, http.StatusMethodNotAllowed, "INVALID_REQUEST", "the UI does not permit this API operation")
@@ -405,6 +421,7 @@ var v1Routes = []v1Route{
 	},
 	{method: http.MethodGet, pattern: "/cloud-accounts", optional: []string{"limit", "cursor"}},
 	{method: http.MethodGet, pattern: "/tag-keys", optional: []string{"include_varve", "limit", "cursor"}},
+	{method: http.MethodGet, pattern: "/paths", optional: []string{"storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"}, emptyBody: true},
 	{method: http.MethodPost, pattern: "/paths/query", body: v1Body},
 	{method: http.MethodGet, pattern: "/inventories", optional: []string{"storage", "status", "limit", "cursor"}, emptyBody: true},
 	{method: http.MethodGet, pattern: "/inventories/{inventory}", emptyBody: true},

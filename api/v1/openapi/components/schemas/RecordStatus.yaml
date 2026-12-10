@@ -172,7 +172,7 @@ properties:
     description: >-
       Present only when requested, and left out, with `conventions_error` in its
       place, when the read that makes it failed. Prefer described registered directories or prefixes,
-      nearest first, then by storage and path. Include at most one labelled shared
+      nearest first, then by storage and path. Include at most one labeled shared
       example with evidence. Label a broader sample explicitly when there is no local
       match. Do not suggest placement for ambiguous or conflicting mappings or
       privilege particular tag keys. Fetch one extra candidate to determine more.

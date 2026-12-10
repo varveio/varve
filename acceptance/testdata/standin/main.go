@@ -1,5 +1,5 @@
 // Command standin stands in for varve in the tests of the acceptance
-// harness, which need a binary whose behaviour no change to Varve moves.
+// harness, which need a binary whose behavior no change to Varve moves.
 // Its first argument names what it does:
 //
 //   - "exit CODE": print "out" and, on standard error, "err"; exit with CODE;
@@ -52,32 +52,32 @@ func run(args []string) int {
 		return 64
 	}
 
-	switch behaviour, rest := args[0], args[1:]; {
-	case behaviour == "exit" && len(rest) == 1:
+	switch behavior, rest := args[0], args[1:]; {
+	case behavior == "exit" && len(rest) == 1:
 		fmt.Println("out")
 		fmt.Fprintln(os.Stderr, "err")
 		return number(rest[0])
 
-	case behaviour == "echo":
+	case behavior == "echo":
 		fmt.Println(strings.Join(rest, " "))
 		return 0
 
-	case behaviour == "env":
+	case behavior == "env":
 		for _, variable := range slices.Sorted(slices.Values(os.Environ())) {
 			fmt.Println(variable)
 		}
 		return 0
 
-	case behaviour == "cat":
+	case behavior == "cat":
 		if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
 			return failed(err)
 		}
 		return 0
 
-	case behaviour == "serve" && len(rest) == 3:
+	case behavior == "serve" && len(rest) == 3:
 		return serve(rest[0], rest[1], number(rest[2]))
 
-	case behaviour == "pause" && len(rest) == 1:
+	case behavior == "pause" && len(rest) == 1:
 		duration, err := time.ParseDuration(rest[0])
 		if err != nil {
 			return failed(err)
@@ -85,7 +85,7 @@ func run(args []string) int {
 		time.Sleep(duration)
 		return 0
 
-	case behaviour == "linger" && len(rest) == 2:
+	case behavior == "linger" && len(rest) == 2:
 		holder := exec.Command(os.Args[0], "hold", rest[0], rest[1])
 		holder.Stdout = os.Stdout
 		holder.Stderr = os.Stderr
@@ -94,21 +94,21 @@ func run(args []string) int {
 		}
 		return 0
 
-	case behaviour == "hold" && len(rest) == 2:
+	case behavior == "hold" && len(rest) == 2:
 		limit, err := time.ParseDuration(rest[0])
 		if err != nil {
 			return failed(err)
 		}
 		return hold(limit, rest[1])
 
-	case behaviour == "say" && len(rest) == 3:
+	case behavior == "say" && len(rest) == 3:
 		limit, err := time.ParseDuration(rest[1])
 		if err != nil {
 			return failed(err)
 		}
 		return say(rest[0], limit, rest[2])
 
-	case behaviour == "flood" && len(rest) == 0:
+	case behavior == "flood" && len(rest) == 0:
 		pourer := exec.Command(os.Args[0], "pour")
 		pourer.Stdout = os.Stdout
 		if err := pourer.Start(); err != nil {
@@ -116,7 +116,7 @@ func run(args []string) int {
 		}
 		return 0
 
-	case behaviour == "pour" && len(rest) == 0:
+	case behavior == "pour" && len(rest) == 0:
 		lines := []byte(strings.Repeat(strings.Repeat("x", 1023)+"\n", 1024))
 		for range 64 {
 			if _, err := os.Stdout.Write(lines); err != nil {
@@ -125,17 +125,17 @@ func run(args []string) int {
 		}
 		return 0
 
-	case behaviour == "touch" && len(rest) == 1:
+	case behavior == "touch" && len(rest) == 1:
 		if err := os.WriteFile(rest[0], nil, 0o600); err != nil {
 			return failed(err)
 		}
 		return 0
 
-	case behaviour == "sleep":
+	case behavior == "sleep":
 		time.Sleep(time.Hour)
 		return 0
 
-	case behaviour == "ignore" && len(rest) == 1:
+	case behavior == "ignore" && len(rest) == 1:
 		ignoreInterrupt()
 		if err := os.WriteFile(rest[0], nil, 0o600); err != nil {
 			return failed(err)

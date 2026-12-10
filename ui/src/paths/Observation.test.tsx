@@ -51,7 +51,7 @@ it("shows a partial measurement's figures plain: no bound, reason, tooltip or co
   expect(screen.queryByText("Partly refreshed")).toBeNull();
 
   rerender(<HeaderLine row={measured({ coverage: "truncated", observation_source: "inventory", path: "", stats: { bytes: 12 * 1024 ** 3, count: 850, modified_at: null }, exclusions: { ...none, io_error: 18 } })} />);
-  expect(line()).toMatch(/^— on disk in 850 files · refreshed .+ ago · inventory$/);
+  expect(line()).toMatch(/^— on disk in 850 files · inventory of \d+ \w{3} \d{4}$/);
   expect(line()).not.toMatch(/could not|\+|at least/);
 });
 
@@ -184,3 +184,4 @@ it("bounds both saved subtree figures and keeps exact entries and unread-only fi
     expect(screen.getByText("On disk").parentElement?.textContent).toBe("On disk 3.1 MiB");
   }
 });
+

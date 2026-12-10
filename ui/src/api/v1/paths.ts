@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { components, operations } from "../v1.gen";
 import type { CreateInventoryResult } from "./inventories";
-import { every, get, type Page, patch, post, route } from "./request";
+import { APIFailure, every, get, type Page, patch, post, route } from "./request";
 
 export type Path = components["schemas"]["Path"];
 
@@ -14,6 +14,38 @@ export const pathKeys = {
 /** getPath reads one registered path; the root of a storage is the empty path. */
 export async function getPath(storage: string, path: string, signal?: AbortSignal) {
   return get<Path>(route`/storage/${storage}/path`, { path }, signal);
+}
+
+/**
+ * pathAbove is the path whose nearest registered path at or above it is the nearest above `path`:
+ * a Bucket key's prefix through its last "/" before the end, a Filesystem path's parent folder.
+ */
+export function pathAbove(kind: "filesystem" | "bucket", path: string) {
+  const trimmed = kind === "bucket" ? path.slice(0, -1) : path;
+  const slash = trimmed.lastIndexOf("/");
+
+  return kind === "bucket" ? trimmed.slice(0, slash + 1) : trimmed.slice(0, Math.max(slash, 0));
+}
+
+/**
+ * nearestPathQuery reads the nearest registered path at or above `path` (`getPath`): the path
+ * itself, or the one its PATH_NOT_REGISTERED refusal names; null when none is.
+ */
+export function nearestPathQuery(storage: string, path: string) {
+  return queryOptions({
+    queryKey: [...pathKeys.path(storage, path), "nearest"] as const,
+    queryFn: async ({ signal }): Promise<Path | null> => {
+      try {
+        return await getPath(storage, path, signal);
+      } catch (error) {
+        if (!(error instanceof APIFailure) || error.code !== "PATH_NOT_REGISTERED") throw error;
+        const nearest = error.body.details.nearest_registered_path;
+        if (nearest === null) return null;
+        if (typeof nearest !== "string") throw error;
+        return await getPath(storage, nearest, signal);
+      }
+    },
+  });
 }
 
 /** PathSelection is what `listPaths` selects by: `under_path`, and with it `nearest_descendants`. */

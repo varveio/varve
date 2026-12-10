@@ -1030,7 +1030,7 @@ func TestFolderRefreshKeepsItsFigureLive(t *testing.T) {
 // TestFolderRefreshTwiceSettlesFromTheFirst: a folder refreshed into the
 // inventory, whose figure stays live, is settled from that figure as the
 // parent of the next folder refreshed, and the root, settled by the first,
-// too: the fast path recognises both by the version they record.
+// too: the fast path recognizes both by the version they record.
 func TestFolderRefreshTwiceSettlesFromTheFirst(t *testing.T) {
 	record := newVersionedRecord(t)
 	record.register(t, "data/sub", false)

@@ -162,6 +162,6 @@ it.each([
   renderSection({ ...storyAnswers(), [path]: failure });
 
   const section = await screen.findByRole("region", { name: "Storage" });
-  expect(await within(section).findByText(`${failure.code}:`)).toBeTruthy();
+  expect(await within(section).findByTitle(failure.code)).toBeTruthy();
   expect(within(section).getAllByRole("listitem").length).toBeGreaterThan(0);
 });

@@ -479,7 +479,7 @@ func freeport(ts *testscript.TestScript, neg bool, args []string) {
 // the variable NAME from the text of file, where "stdout" and "stderr" name
 // the output of the last command. Without a pattern the text must be one
 // line, which is the value. With one, the value is the first match of the
-// regular expression in the text, or what the match's first parenthesised
+// regular expression in the text, or what the match's first parenthesized
 // group holds if the pattern has a group. Capturing nothing fails.
 func capture(ts *testscript.TestScript, neg bool, args []string) {
 	if neg || len(args) < 2 || len(args) > 3 {

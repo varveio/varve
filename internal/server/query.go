@@ -120,6 +120,9 @@ func (ops *operations) QueryPaths(ctx context.Context, request apiv1.QueryPathsR
 	if err != nil {
 		return nil, err
 	}
+	if query.readsNow {
+		keepNoAnswer(ctx)
+	}
 
 	result, err := ops.backend.Store.QueryPaths(ctx, query.request)
 	if errors.Is(err, storage.ErrMachineNotFound) && query.request.Filter.Machine != nil {

@@ -85,7 +85,7 @@ func pathList(id extid.StorageID, params apiv1.ListPathsParams) (storage.PathLis
 	}
 	list.Limit = limit
 
-	// Marshalling a struct of strings and bools cannot fail.
+	// Marshaling a struct of strings and bools cannot fail.
 	filter, _ := json.Marshal(struct {
 		Storage    string           `json:"storage"`
 		Ancestor   string           `json:"under_path"`

@@ -56,10 +56,20 @@ func Run(ctx context.Context, api http.Handler, errorOutput io.Writer, options O
 	})
 }
 
+// readOnlyAPI reports whether api says it answers only reads, as the
+// handler of a read-only server does (server.NewLoggedHandler).
+func readOnlyAPI(api http.Handler) bool {
+	readOnly, ok := api.(interface{ ReadOnly() bool })
+	return ok && readOnly.ReadOnly()
+}
+
 func run(ctx context.Context, api http.Handler, errorOutput io.Writer, options Options, dependencies runtimeDependencies) error {
 	hosts, basePath, err := options.validate()
 	if err != nil {
 		return err
+	}
+	if options.ReadOnly && !readOnlyAPI(api) {
+		return errors.New("a read-only browser server needs an API handler that is read-only")
 	}
 	options, err = options.resolveListen(ctx, dependencies.lookup)
 	if err != nil {
@@ -104,6 +114,7 @@ func run(ctx context.Context, api http.Handler, errorOutput io.Writer, options O
 
 	handler := newHandler(assets, api, answered, basePath, bootstrap, session, dependencies.now().Add(bootstrapLifetime), dependencies.now, !options.NoAuth)
 	handler.site = options.Site
+	handler.readOnly = readOnlyAPI(api)
 
 	server := &http.Server{
 		Handler:                      handler,
@@ -112,6 +123,11 @@ func run(ctx context.Context, api http.Handler, errorOutput io.Writer, options O
 		ReadTimeout:                  30 * time.Second,
 		IdleTimeout:                  60 * time.Second,
 		MaxHeaderBytes:               64 << 10,
+	}
+	if handler.readOnly {
+		// Longer than the longest read (storage.UsageTimeout), so that a
+		// client that reads its answer slowly holds no connection forever.
+		server.WriteTimeout = 3 * time.Minute
 	}
 	serveErr := make(chan error, 1)
 	go func() {

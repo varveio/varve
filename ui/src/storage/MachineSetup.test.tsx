@@ -395,7 +395,7 @@ describe("MachineSetupPage", () => {
       { path: `/api/storage/id/${fsID(4)}/inventories`, body: {} },
     ]);
     expect(refreshCalls(posts).map((post) => post.path).sort()).toEqual([1, 2, 3, 4].map(refreshPath));
-    // Each scan shows its own size, labelled as this place's own when scans inside it are with
+    // Each scan shows its own size, labeled as this place's own when scans inside it are with
     // it; separate scans are never added up, and no row shows an ID.
     expect(within(rowOf("/projects")).getByText("34 files here · — on disk")).toBeTruthy();
     expect(within(rowOf("/projects")).getByText("1 finished")).toBeTruthy();
@@ -997,7 +997,7 @@ describe("MachineSetup's places", () => {
     // a failure inside opens it and stays counted on the row.
     await waitFor(() => expect(within(rowOf("/srv")).getByText("2 scans inside · 1 finished · 1 failed")).toBeTruthy());
     // A place is done when everything scanned in it has ended; a failure is said in words and
-    // never colours the bar, whose one fill keeps its class.
+    // never colors the bar, whose one fill keeps its class.
     expect(within(strip).getByText("1 of 2 places done · 1 problem")).toBeTruthy();
     expect([...strip.querySelectorAll(".scan-progress-bar > *")].map((fill) => [fill.className, (fill as HTMLElement).style.width])).toEqual([["scan-progress-fill", "50%"]]);
     expect(screen.getByRole("button", { name: "Details for /srv" }).getAttribute("aria-expanded")).toBe("true");

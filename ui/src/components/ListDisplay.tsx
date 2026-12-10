@@ -9,7 +9,10 @@ import { BELOW_TRIGGER } from "./ui/popover";
 // `kind` is the observed kind (folder, file), "Found as"; `kindTag` and `project` promote those tag keys to columns.
 // `showTags` is a row line, not a column: the free-form tag set never gets a column of its own.
 // `apparentSize` is a Filesystem's length beside its space on disk, offered only where Filesystems are listed.
-export type ListColumn = "descriptions" | "showTags" | "kindTag" | "project" | "apparentSize" | "kind" | "registered" | "modified" | "refreshed";
+// `files`, `cost` and `listedModified` are a listed level's Files, Cost and Modified, which Inside offers: they
+// show unless switched off. `listedModified` is a listed entry's own time, apart from `modified`, a registered
+// path's, which the path lists leave off until asked.
+export type ListColumn = "descriptions" | "showTags" | "kindTag" | "project" | "apparentSize" | "kind" | "registered" | "modified" | "refreshed" | "files" | "cost" | "listedModified";
 
 /** ListDisplay is the per-browser choice of optional row details shared by every path list. */
 export type ListDisplay = Record<ListColumn, boolean>;
@@ -24,6 +27,9 @@ export const columnLabels: Record<ListColumn, string> = {
   registered: "Registered",
   modified: "Modified",
   refreshed: "Refreshed",
+  files: "Files",
+  cost: "Cost",
+  listedModified: "Modified",
 };
 
 // Path, size (a Filesystem's space on disk), files, and the missing / partly-refreshed warnings are
@@ -38,6 +44,9 @@ const defaults: ListDisplay = {
   registered: false,
   modified: false,
   refreshed: false,
+  files: true,
+  cost: true,
+  listedModified: true,
 };
 
 function preferenceKey(column: ListColumn) {
@@ -76,13 +85,15 @@ export function useListDisplay() {
 }
 
 /** ListColumnsMenu changes presentation without changing query population or projection. */
-export function ListColumnsMenu({ columns, display, onChange }: {
+export function ListColumnsMenu({ columns, display, onChange, size }: {
   columns: ListColumn[];
   display: ListDisplay;
   onChange(next: Partial<ListDisplay>): void;
+  /** size is the button's, where it stands in a row of small controls. */
+  size?: "sm";
 }) {
   return <DropdownMenu>
-    <DropdownMenuTrigger render={<Button variant="ghost" />}><Columns3 />Columns</DropdownMenuTrigger>
+    <DropdownMenuTrigger render={<Button size={size} variant="ghost" />}><Columns3 />Columns</DropdownMenuTrigger>
     <DropdownMenuContent align="end" aria-label="Columns" collisionAvoidance={BELOW_TRIGGER} className="min-w-[200px]">
       {columns.map((column) => <DropdownMenuCheckboxItem key={column} checked={display[column]} onCheckedChange={(checked) => onChange({ [column]: checked })} closeOnClick={false}>{columnLabels[column]}</DropdownMenuCheckboxItem>)}
     </DropdownMenuContent>

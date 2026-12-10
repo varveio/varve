@@ -112,7 +112,7 @@ func (record versionedRecord) refreshNewFolder(t *testing.T, name string) {
 // after 40 refreshes of other folders than after 10: the version's
 // manifest and the files the folder's keys route to, not every file an
 // earlier refresh wrote. Both folders sort between two folders refreshed
-// before them, so their keys have neighbours of the same kind.
+// before them, so their keys have neighbors of the same kind.
 func TestRegisterAndRefreshOpenNoMoreFilesAfterManyVersions(t *testing.T) {
 	record := newVersionedRecord(t)
 	location := record.handle(t).Location

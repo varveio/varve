@@ -202,7 +202,7 @@ func (inventory cancelledAtTheLimit) Walk(ctx context.Context, request listing.W
 
 // A tally whose context is cancelled as the link limit stops it is
 // cancelled, not settled with the figures taken before the stop.
-func TestImportTallyAtTheLinkLimitHonoursCancellation(t *testing.T) {
+func TestImportTallyAtTheLinkLimitHonorsCancellation(t *testing.T) {
 	limit := maxLinkedFiles
 	maxLinkedFiles = 1
 	t.Cleanup(func() { maxLinkedFiles = limit })

@@ -22,6 +22,8 @@ type usageAsked struct {
 	query storage.UsageQuery
 	sort  apiv1.UsageSort
 	parts usageParts
+	// readsNow is set when the query reads the time now.
+	readsNow bool
 }
 
 // usageEngineParts are the panels the engine counts for each part. A
@@ -93,7 +95,7 @@ func usageAskedOf(params apiv1.GetUsageParams) (usageAsked, error) {
 	asked.query.PanelPath = asked.parts[apiv1.UsagePartPanelPath] || asked.parts[apiv1.UsagePartInspection] || asked.parts[apiv1.UsagePartHints]
 
 	var err error
-	asked.query.Filter, err = usageFilter(params)
+	asked.query.Filter, asked.readsNow, err = usageFilter(params)
 	if err != nil {
 		return usageAsked{}, err
 	}
@@ -111,17 +113,18 @@ func usageAskedOf(params apiv1.GetUsageParams) (usageAsked, error) {
 }
 
 // usageFilter is the filter of a usage report request: its query,
-// read as its request's time; no query keeps every file.
-func usageFilter(params apiv1.GetUsageParams) (usage.Filter, error) {
+// read as its request's time, and whether it reads the time now; no
+// query keeps every file.
+func usageFilter(params apiv1.GetUsageParams) (usage.Filter, bool, error) {
 	if params.Query == nil {
-		return usage.Filter{}, nil
+		return usage.Filter{}, false, nil
 	}
 	query, err := readQueryText("query", *params.Query, time.Now(), pathquery.ParseFiles)
 	if err != nil {
-		return usage.Filter{}, err
+		return usage.Filter{}, false, err
 	}
 
-	return fileFilter(query), nil
+	return fileFilter(query), query.ReadsNow, nil
 }
 
 // fileFilter is the usage report's filter a query lowers to. No tag has

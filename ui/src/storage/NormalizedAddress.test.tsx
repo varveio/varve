@@ -3,7 +3,7 @@ import { Outlet, RouterProvider } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Path } from "../api/v1/paths";
+import { pathAbove, type Path } from "../api/v1/paths";
 import type { ErrorBody } from "../api/v1/request";
 import { createAppRouter } from "../app/router";
 import { resourceHref } from "../navigation";
@@ -35,7 +35,7 @@ function v1Answer(url: string): Response | undefined {
   if (url.startsWith("/api/v1/machines?")) return Response.json({ items: [v1Machine], total: 1, next_cursor: null });
   if (url === "/api/v1/storage/devbox") return Response.json({ error: { code: "STORAGE_NOT_FOUND", message: "no storage devbox", details: {}, request_id: null } }, { status: 404 });
   if (url === "/api/v1/machines/devbox") return Response.json(v1Machine);
-  if (url === "/api/v1/storage/archive") return Response.json(v1Bucket);
+  if (url === "/api/v1/storage/archive" || url === `/api/v1/storage/${v1Bucket.id}`) return Response.json(v1Bucket);
   if (url === "/api/v1/paths/query") return Response.json({ items: [], total: 0, next_cursor: null, groups: {} });
   return undefined;
 }
@@ -62,8 +62,9 @@ it("opens /s/devbox/a//b as /a/b, shows /a/b in the address bar and its Filesyst
 
   const trail = await screen.findByRole("navigation", { name: "Path location" });
   expect(window.location.pathname).toBe("/s/devbox/a/b");
-  // Every Filesystem has a slug, which names it in the trail under its machine.
-  expect(trail.textContent).toBe("Record/devbox/nested");
+  // Every Filesystem has a slug, which names it under its machine: the trail holds the machine, and the title the Filesystem.
+  expect(trail.textContent).toBe("Record/devbox/");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("nested");
 
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "+ Add tag" }));
@@ -81,6 +82,8 @@ const bucket = { id: "bk_00000000000000000000", slug: "archive", name: "archive"
  * openBucket opens `address` with the app's router and pages and returns the keys of the Bucket's
  * path reads it sent, as the `path` each read asked for, once the page has settled. With `follow`,
  * the record holds the registered key `follow`, and the reads are those sent after clicking its link.
+ * The page's own read comes first; its Registered card then reads the keys above one that is not
+ * registered, looking for the nearest registered one (`withAbove`).
  */
 async function openBucket(address: string, follow?: string) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
@@ -112,36 +115,39 @@ async function openBucket(address: string, follow?: string) {
   return reads();
 }
 
+/** withAbove is a key's own read, then its card's read of the nearest registered path above it, asked of the prefix it is in; the root has none above. */
+const withAbove = (key: string) => key === "" ? [key] : [key, pathAbove("bucket", key)];
+
 it.each([
   ["/s/archive/tail%20", "tail "],
   ["/s/archive/%20", " "],
   ["/s/archive/a%2500b", "a%00b"],
   ["/s/archive/runs/", "runs/"],
 ])("reads the Bucket at %s by the literal key its address spells, and leaves the address as it is", async (address, key) => {
-  const reads = await openBucket(`${address}?view=files`);
+  const reads = await openBucket(`${address}?view=inside`);
 
-  expect(reads).toEqual([key]);
+  expect(reads).toEqual(withAbove(key));
   expect(window.location.pathname).toBe(address);
 });
 
 it("reads a hand-typed // in a Bucket address as the router collapses it; the key a//b has its own address", async () => {
-  const reads = await openBucket("/s/archive/a//b?view=files");
+  const reads = await openBucket("/s/archive/a//b?view=inside");
 
-  expect(reads).toEqual(["a/b"]);
+  expect(reads).toEqual(withAbove("a/b"));
   expect(window.location.pathname).toBe("/s/archive/a/b");
 });
 
 it.each(["a//b", "a/./b", "a/../b", "/a", "a/", "./..", ""])("opens the Bucket key %j at its own address, which reads exactly that key and stays as it is", async (key) => {
   const address = resourceHref("bucket", "archive", key);
-  const reads = await openBucket(`${address}?view=files`);
+  const reads = await openBucket(`${address}?view=inside`);
 
-  expect(reads).toEqual([key]);
+  expect(reads).toEqual(withAbove(key));
   expect(window.location.pathname).toBe(address);
 });
 
 it.each(["a/../[", "x]y", "p|q", "[]|/;"])("follows the link to the Bucket key %j, which reads exactly that key at its own address", async (key) => {
   const reads = await openBucket("/s/archive?view=paths", key);
 
-  expect(reads).toEqual([key]);
+  expect(reads).toEqual(withAbove(key));
   expect(window.location.pathname).toBe(resourceHref("bucket", "archive", key));
 });

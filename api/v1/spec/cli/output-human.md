@@ -1,6 +1,6 @@
 # Human-readable output
 
-In human-readable output, the CLI uses tables for lists, labelled lines for individual items and receipts for writes.
+In human-readable output, the CLI uses tables for lists, labeled lines for individual items and receipts for writes.
 
 ## Text for people.
 

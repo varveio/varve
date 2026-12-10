@@ -5,7 +5,7 @@ import { usageKeys } from "../api/v1/usage";
 import { pathKeys, type PathWriteResult } from "../api/v1/paths";
 import { recordKeys } from "../record/reads";
 import { archiveRoot } from "../test/v1";
-import { applyPathWrite } from "./pathMetadataCache";
+import { applyPathWrite, invalidatePathReads } from "./pathMetadataCache";
 
 const stored = { ...archiveRoot, storage_id: "fs_written", path: "atlas", description: "Atlas runs", observation: null };
 const result = { registration: stored, created: false, changed: true, refresh: { outcome: "skipped", source: null, error: null } } satisfies PathWriteResult;
@@ -48,4 +48,15 @@ it("shows what the write stored on the cached row of its path at once", () => {
   void applyPathWrite(queryClient, "fs_written", result);
 
   expect(queryClient.getQueryData<PathRow>(key)).toMatchObject({ description: "Atlas runs", registered: true });
+});
+
+it("marks a storage's summaries stale with its other reads of the inventory, so none outlives a refresh into it", async () => {
+  const client = new QueryClient();
+  const here = ["file-patterns", "bk_1", "atlas/", "inv_1"];
+  const elsewhere = ["file-patterns", "bk_2", "atlas/", "inv_2"];
+  client.setQueryData(here, {});
+  client.setQueryData(elsewhere, {});
+
+  await invalidatePathReads(client, "bk_1");
+  expect([client.getQueryState(here)?.isInvalidated, client.getQueryState(elsewhere)?.isInvalidated]).toEqual([true, false]);
 });

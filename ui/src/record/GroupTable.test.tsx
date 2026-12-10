@@ -73,7 +73,7 @@ it("adds up an attribute's sum, and shows no Other for a measure that does not a
   renderTable({ rows: "p", columns: "a", measure: { kind: "attribute", key: "x.hours", op: "sum" } });
   const table = await screen.findByRole("table");
   await within(table).findByRole("rowheader", { name: "All" });
-  expect(cells(within(table).getAllByRole("row")[2]).at(-1)).toBe("6 h");
+  expect(cells(within(table).getAllByRole("row")[2]).at(-1)).toBe("6");
 
   cleanup();
   renderTable({ rows: "p", columns: "a", measure: { kind: "attribute", key: "x.hours", op: "max" } });

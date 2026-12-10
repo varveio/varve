@@ -56,6 +56,13 @@ function minimumLabel(cost: Cost | null | undefined) {
 
 const HEADERS: Record<OverviewMeasure, string> = { bytes: "Size", objects: "Files", cost: "Per month" };
 
+/** classLabel reads a provider's storage class as words: `INTELLIGENT_TIERING` is "Intelligent tiering", `STANDARD_IA` "Standard IA". */
+export function classLabel(storageClass: string) {
+  if (!/^[A-Z0-9_]+$/.test(storageClass)) return storageClass;
+  const words = storageClass.split("_").map((word) => word.length <= 2 ? word : word.toLowerCase()).join(" ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /**
  * ClassRows lists a Bucket's storage classes here in the measure, with its bar and share, largest
  * first; the objects with no class recorded are No value. Under Cost a class with no list price has
@@ -82,10 +89,10 @@ function ClassRows({ measure, overview }: { measure: OverviewMeasure; overview: 
       </thead>
       <tbody>
         {rows.map((row) => {
-          const text = row.storage_class ?? "No value";
+          const text = row.storage_class ? classLabel(row.storage_class) : "No value";
 
           return <tr key={text} title={hoverOf(row.subtree, measure, bound) || undefined}>
-            <td className="overview-name"><span className="overview-path" title={text}>{text}</span></td>
+            <td className="overview-name"><span className="overview-path" title={row.storage_class ?? text}>{text}</span></td>
             <td className="overview-bar-cell"><Bar tone={measure === "objects" ? "files" : undefined} value={amountOf(row, measure)} whole={largest} /></td>
             <td className="overview-number">{measure === "cost" ? <UsdText bounded={bounded(row.estimated_storage_cost, bound)} cost={row.estimated_storage_cost} /> : amountText(row.subtree, measure, bound)}</td>
             <td className="overview-number overview-dim">{shareLabel(amountOf(row, measure), amountOf(overview, measure))}</td>
@@ -133,7 +140,7 @@ function RollupRows({ bound, emptyLabel, field, kind, links, rollup, total }: { 
 type WhatTab = "types" | "classes";
 
 /**
- * WhatPanel is What the files are: the files by extension where the analysis gives them, each
+ * WhatPanel is What the files are, or Storage classes where it shows those alone: the files by extension where the analysis gives them, each
  * label a filter, and a Bucket's storage classes where its objects here have any, one
  * tab at a time, the tabs beside its heading. A Filesystem has no class, so with no analysis it
  * has no such panel. Its tab labels are short so the tabs stay on one line in a third of the page
@@ -156,11 +163,13 @@ export function WhatPanel({ kind, links, measure, overview, readTypes, types, ty
     }
     setTab(name);
   };
+  // With the storage classes alone the panel is named for what it shows.
+  const heading = tabs.length === 1 && tabs[0][0] === "classes" ? "Storage classes" : "What the files are";
   const rollup = tab === "types" ? types : undefined;
   const total = typesTotal ?? overview.subtree;
   const lengthOnly = kind === "filesystem" && rollup !== undefined && sizeBasis(kind, [...rollup.top.slice(0, 6).map((group) => group.subtree), wholeOf(total, [...rollup.top.map((group) => group.subtree), rollup.other])]) === "length";
 
-  return <Panel control={<Tabs<WhatTab> label="What the files are" names={tabs} onChange={choose} oneLine selected={tab} />} id="overview-what" span={tabs.length === 1 && tab === "classes" ? 12 : undefined} title="What the files are">
+  return <Panel control={<Tabs<WhatTab> label={heading} names={tabs} onChange={choose} oneLine selected={tab} />} id="overview-what" span={tabs.length === 1 && tab === "classes" ? 12 : undefined} title={heading}>
     {tab === "types" && readTypes && !types && typesStatus}
     {tab === "types" && types && <RollupRows bound={savedSizeBound(overview)} emptyLabel={NO_EXTENSION} field="ext" kind={kind} links={links} rollup={types} total={total} />}
     {tab === "classes" && <ClassRows measure={measure} overview={overview} />}

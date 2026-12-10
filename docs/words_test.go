@@ -79,7 +79,7 @@ func TestGlossaryWords(t *testing.T) {
 
 var (
 	// lowercaseSwath is swath's name in lowercase as a word. Running text
-	// writes the name capitalised, "Swath"; lowercase is the command, the Go
+	// writes the name capitalized, "Swath"; lowercase is the command, the Go
 	// package, the module path or a URL.
 	lowercaseSwath = regexp.MustCompile(`\bswath\b`)
 
@@ -120,7 +120,7 @@ var swathLiterals = map[string]string{
 	"another swath process owns this output directory": "swath's own error, matched in its report",
 }
 
-// TestSwathIsCapitalised fails on "swath" in lowercase in running text: a
+// TestSwathIsCapitalized fails on "swath" in lowercase in running text: a
 // published page but the owner's README.md, NOTICE, the prose of the API
 // contracts, the messages of the UI source outside tests and the messages
 // of the Go source outside tests. On a page, NOTICE and a contract, a fenced
@@ -130,7 +130,7 @@ var swathLiterals = map[string]string{
 // the command, nor a UI comment. In the Go source, a decoded literal that is
 // the name alone, or the name inside a path, a flag or a dotted key, is not
 // a message, and neither is the command, nor a literal swathLiterals lists.
-func TestSwathIsCapitalised(t *testing.T) {
+func TestSwathIsCapitalized(t *testing.T) {
 	pages, err := publishedPages()
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestSwathIsCapitalised(t *testing.T) {
 					return nil
 				}
 				if kind == token.STRING && swathMessage(literal) {
-					t.Errorf("%s: write Swath capitalised in %s", files.Position(at), literal)
+					t.Errorf("%s: write Swath capitalized in %s", files.Position(at), literal)
 				}
 			}
 		})
@@ -204,7 +204,7 @@ func reportSwath(t *testing.T, name string, lines func(string) []int) {
 		t.Fatal(err)
 	}
 	for _, line := range lines(string(body)) {
-		t.Errorf("%s:%d: write Swath capitalised in running text", name, line)
+		t.Errorf("%s:%d: write Swath capitalized in running text", name, line)
 	}
 }
 

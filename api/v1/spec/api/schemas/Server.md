@@ -26,7 +26,7 @@ for.
 
 The command line sends what was typed whatever the list says and shows the server's refusal.
 It may use the list only to word a note or a next step.
-The browser reads the list before offering live browsing, machine refresh or the File patterns panel.
+The browser reads the list before offering live browsing, machine refresh or file patterns.
 
 | Feature | The server | Without it, a client |
 |---|---|---|
@@ -58,7 +58,7 @@ inventories the record already holds.
 
 **What it answers.** These operations, and no other:
 `getRecord`, `listStorage`, `getStorage`, `listPaths`,
-`getPath`, `queryPaths`, `listEntries`, `getUsage`,
+`getPath`, `queryPaths`, `queryPathsGet`, `listEntries`, `getUsage`,
 `getFilePatterns`, `listTagKeys`, `listTagValues`,
 `listInventories`, `getInventory`, `listMachines` and
 `getMachine`. `queryPaths` is the one `POST` among them: it
@@ -97,10 +97,27 @@ storage reports its stored settings all the same, its
 **No object store read.** An inventory kept in an object store
 (`s3://`, `gs://`, `az://`) is not read, not even its manifest:
 a read of one, by `listEntries`, `getUsage`, `getFilePatterns`
-or `queryPaths` with groups, answers `READ_ONLY`, with `reason`
+or `queryPaths` or `queryPathsGet` with groups, answers `READ_ONLY`, with `reason`
 `remote_inventory` and the `storage_id` and `inventory_id` of the
 inventory, since each read of it can bill the account that hosts it. What the record
 holds of it, `getStorage` and `getInventory` say.
+
+**What it bounds.** A `getUsage` deeper than 3, or of the
+`largest` view, which reads every folder under its path, and a
+`getRecord` status view with more than 16 `tag` conditions answer
+`INVALID_REQUEST` naming the parameter. It reads inventories for
+at most two requests at once: usage reports, file pattern
+summaries, entries, and queries of paths with groups or a summary
+whose `group_figures` is not `record`. Another such request waits
+at most 15 seconds for its turn, among at most 16 that wait, and
+otherwise answers `UNAVAILABLE`. It looks at no folder of its
+machine for an inventory: an interrupted one is not `resumable`.
+
+**What it keeps.** It answers a read it has answered before from
+the answer it kept, without reading the record or an inventory
+again, until another connection commits to the record. It answers
+from the record file and the inventory files it opened: replacing
+them under a running server is not supported; restart it.
 
 **Inventories are reported as they stand.** A read-only server
 settles no listing: an inventory that is `pending`, `running`

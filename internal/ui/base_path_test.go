@@ -306,9 +306,9 @@ func TestRunServesAReadOnlyRecordOffLoopbackUnderABasePath(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	api := http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+	api := readOnlyStub{http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
 		response.WriteHeader(http.StatusNoContent)
-	})
+	})}
 	bound := make(chan string, 1)
 	var output bytes.Buffer
 	done := make(chan error, 1)

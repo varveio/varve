@@ -1,22 +1,26 @@
-import { useQuery } from "@tanstack/react-query";
-import { RotateCcw } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bookmark, ChartColumn, Folder, RotateCcw } from "lucide-react";
 import { LocationLink } from "../components/LocationLink";
-import { type ReactNode, useEffect, useId, useState } from "react";
-import { useRouter } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { inventoryQuery } from "../api/v1/inventories";
+import { useInUse } from "../inventories/InventoryPanel";
 import { storageListQuery, storageQuery } from "../api/v1/storage";
 import { useCanEdit, useCanWrite } from "../app/access";
+import { useTitleLead } from "../app/pageTitle";
 import { buttonVariants } from "../components/ui/button";
 import { LoadingRegion } from "../components/ui/region";
 import { Skeleton } from "../components/ui/skeleton";
 import { pathRecordQuery } from "../explorer/legacyRows";
 import { FilesView, LocationDetails, locationSegments, type StorageResource } from "../explorer/StorageExplorer";
 import { filesState, inventoriesHref, overviewState, pathsState, recordHref, resourceHref, tagsToOverview, tagsToPaths, type LocationView, type RecordSearch } from "../navigation";
-import { pathSelector } from "../components/PathRowParts";
 import { AddTagProvider } from "../paths/addTag";
 import type { AttachedRun } from "../paths/Observation";
 import { LocationBreadcrumb } from "../paths/LocationBreadcrumb";
 import { defaultMeasure, parseMeasure } from "../record/group";
+import { parseSort } from "../record/sort";
+import { isBigOverview, overSummaryLimit, pageQuery } from "../overview/analysis";
+import { useRecordMachine } from "../storage/machines";
+import { headerCost } from "../overview/cost";
 import { activeRecordFilterCount } from "../record/model";
 import { RecordPage } from "../record/RecordPage";
 import { locationWhere } from "./ScopeStrip";
@@ -25,11 +29,18 @@ import { RecordStorage } from "../record/RecordStorage";
 import { MeasureSwitch, StorageOverview } from "../overview/StorageOverview";
 import { INVENTORY_DETAILS_ID, InventoryChipDetails, InventoryStrip } from "../inventories/InventoryBar";
 import { MachineSetup } from "../storage/MachineSetup";
-import { linkAddress, rowAddress } from "../storage/addresses";
+import { linkAddress } from "../storage/addresses";
 import { storageRef } from "../storage/storageLabels";
 import { useStorageDisplay } from "../views/model";
-import { ViewsMenu, ViewsStrip } from "../views/Views";
-import { AboutPath, useAboutSide } from "./AboutPath";
+import { OpenedView, openedView, ViewsMenu, ViewsStrip } from "../views/Views";
+import { PanelToggle, RegisteredCard, useRegisteredPanel } from "./RegisteredCard";
+import { FactsLine } from "./FactsLine";
+import { RecordLead } from "./RecordLead";
+import { SavedViews } from "./SavedViews";
+import { listsNothing } from "../api/v1/usage";
+import { AbsentPath } from "./AbsentPath";
+import { InventoryFigures } from "./InventoryFigures";
+import { filePatternsQuery, WhatsInside } from "./WhatsInside";
 
 /** LocationTarget addresses one storage resource and a canonical path inside it. */
 export type LocationTarget = {
@@ -38,14 +49,14 @@ export type LocationTarget = {
   resource: StorageResource;
 };
 
-/** LocationTab is one segment of a page's view control, a link that names its view. */
-export function LocationTab({ active, children, href }: { active: boolean; children: ReactNode; href: string }) {
-  return <LocationLink aria-current={active ? "page" : undefined} href={href} className="segment">{children}</LocationLink>;
+/** LocationTab is one segment of a page's view control, a link that names its view; with `lens` it is one tab of a location's lens strip. */
+export function LocationTab({ active, children, href, lens = false }: { active: boolean; children: ReactNode; href: string; lens?: boolean }) {
+  return <LocationLink aria-current={active ? "page" : undefined} href={href} className={lens ? "lens" : "segment"}>{children}</LocationLink>;
 }
 
 /**
- * ResetView leads to the page's bare address, which keeps only what the page is about: its path,
- * and the inventory chosen for it. That address opens the view a page opens with. Where the row
+ * ResetView leads to the lens shown with nothing chosen in it: the page's path, the lens where the
+ * address names it, and the inventory chosen. Where the row
  * is narrow and holds a measure as well, as the Overview's does, its words are left to its name
  * and its title (`wordsMayHide`), so the tabs keep one line.
  */
@@ -64,7 +75,8 @@ function viewChoices(search: RecordSearch, view: LocationView, storageFigures: b
   if (view === "overview") return [search["o.q"], search["o.res"], search.measure === "files" || search.measure === "cost" ? search.measure : undefined];
   const measure = parseMeasure(search.measure);
   const groupMeasure = search.group && measure && measure.kind !== defaultMeasure(storageFigures) ? search.measure : undefined;
-  return [search.q, search.sort, search.cols, search.row, search.nest, search.group, search.group && search.across, groupMeasure];
+  // The path ascending is Registered paths' own order, however the address spells it.
+  return [search.q, search.sort === "path" ? undefined : search.sort, search.cols, search.row, search.nest, search.group, search.group && search.across, groupMeasure];
 }
 
 /** TabCount is a view tab's count badge, a skeleton of the same width until it is read, so the tabs do not move; its name is set apart, "Registered paths, 1,317". */
@@ -73,14 +85,16 @@ export function TabCount({ count }: { count: number | undefined }) {
 }
 
 /**
- * LocationPage renders one location: its breadcrumb, its own registered meaning, and one of
- * three views of what is inside. Registered paths is the searchable flat population; Files
- * walks one level; Overview summarizes the attached run. Files and Overview keep themselves while
- * walking; a Registered paths row opens its own location. A bare location URL opens Registered
- * paths when it asks a query or anything is registered inside, else Files, and then names the
- * view in the URL. The whole record at `/` has only the flat population. A registered path's
- * own record, About, comes before the views, beside them where the page is wide enough; a
- * registered file has nothing inside it, so its page is About alone.
+ * LocationPage renders one location: its header (breadcrumb, title, one line of figures), what
+ * the record says of it (the Registered card), and one of three lenses on what is inside. Inside
+ * is the summary and the folder's direct contents, one level at a time; Registered paths is the
+ * searchable flat population; Overview summarizes the inventory in use. Inside and Overview keep
+ * themselves while walking; a Registered paths row opens its own location. A bare location URL
+ * opens Inside, at a storage's root as at any folder, unless it asks something of Registered paths (a query, a filter, a grouping, its
+ * columns or a sort Inside does not have) or a files query of the Overview. The whole record at `/` has
+ * only the flat population. The Registered card starts level with the header and stays beside the
+ * lenses where the page is wide enough, else it folds above them; a registered file has nothing
+ * inside it, so its page is its header and its record alone.
  */
 export function LocationPage({ location, now, search }: {
   location?: LocationTarget;
@@ -100,10 +114,13 @@ export function LocationPage({ location, now, search }: {
   const inventoryID = storage.data ? storage.data.inventory_id : location?.resource.inventory_id ?? null;
   const hasRun = inventoryID !== null;
   const inventory = useQuery({ ...inventoryQuery(inventoryID ?? ""), enabled: hasRun });
+  // A folder's page confirms the inventory in use as a root's does, so a change of it rereads
+  // every read made through the one before: no page shows figures of two inventories together.
+  useInUse(location?.resource.id ?? "", storage.data?.inventory_id ?? undefined);
   const listingEnded = inventory.data ? inventory.data.result?.listing_finished_at : undefined;
   const run: AttachedRun | undefined = hasRun && listingEnded ? { publishedAt: listingEnded } : undefined;
   const current = useQuery({ ...pathRecordQuery(location?.resource.id ?? "", location?.relativePath ?? ""), enabled: Boolean(location) });
-  // A storage's pinned views are kept on its root, which is `current` on the root's own page.
+  // A storage's saved views are kept on its root, which is `current` on the root's own page.
   const display = useStorageDisplay(location?.relativePath === "" ? location.resource.id : undefined);
   // A record is empty only once its storage list has been read and is empty.
   const storageList = useQuery({ ...storageListQuery, enabled: !location });
@@ -115,43 +132,74 @@ export function LocationPage({ location, now, search }: {
   const inventoryKnown = location?.resource.inventory_id !== undefined || storage.isSuccess;
   const overviewShown = Boolean(location) && !(location?.kind === "filesystem" && inventoryKnown && !hasRun);
   const explicit: LocationView | undefined = search.view === "paths" || search.view === "files" || (search.view === "overview" && overviewShown) ? search.view : undefined;
-  // A query or a record filter in the URL belongs to Registered paths, a files query alone to the Overview.
-  const queried = Boolean(search.q?.trim() || search.group) || activeRecordFilterCount({ ...search, path: undefined, storage: undefined }) > 0;
-  const landing: LocationView | undefined = queried ? "paths" : search["o.q"]?.trim() && overviewShown ? "overview" : count.isError ? "files" : count.data === undefined ? undefined : count.data > 0 ? "paths" : "files";
-  const view = location ? explicit ?? landing : "paths";
-  // Reset view is offered once the view differs from the one the bare address opens: another tab,
-  // or a choice the view shown reads. A parameter it does not read changes nothing there.
-  const bareLanding: LocationView | undefined = count.isError ? "files" : count.data === undefined ? undefined : count.data > 0 ? "paths" : "files";
-  const resetHref = recordHref({ inventory: search.inventory }, base);
-  const viewChanged = view !== undefined && ((bareLanding !== undefined && view !== bareLanding) || viewChoices(search, view, hasRun).some((choice) => choice?.trim()));
+  // A query, a record filter, a grouping, a choice of columns or a sort by anything but name, size
+  // or modified time belongs to Registered paths; a files query alone to the Overview.
+  const listSort = parseSort(search.sort);
+  const pathsSort = listSort !== undefined && !["path", "size", "modified"].includes(listSort.field);
+  const queried = Boolean(search.q?.trim() || search.group || search.cols || search.row || search.nest) || pathsSort || activeRecordFilterCount({ ...search, path: undefined, storage: undefined }) > 0;
+  // Unasked, a storage's root opens on its Overview, where it has one, and any folder below it on Inside.
+  const bareLanding: LocationView = "files";
+  const landing: LocationView = queried ? "paths" : search["o.q"]?.trim() && overviewShown ? "overview" : bareLanding;
+  const view: LocationView = location ? explicit ?? landing : "paths";
+  // Reset view is offered once a choice the lens shown reads differs from its default; it keeps the
+  // lens, and the inventory chosen. A parameter the lens does not read changes nothing there.
+  const resetHref = recordHref({ inventory: search.inventory, view: view === bareLanding ? explicit : view }, base);
+  const viewChanged = viewChoices(search, view, hasRun).some((choice) => choice?.trim());
   const pathsSearch = location ? pathsState(search) : { ...search, source: undefined, view: undefined };
+  // The saved view Registered paths shows, where the address is one's: its note is said above the list.
+  const saved = location?.relativePath === "" ? openedView(display.views, search) : undefined;
+  const opened = view === "paths" ? saved : undefined;
+  // A saved view is named in the tab's title, whichever lens it opens.
+  useTitleLead(saved?.title);
   // A resource's root names its inventory in use in its header line, and what needs attention under it.
   const showsInventory = location?.relativePath === "";
   const [inventoryDetails, setInventoryDetails] = useState(false);
-  // A registered path's own record, About, sits beside what is inside it, or above.
-  const about = useAboutSide();
   const detailsID = useId();
   const viewsID = useId();
-  const aboutRow = location && current.data?.registered ? current.data : undefined;
-  // A registered file has nothing inside it: its page is its record alone, with no views. A key
-  // ending in a slash is a folder's address, even where only its marker object was found.
-  const file = (aboutRow?.kind === "file" || aboutRow?.kind === "object") && !aboutRow.path.endsWith("/");
-  const [setup, setSetup] = useState({ held: false, dismissed: false });
-  const router = useRouter();
-  // A bare address names its view once it is known, and once the path's read says it is no file.
-  const entry = location && !explicit && !current.isPending && !file ? landing : undefined;
+  // Where the lenses scroll sideways, on a narrow screen, the one shown is brought into view.
+  const lenses = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (entry) void router.navigate({ href: recordHref({ ...search, view: entry }, base), replace: true });
-  }, [base, entry, router, search]);
+    // Only the strip moves, sideways: the page itself is never scrolled to it.
+    const strip = lenses.current;
+    const shown = strip?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (strip && shown && (shown.offsetLeft < strip.scrollLeft || shown.offsetLeft + shown.offsetWidth > strip.scrollLeft + strip.clientWidth)) strip.scrollLeft = shown.offsetLeft - 8;
+    // The count of registered paths widens its lens once read, which can push the one shown out again.
+  }, [view, count.data]);
+  const panelID = useId();
+  const panel = useRegisteredPanel(location?.relativePath === "");
+  const aboutRow = location && current.data?.registered ? current.data : undefined;
+  // A file has nothing inside it: its page is its record alone, with no views. A key ending in a
+  // slash is a folder's address, even where only its marker object was found.
+  const registeredFile = (aboutRow?.kind === "file" || aboutRow?.kind === "object") && !aboutRow.path.endsWith("/");
+  const [setup, setSetup] = useState({ held: false, dismissed: false });
+  // What Inside and the header line read, asked together with the listing: the path's usage, which
+  // prices what is under it, and its summary, which no lens but Inside shows.
+  const { features } = useRecordMachine();
+  const usage = useQuery({ ...pageQuery(location?.resource.id ?? "", location?.relativePath ?? ""), enabled: Boolean(location) && hasRun && !registeredFile });
+  // A file that is not registered is known from the inventory in use, whose usage read names what is at the path itself.
+  const listedFile = Boolean(location) && !aboutRow && (usage.data?.kind === "file" || usage.data?.kind === "object") && usage.data.entry !== null && !location!.relativePath.endsWith("/");
+  const file = registeredFile || listedFile;
+  // A Bucket key with no closing slash is an object or nothing: never a prefix to list or sum up.
+  // Until its usage says which, the page asks for neither, so a file's page makes no request a file refuses.
+  const bareKey = location?.kind === "bucket" && location.relativePath !== "" && !location.relativePath.endsWith("/") && hasRun;
+  const summarized = Boolean(location) && view === "files" && hasRun && !file && !bareKey && features.includes("file-patterns");
+  // A storage's root is as large as its inventory, whose own read says how many files it lists: a
+  // root over the summary's limit is not asked for one, which the server would only refuse.
+  const rootKnown = location?.relativePath !== "" || (inventory.isSuccess && !overSummaryLimit(inventory.data.result?.file_count));
+  const patterns = useQuery({ ...filePatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID), enabled: summarized && rootKnown && !isBigOverview(usage.data) });
+  // A folder of more files than a summary reads says so from its usage; its summary is not waited for.
+  const queryClient = useQueryClient();
+  const tooBig = summarized && isBigOverview(usage.data);
+  useEffect(() => {
+    if (tooBig) void queryClient.cancelQueries({ queryKey: filePatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID).queryKey });
+  }, [inventoryID, location?.relativePath, location?.resource.id, queryClient, tooBig]);
 
   // Home has no trail: its one segment would only repeat the Record title beneath it.
   const walking = view === "overview" ? overviewState(search) : view === "paths" ? pathsSearch : filesState(search);
-  const breadcrumb = location
-    ? <LocationBreadcrumb
-      copyValue={pathSelector(location.kind, rowAddress(location.resource, location.relativePath), location.relativePath, location.resource.id)}
-      segments={locationSegments(location.kind, location.resource, location.relativePath, walking)}
-    />
-    : null;
+  // The trail is the places above the page; the title names the page itself, once, and copies its
+  // path. A Filesystem shown as `machine › /path` keeps that whole segment, which links its machine.
+  const segments = location ? locationSegments(location.kind, location.resource, location.relativePath, walking) : [];
+  const breadcrumb = location ? segments.at(-1)?.parts ? <LocationBreadcrumb segments={segments} /> : <LocationBreadcrumb ancestors segments={segments.slice(0, -1)} /> : null;
 
   // From the first Scan the proposal holds the home, so the record's reads refetching during
   // the scan cannot replace it, until the person opens the record from its result. That
@@ -173,95 +221,141 @@ export function LocationPage({ location, now, search }: {
     now={now}
     scope={location ? { attributes: current.data?.attributes, base, byID: location.resource.byID, coverage: current.data?.coverage, description: current.data?.description, kind: current.data?.kind, path: location.relativePath, exact: current.data?.exact, observedAt: current.data?.observed_at, registeredAt: current.data?.registered_at, selfRegistered: current.data?.registered ?? false, stats: current.data?.stats, storageID: location.resource.id, tags: current.data?.tags, otherMachine: Boolean(location.resource.machine) } : undefined}
     search={pathsSearch}
-    views={location?.relativePath === "" && !search.q && !search.group && (display.settled ? display.views.length > 0 && <ViewsStrip base={base} views={display.views} /> : <Skeleton className="views-strip-skeleton" />)}
+    views={location?.relativePath === "" && <>
+      {!search.q && !search.group && (display.settled ? display.views.length > 0 && <ViewsStrip base={base} opened={opened} views={display.views} /> : <Skeleton className="views-strip-skeleton" />)}
+      {opened && <OpenedView view={opened} />}
+    </>}
     where={location && locationWhere(location.kind, location.resource, location.relativePath)}
   />;
 
-  // A tab keeps the whole search, both queries included, so moving between views and back loses
+  // A tab keeps the whole search, both queries included, so moving between lenses and back loses
   // nothing; between Registered paths and the Overview the tag terms are copied across.
-  const content = !location ? paths : <div className="flex min-w-0 flex-col gap-3">
-    <div className="view-row">
-      <nav aria-label="Location views" className="segmented" id={viewsID}>
-        <LocationTab active={view === "paths"} href={recordHref(pathsState(view === "paths" ? search : tagsToPaths(search)), base)}>
-          Registered paths
+  const content = !location ? paths : <>
+    <div className="lens-row">
+      <nav aria-label="Location views" className="lenses" id={viewsID} ref={lenses}>
+        <LocationTab active={view === "files"} href={recordHref({ ...search, ask: undefined, view: "files" }, base)} lens>
+          <Folder aria-hidden />Inside
+        </LocationTab>
+        <LocationTab active={view === "paths"} href={recordHref(pathsState(view === "paths" ? search : tagsToPaths(search)), base)} lens>
+          <Bookmark aria-hidden />Registered paths
           <TabCount count={count.data} />
         </LocationTab>
-        <LocationTab active={view === "files"} href={recordHref({ ...search, view: "files" }, base)}>Files</LocationTab>
-        <LocationTab active={view === "overview"} href={recordHref(overviewState(view === "overview" ? search : tagsToOverview(search)), base)}>Overview</LocationTab>
+        {overviewShown && <LocationTab active={view === "overview"} href={recordHref(overviewState(view === "overview" ? search : tagsToOverview(search)), base)} lens><ChartColumn aria-hidden />Overview</LocationTab>}
       </nav>
-      <div className="view-row-end">
+      <div className="lens-row-end">
         {view === "overview" && <MeasureSwitch base={base} relativePath={location.relativePath} search={search} storageID={location.resource.id} />}
         {viewChanged && <ResetView href={resetHref} wordsMayHide={view === "overview"} />}
-        {location.relativePath === "" && <ViewsMenu base={base} canPin={canEdit} query={recordHref({ ...walking, [view === "overview" ? "q" : "o.q"]: undefined }, "").replace(/^\?/, "")} registered={display.registered} storageID={location.resource.id} taken={display.takenSlugs} views={display.views} />}
+        {location.relativePath === "" && <ViewsMenu base={base} canSave={canEdit} query={recordHref({ ...walking, [view === "overview" ? "q" : "o.q"]: undefined }, "").replace(/^\?/, "")} registered={display.registered} storageID={location.resource.id} taken={display.takenSlugs} views={display.views} />}
       </div>
     </div>
 
-    <div className="min-w-0">
+    <div className="lens-body min-w-0" data-lens={view === "files" ? "inside" : view === "overview" ? "overview" : "paths"}>
       {view === "overview"
         ? <FilesView
           {...location}
           hasRun={hasRun}
           search={search}
           inventoryView={(controls, noInventory) => location.kind === "bucket"
-            ? <StorageOverview {...location} controls={controls} search={search} sectionLabel="Overview" showPatterns={hasRun} />
-            : <StorageOverview {...location} controls={controls} noInventory={noInventory} search={search} showPatterns={hasRun} />}
+            ? <StorageOverview {...location} asks controls={controls} search={search} sectionLabel="Overview" />
+            : <StorageOverview {...location} asks controls={controls} noInventory={noInventory} search={search} />}
         />
-        : view === undefined
-        ? <LoadingRegion label="Opening">Loading…</LoadingRegion>
         : view === "files"
-        ? storage.isPending && storage.fetchStatus !== "idle" && location.resource.inventory_id === undefined
+        // A root's saved views stand above its listing, so the listing waits for the root's own read: nothing is pushed down once it is drawn.
+        ? (storage.isPending && storage.fetchStatus !== "idle" && location.resource.inventory_id === undefined) || (location.relativePath === "" && !display.settled)
           ? <LoadingRegion label="Loading storage">Loading…</LoadingRegion>
-          : <FilesView hasRun={hasRun} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
+          : bareKey && !usage.isError ? (usage.isPending || current.isPending) && <LoadingRegion label="Looking for this path">Loading…</LoadingRegion> : <>
+            {location.relativePath === "" && <SavedViews base={base} kind={location.kind} resource={location.resource} views={display.views} />}
+            {hasRun && <WhatsInside
+              key={JSON.stringify([location.resource.id, location.relativePath])}
+              kind={location.kind}
+              offered={features.includes("file-patterns")}
+              patterns={patterns}
+              relativePath={location.relativePath}
+              resource={location.resource}
+              rootSize={location.relativePath !== "" ? undefined : inventory.isSuccess ? overSummaryLimit(inventory.data.result?.file_count) ? "over" : "under" : inventory.isError ? "under" : "pending"}
+              selfRegistered={current.isPending ? undefined : Boolean(aboutRow)}
+              usage={usage}
+            />}
+            <FilesView hasRun={hasRun} inside kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
+          </>
         : paths}
     </div>
-  </div>;
+  </>;
 
   // The stable link is the same place by its storage's ID, where the page is addressed otherwise.
   // An ID address is never redirected, so the stable link lands and stays on it.
   const stableHref = location && typeof address !== "string" ? resourceHref(location.kind, location.resource.id, location.relativePath) : undefined;
 
+  if (!location) {
+    return <AddTagProvider>
+      <div className="location-page flex min-w-0 flex-col gap-5">
+        <div>
+          <h1 className="page-title">Record</h1>
+          <p className="secondary text-sm">Every registered path, across all configured storage.</p>
+        </div>
+        <RecordStorage />
+        {content}
+      </div>
+    </AddTagProvider>;
+  }
+
+  // The summary Inside shows counts the names that are empty, invalid or folder markers; the header
+  // sets them apart from the files where that summary is of the inventory the path's figures are from.
+  // What the usage read adds to a registered path's own line, its estimate, is of the inventory in
+  // use: it is said only where the path's figures are from that inventory too, so the line never
+  // mixes two readings.
+  const sameReading = !aboutRow || (aboutRow.kind !== "absent" && aboutRow.observation_source === "inventory" && aboutRow.observation_inventory_id === usage.data?.inventory_id);
+
+  // A path the record does not hold and the inventory in use does not list is one plain page.
+  // Registered paths under it are still reached from its lenses, so it then keeps its page.
+  // A Bucket key with no closing slash that is no object is such a path whatever is registered under
+  // the folder of its name: its page looks for that folder, and opens it in place of this address.
+  const absent = hasRun && current.data === null && usage.data !== undefined && listsNothing(usage.data) && location.relativePath !== "" && (count.data === 0 || bareKey);
+
+  // The record comes before the lenses in reading order at every width; only the grid places it
+  // beside them. The lenses stay while a path is read, so moving between paths keeps them mounted.
   return <AddTagProvider>
-    {breadcrumb}
-    <div className="location-page flex min-w-0 flex-col gap-5">
-      {location
-        ? <LocationDetails
-          about={aboutRow && { detailsID, side: file ? undefined : { pressed: about.side, onToggle: about.toggle } }}
-          below={showsInventory && <>
+    <div className="location-page"><div className="location-grid" data-panel={panel.open ? undefined : "hidden"} data-record={file || absent ? "alone" : undefined}>
+      <div className="location-head">
+        {breadcrumb}
+        <LocationDetails
+          about={aboutRow && { detailsID }}
+          below={showsInventory ? <>
             {inventoryDetails && <InventoryChipDetails kind={location.kind} resource={location.resource} />}
             <InventoryStrip kind={location.kind} resource={location.resource} />
-          </>}
+          </> : current.data === null && hasRun && !absent && <div className="header-line-room"><InventoryFigures kind={location.kind} usage={usage.data} /></div>}
+          absent={absent}
           kind={location.kind}
           inventoriesHref={showsInventory ? inventoriesHref(storageRef(location.resource)) : undefined}
           listing={showsInventory && run ? { controls: INVENTORY_DETAILS_ID, expanded: inventoryDetails, onToggle: () => setInventoryDetails((shown) => !shown) } : undefined}
+          cost={sameReading ? headerCost(location.resource.slug, usage.data) : undefined}
+          end={showsInventory && count.data ? <><span className="header-figure">{count.data.toLocaleString()}</span> registered {count.data === 1 ? "path" : "paths"}</> : undefined}
           relativePath={location.relativePath}
           resource={location.resource}
           run={run}
           stableHref={stableHref}
         />
-        : <div>
-          <h1 className="page-title">Record</h1>
-          <p className="secondary text-sm">Every registered path, across all configured storage.</p>
-        </div>}
-      {!location && <RecordStorage />}
-      {/* About comes before the contents in reading order at every width; only the grid places it beside them.
-          The body stays while a path is read, so moving between paths keeps the views mounted. */}
-      {location
-        ? <div className="location-body" data-about={!aboutRow ? "none" : file ? "alone" : about.side ? undefined : "top"}>
-          {aboutRow && <AboutPath
-            contentsID={file ? undefined : viewsID}
-            detailsID={detailsID}
-            inventoriesHref={showsInventory ? inventoriesHref(storageRef(location.resource)) : undefined}
-            kind={location.kind}
-            relativePath={location.relativePath}
-            resource={location.resource}
-            row={aboutRow}
-            run={run}
-            stableHref={stableHref}
-          />}
-          {!file && content}
-        </div>
-        : content}
-    </div>
+        {aboutRow && <FactsLine attributes={aboutRow.attributes} storageID={location.resource.id} />}
+        {aboutRow && <RecordLead kind={location.kind} listed={hasRun} relativePath={location.relativePath} resource={location.resource} row={aboutRow} />}
+      </div>
+      {!file && !absent && <PanelToggle controls={panelID} onToggle={panel.toggle} open={panel.open} registered={Boolean(aboutRow)} />}
+      {absent && <AbsentPath inventoryDate={usage.data?.observed_at} kind={location.kind} relativePath={location.relativePath} resource={location.resource} />}
+      {!current.error && !absent && <RegisteredCard
+        alone={file}
+        contentsID={file ? undefined : viewsID}
+        detailsID={detailsID}
+        id={panelID}
+        inventoriesHref={showsInventory ? inventoriesHref(storageRef(location.resource)) : undefined}
+        kind={location.kind}
+        pending={current.isPending}
+        relativePath={location.relativePath}
+        resource={location.resource}
+        row={aboutRow}
+        run={run}
+        stableHref={stableHref}
+      />}
+      {!file && !absent && <div className="location-lens">{content}</div>}
+    </div></div>
   </AddTagProvider>;
 }
 

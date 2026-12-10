@@ -91,8 +91,8 @@ function useNameField(shown: string | undefined, exists: boolean, failed: boolea
 
 /**
  * MachineNameLine says what this machine is recorded as, editable while the person chooses
- * what to scan, and in a container not yet recorded asks for a name the person will recognise.
- * Under the guided first run's naming step (`guided`) the field is labelled *Machine name* and
+ * what to scan, and in a container not yet recorded asks for a name the person will recognize.
+ * Under the guided first run's naming step (`guided`) the field is labeled *Machine name* and
  * the step says what the name is for.
  */
 export function MachineNameLine({ container, editable, field, guided = false }: { container: boolean; editable: boolean; field: MachineNameField; guided?: boolean }) {

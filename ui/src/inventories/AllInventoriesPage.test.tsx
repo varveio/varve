@@ -144,7 +144,7 @@ it("says why the inventories could not be read", async () => {
     : Response.json(page([archive]))));
 
   renderPage();
-  expect((await screen.findByRole("alert")).textContent).toContain("NOT_IMPLEMENTED");
+  expect((await screen.findByRole("alert")).querySelector("[data-code]")?.getAttribute("data-code")).toBe("NOT_IMPLEMENTED");
 });
 
 it("counts a Filesystem's files and a Bucket's objects, and marks a partial listing's count and size", async () => {

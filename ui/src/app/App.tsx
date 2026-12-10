@@ -1,10 +1,12 @@
+import { useLedTitle } from "./pageTitle";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { type Query, useQuery, useQueryClient } from "@tanstack/react-query";
 import { machineListQuery } from "../api/v1/machines";
 import { APIFailure, getConnectionState, subscribeToConnection } from "../api/v1/request";
 import { storageListQuery } from "../api/v1/storage";
 import { appPathname } from "../basePath";
+import { Button } from "../components/ui/button";
 import { LoadingRegion, Notice } from "../components/ui/region";
 import { SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
 import { useServerAccess } from "./access";
@@ -18,17 +20,25 @@ import { Sidebar, useSidebarCollapsed } from "./Sidebar";
 import { SiteFooter, SiteNotice, SiteTopBar } from "./SiteBars";
 import { VarveLogo } from "./VarveLogo";
 
+/** FAILED_READS selects the reads the page shows now that last failed; one of an earlier page is left alone. */
+const FAILED_READS = { type: "active", predicate: (query: Query) => query.state.status === "error" } as const;
+
 /**
- * AppError renders an API or transport failure in the affected working region, with the
- * server's code and message as sent. `action` names what failed where the region alone does
- * not say, such as a button's press.
+ * AppError renders an API or transport failure in the affected working region: the message as
+ * sent, with the server's code in its hover and never as its words. `action` names what
+ * failed where the region alone does not say, such as a button's press. For a read, while one of
+ * the page has failed, it offers Try again, which asks every failed read again; `retry` false
+ * leaves that to the caller's own button.
  */
-export function AppError({ action, error }: { action?: string; error: unknown }) {
+export function AppError({ action, error, retry = !action }: { action?: string; error: unknown; retry?: boolean }) {
+  const queryClient = useQueryClient();
   const apiError = error instanceof APIFailure ? { code: error.code, requestID: error.body.request_id } : null;
   const shown = error instanceof Error ? error.message : "Unknown error";
   const message = apiError?.requestID ? `${shown} (request ${apiError.requestID})` : shown;
-  const code = apiError?.code ?? "Error";
-  return <Notice kind="error"><strong>{action ? `${action} · ${code}` : code}: </strong>{message}</Notice>;
+  return <Notice kind="error">
+    <span data-code={apiError?.code} title={apiError?.code}>{action && <strong>{action}: </strong>}{message}</span>
+    {retry && queryClient.getQueryCache().findAll(FAILED_READS).length > 0 && <>{" "}<Button onClick={() => void queryClient.refetchQueries(FAILED_READS)} size="xs" variant="outline">Try again</Button></>}
+  </Notice>;
 }
 
 /**
@@ -50,7 +60,7 @@ export function useOffline() {
  * under each of its controls or sections.
  */
 export function Unreachable() {
-  return <Notice kind="error"><strong>UNAVAILABLE: </strong>The Varve API could not be reached, so this page can neither read nor change the record until it can.</Notice>;
+  return <Notice kind="error"><span data-code="UNAVAILABLE" title="UNAVAILABLE">The Varve API could not be reached</span>, so this page can neither read nor change the record until it can.</Notice>;
 }
 
 /** WRITE_PAGES are the pages a read-only server replaces with ReadOnlyPage (`unlessReadOnly`). */
@@ -95,7 +105,9 @@ export function App() {
   // same page, so focus stays where it is.
   const page = pathname.replace(/(.)\/+$/, "$1");
   // The title reads the same raw address the page does, not the router's decoded one.
-  const title = titleFor(appPathname(), useStorageLists(), useServerAccess() === "read-only");
+  // It is read again once a navigation has settled: the address bar may be written after the router's own state moves.
+  useRouterState({ select: (state) => state.resolvedLocation?.href });
+  const title = useLedTitle(titleFor(appPathname(), useStorageLists(), useServerAccess() === "read-only"));
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   // The icon rail is persistent from 600 to 1023 px; expanding it is a transient overlay, not the saved preference.
   const rail = useIsRail();

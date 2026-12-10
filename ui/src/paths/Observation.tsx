@@ -1,3 +1,4 @@
+import { Hint } from "../components/ui/hint";
 import { vocabulary } from "../api/vocabulary.gen";
 import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
@@ -10,7 +11,7 @@ import { LocationLink } from "../components/LocationLink";
 import { readGaps } from "./coverage";
 import { sizeLabel } from "../overview/cost";
 import { formatBytes, lengthLabel, ON_DISK, savedSizeBound, swathRunSuffix } from "./metrics";
-import { ExactTime, RelativeTime } from "./RelativeTime";
+import { ExactTime, RelativeTime, utcDate, utcTime } from "./RelativeTime";
 
 function label(value: string) {
   return value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
@@ -116,6 +117,8 @@ type HeaderLineProps = {
   listing?: ListingToggle;
   /** At a listed root, its Overview, where it has one. */
   overviewHref?: string;
+  /** The path's estimated monthly cost (headerCost), which ends the line; nothing where there is none. */
+  cost?: ReactNode;
 };
 
 /**
@@ -125,10 +128,13 @@ type HeaderLineProps = {
  * not refreshed. The line never mixes sources: when the attached run is newer than
  * the refresh, a second line says so. It reads the same on every view.
  */
-export function HeaderLine({ end, listing, machine, overviewHref, row, refresh, run }: HeaderLineProps) {
+export function HeaderLine({ cost, end, listing, machine, overviewHref, row, refresh, run }: HeaderLineProps) {
   const newerRun = run && row?.observed_at && Date.parse(run.publishedAt) > Date.parse(row.observed_at) ? run : undefined;
   const own = row ? lineParts({ listing, overviewHref, row, refresh, run }) : [];
-  const parts = [...own, ...(end ? [end] : [])];
+  // What another read says arrives later, so it ends the line and moves nothing already shown: the
+  // estimate, for a path with figures to price.
+  const late = cost && row?.kind != null && own.length > 0 ? [cost] : [];
+  const parts = [...own, ...late, ...(end ? [end] : [])];
 
   return <div className="flex min-w-0 flex-col gap-1">
     <p aria-label="Path facts" className="header-line">
@@ -139,19 +145,9 @@ export function HeaderLine({ end, listing, machine, overviewHref, row, refresh, 
   </div>;
 }
 
-/**
- * RefreshNote is what a path's page says, under its title, of its last refresh where About's facts
- * do not: that it awaits its first refresh, or that a newer inventory is in use, and what Refresh
- * would then read.
- */
-export function RefreshNote({ row, refresh, run }: { row: PathRow; refresh?: RefreshPress; run?: AttachedRun }) {
-  if (row.kind === null) {
-    return run && refresh && "reads" in refresh ? <p className="meta m-0">{neverRefreshed(run, refresh)}</p> : null;
-  }
-  const newerRun = run && row.observed_at && Date.parse(run.publishedAt) > Date.parse(row.observed_at) ? run : undefined;
-  if (!newerRun) return null;
-
-  return <p className="meta m-0">A newer inventory is in use. {vocabulary["inventory-date"].term}: <RelativeTime value={newerRun.publishedAt} />.{refresh && ` ${newerRunWords(refresh)}`}</p>;
+/** ExactDate is a day as a header line says it, "6 Dec 2026", its time in the hover. */
+function ExactDate({ value }: { value: string }) {
+  return <time dateTime={value} title={utcTime(value) ?? value}>{utcDate(value)}</time>;
 }
 
 /** ListingWords are the words that name the attached inventory, a disclosure of its details where the root offers one. */
@@ -172,8 +168,12 @@ function lineParts(props: Omit<HeaderLineProps, "end" | "machine"> & { row: Path
 
 function stateParts({ listing, overviewHref, row, refresh, run }: Omit<HeaderLineProps, "end" | "machine"> & { row: PathRow }): ReactNode[] {
   const fromRun = row.observation_source === "inventory";
-  const observed = row.observed_at && <>refreshed <RelativeTime value={row.observed_at} /></>;
-  const source = fromRun && <ListingWords listing={listing}>inventory</ListingWords>;
+  // The line says when, not from what: the source is in Refresh details. A storage's root, whose
+  // figures are an inventory's, dates that inventory, "inventory of 6 Dec 2026"; where the attached
+  // inventory has details to open, those words open them.
+  const observed = row.observed_at && (row.path === "" && fromRun
+    ? <ListingWords listing={listing}>inventory of <ExactDate value={row.observed_at} /></ListingWords>
+    : <>refreshed <RelativeTime value={row.observed_at} /></>);
 
   if (row.kind === null) {
     // A root listed with no measurement says so; any other path was not refreshed.
@@ -184,7 +184,7 @@ function stateParts({ listing, overviewHref, row, refresh, run }: Omit<HeaderLin
       ...(overviewHref ? [<LocationLink href={overviewHref}>See sizes in Overview</LocationLink>] : []),
     ];
   }
-  if (row.kind === "absent") return ["Missing when last refreshed", observed, source].filter(Boolean);
+  if (row.kind === "absent") return ["Missing when last refreshed", observed].filter(Boolean);
 
   // A Filesystem's figure is both of its sizes, either one known; a Bucket's is its one size.
   const inclusive = row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix";
@@ -193,7 +193,7 @@ function stateParts({ listing, overviewHref, row, refresh, run }: Omit<HeaderLin
   const allocated = measured?.allocated_bytes ?? null;
   const filesystem = resourceKind(row.storage_id) === "filesystem";
   const files = inclusive ? row.stats?.count : null;
-  if (size === null && !(filesystem && allocated !== null)) return [<>Refreshed <RelativeTime value={row.observed_at ?? ""} /></>, source].filter(Boolean);
+  if (size === null && !(filesystem && allocated !== null)) return [<ListingWords listing={fromRun ? listing : undefined}>Refreshed <RelativeTime value={row.observed_at ?? ""} /></ListingWords>];
 
   const figure = filesystem ? <FilesystemSizeText length={size} onDisk={allocated} /> : <SizeText value={formatBytes(size)} />;
   return [
@@ -202,7 +202,6 @@ function stateParts({ listing, overviewHref, row, refresh, run }: Omit<HeaderLin
       {typeof files === "number" && <> in <span className="header-figure">{files.toLocaleString()}</span> {files === 1 ? "file" : "files"}</>}
     </>,
     observed,
-    source,
   ].filter(Boolean);
 }
 

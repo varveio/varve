@@ -151,7 +151,7 @@ fs_dc8qobogarplf7vcvnv0:…/lab/runs/42
 
 ## 6. Search in the browser
 
-A storage's page has three tabs: **Registered paths**, **Files** and
+A storage's page has the tabs **Inside**, **Registered paths** and
 **Overview**. On **Registered paths**, type a query in the search bar,
 or press `/` to reach it. Each condition shows as a pill; click the bar
 to edit the query as text, and press Escape to see the pills again.
@@ -172,11 +172,11 @@ above it, with the folders skipped between them dim. Nested needs no
 query, no grouping and the path order. While one of them is set, the
 list shows as usual, and a line under the control says so: a query's
 matches show as a list until you clear it, and **Sort by path** puts
-the path order back. Registered paths opens a folder in place; Files
+the path order back. Registered paths opens a folder in place; Inside
 walks into it.
 
 The **Overview** has its own search bar, over the files rather than the
-registered paths, as `env:prod ext:bam modified:<now-90d`. A click on a
+registered paths, as `ext:bam file_size:>=1MiB modified:<now-90d`. A click on a
 tag value or a file type writes its condition into that bar, in place of
 the one on that field. A click on a size band or a bar of the timeline
 narrows to it, keeping the bounds you typed. It reads a file's fields: tags, `ext`, `size`,

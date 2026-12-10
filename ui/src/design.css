@@ -161,9 +161,9 @@
    whose expansion overlays the page, and a drawer with a slim top row below 600 px. */
 .app-column { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* The bars that stay at the top of the page, the top bar of a server without a sidebar and the slim
-   row that opens the sidebar on a phone, are one material: the page's own colour, let through and
+   row that opens the sidebar on a phone, are one material: the page's own color, let through and
    blurred, so the page is seen passing under them. Whoever asks for less transparency, and a
-   browser that cannot blur, gets the plain colour. --top-bar-height is the room they take, which
+   browser that cannot blur, gets the plain color. --top-bar-height is the room they take, which
    the page's own sticky rows and whatever is scrolled into view keep clear of. */
 html:has(.site-top-bar) { --top-bar-height: 56px; }
 html { scroll-padding-top: calc(var(--top-bar-height, 0px) + 12px); }
@@ -185,6 +185,7 @@ html { scroll-padding-top: calc(var(--top-bar-height, 0px) + 12px); }
 .site-top-bar .varve-logo { height: 24px; }
 /* The badge is the bar's word on the server, not a count or a kind: an outline, not a chip. */
 .site-top-badge { display: flex; }
+.site-top-lock { display: none; }
 .site-top-badge > span { height: 22px; padding-inline: 8px; border-color: var(--control-border); border-radius: 11px; background: none; }
 /* The navigation takes the room that is left and stands at its end. What it has no room for is
    cut off there, never drawn over the logo; its own 3 px keep a focus ring whole. */
@@ -203,12 +204,11 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .site-top-menu { display: none; flex: none; width: 36px; height: 36px; margin-right: -10px; color: var(--foreground); }
 .site-top-popup { min-width: 200px; max-width: min(320px, calc(100vw - 32px)); }
 .site-top-popup [data-slot="dropdown-menu-item"] { white-space: normal; overflow-wrap: anywhere; color: var(--foreground); }
-.site-top-popup .site-top-popup-button { display: none; justify-content: center; margin-top: 4px; background: var(--action); color: var(--action-foreground); font-weight: 500; text-align: center; }
-.site-top-popup .site-top-popup-button:focus { background: color-mix(in srgb, var(--action) 85%, transparent); color: var(--action-foreground); }
+/* The site's button stays in the bar on a phone, whole: it is set smaller there, and the Read-only badge gives it the room. The notice under the bar and each refused edit still say the server is read-only. */
+@media (max-width: 599px) { .site-top-bar .site-top-button { height: 30px; padding-inline: 10px; font-size: 13px; } .site-top-bar:has(.site-top-button) .site-top-badge { display: none; } .site-top-bar .site-top-lock { display: flex; } }
 /* Where the bar has a menu, the links are in it below 1024 px, and the button too below 600 px:
    the widths at which labels of the site file's greatest length still fit. */
 @media (max-width: 1023px) { .site-top-menu { display: inline-flex; } .site-top-bar:has(.site-top-menu) .site-top-links { display: none; } .site-top-bar:has(.site-top-menu) .site-top-nav { margin-right: -3px; } }
-@media (max-width: 599px) { .site-top-bar .site-top-button { display: none; } .site-top-popup .site-top-popup-button { display: flex; } }
 /* The bar says the connection only once it is lost. */
 .site-top-bar .server-status { gap: 6px; min-height: 24px; padding-inline: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--error) 10%, transparent); color: var(--error); font-size: 12px; font-weight: 500; }
 /* The one explanation of a refused save lies over the foot of the page, above any dialog. */
@@ -233,7 +233,7 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .mobile-top-bar { display: none; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; }
 .mobile-status { display: flex; align-items: center; margin-left: auto; }
 /* 16 px puts the first line of every page (breadcrumb or title) level with the 56 px logo row. */
-.app-main { padding: 16px 32px 48px; outline: none; min-width: 0; }
+.app-main { --main-top: 16px; --main-inline: 32px; --main-bottom: 48px; padding: var(--main-top) var(--main-inline) var(--main-bottom); outline: none; min-width: 0; }
 .resource-logo { flex-direction: row; align-items: center; justify-content: space-between; height: 56px; padding: 0 12px 0 20px; }
 .resource-logo.collapsed { justify-content: center; padding: 0; }
 .resource-navigation { padding: 8px 12px; }
@@ -271,7 +271,7 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 [data-slot="sidebar-menu-button"][data-active] svg { color: var(--brand); }
 [data-slot="sidebar"][data-collapsible="icon"] .resource-navigation { padding: 8px 5px; }
 [data-slot="sidebar"][data-collapsible="icon"] [data-slot="sidebar-menu-button"] { margin-inline: auto; }
-@media (max-width: 1199px) { .app-main { padding: 16px 24px 40px; } .site-notice, .site-footer, .site-top-bar { padding-inline: 24px; } [data-slot="sidebar-menu-button"] { min-height: 44px; } }
+@media (max-width: 1199px) { .app-main { --main-inline: 24px; --main-bottom: 40px; } .site-notice, .site-footer, .site-top-bar { padding-inline: 24px; } [data-slot="sidebar-menu-button"] { min-height: 44px; } }
 @media (min-width: 600px) and (max-width: 1023px) {
   [data-slot="sidebar-gap"] { width: var(--sidebar-width-icon) !important; }
   [data-slot="sidebar"][data-state="expanded"] [data-slot="sidebar-container"] { z-index: 30; box-shadow: var(--popup-shadow); }
@@ -368,8 +368,7 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 /* Pressing a registered row opens its details, so only the path link opens the location; a folder row is its link. */
 .path-list-row[data-inspectable] { cursor: pointer; }
 .folder-row a.path-link::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
-.path-list-row .copy-selector { opacity: 0; transition: opacity 80ms; margin-block: -2px; }
-.path-list-row:is(:hover, :focus-within, [data-selected]) .copy-selector { opacity: 1; }
+.path-list-row .copy-selector { margin-block: -2px; }
 /* A pointer presses the row itself; Details, the keyboard and screen-reader route, ends its path's line at every width. */
 .path-list-row .row-details { margin: -2px 0 -2px auto; color: var(--secondary-text); }
 /* Line 2: the description on one line, and "+N tags" after it while Show tags is off. Line 3, with Show tags on: the chips that fit. */
@@ -378,7 +377,7 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .path-tag-line { margin-top: 2px; height: 20px; overflow: hidden; }
 .path-tag-line :is(.tag-action, .tag-content) { min-height: 18px; }
 .path-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mobile-facts { display: none; }
+.mobile-facts, .mobile-keys { display: none; }
 .tag-cell { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 20px; }
 .project-value { min-height: 20px; max-width: 100%; padding: 0; border-radius: 4px; background: transparent; font-size: 14px; line-height: 20px; color: var(--foreground); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-value:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -454,7 +453,6 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .select-popup[data-fixed] { height: min(420px, var(--available-height)); }
 .record-qualification { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 0; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
 .record-count { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-@media (pointer: coarse) { .path-list-row .copy-selector { opacity: 1; } }
 @media (min-width: 769px) and (pointer: fine) { .path-list-row .copy-selector { min-height: 24px; width: 24px; } }
 @media (max-width: 1199px) {
   .path-list-grid { grid-template-columns: var(--path-tracks-narrow); }
@@ -483,6 +481,12 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
   .path-tag-line, .path-detail .tag-overflow-trigger { display: none; }
   .path-detail:not(:has(.path-description)) { display: none; }
   .mobile-facts { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
+  /* The list's key columns, as labeled facts under the path: a phone's row has no columns. */
+  .mobile-keys { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 3px 0 0; font-size: 13px; line-height: 18px; }
+  .mobile-keys > div { display: flex; gap: 5px; min-width: 0; max-width: 100%; }
+  .mobile-keys dt { flex: none; color: var(--secondary-text); }
+  .mobile-keys dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .path-list-header > .key-heading-extra { display: none; }
 }
 
 .record-filters { display: flex; flex-direction: column; gap: 8px; }
@@ -592,23 +596,26 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
   .view-row-end:has(> .segmented) .reset-view-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 }
 .view-row-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-/* Pinned views: cards on the Overview, the Views menu in the tab row, and the Pin dialog. */
-/* Pinned views: one line of cards above a storage's registered paths, the rest behind +N. */
+/* Saved views: the Views menu in the tab row, its dialog, and one line of cards above a storage's registered paths, the rest behind +N. */
 .views-strip { display: flex; align-items: center; gap: 8px; height: 44px; min-width: 0; }
 .views-strip-label { flex: none; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
 .views-strip-cards { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 1 auto; min-width: 0; height: 32px; overflow: hidden; }
 .view-card { display: inline-flex; align-items: center; flex: none; max-width: 260px; height: 32px; padding: 0 12px; border: 1px solid var(--divider); border-radius: 8px; background: var(--surface); color: var(--foreground); font-size: 13px; line-height: 18px; font-weight: 500; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-card:hover { background: var(--hover); }
+.view-card[aria-current] { border-color: var(--control-border); background: var(--hover); }
+/* The saved view the list shows, and its note: a quiet line that wraps on a narrow page, to three lines at most. */
+.opened-view { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0 0 6px; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.opened-view-title { color: var(--foreground); font-weight: 500; }
 .views-strip-skeleton { height: 44px; border-radius: 8px; }
 .views-menu { min-width: 240px; }
-.pin-dialog { position: fixed; z-index: 50; top: 20vh; left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 12px; background: var(--popover); color: var(--foreground); box-shadow: var(--popup-shadow); outline: 1px solid var(--divider); font-size: 14px; line-height: 20px; }
-.pin-dialog-title { font-size: 16px; font-weight: 600; }
-.pin-dialog-form { display: flex; flex-direction: column; gap: 12px; }
-.pin-dialog-field { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
-.pin-dialog-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
-.pin-dialog-summary dt { color: var(--secondary-text); }
-.pin-dialog-summary dd { margin: 0; }
-.pin-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.view-dialog { position: fixed; z-index: 50; top: 20vh; left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 12px; background: var(--popover); color: var(--foreground); box-shadow: var(--popup-shadow); outline: 1px solid var(--divider); font-size: 14px; line-height: 20px; }
+.view-dialog-title { font-size: 16px; font-weight: 600; }
+.view-dialog-form { display: flex; flex-direction: column; gap: 12px; }
+.view-dialog-field { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
+.view-dialog-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.view-dialog-summary dt { color: var(--secondary-text); }
+.view-dialog-summary dd { margin: 0; }
+.view-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .segmented { display: inline-flex; flex-wrap: wrap; align-self: flex-start; max-width: 100%; gap: 2px; padding: 2px; border-radius: 8px; background: var(--sunken); }
 .segment { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: 28px; padding: 0 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: var(--secondary-text); white-space: nowrap; text-decoration: none; transition: color 80ms, background-color 80ms; }
 .segment:hover { color: var(--foreground); }
@@ -652,49 +659,147 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .location-name .account-name + .account-name::before { content: "·" / ""; margin-inline-end: 8px; }
 .location-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 /* The title's copy button shows on hover or keyboard focus, and always on touch screens; on a phone it keeps its 44 px target without heightening the row. */
-@media (hover: hover) and (pointer: fine) {
-  .location-name .copy-selector { opacity: 0; transition: opacity 80ms; }
-  .location-name:is(:hover, :focus-within) .copy-selector { opacity: 1; }
-}
 @media (max-width: 768px), (pointer: coarse) { .location-name .copy-selector { margin-block: -12px; } }
 /* While the path is read, its header keeps a described path's height, so the page does not shift when it comes:
    its lines under the title row, or the whole header where no title row shows yet. */
-.location-header > .loading-region { min-height: 72px; padding: 0; }
-.location-header > .loading-region:first-child { min-height: 116px; }
-/* A registered path's page: About, its record, sits beside the contents where the page is wide
-   enough, else above them; About in the title row puts it above them at any width. The DOM order
-   is About then the contents at every width. A path with no About yet, or none, is "none". */
+/* While the path is read, its header holds the room it will take: a title row and one line of figures, so the lenses under it do not move. */
+.location-header > .loading-region { min-height: 0; height: 0; margin-top: -12px; padding: 0; overflow: hidden; }
+.location-header > .loading-region:first-child { min-height: 64px; height: auto; margin-top: 0; }
+.header-line-room { min-height: 20px; }
+/* A location's page: its header and its lenses in the main column, and what the record says of
+   it, the Registered card, beside them from the header's first line down. The DOM order is header,
+   record, lenses at every width; only the grid places the card at the right. */
 .location-page { container: location / inline-size; }
-.location-body { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.about { position: relative; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.about-title { font-size: 15px; line-height: 20px; font-weight: 600; }
-/* In About a section's pencil follows its heading, however wide About is. */
-.about .record-section-head .record-edit { margin-left: 0; }
-/* Skip to contents is About's first stop for the keyboard, shown only while it has focus. */
-.about-skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.about-skip { align-self: flex-start; }
-.about-toggle { display: none; }
-.about-toggle[aria-pressed="true"] { background: var(--chip); color: var(--foreground); box-shadow: inset 0 0 0 1px var(--foreground); }
-/* Above the contents from 720 px, About is two columns up to 960 px wide: what the path is, its
-   figures and tags on the left, its attributes on the right. A registered file's page is this alone. */
-.location-body > .about { max-width: 960px; }
-@container location (min-width: 720px) {
-  .location-body > .about { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 32px; align-items: start; }
-  .location-body > .about > * { grid-column: 1; }
-  .location-body > .about > :is(.about-title, .about-skip) { grid-column: 1 / -1; }
-  .location-body > .about > [data-section="attributes"] { grid-column: 2; grid-row: 2 / span 4; }
+.location-grid { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 20px; min-width: 0; }
+.location-head, .location-lens { min-width: 0; }
+.location-lens { display: flex; flex-direction: column; }
+/* The lens strip: three tabs on one rule, the open one underlined in ink. On a phone it scrolls sideways. */
+.lens-row { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 16px; border-bottom: 1px solid var(--divider); container: view-row / inline-size; }
+.lenses { display: flex; align-items: flex-end; gap: 4px; min-width: 0; max-width: 100%; margin-bottom: -1px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.lenses::-webkit-scrollbar { display: none; }
+/* Where the lenses scroll sideways, a shadow at an edge says more lies past it. */
+.lenses {
+  --edge: color-mix(in srgb, var(--foreground) 18%, transparent);
+  background:
+    linear-gradient(90deg, var(--background) 40%, transparent) left / 24px 100% no-repeat local,
+    linear-gradient(270deg, var(--background) 40%, transparent) right / 24px 100% no-repeat local,
+    linear-gradient(90deg, var(--edge), transparent) left / 10px 100% no-repeat scroll,
+    linear-gradient(270deg, var(--edge), transparent) right / 10px 100% no-repeat scroll;
 }
+.lens { position: relative; display: inline-flex; flex: none; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 8px 8px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--secondary-text); white-space: nowrap; text-decoration: none; }
+.lens:hover { background: var(--hover); color: var(--foreground); }
+.lens:focus-visible { outline-offset: -2px; }
+.lens[aria-current="page"] { color: var(--foreground); }
+.lens[aria-current="page"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: var(--foreground); }
+.lens > svg { flex: none; width: 14px; height: 14px; color: var(--dim); }
+.lens[aria-current="page"] > svg { color: var(--brand); }
+/* The count is small text on a chip: the foreground, which holds 4.5:1 there in both schemes. */
+.lens[aria-current="page"] .segment-count { color: var(--foreground); }
+.lens .segment-count { padding: 0 6px; border-radius: 6px; line-height: 18px; color: var(--secondary-text); }
+.lens .segment-count-skeleton { width: 28px; height: 18px; border-radius: 6px; }
+.lens-row-end { display: flex; align-items: center; gap: 8px; min-height: 40px; margin-left: auto; }
+.lens-body { padding-top: 16px; }
+.lens-body[data-lens="inside"] { display: flex; flex-direction: column; gap: 20px; }
+@media (max-width: 768px), (pointer: coarse) { .lens { height: 44px; } }
+
+/* The Registered card: a head that says when the path was registered, then its record. */
+.registered-card { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.registered-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 16px; border-bottom: 1px solid var(--divider); background: var(--sunken); }
+.registered-head > svg { flex: none; width: 14px; height: 14px; color: var(--accent); }
+.registered-card[data-unregistered] .registered-head > svg { color: var(--dim); }
+.registered-head h2 { font-size: 14px; line-height: 20px; font-weight: 550; }
+.registered-when { margin-left: auto; font-size: 12px; line-height: 18px; color: var(--dim); text-align: right; }
+.registered-when .exact-time { color: inherit; }
+/* Skip to contents is the card's first stop for the keyboard, shown only while it has focus. */
+.registered-skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.registered-skip { align-self: flex-start; margin: 8px 12px 0; }
+.registered-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 14px 16px 16px; }
+.registered-plain { font-size: 14px; line-height: 21px; color: var(--secondary-text); text-wrap: pretty; }
+.registered-skeleton-row { height: 14px; }
+.registered-card .description-field { max-width: none; }
+.registered-card .description-static { font-size: 14px; line-height: 21px; text-wrap: pretty; }
+/* In the card a section's pencil follows its heading. */
+.registered-card .record-section-head .record-edit { margin-left: 0; }
+.registered-card .record-section-head h3, .related-title { font-size: 13px; line-height: 20px; font-weight: 550; }
+.registered-card .record-section { gap: 6px; }
+.record-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.record-chips > li { display: inline-flex; min-width: 0; max-width: 100%; }
+.record-chips .tag-chip { max-width: 100%; text-decoration: none; }
+.record-chips a.tag-chip:hover { background: var(--selected); }
+.record-chips a.tag-chip.inherited:hover { background: var(--hover); }
+.record-chip-mark { flex: none; width: 12px; height: 12px; color: var(--dim); }
+.registered-card .record-legend { font-size: 12px; line-height: 18px; color: var(--dim); }
+.registered-card .record-legend > li { white-space: normal; }
+.registered-card .record-legend a { text-decoration: underline; text-underline-offset: 3px; }
+/* Attributes by key prefix: each group under its prefix, a rule between groups. */
+.registered-card .record-rows { grid-template-columns: min(42%, 124px) minmax(0, 1fr); column-gap: 12px; }
+.registered-card .record-row dt, .registered-card .record-row dd { padding: 3px 0; font-size: 13px; line-height: 18px; }
+/* A value never runs past the panel's edge: a long link wraps. */
+.registered-card .record-row dd { min-width: 0; overflow-wrap: anywhere; }
+.registered-card .record-row dd a { white-space: normal; overflow-wrap: anywhere; }
+.registered-card .record-row[data-long] dt { padding-bottom: 0; }
+.registered-card .record-row[data-long] dd { padding-top: 0; }
+.registered-card .record-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--row-divider); }
+.registered-card .record-list > .record-rows:empty + .record-group { margin-top: 0; padding-top: 0; border-top: 0; }
+.registered-card .record-group-head { display: flex; align-items: baseline; gap: 6px; padding: 0 0 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--dim); }
+.registered-card .record-group-head code { font-size: 12px; color: var(--secondary-text); }
+.registered-card .record-group .record-row dt, .registered-card .record-group .record-row[data-long] dd { padding-left: 0; }
+.record-group-more { min-height: 0; margin-top: 2px; padding: 2px 0; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--foreground); }
+.record-group-more:hover { text-decoration: underline; text-underline-offset: 3px; }
+.registered-card .inspector-disclosure { padding-top: 8px; border-top: 1px solid var(--divider); }
+.registered-card .facts-grid { grid-template-columns: min(42%, 124px) minmax(0, 1fr); column-gap: 12px; font-size: 13px; }
+.registered-more { display: none; align-items: center; justify-content: center; min-height: 40px; border-top: 1px solid var(--divider); font-size: 13px; line-height: 18px; font-weight: 500; color: var(--foreground); }
+.registered-more:hover { background: var(--hover); }
+/* A file's page is its header and its record alone, at reading width. */
+.location-grid[data-record="alone"] > .registered-card { max-width: 720px; }
+
+/* Below the two-column width the card folds above the lenses: its description, cut at four
+   lines, and its tags, every one, so none is a link the keyboard reaches unseen; "Show record" opens the rest in place. */
+@container location (max-width: 1039px) {
+  .registered-card:not([data-alone]) > .registered-more { display: flex; }
+  .registered-card:not([data-alone], [data-expanded]) > .registered-body > :is(.related, [data-section="attributes"], .inspector-disclosure, .secondary) { display: none; }
+  .registered-card:not([data-alone], [data-expanded]) .description-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+  .registered-card:not([data-alone], [data-expanded]) .description-more { display: none; }
+  .registered-card:not([data-alone], [data-expanded]) .record-legend { display: none; }
+  .registered-card:not([data-alone], [data-expanded]) > .registered-body { gap: 12px; padding-bottom: 12px; }
+}
+/* From 1040 px the card is a panel docked to the window's right edge: flush right, from under
+   the top bar to the bottom of the window, with a hairline at its left. It stays while the main
+   column scrolls and scrolls on its own, a shadow at an edge saying more lies past it. At the
+   end of the page it gives way to the footer, which keeps the full width. One button shows and
+   hides it: it stands at the right end of the page's top, in the panel's head while the panel
+   shows and over the main column's end while it does not, so it never moves. The head leaves the
+   panel's name to it, and the panel's content ends on the page's right margin, under it. */
+.registered-toggle { display: none; }
 @container location (min-width: 1040px) {
-  .about-toggle { display: inline-flex; }
-  .location-body:not([data-about]) { display: grid; grid-template-columns: minmax(0, 1fr) 340px; column-gap: 32px; align-items: start; }
-  .location-body:not([data-about]) > * { grid-row: 1; grid-column: 1; }
-  /* The column keeps in view and scrolls on its own; it always holds a control, so the keyboard reaches
-     its scroll. Its padding keeps a focus ring at its edge whole. */
-  .location-body:not([data-about]) > .about { display: flex; align-items: stretch; grid-column: 2; position: sticky; top: calc(var(--top-bar-height, 0px) + 16px); max-width: none; max-height: calc(100dvh - var(--top-bar-height, 0px) - 32px); overflow-y: auto; overscroll-behavior: contain; margin-inline: -6px; padding: 0 6px 6px; }
-}
-/* On a phone a folded section shows only its heading and Show all, which counts its rows. */
-@container location (max-width: 599px) {
-  .record-section[data-folded] > :is(.record-list, .record-legend) { display: none; }
+  .location-grid:not([data-record], [data-panel]) { grid-template-columns: minmax(0, 1fr) clamp(340px, 30cqw, 400px); grid-template-rows: auto 1fr; column-gap: 32px; row-gap: 0; align-items: start; }
+  .location-grid:not([data-record], [data-panel]) > .location-head { grid-column: 1; grid-row: 1; }
+  .location-grid:not([data-record], [data-panel]) > .location-lens { grid-column: 1; grid-row: 2; margin-top: 20px; }
+  .location-grid:not([data-record], [data-panel]) > .registered-card {
+    grid-column: 2; grid-row: 1 / span 2; position: sticky; top: var(--top-bar-height, 0px); height: calc(100dvh - var(--top-bar-height, 0px));
+    margin: calc(-1 * var(--main-top)) calc(-1 * var(--main-inline)) calc(-1 * var(--main-bottom)) 0;
+    border: 0; border-left: 1px solid var(--divider); border-radius: 0; box-shadow: none;
+  }
+  .location-grid:not([data-record], [data-panel]) > .registered-card > .registered-body {
+    --edge: color-mix(in srgb, var(--foreground) 16%, transparent);
+    flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    background:
+      linear-gradient(var(--surface) 40%, transparent) top / 100% 28px no-repeat local,
+      linear-gradient(transparent, var(--surface) 60%) bottom / 100% 28px no-repeat local,
+      linear-gradient(var(--edge), transparent) top / 100% 10px no-repeat scroll,
+      linear-gradient(transparent, var(--edge)) bottom / 100% 10px no-repeat scroll;
+  }
+  .location-grid[data-panel]:not([data-record]) > .registered-card { display: none; }
+  .location-grid:not([data-record], [data-panel]) .record-show-lead { display: none; }
+  .location-grid:not([data-record]) > .registered-card > .inside-command.record-show-panel { display: flex; padding-right: var(--main-inline); }
+  .location-grid:not([data-record]) { position: relative; }
+  .location-grid:not([data-record]) > .registered-toggle { display: inline-flex; position: absolute; z-index: 1; top: calc(4px - var(--main-top)); right: 0; }
+  .location-grid:not([data-record]) > .registered-card > :is(.registered-head, .registered-body) { padding-right: var(--main-inline); }
+  .location-grid:not([data-record]) > .registered-card > .registered-head { padding-right: calc(var(--main-inline) + 190px); }
+  .location-grid:not([data-record]) > .registered-card > .registered-head > :is(svg, h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .location-grid:not([data-record]) > .registered-card .registered-when { margin-left: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  /* With the panel hidden, the title row's own controls leave the button its place. */
+  .location-grid[data-panel]:not([data-record]) .location-breadcrumb { padding-right: 200px; }
 }
 .location-unregistered { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .facts-label { font-size: 13px; line-height: 18px; color: var(--dim); }
@@ -784,7 +889,6 @@ button.metadata-value:hover { background: var(--hover); }
 .record-group-head { padding-top: 8px; font-size: 13px; line-height: 20px; font-weight: 500; }
 .record-group .record-row dt, .record-group .record-row[data-long] dd { padding-left: 12px; }
 .record-inherited { display: inline-flex; align-items: center; height: 20px; }
-.record-more { align-self: flex-start; margin-left: -8px; }
 .record-section > .add-entry { align-self: flex-start; }
 
 [data-slot="sheet-content"][data-side="inspector"] { inset: auto 0 0 0; max-height: 92dvh; gap: 0; border-radius: 12px 12px 0 0; box-shadow: 0 0 0 1px var(--divider), var(--popup-shadow); overflow: hidden; }
@@ -802,9 +906,9 @@ button.metadata-value:hover { background: var(--hover); }
 .inspector-title { min-width: 0; font-size: 16px; line-height: 24px; font-weight: 550; overflow-wrap: anywhere; }
 .inspector-disclosure .facts-grid { margin-top: 8px; }
 /* Beside the open inspector, the page reflows into the width left of it: the list shrinks, it is not covered.
-   A page with About beside its contents keeps its layout, and the card covers About, the record it stands in for. */
+   A page with its Registered card beside its lenses keeps its layout, and the inspector covers that card. */
 @media (min-width: 1200px) {
-  body:has([data-slot="sheet-content"][data-side="inspector"]) .app-main:not(:has(.location-body:not([data-about]))) { margin-right: min(560px, 100vw); }
+  body:has([data-slot="sheet-content"][data-side="inspector"]) .app-main:not(:has(.location-grid)) { margin-right: min(560px, 100vw); }
 }
 @media (min-width: 600px) {
   .inspector-overlay { background: transparent; }
@@ -812,7 +916,7 @@ button.metadata-value:hover { background: var(--hover); }
   [data-slot="sheet-content"][data-side="inspector"][data-starting-style], [data-slot="sheet-content"][data-side="inspector"][data-ending-style] { transform: translateX(2.5rem); }
 }
 @media (max-width: 768px), (pointer: coarse) {
-  button.metadata-value, .inspector-controls > *, .record-edit, .record-more { min-height: 44px; }
+  button.metadata-value, .inspector-controls > *, .record-edit { min-height: 44px; }
   .metadata-row dt { padding-block: 13px; }
 }
 .empty-region { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 32px 20px; text-align: center; }
@@ -1152,7 +1256,7 @@ a.setup-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .setup-result-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--chart-lead); }
 
 /* Scan progress: one plain track with one accent fill, as far as the work done; a failure never
-   colours it. While work runs, a soft accent band moves over the part not yet filled, from
+   colors it. While work runs, a soft accent band moves over the part not yet filled, from
    --scan-filled; without motion that part is a still tint. */
 .scan-progress { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .scan-progress-bar { position: relative; height: 6px; min-width: 0; border-radius: 3px; background: var(--chip); overflow: hidden; }
@@ -1216,53 +1320,173 @@ a.setup-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .scan-notice { display: flex; align-items: center; gap: 8px; max-width: 640px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .scan-notice-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
 
-/*
- * File patterns: the repeating layouts of a Bucket prefix, under the location's view. The layouts are
- * one outlined list read like a file listing: a line each, its template on one monospace line with
- * numbered placeholders in the accent colour, its figures quiet at the right. An open line wraps its
- * template and shows its example files and a dense Fields table, which scrolls on its own on a phone.
- */
-.summary-panel { margin-top: 12px; }
-.summary-toggle { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; }
-.summary-toggle::after { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 120ms; }
-.summary-toggle[aria-expanded="true"]::after { transform: rotate(45deg); }
-.summary-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.summary-layouts { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--divider); border-radius: 8px; }
-.summary-layout { min-width: 0; border-top: 1px solid var(--divider); }
-.summary-layout:first-child { border-top: 0; }
-.summary-layout summary { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; cursor: pointer; list-style: none; font-size: 13px; line-height: 18px; }
-.summary-layout summary::-webkit-details-marker { display: none; }
-.summary-layout summary:hover { background: var(--hover); }
-.summary-chevron { flex: none; width: 6px; height: 6px; margin: 0 2px; border-right: 1.5px solid var(--secondary-text); border-bottom: 1.5px solid var(--secondary-text); transform: translateY(-2px) rotate(-45deg); transition: transform 120ms; }
-.summary-layout details[open] .summary-chevron { transform: translateY(-3px) rotate(45deg); }
-.summary-template { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.summary-layout details[open] .summary-template { white-space: normal; overflow-wrap: break-word; }
-.summary-field, .summary-field-number { color: var(--accent); }
-.summary-layout-value { flex: none; margin-left: auto; font-size: 12px; color: var(--secondary-text); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.summary-layout-details { display: flex; flex-direction: column; gap: 12px; padding: 2px 10px 10px 26px; }
-.summary-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.summary-label { margin-top: 4px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--secondary-text); }
-.summary-examples { display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
-.summary-fields-scroll { max-width: 100%; overflow-x: auto; }
-.summary-fields { border-collapse: collapse; font-size: 12px; line-height: 16px; white-space: nowrap; }
-.summary-fields th { padding: 2px 16px 2px 0; text-align: left; font-weight: 500; color: var(--secondary-text); border-bottom: 1px solid var(--divider); }
-.summary-fields td { padding: 3px 16px 3px 0; vertical-align: baseline; }
-.summary-fields .summary-number { text-align: right; font-variant-numeric: tabular-nums; }
-.summary-values { display: inline-flex; gap: 8px; }
-.summary-more-values { color: var(--secondary-text); }
-.summary-more { align-self: flex-start; font-size: 13px; line-height: 18px; color: var(--link); }
-.summary-more:hover { text-decoration: underline; text-underline-offset: 4px; }
-.summary-remainder { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
-.summary-remainder a { color: var(--link); }
-/* On a phone a template takes the whole width, and its figures go on a line under it. */
+/* Related paths, in the Registered card: the places the path's attributes name, one compact row each. */
+.related { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.related-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.related-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 10px 6px 8px; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface); text-decoration: none; }
+.related-row[data-gone] { cursor: default; color: var(--secondary-text); }
+.related-row[data-gone] .related-link { text-decoration: line-through; text-decoration-color: var(--dim); }
+.related-gone { margin-left: auto; flex: none; align-self: center; font-size: 12px; color: var(--secondary-text); white-space: nowrap; }
+a.related-row:hover { border-color: var(--control-border); background: var(--hover); }
+.related-icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--accent-tint); color: var(--accent); }
+.related-icon svg { width: 16px; height: 16px; }
+.related-row[data-kind="error"] .related-icon { background: color-mix(in srgb, var(--error) 10%, transparent); color: var(--error); }
+.related-text { display: flex; flex-direction: column; min-width: 0; }
+.related-label { font-size: 12px; line-height: 16px; color: var(--secondary-text); }
+.related-link { display: flex; align-items: center; min-width: 0; font-size: 12.5px; line-height: 18px; color: var(--link); white-space: nowrap; }
+.related-arrow { display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+
+/* What's inside: the answer `varve summary` prints, under the command that prints it. Figures
+   are in ink, a layout is monospace with each varying part tinted, and what the table leaves
+   out follows it in quiet lines. */
+.inside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.inside-layout svg { flex: none; width: 14px; height: 14px; color: var(--dim); transition: transform 150ms; }
+.inside-source { flex: none; font-size: 12px; line-height: 18px; color: var(--dim); }
+.inside-card { overflow: hidden; }
+/* A registered path's lead: what its owner wrote of it, under its title, then the command that prints the same. */
+.record-lead { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin-top: 12px; max-width: 920px; }
+.record-lead .description-field { max-width: 920px; }
+.record-lead .description-static { font-size: 14.5px; line-height: 22px; text-wrap: pretty; }
+/* Chips sit side by side where two fit at a modest width, each growing to its path, and stack where they cannot. */
+.record-lead .related-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.record-lead .related-list > li { flex: 1 1 300px; min-width: 0; max-width: max-content; }
+/* On a path's page a related path is one compact line: its mark, its label and size, then its path, which is the part that gives way. */
+.record-lead .related-row { gap: 8px; min-height: 34px; padding: 4px 12px 4px 6px; }
+.record-lead .related-icon { width: 22px; height: 22px; }
+.record-lead .related-text { flex-direction: row; align-items: baseline; gap: 8px; }
+.record-lead .related-label { flex: none; white-space: nowrap; font-size: 12.5px; line-height: 18px; }
+.record-lead .related-link { flex: 1 1 auto; overflow: hidden; }
+/* Saved views over a storage root's listing: one path drawn as its record, then small cards, each a link to its view. */
+.saved-views { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.saved-label { margin: 0; font-size: 12px; line-height: 18px; color: var(--secondary-text); }
+.saved-path { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; }
+.saved-path-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.saved-path-link { min-width: 0; overflow-wrap: anywhere; font-size: 13.5px; color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+.saved-path-figures { flex: none; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.saved-path-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; margin: 0; font-size: 14px; line-height: 21px; }
+.saved-path-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; }
+.saved-path-foot .related { min-width: 0; }
+.saved-path-foot .related-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.saved-path-foot .related-row { padding-block: 3px; border-radius: 8px; }
+.saved-path-foot .related-link { display: none; }
+.saved-path-skeleton { height: 156px; border-radius: 12px; }
+.inside-skeleton-command { width: 220px; height: 16px; border-radius: 6px; }
+.saved-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 2px; font-size: 13px; }
+.saved-heading h2 { font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: .06em; text-transform: uppercase; color: var(--secondary-text); }
+.saved-all { color: var(--link); font-size: 13px; line-height: 18px; border-radius: 4px; }
+.saved-all:hover { text-decoration: underline; text-underline-offset: 3px; }
+.saved-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.saved-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; height: 100%; padding: 8px 14px; text-decoration-line: none; }
+.saved-card:hover { background: var(--hover); border-color: var(--control-border); }
+.saved-card svg { flex: none; width: 16px; height: 16px; color: var(--dim); }
+.saved-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.saved-card-title { font-size: 14px; font-weight: 550; line-height: 20px; }
+.saved-card-note { font-size: 12.5px; line-height: 17px; color: var(--secondary-text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.saved-card-answer { font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.location-source { font-size: 12.5px; color: var(--secondary-text); overflow-wrap: anywhere; }
+.related-size { color: var(--secondary-text); }
+/* A summary card that holds its quiet line alone is as low as that line. */
+.inside-body:has(> .inside-note:only-child) { padding-block: 8px; }
+/* A path's key facts close its header as a row of small labeled values, each label above its value: two rows at most. On a phone a label stands before its value, three rows at most. A long value is cut once, at its end, whole in its hover. An error's value is marked as a related path's is. */
+.key-facts { display: flex; flex-wrap: wrap; gap: 8px 28px; max-height: 88px; overflow: hidden; margin: 10px 0 0; padding: 0; min-width: 0; }
+.fact { display: flex; flex: none; flex-direction: column; gap: 0; min-width: 0; max-width: 100%; }
+/* A long value gives way before the row wraps: it counts as short when the row is laid out, takes the room that is left, and is cut where that is not enough. */
+.fact[data-long] { flex: 1 1 14ch; max-width: max-content; }
+.fact dt { margin: 0; padding: 0; font-size: 11.5px; line-height: 16px; color: var(--secondary-text); white-space: nowrap; }
+.fact dd { margin: 0; padding: 0; max-width: 60ch; font-size: 14.5px; font-weight: 550; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fact[data-kind="error"] dd { color: var(--error); }
+.saved-path .key-facts { margin: 2px 0; gap: 4px 24px; max-height: 36px; }
+.saved-path .fact dd { font-size: 13.5px; line-height: 20px; }
 @media (max-width: 599px) {
-  .summary-layout summary { flex-wrap: wrap; row-gap: 0; }
-  .summary-template { flex-basis: calc(100% - 22px); }
-  .summary-layout-value { margin-left: 22px; }
-  .summary-layout-details { padding-left: 10px; }
+  .key-facts, .saved-path .key-facts { gap: 2px 16px; max-height: 70px; }
+  .fact { flex-direction: row; align-items: baseline; gap: 6px; }
+  .fact dd { flex: 1 1 auto; min-width: 0; font-size: 14px; line-height: 22px; }
 }
-@media (max-width: 768px), (pointer: coarse) {
-  .summary-toggle, .summary-more, .summary-layout summary { min-height: 44px; }
+/* The command that prints a record is a strip on what it prints: the Registered panel's own, over its tags, where the panel is docked and shows; otherwise framed, under the page's lead. The root's card keeps its quiet one. */
+.inside-command.record-show-panel { display: none; }
+.record-show-lead { border: 1px solid var(--divider); border-radius: 8px; }
+/* One line of text cut in its middle by its width (MiddleText): the head gives way, the tail stays. */
+.middle-text { display: flex; min-width: 0; white-space: pre; }
+.middle-whole { display: block; min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.middle-head { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+.middle-tail { flex: none; }
+/* A strip is one line: its command is cut in its middle to the strip's width. */
+.inside-command code, .record-command code { display: flex; }
+:is(.inside-command, .record-command) code > .inside-prompt { flex: none; white-space: pre; }
+.record-command { display: flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; }
+.record-command code { min-width: 0; font-size: 12px; line-height: 18px; color: var(--secondary-text); white-space: nowrap; overflow: hidden; }
+/* A command strip is one button: it copies on a click anywhere, and its mark, always shown, gives way to its word for a moment. */
+.command-strip { cursor: pointer; }
+.command-strip:hover { background: var(--hover); }
+.command-strip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.command-strip code { cursor: text; }
+.command-copied { display: inline-flex; flex: none; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; color: var(--secondary-text); white-space: nowrap; }
+.command-copied svg { width: 14px; height: 14px; }
+.inside-command { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 2px 8px 2px 16px; background: var(--sunken); border-bottom: 1px solid var(--divider); }
+.inside-command:last-child { border-bottom: 0; }
+.inside-command code { flex: 1; min-width: 0; font-size: 12.5px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inside-prompt { color: var(--dim); user-select: none; }
+.inside-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px 16px; }
+.inside-lead { font-size: 15px; line-height: 22px; }
+.inside-figure { font-weight: 550; font-variant-numeric: tabular-nums; }
+.inside-aside, .inside-note { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.inside-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.inside-table th { padding: 0 8px 4px; font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: 0.04em; text-transform: uppercase; text-align: left; white-space: nowrap; color: var(--dim); }
+.inside-table td { padding: 5px 8px; border-top: 1px solid var(--row-divider); vertical-align: top; }
+.inside-table :is(th, td):first-child { padding-left: 0; }
+/* The last column takes the room the figures leave, and never widens the table: a long name wraps and a description is cut. */
+.inside-table :is(th, td):last-child { width: 100%; max-width: 0; padding-right: 0; }
+.inside-table .inside-number { width: 1%; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.inside-table td.inside-number + td.inside-number { color: var(--secondary-text); }
+.inside-layout { display: inline-flex; align-items: flex-start; gap: 4px; min-height: 0; margin-left: -4px; padding: 0 4px; border-radius: 6px; font-size: 12.5px; line-height: 20px; text-align: left; overflow-wrap: anywhere; }
+.inside-layout svg { margin-top: 3px; }
+.inside-layout:hover { background: var(--hover); }
+.inside-brace { padding: 1px 3px; border-radius: 4px; background: var(--accent-tint); color: var(--accent); white-space: nowrap; }
+.inside-members { margin-left: 18px; font-size: 12px; line-height: 18px; color: var(--secondary-text); }
+.inside-details td { padding-top: 0; padding-bottom: 12px; border-top: 0; }
+.inside-detail { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-left: 18px; padding: 8px 12px; border-radius: 8px; background: var(--sunken); }
+.inside-detail + .inside-detail { margin-top: 6px; }
+.inside-detail-head { font-size: 12px; line-height: 16px; color: var(--secondary-text); }
+.inside-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12.5px; line-height: 20px; }
+.inside-fields > div { display: contents; }
+.inside-fields dt { font-size: 12px; }
+.inside-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.inside-kind { color: var(--secondary-text); }
+.inside-kind::after { content: " ·"; }
+.inside-examples { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.inside-path { font-size: 12px; line-height: 18px; color: var(--foreground); overflow-wrap: anywhere; }
+.inside-folder { font-size: 12.5px; overflow-wrap: anywhere; }
+.inside-table .inside-layout-head { padding-left: 26px; }
+.inside-foot { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 20px; color: var(--secondary-text); overflow-wrap: anywhere; }
+.inside-foot:empty { display: none; }
+.inside-split { display: block; }
+.inside-split .inside-figure { color: var(--foreground); }
+.inside-more, .inside-inline { min-height: 0; padding: 0; font-size: 13px; line-height: 20px; color: var(--link); }
+.inside-more { align-self: flex-start; }
+.inside-inline { display: inline; vertical-align: baseline; text-decoration: underline; text-underline-offset: 3px; }
+.inside-more:hover { text-decoration: underline; text-underline-offset: 4px; }
+.inside-skeleton { display: flex; flex-direction: column; gap: 10px; }
+.inside-skeleton-lead { width: min(420px, 70%); height: 20px; }
+.inside-skeleton-row { height: 14px; }
+@container location (max-width: 599px) {
+  .inside-source { display: none; }
+  .inside-body { padding: 12px; }
+  .inside-command { padding-left: 12px; }
+  /* On a phone a line is its two figures, then its layout or folder on the whole width under them. */
+  .inside-table, .inside-table tbody { display: block; }
+  .inside-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .inside-table tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; padding: 6px 0; border-top: 1px solid var(--row-divider); }
+  .inside-table td, .inside-table td:first-child { width: auto; max-width: none; padding: 0; border: 0; }
+  .inside-table td:last-child { flex: 0 0 100%; width: 100%; max-width: 100%; }
+  .inside-table td.inside-number:first-child { font-weight: 550; }
+  .inside-table td.inside-number:first-child::after { content: " files ·"; font-weight: 400; color: var(--secondary-text); }
+  .inside-table tr.inside-details { padding-top: 0; border-top: 0; }
+  .inside-table tr.inside-details td:first-child { display: none; }
+  .inside-detail { margin-left: 0; }
+}
+@media (pointer: coarse) {
+  .inside-layout { min-height: 32px; align-items: center; }
+  .inside-more, .inside-inline { padding-block: 8px; }
 }
 .inline-link-icon { display: inline; margin-left: 2px; vertical-align: -1px; }
 
@@ -1273,3 +1497,112 @@ a.setup-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .scope-strip-stale { opacity: .5; }
 .scope-strip .filter-select { margin-left: 8px; }
 .scope-strip .filter-select-trigger { height: 20px; padding: 0 6px; font-size: 13px; }
+
+/* Inside lists a level under the summary card: the folders, then the files directly in the
+   folder. A folder's bar is its share of the size here; a group's line names it and counts it. */
+.inside-plain { margin-top: 2px; }
+.contents-table th.contents-share { width: 64px; }
+.contents-table td.contents-share { padding-inline: 8px; }
+.share-bar { display: block; width: 48px; height: 6px; border-radius: 3px; background: var(--chip); overflow: hidden; }
+.share-bar > span { display: block; height: 100%; min-width: 2px; border-radius: 3px; background: var(--chart-lead); }
+.contents-table[data-inside] .row-mark { color: var(--accent); }
+@media (min-width: 769px) {
+  .contents-table[data-inside] td.contents-name { width: 26%; }
+  .contents-table[data-inside] td.contents-about { width: 74%; }
+}
+.contents-table[data-inside] th.contents-size { width: 72px; }
+.contents-table[data-inside] th.contents-items { width: 56px; }
+.contents-table[data-inside] th.contents-modified { width: 70px; }
+.contents-table[data-inside] .contents-about > .row-mark { margin-left: 0; }
+.contents-table[data-inside] :is(th, td).contents-about { padding-inline: 8px 4px; }
+.contents-table[data-inside] th.contents-actions { width: 32px; }
+.contents-table[data-inside] :is(th, td).contents-actions { padding-inline: 0 4px; }
+.contents-table[data-inside] :is(th, td):is(.contents-number, .contents-size, .contents-items, .contents-modified) { padding-inline: 8px; }
+/* A registered folder's bookmark says it is in the record; how many paths lie below it is Registered paths' to say. */
+.contents-table[data-inside] td.contents-about:has(.row-mark) .contents-below { display: none; }
+.contents-skeleton { display: flex; flex-direction: column; gap: 14px; padding: 8px 0; }
+.contents-skeleton-row { height: 14px; }
+.lens-body[data-lens="inside"] .browse-source:not(:has(.contents-source-end > *, p > *)) { display: none; }
+.contents-mobile-mark, .contents-mobile-description { display: none; }
+.lens-row-end:empty { display: none; }
+.lens-row-end > .segmented { align-self: center; }
+@media (max-width: 599px) {
+  /* A phone's Inside row: the name with its bookmark, one line of figures, and two lines of what the record says. */
+  .contents-table[data-inside] td.contents-name { width: auto; padding-block: 8px; }
+  .contents-table[data-inside] td { height: 48px; }
+  .contents-table[data-inside] td.contents-icon { vertical-align: top; padding-top: 22px; }
+  .contents-table[data-inside] th.contents-actions { width: 44px; }
+  .contents-mobile-mark { display: inline-flex; margin-left: 6px; vertical-align: middle; color: var(--accent); }
+  .contents-mobile-mark svg { width: 12px; height: 12px; }
+  .contents-mobile-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--secondary-text); white-space: normal; }
+  .contents-table[data-inside] .path-link { max-width: calc(100% - 24px); }
+}
+/* Inside keeps its price: Cost / month stands beside Size. Where the list is narrow beside the
+   Registered card, Modified yields first; a phone's row says the cost in its line of figures. */
+.contents-table[data-inside] th.contents-cost { width: 76px; }
+.contents-table[data-inside] :is(th, td):is(.contents-number, .contents-size, .contents-items, .contents-cost, .contents-modified) { padding-inline: 6px; }
+.inside-footnote { font-size: 12px; color: var(--dim); }
+.header-cost { cursor: help; }
+.lens-body { container: lens / inline-size; }
+/* Inside's list has only its controls above it, at the right; a level with no inventory keeps its line of words. */
+.lens-body[data-lens="inside"] .browse-source:has(> p:empty) { min-height: 0; padding-bottom: 0; margin: -10px 0 -4px; justify-content: flex-end; }
+.lens-body[data-lens="inside"] .browse-source > p:empty { display: none; }
+/* Quiet controls, one rule: an Edit pencil and a copy button show while the pointer or the keyboard
+   is in the nearest container marked data-reveal (a section for its pencil; a row, a value or a
+   line for its copy button), or while that row is selected. Each keeps its place and its tab stop
+   throughout, so nothing shifts and focus always finds it; a copy button that has just copied
+   stays shown until it resets. Outside such a container, and where nothing hovers, they always show. */
+@media (hover: hover) {
+  [data-reveal] { --reveal: 0; }
+  [data-reveal]:is(:hover, :focus-within, [data-selected]) { --reveal: 1; }
+  .copy-selector, .record-edit { opacity: var(--reveal, 1); transition: opacity 80ms; }
+  :is(.copy-selector, .record-edit):is(:focus-visible, [data-copied]) { opacity: 1; }
+}
+/* An empty-folder placeholder is shown for what it is: a dim row that says "empty folder" after its name. */
+.contents-placeholder { margin-left: 8px; font-family: var(--font-sans); font-size: 12px; font-style: normal; color: var(--dim); white-space: nowrap; }
+.contents-table[data-inside] tr[data-placeholder] :is(.contents-icon, .path-link, .contents-number) { color: var(--dim); }
+.contents-table[data-inside] td[data-objects] { color: var(--secondary-text); }
+.header-unnamed { cursor: help; }
+/* With no description to show, or Description switched off, the name takes the row's free width. */
+.contents-table[data-inside]:not(:has(td.contents-about > :not(.contents-register))) td.contents-name, .contents-table[data-inside][data-no-about] td.contents-name { width: 100%; }
+.contents-table[data-inside]:not(:has(td.contents-about > :not(.contents-register))) td.contents-about { width: 1%; }
+/* A location's Overview leads with its totals on one quiet line and Ask this record: the storage's
+   saved views as questions, one open at a time with its answer, the command that prints it and
+   a way to all of it. The folders follow, then every other panel folded to one row. */
+.overview-lead { gap: 14px; margin-bottom: 22px; }
+.overview-totals[data-slim] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 28px; padding: 0 2px; }
+.overview-totals[data-slim] .overview-total { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 6px; padding: 0; border: 0; }
+.overview-totals[data-slim] .overview-total-value { font-size: 18px; font-weight: 600; line-height: 26px; }
+.overview-totals[data-slim] .overview-strip { display: none; }
+.overview-total-waiting { align-self: center; width: 170px; height: 14px; }
+.overview-lead > .overview-note { margin: -10px 2px 0; color: var(--dim); }
+.overview-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 10px; }
+.overview-heading h2 { font-size: 15px; font-weight: 600; line-height: 22px; }
+.overview-heading-note { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.overview-heading-end { margin-left: auto; font-size: 13px; line-height: 18px; }
+.overview[data-asks] { gap: 0; }
+.overview[data-asks] > .overview-note, .overview[data-asks] > [role="status"] { margin-bottom: 12px; }
+.overview[data-asks] > .overview-panel { padding: 0; border: 0; background: none; }
+.overview[data-asks] > .overview-panel .section-title { font-size: 15px; line-height: 22px; }
+.overview-command { margin-left: 0; padding: 2px 6px; border-radius: 6px; }
+.overview-folds { display: flex; flex-direction: column; margin-top: 20px; border-top: 1px solid var(--divider); }
+.overview-fold { min-width: 0; border-bottom: 1px solid var(--divider); }
+.overview-fold-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 2px; font-size: 14px; font-weight: 550; line-height: 20px; text-align: left; cursor: pointer; }
+.overview-fold-toggle:hover { background: var(--hover); }
+.overview-fold-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.overview-fold-toggle svg { flex: none; width: 16px; height: 16px; color: var(--dim); }
+.overview-fold-title { flex: none; }
+.overview-fold-summary { min-width: 0; margin-left: auto; font-size: 13px; font-weight: 400; color: var(--secondary-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.overview-fold-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 2px 2px 16px 26px; }
+.overview-fold-control { display: flex; justify-content: flex-end; }
+/* A panel that reads when opened says so with a chevron before its title. */
+.summary-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.summary-toggle::before { content: "›"; color: var(--dim); transition: transform 120ms; }
+.summary-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
+@media (max-width: 768px) {
+  .overview-fold-toggle { flex-wrap: wrap; row-gap: 0; }
+  .overview-fold-summary { flex-basis: 100%; margin-left: 24px; }
+  .overview-fold-body { padding-left: 2px; }
+  .overview-command { display: none; }
+}
+.overview-lead > .overview-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

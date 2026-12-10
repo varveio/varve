@@ -31,7 +31,7 @@ func (ops *operations) CreateInventory(ctx context.Context, request apiv1.Create
 	if err != nil {
 		return nil, domainError(err, request.Storage)
 	}
-	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, record), ops.backend.Home)
+	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, record), ops.backend.Home, !ops.backend.ReadOnly)
 	if err != nil {
 		return nil, err
 	}

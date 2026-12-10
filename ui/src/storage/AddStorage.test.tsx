@@ -292,7 +292,7 @@ describe("AddStoragePage", () => {
     await userEvent.click(await screen.findByLabelText("Filesystem"));
     await userEvent.type(screen.getByLabelText("Folder path"), "/mnt/my disk/lab");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("MARKER_CONFLICT: the marker /mnt/my disk/.varveio-fs names the Filesystem work, which is recorded at /mnt/work");
+    expect((await screen.findByRole("alert")).textContent).toBe("the marker /mnt/my disk/.varveio-fs names the Filesystem work, which is recorded at /mnt/work");
     expect(screen.getByText("If this is that disk, move it: varve storage edit work --path '/mnt/my disk'")).toBeTruthy();
   });
 

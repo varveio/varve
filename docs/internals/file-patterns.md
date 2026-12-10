@@ -1,4 +1,4 @@
-# How Varve summarises file patterns
+# How Varve summarizes file patterns
 
 `varve summary` shows which file names follow a pattern and how many files
 and bytes those patterns cover.

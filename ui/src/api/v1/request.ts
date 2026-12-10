@@ -11,6 +11,9 @@ export type ErrorBody = components["schemas"]["ErrorBody"];
  * was no answer.
  */
 export class APIFailure extends Error {
+  /** explained says the page has already told the person of this failure, in its one place for it: a control then says nothing of its own. */
+  explained = false;
+
   constructor(readonly body: ErrorBody, readonly status: number | null) {
     super(body.message);
     this.name = "APIFailure";
@@ -88,6 +91,19 @@ function errorBody(answer: unknown, status: number): ErrorBody {
   };
 }
 
+/** TOO_MANY_REQUESTS is what a read says while it is asked to slow down; the retry rule asks again by itself. */
+export const TOO_MANY_REQUESTS = "Too many requests just now. This will try again shortly.";
+
+/**
+ * tooManyRequests is the failure of a 429, whatever its body: a rate limit in front of the server
+ * answers in its own words, often a page of HTML. `details.retry_after_seconds` is the wait its
+ * `Retry-After` header asks for, where it gives one in seconds.
+ */
+function tooManyRequests(response: Response): ErrorBody {
+  const seconds = Number(response.headers.get("retry-after") ?? "");
+  return { code: "UNAVAILABLE", message: TOO_MANY_REQUESTS, details: Number.isFinite(seconds) && seconds > 0 ? { retry_after_seconds: seconds } : {}, request_id: null };
+}
+
 /** get reads one api/v1 route with the UI session and throws an APIFailure for every failure. */
 export async function get<T>(path: Route, query?: Query, signal?: AbortSignal): Promise<T> {
   return send<T>(withQuery(path, query), {}, signal);
@@ -134,10 +150,16 @@ let readOnlyHandler = (_write: boolean): string | undefined => undefined;
  * whenRefusedReadOnly sets what the page does when the server refuses a request as read-only
  * (403 `READ_ONLY`). `write` says the request was not a GET: a write, where a read-only server
  * shows its editing controls or was restarted with `--read-only` since the page read the record.
- * What the handler returns is the failure's message, so a control that shows its error says it too.
+ * What the handler returns is what it told the person: it becomes the failure's message, and the
+ * failure is marked `explained`, so a control that shows its own errors does not say it a second time.
  */
 export function whenRefusedReadOnly(handler: (write: boolean) => string | undefined): void {
   readOnlyHandler = handler;
+}
+
+/** ownError is a failure for a control to say itself: none where the page has already explained it (`APIFailure.explained`). */
+export function ownError<E>(error: E | null | undefined): E | undefined {
+  return error == null || (error instanceof APIFailure && error.explained) ? undefined : error;
 }
 
 type ConnectionState = "connecting" | "connected" | "offline";
@@ -182,16 +204,22 @@ async function send<T>(url: string, init: { method?: string; headers?: Record<st
     if (signal?.aborted) throw failure("CANCELLED", "The request was cancelled", null);
     answer = undefined;
   }
-  const refused = response.ok ? undefined : errorBody(answer, response.status);
-  if (response.status === 401) {
+  const refused = response.ok ? undefined : response.status === 429 ? tooManyRequests(response) : errorBody(answer, response.status);
+  if (response.status === 429) {
+    // Something in front of the server asked the page to slow down: the server was reached, and said nothing of its own.
+  } else if (response.status === 401) {
     // The browser server refused this tab's session, so the tab is no longer connected to it.
     endSession();
   } else {
     // The browser's bridge answers 502 UNAVAILABLE when it cannot reach Varve: no contact either.
     reportConnection(response.status === 502 && refused?.code === "UNAVAILABLE" ? "offline" : "connected");
   }
-  if (refused?.code === "READ_ONLY") refused.message = readOnlyHandler((init.method ?? "GET") !== "GET") ?? refused.message;
-  if (refused) throw new APIFailure(refused, response.status);
+  const said = refused?.code === "READ_ONLY" ? readOnlyHandler((init.method ?? "GET") !== "GET") : undefined;
+  if (refused) {
+    const refusal = new APIFailure({ ...refused, message: said ?? refused.message }, response.status);
+    refusal.explained = said !== undefined;
+    throw refusal;
+  }
   if (answer === undefined) throw failure("INTERNAL", "The server's answer is not JSON", response.status);
 
   return answer as T;

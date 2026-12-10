@@ -7,7 +7,7 @@ What `varve help output` prints.
 ```text
 -o, --output chooses how a result is printed:
 
-  table   For people, and the default: a table for a list, labelled
+  table   For people, and the default: a table for a list, labeled
           lines for one thing, one line for a write.
   wide    A list's table with more columns.
   tsv     Tab-separated rows with a header row of column names.

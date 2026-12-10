@@ -14,7 +14,7 @@ properties:
     type: string
     nullable: true
     description: >-
-      The path of the one nearest the path summarised, relative
+      The path of the one nearest the path summarized, relative
       to it: the one with the fewest `/`, and of two such the
       one that sorts first. Null where that path cannot be given
       here (`FilePatternSummaryFile.path`).

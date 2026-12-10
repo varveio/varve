@@ -265,6 +265,15 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
     columns.modified && modified ? <PhoneAge age={modified} /> : null,
     columns.refreshed && observed ? <PhoneAge age={observed} /> : null,
   ].filter(Boolean);
+  // A phone's row has no columns: the first key columns the list was asked for are labeled facts
+  // under its path, each where the row has a value, so a view's own columns are still read there.
+  const phoneKeys = columns.fields.slice(0, PHONE_KEYS).flatMap((field) => {
+    if (field.kind === "tag") return row.tags?.[field.key] ? [{ field, text: row.tags[field.key].value, title: row.tags[field.key].value }] : [];
+    const value = row.attributes?.[field.key];
+    if (value === undefined || value === null) return [];
+    const shown = formatAttribute(field.key, value, links);
+    return [{ field, text: shown.text, title: shown.title ?? shown.text }];
+  });
   // The description line is held while descriptions are shown, so every row is one height; notes trail it.
   const hasDetail = display.descriptions || tagCount || Boolean(note) || Boolean(diskNote);
   // A root row's path is its location, so only the parts before the last lead it.
@@ -272,12 +281,12 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
 
   function openFromRow(event: MouseEvent<HTMLLIElement>) {
     const target = event.target as Element;
-    // Portalled popups bubble through the row in React; a drag that selected text is not a press.
+    // Portaled popups bubble through the row in React; a drag that selected text is not a press.
     if (!event.currentTarget.contains(target) || target.closest(ROW_CONTROLS) || !(window.getSelection()?.isCollapsed ?? true)) return;
     onOpen?.(event);
   }
 
-  return <li className="path-subgrid path-list-row" aria-level={nest && nest.depth + 1} data-depth={nest?.depth} style={nest && { "--nest-depth": nest.depth } as CSSProperties} data-inspectable={onOpen ? true : undefined} data-selected={selected || undefined} aria-label={row.registered_at ? undefined : `${row.description ?? (row.path || "/")}; registered_at is null`} onClick={onOpen ? openFromRow : undefined}>
+  return <li className="path-subgrid path-list-row" data-reveal aria-level={nest && nest.depth + 1} data-depth={nest?.depth} style={nest && { "--nest-depth": nest.depth } as CSSProperties} data-inspectable={onOpen ? true : undefined} data-selected={selected || undefined} aria-label={row.registered_at ? undefined : `${row.description ?? (row.path || "/")}; registered_at is null`} onClick={onOpen ? openFromRow : undefined}>
     <div className="path-identity">
       <div className="path-name">{kindIcon && <PathKindIcon kind={row.kind} />}{nest?.disclosure}
         {/* The path and its marker share one line; the path is cut in its middle, never wrapped. */}
@@ -297,6 +306,7 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
         {diskNote && <span className="path-note">{diskNote}</span>}
       </div>}
       {display.showTags && (tagLine ? <TagChipRow allTags={tags} className="path-tag-line" fit maxVisible={3} onTagClick={filterTag} tagAriaLabel={tagLabel} tags={lineTags} /> : <div aria-hidden className="path-tag-line" />)}
+      {phoneKeys.length > 0 && <dl className="mobile-keys">{phoneKeys.map(({ field, text, title }) => <div key={`${field.kind}:${field.key}`} title={`${field.key}: ${title}`}><dt>{field.kind === "attribute" ? factLabel(field.key) : keyLeaf(field.key)}</dt><dd>{text}</dd></div>)}</dl>}
       {phoneFacts.length > 0 && <div className="mobile-facts">{phoneFacts.map((fact, index) => <Fragment key={index}>{index > 0 && " · "}{fact}</Fragment>)}</div>}
     </div>
     {columns.kindTag && <div className="tag-cell kind-tag-cell">{kindTag && <TagChip tagKey={kindTag.key} showKey={false} value={kindTag.value} onClick={() => filterTag(kindTag)} ariaLabel={tagLabel(kindTag)} />}</div>}
@@ -330,10 +340,11 @@ function KeyCell({ field, links, onTag, row }: { field: Field; links: LinkResolv
  * KeyHeading is a key column's heading: the key's last part, less a unit its cells already show
  * (`realtime`, not `realtime-s`), the whole key in its title, sorting by the key.
  */
-function KeyHeading({ field, sort }: { field: Field; sort?: HeadingSort }) {
+function KeyHeading({ field, phone, sort }: { field: Field; phone: boolean; sort?: HeadingSort }) {
   const leaf = field.kind === "attribute" ? factLabel(field.key) : keyLeaf(field.key);
   const label = <span>{leaf.split(/(?<=-)/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>)}</span>;
-  const className = field.kind === "tag" ? "tag-cell key-heading" : "key-heading";
+  // A phone's rows show the first few key columns alone, so its header names no other.
+  const className = [field.kind === "tag" ? "tag-cell key-heading" : "key-heading", phone ? undefined : "key-heading-extra"].filter(Boolean).join(" ");
   if (!sort) return <span className={className} title={field.key}>{label}</span>;
 
   const sortField = field.kind === "tag" ? sortTagField(field.key) : `@${field.key}`;
@@ -470,7 +481,7 @@ export function LoadingRows({ display }: { display: ListDisplay }) {
 export function pathListStyle(columns: RowColumns): CSSProperties {
   // Wide (1200 px and up) gives the path the most room; compact (600-767 px) also drops Project.
   const tracks = (width: "wide" | "narrow" | "compact") => [
-    width === "wide" ? "minmax(320px, 1fr)" : width === "narrow" ? "minmax(240px, 1fr)" : "minmax(200px, 1fr)",
+    width === "wide" ? "minmax(320px, 1fr)" : width === "narrow" ? "minmax(200px, 1fr)" : "minmax(160px, 1fr)",
     columns.kindTag ? width === "wide" ? "minmax(88px, 120px)" : "88px" : null,
     columns.project && width !== "compact" ? width === "wide" ? "minmax(112px, 160px)" : "112px" : null,
     // A key column is as wide as its widest value up to the cell's cap, and never narrower than 64 px.
@@ -558,6 +569,9 @@ export function useRowInspector<T>(rows: T[], keyOf: (row: T) => string) {
 }
 
 
+/** PHONE_KEYS is how many key columns a phone's row shows as labeled facts, and so how many its header names. */
+const PHONE_KEYS = 5;
+
 export function useCompactList() { return useMediaQuery("(max-width: 767px)"); }
 
 /** PathListHeader keeps every mandatory fact sortable even when phone rows fold vertically. */
@@ -567,7 +581,7 @@ export function PathListHeader({ bandProps, columns, kind, sort }: { kind?: "fil
     {column("path", columns.location ? "Location" : "Path")}
     {columns.kindTag && <span className="tag-cell" title="The kind tag">Kind</span>}
     {columns.project && <span className="tag-cell project-cell" title="The project tag">Project</span>}
-    {columns.fields.map((field) => <KeyHeading field={field} key={`${field.kind}:${field.key}`} sort={sort} />)}
+    {columns.fields.map((field, index) => <KeyHeading field={field} key={`${field.kind}:${field.key}`} phone={index < PHONE_KEYS} sort={sort} />)}
     {columns.kind && <span className="optional-cell" title="What the last refresh found at this path">Found as</span>}
     {column("size", sizeHeading(kind), kind === undefined ? "On-disk space for Filesystems, size for Buckets" : undefined)}
     {columns.apparentSize && <span title="The length of a Filesystem's files, which `varve du -o wide` calls apparent size">{APPARENT_SIZE}</span>}

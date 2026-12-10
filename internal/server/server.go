@@ -42,7 +42,9 @@ type Backend struct {
 	// operation that is not a read of the record (readOnlyAnswers) and
 	// every read that asks for a storage live. getRecord then reports
 	// read_only and no live.* or inventory.create feature; each storage
-	// is reported with its stored live_listing.
+	// is reported with its stored live_listing. The handler then keeps its
+	// answers to reads (answerCache) while the record's data_version stays
+	// as it is.
 	ReadOnly bool
 
 	// Service writes registered paths and owns their validation.
@@ -121,8 +123,12 @@ func NewLoggedHandler(backend Backend, logger *slog.Logger) http.Handler {
 	})
 	noOperation := refuseRoute(mux)
 	mux.HandleFunc("/", noOperation)
+	var answers *answerCache
+	if backend.ReadOnly {
+		answers = newAnswerCache(recordVersion(backend.Store))
+	}
 
-	return http.HandlerFunc(func(original http.ResponseWriter, r *http.Request) {
+	return apiHandler{readOnly: backend.ReadOnly, Handler: http.HandlerFunc(func(original http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(context.WithValue(r.Context(), loggerKey{}, logger))
 		w := &startedWriter{ResponseWriter: original}
 		defer recoverPanic(w, r)
@@ -161,10 +167,36 @@ func NewLoggedHandler(backend Backend, logger *slog.Logger) http.Handler {
 			writeError(w, errReadOnly)
 			return
 		}
-		if readBody(w, original, r, pattern) {
-			mux.ServeHTTP(w, r)
+		if !readBody(w, original, r, pattern) {
+			return
 		}
-	})
+		if answers != nil {
+			answers.serve(w, r, pattern, mux)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})}
+}
+
+// apiHandler is the v1 API over a backend, which says whether it answers
+// only reads, so that a browser server in front of it can tell.
+type apiHandler struct {
+	http.Handler
+	readOnly bool
+}
+
+// ReadOnly reports whether the handler's backend is read-only.
+func (handler apiHandler) ReadOnly() bool {
+	return handler.readOnly
+}
+
+// recordVersion reads the data_version of store's record; without a store
+// there is no record to change.
+func recordVersion(store *sqlite.Store) func(context.Context) (int64, error) {
+	if store == nil {
+		return func(context.Context) (int64, error) { return 0, nil }
+	}
+	return store.DataVersion
 }
 
 // startedWriter notes whether the answer to a request has begun.
@@ -267,7 +299,7 @@ func invalidRequest(w http.ResponseWriter, _ *http.Request, err error) {
 		return
 	}
 
-	writeError(w, apierr.New(apierr.CodeInvalidRequest, err.Error(), requestDetails(err)))
+	writeError(w, apierr.New(apierr.CodeInvalidRequest, requestMessage(err), requestDetails(err)))
 }
 
 func operationError(w http.ResponseWriter, r *http.Request, err error) {

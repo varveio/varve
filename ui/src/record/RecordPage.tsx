@@ -30,7 +30,7 @@ import { usePrefetchKeys } from "./useKeys";
 import { ColumnsMenu } from "./ColumnsMenu";
 import { columnsValue, parseColumns } from "./fields";
 import { QueryBar, type QueryBarHandle, queryFault } from "./QueryBar";
-import { fieldValues, queryWords, tagField, tokenizeQuery, withFieldValues } from "./query";
+import { fieldValues, queryWords, syntaxHint, tagField, tokenizeQuery, withFieldValues } from "./query";
 import { AllRow, downloadText, rowsCSV } from "./totals";
 import { groupedView, grouping, groupTableQuery, measureToken, withGrouping } from "./group";
 import { GroupByMenu, MeasureSelect } from "./GroupControls";
@@ -228,6 +228,7 @@ function NoMatch({ onClear, query, searchAll }: { onClear(): void; query: string
   return <div className="record-empty">
     <p className="record-empty-title">No registered paths match</p>
     {query && <p className="record-empty-query" title={query}>{query}</p>}
+    {syntaxHint(query) && <p className="secondary">A condition is written <code>key:value</code>, and a comparison <code>size:&gt;50GiB</code>. Try <code>{syntaxHint(query)}</code></p>}
     <div className="record-empty-actions">
       <Button onClick={onClear} variant="ghost">Clear filters</Button>
       {searchAll && <LocationLink className={buttonVariants({ variant: "ghost" })} data-slot="button" href={searchAll}>Search all storage</LocationLink>}
@@ -263,7 +264,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   now: () => number;
   scope?: RecordScope;
   search: RecordSearch;
-  /** The storage's pinned views, between the scope strip and the toolbar. */
+  /** The storage's saved views, between the scope strip and the toolbar. */
   views?: ReactNode;
   /** Where the list looks, which its scope strip names; the whole record's by default. */
   where?: ScopeWhere;

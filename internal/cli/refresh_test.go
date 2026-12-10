@@ -614,7 +614,7 @@ func TestListingProgressRateIsBetweenReports(t *testing.T) {
 
 // TestFrameLine checks that a frame leaves out the whole fields that
 // would pass the terminal's width, cuts a first field wider than it,
-// colours as swath list does, and gives the time as swath does.
+// colors as swath list does, and gives the time as swath does.
 func TestFrameLine(t *testing.T) {
 	fields := []string{"listing work", "31,200 entries", "786 GiB", "2.0s elapsed"}
 	for width, want := range map[int]string{
@@ -627,9 +627,9 @@ func TestFrameLine(t *testing.T) {
 		}
 	}
 
-	const coloured = "  \x1b[2mlisting work\x1b[0m\x1b[2m · \x1b[0m\x1b[36m31,200 entries\x1b[0m"
-	if got := frameLine(fields[:2], 0, true); got != coloured {
-		t.Errorf("in colour: got %q, want %q", got, coloured)
+	const colored = "  \x1b[2mlisting work\x1b[0m\x1b[2m · \x1b[0m\x1b[36m31,200 entries\x1b[0m"
+	if got := frameLine(fields[:2], 0, true); got != colored {
+		t.Errorf("in color: got %q, want %q", got, colored)
 	}
 
 	for d, want := range map[time.Duration]string{1500 * time.Millisecond: "1.5s", 245 * time.Second: "4m05s", 7380 * time.Second: "2h03m"} {

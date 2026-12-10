@@ -15,7 +15,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 )
 
-// field is one labelled line of a detail view.
+// field is one labeled line of a detail view.
 type field struct {
 	label string
 	value string
@@ -149,7 +149,7 @@ func attributeText(value any) string {
 	}
 }
 
-// lineTime writes a time in a labelled line: minutes, always UTC.
+// lineTime writes a time in a labeled line: minutes, always UTC.
 func lineTime(at apiv1.Timestamp) string {
 	return at.Time.UTC().Format("2006-01-02 15:04") + " UTC"
 }

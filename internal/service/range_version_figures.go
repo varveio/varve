@@ -98,7 +98,7 @@ func (capture *versionCapture) figures(ctx context.Context, read storage.PathRea
 // coverageKept reports whether figures judges the inventory's coverage,
 // and the unread entries that alone truncate it, as its record has them.
 // A figure read from the inventory takes its own coverage and that count
-// from the judgement, so one judged otherwise is not the new version's:
+// from the judgment, so one judged otherwise is not the new version's:
 // no figure is carried to such a version, and each keeps naming the
 // version it was read from (storage.InventoryVersionUpdate.KeepsOthers).
 func (capture *versionCapture) coverageKept(figures versionFigures) bool {

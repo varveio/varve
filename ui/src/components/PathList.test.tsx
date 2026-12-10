@@ -14,7 +14,7 @@ import { TooltipProvider } from "./ui/tooltip";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const display: ListDisplay = { descriptions: true, kindTag: true, project: true, showTags: true, apparentSize: false, kind: true, registered: true, modified: false, refreshed: false };
+const display: ListDisplay = { descriptions: true, kindTag: true, project: true, showTags: true, apparentSize: false, kind: true, registered: true, modified: false, refreshed: false, files: true, cost: true, listedModified: true };
 const path = "reports/space #?%/résumé.csv";
 const href = resourceHref("filesystem", "work", path, { view: "files", q: "project:\"a & b\"" });
 
@@ -217,6 +217,25 @@ it("orders a row's controls as they appear: path, copy, Details, tags, then the 
   expect(flow.querySelector(".observation-marker")?.textContent).toBe("never refreshed");
   expect(flow.querySelector(".path-link")?.getAttribute("title")).toBe("Open reports/q3");
   expect(item.querySelector("svg.lucide-folder, svg.lucide-file, svg.lucide-bookmark")).toBeNull();
+});
+
+it("gives a phone's row the list's first key columns as labeled facts, and marks the header's other key columns to be left out there", async () => {
+  const keys = ["run.status", "run.started", "run.cpu-hours", "run.duration-s", "run.missing", "run.tool"];
+  const fields = [...keys.map((key) => ({ kind: "attribute" as const, key })), { kind: "tag" as const, key: "owner" }];
+  const listed = { ...row(0, { path: "sigma/results-1", tags: { owner: "platform" } }), attributes: { "run.status": "failed", "run.started": "2026-12-09T14:40", "run.cpu-hours": 119.9, "run.duration-s": 6480, "run.tool": "align" }, selectorRef: "work", storageName: "work", storageRef: "work" };
+  const columns = { ...rowColumns(display, true, { kind: false, project: false }, true), fields };
+  const root = createRootRoute({ component: () => <TooltipProvider><PathListHeader columns={columns} /><ul>
+    <PathListRow columns={columns} compact display={display} onTag={() => {}} row={listed} terms={[]} visiblePath={listed.path} />
+  </ul></TooltipProvider> });
+  render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
+
+  // The first five columns, each where the row has a value, under their labels; the hover names the key.
+  const facts = (await screen.findByRole("listitem")).querySelector("dl.mobile-keys")!;
+  expect([...facts.children].map((fact) => [fact.querySelector("dt")!.textContent, fact.querySelector("dd")!.textContent])).toEqual([["status", "failed"], ["started", "9 Dec 2026, 14:40"], ["cpu-hours", "119.9"], ["duration", "1h 48m"]]);
+  expect(facts.firstElementChild!.getAttribute("title")).toBe("run.status: failed");
+  // The header names the same five on a phone: the sixth and the seventh are left out there.
+  const headings = [...document.querySelectorAll(".path-list-header .key-heading")];
+  expect(headings.map((heading) => heading.classList.contains("key-heading-extra"))).toEqual([false, false, false, false, false, true, true]);
 });
 
 it("keeps the project among the row's tags below 768 px, where its column is dropped", async () => {

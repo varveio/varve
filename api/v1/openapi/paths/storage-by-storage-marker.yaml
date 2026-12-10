@@ -6,7 +6,7 @@ post:
   summary: Write a Filesystem marker on disk
   description: |
     Varve creates `.varveio-fs` at the top of a local Filesystem's mount.
-    The marker holds the Filesystem ID, so Varve can recognise the disk when
+    The marker holds the Filesystem ID, so Varve can recognize the disk when
     it mounts again.
 
     Varve leaves any existing marker in place. Once the call succeeds, the

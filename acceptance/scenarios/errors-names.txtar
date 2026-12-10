@@ -8,11 +8,11 @@ varve storage add s3://example-archive --slug archive --s3-region eu-west-1
 
 ! varve storage show wrok
 status 1
-cmp stderr want/storage-misspelt.txt
+cmp stderr want/storage-misspelled.txt
 ! varve show wrok:atlas
 status 1
 empty stdout
-cmp stderr want/head-misspelt.txt
+cmp stderr want/head-misspelled.txt
 ! varve cloud-account show lab-aws
 status 1
 cmp stderr want/no-such-cloud-account.txt
@@ -23,10 +23,10 @@ cmp stderr want/no-such-machine.txt
 status 1
 cmp stderr want/no-such-inventory.txt
 
--- want/storage-misspelt.txt --
+-- want/storage-misspelled.txt --
 error: no Filesystem or Bucket is called "wrok"
   to see what is recorded: varve storage list
--- want/head-misspelt.txt --
+-- want/head-misspelled.txt --
 error: no machine, Filesystem or Bucket is called "wrok"
   to see what is recorded: varve storage list
 -- want/no-such-cloud-account.txt --

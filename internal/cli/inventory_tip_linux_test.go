@@ -20,9 +20,9 @@ import (
 	"github.com/varveio/varve/internal/cli"
 )
 
-// TestErrorColourFollowsStderr checks that redirecting either stream does
+// TestErrorColorFollowsStderr checks that redirecting either stream does
 // not change how the other stream is styled.
-func TestErrorColourFollowsStderr(t *testing.T) {
+func TestErrorColorFollowsStderr(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("TERM", "xterm")
 	t.Setenv("VARVE_OUTPUT", "")

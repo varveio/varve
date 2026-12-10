@@ -38,7 +38,7 @@ Start with [docs/README.md](docs/README.md).
 | Local path walking or aggregation | `docs/concepts/targets.md`, `docs/guide/known-limits.md` |
 | Browser UI | `docs/concepts/server.md` |
 | Build, generation or release | `CONTRIBUTING.md`, `RELEASING.md` |
-| Acceptance, or writing a scenario | `acceptance/README.md`: a scenario is one behaviour, written for a person to read (*Add a scenario*) |
+| Acceptance, or writing a scenario | `acceptance/README.md`: a scenario is one behavior, written for a person to read (*Add a scenario*) |
 
 ## Product floor
 
@@ -169,6 +169,10 @@ identity, cancellation, cleanup and publication order, and machine output.
   keys it lists. Inventory listings follow the inventory contract.
 
 ## Repository hygiene
+
+Write American English everywhere: prose, comments, identifiers, messages
+and contract values (`color`, `behavior`, `labeled`, `summarize`).
+`go test ./docs` fails on the British spellings it knows.
 
 Preserve unrelated changes. Stage and commit only your own files by
 explicit path. Keep local data, credentials, real user paths, screenshots
