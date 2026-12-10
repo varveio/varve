@@ -784,7 +784,7 @@ it("offers a new machine refresh only while the latest read of the record does, 
   expect(posts).toHaveLength(pressed);
 }, 15_000);
 
-it("shows allocated space in a Filesystem row, both labelled sizes and the source in hover, and the length on its phone line", async () => {
+it("shows allocated space in a Filesystem row, both labeled sizes and the source in hover, and the length on its phone line", async () => {
   const sparse = measuredRoot(HOME, 10_100_000, { coverage: "truncated", subtree: { file_count: 3, size_bytes: 10_100_000, allocated_bytes: 3_260_416, unsized_files: 0, unmeasured_entries: 0, last_modified_at: null } });
   renderStory("/s/devbox?view=filesystems", { roots: { [HOME]: sparse } });
 

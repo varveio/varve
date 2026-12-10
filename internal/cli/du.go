@@ -313,7 +313,7 @@ type duRow struct {
 }
 
 // duRows are du's rows of usage report: its storage classes with byClass, or
-// else TARGET and each child under it, labelled relative to TARGET. The
+// else TARGET and each child under it, labeled relative to TARGET. The
 // answer has the classes of TARGET alone, so a child's row never has the
 // mark of Intelligent-Tiering (tierAssumed).
 func duRows(at resolved, usage apiv1.PathUsage, byClass bool) []duRow {

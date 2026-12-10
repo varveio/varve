@@ -268,21 +268,21 @@ func TestBucketRepositoryRefusesAnIdentityItsEndpointDoesNotGive(t *testing.T) {
 	store := testStore(t)
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 	endpoint := "http://localhost:4566"
-	mislabelled := storage.BucketRecord{ID: extid.Payload{1}, Slug: "logs", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "logs", Region: stringPointer("us-east-1"), EndpointURL: &endpoint, UsePathStyle: boolPointer(true), CreatedAt: now, UpdatedAt: now}
-	if _, _, err := store.CreateBucket(ctx, mislabelled); err == nil {
+	mislabeled := storage.BucketRecord{ID: extid.Payload{1}, Slug: "logs", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "logs", Region: stringPointer("us-east-1"), EndpointURL: &endpoint, UsePathStyle: boolPointer(true), CreatedAt: now, UpdatedAt: now}
+	if _, _, err := store.CreateBucket(ctx, mislabeled); err == nil {
 		t.Fatal("a Bucket at an endpoint was stored in the aws namespace")
 	}
 	// An endpoint is stored and named within only in its normalized form, so
 	// one endpoint written two ways is not two namespaces.
 	for _, written := range []string{"https://MINIO.EXAMPLE.TEST:443/", ""} {
-		unnormalized := mislabelled
+		unnormalized := mislabeled
 		unnormalized.EndpointURL, unnormalized.Namespace = &written, written
 		if _, _, err := store.CreateBucket(ctx, unnormalized); err == nil {
 			t.Fatalf("a Bucket at the endpoint %q was stored", written)
 		}
 	}
 
-	onAWS := mislabelled
+	onAWS := mislabeled
 	onAWS.EndpointURL = nil
 	if _, _, err := store.CreateBucket(ctx, onAWS); err != nil {
 		t.Fatal(err)

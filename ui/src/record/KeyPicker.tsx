@@ -11,7 +11,7 @@ import type { KeyKind, Keys } from "./useKeys";
 /** KeyOption is one choice of a key picker: a key from the key list, or a fixed field the caller offers. */
 export type KeyOption = { kind: KeyKind; key: string } | { kind: "field"; key: string; label: string };
 
-/** KeySection is one labelled group of a key picker's choices. */
+/** KeySection is one labeled group of a key picker's choices. */
 export type KeySection = { label: string; items: KeyOption[] };
 
 /** SKELETON_ROWS is how many placeholder rows stand in for the keys while they are read. */

@@ -87,7 +87,7 @@ A Bucket key beginning `//` can turn a slug into an apparent URI scheme. Use the
 that concatenation matches the scheme grammar.
 
 A readable table cell can also escape characters that the shell must pass literally.
-Keep the machine-readable path intact and use the labelled shell spelling where
+Keep the machine-readable path intact and use the labeled shell spelling where
 available. NUL cannot occur in a shell argument.
 [Address display rules](../../api/v1/spec/cli/targets-display.md) ·
 [TestFormToType](../../internal/cli/typeas_test.go)

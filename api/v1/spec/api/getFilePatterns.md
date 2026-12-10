@@ -47,7 +47,7 @@ For a key prefix or the Bucket root, this is the set `getUsage` counts in `subtr
 A path under which the inventory lists nothing is no failure: its counts and sizes are 0, it has no row, and `abstained` is true.
 That holds for every path when the inventory in use lists the whole Bucket.
 For an imported listing of one prefix, it holds for a path at or under the prefix and for no other.
-See `importInventory`, [Refresh a path or summarise its files](importInventory-reads.md#refresh-a-path-or-summarise-its-files).
+See `importInventory`, [Refresh a path or summarize its files](importInventory-reads.md#refresh-a-path-or-summarize-its-files).
 
 Outside the imported prefix, including above it and at the root, the listing has part of the requested path or nothing.
 [Check 3](#the-checks) refuses the request.

@@ -1,7 +1,7 @@
 # A report has at most 15 rows. A layout that holds more than a twentieth
 # of the bytes keeps a row even when it was counted after the fifteenth.
 # A folder no row says anything of is named on the line of what is
-# outside, and the report ends with the command that summarises it, in
+# outside, and the report ends with the command that summarizes it, in
 # the form TARGET was typed.
 #
 # provider.py is an S3 endpoint that lists example-wide, 265 objects of

@@ -113,7 +113,7 @@ func (s *session) drawDuView(at resolved, usage apiv1.PathUsage, largest []apiv1
 	layout := tree.Layout{
 		Label:        label,
 		Width:        s.app.screen.width,
-		Color:        s.app.colour(),
+		Color:        s.app.color(),
 		Loc:          time.UTC,
 		CountHeading: "files",
 		Unknown:      unknownCell,
@@ -199,9 +199,9 @@ func (s *session) renderDuView(layout tree.Layout, rows []tree.Row, columns []tr
 	return body, bytes.Contains(heading, []byte("COST/MO")), nil
 }
 
-// colour reports whether standard output may be coloured: it is a
+// color reports whether standard output may be colored: it is a
 // terminal, and neither --no-color, NO_COLOR nor TERM=dumb stops it.
-func (a *app) colour() bool {
+func (a *app) color() bool {
 	return a.screen.outTerminal && !a.flags.noColor && a.env.get("NO_COLOR") == "" && a.env.get("TERM") != "dumb"
 }
 

@@ -18,7 +18,7 @@ export function retryQuery(failureCount: number, error: unknown) {
   return failureCount < 3;
 }
 
-/** RETRY_AFTER_LIMIT is the longest wait, in milliseconds, a 429's `Retry-After` is honoured for. */
+/** RETRY_AFTER_LIMIT is the longest wait, in milliseconds, a 429's `Retry-After` is honored for. */
 const RETRY_AFTER_LIMIT = 10_000;
 
 /**

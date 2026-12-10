@@ -26,7 +26,7 @@ func qcReport(n int) []string {
 // sarekReports is shaped like sarek/results-…/Reports/: eleven sample
 // folders whose names do not fold into one field, each holding bamQC/ and a
 // folder of its own name with the same 50 files, two more in seven of
-// them and a note in one; two tumour and normal folders that repeat each
+// them and a note in one; two tumor and normal folders that repeat each
 // other; and a MultiQC folder of its own.
 func sarekReports() []Example {
 	samples := []string{"1234N_1234N_M1", "1234N_1234N_M2", "1234N_1234N_M4", "1234N_1234N_M5", "1234N_1234N_M6", "1234N_1234N_M7", "9876T_9876T_M1", "9876T_9876T_M2", "9876T_9876T_M3", "9876T_9876T_M4", "9876T_9876T_M5"}
@@ -120,7 +120,7 @@ func TestRepeatedFoldersSumUpSampleReports(t *testing.T) {
 		t.Fatalf("sample row fields %+v", samples.Fields)
 	}
 	if pair := rows[1]; pair.Template != "{1}/{2}" || pair.Measure.Count != 2*41 || pair.Display() != "{1234N,9876T}/{82 paths}" {
-		t.Fatalf("tumour and normal row %q (%s) holds %d files", pair.Template, pair.Display(), pair.Measure.Count)
+		t.Fatalf("tumor and normal row %q (%s) holds %d files", pair.Template, pair.Display(), pair.Measure.Count)
 	}
 	if !slices.ContainsFunc(lines, func(line string) bool {
 		return strings.HasPrefix(line, "        564  ") && strings.HasSuffix(line, "  {A=name · 11 values}/bamQC/{=A}/{52 paths}")

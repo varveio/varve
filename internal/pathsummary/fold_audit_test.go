@@ -104,7 +104,7 @@ func FuzzFoldedInventory(f *testing.F) {
 				row := wire.Top[member]
 				_, label := row.FoldedTitle()
 				if labels[label] {
-					t.Fatalf("two members labelled %q under %q", label, header)
+					t.Fatalf("two members labeled %q under %q", label, header)
 				}
 				labels[label] = true
 				title := header

@@ -26,4 +26,4 @@ These pages explain how the code does what `api/v1/` promises and never override
 - [Ownership of grouped figures](grouped-figures.md) distinguishes exclusive inventory shares from overlapping observations.
 - [Add a figure to a usage report](adding-figures.md) walks through the tally, wire result, display and checks.
 - [Pricing a Bucket measurement](cost-estimates.md) traces a listed object from rate selection to a rounded amount.
-- [How Varve summarises file patterns](file-patterns.md) explains sampling and recounting.
+- [How Varve summarizes file patterns](file-patterns.md) explains sampling and recounting.

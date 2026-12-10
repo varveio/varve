@@ -46,7 +46,7 @@ Include `storage_id`, `inventory_id`, `scope_prefix` and `path` in `details`, as
 Never answer such a path with an empty page, a zero count or size, or a missing inventory path (`not_in_inventory`, a null `kind`).
 The listing says nothing of it. Read nothing live in its place.
 
-## Refresh a path or summarise its files
+## Refresh a path or summarize its files
 
 For refresh from the inventory in use with no listing named, apply [the named-listing check](refreshPath-named-listing.md#a-listing-named) (`refreshPath`, check 4).
 For a root refresh from `inventory`, [the earlier source check](refreshPath-checks.md#the-order-of-the-checks) refuses the request (check 4).
@@ -54,7 +54,7 @@ For the unnamed inventory refresh, read a path at or under the prefix from the l
 
 For `getFilePatterns`, the prefix check follows the earlier checks in [the operation's own order](getFilePatterns.md), for a Filesystem and for a Bucket alike (check 3).
 For a Filesystem these include refusing a listing of names alone (`NOT_IMPLEMENTED`).
-After those checks, summarise a path at or under the prefix from the listing as from any inventory. Refuse any other path, including one above the prefix, with `outside_prefix`.
+After those checks, summarize a path at or under the prefix from the listing as from any inventory. Refuse any other path, including one above the prefix, with `outside_prefix`.
 A summary covers every file under its path. Above the prefix the listing has only part of them, so a summary never gives the null count usage can give there ([`Measure.file_count`](../../openapi/components/schemas/Measure.yaml)).
 
 ## Observe registered paths

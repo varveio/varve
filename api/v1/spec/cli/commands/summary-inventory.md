@@ -38,7 +38,7 @@ Without `--live`, an unreadable inventory in use gives `INVENTORY_NOT_USABLE`, w
 ## Check an imported listing of one prefix
 
 Without `--live`, these checks apply when the inventory in use is an imported listing of one Filesystem folder or one Bucket key prefix.
-See `importInventory`, [*Refresh a path or summarise its files*](../../api/importInventory-reads.md#refresh-a-path-or-summarise-its-files).
+See `importInventory`, [*Refresh a path or summarize its files*](../../api/importInventory-reads.md#refresh-a-path-or-summarize-its-files).
 
 1. For a Filesystem, a listing of names alone is refused before the prefix check, as `NOT_IMPLEMENTED` (`getFilePatterns`, [*The checks*](../../api/getFilePatterns.md), check 3).
 2. Summarize a TARGET at or under the imported prefix as from any inventory. Any other TARGET is outside the prefix, including one above it and the root.

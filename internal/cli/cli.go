@@ -89,7 +89,7 @@ func New(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	if _, ok := terminalWidth(stderr); ok {
-		root.SetErr(colourTerminal{Writer: stderr, app: a})
+		root.SetErr(colorTerminal{Writer: stderr, app: a})
 	}
 	root.SetFlagErrorFunc(flagMistake)
 	root.CompletionOptions.DisableDefaultCmd = true
@@ -310,7 +310,7 @@ const (
 )
 
 // session is one connection a command works in: its client, and what it
-// learnt of the record, so that a failure can print a storage by slug.
+// learned of the record, so that a failure can print a storage by slug.
 type session struct {
 	app      *app
 	command  *cobra.Command

@@ -31,7 +31,7 @@ type listCursor struct {
 }
 
 func (request listRequest) fingerprint() string {
-	// Marshalling a struct of strings and an int cannot fail.
+	// Marshaling a struct of strings and an int cannot fail.
 	data, _ := json.Marshal(request)
 	sum := sha256.Sum256(data)
 

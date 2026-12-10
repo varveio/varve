@@ -66,11 +66,11 @@ func (s *session) liveReadContext(ctx context.Context, at resolved, live bool, i
 			return 0
 		}
 	}
-	writer, colour := s.app.progressWriter()
+	writer, color := s.app.progressWriter()
 	if writer == nil || s.app.format == formatTSV {
 		return ctx, func() time.Duration { return 0 }
 	}
-	progress := &rowsProgress{writer: writer, colour: colour, now: s.app.now, line: &s.app.screen.listLine}
+	progress := &rowsProgress{writer: writer, color: color, now: s.app.now, line: &s.app.screen.listLine}
 	progress.start(printableTarget(at.address())+" live", true)
 	if s.endpoint == "" {
 		progress.updateLive(storage.LiveProgress{Phase: "listing"})

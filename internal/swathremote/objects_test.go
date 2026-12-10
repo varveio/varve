@@ -19,7 +19,7 @@ import (
 )
 
 // fakeS3 serves one object under every key: HEAD, and ranged GETs that
-// honour If-Match and versionId as S3 does.
+// honor If-Match and versionId as S3 does.
 type fakeS3 struct {
 	mu      sync.Mutex
 	data    []byte

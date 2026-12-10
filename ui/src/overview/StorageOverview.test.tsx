@@ -1572,10 +1572,10 @@ function panelsOf(overrides: Record<string, unknown> = {}) {
 }
 
 /**
- * renderAnalysed renders tenFiles' Overview with its analysis answering `overview` and the panels
+ * renderAnalyzed renders tenFiles' Overview with its analysis answering `overview` and the panels
  * given; `more` are further answers and `header` the location header above the page.
  */
-function renderAnalysed(panels: Record<string, unknown> = {}, search: Record<string, string> = {}, overview: PathUsage = tenFiles, { header, more = {} }: { header?: React.ReactNode; more?: Record<string, unknown> } = {}) {
+function renderAnalyzed(panels: Record<string, unknown> = {}, search: Record<string, string> = {}, overview: PathUsage = tenFiles, { header, more = {} }: { header?: React.ReactNode; more?: Record<string, unknown> } = {}) {
   return renderOverview({
     [`/api/v1/storage/${archive.id}/usage`]: analysisOf(overview, panelsOf(panels)),
     ...more,
@@ -2033,7 +2033,7 @@ it("ends the last bar's link at the listing's end, so it counts the files the ba
     { start: "2026-10-01T00:00:00Z", end: "2026-11-01T00:00:00Z", subtree: measure(4, 400) },
     { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z", subtree: measure(6, 600) },
   ];
-  renderAnalysed({ timeline: { resolution: "month", bins, older: measure(0, 0), undated_count: 1 } }, {}, { ...tenFiles, observed_at: "2026-11-24T03:10:00Z" });
+  renderAnalyzed({ timeline: { resolution: "month", bins, older: measure(0, 0), undated_count: 1 } }, {}, { ...tenFiles, observed_at: "2026-11-24T03:10:00Z" });
 
   const columns = await screen.findByRole("group", { name: "Files by month of last modification" });
   const query = (name: RegExp) => new URL(within(columns).getByRole("link", { name }).getAttribute("href") ?? "", "http://test").searchParams.get("o.q");
@@ -2047,7 +2047,7 @@ it("zooms into a timeline bar beside a bound typed, and links the files older th
     { start: "2026-09-01T00:00:00Z", end: "2026-10-01T00:00:00Z", subtree: measure(4, 400) },
     { start: "2026-10-01T00:00:00Z", end: "2026-11-01T00:00:00Z", subtree: measure(6, 600) },
   ];
-  const { router } = renderAnalysed({ timeline: { resolution: "month", bins, older: measure(2, 20), undated_count: 0 } }, { "o.q": "modified:<2026-10-15 modified:>=2020-01-01" });
+  const { router } = renderAnalyzed({ timeline: { resolution: "month", bins, older: measure(2, 20), undated_count: 0 } }, { "o.q": "modified:<2026-10-15 modified:>=2020-01-01" });
 
   const columns = await screen.findByRole("group", { name: "Files by month of last modification" });
   const october = new URL(within(columns).getByRole("link", { name: /^Oct 2026/ }).getAttribute("href") ?? "", "http://test");
@@ -2063,7 +2063,7 @@ it("zooms into a timeline bar beside a bound typed, and links the files older th
 });
 
 it("leads with tags that split the files and folds the rest into one line", async () => {
-  renderAnalysed();
+  renderAnalyzed();
 
   await screen.findByRole("heading", { name: "kind" });
   const tags = screen.getByRole("region", { name: /^Tags by / });
@@ -2077,7 +2077,7 @@ function linkQuery(link: HTMLElement) {
 }
 
 it("filters by a tag with a link that stays on the dashboard, in place of the key's own term", async () => {
-  renderAnalysed();
+  renderAnalyzed();
 
   const value = await screen.findByRole("link", { name: "dataset" });
   expect(value.getAttribute("href")).toContain("view=overview");
@@ -2085,12 +2085,12 @@ it("filters by a tag with a link that stays on the dashboard, in place of the ke
   expect(linkQuery(screen.getByRole("link", { name: "10% of the size has no value" }))).toBe("-kind:*");
 
   cleanup();
-  renderAnalysed({}, { "o.q": "ext:bam -kind:* file_size:>0" });
+  renderAnalyzed({}, { "o.q": "ext:bam -kind:* file_size:>0" });
   expect(linkQuery(await screen.findByRole("link", { name: "dataset" }))).toBe("ext:bam kind:dataset file_size:>0");
 });
 
 it("writes a type into the query in place of the field's own, and a size band beside the sizes typed", async () => {
-  renderAnalysed({}, { "o.q": "kind:dataset ext:tmp file_size:<1GiB" });
+  renderAnalyzed({}, { "o.q": "kind:dataset ext:tmp file_size:<1GiB" });
 
   expect(linkQuery(await screen.findByRole("link", { name: "No extension" }))).toBe("kind:dataset -ext:* file_size:<1GiB");
   expect(linkQuery(screen.getByRole("link", { name: "≥64 MiB" }))).toBe("kind:dataset ext:tmp file_size:<1GiB file_size:>=64MiB");
@@ -2098,7 +2098,7 @@ it("writes a type into the query in place of the field's own, and a size band be
 
 it("sends the bar's query to the server, its terms the bar's pills, and drops one with its ×", async () => {
   const query = "kind:dataset file_size:>=64MiB -ext:* modified:>=2026-10-01T00:00:00Z modified:<2026-11-01T00:00:00Z";
-  const { fetcher, router } = renderAnalysed({ unfiltered: measure(100, 10000) }, { "o.q": query, "o.res": "day", "o.name": "part-N.log" });
+  const { fetcher, router } = renderAnalyzed({ unfiltered: measure(100, 10000) }, { "o.q": query, "o.res": "day", "o.name": "part-N.log" });
 
   await waitFor(() => expect(screen.getByTestId("scope-strip").textContent).toContain("(10%)"));
   const bar = screen.getByRole("region", { name: "Overview filters" });
@@ -2124,13 +2124,13 @@ it("sends the bar's query to the server, its terms the bar's pills, and drops on
 });
 
 it("keeps filters when drilling into a folder", async () => {
-  renderAnalysed({}, { "o.q": "kind:dataset" });
+  renderAnalyzed({}, { "o.q": "kind:dataset" });
 
   expect((await within(await screen.findByRole("region", { name: "Folders" })).findByRole("link", { name: "2026/" })).getAttribute("href")).toContain("o.q=kind%3Adataset");
 });
 
 it("keeps the Bucket's selected inventory when filtering and clearing", async () => {
-  const { router } = renderAnalysed({}, { inventory: "inv_1", "o.q": "file_size:>=64MiB" });
+  const { router } = renderAnalyzed({}, { inventory: "inv_1", "o.q": "file_size:>=64MiB" });
 
   expect((await screen.findByRole("link", { name: "dataset" })).getAttribute("href")).toContain("inventory=inv_1");
   await userEvent.click(screen.getByRole("button", { name: "Clear the filter" }));
@@ -2139,7 +2139,7 @@ it("keeps the Bucket's selected inventory when filtering and clearing", async ()
 
 it("says so when no file matches the filter, with a way to clear it, and offers no tag to add", async () => {
   const none = { ...tenFiles, subtree: measure(0, 0), children: [], direct: directFiles(measure(0, 0)) } satisfies PathUsage;
-  renderAnalysed({ tags: [] }, { "o.q": "file_size:0", "o.res": "day" }, none);
+  renderAnalyzed({ tags: [] }, { "o.q": "file_size:0", "o.res": "day" }, none);
 
   const notice = await screen.findByText(/^No files here match the filter\./);
   expect(notice.textContent).toBe("No files here match the filter. Clear the filter");
@@ -2150,7 +2150,7 @@ it("says so when no file matches the filter, with a way to clear it, and offers 
 });
 
 it("says no matching file has a tag, rather than offering one, under a filter", async () => {
-  renderAnalysed({ tags: [] }, { "o.q": "ext:tmp" });
+  renderAnalyzed({ tags: [] }, { "o.q": "ext:tmp" });
   const tags = await screen.findByRole("region", { name: /^Tags by / });
   expect(within(tags).getByText("No file that matches the filter has a tag.")).toBeTruthy();
   expect(within(tags).queryByRole("button", { name: "Add a tag" })).toBeNull();
@@ -2158,11 +2158,11 @@ it("says no matching file has a tag, rather than offering one, under a filter", 
 
 it("says filtered in the strip under a filter, with the filtered totals", async () => {
   // The filtered answer's totals differ from the ordinary read's 10 files and 1,000 B.
-  renderAnalysed({ unfiltered: measure(100, 10000) }, { "o.q": "kind:dataset" }, { ...tenFiles, subtree: measure(4, 400) });
+  renderAnalyzed({ unfiltered: measure(100, 10000) }, { "o.q": "kind:dataset" }, { ...tenFiles, subtree: measure(4, 400) });
   expect((await totalsCells()).slice(0, 2)).toEqual(["400 Bsize · filtered", "4files · typical 100 B"]);
 
   cleanup();
-  renderAnalysed({ unfiltered: measure(100, 10000) });
+  renderAnalyzed({ unfiltered: measure(100, 10000) });
   await waitFor(async () => expect((await totalsCells())[1]).toBe("10files · typical 100 B"));
   expect((await totalsCells())[0]).toBe("1,000 Bsize");
 });
@@ -2291,7 +2291,7 @@ it("keeps a filtered Overview on a machine's page, and clears its filters there"
 });
 
 it("puts Folders, with no age bars, legend or measure switch, beside Tags, then Last modified, led by its 30-day figure, File size and the types panel, without a click", async () => {
-  renderAnalysed({ ages: [band("0-7 days", 3, 300), band("7-30 days", 1, 100), band("30-90 days", 6, 600)] });
+  renderAnalyzed({ ages: [band("0-7 days", 3, 300), band("7-30 days", 1, 100), band("30-90 days", 6, 600)] });
 
   const folders = await screen.findByRole("region", { name: "Folders" });
   await screen.findByRole("region", { name: "Last modified" });
@@ -2326,7 +2326,7 @@ it("puts Folders, with no age bars, legend or measure switch, beside Tags, then 
   expect(screen.queryByRole("button", { name: "File sizes" })).toBeNull();
 
   cleanup();
-  renderAnalysed({ ages: [band("0-7 days", 0, 0), band("7-30 days", 0, 0), band("30-90 days", 10, 1000)] });
+  renderAnalyzed({ ages: [band("0-7 days", 0, 0), band("7-30 days", 0, 0), band("30-90 days", 10, 1000)] });
   expect((await screen.findByRole("region", { name: "Last modified" })).querySelector(".overview-panel-head")!.nextElementSibling!.textContent).toBe("Nothing modified in the past 30 days");
   expect(screen.queryByText(/0 B \(0%\)/)).toBeNull();
 
@@ -2340,7 +2340,7 @@ it("puts Folders, with no age bars, legend or measure switch, beside Tags, then 
 });
 
 it("marks capped file types", async () => {
-  renderAnalysed({ types: { top: [band("x", 10, 1000)], other: measure(0, 0), distinct: 1, capped: true } });
+  renderAnalyzed({ types: { top: [band("x", 10, 1000)], other: measure(0, 0), distinct: 1, capped: true } });
 
   expect(within(await screen.findByRole("region", { name: "What the files are" })).getByText(/Too many to track them all/)).toBeTruthy();
 });
@@ -2372,7 +2372,7 @@ it("measures a Filesystem's totals, filter share, file tags and described size b
 });
 
 it("says in Worth a look how much the largest 1% of files hold, and in the record how much sits under a description", async () => {
-  renderAnalysed();
+  renderAnalyzed();
 
   const look = await screen.findByRole("region", { name: "Worth a look" });
   expect(await within(look).findByText("The largest 1% of files hold about 80% of the size.")).toBeTruthy();
@@ -2380,12 +2380,12 @@ it("says in Worth a look how much the largest 1% of files hold, and in the recor
   expect(within(screen.getByRole("region", { name: "Under a description" })).getByText("900 B (90%) under a description")).toBeTruthy();
 
   cleanup();
-  renderAnalysed({ described: measure(0, 0) });
+  renderAnalyzed({ described: measure(0, 0) });
   expect(await screen.findByText("0 B under a description")).toBeTruthy();
 
   // Where all of it is under a description, as at a root described as a whole, no folder list follows.
   cleanup();
-  renderAnalysed({ described: measure(10, 1000), inspection: { no_description: [], no_recent_writes: [], many_small_files: [], capped: false } });
+  renderAnalyzed({ described: measure(10, 1000), inspection: { no_description: [], no_recent_writes: [], many_small_files: [], capped: false } });
   const described = await screen.findByRole("region", { name: "Under a description" });
   expect(within(described).getByText("All 1,000 B here is under a description")).toBeTruthy();
   expect(within(described).queryByRole("table")).toBeNull();
@@ -2394,7 +2394,7 @@ it("says in Worth a look how much the largest 1% of files hold, and in the recor
 
 it("lists the analysis's folders with no recent write under a filter, not those of every file", async () => {
   const quiet = { path: "atlas/drafts/", raw_key: null, display_name: "drafts/", subtree: measure(3, 300), last_modified_at: null };
-  renderAnalysed({ inspection: { no_description: [], no_recent_writes: [quiet], many_small_files: [], capped: false } }, { "o.q": "file_size:>=64MiB" });
+  renderAnalyzed({ inspection: { no_description: [], no_recent_writes: [quiet], many_small_files: [], capped: false } }, { "o.q": "file_size:>=64MiB" });
 
   const look = await screen.findByRole("region", { name: "Worth a look" });
   await userEvent.click(within(look).getByRole("button", { name: "No recent writes" }));
@@ -2428,7 +2428,7 @@ it("shows the server's refusal of the query in the bar, with its fault marked, a
 });
 
 it("asks nothing for a query the bar cannot split, and says why there", async () => {
-  const { fetcher } = renderAnalysed({}, { "o.q": "env:\"prod" });
+  const { fetcher } = renderAnalyzed({}, { "o.q": "env:\"prod" });
 
   expect((await screen.findByRole("alert")).textContent).toBe("A quote is not closed");
   expect(analysisCalls(fetcher)).toEqual([]);
@@ -2448,33 +2448,33 @@ it("shows neither Totals nor Folders when the filtered read fails, only its erro
 
 it("names a folder's last write as of all its files under a filter, since it comes from the unfiltered entries", async () => {
   const entries = { [`/api/v1/storage/${archive.id}/entries`]: entryPage(tenFiles, [folder("atlas/2026/", "prefix", 310, 8246337208, "2026-11-20T00:00:00Z")]) };
-  renderAnalysed({}, {}, tenFiles, { more: entries });
+  renderAnalyzed({}, {}, tenFiles, { more: entries });
   const plain = await screen.findByRole("region", { name: "Folders" });
   expect(within(plain).getByRole("columnheader", { name: "Modified" })).toBeTruthy();
   await waitFor(() => expect(within(plain).getByText(/· last write \d/)).toBeTruthy());
 
   cleanup();
-  renderAnalysed({}, { "o.q": "modified:>=2026-10-01T00:00:00Z modified:<2026-11-01T00:00:00Z" }, tenFiles, { more: entries });
+  renderAnalyzed({}, { "o.q": "modified:>=2026-10-01T00:00:00Z modified:<2026-11-01T00:00:00Z" }, tenFiles, { more: entries });
   const filtered = await screen.findByRole("region", { name: "Folders" });
   expect(within(filtered).getByRole("columnheader", { name: "Modified, all files" })).toBeTruthy();
   await waitFor(() => expect(within(filtered).getByText(/· last write of all files \d/)).toBeTruthy());
 });
 
 it("offers no folder lists of every file under a filter the analysis gives no inspection for", async () => {
-  renderAnalysed({ inspection: undefined }, { "o.q": "file_size:>=64MiB" });
+  renderAnalyzed({ inspection: undefined }, { "o.q": "file_size:>=64MiB" });
 
   const look = await screen.findByRole("region", { name: "Worth a look" });
   expect(within(look).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["Largest files"]);
 
   cleanup();
-  renderAnalysed({ inspection: undefined });
+  renderAnalyzed({ inspection: undefined });
   const plain = await screen.findByRole("region", { name: "Worth a look" });
   await within(plain).findByRole("button", { name: "Largest files" });
   expect(within(plain).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["Largest files", "No recent writes", "Many small files"]);
 });
 
 it("says an empty inspection list covers the folders it looked at, not every folder or file here", async () => {
-  renderAnalysed({ described: measure(0, 0) }, { "o.q": "file_size:>=64MiB" });
+  renderAnalyzed({ described: measure(0, 0) }, { "o.q": "file_size:>=64MiB" });
 
   const look = await screen.findByRole("region", { name: "Worth a look" });
   expect(within(screen.getByRole("region", { name: "Under a description" })).getByText("None of the folders looked at holds a file with no description.")).toBeTruthy();
@@ -2496,7 +2496,7 @@ it("says the Files ranking of a key's values is among the five largest by size w
     none: amountOf(0, 0),
   }];
   for (const [measure, note] of [["bytes", "3 more values"], ["files", "3 more values, ordered among the 5 largest by size"]]) {
-    renderAnalysed({ tags }, { measure });
+    renderAnalyzed({ tags }, { measure });
     const run = await screen.findByRole("region", { name: "Tag run" });
     expect(run.querySelector(".overview-note")?.textContent).toBe(note);
     cleanup();
@@ -2521,7 +2521,7 @@ it("gives a tag value with no price a dash for its share under Cost, not 0%", as
 });
 
 it("keeps What the files are's heading, with its tabs beside it", async () => {
-  renderAnalysed();
+  renderAnalyzed();
 
   const what = await screen.findByRole("region", { name: "What the files are" });
   const heading = within(what).getByRole("heading", { name: "What the files are" });
@@ -2534,7 +2534,7 @@ it("with no tagged file offers the tag editor of the page's Registered card, ret
   const header = (canEdit: boolean) => <TagsPart canEdit={canEdit} layout="page" offersAdd path="atlas/" storage={{ id: archive.id, kind: "bucket", name: "archive", href: (path) => `/s/archive/${path}` }} tags={{}} />;
   for (const tags of [[], untagged]) {
     cleanup();
-    renderAnalysed({ tags }, {}, tenFiles, { header: header(true) });
+    renderAnalyzed({ tags }, {}, tenFiles, { header: header(true) });
     const empty = (await screen.findByText("No tags on files here yet.")).closest("section")!;
     expect(empty.id).toBe("overview-tags");
     await userEvent.click(within(empty).getByRole("button", { name: "Add a tag" }));
@@ -2552,7 +2552,7 @@ it("with no tagged file offers the tag editor of the page's Registered card, ret
   // Where the header has no tag action, or there is no header, the call is Registered paths.
   for (const shown of [header(false), undefined]) {
     cleanup();
-    renderAnalysed({ tags: [] }, { inventory: "inv_1" }, tenFiles, { header: shown });
+    renderAnalyzed({ tags: [] }, { inventory: "inv_1" }, tenFiles, { header: shown });
     const empty = (await screen.findByText("No tags on files here yet.")).closest("section")!;
     expect(within(empty).queryByRole("button")).toBeNull();
     expect(within(empty).getByRole("link", { name: "Tag a registered path" }).getAttribute("href")).toBe("/s/archive/atlas/?view=paths&inventory=inv_1");

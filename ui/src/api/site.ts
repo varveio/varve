@@ -1,4 +1,4 @@
-/** SiteLink is a labelled link to an `https://` address. */
+/** SiteLink is a labeled link to an `https://` address. */
 export type SiteLink = { label: string; url: string };
 
 /**

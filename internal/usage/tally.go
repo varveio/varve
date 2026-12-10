@@ -387,7 +387,7 @@ func (counts *tally) first(item object, kind figure, label []byte) bool {
 	return counts.linked.claim(item.identity.ID, figureKey(kind, label))
 }
 
-// firstInSlot is first for a figure labelled by a registered path's slot,
+// firstInSlot is first for a figure labeled by a registered path's slot,
 // whose label it builds only for a hard-linked file.
 func (counts *tally) firstInSlot(item object, kind figure, slot int) bool {
 	if !item.identity.Linked {

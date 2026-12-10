@@ -88,17 +88,17 @@ func terminalSize(writer io.Writer) (int, int, bool) {
 	return fileTerminalSize(file)
 }
 
-// colourTerminal is standard error when it is a terminal. writeMessage
-// colours the word that begins an error or a warning written on it,
-// unless --no-color, NO_COLOR or TERM=dumb stops the colour
+// colorTerminal is standard error when it is a terminal. writeMessage
+// colors the word that begins an error or a warning written on it,
+// unless --no-color, NO_COLOR or TERM=dumb stops the color
 // (api/v1/spec/cli/output-terminal.md#fitting-a-terminal, and cli.yaml, `environment`). Nothing
-// else is coloured.
-type colourTerminal struct {
+// else is colored.
+type colorTerminal struct {
 	io.Writer
 	app *app
 }
 
-func (terminal colourTerminal) Write(data []byte) (int, error) {
+func (terminal colorTerminal) Write(data []byte) (int, error) {
 	line := &terminal.app.screen.listLine
 	line.mu.Lock()
 	defer line.mu.Unlock()
@@ -113,11 +113,11 @@ type progressLine struct {
 	shown bool
 }
 
-func (line *progressLine) draw(writer io.Writer, fields []string, colour bool) {
+func (line *progressLine) draw(writer io.Writer, fields []string, color bool) {
 	line.mu.Lock()
 	defer line.mu.Unlock()
 
-	drawFrame(writer, fields, colour)
+	drawFrame(writer, fields, color)
 	line.shown = true
 }
 
@@ -136,26 +136,26 @@ func (line *progressLine) clear(writer io.Writer) {
 	}
 }
 
-// kindColours are the escapes that colour each kind of message; a kind
-// that is not here is not coloured.
-var kindColours = map[string]string{
+// kindColors are the escapes that color each kind of message; a kind
+// that is not here is not colored.
+var kindColors = map[string]string{
 	"error":   "\x1b[31m",
 	"warning": "\x1b[33m",
 }
 
-// colourKind is kind as writeMessage begins a message on writer with it.
-func colourKind(writer io.Writer, kind string) string {
-	terminal, ok := writer.(colourTerminal)
+// colorKind is kind as writeMessage begins a message on writer with it.
+func colorKind(writer io.Writer, kind string) string {
+	terminal, ok := writer.(colorTerminal)
 	if !ok || terminal.app.flags.noColor {
 		return kind
 	}
 	if terminal.app.env.get("NO_COLOR") != "" || terminal.app.env.get("TERM") == "dumb" {
 		return kind
 	}
-	colour, ok := kindColours[kind]
+	color, ok := kindColors[kind]
 	if !ok {
 		return kind
 	}
 
-	return colour + kind + "\x1b[0m"
+	return color + kind + "\x1b[0m"
 }

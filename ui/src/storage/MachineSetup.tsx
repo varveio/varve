@@ -714,7 +714,7 @@ function titleOf(item: Mount) {
 }
 
 /**
- * ResultLine is an entry's title and one line under it: its size, labelled *here* when scans
+ * ResultLine is an entry's title and one line under it: its size, labeled *here* when scans
  * inside it are shown with it, or why it has no total, or its failure; then `extra`.
  */
 function ResultLine({ children, entry, extra = [], here = false, largest, own, parent }: {

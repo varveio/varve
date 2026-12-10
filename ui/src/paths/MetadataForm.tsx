@@ -86,7 +86,7 @@ export function EditorActions({ busy, canSave, cancelLabel, onCancel, onSave, sa
   </div>;
 }
 
-/** MetadataForm is the keyed entry row of the tag and attribute editors: labelled fields, then the shared actions. */
+/** MetadataForm is the keyed entry row of the tag and attribute editors: labeled fields, then the shared actions. */
 export function MetadataForm({ busy, canSave, children, columns, error: raised, onClose, onSave, saveLabel }: {
   busy: boolean;
   canSave: boolean;

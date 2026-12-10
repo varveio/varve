@@ -614,7 +614,7 @@ func binaryUnderTest(ctx context.Context, scratch string) (string, error) {
 }
 
 // checkRunsAsNamed fails when os/exec would start a file other than path. On
-// Windows it appends an extension from PATHEXT, and so can start a neighbour
+// Windows it appends an extension from PATHEXT, and so can start a neighbor
 // such as varve.exe, unless path has an extension and names a file. Other
 // systems start exactly the path they are given.
 func checkRunsAsNamed(path string) error {

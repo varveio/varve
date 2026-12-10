@@ -31,7 +31,7 @@ import (
 // allowed host, or it is a mistake of the command line, found before
 // anything is sent. localhost is a loopback address when every address it
 // resolves to is one (loopback.Resolve); it is resolved once and only those
-// addresses are dialled. ctx bounds the lookup.
+// addresses are dialed. ctx bounds the lookup.
 func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*apiv1.ClientWithResponses, func() error, error) {
 	endpoint := a.endpointValue(command)
 	parsed, err := url.Parse(endpoint)
@@ -68,7 +68,7 @@ func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*api
 	}
 
 	// A plain http:// endpoint verified to be a loopback address is pinned
-	// to it, allowed or not; an allowed host that is not one is dialled by
+	// to it, allowed or not; an allowed host that is not one is dialed by
 	// name and gets no inherited token.
 	var pinned []netip.Addr
 	if parsed.Scheme == "http" {
@@ -155,7 +155,7 @@ func redactedEndpoint(endpoint string) string {
 // noRedirects is an HTTP client over transport that follows no redirect:
 // the answer is the redirect itself, so neither the token nor the request
 // reaches a host the endpoint did not name, and an unallowed plain-HTTP
-// host is never dialled.
+// host is never dialed.
 func noRedirects(transport http.RoundTripper) *http.Client {
 	return &http.Client{
 		Transport: transport,

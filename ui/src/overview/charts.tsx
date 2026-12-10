@@ -74,7 +74,7 @@ export function basisName(kind: StorageKind | undefined, basis: SizeBasis) {
 
 /**
  * measureText is a part's size and files in words, for its hover: a Filesystem's two sizes, on
- * disk first, each labelled; a Bucket's one size. Under a truncated listing (`bound`) each is a
+ * disk first, each labeled; a Bucket's one size. Under a truncated listing (`bound`) each is a
  * lower bound, "≥" before it.
  */
 export function measureText(part: Counted, kind?: StorageKind, bound = false) {

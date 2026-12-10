@@ -115,8 +115,8 @@ Counts and sizes are JSON numbers. Above 2^53 a JavaScript client rounds them.
 Where an answer gives the cost of keeping a set of a Bucket's objects stored, the member `estimated_storage_cost` holds an `EstimatedStorageCost`.
 It covers a month of storage at rest only, at the provider's public list price for the Bucket's location, in US dollars.
 
-For a Bucket at an S3-compatible endpoint of its own, use the list price of the service the server recognises the endpoint as.
-If the server recognises none for that endpoint, use Amazon S3's list price for us-east-1 instead (`StoragePricing`).
+For a Bucket at an S3-compatible endpoint of its own, use the list price of the service the server recognizes the endpoint as.
+If the server recognizes none for that endpoint, use Amazon S3's list price for us-east-1 instead (`StoragePricing`).
 A cost at a fallback price list or at an assumed tariff says so (`price_basis`).
 
 It is no bill: it has no requests, no retrieval, no egress, no discount, no free tier and no charge for deleting early.
