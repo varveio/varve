@@ -209,7 +209,8 @@
     "GET /api/v1/machines/devbox/mounts",
     "GET /api/v1/machines/mch_d6jc2rofctc5g3p2m7f0/mounts?all=false",
     "GET /api/v1/paths",
-    "GET /api/v1/paths?storage_ids=fs_d6jc2s8fctc5g3p2m7g0&under_path=&query=project%3Aatlas&include=items,groups&group_by=retention&limit=50"
+    "GET /api/v1/paths?storage_ids=fs_d6jc2s8fctc5g3p2m7g0&under_path=&query=project%3Aatlas&include=items&include=groups&group_by=retention&group_by=project&limit=50",
+    "GET /api/v1/paths?storage_ids=fs_d6jc2s8fctc5g3p2m7g0&storage_ids=bk_d6jc2u0fctc5g3p2m7hg&item_attributes=&item_attributes=cpu-hours&group_attributes=cpu-hours&group_attributes=cpu-hours"
   ],
   "refused": [
     "GET /api/v1/tag-keys/retention/values?limit=10",
@@ -1253,6 +1254,8 @@
     },
     "GET /api/v1/paths?filter=x",
     "GET /api/v1/paths?limit=1&limit=2",
+    "GET /api/v1/paths?query=a&query=b",
+    "GET /api/v1/paths?group_by=project&group_by=area&group_columns=area&group_columns=project",
     {
       "request": "GET /api/v1/paths",
       "content_type": "application/json",

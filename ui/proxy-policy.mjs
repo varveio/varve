@@ -68,7 +68,7 @@ export const maxShapedBody = 1048576;
  * calls, its route below /api/v1 with each parameter segment in braces, and the query keys the
  * contract gives it. A route with `body` takes the body that shape admits, as isAdmittedBody
  * says, and no query unless it has query keys. A route with `emptyBody` is checked by its query
- * and refuses any body.
+ * and refuses any body. A key in `repeated` may be given more than once.
  * ui/bridge-v1-cases.json holds the requests both lists are tested against.
  */
 export const v1Routes = [
@@ -101,6 +101,7 @@ export const v1Routes = [
     method: "GET",
     pattern: "/paths",
     optional: ["storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"],
+    repeated: ["storage_ids", "include", "item_attributes", "group_by", "group_attributes"],
     emptyBody: true,
   },
   { method: "POST", pattern: "/paths/query", body: "v1Body" },
@@ -264,7 +265,10 @@ function queryKeyCounts(rawQuery, queryValue) {
   return counts;
 }
 
-/** v1QueryAdmitted reports whether a raw query carries the route's required keys and only its allowed keys and values, each key once. */
+/**
+ * v1QueryAdmitted reports whether a raw query carries the route's required keys and only its allowed
+ * keys and values, each key once unless the route lists it in `repeated`.
+ */
 function v1QueryAdmitted(rawQuery, v1) {
   const counts = queryKeyCounts(rawQuery, v1.queryValue);
   if (counts === null) return false;
@@ -273,7 +277,7 @@ function v1QueryAdmitted(rawQuery, v1) {
   const optional = v1.optional ?? [];
   for (const [key, count] of counts) {
     if (!required.includes(key) && !optional.includes(key)) return false;
-    if (count !== 1) return false;
+    if (count !== 1 && !(v1.repeated ?? []).includes(key)) return false;
   }
   return required.every((key) => counts.has(key));
 }
