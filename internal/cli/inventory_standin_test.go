@@ -4,6 +4,8 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/varveio/varve/internal/apiv1"
 )
 
 // Answers of the stand-in server shared by the tests of machine refresh
@@ -63,6 +67,7 @@ func serveRoutes(t *testing.T, routes map[string][]standInAnswer) (*httptest.Ser
 	calls := map[string]int{}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asPathsQuery(t, r)
 		body, _ := io.ReadAll(r.Body)
 		route := r.Method + " " + r.URL.Path
 
@@ -83,6 +88,38 @@ func serveRoutes(t *testing.T, routes map[string][]standInAnswer) (*httptest.Ser
 	t.Cleanup(server.Close)
 
 	return server, stand
+}
+
+// asPathsQuery turns r, when it is a queryPathsGet, into the queryPaths
+// it asks: its parameters read by the generated binding, as a server reads
+// them, into the body. A stand-in then answers and records the two forms
+// alike.
+func asPathsQuery(t *testing.T, r *http.Request) {
+	t.Helper()
+	if r.Method != http.MethodGet || r.URL.Path != "/api/v1/paths" {
+		return
+	}
+	capture := &pathsGetCapture{}
+	wrapper := apiv1.ServerInterfaceWrapper{Handler: capture, ErrorHandlerFunc: func(_ http.ResponseWriter, _ *http.Request, err error) {
+		t.Errorf("GET /api/v1/paths?%s: %v", r.URL.RawQuery, err)
+	}}
+	wrapper.QueryPathsGet(httptest.NewRecorder(), r)
+	body, err := json.Marshal(capture.params.Body())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Method, r.URL.Path, r.URL.RawQuery = http.MethodPost, "/api/v1/paths/query", ""
+	r.Body = io.NopCloser(bytes.NewReader(body))
+}
+
+// pathsGetCapture keeps the parameters of the one queryPathsGet it takes.
+type pathsGetCapture struct {
+	apiv1.ServerInterface
+	params apiv1.QueryPathsGetParams
+}
+
+func (capture *pathsGetCapture) QueryPathsGet(_ http.ResponseWriter, _ *http.Request, params apiv1.QueryPathsGetParams) {
+	capture.params = params
 }
 
 // writes are the requests sent that are not a GET, as "METHOD /path?query

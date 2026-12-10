@@ -54,7 +54,7 @@ varve paths [TARGET]
 
 ## Operation
 
-- without --nearest: [`queryPaths`](../api.md#querypaths), as `find TARGET` with no filter
+- without --nearest: [`queryPathsGet`](../api.md#querypathsget) or [`queryPaths`](../api.md#querypaths), as `find TARGET` with no filter
 - with --nearest: [`listPaths`](../api.md#listpaths) with `under_path` the target's path and `nearest_descendants=true`: the first registered path on each branch below the folder
 
 - `TARGET`: Limits the list to registered paths within the selected scope.

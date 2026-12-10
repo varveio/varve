@@ -3,6 +3,9 @@
     summary: Find registered paths by location, tags, size and age
     usage: varve find [TARGET]
     operation: queryPaths
+    operation_when:
+      - 'through a server, when the request''s address is at most 2,000 characters: `queryPathsGet`, the same question in the query string'
+      - 'otherwise: `queryPaths`'
     formats: [table, wide, tsv, json]
     description: |
       Varve searches registered paths. Omit TARGET to search the whole

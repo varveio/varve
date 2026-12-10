@@ -587,7 +587,7 @@ func TestDuViewWritesTheNoteItCounted(t *testing.T) {
 			_, _ = io.WriteString(w, usage)
 		case r.URL.Path == "/api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0":
 			_, _ = io.WriteString(w, inventory)
-		case r.URL.Path == "/api/v1/paths/query":
+		case r.URL.Path == "/api/v1/paths/query", r.URL.Path == "/api/v1/paths":
 			_, _ = io.WriteString(w, answers[min(asked, len(answers)-1)])
 			asked++
 		default:

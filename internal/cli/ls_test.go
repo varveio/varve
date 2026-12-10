@@ -33,6 +33,7 @@ import (
 func listingServer(t *testing.T, answer string, sent *[]string) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asPathsQuery(t, r)
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/storage/work":
@@ -233,6 +234,7 @@ func TestJoinedEntriesKeepTheWire(t *testing.T) {
 	first := `{"items": [{"name": "a"}], "next_cursor": "c2", "total": 2, "listing": {"source": "live", "coverage": "truncated", "observed_at": "2026-11-20T10:00:00.000000000Z", "inventory_id": null}, "warnings": [{"code": "unreadable", "count": 2}]}`
 	last := `{"items": [{"name": "b"}], "next_cursor": null, "total": 2, "listing": {"source": "live", "coverage": "full", "observed_at": "2026-11-20T10:00:01.123456789Z", "inventory_id": null, "future": true}, "warnings": [{"code": "unreadable", "count": 3}]}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asPathsQuery(t, r)
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/api/v1/storage/work":
@@ -656,6 +658,7 @@ func TestLsRegisteredSortAcrossPages(t *testing.T) {
 	handler := service.NewAPIHandler(backend)
 	var pages atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asPathsQuery(t, r)
 		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/paths") {
 			query := r.URL.Query()
 			query.Set("limit", "2")
@@ -759,6 +762,7 @@ func TestLsContentsReportsMultiNameLimitOnlyInText(t *testing.T) {
 
 func TestDuAndGroupedFindReportMultiNameLimitWithoutRecoverySteps(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asPathsQuery(t, r)
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/usage"), r.URL.Path == "/api/v1/paths/query":

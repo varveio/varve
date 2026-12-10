@@ -97,8 +97,8 @@ interrupt
 # PORT SERVER FILE listens on PORT of this machine, passes each request
 # on to the server at the port SERVER of this machine, and gives back what
 # the server answered. One kind of request it does not pass on: a request
-# for a later page of a list, which is one whose body has a `cursor`. That
-# one is answered 500, with the contract's error object.
+# for a later page of a list, which is one whose query string or body has
+# a `cursor`. That one is answered 500, with the contract's error object.
 #
 # That answer waits for the first page to be printed. The scenario's tee
 # line sends the command line's standard output to a port of this machine
@@ -114,6 +114,7 @@ import signal
 import socket
 import sys
 import threading
+import urllib.parse
 
 SERVER = int(sys.argv[2])
 FIRST_PAGE = 101  # the header row and the hundred rows of a page
@@ -144,7 +145,7 @@ class Relay(http.server.BaseHTTPRequestHandler):
 
     def relay(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        if later_page(body):
+        if later_page(self.path, body):
             message = "the scenario failed the second page"
             if not PRINTED.wait(LIMIT):
                 message = "the first page was not printed before the answer to the second"
@@ -181,7 +182,9 @@ class Relay(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def later_page(body):
+def later_page(path, body):
+    if "cursor" in urllib.parse.parse_qs(urllib.parse.urlsplit(path).query):
+        return True
     try:
         request = json.loads(body)
     except ValueError:

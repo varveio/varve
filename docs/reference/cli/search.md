@@ -63,7 +63,8 @@ varve search TERM...
 
 ## Operation
 
-It calls [`queryPaths`](../api.md#querypaths).
+- through a server, when the request's address is at most 2,000 characters: [`queryPathsGet`](../api.md#querypathsget), the same question in the query string
+- otherwise: [`queryPaths`](../api.md#querypaths)
 
 - `--sort`: sort: FIELD, as typed.
 

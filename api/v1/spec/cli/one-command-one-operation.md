@@ -44,6 +44,13 @@ With `--all`, a command whose `--all` sends `every page, by
   cursor` calls its operation again with each `next_cursor`, until an answer has none.
 `machine mounts --all` is another flag of that name: it sends the parameter `all: true` in the command's one call and asks for no other page.
 
+## The GET form of a query of paths
+
+Through a server, a command that asks `queryPaths` asks `queryPathsGet` instead when the request's address, the server's base path, `/api/v1/paths` and the query string, is at most 2,000 characters, as the browser does.
+The parameters are the body's members as `queryPathsGet` reads them.
+The answer is the same, and a cursor of either form reads the next page in both, so a command may ask its pages in both forms.
+On the record itself, without an endpoint, a command asks `queryPaths`.
+
 ## Refresh before an inventory read
 
 With `--refresh`, `du`, `summary` and `ls` call `refreshPath` before their
