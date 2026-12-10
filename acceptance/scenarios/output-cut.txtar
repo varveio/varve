@@ -183,7 +183,8 @@ class Relay(http.server.BaseHTTPRequestHandler):
 
 
 def later_page(path, body):
-    if "cursor" in urllib.parse.parse_qs(urllib.parse.urlsplit(path).query):
+    target = urllib.parse.urlsplit(path)
+    if target.path == "/api/v1/paths" and "cursor" in urllib.parse.parse_qs(target.query, keep_blank_values=True):
         return True
     try:
         request = json.loads(body)
