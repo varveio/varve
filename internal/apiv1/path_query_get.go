@@ -3,13 +3,11 @@
 
 package apiv1
 
-import "strings"
-
 // Body is the queryPaths body that params ask, as queryPathsGet reads them:
 // each member of the body is the parameter of its name, a member of filter
 // without the prefix, and filter.machine is machine and machine_path. A
-// list is comma-separated, and an empty value is an empty list. A body
-// with no filter parameter has no filter.
+// list is its parameter given once per element, in order. A body with no
+// filter parameter has no filter.
 func (params QueryPathsGetParams) Body() PathQuery {
 	var filter PathFilter
 	if params.StorageIds != nil {
@@ -63,9 +61,9 @@ func (params QueryPathsGetParams) Body() PathQuery {
 // QueryPathsGetParamsOf is the parameters of queryPathsGet that ask body,
 // and whether they do: when ok, Body reads back the same query, an empty
 // filter read back as none, which queryPaths reads alike. A body has no
-// such parameters when an element of one of its lists is empty or holds a
-// comma, which a comma-separated value cannot carry: it is asked with
-// queryPaths.
+// such parameters when one of its lists is empty, since a list given no
+// element is an absent parameter, which queryPaths reads otherwise: it is
+// asked with queryPaths.
 func QueryPathsGetParamsOf(body PathQuery) (params QueryPathsGetParams, ok bool) {
 	params = QueryPathsGetParams{
 		Sort:                body.Sort,
@@ -106,12 +104,8 @@ func QueryPathsGetParamsOf(body PathQuery) (params QueryPathsGetParams, ok bool)
 	return params, ok
 }
 
-// listOf is a comma-separated parameter as the list of a body: one empty
-// value, as an empty parameter is read, is an empty list.
+// listOf is the values of a list parameter as the list of a body.
 func listOf[T ~string](values []string) []T {
-	if len(values) == 1 && values[0] == "" {
-		return []T{}
-	}
 	list := make([]T, len(values))
 	for i, value := range values {
 		list[i] = T(value)
@@ -120,20 +114,16 @@ func listOf[T ~string](values []string) []T {
 }
 
 // valuesOf is the list of a body as the values of its parameter, and
-// whether listOf reads them back as the list: an empty list is one empty
-// value, and an element that is empty or holds a comma has no value.
+// whether listOf reads them back as the list: an empty list has no values.
 func valuesOf[T ~string](list *[]T) (*[]string, bool) {
 	if list == nil {
 		return nil, true
 	}
 	if len(*list) == 0 {
-		return &[]string{""}, true
+		return nil, false
 	}
 	values := make([]string, len(*list))
 	for i, value := range *list {
-		if value == "" || strings.Contains(string(value), ",") {
-			return nil, false
-		}
 		values[i] = string(value)
 	}
 	return &values, true
