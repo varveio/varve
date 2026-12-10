@@ -313,7 +313,8 @@ func (handler *handler) serveAPI(response http.ResponseWriter, request *http.Req
 type requestShape int
 
 const (
-	// v1Query admits the query keys of the matched api/v1 route, each once.
+	// v1Query admits the query keys of the matched api/v1 route, each once
+	// unless the route repeats it (v1Route.queryAdmitted).
 	v1Query requestShape = iota
 	// v1Body admits no query, the media type application/json and a JSON
 	// object of at most maxShapedBody bytes; the API checks its members.
@@ -567,9 +568,18 @@ func v1Slug(segment string) bool {
 	return len(segment) != 1 || segment[0] < 'a' || segment[0] > 'z'
 }
 
+// maxQueryPairs is the most &-separated pairs a bridged query may hold, empty
+// ones included: net/url's default limit, held here so that no GODEBUG
+// setting moves it. ui/proxy-policy.mjs holds the same figure.
+const maxQueryPairs = 10_000
+
 // queryAdmitted reports whether a raw query carries the route's required keys
-// and only its allowed keys and values, each key once unless it is repeated.
+// and only its allowed keys and values, each key once unless it is repeated,
+// in at most maxQueryPairs pairs.
 func (route *v1Route) queryAdmitted(rawQuery string) bool {
+	if strings.Count(rawQuery, "&")+1 > maxQueryPairs {
+		return false
+	}
 	values, err := url.ParseQuery(rawQuery)
 	if err != nil {
 		return false

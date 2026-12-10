@@ -242,13 +242,16 @@ export function isAllowedQuery(requestURL, shape, v1) {
   return queryStart === -1;
 }
 
+/** maxQueryPairs is the most &-separated pairs a query may hold, empty ones included: maxQueryPairs in internal/ui/handler.go. */
+const maxQueryPairs = 10_000;
+
 /**
  * queryKeyCounts follows Go's url.ParseQuery: it counts each key's values, or returns null when
  * Go would refuse the query or the route refuses a value.
  */
 function queryKeyCounts(rawQuery, queryValue) {
   const pairs = rawQuery.split("&");
-  if (pairs.length > 10_000) return null;
+  if (pairs.length > maxQueryPairs) return null;
 
   const counts = new Map();
   for (const pair of pairs) {
