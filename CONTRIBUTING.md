@@ -31,7 +31,7 @@ Without Make on Linux or macOS, run these commands from the source checkout:
 ```bash
 npm ci --prefix ui
 npm run build --prefix ui
-version=$(git describe --tags --match 'v*' --exact-match HEAD 2>/dev/null || echo 0.1.0-dev)
+version=$(git describe --tags --match 'v*' --exact-match HEAD 2>/dev/null || echo 0.2.0-dev)
 CGO_ENABLED=0 go build -tags embedui -trimpath \
   -ldflags "-s -w -X main.version=$version -X main.commit=$(git rev-parse --short HEAD) -X main.buildDate=$(git log -1 --format=%cI)" \
   -o bin/varve ./cmd/varve

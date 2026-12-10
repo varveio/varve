@@ -14,7 +14,7 @@ import (
 )
 
 // DevelopmentVersion matches the unstamped version in cmd/varve/main.go.
-const DevelopmentVersion = "0.1.0-dev"
+const DevelopmentVersion = "0.2.0-dev"
 
 // Stamp identifies the executable built by the release target. Date is
 // when it was built, as a wire timestamp once the stamp is settled.

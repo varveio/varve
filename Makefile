@@ -6,7 +6,7 @@
 BIN := bin/varve
 PKG := ./cmd/varve
 
-VERSION ?= $(shell git describe --tags --match 'v*' --exact-match HEAD 2>/dev/null || echo 0.1.0-dev)
+VERSION ?= $(shell git describe --tags --match 'v*' --exact-match HEAD 2>/dev/null || echo 0.2.0-dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE    ?= $(shell git log -1 --format=%cI 2>/dev/null || echo unknown)
 
