@@ -34,4 +34,4 @@ With `varve ls --endpoint https://h:8443 --token-file FILE`, the client sends th
 The command line sends `User-Agent: varve/VERSION` with each request to an
 endpoint, where VERSION is this build's version without a leading `v`,
 such as `varve/0.2.0`. A proxy in front of the server can recognize the
-command line by the `varve/` prefix. The server does not read the header.
+command line by the `varve/` prefix.
