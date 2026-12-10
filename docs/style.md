@@ -116,6 +116,7 @@ stated once, not in each operation.
     where it goes.
 13. Vary sentence openings, especially the verbs that introduce output.
 14. No "simply", "just", "note that", "please".
+15. Write American English: "color", "behavior", "labeled", "summarize".
 
 ## Examples
 

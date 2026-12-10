@@ -170,6 +170,10 @@ identity, cancellation, cleanup and publication order, and machine output.
 
 ## Repository hygiene
 
+Write American English everywhere: prose, comments, identifiers, messages
+and contract values (`color`, `behavior`, `labeled`, `summarize`).
+`go test ./docs` fails on the British spellings it knows.
+
 Preserve unrelated changes. Stage and commit only your own files by
 explicit path. Keep local data, credentials, real user paths, screenshots
 and build output out of Git. Do not add co-author lines. Use Git for history
