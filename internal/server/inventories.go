@@ -50,7 +50,7 @@ func (ops *operations) ImportInventory(ctx context.Context, request apiv1.Import
 	if err != nil {
 		return nil, domainError(err, request.Storage)
 	}
-	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, record), ops.backend.Home)
+	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, record), ops.backend.Home, !ops.backend.ReadOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func (ops *operations) ListInventories(ctx context.Context, request apiv1.ListIn
 	for index := range records {
 		records[index] = ops.withInventoryDetails(ctx, records[index])
 	}
-	return inventoryPage(list, records, total, limit, ops.backend.Home)
+	return inventoryPage(list, records, total, limit, ops.backend.Home, !ops.backend.ReadOnly)
 }
 
 // GetInventory answers one inventory, settled first when no process
@@ -149,7 +149,7 @@ func (ops *operations) GetInventory(ctx context.Context, request apiv1.GetInvent
 	if err != nil {
 		return nil, domainError(err, "")
 	}
-	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, record), ops.backend.Home)
+	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, record), ops.backend.Home, !ops.backend.ReadOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -210,14 +210,14 @@ func inventoryList(filter storage.InventoryFilter, limit int) listRequest {
 
 // inventoryPage is the page of records, which holds one more than limit
 // when another page follows.
-func inventoryPage(list listRequest, records []storage.InventoryRecord, total int64, limit int, home string) (apiv1.ListInventories200JSONResponse, error) {
+func inventoryPage(list listRequest, records []storage.InventoryRecord, total int64, limit int, home string, probe bool) (apiv1.ListInventories200JSONResponse, error) {
 	page := apiv1.ListInventories200JSONResponse{Items: []apiv1.Inventory{}, Total: total}
 	for index, record := range records {
 		if index == limit {
 			page.NextCursor = list.next(inventoryKey(page.Items[limit-1]))
 			break
 		}
-		inventory, err := inventoryWire(record, home)
+		inventory, err := inventoryWire(record, home, probe)
 		if err != nil {
 			return apiv1.ListInventories200JSONResponse{}, err
 		}

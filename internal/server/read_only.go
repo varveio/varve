@@ -5,9 +5,11 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -25,6 +27,7 @@ var readOnlyAnswers = map[string]bool{
 	"listPaths":       true,
 	"getPath":         true,
 	"queryPaths":      true,
+	"queryPathsGet":   true,
 	"listEntries":     true,
 	"getUsage":        true,
 	"getFilePatterns": true,
@@ -103,28 +106,153 @@ var errReadOnly = apierr.New(apierr.CodeReadOnly, "This Varve server is read-onl
 // asks for a storage live.
 var ErrLiveReadOnly = apierr.New(apierr.CodeReadOnly, "This Varve server is read-only and reads no storage live.", map[string]any{"reason": readOnlyLiveRead})
 
-// refuseWhenReadOnly is the strict middleware of a read-only server: an
-// operation it does not answer, and a read it answers that asks for a
-// storage live, are refused with READ_ONLY before the handler runs, and
-// the answer to a read is shown as readOnlyAnswer shows it. The generated
-// layer names an operation by its operationId with the first letter in
-// upper case.
-func refuseWhenReadOnly(next apiv1.StrictHandlerFunc, operation string) apiv1.StrictHandlerFunc {
-	answered := readOnlyAnswers[strings.ToLower(operation[:1])+operation[1:]]
+// The bounds of the reads a read-only server answers, which anyone who can
+// reach it may ask.
+const (
+	// readOnlyUsageDepth is the deepest usage report: the answer, and the
+	// memory it takes, grow with every level. At the root of a Bucket of
+	// five million objects depth 3 is about 5 MB, and depth 100 700 MB
+	// and over 4 GB of the server's memory.
+	readOnlyUsageDepth = 3
+	// readOnlyStatusTags is the most tag conditions of getRecord's status
+	// view, each a condition of its query.
+	readOnlyStatusTags = 16
+	// readOnlyScans is the most requests that read inventories at once
+	// (readsInventories); a usage report reads one with a worker for every
+	// processor.
+	readOnlyScans = 2
+	// readOnlyWaiting is the most such requests that wait for a turn; one
+	// more is answered UNAVAILABLE at once.
+	readOnlyWaiting = 16
+)
 
-	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		if !answered {
-			return nil, errReadOnly
+// scanWait is the longest a request that reads inventories waits for its
+// turn before it is answered UNAVAILABLE. A test shortens it.
+var scanWait = 15 * time.Second
+
+var errScansBusy = apierr.New(apierr.CodeUnavailable, "the server is reading inventories for other requests; try again in a moment", nil)
+
+// readOnlyMiddleware is the strict middleware of a read-only server: an
+// operation it does not answer, and a read it answers that asks for a
+// storage live, are refused with READ_ONLY before the handler runs, and a
+// read past the server's bounds (readOnlyBounds) with INVALID_REQUEST. At
+// most readOnlyScans requests that read inventories are answered at once
+// (scanGate). The answer to a read is shown as readOnlyAnswer shows it. The
+// generated layer names an operation by its operationId with the first
+// letter in upper case.
+func readOnlyMiddleware(scans scanGate) apiv1.StrictMiddlewareFunc {
+	return func(next apiv1.StrictHandlerFunc, operation string) apiv1.StrictHandlerFunc {
+		answered := readOnlyAnswers[strings.ToLower(operation[:1])+operation[1:]]
+
+		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+			if !answered {
+				return nil, errReadOnly
+			}
+			if readsLive(request) {
+				return nil, ErrLiveReadOnly
+			}
+			if err := readOnlyBounds(request); err != nil {
+				return nil, err
+			}
+			if readsInventories(request) {
+				leave, err := scans.enter(ctx)
+				if err != nil {
+					return nil, err
+				}
+				defer leave()
+			}
+			response, err := next(ctx, w, r, request)
+			if err != nil {
+				return nil, err
+			}
+			return readOnlyAnswer(response)
 		}
-		if readsLive(request) {
-			return nil, ErrLiveReadOnly
-		}
-		response, err := next(ctx, w, r, request)
-		if err != nil {
-			return nil, err
-		}
-		return readOnlyAnswer(response)
 	}
+}
+
+// scanGate admits the requests that read inventories: turns holds a token
+// for each one being answered, and waiting for each one that waits.
+type scanGate struct {
+	turns, waiting chan struct{}
+}
+
+func newScanGate(turns, waiting int) scanGate {
+	return scanGate{turns: make(chan struct{}, turns), waiting: make(chan struct{}, waiting)}
+}
+
+// enter takes a turn, and returns what gives it back. Without one free it
+// waits at most scanWait, among at most cap(waiting) others; past either
+// bound it answers UNAVAILABLE, and a request given up answers CANCELLED.
+func (gate scanGate) enter(ctx context.Context) (func(), error) {
+	leave := func() { <-gate.turns }
+	select {
+	case gate.turns <- struct{}{}:
+		return leave, nil
+	default:
+	}
+
+	select {
+	case gate.waiting <- struct{}{}:
+		defer func() { <-gate.waiting }()
+	default:
+		return nil, errScansBusy
+	}
+	wait := time.NewTimer(scanWait)
+	defer wait.Stop()
+	select {
+	case gate.turns <- struct{}{}:
+		return leave, nil
+	case <-wait.C:
+		return nil, errScansBusy
+	case <-ctx.Done():
+		return nil, domainError(ctx.Err(), "")
+	}
+}
+
+// readsInventories reports whether request is of an operation that reads
+// the inventories in use: a usage report, a file pattern summary, a page of
+// entries, and a query of paths, in either form, that asks for groups or a
+// summary from figures other than the record's alone, which add up the
+// inventories' figures (storage.Service: Summarize,
+// PathLayouts, ListEntries, ReadGroupInventories).
+func readsInventories(request any) bool {
+	switch request := request.(type) {
+	case apiv1.GetUsageRequestObject, apiv1.GetFilePatternsRequestObject, apiv1.ListEntriesRequestObject:
+		return true
+	case apiv1.QueryPathsRequestObject:
+		body := request.Body
+		return body != nil && body.Include != nil &&
+			(slices.Contains(*body.Include, apiv1.PathQueryIncludeGroups) || slices.Contains(*body.Include, apiv1.PathQueryIncludeSummary)) &&
+			(body.GroupFigures == nil || *body.GroupFigures != apiv1.PathQueryGroupFiguresRecord)
+	case apiv1.QueryPathsGetRequestObject:
+		params := request.Params
+		return params.Include != nil &&
+			(slices.Contains(*params.Include, string(apiv1.PathQueryIncludeGroups)) || slices.Contains(*params.Include, string(apiv1.PathQueryIncludeSummary))) &&
+			(params.GroupFigures == nil || string(*params.GroupFigures) != string(apiv1.PathQueryGroupFiguresRecord))
+	}
+	return false
+}
+
+// readOnlyBounds refuses a read whose cost has no bound of its own: a
+// usage report deeper than readOnlyUsageDepth, or of the largest view,
+// which reads every folder under its path at every depth, and a status
+// view with more than readOnlyStatusTags tag conditions.
+func readOnlyBounds(request any) error {
+	switch request := request.(type) {
+	case apiv1.GetUsageRequestObject:
+		if depth := request.Params.Depth; depth != nil && *depth > readOnlyUsageDepth {
+			return invalidParameter("depth", fmt.Sprintf("a read-only server answers a depth of at most %d", readOnlyUsageDepth))
+		}
+		if view := request.Params.View; view != nil && *view == apiv1.UsageViewLargest {
+			return invalidParameter("view", "a read-only server does not answer the largest view, which reads every folder under the path; ask by depth")
+		}
+	case apiv1.GetRecordRequestObject:
+		if tags := request.Params.Tag; tags != nil && len(*tags) > readOnlyStatusTags {
+			return invalidParameter("tag", fmt.Sprintf("a read-only server answers at most %d tag conditions", readOnlyStatusTags))
+		}
+	}
+
+	return nil
 }
 
 // readOnlyAnswer is response as a read-only server shows it, the one
@@ -216,5 +344,5 @@ func strictMiddlewares(backend Backend) []apiv1.StrictMiddlewareFunc {
 		return nil
 	}
 
-	return []apiv1.StrictMiddlewareFunc{refuseWhenReadOnly}
+	return []apiv1.StrictMiddlewareFunc{readOnlyMiddleware(newScanGate(readOnlyScans, readOnlyWaiting))}
 }

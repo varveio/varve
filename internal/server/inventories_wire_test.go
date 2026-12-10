@@ -73,7 +73,7 @@ func TestInventoryShowsWhatItsStatusAdmits(t *testing.T) {
 		storage.InventoryCancelled:   {attemptStarted: true, finished: true},
 		storage.InventoryInterrupted: {attemptStarted: true, finished: true},
 	} {
-		inventory, err := inventoryWire(storedInventory(status), t.TempDir())
+		inventory, err := inventoryWire(storedInventory(status), t.TempDir(), true)
 		if err != nil {
 			t.Fatalf("%s: %v", status, err)
 		}
@@ -87,7 +87,7 @@ func TestInventoryShowsWhatItsStatusAdmits(t *testing.T) {
 }
 
 func TestInventoryShowsRecordedErrors(t *testing.T) {
-	failed, err := inventoryWire(storedInventory(storage.InventoryFailed), "/home")
+	failed, err := inventoryWire(storedInventory(storage.InventoryFailed), "/home", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestInventoryShowsRecordedErrors(t *testing.T) {
 		t.Errorf("error = %+v", failed.Error)
 	}
 
-	completed, err := inventoryWire(storedInventory(storage.InventoryCompleted), "/home")
+	completed, err := inventoryWire(storedInventory(storage.InventoryCompleted), "/home", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestInventoryShowsRecordedErrors(t *testing.T) {
 
 	inUse := storedInventory(storage.InventoryCompleted)
 	inUse.InUse = true
-	shownInUse, err := inventoryWire(inUse, "/home")
+	shownInUse, err := inventoryWire(inUse, "/home", true)
 	if err != nil || shownInUse.UseError != nil {
 		t.Errorf("in use: use_error %+v (%v)", shownInUse.UseError, err)
 	}
@@ -124,7 +124,7 @@ func TestInventoryBucketAccessDenied(t *testing.T) {
 			record := storedInventory(storage.InventoryFailed)
 			record.ListingError.Details["reason"] = "access_denied"
 			record.Anonymous = tc.anonymous
-			inventory, err := inventoryWire(record, "/home")
+			inventory, err := inventoryWire(record, "/home", true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -141,7 +141,7 @@ func TestInventoryOfAnExternalListingHasNoAttempt(t *testing.T) {
 	location := "s3://example-inventories/archive/2026-11-20/"
 	record.Location = &location
 
-	inventory, err := inventoryWire(record, "")
+	inventory, err := inventoryWire(record, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestCompletedInventoryWithoutALengthShowsANullSize(t *testing.T) {
 	record := storedInventory(storage.InventoryCompleted)
 	record.Result.SizeBytes = nil
 
-	inventory, err := inventoryWire(record, "/home")
+	inventory, err := inventoryWire(record, "/home", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestCompletedInventoryWithoutALengthShowsANullSize(t *testing.T) {
 func TestInterruptedInventoryIsResumableWhileItsFolderIsThere(t *testing.T) {
 	home := t.TempDir()
 	record := storedInventory(storage.InventoryInterrupted)
-	inventory, err := inventoryWire(record, home)
+	inventory, err := inventoryWire(record, home, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,11 +187,19 @@ func TestInterruptedInventoryIsResumableWhileItsFolderIsThere(t *testing.T) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if inventory, err = inventoryWire(record, home); err != nil || !inventory.Resumable {
+	if inventory, err = inventoryWire(record, home, true); err != nil || !inventory.Resumable {
 		t.Fatalf("with its folder: resumable %v (%v)", inventory.Resumable, err)
 	}
+	if inventory, err = inventoryWire(record, home, false); err != nil || inventory.Resumable {
+		t.Fatalf("with its folder, as a read-only server shows it: resumable %v (%v)", inventory.Resumable, err)
+	}
+	record.ResumeReason = storage.InventoryResumeCheckpoint
+	if inventory, err = inventoryWire(record, home, false); err != nil || inventory.Resumable {
+		t.Fatalf("with a checkpoint, as a read-only server shows it: resumable %v (%v)", inventory.Resumable, err)
+	}
+	record.ResumeReason = ""
 	record.Status = storage.InventoryFailed
-	if inventory, err = inventoryWire(record, home); err != nil || inventory.Resumable {
+	if inventory, err = inventoryWire(record, home, true); err != nil || inventory.Resumable {
 		t.Fatalf("failed: resumable %v (%v)", inventory.Resumable, err)
 	}
 }
@@ -217,7 +225,7 @@ func TestInventoryThatLacksWhatItsStatusRequiresIsNotShown(t *testing.T) {
 		"an error of no known code": unknownCode, "an unknown status": unknownStatus,
 		"external without a location": external,
 	} {
-		_, err := inventoryWire(record, "/home")
+		_, err := inventoryWire(record, "/home", true)
 		var failure *apierr.Error
 		if !errors.As(err, &failure) || failure.Code() != apierr.CodeInternal {
 			t.Errorf("%s: %v, want INTERNAL", name, err)
@@ -229,7 +237,7 @@ func TestInventoryThatLacksWhatItsStatusRequiresIsNotShown(t *testing.T) {
 // cannot represent.
 func wantInternal(t *testing.T, name string, record storage.InventoryRecord) {
 	t.Helper()
-	shown, err := inventoryWire(record, "/home")
+	shown, err := inventoryWire(record, "/home", true)
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInternal {
 		t.Errorf("%s: shown as %+v (%v), want INTERNAL", name, shown, err)
@@ -292,7 +300,7 @@ func TestManagedInventoryIsWhereItsIDsSay(t *testing.T) {
 	elsewhere := "/somewhere/else"
 	record.Location = &elsewhere
 
-	inventory, err := inventoryWire(record, "/home")
+	inventory, err := inventoryWire(record, "/home", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +340,7 @@ func TestInventoryErrorsShowOnlyTheContractsDetails(t *testing.T) {
 		wantInternal(t, name, record)
 	}
 
-	completed, err := inventoryWire(storedInventory(storage.InventoryCompleted), "/home")
+	completed, err := inventoryWire(storedInventory(storage.InventoryCompleted), "/home", true)
 	if err != nil {
 		t.Fatal(err)
 	}

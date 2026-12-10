@@ -405,3 +405,147 @@ PublicBucketRegionParam:
   description: AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
   schema: {type: string}
   example: eu-west-1
+PathQueryStorageIDsParam:
+  name: storage_ids
+  in: query
+  style: form
+  explode: false
+  description: '`PathFilter.storage_ids`, comma-separated.'
+  schema:
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      $ref: 'schemas/StorageID.yaml'
+  example: [fs_d6jc2s8fctc5g3p2m7g0]
+PathQueryStrictlyUnderParam:
+  name: strictly_under
+  in: query
+  description: '`PathFilter.strictly_under`.'
+  schema:
+    type: boolean
+  example: true
+PathQueryMachineParam:
+  name: machine
+  in: query
+  description: '`MachineScope.id` of `PathFilter.machine`.'
+  schema:
+    $ref: 'schemas/MachineID.yaml'
+  example: mch_d6jc2rofctc5g3p2m7f0
+PathQueryMachinePathParam:
+  name: machine_path
+  in: query
+  description: '`MachineScope.path` of `PathFilter.machine`, with `machine`.'
+  schema:
+    type: string
+  example: /mnt/work/atlas
+PathQueryQueryParam:
+  name: query
+  in: query
+  description: '`PathFilter.query`.'
+  schema:
+    type: string
+    minLength: 1
+    maxLength: 4096
+  example: 'project:atlas -owner:*'
+PathQueryIncludeParam:
+  name: include
+  in: query
+  style: form
+  explode: false
+  description: '`PathQuery.include`, comma-separated.'
+  schema:
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      type: string
+      enum: [items, groups, attribute_keys, summary]
+  example: [items, groups]
+PathQuerySortParam:
+  name: sort
+  in: query
+  description: '`PathQuery.sort`.'
+  schema:
+    $ref: 'schemas/PathSort.yaml'
+  example: size
+PathQueryItemAttributesParam:
+  name: item_attributes
+  in: query
+  style: form
+  explode: false
+  description: '`PathQuery.item_attributes`, comma-separated; empty for none.'
+  schema:
+    type: array
+    maxItems: 64
+    uniqueItems: true
+    items:
+      $ref: 'schemas/Key.yaml'
+  example: [owner]
+PathQueryGroupByParam:
+  name: group_by
+  in: query
+  style: form
+  explode: false
+  description: '`PathQuery.group_by`, comma-separated.'
+  schema:
+    type: array
+    minItems: 1
+    maxItems: 16
+    uniqueItems: true
+    items:
+      $ref: 'schemas/Key.yaml'
+  example: [retention]
+PathQueryGroupSortParam:
+  name: group_sort
+  in: query
+  description: '`PathQuery.group_sort`.'
+  schema:
+    type: string
+    enum: [size, on_disk, file_size, files, paths]
+  example: files
+PathQueryGroupLimitParam:
+  name: group_limit
+  in: query
+  description: '`PathQuery.group_limit`.'
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 1000
+  example: 20
+PathQueryGroupUnfilteredKeysParam:
+  name: group_unfiltered_keys
+  in: query
+  description: '`PathQuery.group_unfiltered_keys`.'
+  schema:
+    type: boolean
+  example: true
+PathQueryGroupAttributesParam:
+  name: group_attributes
+  in: query
+  style: form
+  explode: false
+  description: '`PathQuery.group_attributes`, comma-separated.'
+  schema:
+    type: array
+    minItems: 1
+    maxItems: 4
+    uniqueItems: true
+    items:
+      $ref: 'schemas/Key.yaml'
+  example: [cpu-hours]
+PathQueryGroupFiguresParam:
+  name: group_figures
+  in: query
+  description: '`PathQuery.group_figures`.'
+  schema:
+    type: string
+    enum: [all, record]
+  example: record
+PathQueryGroupColumnsParam:
+  name: group_columns
+  in: query
+  description: '`PathQuery.group_columns`.'
+  schema:
+    $ref: 'schemas/Key.yaml'
+  example: area

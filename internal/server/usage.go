@@ -26,6 +26,9 @@ func (ops *operations) GetUsage(ctx context.Context, request apiv1.GetUsageReque
 	if err != nil {
 		return nil, err
 	}
+	if asked.readsNow {
+		keepNoAnswer(ctx)
+	}
 
 	live, budget, err := liveReadParams(request.Params.Source, request.Params.MaxDurationSeconds)
 	if err != nil {

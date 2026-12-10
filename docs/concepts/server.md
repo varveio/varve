@@ -60,6 +60,11 @@ probe without a session.
 browser then sorts what it offers by one rule: does the control edit
 what the record says about a path or a machine?
 
+A read-only server keeps its answers to reads in memory and answers a
+repeated read from them. It keeps at most 64 MiB of answers, counted by
+their length, which bounds the answers and not the server's memory. It
+forgets them all when another process changes the record.
+
 - **Edits of the record:** a description, tags and attributes,
   registering a path, a storage's saved views and featured tag keys.
   The browser hides these, unless the site file shows them.

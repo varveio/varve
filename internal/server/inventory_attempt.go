@@ -51,7 +51,7 @@ func (ops *operations) inventoryAttempt(ctx context.Context, param string, chang
 	if err != nil {
 		return apiv1.InventoryChangeResult{}, domainError(err, "")
 	}
-	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, result.Inventory), ops.backend.Home)
+	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, result.Inventory), ops.backend.Home, !ops.backend.ReadOnly)
 	if err != nil {
 		return apiv1.InventoryChangeResult{}, err
 	}

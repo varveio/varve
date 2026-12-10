@@ -193,6 +193,9 @@ For a URI that names several Buckets, the CLI prints `URI names N Buckets (SLUG,
 | SQLite reports damage while opening the local record | Name the file, say it may be damaged and point to the restore guide. |
 | A newer Varve wrote the local record | Name the file and advise using that version or setting `VARVE_HOME` to another record folder. |
 | An endpoint was given and no answer came because the connection failed or the socket is absent | The CLI prints `the server at ENDPOINT cannot be reached`. Example: `the server at http://127.0.0.1:1 cannot be reached`. |
+| An endpoint was given and answered 429 without Varve's error, as a proxy that limits requests does | The CLI prints `the server is limiting requests; try again in a moment`, or `in N seconds` for the answer's `Retry-After`. It first asks a read sent with `GET` again, at most twice, after that wait or a second without one, when the wait is at most 10 seconds. |
+| An endpoint was given and answered 500 or above without Varve's error | The CLI prints `the server is unavailable right now`. |
+| An endpoint was given and answered any other failure without Varve's error, as an address with no Varve server does | The CLI prints `no Varve server answered at ENDPOINT: check the address (a server under a base path is addressed with it, e.g. https://host/path)`. None of these calls the failure a fault in Varve. |
 
 ## The lower bound step
 

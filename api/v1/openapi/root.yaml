@@ -53,6 +53,8 @@ paths:
 
   /storage/{storage}/paths/batch: {$ref: paths/storage-by-storage-paths-batch.yaml}
 
+  /paths: {$ref: paths/paths.yaml}
+
   /paths/query: {$ref: paths/paths-query.yaml}
 
   /tag-keys: {$ref: paths/tag-keys.yaml}
@@ -155,6 +157,21 @@ components:
     InventoryParam: {$ref: components/parameters.yaml#/InventoryParam}
     InventoryStorageParam: {$ref: components/parameters.yaml#/InventoryStorageParam}
     InventoryStatusParam: {$ref: components/parameters.yaml#/InventoryStatusParam}
+    PathQueryStorageIDsParam: {$ref: components/parameters.yaml#/PathQueryStorageIDsParam}
+    PathQueryStrictlyUnderParam: {$ref: components/parameters.yaml#/PathQueryStrictlyUnderParam}
+    PathQueryMachineParam: {$ref: components/parameters.yaml#/PathQueryMachineParam}
+    PathQueryMachinePathParam: {$ref: components/parameters.yaml#/PathQueryMachinePathParam}
+    PathQueryQueryParam: {$ref: components/parameters.yaml#/PathQueryQueryParam}
+    PathQueryIncludeParam: {$ref: components/parameters.yaml#/PathQueryIncludeParam}
+    PathQuerySortParam: {$ref: components/parameters.yaml#/PathQuerySortParam}
+    PathQueryItemAttributesParam: {$ref: components/parameters.yaml#/PathQueryItemAttributesParam}
+    PathQueryGroupByParam: {$ref: components/parameters.yaml#/PathQueryGroupByParam}
+    PathQueryGroupSortParam: {$ref: components/parameters.yaml#/PathQueryGroupSortParam}
+    PathQueryGroupLimitParam: {$ref: components/parameters.yaml#/PathQueryGroupLimitParam}
+    PathQueryGroupUnfilteredKeysParam: {$ref: components/parameters.yaml#/PathQueryGroupUnfilteredKeysParam}
+    PathQueryGroupAttributesParam: {$ref: components/parameters.yaml#/PathQueryGroupAttributesParam}
+    PathQueryGroupFiguresParam: {$ref: components/parameters.yaml#/PathQueryGroupFiguresParam}
+    PathQueryGroupColumnsParam: {$ref: components/parameters.yaml#/PathQueryGroupColumnsParam}
 
   responses:
     Error: {$ref: components/responses.yaml#/Error}
