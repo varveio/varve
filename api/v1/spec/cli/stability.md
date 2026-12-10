@@ -29,7 +29,10 @@ depends on, but for what is marked experimental:
 - with `-o json`, the error object on standard error, and its `code`;
 - the forms of a TARGET, and which of them a word has;
 - the name of each variable under `environment`, and what it is read
-  as.
+  as;
+- the `varve/` that begins the `User-Agent` of a request to an endpoint
+  ([*Identify the command line to an endpoint*](files-and-the-environment.md#identify-the-command-line-to-an-endpoint)),
+  and not what follows it.
 
 A later release, a patch release included, may add a command, a
 flag, a format, a column and a variable. It takes no word from
