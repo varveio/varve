@@ -46,10 +46,14 @@ With `--all`, a command whose `--all` sends `every page, by
 
 ## The GET form of a query of paths
 
-Through a server, a command that asks `queryPaths` asks `queryPathsGet` instead when the request's address, the server's base path, `/api/v1/paths` and the query string, is at most 2,000 characters, as the browser does.
+Through a server, a command that asks `queryPaths` asks `queryPathsGet` instead when the query has a GET form and its request target is at most 2,000 bytes.
+The request target is what the request line carries: the path, with the server's base path before `/api/v1/paths`, then `?` and the encoded query string.
 The parameters are the body's members as `queryPathsGet` reads them.
+A query has no GET form when an element of one of its lists is empty or holds a comma, since the comma-separated value would be read back as another list. Such a query is asked with `queryPaths`, and answered or refused as its body is.
 The answer is the same, and a cursor of either form reads the next page in both, so a command may ask its pages in both forms.
 On the record itself, without an endpoint, a command asks `queryPaths`.
+
+`du`, `ls`, `summary` and `find --group-by` ask `queryPaths`, in one of its forms, for the note of registered paths measured after the inventory in use, after their operation.
 
 ## Refresh before an inventory read
 

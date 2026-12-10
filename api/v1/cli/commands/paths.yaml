@@ -4,7 +4,7 @@
     usage: varve paths [TARGET]
     operation: queryPaths
     operation_when:
-      - 'without --nearest: `queryPathsGet` or `queryPaths`, as `find TARGET` with no filter'
+      - 'without --nearest: `queryPathsGet` or `queryPaths` as for `find`, as `find TARGET` with no filter'
       - 'with --nearest: `listPaths` with `under_path` the target''s path and `nearest_descendants=true`: the first registered path on each branch below the folder'
     formats: [table, wide, tsv, json]
     description: |
