@@ -199,7 +199,7 @@ func TestUnreadEntriesInventoryBinary(t *testing.T) {
 						fmt.Fprint(w, `{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"archive","kind":"bucket","inventory_id":"inv_d6jf8q0fctc5g3p2m7k0"}`)
 					case "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/file-patterns":
 						fmt.Fprint(w, `{"path":"lab/","coverage":"truncated","unread_entries_only":1,"subtree":{"file_count":2,"size_bytes":31},"direct":{"file_count":2,"size_bytes":31},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":2,"size_bytes":31},"descriptors":{"file_count":0,"size_bytes":0},"rows":[]}`)
-					case "/api/v1/paths/query":
+					case "/api/v1/paths/query", "/api/v1/paths":
 						fmt.Fprint(w, `{"items":[],"next_cursor":null,"total":0}`)
 					default:
 						http.NotFound(w, r)
