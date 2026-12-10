@@ -113,19 +113,27 @@ func TestFindAsksAShortQueryWithGet(t *testing.T) {
 		t.Errorf("--all asked %q and printed %q, want a GET for each row and %q", requests, paged, short)
 	}
 
-	// A key that is empty or holds a comma has no GET form: the query is
-	// posted, and refused as the server refuses its body.
+	// A key that is empty or holds a comma is one element of group_by,
+	// asked by GET and refused as the server refuses it in a body.
 	for _, key := range []string{"project,area", ""} {
 		mu.Lock()
 		asked = nil
 		mu.Unlock()
 		_, stderr, exit := try("find", "archive:", "--group-by", key, "-o", "json")
 		mu.Lock()
-		got := methods(asked)
+		requests := asked
 		mu.Unlock()
-		if got != "POST" || exit != 1 || !strings.Contains(stderr, `"code": "INVALID_KEY"`) {
-			t.Errorf("--group-by %q asked %q, exit %d: %s; want one POST refused with INVALID_KEY", key, got, exit, stderr)
+		want := url.Values{"storage_ids": {id}, "under_path": {""}, "include": {"groups"}, "group_by": {key}}
+		if len(requests) != 1 || !askedGet(requests[0], want) || exit != 1 || !strings.Contains(stderr, `"code": "INVALID_KEY"`) {
+			t.Errorf("--group-by %q asked %q, exit %d: %s; want one GET with %v refused with INVALID_KEY", key, requests, exit, stderr, want)
 		}
+	}
+
+	// Two keys are group_by twice, in order.
+	grouped, requests := ask("find", "archive:", "--group-by", "project", "--group-by", "area", "-o", "json")
+	want = url.Values{"storage_ids": {id}, "under_path": {""}, "include": {"groups"}, "group_by": {"project", "area"}}
+	if len(requests) != 1 || !askedGet(requests[0], want) || !strings.Contains(grouped, `"project"`) {
+		t.Errorf("two keys asked %q and printed %s, want one GET with %v", requests, grouped, want)
 	}
 
 	// A query whose first address fits and whose next, with its cursor,
