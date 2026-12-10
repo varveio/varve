@@ -113,8 +113,9 @@ func TestFindAsksAShortQueryWithGet(t *testing.T) {
 		t.Errorf("--all asked %q and printed %q, want a GET for each row and %q", requests, paged, short)
 	}
 
-	// A key that is empty or holds a comma is one element of group_by,
-	// asked by GET and refused as the server refuses it in a body.
+	// A key that holds a comma is one element of group_by, asked by GET;
+	// an empty key alone has no GET form, since group_by= is the empty
+	// list, and is posted. Each is refused as the server refuses the body.
 	for _, key := range []string{"project,area", ""} {
 		mu.Lock()
 		asked = nil
@@ -124,8 +125,12 @@ func TestFindAsksAShortQueryWithGet(t *testing.T) {
 		requests := asked
 		mu.Unlock()
 		want := url.Values{"storage_ids": {id}, "under_path": {""}, "include": {"groups"}, "group_by": {key}}
-		if len(requests) != 1 || !askedGet(requests[0], want) || exit != 1 || !strings.Contains(stderr, `"code": "INVALID_KEY"`) {
-			t.Errorf("--group-by %q asked %q, exit %d: %s; want one GET with %v refused with INVALID_KEY", key, requests, exit, stderr, want)
+		form := len(requests) == 1 && askedGet(requests[0], want)
+		if key == "" {
+			form = methods(requests) == "POST"
+		}
+		if !form || exit != 1 || !strings.Contains(stderr, `"code": "INVALID_KEY"`) {
+			t.Errorf("--group-by %q asked %q, exit %d: %s; want one GET with %v, or one POST for an empty key, refused with INVALID_KEY", key, requests, exit, stderr, want)
 		}
 	}
 

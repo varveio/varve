@@ -49,8 +49,9 @@ With `--all`, a command whose `--all` sends `every page, by
 Through a server, a command that asks `queryPaths` asks `queryPathsGet` instead when the query has a GET form and its request target is at most 2,000 bytes.
 The request target is what the request line carries: the path, with the server's base path before `/api/v1/paths`, then `?` and the encoded query string.
 The parameters are the body's members as `queryPathsGet` reads them, a list as its parameter once per element, in order.
-A query has no GET form when one of its lists is empty, since a list of no element is an absent parameter, which `queryPaths` reads otherwise. Such a query is asked with `queryPaths`.
-An element that is empty or holds a comma goes in the GET form, and is answered or refused as in the body.
+A list parameter given once with an empty value is the empty list.
+A query has no GET form when one of its lists is exactly `[""]`, which that parameter would read as the empty list. Such a query is asked with `queryPaths`, which refuses it.
+Any other element that is empty or holds a comma goes in the GET form, and is answered or refused as in the body.
 The answer is the same, and a cursor of either form reads the next page in both, so a command may ask its pages in both forms.
 On the record itself, without an endpoint, a command asks `queryPaths`.
 
