@@ -16,14 +16,19 @@ export type PathQueryResult = components["schemas"]["PathQueryResult"];
  */
 export async function queryPaths(query: PathQuery, signal?: AbortSignal) {
   const parameters = pathQueryParameters(query);
-  const search = new URLSearchParams(parameters).toString();
-  const address = withBase(search ? `${route`/paths`}?${search}` : route`/paths`);
-  if (address.length <= getAddressLimit) return get<PathQueryResult>(route`/paths`, parameters, signal);
+  if (parameters) {
+    const search = new URLSearchParams(parameters).toString();
+    const address = withBase(search ? `${route`/paths`}?${search}` : route`/paths`);
+    if (address.length <= getAddressLimit) return get<PathQueryResult>(route`/paths`, parameters, signal);
+  }
 
   return post<PathQueryResult>(route`/paths/query`, query, signal);
 }
 
-/** MAX_GET_ADDRESS is the longest address, base path, path and query, at which `queryPaths` asks with GET. */
+/**
+ * MAX_GET_ADDRESS is the longest request target, in bytes, at which `queryPaths` asks with GET: the
+ * base path, the path and the encoded query string, all ASCII once encoded.
+ */
 export const MAX_GET_ADDRESS = 2000;
 
 let getAddressLimit = MAX_GET_ADDRESS;
@@ -40,14 +45,17 @@ export function setGetAddressLimitForTest(limit: number) {
 /**
  * pathQueryParameters is `query` as the parameters of `GET /api/v1/paths`: each member under its
  * own name, the filter's without the prefix, its machine as `machine` and `machine_path`, and a
- * list comma-separated, empty for an empty list.
+ * list comma-separated, empty for an empty list. A query with a list element that is empty or holds
+ * a comma has no such parameters, since the server would read it otherwise: it is null.
  */
-export function pathQueryParameters(query: PathQuery): Record<string, string> {
+export function pathQueryParameters(query: PathQuery): Record<string, string> | null {
   const { filter, ...rest } = query;
   const { machine, ...where } = filter ?? {};
   const parameters: Record<string, string> = {};
   for (const [name, value] of Object.entries({ ...where, machine: machine?.id, machine_path: machine?.path, ...rest })) {
-    if (value !== undefined && value !== null) parameters[name] = Array.isArray(value) ? value.join(",") : String(value);
+    if (value === undefined || value === null) continue;
+    if (Array.isArray(value) && value.some((element) => element === "" || String(element).includes(","))) return null;
+    parameters[name] = Array.isArray(value) ? value.join(",") : String(value);
   }
 
   return parameters;

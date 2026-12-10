@@ -52,14 +52,19 @@ func TestFindAsksAShortQueryWithGet(t *testing.T) {
 	t.Setenv("VARVE_OUTPUT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
 
-	run := func(args ...string) string {
-		t.Helper()
+	try := func(args ...string) (string, string, int) {
 		var stdout, stderr bytes.Buffer
 		root := cli.New(nil, nil, &stdout, &stderr, cli.BuildInfo{}, cli.Runners{})
-		if exit := cli.Run(ctx, root, args); exit != 0 {
-			t.Fatalf("%q: exit %d: %s", args, exit, stderr.String())
+		exit := cli.Run(ctx, root, args)
+		return stdout.String(), stderr.String(), exit
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		stdout, stderr, exit := try(args...)
+		if exit != 0 {
+			t.Fatalf("%q: exit %d: %s", args, exit, stderr)
 		}
-		return stdout.String()
+		return stdout
 	}
 	ask := func(args ...string) (string, []string) {
 		t.Helper()
@@ -106,6 +111,21 @@ func TestFindAsksAShortQueryWithGet(t *testing.T) {
 	paged, requests := ask("find", "archive:", "-q", "path:*", "--all", "-o", "tsv")
 	if len(requests) != strings.Count(short, "\n")-1 || strings.Contains(methods(requests), "POST") || paged != short {
 		t.Errorf("--all asked %q and printed %q, want a GET for each row and %q", requests, paged, short)
+	}
+
+	// A key that is empty or holds a comma has no GET form: the query is
+	// posted, and refused as the server refuses its body.
+	for _, key := range []string{"project,area", ""} {
+		mu.Lock()
+		asked = nil
+		mu.Unlock()
+		_, stderr, exit := try("find", "archive:", "--group-by", key, "-o", "json")
+		mu.Lock()
+		got := methods(asked)
+		mu.Unlock()
+		if got != "POST" || exit != 1 || !strings.Contains(stderr, `"code": "INVALID_KEY"`) {
+			t.Errorf("--group-by %q asked %q, exit %d: %s; want one POST refused with INVALID_KEY", key, got, exit, stderr)
+		}
 	}
 
 	// A query whose first address fits and whose next, with its cursor,

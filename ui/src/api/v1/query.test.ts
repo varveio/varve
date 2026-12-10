@@ -77,6 +77,23 @@ it("names each member as GET /api/v1/paths takes it", () => {
     group_limit: "5",
   });
   expect(pathQueryParameters({ filter: { under_path: "" } })).toEqual({ under_path: "" });
+  expect(pathQueryParameters({ group_by: ["project,area"] })).toBeNull();
+  expect(pathQueryParameters({ item_attributes: [""] })).toBeNull();
+  expect(pathQueryParameters({ filter: { storage_ids: [""] } })).toBeNull();
+});
+
+it("posts a query with a key the query string cannot carry", async () => {
+  const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => Response.json(firstPage));
+  vi.stubGlobal("fetch", fetcher);
+
+  for (const key of ["project,area", ""]) {
+    const grouped = { include: ["groups"], group_by: [key] } satisfies PathQuery;
+    await expect(queryPaths(grouped)).resolves.toEqual(firstPage);
+    const [address, init] = fetcher.mock.calls.at(-1) ?? [];
+    expect(address).toBe("/api/v1/paths/query");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual(grouped);
+  }
 });
 
 it("asks the next page with the same query and the cursor of the page before", async () => {

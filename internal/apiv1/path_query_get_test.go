@@ -13,12 +13,14 @@ import (
 // TestQueryPathsGetParamsReadBackTheBody writes bodies as the parameters
 // of queryPathsGet, sends them in the address the generated client builds
 // and binds them as the generated server does: each reads back as the body
-// it was, odd characters, empty lists, false and zero values included.
+// it was, odd characters, empty lists, false and zero values included, and
+// an empty filter as none.
 func TestQueryPathsGetParamsReadBackTheBody(t *testing.T) {
 	odd := "a+b %41 & c=d #e ;f, g\th é 文"
 	for name, body := range map[string]PathQuery{
-		"nothing":      {},
-		"empty filter": {Filter: &PathFilter{StorageIds: &[]StorageID{"bk_d6jc2u0fctc5g3p2m7hg"}}},
+		"nothing":              {},
+		"empty filter as none": {Filter: &PathFilter{}},
+		"one storage":          {Filter: &PathFilter{StorageIds: &[]StorageID{"bk_d6jc2u0fctc5g3p2m7hg"}}},
 		"every member": {
 			Filter: &PathFilter{
 				StorageIds:    &[]StorageID{"bk_d6jc2u0fctc5g3p2m7hg", "fs_d6jc2s8fctc5g3p2m7g0"},
@@ -57,7 +59,10 @@ func TestQueryPathsGetParamsReadBackTheBody(t *testing.T) {
 		},
 		"a machine": {Filter: &PathFilter{Machine: &MachineScope{ID: "mch_d6jc2rofctc5g3p2m7f0", Path: new("/srv/" + odd)}}},
 	} {
-		params := QueryPathsGetParamsOf(body)
+		params, ok := QueryPathsGetParamsOf(body)
+		if !ok {
+			t.Fatalf("%s: no parameters", name)
+		}
 		request, err := NewQueryPathsGetRequest("http://example.org/api/v1", &params)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -67,8 +72,31 @@ func TestQueryPathsGetParamsReadBackTheBody(t *testing.T) {
 			t.Errorf("%s: %s refused: %v", name, request.URL, err)
 		}}
 		wrapper.QueryPathsGet(httptest.NewRecorder(), request)
-		if got := capture.params.Body(); !reflect.DeepEqual(got, body) {
-			t.Errorf("%s: %s read back %+v, want %+v", name, request.URL, got, body)
+		want := body
+		if want.Filter != nil && *want.Filter == (PathFilter{}) {
+			want.Filter = nil
+		}
+		if got := capture.params.Body(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %s read back %+v, want %+v", name, request.URL, got, want)
+		}
+	}
+}
+
+// TestABodyWithoutParametersSaysSo writes bodies whose lists hold an
+// empty element or a comma, which a comma-separated value cannot carry:
+// each has no parameters, and is asked with queryPaths.
+func TestABodyWithoutParametersSaysSo(t *testing.T) {
+	for name, body := range map[string]PathQuery{
+		"a key with a comma":     {GroupBy: &[]Key{"project,area"}},
+		"an empty key":           {GroupBy: &[]Key{""}},
+		"an empty attribute":     {ItemAttributes: &[]Key{""}},
+		"a comma in attributes":  {GroupAttributes: &[]Key{"a,b"}},
+		"an empty part":          {Include: &[]PathQueryInclude{""}},
+		"an empty storage":       {Filter: &PathFilter{StorageIds: &[]StorageID{""}}},
+		"a comma among storages": {Filter: &PathFilter{StorageIds: &[]StorageID{"bk_d6jc2u0fctc5g3p2m7hg,fs_d6jc2s8fctc5g3p2m7g0"}}},
+	} {
+		if _, ok := QueryPathsGetParamsOf(body); ok {
+			t.Errorf("%s: has parameters", name)
 		}
 	}
 }

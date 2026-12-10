@@ -104,9 +104,13 @@ func asPathsQuery(t *testing.T, r *http.Request) {
 		t.Errorf("GET /api/v1/paths?%s: %v", r.URL.RawQuery, err)
 	}}
 	wrapper.QueryPathsGet(httptest.NewRecorder(), r)
+	if !capture.bound {
+		return // refused above: the stand-in answers the GET as no route
+	}
 	body, err := json.Marshal(capture.params.Body())
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return
 	}
 	r.Method, r.URL.Path, r.URL.RawQuery = http.MethodPost, "/api/v1/paths/query", ""
 	r.Body = io.NopCloser(bytes.NewReader(body))
@@ -116,10 +120,11 @@ func asPathsQuery(t *testing.T, r *http.Request) {
 type pathsGetCapture struct {
 	apiv1.ServerInterface
 	params apiv1.QueryPathsGetParams
+	bound  bool
 }
 
 func (capture *pathsGetCapture) QueryPathsGet(_ http.ResponseWriter, _ *http.Request, params apiv1.QueryPathsGetParams) {
-	capture.params = params
+	capture.params, capture.bound = params, true
 }
 
 // writes are the requests sent that are not a GET, as "METHOD /path?query
