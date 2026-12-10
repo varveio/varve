@@ -5,6 +5,7 @@ package cli
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -306,5 +307,23 @@ func TestTieringNoteUnreadEntries(t *testing.T) {
 
 	if got := tieringNote(usage); !strings.Contains(got, "holds 1 object (128.0 KiB)") {
 		t.Fatalf("class note = %q, want bare count and size", got)
+	}
+}
+
+// TestDuOnAServerWithoutTheLargestView asks du of a server that refuses the
+// largest view, as a read-only server does: du keeps the server's words
+// and gives the command that reads the folders by depth.
+func TestDuOnAServerWithoutTheLargestView(t *testing.T) {
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":          {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
+		"GET /api/v1/storage/" + id + "/usage": {refusal(http.StatusBadRequest, "INVALID_REQUEST", `{"field":"view"}`)},
+	})
+
+	got := runAgainst(t, server, "du", "archive:")
+	want := "error: the server's own words\n" +
+		"  to see its folders by size: varve du archive: --depth 1\n"
+	if got.exit != 1 || got.stderr != want {
+		t.Fatalf("du: %+v\nwant stderr %q", got, want)
 	}
 }

@@ -661,6 +661,14 @@ func (s *session) describeInvalidRequest(details failureDetails, message failure
 		}
 	case command == "register" && s.command.Flags().Changed("file") && !details.isNull("limit_bytes"):
 		message.steps = []step{{"to register them all", "give the paths in several files, each under 1 MiB"}}
+	case command == "du" && field == "view":
+		// A read-only server answers no largest view, the one du draws
+		// on a terminal; it answers a view by depth.
+		if typed := s.command.Flags().Arg(0); typed != "" {
+			if _, kept := redacted(typed); kept == len(typed) {
+				message.steps = []step{{"to see its folders by size", commandLine(programName+" du", typed, "--depth", "1")}}
+			}
+		}
 	}
 
 	return message
