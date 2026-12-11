@@ -56,7 +56,10 @@ var startPool = startBatchPool
 // the returned pool's ctx, handing batches to deliver, and finish with wait.
 func startBatchPool(ctx context.Context, tallies int, count func(tally int, batch Batch) error) *batchPool {
 	ctx, cancel := context.WithCancelCause(ctx)
-	batches := 2 * tallies
+	// Up to tallies readers copy at once while the tallies count, so twice
+	// that leaves a queued batch for each tally, and the readers do not wait
+	// for the slowest count.
+	batches := 4 * tallies
 	pool := &batchPool{
 		ctx:     ctx,
 		cancel:  cancel,
