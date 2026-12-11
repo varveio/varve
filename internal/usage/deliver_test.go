@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -678,5 +679,33 @@ func TestConcurrentHandoverMatchesSerial(t *testing.T) {
 		if !reflect.DeepEqual(serial, concurrent) {
 			t.Fatalf("%s: serial\n%+v\nconcurrent\n%+v", test.name, serial, concurrent)
 		}
+	}
+}
+
+// TestBatchPoolReusesOwnedBatches scans again with the owned batches a
+// finished scan gave back, so a report does not grow its copies anew.
+func TestBatchPoolReusesOwnedBatches(t *testing.T) {
+	if raceEnabled {
+		t.Skip("sync.Pool drops items at random in race builds")
+	}
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	entries := sampleEntries(false)
+	batch := entryBatch{entries: entries, classes: map[string][]byte{}}
+	scan := func() {
+		pool := startBatchPool(t.Context(), 4, func(int, Batch) error { return nil })
+		for range 8 {
+			if err := pool.deliver(batch); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := pool.wait(nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scan()
+	// A scan's own pool, channels and goroutines allocate about 30 times;
+	// growing eight copies of 6,480 rows again allocates over 300.
+	if allocations := testing.AllocsPerRun(20, scan); allocations > 64 {
+		t.Fatalf("a scan allocated %.0f times; want at most 64, reusing the owned batches", allocations)
 	}
 }

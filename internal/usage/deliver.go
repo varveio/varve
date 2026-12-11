@@ -8,6 +8,7 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 )
 
 // batchPool counts the batches a scan hands over on one goroutine per
@@ -38,6 +39,14 @@ type batchPool struct {
 	mount   int
 }
 
+// ownedBatches keeps owned batches, grown to a listing's batch size, from
+// one scan to the next, so a report does not allocate them again.
+var ownedBatches = sync.Pool{New: func() any { return &ownedBatch{} }}
+
+// ownedKeep is the most a reused owned batch keeps of its storage; a larger
+// one, from an unusually large batch, is left to the collector.
+const ownedKeep = 4 << 20
+
 // startPool starts a batchPool; a test wraps the counts to hold them.
 var startPool = startBatchPool
 
@@ -54,7 +63,7 @@ func startBatchPool(ctx context.Context, tallies int, count func(tally int, batc
 		tallies: make([]chan *ownedBatch, tallies),
 	}
 	for range batches {
-		pool.free <- &ownedBatch{}
+		pool.free <- ownedBatches.Get().(*ownedBatch)
 	}
 	for tally := range pool.tallies {
 		pool.tallies[tally] = make(chan *ownedBatch, batches)
@@ -134,6 +143,14 @@ func (pool *batchPool) wait(walked error) error {
 		close(queue)
 	}
 	pool.done.Wait()
+	// The walk has returned and every count has finished, so each owned
+	// batch is back.
+	for range cap(pool.free) {
+		owned := <-pool.free
+		if cap(owned.bytes)+cap(owned.rows)*int(unsafe.Sizeof(ownedRow{})) <= ownedKeep {
+			ownedBatches.Put(owned)
+		}
+	}
 
 	err := context.Cause(pool.ctx)
 	pool.cancel(nil)
