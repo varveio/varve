@@ -58,6 +58,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/varveio/swath/reader/listing"
@@ -190,6 +191,13 @@ var ErrIdentityUnknown = errors.New("usage: link counts are unknown")
 // walkFailureKey carries the pool's first-cause recorder through scanner wrappers.
 type walkFailureKey struct{}
 
+// walkBuffer is what one call of a walk's emit uses: the storage class
+// labels met (entryBatch.classes) and the entries Bounds keeps.
+type walkBuffer struct {
+	classes map[string][]byte
+	kept    []listing.Entry
+}
+
 type walkedObjects struct {
 	requireBucket   bool
 	lengths         bool
@@ -207,18 +215,21 @@ func (objects walkedObjects) ScanBatches(ctx context.Context, prefix []byte, wor
 		}
 	}
 
-	// emit runs on one goroutine at a time, so the batches share the cache
-	// and the bounds.
-	classes := map[string][]byte{}
-	var kept []listing.Entry
-	request := listing.WalkRequest{Prefix: prefix, Workers: workers}
+	// A walker that can hands batches from several goroutines at once
+	// (ConcurrentEmit), so each call takes its own class cache and kept
+	// entries; fn, the pool's delivery, copies each batch on the goroutine
+	// that hands it over.
+	buffers := sync.Pool{New: func() any { return &walkBuffer{classes: map[string][]byte{}} }}
+	request := listing.WalkRequest{Prefix: prefix, Workers: workers, ConcurrentEmit: true}
 	summary, err := objects.walker.Walk(ctx, request, func(walked listing.WalkBatch) error {
+		buffer := buffers.Get().(*walkBuffer)
+		defer buffers.Put(buffer)
 		entries := walked.Entries
 		if objects.bounds != nil {
-			kept = objects.bounds.Keep(entries, kept[:0])
-			entries = kept
+			buffer.kept = objects.bounds.Keep(entries, buffer.kept[:0])
+			entries = buffer.kept
 		}
-		batch := entryBatch{lengths: objects.lengths, entries: entries, classes: classes, bounds: objects.bounds, live: objects.live, partialIdentity: objects.partialIdentity}
+		batch := entryBatch{lengths: objects.lengths, entries: entries, classes: buffer.classes, bounds: objects.bounds, live: objects.live, partialIdentity: objects.partialIdentity}
 		if err := batch.check(); err != nil {
 			// Record the failure before the walker can release any held counts.
 			if fail, ok := ctx.Value(walkFailureKey{}).(context.CancelCauseFunc); ok {

@@ -14,10 +14,12 @@ import (
 // tally, as serial counting would assign them: the nth batch handed over
 // goes to tally n mod tallies, and each tally counts its batches in the
 // order they were handed over. What a tally's limits drop therefore does
-// not depend on the goroutines' schedule. A scanner lends each batch only
-// until its callback returns, so deliver copies it into one of a bounded
-// set of owned batches; once every owned batch is taken, deliver waits,
-// which is the walk's backpressure.
+// not depend on the counting goroutines' schedule. A scanner lends each
+// batch only until its callback returns, so deliver copies it into one of
+// a bounded set of owned batches; once every owned batch is taken, deliver
+// waits, which is the walk's backpressure. deliver is safe for concurrent
+// use: a walk that hands batches over from several goroutines copies them
+// on those goroutines at once.
 //
 // The first failure, of a count, of the walk or the caller's cancellation,
 // is the pool's cause. It cancels the walk, the batches not yet counted are

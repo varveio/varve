@@ -6,6 +6,7 @@ package usage
 import (
 	"bytes"
 	"context"
+	"sync"
 
 	"github.com/varveio/swath/reader/listing"
 )
@@ -25,11 +26,15 @@ type BoundsLister interface {
 // Bounds keeps boundary rows and zeros verified foreign allocations.
 // A parallel walk can see descendants before the directory that excludes
 // them. Settle checks for those descendants and requests a rescan if needed.
-// Keep is called from one goroutine.
+// Keep can be called from several goroutines at once, as a walk hands
+// batches over; Enter and Settle run while no Keep does.
 type Bounds struct {
-	pager   BoundsLister
-	root    *uint64
-	cut     map[string]struct{}
+	pager BoundsLister
+	root  *uint64
+	cut   map[string]struct{}
+
+	// mu guards checked and found, which Keep adds to.
+	mu      sync.Mutex
 	checked map[string]struct{}
 	found   [][]byte
 }
@@ -74,6 +79,8 @@ func (bounds *Bounds) Enter(ctx context.Context, scope []byte) (bool, error) {
 // those not below a place the count stops at. It notes each directory it
 // has yet to ask about.
 func (bounds *Bounds) Keep(entries, kept []listing.Entry) []listing.Entry {
+	bounds.mu.Lock()
+	defer bounds.mu.Unlock()
 	for _, entry := range entries {
 		if bounds.below(entry.Key) {
 			continue
