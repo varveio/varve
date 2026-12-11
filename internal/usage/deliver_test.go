@@ -591,9 +591,9 @@ func checkWalkValidationFailureDuringUnwind(t *testing.T, wrap func(Scanner) Sca
 
 // concurrentWalker hands its entries over as lendingWalker does, in
 // shares that goroutines hand over at once when the walk asks for
-// ConcurrentEmit, each lending from buffers of its own. The first
-// handover waits for a second one to begin, so a walk whose emit is never
-// called concurrently fails the test instead of passing serially.
+// ConcurrentEmit, each lending from buffers of its own. The first share
+// waits for a second to reach emit, so the shares overlap instead of
+// finishing one after another.
 type concurrentWalker struct {
 	t       *testing.T
 	entries []listing.Entry
@@ -642,9 +642,10 @@ func (walker concurrentWalker) Walk(ctx context.Context, request listing.WalkReq
 
 // TestConcurrentHandoverMatchesSerial computes the same reports of a
 // Bucket, and of a Filesystem listing with directories on another device
-// in every share of the walk, whether the walk hands its batches over from one goroutine or
-// from several at once: each handover keeps its own class cache and kept
-// entries, and Bounds takes them from several goroutines.
+// in every share of the walk, whether the walk hands its batches over
+// from one goroutine or from several at once: each handover keeps its own
+// class cache and kept entries, and Bounds takes them from several
+// goroutines.
 func TestConcurrentHandoverMatchesSerial(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(8))
 	request := Request{
@@ -706,11 +707,15 @@ func TestBatchPoolReusesOwnedBatches(t *testing.T) {
 	if raceEnabled {
 		t.Skip("sync.Pool drops items at random in race builds")
 	}
+	// Two collections empty the pool of what earlier tests left there.
+	runtime.GC()
+	runtime.GC()
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	entries := sampleEntries(false)
 	batch := entryBatch{entries: entries, classes: map[string][]byte{}}
 	scan := func() {
-		pool := startBatchPool(t.Context(), 4, func(int, Batch) error { return nil })
+		// Two tallies take eight owned batches, and the scan fills each.
+		pool := startBatchPool(t.Context(), 2, func(int, Batch) error { return nil })
 		for range 8 {
 			if err := pool.deliver(batch); err != nil {
 				t.Fatal(err)

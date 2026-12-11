@@ -33,10 +33,10 @@ var errRescan = errors.New("usage: count the scope again")
 // over in the order its readers finish them, so where a tally drops data
 // at a limit, what it drops can vary from one scan to the next. The names
 // of hard-linked files are held back and counted after the merge in key
-// order (linkedNames), so the smallest
-// name of a file is the one each figure counts, as in a refresh, whatever
-// order the readers hand them over in. The first failure stops the scan; a
-// scanner that asks for it counts the scope again with fresh tallies.
+// order (linkedNames), so the smallest name of a file is the one each
+// figure counts, as in a refresh, whatever order the readers hand them
+// over in. The first failure stops the scan; a scanner that asks for it
+// counts the scope again with fresh tallies.
 //
 // DuckDB: read_parquet and the WHERE clause in the view; the engine schedules
 // the work itself.
