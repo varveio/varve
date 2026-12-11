@@ -28,11 +28,12 @@ var errRescan = errors.New("usage: count the scope again")
 // hands over from up to GOMAXPROCS readers, into GOMAXPROCS tallies at
 // once, and merges the tallies. Each tally counts the batches serial
 // counting would give it in the order they were handed over (batchPool),
-// so for a walk that hands them over from one goroutine the merged figures
-// do not depend on the schedule. A walk that hands them over from several
-// goroutines at once (an inventory's) hands them over in no fixed order,
-// so where a tally drops data at a limit, what it drops can vary. The names of hard-linked files are held back and
-// counted after the merge in key order (linkedNames), so the smallest
+// so for a walk that hands them over in a fixed order (one reader) the
+// merged figures do not depend on the schedule. A parallel walk hands them
+// over in the order its readers finish them, so where a tally drops data
+// at a limit, what it drops can vary from one scan to the next. The names
+// of hard-linked files are held back and counted after the merge in key
+// order (linkedNames), so the smallest
 // name of a file is the one each figure counts, as in a refresh, whatever
 // order the readers hand them over in. The first failure stops the scan; a
 // scanner that asks for it counts the scope again with fresh tallies.

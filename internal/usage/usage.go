@@ -215,8 +215,8 @@ func (objects walkedObjects) ScanBatches(ctx context.Context, prefix []byte, wor
 		}
 	}
 
-	// A walker that can hands batches from several goroutines at once
-	// (ConcurrentEmit), so each call takes its own class cache and kept
+	// A walker that supports it hands batches over from several goroutines
+	// at once (ConcurrentEmit), so each call takes its own class cache and kept
 	// entries; fn, the pool's delivery, copies each batch on the goroutine
 	// that hands it over.
 	buffers := sync.Pool{New: func() any { return &walkBuffer{classes: map[string][]byte{}} }}
@@ -343,8 +343,10 @@ func (batch entryBatch) StorageClass(i int) ([]byte, bool) {
 
 	label, ok := batch.classes[*class]
 	if !ok {
+		// The walk's class is valid only during its batch; the cache
+		// outlives it.
 		label = []byte(*class)
-		batch.classes[*class] = label
+		batch.classes[string(label)] = label
 	}
 	return label, true
 }

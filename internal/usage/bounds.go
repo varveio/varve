@@ -77,10 +77,8 @@ func (bounds *Bounds) Enter(ctx context.Context, scope []byte) (bool, error) {
 
 // Keep returns the entries a refresh's walk would reach, appended to kept:
 // those not below a place the count stops at. It notes each directory it
-// has yet to ask about.
+// has yet to ask about, locking only for those.
 func (bounds *Bounds) Keep(entries, kept []listing.Entry) []listing.Entry {
-	bounds.mu.Lock()
-	defer bounds.mu.Unlock()
 	for _, entry := range entries {
 		if bounds.below(entry.Key) {
 			continue
@@ -90,13 +88,20 @@ func (bounds *Bounds) Keep(entries, kept []listing.Entry) []listing.Entry {
 		}
 		kept = append(kept, entry)
 		if entry.Kind == listing.KindDir && !sameDevice(entry.Device, bounds.root) {
-			if _, known := bounds.checked[string(entry.Key)]; !known {
-				bounds.checked[string(entry.Key)] = struct{}{}
-				bounds.found = append(bounds.found, bytes.Clone(entry.Key))
-			}
+			bounds.note(entry.Key)
 		}
 	}
 	return kept
+}
+
+// note adds a directory to ask about, unless it has been asked about.
+func (bounds *Bounds) note(key []byte) {
+	bounds.mu.Lock()
+	defer bounds.mu.Unlock()
+	if _, known := bounds.checked[string(key)]; !known {
+		bounds.checked[string(key)] = struct{}{}
+		bounds.found = append(bounds.found, bytes.Clone(key))
+	}
 }
 
 // NestedMount reports a directory verified to be on a different device.

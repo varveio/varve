@@ -614,6 +614,7 @@ func (walker concurrentWalker) Walk(ctx context.Context, request listing.WalkReq
 		}
 		select {
 		case <-together:
+		case <-ctx.Done():
 		case <-time.After(10 * time.Second):
 			walker.t.Error("no second batch was handed over while the first was held")
 		}
@@ -640,10 +641,10 @@ func (walker concurrentWalker) Walk(ctx context.Context, request listing.WalkReq
 }
 
 // TestConcurrentHandoverMatchesSerial computes the same reports of a
-// Bucket, and of a Filesystem listing whose bounds note directories on
-// another device, whether the walk hands its batches over from one
-// goroutine or from several at once: each handover keeps its own class
-// cache and kept entries, and Bounds takes them from several goroutines.
+// Bucket, and of a Filesystem listing with directories on another device
+// in every share of the walk, whether the walk hands its batches over from one goroutine or
+// from several at once: each handover keeps its own class cache and kept
+// entries, and Bounds takes them from several goroutines.
 func TestConcurrentHandoverMatchesSerial(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(8))
 	request := Request{
@@ -665,6 +666,20 @@ func TestConcurrentHandoverMatchesSerial(t *testing.T) {
 		}},
 	} {
 		entries := sampleEntries(test.fs)
+		if test.fs {
+			// The directories are on the listing's device, but for the
+			// mounts p5/ and each pN/q4/, which Bounds cuts out with what
+			// lies under them: eight, as p5/q4/ is under p5/.
+			foreign := uint64(10)
+			for index := range entries {
+				switch key := string(entries[index].Key); {
+				case key == "p5/" || strings.HasSuffix(key, "/q4/"):
+					entries[index].Device = &foreign
+				case entries[index].Kind == listing.KindDir:
+					entries[index].Device = &device
+				}
+			}
+		}
 		compute := func(walker Walker) Result {
 			t.Helper()
 			result, err := Compute(t.Context(), Run{Objects: test.scanner(entries, walker), ID: "run", PublishedAt: published}, request)
@@ -675,6 +690,9 @@ func TestConcurrentHandoverMatchesSerial(t *testing.T) {
 		}
 
 		serial := compute(lendingWalker{entries: entries, failAt: -1})
+		if serial.Total.Objects == 0 || test.fs && serial.NestedMountCount != 8 {
+			t.Fatalf("%s: %d objects, %d nested mounts; want some objects, and 8 mounts in the filesystem", test.name, serial.Total.Objects, serial.NestedMountCount)
+		}
 		concurrent := compute(concurrentWalker{t: t, entries: entries, shares: 4})
 		if !reflect.DeepEqual(serial, concurrent) {
 			t.Fatalf("%s: serial\n%+v\nconcurrent\n%+v", test.name, serial, concurrent)

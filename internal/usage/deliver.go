@@ -14,8 +14,10 @@ import (
 // batchPool counts the batches a scan hands over on one goroutine per
 // tally, as serial counting would assign them: the nth batch handed over
 // goes to tally n mod tallies, and each tally counts its batches in the
-// order they were handed over. What a tally's limits drop therefore does
-// not depend on the counting goroutines' schedule. A scanner lends each
+// order they were handed over: what a tally's limits drop depends on that
+// order alone, not on the counting goroutines' schedule. Batches handed
+// over from several goroutines at once have no order, and may reach a
+// tally in either order of their numbers. A scanner lends each
 // batch only until its callback returns, so deliver copies it into one of
 // a bounded set of owned batches; once every owned batch is taken, deliver
 // waits, which is the walk's backpressure. deliver is safe for concurrent
