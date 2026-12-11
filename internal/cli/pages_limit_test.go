@@ -35,7 +35,7 @@ func TestAllHasNoLimitOverTheWalk(t *testing.T) {
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			second := false
-			connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+			connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 				client, err := apiclient.Local(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
 					if deadline, ok := r.Context().Deadline(); ok {

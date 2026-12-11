@@ -69,9 +69,17 @@ updates Varve's corresponding folder tags in the same transaction.
 Check the application ID (`0x56525631`) and supported schema version before writing an
 existing record. Goose records the migration version in `goose_db_version`. An open
 that is not read-only applies the migrations an older record lacks, under the
-migration lock, each in one transaction, and says so on standard error. Refuse a
-newer version, and in a read-only open any other version. Preserve the existing
-file on refusal.
+migration lock, and the command reports the upgrade. Refuse a newer version, and
+in a read-only open any other version. Preserve the existing file on refusal.
+
+A migration marked `NO TRANSACTION` commits its changes in one transaction of its
+own, and goose writes the version row after that commit. A crash between the two
+leaves an upgraded record that still says the old version, and the next open
+applies the migration again, which is why each migration must be safe to apply
+again.
+
+A server of an earlier release still running on the record fails once the record
+is upgraded, so stop it before the first open of the new release.
 
 Use the adapter's fixed UTC text format so timestamp comparisons retain subsecond
 order. [Schema checks](../../internal/sqlite/open_schema.go) ·

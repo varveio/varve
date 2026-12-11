@@ -77,11 +77,11 @@ func TestMigrationTwoRespellsInventoryStatuses(t *testing.T) {
 		t.Errorf("inventories after migration =\n%q\nwant\n%q", got, want)
 	}
 	wantTags := []string{
-		"3 folder varve.inventory_status canceling",
-		"6 folder team cancelled",
-		"6 folder varve.inventory_status canceled",
+		"3 folder varve.inventory_status 'canceling'",
+		"6 folder team 'cancelled'",
+		"6 folder varve.inventory_status 'canceled'",
 	}
-	if got := queryLines(t, db, "SELECT storage_pk || ' ' || path || ' ' || key || ' ' || value FROM path_tags ORDER BY storage_pk, key"); !slices.Equal(got, wantTags) {
+	if got := queryLines(t, db, "SELECT storage_pk || ' ' || path || ' ' || key || ' ' || quote(value) FROM path_tags ORDER BY storage_pk, key"); !slices.Equal(got, wantTags) {
 		t.Errorf("tags after migration = %q, want %q", got, wantTags)
 	}
 	assertPragma(t, db, "foreign_keys", "1")

@@ -63,7 +63,7 @@ func TestDuTarget(t *testing.T) {
 
 	home := service.Home(filepath.Join(t.TempDir(), "home"))
 	connect := func(open func(context.Context, service.Home, string) (server.Backend, func() error, error)) cli.Connect {
-		return func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+		return func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 			backend, closeRecord, err := open(ctx, home, "test")
 			if err != nil {
 				return nil, nil, err
@@ -219,7 +219,7 @@ func TestDuTarget(t *testing.T) {
 			}
 		}
 
-		client, closeRecord, err := connect(service.OpenReadBackend)(t.Context())
+		client, closeRecord, err := connect(service.OpenReadBackend)(t.Context(), func(string) {})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -328,7 +328,7 @@ func TestDuTarget(t *testing.T) {
 			t.Fatalf("-o tsv: exit %d, stdout %q", status, stdout)
 		}
 
-		client, closeRecord, err := connect(service.OpenReadBackend)(t.Context())
+		client, closeRecord, err := connect(service.OpenReadBackend)(t.Context(), func(string) {})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -19,15 +19,15 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// TestFreshRecordIsVersionTwo opens a new record and finds it at schema
-// version 2, stamped with Varve's application ID, without the machine slug
+// TestFreshRecordIsAtLatestVersion opens a new record and finds it at the
+// latest schema version, stamped with Varve's application ID, without the machine slug
 // or the seven inventory fields no writer sets, with the counts of what a
 // subtree's and a result's sums leave out, and with registered paths, their
 // tags and attributes in paths, path_tags and path_attributes, each
 // registration keyed by its own registration_pk.
-func TestFreshRecordIsVersionTwo(t *testing.T) {
+func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	path := freshRecord(t)
-	assertSchemaVersion(t, path, 2)
+	assertSchemaVersion(t, path, latestSchemaVersion)
 
 	store, err := Open(context.Background(), path)
 	if err != nil {

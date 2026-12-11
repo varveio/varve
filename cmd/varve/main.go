@@ -25,7 +25,6 @@ import (
 	"github.com/varveio/varve/internal/loopback"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
-	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/swathlist"
 	browserui "github.com/varveio/varve/internal/ui"
 )
@@ -39,10 +38,6 @@ var (
 func main() {
 	if swathlist.IsChild(os.Args[1:]) {
 		os.Exit(swathlist.RunChild(os.Stdin, os.Stdout, os.Stderr))
-	}
-
-	sqlite.RecordUpgraded = func(from, to int64) {
-		fmt.Fprintf(os.Stderr, "varve: record upgraded from schema %d to %d\n", from, to)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -83,6 +78,9 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 	record, err := openServer(ctx, home, options.ReadOnly, nil)
 	if err != nil {
 		return err
+	}
+	if from, to, ok := record.Upgraded(); ok {
+		fmt.Fprintf(stderr, "varve: %s\n", upgradedSentence(from, to))
 	}
 
 	if verbose {
@@ -130,6 +128,9 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	record, err := openServer(ctx, home, options.ReadOnly, options.Logger)
 	if err != nil {
 		return newLocalStartupError("open local database", err)
+	}
+	if from, to, ok := record.Upgraded(); ok {
+		fmt.Fprintf(options.Stderr, "varve: %s\n", upgradedSentence(from, to))
 	}
 
 	serveErr := runBoundListeners(ctx, record, home, options.ReadOnly, socketPath, listenConfig, options.Stderr)

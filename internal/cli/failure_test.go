@@ -44,7 +44,7 @@ func TestRegisterUnwritableRecordFolder(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
 	folder := filepath.Join(parent, ".varveio", "db")
-	connect := func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	connect := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		store, err := sqlite.Open(ctx, filepath.Join(folder, "varve.db"))
 		if err == nil {
 			_ = store.Close()
@@ -67,11 +67,36 @@ func TestRegisterUnwritableRecordFolder(t *testing.T) {
 	}
 }
 
+// TestConnectNoteIsANote checks that a sentence the connection notes, such
+// as an upgrade of the record, is written as a note in a human format and
+// left out of JSON.
+func TestConnectNoteIsANote(t *testing.T) {
+	connect := func(_ context.Context, note func(string)) (*apiv1.ClientWithResponses, func() error, error) {
+		note("record upgraded from schema 1 to 2")
+		return nil, nil, errors.New("connection refused")
+	}
+
+	t.Setenv("VARVE_ENDPOINT", "")
+	for _, c := range []struct {
+		args []string
+		note bool
+	}{
+		{[]string{"status"}, true},
+		{[]string{"status", "-o", "json"}, false},
+	} {
+		var stdout, stderr bytes.Buffer
+		Run(t.Context(), New(connect, connect, &stdout, &stderr, BuildInfo{}, Runners{}), c.args)
+		if got := strings.HasPrefix(stderr.String(), "note: record upgraded from schema 1 to 2\n"); got != c.note {
+			t.Errorf("%q: stderr %q, want the note %t", c.args, stderr.String(), c.note)
+		}
+	}
+}
+
 // TestHomeFolderPermission reports a home folder that cannot be inspected,
 // which fails before SQLite opens, as a record that cannot be reached.
 func TestHomeFolderPermission(t *testing.T) {
 	folder := filepath.Join(t.TempDir(), ".varveio")
-	connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		return nil, nil, &fs.PathError{Op: "stat", Path: folder, Err: fs.ErrPermission}
 	}
 
@@ -97,7 +122,7 @@ func TestEmptyRecordTemporaryFolderPermission(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(temporary, 0o700) })
 	home := service.Home(filepath.Join(work, "fresh"))
-	connect := func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	connect := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		_, closeRecord, err := service.OpenReadBackend(ctx, home, "")
 		if err == nil {
 			_ = closeRecord()

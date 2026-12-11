@@ -378,7 +378,7 @@ func runVersionCLI(t *testing.T, record versionedRecord, args ...string) (int, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		return client, func() error { return nil }, nil
 	}
 	var stdout, stderr bytes.Buffer

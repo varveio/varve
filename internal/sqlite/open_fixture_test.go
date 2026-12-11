@@ -5,9 +5,9 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -23,25 +23,34 @@ func TestOpenRefusesPreReleaseFixture(t *testing.T) {
 	}, "carries application ID 1448236613, not varve's")
 }
 
-// TestOpenRefusesVersionThree checks the version boundary with the current
-// application ID.
-func TestOpenRefusesVersionThree(t *testing.T) {
+// TestOpenRefusesANewerVersion checks the version boundary with the
+// current application ID.
+func TestOpenRefusesANewerVersion(t *testing.T) {
 	assertOpenRefusesUnchanged(t, func(t *testing.T) string {
 		path := freshRecord(t)
 		db := rawDatabase(t, path)
 		execAll(t, db, "PRAGMA journal_mode = DELETE")
-		execAll(t, db, "INSERT INTO goose_db_version (version_id, is_applied) VALUES (3, 1)")
+		execAll(t, db, fmt.Sprintf("INSERT INTO goose_db_version (version_id, is_applied) VALUES (%d, 1)", latestSchemaVersion+1))
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
 		return path
-	}, "schema version 3 is newer than supported version 2")
+	}, fmt.Sprintf("schema version %d is newer than supported version %d", latestSchemaVersion+1, latestSchemaVersion))
 }
 
+// assertOpenRefusesUnchanged checks that every open refuses the record
+// that record makes as unavailable, with a message containing refusal,
+// and leaves its files byte-identical.
 func assertOpenRefusesUnchanged(t *testing.T, record func(*testing.T) string, refusal string) {
 	t.Helper()
 
-	opens := append(recordOpens, recordOpen{name: "OpenExisting", open: OpenExisting})
+	opens := append(recordOpens,
+		recordOpen{name: "OpenExisting", open: OpenExisting},
+		recordOpen{name: "OpenReadOnly", open: func(ctx context.Context, path string) (*Store, error) {
+			store, _, err := OpenReadOnly(ctx, path)
+			return store, err
+		}},
+	)
 	for _, opening := range opens {
 		t.Run(opening.name, func(t *testing.T) {
 			path := record(t)
@@ -49,13 +58,11 @@ func assertOpenRefusesUnchanged(t *testing.T, record func(*testing.T) string, re
 
 			store, err := opening.open(context.Background(), path)
 			if store != nil {
-				defer store.Close()
+				store.Close()
+				t.Error("open returned a store, want a refusal")
 			}
-			if err == nil || store != nil || !strings.Contains(err.Error(), refusal) {
-				t.Errorf("open = (%v, %v), want refusal containing %q", store, err, refusal)
-			}
-
 			requireFilesUnchanged(t, "refusal", before)
+			wantUnavailable(t, err, refusal)
 		})
 	}
 }

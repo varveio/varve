@@ -34,12 +34,16 @@ type Store struct {
 	// connection. versionMu guards it.
 	versionMu sync.Mutex
 	version   *sql.Conn
+
+	// upgradedFrom is the schema version the open found the record at
+	// before it upgraded it in place, 0 when it upgraded none (Upgraded).
+	upgradedFrom int64
 }
 
 // Open creates the private application directory and opens the database,
 // creating its schema when it has none and upgrading in place one at an
 // older schema version, under the migration lock. A database at a newer
-// schema version is refused.
+// schema version is refused. Upgraded reports an upgrade.
 func Open(ctx context.Context, path string) (*Store, error) {
 	store, err := openWritable(ctx, path)
 	return store, classifyRecordError(err, path)
@@ -78,7 +82,8 @@ func openWritable(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := requireValidatedRecord(ctx, db, path, validated); err != nil {
+	version, err := requireValidatedRecord(ctx, db, path, validated)
+	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	if err := enableWAL(ctx, db); err != nil {
@@ -90,7 +95,7 @@ func openWritable(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 
-	return newStore(ctx, db)
+	return migratedStore(ctx, db, version)
 }
 
 // validateReadAndClose validates the record at path and closes that
@@ -131,13 +136,13 @@ var recordValidated func(path string)
 // process puts at the path after the validation is refused before anything
 // writes through db. A database moved in just before the open, with the
 // validated file moved back just after it, is still refused by what db
-// reads, unless it is one validation would accept at the path anyway.
-func requireValidatedRecord(ctx context.Context, db *sql.DB, path string, validated os.FileInfo) error {
+// reads, unless it is one validation would accept at the path anyway. It
+// returns the schema version db reads.
+func requireValidatedRecord(ctx context.Context, db *sql.DB, path string, validated os.FileInfo) (int64, error) {
 	if err := requireSameRecord(path, validated); err != nil {
-		return err
+		return 0, err
 	}
-	_, err := validateSchemaVersion(ctx, db, path)
-	return err
+	return validateSchemaVersion(ctx, db, path)
 }
 
 // requireSameRecord refuses the record at path unless it is the file
@@ -172,7 +177,7 @@ func enableWAL(ctx context.Context, db *sql.DB) error {
 // OpenRead opens an existing database, creating the schema of one that has
 // none, or upgrading one at an older schema version, under the migration
 // lock before serving reads, as Open does. A missing database is not
-// created.
+// created. Upgraded reports an upgrade.
 func OpenRead(ctx context.Context, path string) (*Store, bool, error) {
 	store, exists, err := openRead(ctx, path)
 	return store, exists, classifyRecordError(err, path)
@@ -240,8 +245,8 @@ func openReadOnly(ctx context.Context, path string) (*Store, bool, error) {
 		message := fmt.Sprintf("database %s holds no record yet: no open has finished it, and a read-only server finishes none. Open it once without --read-only", path)
 		return nil, true, errors.Join(apierr.New(apierr.CodeUnavailable, message, nil), db.Close())
 	}
-	if version != latestSchemaVersion {
-		message := fmt.Sprintf("database %s is at schema version %d, from an earlier Varve, and a read-only server reads only version %d and upgrades none. Run a varve command without --read-only once, such as varve status, to upgrade it", path, version, latestSchemaVersion)
+	if version < latestSchemaVersion {
+		message := fmt.Sprintf("database %s was written by an earlier Varve, at schema version %d, and a read-only server upgrades no record. Run varve status once, or varve serve without --read-only, to upgrade it", path, version)
 		return nil, true, errors.Join(apierr.New(apierr.CodeUnavailable, message, nil), db.Close())
 	}
 
@@ -304,6 +309,17 @@ func (store *Store) DataVersion(ctx context.Context) (int64, error) {
 	return version, err
 }
 
+// Upgraded reports the schema version the open found the record at and
+// the version it upgraded the record to in place. ok is false when the
+// open upgraded no record: it created the record, or found it at the
+// latest version.
+func (store *Store) Upgraded() (from, to int64, ok bool) {
+	if store.upgradedFrom == 0 {
+		return 0, 0, false
+	}
+	return store.upgradedFrom, latestSchemaVersion, true
+}
+
 func newStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	children, err := childsqlc.Prepare(ctx, db)
 	if err != nil {
@@ -312,6 +328,17 @@ func newStore(ctx context.Context, db *sql.DB) (*Store, error) {
 	}
 
 	return &Store{db: db, children: children}, nil
+}
+
+// migratedStore is newStore for a record an open has migrated, having read
+// it at schema version from: one older than the latest, but not 0, which
+// a new record reads, is an upgrade (Upgraded).
+func migratedStore(ctx context.Context, db *sql.DB, from int64) (*Store, error) {
+	store, err := newStore(ctx, db)
+	if err == nil && from != 0 && from < latestSchemaVersion {
+		store.upgradedFrom = from
+	}
+	return store, err
 }
 
 // openReadAfterMigrationLock checks again after the caller has acquired the
@@ -346,15 +373,19 @@ func openReadAfterMigrationLock(ctx context.Context, path string) (*Store, bool,
 		return nil, true, fmt.Errorf("close migrated database: %w", err)
 	}
 
-	db, exists, _, err = openValidatedRead(ctx, path)
+	var migrated int64
+	db, exists, migrated, err = openValidatedRead(ctx, path)
 	if err != nil {
 		return nil, exists, err
 	}
 	if !exists {
 		return nil, false, nil
 	}
+	if migrated != latestSchemaVersion {
+		return nil, true, errors.Join(replacedRecordError(path), db.Close())
+	}
 
-	store, err := newStore(ctx, db)
+	store, err := migratedStore(ctx, db, version)
 	return store, true, err
 }
 

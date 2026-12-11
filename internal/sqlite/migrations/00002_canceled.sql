@@ -1,14 +1,19 @@
 -- +goose Up
 -- +goose NO TRANSACTION
 
--- Inventory statuses take the American spelling: cancelling becomes
--- canceling and cancelled becomes canceled, in the inventories and in the
--- varve.inventory_status tag of their folders. SQLite cannot change a
--- CHECK constraint in place, so the table is rebuilt as SQLite documents
--- it. Foreign keys are off for the rebuild, outside its transaction,
--- because storage_resources refers to the table being dropped. The copy
--- keeps every row and key, so those references hold once the new table
--- takes the name.
+-- Inventory statuses take the American spelling: `cancelling` becomes
+-- canceling and `cancelled` becomes canceled, in the inventories and in
+-- the varve.inventory_status tag of their folders. SQLite cannot change a
+-- CHECK constraint in place, so the table is rebuilt: created anew, filled
+-- from the old table, which is dropped, and renamed. Foreign keys are off
+-- for the rebuild, outside its transaction, because storage_resources
+-- refers to the table being dropped. The copy keeps every row and key, so
+-- those references hold once the new table takes the name.
+--
+-- The migration is safe to apply again. Goose writes the version row only
+-- after its COMMIT, so a process that stops between the two leaves the
+-- record rebuilt but at version 1, and the next open rebuilds it once more
+-- to the same rows.
 
 PRAGMA foreign_keys = OFF;
 
@@ -262,7 +267,8 @@ UPDATE path_tags
 SET
   value = CASE value
     WHEN 'cancelling' THEN 'canceling'
-    ELSE 'canceled'
+    WHEN 'cancelled' THEN 'canceled'
+    ELSE value
   END
 WHERE key = 'varve.inventory_status'
   AND value IN ('cancelling', 'cancelled');

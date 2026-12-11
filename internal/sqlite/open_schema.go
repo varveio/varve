@@ -30,15 +30,13 @@ const versionTable = "goose_db_version"
 // file header: VRV1 in big-endian order.
 const varveApplicationID = 0x56525631
 
-// RecordUpgraded, when set, is called once a record at an older schema
-// version has been upgraded in place, with the version it was at and the
-// version it is at now. It is not called for a record an open creates. The
-// command sets it to say so on standard error.
-var RecordUpgraded func(from, to int64)
-
-// migrate applies the migrations the database has not applied, each in
-// its own transaction, and reports an upgrade of an existing record
-// (RecordUpgraded).
+// migrate applies the migrations the database has not applied, each on
+// the one connection goose holds for the run, so the pragmas, BEGIN and
+// COMMIT of a NO TRANSACTION migration share a connection. Goose writes a
+// migration's version row in the transaction that applies it, except for
+// a NO TRANSACTION migration, which commits its own transaction before
+// goose writes the row: such a migration must be safe to apply again. The
+// caller closes db when migrate fails.
 func migrate(ctx context.Context, db *sql.DB) error {
 	migrationFiles, err := fs.Sub(migrations, "migrations")
 	if err != nil {
@@ -48,13 +46,8 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("create migration provider: %w", err)
 	}
-	applied, err := provider.Up(ctx)
-	if err != nil {
+	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("migrate database: %w", err)
-	}
-
-	if len(applied) > 0 && applied[0].Source.Version > 1 && RecordUpgraded != nil {
-		RecordUpgraded(applied[0].Source.Version-1, applied[len(applied)-1].Source.Version)
 	}
 	return nil
 }

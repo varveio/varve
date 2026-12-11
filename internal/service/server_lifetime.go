@@ -52,6 +52,12 @@ func OpenServer(ctx context.Context, home Home, version string, logger *slog.Log
 	}, nil
 }
 
+// Upgraded reports the schema versions the open upgraded the record
+// between, as sqlite.Store.Upgraded does.
+func (selected *Server) Upgraded() (from, to int64, ok bool) {
+	return selected.backend.Store.Upgraded()
+}
+
 // Handler is the v1 API over the record, logging to the default logger
 // (NewServerHandler).
 func (selected *Server) Handler() http.Handler {
@@ -84,7 +90,7 @@ func (selected *Server) Close() error {
 }
 
 // startOwnFolders runs register in the background under its own
-// cancellable context. stop cancels it and returns once it has returned.
+// cancelable context. stop cancels it and returns once it has returned.
 func startOwnFolders(ctx context.Context, register func(context.Context)) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})

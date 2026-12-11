@@ -111,7 +111,7 @@ func TestEmptyServerFlagIsRefused(t *testing.T) {
 		},
 	} {
 		opened := false
-		connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+		connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 			opened = true
 			return nil, nil, errors.New("no record in this test")
 		}

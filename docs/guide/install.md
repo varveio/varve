@@ -84,6 +84,10 @@ if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $want) { thr
 
 ## Check it worked
 
+If an earlier release wrote your record, the first command of this release, other than a read-only server, upgrades the record in place.
+Earlier releases cannot open it after that, so [back up the record](backup.md) first if you might go back.
+Stop any `varve ui` or `varve serve` of the earlier release before you run this one, since that server fails once the record is upgraded.
+
 Check the build you are running and which record it opened.
 
 <!-- example: seed=empty -->
@@ -102,7 +106,6 @@ To see this machine's disks, run varve machine mounts.
 ```
 
 Compare the version with the latest tag on the releases page. A new record shows zero counts.
-The first command of a newer release that opens a record an earlier release wrote upgrades it in place and says so. The earlier release cannot open it after that, so [back it up](backup.md) first if you may go back.
 See the [version reference](../reference/cli/version.md)
 and the [status reference](../reference/cli/status.md).
 

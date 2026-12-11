@@ -18,7 +18,7 @@ import (
 // It is a list of the ones seen, not a dictionary: add a word when one gets through.
 var british = regexp.MustCompile(`(?i)\b(?:` +
 	`(?:colou|behaviou|favou|honou|neighbou|flavou|labou)r\w*|` +
-	`(?:label|model|travel|total|dial|signal|marshal)l(?:ed|ing)|` +
+	`(?:cancel|label|model|travel|total|dial|signal|marshal)l(?:ed|ing)|` +
 	`(?:recogn|summar|organ|normal|initial|serial|capital|parenthes|synchron|optim|custom|author|categor|priorit|standard|general|visual|final|util|material|sanit|canonical|character|minim|maxim)is(?:e[sd]?|ing|ations?)|` +
 	`analys(?:e|ed|ing)|practis(?:ed|ing)|catalogue[sd]?|artefacts?|cent(?:re[sd]?|ring)|grey|licences?|` +
 	`judgement|whilst|amongst|learnt|(?:mis)?spelt` +
@@ -28,6 +28,9 @@ var british = regexp.MustCompile(`(?i)\b(?:` +
 var britishAllowed = []string{
 	"--colour",        // the example of a flag Varve does not have
 	"aria-labelledby", // the HTML attribute
+	// The inventory statuses a version 1 record stores, quoted as values,
+	// which migration 2 respells.
+	"'cancelled'", "'cancelling'", `"cancelled"`, `"cancelling"`, "`cancelled`", "`cancelling`",
 }
 
 // TestAmericanSpelling fails on a British spelling in Varve's own text: the

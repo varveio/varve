@@ -205,7 +205,7 @@ func TestPlainHTTPEndpointNoteOnCredentialedUse(t *testing.T) {
 // each one's stdout, stderr and exit status.
 func noteSession(t *testing.T, home service.Home) func(args ...string) (string, string, int) {
 	connect := func(open func(context.Context, service.Home, string) (server.Backend, func() error, error)) cli.Connect {
-		return func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+		return func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 			backend, closeRecord, err := open(ctx, home, "test")
 			if err != nil {
 				return nil, nil, err
