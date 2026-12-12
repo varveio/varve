@@ -55,7 +55,8 @@ func TestInventorySummaryMatchesItsScan(t *testing.T) {
 			}
 			registrations = append(registrations, usage.Registration{Path: string(entry.Key), Description: "top"})
 		}
-		registrations = append(registrations, usage.Registration{Path: ""}, usage.Registration{Path: "deep/one/"}, usage.Registration{Path: "deep/one/two/file.txt"})
+		registrations = append(registrations, usage.Registration{Path: ""}, usage.Registration{Path: "deep/one/"}, usage.Registration{Path: "deep/one/two/file.txt"},
+			usage.Registration{Path: "bad\x00key"}, usage.Registration{Path: "deep/\x00/"})
 		minimums := map[string]int64{"STANDARD_IA": 128 << 10, "GLACIER": 40 << 10, "STANDARD": 0, "": 7}
 		for _, scope := range scopes {
 			for _, request := range []usage.Request{

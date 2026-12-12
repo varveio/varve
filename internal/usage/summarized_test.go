@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,8 +40,9 @@ func (run *memorySummaries) Page(_ context.Context, request listing.PageRequest)
 		rest := key[len(request.Prefix):]
 		switch slash := bytes.IndexByte(rest, '/'); {
 		case len(rest) == 0:
-			self := listing.Entry{Key: key, Kind: listing.KindObject}
-			page.Self = &self
+			if request.Token == "" {
+				page.Self = &listing.Entry{Key: key, Kind: listing.KindObject}
+			}
 		case slash >= 0:
 			child := key[:len(request.Prefix)+slash+1]
 			if n := len(level); n == 0 || !bytes.Equal(level[n-1].Key, child) {
@@ -88,6 +90,20 @@ func (run *memorySummaries) Summarize(_ context.Context, targets []listing.Targe
 			groups[name] = append(groups[name], item)
 		}
 		summary.Totals = totalsOf(counted)
+		// Swath orders groups by class, none first, then by band.
+		slices.SortFunc(order, func(a, b string) int {
+			left, right := groups[a][0], groups[b][0]
+			if (left.StorageClass == nil) != (right.StorageClass == nil) {
+				if left.StorageClass == nil {
+					return -1
+				}
+				return 1
+			}
+			if left.StorageClass != nil && *left.StorageClass != *right.StorageClass {
+				return strings.Compare(*left.StorageClass, *right.StorageClass)
+			}
+			return band(left.Size, options.Split.SizeBounds) - band(right.Size, options.Split.SizeBounds)
+		})
 		for _, name := range order {
 			first := groups[name][0]
 			summary.Groups = append(summary.Groups, listing.Group{
@@ -109,8 +125,11 @@ func classKey(class *string) string {
 	return "=" + *class
 }
 
-// band is a size's band among bounds, -1 for none.
+// band is a size's band among bounds, -1 for none; 0 without bounds.
 func band(size *int64, bounds []int64) int {
+	if len(bounds) == 0 {
+		return 0
+	}
 	if unsized(size) {
 		return -1
 	}
@@ -130,7 +149,7 @@ func unsized(size *int64) bool { return size == nil || *size == unknownLength }
 func totalsOf(items []testRow) listing.Totals {
 	totals := listing.Totals{Entries: int64(len(items))}
 	var known uint64
-	var newest int64
+	newest := int64(math.MinInt64)
 	dated := len(items) > 0
 	for _, item := range items {
 		if item.LastModified == nil {
@@ -201,7 +220,11 @@ func TestSummarizedMatchesScan(t *testing.T) {
 				continue
 			}
 			size := sizes[rng.Intn(len(sizes))]
-			item := row(key, size, time.Duration(rng.Intn(1000))*time.Hour, "")
+			age := time.Duration(rng.Intn(1000)) * time.Hour
+			if rng.Intn(5) == 0 {
+				age = 70 * 365 * 24 * time.Hour // before 1970
+			}
+			item := row(key, size, age, "")
 			item.StorageClass = classes[rng.Intn(len(classes))]
 			if rng.Intn(6) == 0 {
 				item.Size = new(unknownLength)
@@ -268,31 +291,44 @@ func TestSummarizedOnlyTheSummary(t *testing.T) {
 }
 
 // A sum that overflows, which the scan wraps and Summarize does not give,
-// and a scope with more entries directly in it than summaryEntryLimit are
-// scanned, with the scan's result.
+// is scanned after one Summarize, with the scan's result; billable bytes
+// that wrap, from sizes that do not, are summarized and wrap as the
+// scan's. A scope with exactly summaryEntryLimit entries directly in it is
+// summarized, and one with more is scanned without a Summarize.
 func TestSummarizedFallsBackToTheScan(t *testing.T) {
-	flat := make([]testRow, 0, summaryEntryLimit+1)
-	for i := range summaryEntryLimit + 1 {
-		flat = append(flat, row(fmt.Sprintf("f%06d", i), 1, 0, ""))
+	flat := func(n int) []testRow {
+		rows := make([]testRow, 0, n)
+		for i := range n {
+			rows = append(rows, row(fmt.Sprintf("f%06d", i), 1, 0, ""))
+		}
+		return rows
 	}
-	for name, rows := range map[string][]testRow{
-		"overflow": {row("a/b", math.MaxInt64, 0, ""), row("a/c", 2, 0, "")},
-		"flat":     flat,
+	for _, test := range []struct {
+		name      string
+		rows      []testRow
+		minimums  map[string]int64
+		summaries int
+	}{
+		{"overflow", []testRow{row("a/b", math.MaxInt64, 0, ""), row("a/c", 2, 0, "")}, nil, 1},
+		{"billable wraps", []testRow{row("a/b", 1, 0, "IA"), row("a/c", 1, 0, "IA")}, map[string]int64{"IA": math.MaxInt64}, 1},
+		{"at the limit", flat(summaryEntryLimit), nil, 1},
+		{"above the limit", flat(summaryEntryLimit + 1), nil, 0},
 	} {
-		scanned, err := Compute(context.Background(), writeRun(t, rows), Request{})
+		request := Request{ClassMinimums: test.minimums}
+		scanned, err := Compute(context.Background(), writeRun(t, test.rows), request)
 		if err != nil {
 			t.Fatal(err)
 		}
-		run, summaries := summarizedRun(writeRun(t, rows))
-		got, err := Compute(context.Background(), run, Request{})
+		run, summaries := summarizedRun(writeRun(t, test.rows))
+		got, err := Compute(context.Background(), run, request)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if summaries.pages == 0 {
-			t.Fatalf("%s: the summary was not tried", name)
+		if summaries.pages == 0 || summaries.summaries != test.summaries {
+			t.Fatalf("%s: %d pages, %d Summarize calls, want some pages and %d", test.name, summaries.pages, summaries.summaries, test.summaries)
 		}
 		if !reflect.DeepEqual(got, scanned) {
-			t.Fatalf("%s: summarized %+v, scanned %+v", name, got, scanned)
+			t.Fatalf("%s: summarized %+v, scanned %+v", test.name, got, scanned)
 		}
 	}
 }

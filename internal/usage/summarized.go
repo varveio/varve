@@ -47,9 +47,10 @@ func summarizable(run Run, request Request) bool {
 // when the counts cannot give the scan's figures: a scope with more than
 // summaryEntryLimit entries directly in it, or a sum that overflows.
 //
-// Summarize does not read keys, so a key the scan refuses (a NUL byte) is
-// counted, and a modification time outside the years 1 to 9999, which the
-// scan treats as unknown, dates its folder.
+// Summarize checks keys as the reader does, but not for a NUL byte, so a key
+// the scan refuses for one is counted unless it is directly in the scope;
+// and a modification time outside the years 1 to 9999, which the scan
+// treats as unknown, dates its folder.
 func summarized(ctx context.Context, run Run, request Request, records *registry) (Result, bool, error) {
 	scope := []byte(request.Scope)
 	children, ok, err := summaryChildren(ctx, run.Summaries, scope)
@@ -63,6 +64,7 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 	for i, child := range children {
 		childAt[i] = targets.add(listing.Target{Key: child, Subtree: true})
 	}
+	split := len(targets.list) // the targets whose classes are counted
 	ownerAt := make([]int, len(records.rows)+1)
 	for slot := 1; slot <= len(records.rows); slot++ {
 		ownerAt[slot] = targets.registration(records, slot, scope)
@@ -81,6 +83,14 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 	counts := newTally(newScanPlan(run, request, records, request.Scope))
 	measures := make([]classMeasures, len(summaries))
 	for i := range summaries {
+		if i >= split {
+			// A registered path's own objects are counted by measure alone.
+			if summaries[i].BytesOverflow {
+				return Result{}, false, nil
+			}
+			measures[i].total = summaryMeasure(summaries[i].Totals)
+			continue
+		}
 		if measures[i], ok = counts.classMeasures(summaries[i], minimums); !ok {
 			return Result{}, false, nil
 		}
@@ -175,8 +185,10 @@ func (targets *summaryTargets) add(target listing.Target) int {
 // it, and returns its index; -1 when the slot holds none of them.
 func (targets *summaryTargets) registration(records *registry, slot int, scope []byte) int {
 	path := records.rows[slot-1].Path
-	if records.slots[path] != slot {
-		return -1 // a repeated path: its last row is the one that owns
+	if records.slots[path] != slot || strings.IndexByte(path, 0) >= 0 {
+		// A repeated path, whose last row is the one that owns, or one no
+		// key the scan counts can name.
+		return -1
 	}
 	subtree := path == "" || strings.HasSuffix(path, "/")
 	switch {
