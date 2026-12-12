@@ -414,6 +414,10 @@ func TestReadOnlyKeepsNoQueryThatReadsNow(t *testing.T) {
 
 	cursors := map[string]bool{}
 	for range 2 {
+		// Two reads within one tick of a coarse clock read the same now.
+		for tick := time.Now(); !time.Now().After(tick); {
+		}
+
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/api/v1/paths/query", strings.NewReader(`{"filter":{"storage_ids":["`+storageID+`"],"query":"registered:<=now"},"limit":1}`))
 		r.Header.Set("Content-Type", "application/json")
