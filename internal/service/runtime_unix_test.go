@@ -181,3 +181,27 @@ func waitForSocket(t *testing.T, socketPath string) {
 	}
 	t.Fatalf("socket %q was not created", socketPath)
 }
+
+func TestListenNamesTheSocketOfARunningService(t *testing.T) {
+	socketPath := filepath.Join(testtemp.SocketDirectory(t), "running.sock")
+	listener, entry, err := listen(socketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeSocket(listener, entry)
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = connection.Close()
+		}
+	}()
+
+	_, _, err = listen(socketPath)
+	want := "varve service is already running on " + socketPath + "; to serve another record, use --socket PATH"
+	if !errors.Is(err, errServiceRunning) || err.Error() != want {
+		t.Fatalf("second listen error = %v, want %q", err, want)
+	}
+}

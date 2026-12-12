@@ -100,7 +100,7 @@ For the three commands, each of the following is a [command-line mistake](errors
 
 - If NAMES is empty or holds an empty name, report `fields must not be
 blank`.
-- If the command has no column for a name, report `unknown field "NAME"`.
+- If the command has no column for a name, report `unknown field "NAME"; the fields are NAMES`, where NAMES is the command's names in the order of its columns, separated by `, `.
 - If one `--fields` gives a name twice, report `duplicate field "NAME"`.
 
 With `-o json`, either selection flag is also a command-line mistake because [JSON prints the whole answer](output-formats.md#json-is-the-wire-shape).
