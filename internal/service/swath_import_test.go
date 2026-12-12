@@ -70,7 +70,7 @@ func TestImportTallyKeepsRecordedRootAllocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dataset.Close()
-	figures, err := walkFigures(t.Context(), dataset, true, nil, "")
+	figures, err := walkFigures(t.Context(), dataset, true, nil, "", manifestRootAllocatedBytes(dataset.Metadata()))
 	if err != nil {
 		t.Fatal(err)
 	}
