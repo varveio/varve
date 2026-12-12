@@ -22,11 +22,19 @@ import (
 )
 
 // memorySummaries answers Page and Summarize over rows in key order, by
-// swath's rules for an object store's inventory, and counts the calls.
+// swath's rules for an object store's inventory, and counts the calls,
+// keeping each Summarize's targets and options.
 type memorySummaries struct {
 	rows      []testRow
 	pages     int
 	summaries int
+	calls     []summarizeCall
+}
+
+// summarizeCall is the request of one Summarize.
+type summarizeCall struct {
+	targets []listing.Target
+	options listing.SummaryOptions
 }
 
 func (run *memorySummaries) Page(_ context.Context, request listing.PageRequest) (listing.Page, error) {
@@ -69,6 +77,8 @@ func (run *memorySummaries) Page(_ context.Context, request listing.PageRequest)
 
 func (run *memorySummaries) Summarize(_ context.Context, targets []listing.Target, options listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error) {
 	run.summaries++
+	run.calls = append(run.calls, summarizeCall{targets: targets, options: options})
+	markers := options.CountFolderMarkers
 	summaries := make([]listing.TargetSummary, len(targets))
 	for i, target := range targets {
 		summary := &summaries[i]
@@ -79,6 +89,9 @@ func (run *memorySummaries) Summarize(_ context.Context, targets []listing.Targe
 			key := []byte(item.Key)
 			if bytes.Equal(key, target.Key) {
 				summary.Self = &listing.Entry{Key: key, Kind: listing.KindObject}
+				if !unsized(item.Size) {
+					summary.Self.Size = item.Size
+				}
 			}
 			if !bytes.Equal(key, target.Key) && !(target.Subtree && bytes.HasPrefix(key, target.Key)) {
 				continue
@@ -90,7 +103,7 @@ func (run *memorySummaries) Summarize(_ context.Context, targets []listing.Targe
 			}
 			groups[name] = append(groups[name], item)
 		}
-		summary.Totals = totalsOf(counted)
+		summary.Totals = totalsOf(counted, markers)
 		// Swath orders groups by class, none first, then by band.
 		slices.SortFunc(order, func(a, b string) int {
 			left, right := groups[a][0], groups[b][0]
@@ -110,7 +123,7 @@ func (run *memorySummaries) Summarize(_ context.Context, targets []listing.Targe
 			summary.Groups = append(summary.Groups, listing.Group{
 				StorageClass: first.StorageClass,
 				SizeBand:     band(first.Size, options.Split.SizeBounds),
-				Totals:       totalsOf(groups[name]),
+				Totals:       totalsOf(groups[name], markers),
 			})
 		}
 	}
@@ -145,9 +158,9 @@ func band(size *int64, bounds []int64) int {
 func unsized(size *int64) bool { return size == nil || *size == unknownLength }
 
 // totalsOf counts items as swath does: the sizes they have and how many
-// lack one, a sum that overflows, and the newest time, unknown when one
-// lacks it.
-func totalsOf(items []testRow) listing.Totals {
+// lack one, a sum that overflows, the newest time, unknown when one lacks
+// it, and with markers the objects of 0 bytes whose key ends in "/".
+func totalsOf(items []testRow, markers bool) listing.Totals {
 	totals := listing.Totals{Entries: int64(len(items))}
 	var known uint64
 	newest := int64(math.MinInt64)
@@ -161,6 +174,9 @@ func totalsOf(items []testRow) listing.Totals {
 		if unsized(item.Size) {
 			totals.SizeMissing++
 			continue
+		}
+		if markers && *item.Size == 0 && strings.HasSuffix(item.Key, "/") {
+			totals.FolderMarkers++
 		}
 		sum, carry := bits.Add64(known, uint64(*item.Size), 0)
 		totals.BytesOverflow = totals.BytesOverflow || carry != 0 || sum > math.MaxInt64
@@ -190,13 +206,18 @@ func summarizedRun(run Run) (Run, *memorySummaries) {
 // is the scanned one, field for field: scopes at and below the root and
 // absent, the object at the scope's own key and at a child's, literal
 // empty components, unsized objects and times, classes with no name and
-// named "", minimums with sizes at, below and above them, registrations
+// named "", minimums with sizes at, below and above them, minimums of 1,
+// 0 and below, and repeated, registrations
 // nested, exact beside a folder, repeated, above the scope and outside
-// it, and each ranking and child limit.
+// it, and each ranking and child limit. Keys that end in "/" are often
+// empty, so folder markers are at several depths, at the scope's own key
+// and at a child's, beside empty objects of other names, objects of bytes
+// that end in "/" and unsized ones; each report takes a second Summarize
+// exactly when a child of its scope holds an object of 0 bytes.
 func TestSummarizedMatchesScan(t *testing.T) {
 	keys := []string{
-		"a/", "a//x", "a/b", "a/b/", "a/b/c", "a/b/c/d", "a/b/e/", "a/c/x", "ab/c",
-		"x", "y.txt", "z/", "z/1", "z/2/3", "m/n/o/p", "/lead",
+		"a/", "a//x", "a/b", "a/b/", "a/b/c", "a/b/c/d", "a/b/c/d/", "a/b/e/", "a/c/x", "ab/c",
+		"x", "y.txt", "z/", "z/1", "z/2/3", "m/n/", "m/n/o/p", "/lead",
 	}
 	classes := []*string{nil, ptr(""), ptr("STANDARD"), ptr("STANDARD_IA"), ptr("GLACIER")}
 	sizes := []int64{0, 1, 4, 5, 6, 127, 128, 129, 40959, 40960, 1 << 20}
@@ -212,8 +233,10 @@ func TestSummarizedMatchesScan(t *testing.T) {
 		nil,
 		{"STANDARD_IA": 128},
 		{"STANDARD_IA": 128, "GLACIER": 40960, "": 5, "STANDARD": 128, "ZERO": 0, "NEGATIVE": -3},
+		{"": 1, "STANDARD": 0, "STANDARD_IA": -3, "GLACIER": 1},
 	}
 	rng := rand.New(rand.NewSource(7))
+	var marked, oneCall, twoCalls int
 	for round := range 40 {
 		var rows []testRow
 		for _, key := range keys {
@@ -221,6 +244,9 @@ func TestSummarizedMatchesScan(t *testing.T) {
 				continue
 			}
 			size := sizes[rng.Intn(len(sizes))]
+			if strings.HasSuffix(key, "/") && rng.Intn(2) == 0 {
+				size = 0
+			}
 			age := time.Duration(rng.Intn(1000)) * time.Hour
 			if rng.Intn(5) == 0 {
 				age = 70 * 365 * 24 * time.Hour // before 1970
@@ -255,13 +281,94 @@ func TestSummarizedMatchesScan(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s: summarized: %v", name, err)
 				}
-				if summaries.summaries != 1 {
-					t.Fatalf("%s: %d Summarize calls, want 1", name, summaries.summaries)
+				if want := wantSummaries(rows, scope); summaries.summaries != want {
+					t.Fatalf("%s: %d Summarize calls, want %d", name, summaries.summaries, want)
 				}
 				if !reflect.DeepEqual(got, scanned) {
 					t.Fatalf("%s, %+v:\nsummarized %+v\nscanned    %+v", name, request, got, scanned)
 				}
+				if scanned.TotalMarkers > 0 {
+					marked++
+				}
+				if summaries.summaries == 1 {
+					oneCall++
+				} else {
+					twoCalls++
+				}
 			}
+		}
+	}
+	if marked == 0 || oneCall == 0 || twoCalls == 0 {
+		t.Fatalf("%d reports with folder markers, %d with one Summarize and %d with two: want some of each", marked, oneCall, twoCalls)
+	}
+}
+
+// wantSummaries is how many Summarize calls a summarized report of scope
+// over rows makes: one, and one more for its folder markers when a child of
+// scope holds an object of 0 bytes.
+func wantSummaries(rows []testRow, scope string) int {
+	for _, item := range rows {
+		rest, ok := strings.CutPrefix(item.Key, scope)
+		if ok && strings.Contains(rest, "/") && !unsized(item.Size) && *item.Size == 0 {
+			return 2
+		}
+	}
+	return 1
+}
+
+// A summarized report counts folder markers as the scan does, reading keys
+// in a second Summarize only for the children that hold an object of 0
+// bytes: none for empty objects directly in the scope or a marker at the
+// scope's own key alone, which the first Summarize's counts answer, and
+// only the children with one otherwise.
+func TestSummarizedReadsKeysOnlyWhereAnObjectIsEmpty(t *testing.T) {
+	unsizedMarker := row("u/", 0, 0, "")
+	unsizedMarker.Size = new(unknownLength)
+	base := []testRow{row("a/", 3, 0, ""), row("a/b", 5, 0, ""), row("c", 0, 0, ""), row("d/e", 7, 0, ""), unsizedMarker}
+	for _, test := range []struct {
+		name    string
+		scope   string
+		rows    []testRow
+		marked  []string // the children whose keys the second Summarize reads
+		markers int64
+	}{
+		{"no empty object below the scope's level", "", base, nil, 0},
+		{"an empty object that is no marker", "", append(slices.Clone(base), row("d/f", 0, 0, "")), []string{"d/"}, 0},
+		{"markers at a child's key and deeper", "", append(slices.Clone(base), row("d/", 0, 0, ""), row("m/n/", 0, 0, ""), row("m/n/o/", 0, 0, "")), []string{"d/", "m/"}, 3},
+		{"a marker at the scope's own key", "d/", append(slices.Clone(base), row("d/", 0, 0, "")), nil, 1},
+		{"a marker at the scope's key and below", "m/", []testRow{row("m/", 0, 0, ""), row("m/x", 0, 0, ""), row("m/n/", 0, 0, ""), row("m/p/q", 1, 0, "")}, []string{"m/n/"}, 2},
+	} {
+		request := Request{Scope: test.scope}
+		scanned, err := Compute(context.Background(), writeRun(t, test.rows), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, summaries := summarizedRun(writeRun(t, test.rows))
+		got, err := Compute(context.Background(), run, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, scanned) || got.TotalMarkers != test.markers || got.ScopedMarkers != test.markers {
+			t.Fatalf("%s: summarized %+v\nscanned %+v\nwant %d markers", test.name, got, scanned, test.markers)
+		}
+		if summaries.calls[0].options.CountFolderMarkers {
+			t.Fatalf("%s: the first Summarize reads every key for folder markers", test.name)
+		}
+		var marked []string
+		if len(summaries.calls) > 1 {
+			second := summaries.calls[1]
+			if !second.options.CountFolderMarkers || len(second.options.Split.SizeBounds) > 0 || second.options.Split.StorageClass {
+				t.Fatalf("%s: second Summarize options %+v, want the folder markers alone", test.name, second.options)
+			}
+			for _, target := range second.targets {
+				if !target.Subtree {
+					t.Fatalf("%s: second Summarize target %+v, want a subtree", test.name, target)
+				}
+				marked = append(marked, string(target.Key))
+			}
+		}
+		if want := 1 + min(len(test.marked), 1); len(summaries.calls) != want || !slices.Equal(marked, test.marked) {
+			t.Fatalf("%s: %d Summarize calls reading the keys of %q, want %d reading %q", test.name, len(summaries.calls), marked, want, test.marked)
 		}
 	}
 }
@@ -323,7 +430,7 @@ func TestSummarizedFallsBackToTheScan(t *testing.T) {
 		{"at the limit", flat(summaryEntryLimit), nil, 1, false},
 		{"above the limit", flat(summaryEntryLimit + 1), nil, 0, true},
 		{"more registered paths than the limit", flat(10), nil, 0, true},
-		{"children over many pages", nested(summaryPageEntries + 5), nil, 1, false},
+		{"children over many pages", nested(summaryPageEntries + 5), nil, 2, false},
 	} {
 		request := Request{ClassMinimums: test.minimums}
 		if test.name == "more registered paths than the limit" {

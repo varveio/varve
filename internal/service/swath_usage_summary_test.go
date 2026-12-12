@@ -32,6 +32,10 @@ func (inventory countedSummaries) Summarize(ctx context.Context, targets []listi
 // A Bucket inventory's summary from Summarize is its scan's, field for
 // field, over the S3 and GCS fixtures: at the root and each folder of it,
 // with registrations at, under, above and beside each, and class minimums.
+// The fixtures' one object of 0 bytes, the folder marker "a/", is counted
+// at the root by a second Summarize, which reads the keys of the child
+// that holds it, and in "a/", where it is the scope's own object, from
+// the first.
 func TestInventorySummaryMatchesItsScan(t *testing.T) {
 	for _, fixture := range []string{s3Fixture, gcsFixture} {
 		dataset, err := reader.OpenDir(t.Context(), swathFixture(t, fixture), seekparquet.OpenOptions{})
@@ -74,11 +78,22 @@ func TestInventorySummaryMatchesItsScan(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s: summary: %v", name, err)
 				}
-				if calls != 1 {
-					t.Fatalf("%s: %d Summarize calls, want 1", name, calls)
+				want := 1
+				if scope == "" {
+					want = 2
+				}
+				if calls != want {
+					t.Fatalf("%s: %d Summarize calls, want %d", name, calls, want)
 				}
 				if !reflect.DeepEqual(got, scanned) {
 					t.Fatalf("%s:\nsummary %+v\nscanned %+v", name, got, scanned)
+				}
+				markers := int64(0)
+				if scope == "" || scope == "a/" {
+					markers = 1
+				}
+				if got.TotalMarkers != markers {
+					t.Fatalf("%s: %d folder markers, want %d", name, got.TotalMarkers, markers)
 				}
 			}
 		}
@@ -86,7 +101,7 @@ func TestInventorySummaryMatchesItsScan(t *testing.T) {
 }
 
 // A Bucket's usage report from its attached inventory is counted by
-// Summarize, and a panel's is scanned.
+// Summarize, its folder marker included, and a panel's is scanned.
 func TestBucketUsageSummarizesItsInventory(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.offlineBucket(t, "fixture-bucket")
@@ -101,8 +116,8 @@ func TestBucketUsageSummarizesItsInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls != 1 || summary.Subtree.Files != 1109 || summary.Subtree.SizeBytes != 606685 {
-		t.Fatalf("%d Summarize calls, subtree %+v; want 1 and the fixture's 1109 objects, 606685 bytes", calls, summary.Subtree)
+	if calls != 2 || summary.Subtree.Files != 1109 || summary.Subtree.SizeBytes != 606685 || summary.FolderMarkers != 1 {
+		t.Fatalf("%d Summarize calls, subtree %+v, %d folder markers; want 2, the second for the marker a/, and the fixture's 1109 objects, 606685 bytes and one marker", calls, summary.Subtree, summary.FolderMarkers)
 	}
 
 	calls = 0

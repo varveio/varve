@@ -44,9 +44,11 @@ func summarizable(run Run, request Request) bool {
 // summarized computes request from Summarize's counts of the scope, each of
 // its children and each registered path instead of a scan, filling the
 // figures of a tally that the scan would have: the result is then put
-// together as a scanned one is (tally.result). ok is false, with no error,
-// when the counts cannot give the scan's figures: a scope with more than
-// summaryEntryLimit entries directly in it, or a sum that overflows.
+// together as a scanned one is (tally.result). Its folder markers take one
+// more Summarize only when a child holds an object of 0 bytes
+// (folderMarkers). ok is false, with no error, when the counts cannot give
+// the scan's figures: a scope with more than summaryEntryLimit entries
+// directly in it or targets, or a sum that overflows.
 //
 // Summarize checks keys as the reader does, but not for a NUL byte, so a key
 // the scan refuses for one is counted unless it, or the child prefix that
@@ -70,16 +72,15 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 	ownerAt := make([]int, len(records.rows)+1)
 	for slot := 1; slot <= len(records.rows); slot++ {
 		ownerAt[slot] = targets.registration(records, slot, scope)
+		if len(targets.list) > summaryEntryLimit {
+			return Result{}, false, nil
+		}
 	}
 
-	if len(targets.list) > summaryEntryLimit {
-		return Result{}, false, nil
-	}
-
-	minimums := classBounds(request.ClassMinimums)
+	bounds := sizeBounds(request.ClassMinimums)
 	options := listing.SummaryOptions{
 		Kinds: []listing.Kind{listing.KindObject},
-		Split: listing.Split{StorageClass: true, SizeBounds: minimums},
+		Split: listing.Split{StorageClass: true, SizeBounds: bounds},
 	}
 	summaries, _, err := run.Summaries.Summarize(ctx, targets.list, options)
 	if err != nil {
@@ -97,13 +98,25 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 			measures[i].total = summaryMeasure(summaries[i].Totals)
 			continue
 		}
-		if measures[i], ok = counts.classMeasures(summaries[i], minimums); !ok {
+		if measures[i], ok = counts.classMeasures(summaries[i], bounds); !ok {
 			return Result{}, false, nil
 		}
 	}
 
+	var marked []listing.Target // the children that hold an object of 0 bytes
+	for i, child := range children {
+		if emptyObjects(summaries[childAt[i]]) > 0 {
+			marked = append(marked, listing.Target{Key: child, Subtree: true})
+		}
+	}
+	markers, err := folderMarkers(ctx, run.Summaries, scope, summaries[scopeAt].Self, marked)
+	if err != nil {
+		return Result{}, false, err
+	}
+
 	whole := measures[scopeAt]
 	counts.scoped, counts.total = whole.total, whole.total
+	counts.scopedMarkers, counts.totalMarkers = markers, markers
 	counts.totalClasses = whole.split
 	counts.direct, counts.directClasses = whole.total, slices.Clone(whole.split)
 	for i, child := range children {
@@ -214,18 +227,61 @@ func (records *registry) ownerAbove(slot int) int {
 	return records.nearestAbove(records.rows[slot-1].Path)
 }
 
-// classBounds returns the positive class minimums, ascending and each once:
-// the size bounds that tell an object below its class's minimum.
-func classBounds(minimums map[string]int64) []int64 {
-	var bounds []int64
+// sizeBounds returns the size bounds a summary is split by, ascending and
+// each once: 1, so that band 0 holds the objects of 0 bytes, which alone
+// can be folder markers, and the positive class minimums, which tell an
+// object below its class's minimum.
+func sizeBounds(minimums map[string]int64) []int64 {
+	bounds := []int64{1}
 	for _, minimum := range minimums {
-		if minimum > 0 {
+		if minimum > 1 {
 			bounds = append(bounds, minimum)
 		}
 	}
 	slices.Sort(bounds)
 
 	return slices.Compact(bounds)
+}
+
+// emptyObjects is how many of a target's objects hold 0 bytes: those in
+// band 0 of sizeBounds. An object with no size is in no band.
+func emptyObjects(summary listing.TargetSummary) int64 {
+	var objects int64
+	for _, group := range summary.Groups {
+		if group.SizeBand == 0 {
+			objects += group.Entries
+		}
+	}
+
+	return objects
+}
+
+// folderMarkers counts the folder markers (FolderMarker) at or under scope,
+// as the scan does: self, the object at the scope's own key, when it is
+// one, and those under marked, the children that hold an object of 0
+// bytes, in one more Summarize that reads their keys. An object directly
+// in the scope has no "/" after it and is none, and a child without an
+// object of 0 bytes holds none, so a scope with no such object below its
+// own key is answered without reading a key.
+func folderMarkers(ctx context.Context, summaries Summarizer, scope []byte, self *listing.Entry, marked []listing.Target) (int64, error) {
+	var markers int64
+	if self != nil && self.Kind == listing.KindObject && self.Size != nil && FolderMarker(scope, *self.Size) {
+		markers++
+	}
+	if len(marked) == 0 {
+		return markers, nil
+	}
+
+	options := listing.SummaryOptions{Kinds: []listing.Kind{listing.KindObject}, OmitNewest: true, CountFolderMarkers: true}
+	counted, _, err := summaries.Summarize(ctx, marked, options)
+	if err != nil {
+		return 0, err
+	}
+	for _, child := range counted {
+		markers += child.FolderMarkers
+	}
+
+	return markers, nil
 }
 
 // classMeasures is one target's counts: its total, and its split by the
@@ -236,10 +292,12 @@ type classMeasures struct {
 }
 
 // classMeasures converts a target's groups, split by storage class and by
-// the size bounds minimums, into the tally's figures: a class with no name
-// is the class "", as the scan counts it, and an object below its class's
-// minimum bills the minimum. ok is false when a sum overflowed.
-func (counts *tally) classMeasures(summary listing.TargetSummary, minimums []int64) (classMeasures, bool) {
+// the size bounds of sizeBounds, into the tally's figures: a class with no
+// name is the class "", as the scan counts it, and an object below its
+// class's minimum bills the minimum. A class's minimum is one of the bounds
+// or below 1, so no band holds sizes on both sides of it. ok is false when
+// a sum overflowed.
+func (counts *tally) classMeasures(summary listing.TargetSummary, bounds []int64) (classMeasures, bool) {
 	var measures classMeasures
 	if summary.BytesOverflow {
 		return measures, false
@@ -258,7 +316,7 @@ func (counts *tally) classMeasures(summary listing.TargetSummary, minimums []int
 		split := &measures.split[class.index]
 		measure := summaryMeasure(group.Totals)
 		split.Measure.merge(measure)
-		if group.SizeBand >= 0 && group.SizeBand < len(minimums) && minimums[group.SizeBand] <= class.minimum {
+		if group.SizeBand >= 0 && group.SizeBand < len(bounds) && bounds[group.SizeBand] <= class.minimum {
 			// Every size in the band is below the class's minimum, one
 			// of the bounds.
 			sized := measure.Objects - measure.Unsized
