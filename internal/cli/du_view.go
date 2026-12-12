@@ -131,6 +131,7 @@ func (s *session) drawDuView(at resolved, usage apiv1.PathUsage, largest []apiv1
 	body, costShown, err := s.renderDuView(layout, rows, columns)
 	notes := func() error {
 		s.noteDuLeftOut(at, usage)
+		s.noteDuFolderMarkers(at, usage)
 		if usage.NestedMountCount != nil {
 			s.app.noteOtherDisks(s.command, *usage.NestedMountCount)
 		}

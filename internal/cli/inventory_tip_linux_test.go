@@ -197,7 +197,7 @@ func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, duration 
 			case live:
 				io.WriteString(w, `{"items":`+items+`,"listing":{"source":"live","coverage":"full"},"warnings":[]}`)
 			default:
-				io.WriteString(w, `{"items":[],"listing":{"source":"inventory","observed_at":"2999-01-01T00:00:00.000000000Z","coverage":"full","inventory_id":"`+inv+`"},"warnings":[]}`)
+				io.WriteString(w, `{"items":[{"display_name":"a","kind":"object"}],"listing":{"source":"inventory","observed_at":"2999-01-01T00:00:00.000000000Z","coverage":"full","inventory_id":"`+inv+`"},"warnings":[]}`)
 			}
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL)

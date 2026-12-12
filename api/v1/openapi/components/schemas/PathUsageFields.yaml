@@ -4,7 +4,7 @@ description: Fields shared by recorded and public Bucket reads.
 allOf:
   - $ref: 'UsageFigures.yaml'
   - $ref: 'UsageParts.yaml'
-required: [path, inventory_id, observed_at]
+required: [path, inventory_id, observed_at, folder_markers]
 properties:
   path:
     type: string
@@ -42,3 +42,15 @@ properties:
     description: >-
       The same count as `Observation.exclusions.nested_mount` for
       the scope of this answer. Absent when the count is unknown.
+  folder_markers:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many of the files `subtree.file_count` counts are folder
+      markers: objects whose key ends in `/` and whose length is 0,
+      which tools that write to a Bucket leave to stand for a
+      folder. They are objects of the Bucket, and every figure of
+      this usage counts them as files. 0 for a Filesystem, which has
+      none, and where `kind` is `object`, which `subtree` does not
+      count.

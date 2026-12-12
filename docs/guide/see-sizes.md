@@ -68,6 +68,10 @@ stderr> note: Estimated at 2026-11-24 list prices, in USD; bills and savings may
 including any objects directly under it. Those objects have no child
 row in this table, so the child rows can add up to less than the target.
 
+A Bucket's `FILES` counts every object, as the Bucket itself does. That
+includes folder markers, empty objects whose keys end in `/` that tools
+such as Spark leave for folders. When `FILES` counts any, a note says how many.
+
 When the first line adds `(some rows are newer)`, the `OBSERVED` column
 shows how long ago the oldest read in each row ended. See the
 [`du` display rules](../../api/v1/spec/cli/commands/du.md).
