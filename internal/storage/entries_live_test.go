@@ -207,7 +207,7 @@ func TestLiveListingStopsWaitingForAStalledRoot(t *testing.T) {
 		budget time.Duration
 	}{
 		{name: "budget", budget: 50 * time.Millisecond},
-		{name: "cancelled"},
+		{name: "canceled"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := testtemp.NewDisk(t)

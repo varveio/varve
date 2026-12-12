@@ -44,8 +44,8 @@ kept:runs/  61 files · 114.8 MiB
   1 layout holds 60 files (98%) · 114.8 MiB (>99%) · from 61 sampled names
       FILES        SIZE  LAYOUT
          60   114.8 MiB  run-{001..012}/checkpoints/step-{00001..00005}.safetensors
+                         e.g. run-001/checkpoints/step-00001.safetensors
   Outside the layout: 1 file · 320 B
-  e.g. run-001/checkpoints/step-00001.safetensors
 -- want/runs-full.txt --
 Inventory as of @STAMP@ · @AGE@
 kept:runs/  61 files · 114.8 MiB
@@ -53,15 +53,15 @@ kept:runs/  61 files · 114.8 MiB
   Ranges show the smallest and largest values seen. A name with letters in place of a numeric range, such as chrX among chr1 to chr22, is in another row or outside the rows.
       FILES        SIZE  LAYOUT
          60   114.8 MiB  run-{001..012}/checkpoints/step-{00001..00005}.safetensors
+                         e.g. run-001/checkpoints/step-00001.safetensors
   Outside the layout: 1 file · 320 B
   Outside, e.g. run-007/manifest.json (320 B)
   README, LICENSE and similar files, in the layouts or outside them · 1 file · 320 B · e.g. run-007/manifest.json
-  e.g. run-001/checkpoints/step-00001.safetensors
 -- want/cohort.txt --
 Inventory as of @STAMP@ · @AGE@
 kept:cohort/  24 files · 165.1 KiB
   1 layout holds 24 files (100%) · 165.1 KiB (100%) · from 24 sampled names
       FILES        SIZE  LAYOUT
          24   165.1 KiB  sample-{A=0003..0052 · 8 values}/sample-{=A}.chrom{11,20,22}.vcf.gz
+                         e.g. sample-0003/sample-0003.chrom11.vcf.gz
   Outside the layout: 0 files · 0 B
-  e.g. sample-0003/sample-0003.chrom11.vcf.gz

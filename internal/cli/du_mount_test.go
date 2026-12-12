@@ -45,7 +45,7 @@ func TestOtherDiskOutput(t *testing.T) {
 		{"grouped", "full", "", "", 0, 0, []string{"find", "--group-by", "owner", "-o", "wide"}},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
-			connect := func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+			connect := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 				client, err := apiclient.Local(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
 					switch r.URL.Path {

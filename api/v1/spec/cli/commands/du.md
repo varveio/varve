@@ -188,6 +188,13 @@ One note on standard error covers every row, from the answer's `subtree`, which 
 
 `tsv` and JSON print no such note.
 
+## Report folder markers counted as files
+
+FILES counts every object of a Bucket, a folder marker among them ([`folder_markers`](../../../openapi/components/schemas/PathUsageFields.yaml)).
+With `table` and `wide`, when the answer's `folder_markers` is N above 0, print the note `note: N folder markers under slug:path are counted in FILES`.
+For one, use `1 folder marker` and `is`. One note covers every row, the adaptive view's and the class rows included.
+`tsv` and JSON print no such note.
+
 ## Report unpriced Bucket objects
 
 For a Bucket, use the cost of TARGET, the answer's own `estimated_storage_cost`. Use the table below when its `unpriced_objects` is above 0.

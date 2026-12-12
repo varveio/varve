@@ -124,7 +124,7 @@ func namedNotUsable(id extid.StorageID, inventory extid.Payload, reason string, 
 // and the folder at its prefix is a directory holding the result's
 // figures. A listing that cannot be opened as recorded is
 // INVENTORY_NOT_USABLE with the reason unreadable; a read that fails or
-// is cancelled publishes nothing.
+// is canceled publishes nothing.
 func (service *Refresher) RefreshNamed(ctx context.Context, id extid.StorageID, path string, named NamedListing, requireFull bool) (PathRefreshResult, error) {
 	record := named.Inventory.Record
 	publisher, ok := service.repository.(namedPublisher)

@@ -132,7 +132,7 @@ func TestTextViewsEscapeServerText(t *testing.T) {
 		_, _ = writer.Write([]byte(body))
 	})
 
-	connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		client, err := apiclient.Local(handler)
 		return client, func() error { return nil }, err
 	}

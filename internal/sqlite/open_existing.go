@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+
+	"github.com/varveio/varve/internal/apierr"
 )
 
 // OpenExisting opens for writing the database at path when it is there and
@@ -182,7 +184,8 @@ func requireLatestSchema(ctx context.Context, db *sql.DB, path string) error {
 		return err
 	}
 	if version != latestSchemaVersion {
-		return fmt.Errorf("database %s holds no record this binary can settle in place", path)
+		message := fmt.Sprintf("database %s holds no record this binary can settle in place", path)
+		return apierr.New(apierr.CodeUnavailable, message, nil)
 	}
 
 	return nil

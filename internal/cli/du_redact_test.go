@@ -129,3 +129,49 @@ func TestDuFilesystemFigures(t *testing.T) {
 		}
 	}
 }
+
+// TestDuNotesFolderMarkers says once, from the answer, how many folder
+// markers FILES counts, under the fixed table and the adaptive view alike,
+// with is for one; TSV has no note, and an answer with none has none.
+func TestDuNotesFolderMarkers(t *testing.T) {
+	slug := "lake"
+	at := resolved{storage: apiv1.Storage{ID: "bk_d6jc2u0fctc5g3p2m7hg", Slug: &slug, Kind: apiv1.StorageKindBucket}, path: "runs/"}
+	total := largestItem("runs/", apiv1.EntryKindPrefix, 3000, 3, 2, "", 0)
+	part := largestItem("runs/a/part-0", apiv1.EntryKindObject, 3000, 1, 0, "", 0)
+
+	for _, tc := range []struct {
+		name    string
+		format  outputFormat
+		largest bool
+		markers int64
+		note    string
+	}{
+		{"table", formatTable, false, 2, "note: 2 folder markers under lake:runs/ are counted in FILES"},
+		{"one", formatWide, false, 1, "note: 1 folder marker under lake:runs/ is counted in FILES"},
+		{"view", formatTable, true, 2, "note: 2 folder markers under lake:runs/ are counted in FILES"},
+		{"tsv", formatTSV, false, 2, ""},
+		{"none", formatTable, false, 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			command := &cobra.Command{}
+			command.SetOut(&stdout)
+			command.SetErr(&stderr)
+			s := &session{app: &app{format: tc.format, flags: globals{noColor: true}, screen: screen{width: 100, outTerminal: true}}, command: command}
+			usage := apiv1.PathUsage{
+				Path: "runs/", Coverage: apiv1.CoverageFull, FolderMarkers: tc.markers,
+				Subtree: apiv1.Measure{FileCount: new(int64(3)), SizeBytes: new(int64(3000))},
+			}
+			if tc.largest {
+				usage.Largest = &[]apiv1.UsageLargestEntry{total, part}
+			}
+			if err := s.writeDu(time.Time{}, at, usage, false, nil, func() error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := strings.TrimSpace(stderr.String()); got != tc.note {
+				t.Errorf("stderr = %q, want %q", got, tc.note)
+			}
+		})
+	}
+}

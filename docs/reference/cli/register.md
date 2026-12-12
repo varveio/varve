@@ -40,6 +40,7 @@ varve register TARGET
 | `--attr-json KEY=JSON` | Set an attribute to a JSON string, number or boolean. Repeatable. |
 | `-d, --description TEXT` | Set the description. |
 | `--dry-run` | With -f, preview what would change without writing to the record. Experimental. Needs `--file`. |
+| `--exact` | Take a Bucket path without its final slash as typed, even where only its folder exists. |
 | `-f, --file FILE` | Register paths from a JSON file. Use - to read standard input. Experimental. |
 | `--no-refresh` | Do not read storage for a first size when this registers a path. |
 | `-t, --tag KEY=VALUE` | Set a tag. Repeatable. |
@@ -49,6 +50,7 @@ varve register TARGET
 - `--file` and `--attr` cannot be used together.
 - `--file` and `--attr-json` cannot be used together.
 - `--file` and `--no-refresh` cannot be used together.
+- `--file` and `--exact` cannot be used together.
 
 ## Global flags
 
@@ -79,6 +81,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 - Without -f, when already registered and `changed`, print `Updated slug:path`.
 - Without -f, when already registered and unchanged, print `slug:path is already registered`.
 - Without -f, when a newly registered local path was typed as a path on this machine and nothing is there, print a note.
+- Without -f, when a Bucket path typed without its final slash is registered as typed and its key was not found, print a note.
 - Without -f, the path details follow the receipt.
 - Without -f, when the first reading fails, print a warning. The path is registered and the exit code stays 0.
 - For a batch, each line shows one path and its result.

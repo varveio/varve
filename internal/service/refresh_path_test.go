@@ -260,33 +260,33 @@ func TestRefreshPathNamesTheCompleteReadingAPartialOneReplaced(t *testing.T) {
 	}
 }
 
-// cancellingResolver binds the production readers, and cancels the
+// cancelingResolver binds the production readers, and cancels the
 // request once a read has its results and before it publishes.
-type cancellingResolver struct {
+type cancelingResolver struct {
 	*refreshObserverResolver
 	cancel context.CancelFunc
 }
 
-func (resolver cancellingResolver) Resolve(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding) (observation.MultiSource, error) {
+func (resolver cancelingResolver) Resolve(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding) (observation.MultiSource, error) {
 	source, err := resolver.refreshObserverResolver.Resolve(ctx, id, binding)
-	return cancelledReading{source: source, cancel: resolver.cancel}, err
+	return canceledReading{source: source, cancel: resolver.cancel}, err
 }
 
-type cancelledReading struct {
+type canceledReading struct {
 	source observation.MultiSource
 	cancel context.CancelFunc
 }
 
-func (reading cancelledReading) ObserveMany(ctx context.Context, target observation.Target, paths []string, limits observation.Limits) ([]observation.TargetResult, error) {
+func (reading canceledReading) ObserveMany(ctx context.Context, target observation.Target, paths []string, limits observation.Limits) ([]observation.TargetResult, error) {
 	results, err := reading.source.ObserveMany(ctx, target, paths, limits)
 	reading.cancel()
 	return results, err
 }
 
-// TestRefreshPathCancelledPublishesNothing cancels a refresh after its
+// TestRefreshPathCanceledPublishesNothing cancels a refresh after its
 // read and before it publishes: it fails, and the path keeps having no
 // observation.
-func TestRefreshPathCancelledPublishesNothing(t *testing.T) {
+func TestRefreshPathCanceledPublishesNothing(t *testing.T) {
 	harness := newRefreshHarness(t)
 	harness.write(t, map[string]int{"data/a.txt": 6})
 	harness.register(t, "data")
@@ -298,13 +298,13 @@ func TestRefreshPathCancelledPublishesNothing(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	record := compose(store, Home(t.TempDir()), "test", nil)
 	ctx, cancel := context.WithCancel(t.Context())
-	refresher := storage.NewRefresher(store, cancellingResolver{refreshObserverResolver: record.resolver, cancel: cancel}, record.service, nil)
+	refresher := storage.NewRefresher(store, cancelingResolver{refreshObserverResolver: record.resolver, cancel: cancel}, record.service, nil)
 
 	if _, err := refresher.RefreshPath(ctx, harness.id, "data", storage.PathRefreshRequest{}); err == nil {
-		t.Fatal("a cancelled refresh succeeded")
+		t.Fatal("a canceled refresh succeeded")
 	}
 	if data := harness.path(t, "data"); at(data, "observation") != nil {
-		t.Fatalf("a cancelled refresh published %v", at(data, "observation"))
+		t.Fatalf("a canceled refresh published %v", at(data, "observation"))
 	}
 }
 
@@ -393,7 +393,7 @@ func (harness refreshHarness) waitSettled(t *testing.T, id string) {
 			t.Fatalf("getInventory %s = %d %s", id, response.StatusCode(), response.Body)
 		}
 		switch response.JSON200.Status {
-		case apiv1.InventoryStatusCompleted, apiv1.InventoryStatusFailed, apiv1.InventoryStatusCancelled, apiv1.InventoryStatusInterrupted:
+		case apiv1.InventoryStatusCompleted, apiv1.InventoryStatusFailed, apiv1.InventoryStatusCanceled, apiv1.InventoryStatusInterrupted:
 			return
 		}
 		if time.Now().After(deadline) {

@@ -236,7 +236,7 @@ func TestAnImportDuringAListingIsReplacedWhenTheListingSettles(t *testing.T) {
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ended := record.waitFor(t, listed, "completed", "failed", "interrupted", "cancelled")
+	ended := record.waitFor(t, listed, "completed", "failed", "interrupted", "canceled")
 	if ended["status"] != "completed" || ended["in_use"] != true {
 		t.Fatalf("the listing ended %v", ended)
 	}

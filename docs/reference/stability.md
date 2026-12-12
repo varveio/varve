@@ -2,7 +2,7 @@
 
 # Stability and known limits
 
-Release edition: 0.2.0.
+Release edition: 0.3.0.
 
 What a script may rely on in this release, and what it may not, as the
 [*Stability* rules](../../api/v1/spec/cli/stability.md) of the [command-line contract](../../api/v1/cli/) state it.

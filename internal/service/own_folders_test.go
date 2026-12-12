@@ -362,7 +362,7 @@ func TestAddingTheHolderRegistersTheDueFolders(t *testing.T) {
 	bucket := storageIDOf(t, selected.swathTestBucket(t, "fixture-bucket"))
 	other := addFilesystemAt(t, selected, t.TempDir())
 	failed := endedInventory(t, home, bucket, 1, storage.InventoryFailed)
-	cancelled := endedInventory(t, home, bucket, 2, storage.InventoryCancelled)
+	canceled := endedInventory(t, home, bucket, 2, storage.InventoryCanceled)
 	interrupted := endedInventory(t, home, other, 3, storage.InventoryInterrupted)
 	if rows := ownRows(t, selected); len(rows) != 0 {
 		t.Fatalf("registered %v with no Filesystem holding the home", rows)
@@ -388,7 +388,7 @@ func TestAddingTheHolderRegistersTheDueFolders(t *testing.T) {
 			"varve.storage_id": other.String(), "varve.storage_kind": "filesystem", "varve.machine_slug": machineSlug(t, selected, machine),
 		},
 		inventories + "/" + bucket.String() + "/" + failed:     {"varve.in_use": "false", "varve.inventory_status": "failed", "varve.inventory_id": failed},
-		inventories + "/" + bucket.String() + "/" + cancelled:  {"varve.in_use": "false", "varve.inventory_status": "cancelled", "varve.inventory_id": cancelled},
+		inventories + "/" + bucket.String() + "/" + canceled:   {"varve.in_use": "false", "varve.inventory_status": "canceled", "varve.inventory_id": canceled},
 		inventories + "/" + other.String() + "/" + interrupted: {"varve.in_use": "false", "varve.inventory_status": "interrupted", "varve.inventory_id": interrupted},
 	}
 	for path, keys := range want {

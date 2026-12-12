@@ -78,7 +78,7 @@ A version that records a count alone does not say where those entries lie: every
 Settle each registered path under the folder by [the five publication rules](refreshPath-publication.md#publication-rules), as for any live read that left something out.
 Each registered path above the folder takes the new version's figure, with the coverage that version gives it ([`InventoryResult.coverage`](schemas/InventoryResult.md#coverage)).
 
-Such a read always reached its end. A limit is refused before the read, and a read the caller gave up is `CANCELLED` and publishes nothing.
+Such a read always reached its end. A limit is refused before the read, and a read the caller gave up is `CANCELED` and publishes nothing.
 
 ## What the answer says of the folder
 
@@ -98,7 +98,7 @@ For a registered path, the three members are left out: its `observation` carries
 
 For a live read of an eligible unregistered folder or key prefix, apply the following checks in order.
 
-1. A read that the storage or the provider refused, or that the caller gave up, is refused as any live read is (`STORAGE_UNREACHABLE`, `STORAGE_NOT_LISTABLE`, `CANCELLED`), and is not made again.
+1. A read that the storage or the provider refused, or that the caller gave up, is refused as any live read is (`STORAGE_UNREACHABLE`, `STORAGE_NOT_LISTABLE`, `CANCELED`), and is not made again.
 
 2. With `require_full`, a read that left something out at or under the folder is refused with `INCOMPLETE_COVERAGE`. The counts of that refusal are of the registered paths the read serves, and may both be 0.
    If the read left nothing out there, apply the [registered-path coverage check](refreshPath-publication.md#check-coverage-before-publishing).

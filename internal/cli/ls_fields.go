@@ -64,6 +64,7 @@ type columnSelection struct {
 // indices also apply when the listing's coverage changes the cell format.
 func planColumnProjection[T any](columns []column[T], format outputFormat, selection columnSelection) (lsProjection, error) {
 	catalog := make(map[string]lsField)
+	var known []string
 	shown := make(map[lsField]bool)
 	for i, col := range columns {
 		for j, name := range col.tsvNames {
@@ -72,6 +73,7 @@ func planColumnProjection[T any](columns []column[T], format outputFormat, selec
 				field.member = -1
 			}
 			catalog[name] = field
+			known = append(known, name)
 			if !selection.replace && (format == formatTSV || col.show == everywhere || format == formatWide && col.show == wideOnly) {
 				shown[field] = true
 			}
@@ -87,7 +89,7 @@ func planColumnProjection[T any](columns []column[T], format outputFormat, selec
 			}
 			field, ok := catalog[name]
 			if !ok {
-				return mistake(fmt.Sprintf("unknown field %q", displayWord(name)))
+				return mistake(fmt.Sprintf("unknown field %q; the fields are %s", displayWord(name), strings.Join(known, ", ")))
 			}
 			if replace && seen[name] {
 				return mistake(fmt.Sprintf("duplicate field %q", name))

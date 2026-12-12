@@ -2,6 +2,7 @@ all  477,714 files · 696.8 TiB · inventory of fixture
   15 layouts hold 299,806 files (63%) · 441.4 TiB (63%) · from 65,536 sampled names
       FILES        SIZE  LAYOUT
     114,996    90.7 TiB  phase3/data/{HG,NA}{00096..21144 · >256 values}/sequence_read/{ERR,SRR}{000020..824936 · >256 values}_{1,2}.filt.fastq.gz
+                         e.g. phase3/data/HG00096/sequence_read/SRR062634_1.filt.fastq.gz
      63,038     7.2 TiB  phase3/data/{HG,NA}{00096..21144 · >256 values}/sequence_read/{ERR,SRR}{000018..824936 · >256 values}.filt.fastq.gz
      26,598   926.7 GiB  per suffix: technical/pilot3_exon_targetted_GRCh37_bams/data/NA{A=06986..20828 · >256 values}/alignment/NA{=A}.chrom{1..22}.ILLUMINA.bwa.{code · 6 values}.exon_targetted.{20100311,20100611}{.bam,.bam.bai,.bam.bas}
                 .bam 8,866 files · 924.6 GiB | .bam.bai 8,866 files · 2.1 GiB | .bam.bas 8,866 files · 5.4 MiB
@@ -25,4 +26,3 @@ all  477,714 files · 696.8 TiB · inventory of fixture
       1,246    22.4 TiB  technical/ncbi_varpipe_data/alignment/{A=HG,NA}{B=00096..21103 · >256 values}/{=A}{=B}.mapped.illumina.mosaik.{code · 19 values}.low_coverage.20111114.bam
         946    16.7 TiB  phase1/technical/ncbi_varpipe_data/alignment/{A=HG,NA}{B=00096..20828 · >256 values}/{=A}{=B}.ILLUMINA.mosaik.{code · 14 values}.low_coverage.{20100804,20101123}.bam
   Outside all 15 layouts: 177,908 files · 255.4 TiB · 27 empty, invalid or folder-marker names · largest share in technical/ (102.4 TiB), phase1/ (72.4 TiB), phase3/ (54.0 TiB)
-  e.g. phase3/data/HG00096/sequence_read/SRR062634_1.filt.fastq.gz

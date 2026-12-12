@@ -132,14 +132,14 @@ InventoryArchiveInUse:
 InventoryArchiveRunning:
   summary: A newer listing of the Bucket, on its way
   value: *id002
-InventoryChangeResultCancelling:
+InventoryChangeResultCanceling:
   summary: That listing, asked to stop by this call
   value:
     inventory:
       id: inv_d6jf8q0fctc5g3p2m7k0
       storage_id: bk_d6jc2u0fctc5g3p2m7hg
       ownership: managed
-      status: cancelling
+      status: canceling
       in_use: false
       location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
       scope_prefix: null

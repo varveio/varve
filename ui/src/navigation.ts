@@ -286,10 +286,13 @@ export function validRFC3339Instant(value: unknown): string | undefined {
   return value;
 }
 
+/**
+ * filesystemPathSuffix is the address of a Filesystem path, each component percent-encoded. A
+ * Filesystem folder's address has no final slash, so one a path is written with is left out, as
+ * an address that has one is read.
+ */
 export function filesystemPathSuffix(relativePath: string): string {
-  if (relativePath === "") return "";
-  if (relativePath.endsWith("/")) throw new StoragePathURLParseError("Filesystem path URL cannot have a trailing slash");
-  return relativePath.split("/").map(encodeURIComponent).join("/");
+  return relativePath.replace(/\/+$/, "").split("/").map(encodeURIComponent).join("/");
 }
 
 /**

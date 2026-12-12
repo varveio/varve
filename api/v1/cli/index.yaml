@@ -283,7 +283,7 @@ errors:
   - {$ref: errors/INCOMPLETE_COVERAGE.yaml}
   - {$ref: errors/FILE_PATTERNS_TIME_LIMIT.yaml}
   - {$ref: errors/FILE_PATTERNS_ROW_LIMIT.yaml}
-  - {$ref: errors/CANCELLED.yaml}
+  - {$ref: errors/CANCELED.yaml}
   - {$ref: errors/INTERNAL.yaml}
   - {$ref: errors/NOT_IMPLEMENTED.yaml}
   - {$ref: errors/UNAVAILABLE.yaml}

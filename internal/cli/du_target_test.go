@@ -63,7 +63,7 @@ func TestDuTarget(t *testing.T) {
 
 	home := service.Home(filepath.Join(t.TempDir(), "home"))
 	connect := func(open func(context.Context, service.Home, string) (server.Backend, func() error, error)) cli.Connect {
-		return func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+		return func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 			backend, closeRecord, err := open(ctx, home, "test")
 			if err != nil {
 				return nil, nil, err
@@ -219,7 +219,7 @@ func TestDuTarget(t *testing.T) {
 			}
 		}
 
-		client, closeRecord, err := connect(service.OpenReadBackend)(t.Context())
+		client, closeRecord, err := connect(service.OpenReadBackend)(t.Context(), func(string) {})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -328,7 +328,7 @@ func TestDuTarget(t *testing.T) {
 			t.Fatalf("-o tsv: exit %d, stdout %q", status, stdout)
 		}
 
-		client, closeRecord, err := connect(service.OpenReadBackend)(t.Context())
+		client, closeRecord, err := connect(service.OpenReadBackend)(t.Context(), func(string) {})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -344,14 +344,26 @@ func TestDuTarget(t *testing.T) {
 	t.Run("a Bucket key not in the listing", func(t *testing.T) {
 		refused(t, "error: no such path in this inventory: archive:missing\n  to see what is there: varve ls archive:\n", "archive:missing")
 		refused(t, "error: no such path in this inventory: archive:ia/missing\n  to see what is there: varve ls archive:ia/\n", "archive:ia/missing")
-		// Keys begin with ia/ and keep/, and an object is at keep/, but no
-		// object has the key ia or keep.
-		refused(t, "error: no such path in this inventory: archive:ia\n  to see what is there: varve ls archive:\n", "archive:ia")
-		refused(t, "error: no such path in this inventory: archive:keep\n  to see what is there: varve ls archive:\n", "archive:keep")
 
 		status, stderr, answer := usage(t, "archive:missing")
 		if status != 1 || stderr != "" || answer.Kind != nil || answer.Entry != nil || answer.Coverage != apiv1.CoverageFull || answer.Subtree.FileCount == nil || *answer.Subtree.FileCount != 0 {
 			t.Fatalf("-o json: exit %d, stderr %q, answer %+v", status, stderr, answer)
+		}
+	})
+
+	// Keys begin with ia/ and keep/, and an object is at keep/, but no
+	// object has the key ia or keep: typed without the slash, each is its
+	// folder (api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).
+	t.Run("a Bucket key whose folder is in the listing", func(t *testing.T) {
+		status, stdout, stderr := run("du", "archive:ia", "-d", "0")
+		if status != 0 || !regexp.MustCompile(`(?m)^archive:ia/ +5 +324\.8 KiB +`).MatchString(stdout) {
+			t.Fatalf("du archive:ia: exit %d, stdout %q, stderr %q", status, stdout, stderr)
+		}
+		for _, path := range []string{"ia", "keep"} {
+			status, stderr, answer := usage(t, "archive:"+path)
+			if status != 0 || stderr != "" || answer.Path != path+"/" || answer.Kind == nil || *answer.Kind != apiv1.EntryKindPrefix {
+				t.Errorf("du archive:%s -o json: exit %d, stderr %q, answer %+v; want the prefix %s/", path, status, stderr, answer, path)
+			}
 		}
 	})
 

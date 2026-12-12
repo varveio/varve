@@ -21,11 +21,10 @@ export function useRelated(attributes: Record<string, unknown> | null | undefine
   const links = useLinkResolver(storageID);
   return Object.entries(attributes ?? {}).flatMap(([key, value]) => {
     if (isReservedKey(key)) return [];
-    const formatted = formatAttribute(key, value, links);
     // A value that is a path of this storage, plain or as a storage URL of this same storage, can
-    // be asked of its inventory; a URL of another storage stays a link, unasked.
-    const path = typeof value !== "string" || formatted.href === undefined ? undefined : links.path?.(value) === formatted.href ? value : links.ownPath?.(value);
-    return formatted.href && !formatted.external ? [{ key, path, ...formatted }] : [];
+    // be asked of its inventory (`path`); a URL of another storage stays a link, unasked.
+    const formatted = formatAttribute(key, value, links);
+    return formatted.href && !formatted.external ? [{ key, ...formatted }] : [];
   });
 }
 

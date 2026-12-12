@@ -469,7 +469,7 @@ components:
     ImportInventoryResultRepeat: {$ref: components/examples/inventories.yaml#/ImportInventoryResultRepeat}
     InventoryArchiveInUse: {$ref: components/examples/inventories.yaml#/InventoryArchiveInUse}
     InventoryArchiveRunning: {$ref: components/examples/inventories.yaml#/InventoryArchiveRunning}
-    InventoryChangeResultCancelling: {$ref: components/examples/inventories.yaml#/InventoryChangeResultCancelling}
+    InventoryChangeResultCanceling: {$ref: components/examples/inventories.yaml#/InventoryChangeResultCanceling}
     InventoryChangeResultNotActive: {$ref: components/examples/inventories.yaml#/InventoryChangeResultNotActive}
     InventoryArchiveInterrupted: {$ref: components/examples/inventories.yaml#/InventoryArchiveInterrupted}
     InventoryChangeResultResumed: {$ref: components/examples/inventories.yaml#/InventoryChangeResultResumed}

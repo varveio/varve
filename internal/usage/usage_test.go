@@ -516,6 +516,28 @@ func TestComputeKeepsMissingFactsVisible(t *testing.T) {
 	}
 }
 
+// TestComputeCountsFolderMarkers counts as files the objects of 0 bytes
+// whose key ends in "/", with keys under them or none, and says how many
+// of Scoped's and of Total's objects they are. An object of bytes so
+// named and an empty object of another name are no markers; a filter
+// counts the markers it keeps.
+func TestComputeCountsFolderMarkers(t *testing.T) {
+	rows := []testRow{
+		row("a/", 0, 0, ""), row("a/b.txt", 5, 0, ""), row("c/", 0, 0, ""),
+		row("d/", 3, 0, ""), row("d/_SUCCESS", 0, 0, ""),
+	}
+
+	result := compute(t, Request{Parts: AllParts}, rows...)
+	if result.Scoped.Objects != 5 || result.Total.Objects != 5 || result.ScopedMarkers != 2 || result.TotalMarkers != 2 {
+		t.Fatalf("scoped %+v with %d markers, total %+v with %d: want 5 objects and 2 markers", result.Scoped, result.ScopedMarkers, result.Total, result.TotalMarkers)
+	}
+
+	filtered := compute(t, Request{Parts: AllParts, Filter: Filter{FileSize: &Range[int64]{GTE: pointer(int64(1))}}}, rows...)
+	if filtered.ScopedMarkers != 2 || filtered.Total.Objects != 2 || filtered.TotalMarkers != 0 {
+		t.Fatalf("filtered: scoped markers %d, total %+v with %d markers: want 2, 2 objects and none", filtered.ScopedMarkers, filtered.Total, filtered.TotalMarkers)
+	}
+}
+
 // TestComputeDatesYearOne checks that a modification time of exactly
 // 0001-01-01T00:00:00Z is a real date, not a missing one.
 func TestComputeDatesYearOne(t *testing.T) {

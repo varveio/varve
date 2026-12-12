@@ -13,7 +13,7 @@ const readStatusActivity = `-- name: ReadStatusActivity :one
 SELECT
   count(*) FILTER (WHERE i.status = 'pending') AS pending_count,
   count(*) FILTER (WHERE i.status = 'running') AS running_count,
-  count(*) FILTER (WHERE i.status = 'cancelling') AS cancelling_count,
+  count(*) FILTER (WHERE i.status = 'canceling') AS canceling_count,
   count(*) FILTER (WHERE i.status = 'interrupted' AND NOT EXISTS (
     SELECT 1
     FROM inventories AS later
@@ -23,13 +23,13 @@ SELECT
       AND coalesce(later.requested_at, later.imported_at) > coalesce(i.requested_at, i.imported_at)
   )) AS interrupted_count
 FROM inventories AS i
-WHERE i.status IN ('pending', 'running', 'cancelling', 'interrupted')
+WHERE i.status IN ('pending', 'running', 'canceling', 'interrupted')
 `
 
 type ReadStatusActivityRow struct {
 	PendingCount     int64 `db:"pending_count"`
 	RunningCount     int64 `db:"running_count"`
-	CancellingCount  int64 `db:"cancelling_count"`
+	CancelingCount   int64 `db:"canceling_count"`
 	InterruptedCount int64 `db:"interrupted_count"`
 }
 
@@ -39,7 +39,7 @@ func (q *Queries) ReadStatusActivity(ctx context.Context) (ReadStatusActivityRow
 	err := row.Scan(
 		&i.PendingCount,
 		&i.RunningCount,
-		&i.CancellingCount,
+		&i.CancelingCount,
 		&i.InterruptedCount,
 	)
 	return i, err

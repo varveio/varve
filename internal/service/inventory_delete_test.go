@@ -34,7 +34,7 @@ func (record *listerRecord) completedListing(t *testing.T) (string, string) {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	id := answer["inventory"].(map[string]any)["id"].(string)
-	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "cancelled")
+	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
 	if ended["status"] != "completed" || ended["in_use"] != true {
 		t.Fatalf("ended = %v", ended)
 	}

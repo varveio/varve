@@ -4,5 +4,5 @@ description: >-
   Experimental. A step of an active inventory that its status does
   not tell apart (`Inventory.stage`), in the order the server
   records them: `requested` and then `starting` on a `pending`
-  one, `importing` on a `running` or `cancelling` one.
+  one, `importing` on a `running` or `canceling` one.
 enum: [requested, starting, importing]

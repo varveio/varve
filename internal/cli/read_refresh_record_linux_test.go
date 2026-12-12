@@ -380,7 +380,7 @@ func (record *readRefreshRecord) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	record.handler.ServeHTTP(w, r)
 }
 
-func (record *readRefreshRecord) connect(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+func (record *readRefreshRecord) connect(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 	client, err := apiclient.Local(record)
 	return client, func() error { return nil }, err
 }

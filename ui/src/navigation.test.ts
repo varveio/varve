@@ -17,6 +17,10 @@ describe("raw path URL codec", () => {
     expect(parseStoragePathname(`/s/work/${suffix}`, "work")).toBe(prefix);
   });
 
+  it("addresses a Filesystem folder written with a final slash without it", () => {
+    expect(resourceHref("filesystem", "work", "some/folder/")).toBe("/s/work/some/folder");
+  });
+
   it.each(["%2F", "%2f", "a%2Fb", "%", "%G0", "%00", "a%00b"])("refuses %s, which normalization gives no meaning", (suffix) => {
     expect(() => parseStoragePathname(`/s/work/${suffix}`, "work")).toThrow(StoragePathURLParseError);
   });

@@ -37,7 +37,9 @@ func TestTagWriteFormatFromEnvironment(t *testing.T) {
 		"Registered:     TIME\n" +
 		"Tags:           project=test\n" +
 		"Path measured:  never\n"
-	if status != 0 || receiptRegistrationTime.ReplaceAllString(stdout, "Registered:     TIME") != want || stderr != "" {
+	// Nothing says whether the key is there, so the receipt says how a
+	// folder is written.
+	if status != 0 || receiptRegistrationTime.ReplaceAllString(stdout, "Registered:     TIME") != want || stderr != "note: a folder of a Bucket ends in /: archive:sample/\n" {
 		t.Errorf("tag with VARVE_OUTPUT=wide: exit %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 }

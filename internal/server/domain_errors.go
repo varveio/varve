@@ -30,7 +30,7 @@ func domainErrorWithContext(ctx context.Context, err error, storageParam string)
 		return nil
 	}
 	if ctx.Err() != nil {
-		return apierr.Wrap(apierr.CodeCancelled, "the request was cancelled", nil, ctx.Err())
+		return apierr.Wrap(apierr.CodeCanceled, "the request was canceled", nil, ctx.Err())
 	}
 
 	var failure *apierr.Error
@@ -39,7 +39,7 @@ func domainErrorWithContext(ctx context.Context, err error, storageParam string)
 		return failure
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return apierr.Wrap(apierr.CodeCancelled, "the request was cancelled", nil, err)
+		return apierr.Wrap(apierr.CodeCanceled, "the request was canceled", nil, err)
 	}
 	if errors.Is(err, storage.ErrStorageNotFound) || errors.Is(err, storage.ErrFilesystemNotFound) || errors.Is(err, storage.ErrBucketNotFound) {
 		return storageNotFound(storageParam)

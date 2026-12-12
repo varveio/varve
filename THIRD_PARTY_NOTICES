@@ -7679,7 +7679,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-Go module golang.org/x/crypto v0.59.0 (LICENSE)
+Go module golang.org/x/crypto v0.60.0 (LICENSE)
 
 Copyright 2009 The Go Authors.
 
@@ -7710,7 +7710,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Go module golang.org/x/crypto v0.59.0 (PATENTS)
+Go module golang.org/x/crypto v0.60.0 (PATENTS)
 
 Additional IP Rights Grant (Patents)
 
@@ -7793,7 +7793,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 ================================================================================
-Go module golang.org/x/net v0.63.0 (LICENSE)
+Go module golang.org/x/net v0.64.0 (LICENSE)
 
 Copyright 2009 The Go Authors.
 
@@ -7824,7 +7824,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Go module golang.org/x/net v0.63.0 (PATENTS)
+Go module golang.org/x/net v0.64.0 (PATENTS)
 
 Additional IP Rights Grant (Patents)
 
@@ -10445,7 +10445,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Go runtime and standard library go1.27.4 (LICENSE)
+Go runtime and standard library go1.27.5 (LICENSE)
 
 Copyright 2009 The Go Authors.
 
@@ -10476,7 +10476,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Go runtime and standard library go1.27.4 (PATENTS)
+Go runtime and standard library go1.27.5 (PATENTS)
 
 Additional IP Rights Grant (Patents)
 

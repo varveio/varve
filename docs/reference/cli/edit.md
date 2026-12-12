@@ -31,6 +31,7 @@ varve edit TARGET
 | `--attr KEY=VALUE` | Set an attribute to a string. Repeatable. |
 | `--attr-json KEY=JSON` | Set an attribute to a JSON string, number or boolean. Repeatable. |
 | `-d, --description TEXT` | Set the description. |
+| `--exact` | Take a Bucket path without its final slash as typed, even where only its folder exists. |
 | `--no-refresh` | Do not read storage for a first size when this registers a path. |
 | `--remove-attr KEY` | Remove an attribute. Repeatable. |
 | `--remove-description` | Remove the description. |

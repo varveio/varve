@@ -147,7 +147,7 @@ properties:
     x-go-type: InventoryProgress
     description: >-
       How far the current attempt has got, while the inventory is
-      `running` or `cancelling`; null before its first report and
+      `running` or `canceling`; null before its first report and
       in every other status.
   result:
     oneOf:

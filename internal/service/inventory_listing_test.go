@@ -567,7 +567,7 @@ func TestInventoryChildrenDurationBudgetReturnsNoRows(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := harness.source.ListBucketChildren(ctx, bucket, storage.BucketChildrenRequest{ID: id, Scope: "bulk/", Limit: 200}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled page = %v", err)
+		t.Fatalf("canceled page = %v", err)
 	}
 }
 

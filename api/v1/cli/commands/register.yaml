@@ -35,6 +35,7 @@
       - {use_flag: attr}
       - {use_flag: attr_json}
       - {use_flag: no_refresh}
+      - {use_flag: exact}
       - name: file
         short: f
         value: FILE
@@ -57,12 +58,14 @@
       - [file, attr]
       - [file, attr-json]
       - [file, no-refresh]
+      - [file, exact]
     prints:
       - 'Without -f, when `created`, print `Registered slug:path`. A successful first reading adds the count and size, size alone, or an absence. [Rules](spec/cli/commands/register.md#the-registered-line).'
       - 'Without -f, for a first reading from inventory, name the listing and its end time inside the parentheses. [Rules](spec/cli/commands/register.md#the-reading-source).'
       - 'Without -f, when already registered and `changed`, print `Updated slug:path`.'
       - 'Without -f, when already registered and unchanged, print `slug:path is already registered`.'
       - 'Without -f, when a newly registered local path was typed as a path on this machine and nothing is there, print a note. [Rules](spec/cli/commands/register.md#the-missing-path-note).'
+      - 'Without -f, when a Bucket path typed without its final slash is registered as typed and its key was not found, print a note. [Rules](spec/cli/commands/register.md#the-missing-path-note).'
       - 'Without -f, the path details follow the receipt. [Rules](spec/cli/commands/register.md#the-registration-details).'
       - 'Without -f, when the first reading fails, print a warning. The path is registered and the exit code stays 0. [Rules](spec/cli/commands/register.md#the-first-reading-warning).'
       - 'For a batch, each line shows one path and its result. [Rules](spec/cli/commands/register.md#the-batch-receipt).'

@@ -31,7 +31,7 @@ varve inventory list [STORAGE]
 |---|---|
 | `--all` | Print every row. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
-| `--status STATUS` | Filter by pending, running, cancelling, completed, failed, cancelled or interrupted. Repeat to match any given status. Repeatable. |
+| `--status STATUS` | Filter by pending, running, canceling, completed, failed, canceled or interrupted. Repeat to match any given status. Repeatable. |
 
 - `--limit` and `--all` cannot be used together.
 

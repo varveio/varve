@@ -72,8 +72,8 @@ func TestInventoryReportsStartingStage(t *testing.T) {
 
 	status, answer := record.attempt(t, id, "cancel")
 	item = inventoryFromChange(t, status, answer, true)
-	if item["status"] != "cancelling" || item["stage"] != nil {
-		t.Errorf("cancel starting inventory = %d %v, want cancelling with no stage", status, item)
+	if item["status"] != "canceling" || item["stage"] != nil {
+		t.Errorf("cancel starting inventory = %d %v, want canceling with no stage", status, item)
 	}
 }
 

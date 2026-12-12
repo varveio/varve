@@ -71,7 +71,7 @@ func InventoryFolderPath(place OwnFolderPlace, storageID extid.StorageID, id ext
 
 // InventoryDeletionRefusal is deleteInventory's checks 2 and 3 on record as
 // the deleting transaction read it: INVENTORY_ACTIVE for an inventory that
-// is pending, running or cancelling, then INVENTORY_IN_USE for the one its
+// is pending, running or canceling, then INVENTORY_IN_USE for the one its
 // storage has in use, and nil when it may be deleted.
 func InventoryDeletionRefusal(record InventoryRecord) error {
 	id := extid.NewInventoryID(record.ID).String()
@@ -125,7 +125,7 @@ type InventoryDeletion struct {
 
 // RemoveFiles removes what Varve's lister wrote for the deleted inventory,
 // and reports why it was not all removed; the inventory is deleted either
-// way. The removal is not cancelled with ctx.
+// way. The removal is not canceled with ctx.
 func (deletion InventoryDeletion) RemoveFiles(ctx context.Context) error {
 	if len(deletion.listings) == 0 {
 		return nil

@@ -77,7 +77,7 @@ attempt that merely stopped. See
 | Evidence | Result |
 |---|---|
 | Readable result for this storage reached the end of its scope | Completion wins over a concurrent cancel. Unreadable entries can still make coverage truncated. |
-| No whole result and cancellation requested | Cancelled, including when the workspace is unreadable. |
+| No whole result and cancellation requested | Canceled, including when the workspace is unreadable. |
 | Failed to start, definitive failure report, short finished listing or unreadable workspace | Failed. |
 | Stopped or lost worker with no decisive result | Interrupted. Preserve the reason when evidence supplies one. |
 

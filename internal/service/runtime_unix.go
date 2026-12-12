@@ -103,6 +103,10 @@ func listenIn(directory int, socketPath string) (*net.UnixListener, socketEntry,
 	name := filepath.Base(socketPath)
 	address, held := heldSocketAddress(directory, socketPath)
 	if err := removeStaleSocket(directory, name, address, held); err != nil {
+		if errors.Is(err, errServiceRunning) {
+			return nil, socketEntry{}, fmt.Errorf("%w on %s; to serve another record, use --socket PATH", err, socketPath)
+		}
+
 		return nil, socketEntry{}, err
 	}
 
@@ -212,7 +216,7 @@ func removeStaleSocket(directory int, name, address string, held bool) error {
 	connection, err := net.DialTimeout("unix", address, 250*time.Millisecond)
 	if err == nil {
 		_ = connection.Close()
-		return errors.New("varve service is already running")
+		return errServiceRunning
 	}
 	if !errors.Is(err, syscall.ECONNREFUSED) {
 		return fmt.Errorf("check existing Unix socket: %w", err)
@@ -228,6 +232,9 @@ func removeStaleSocket(directory int, name, address string, held bool) error {
 
 	return nil
 }
+
+// errServiceRunning means a service already accepts connections on the socket.
+var errServiceRunning = errors.New("varve service is already running")
 
 var errStaleSocketLeft = errors.New("stale Unix socket left in place")
 

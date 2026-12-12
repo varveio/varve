@@ -7,7 +7,7 @@ The command waits for the listing by default, with a server and without one.
 
 ## When to stop polling
 
-The command asks `getInventory` again until the answer's `status` is one of the four that end a listing (`completed`, `failed`, `cancelled`, `interrupted`).
+The command asks `getInventory` again until the answer's `status` is one of the four that end a listing (`completed`, `failed`, `canceled`, `interrupted`).
 It stops at that answer and prints the inventory as the answer gave it.
 It waits for nothing after that answer.
 
@@ -62,7 +62,7 @@ The line shows the phase with the storage.
 |---|---|
 | `pending` | `starting` |
 | `running` | `listing` |
-| `cancelling` | `cancelling` |
+| `canceling` | `canceling` |
 
 The line shows the entries listed.
 For a Bucket, show their size, leaving it out while it is zero.

@@ -4,7 +4,7 @@ A registered path is one row keyed by storage and path text. Keep its metadata a
 latest observation in the record. Listing entries live in the inventory files.
 
 Before changing persistence, read the
-[schema migration](../../internal/sqlite/migrations/00001_schema.sql) and the
+[schema migrations](../../internal/sqlite/migrations/) and the
 [fresh-record and constraint tests](../../internal/sqlite/schema_baseline_test.go). To
 inspect actual rows, use the [scratch-record procedure](inspect-record.md).
 
@@ -67,8 +67,19 @@ updates Varve's corresponding folder tags in the same transaction.
 ## Opening and changing the schema
 
 Check the application ID (`0x56525631`) and supported schema version before writing an
-existing record. Goose records the migration version in `goose_db_version`. Preserve
-the existing file on refusal.
+existing record. Goose records the migration version in `goose_db_version`. An open
+that is not read-only applies the migrations an older record lacks, under the
+migration lock, and the command reports the upgrade. Refuse a newer version, and
+in a read-only open any other version. Preserve the existing file on refusal.
+
+A migration marked `NO TRANSACTION` commits its changes in one transaction of its
+own, and goose writes the version row after that commit. A crash between the two
+leaves an upgraded record that still says the old version, and the next open
+applies the migration again, which is why each migration must be safe to apply
+again.
+
+A server of an earlier release still running on the record fails once the record
+is upgraded, so stop it before the first open of the new release.
 
 Use the adapter's fixed UTC text format so timestamp comparisons retain subsecond
 order. [Schema checks](../../internal/sqlite/open_schema.go) ·

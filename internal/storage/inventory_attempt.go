@@ -60,7 +60,7 @@ type InventoryChange struct {
 }
 
 // Cancel asks the listing of the inventory id to stop (cancelInventory)
-// and answers the inventory as the request left it: cancelling when it
+// and answers the inventory as the request left it: canceling when it
 // was pending or running, and as it is otherwise, after settling it when
 // no process carries its listing any more. The listing ends as the four
 // rules say, by the process that carries it: this one at once, another
@@ -75,8 +75,8 @@ func (lister *InventoryLister) Cancel(ctx context.Context, id extid.Payload) (In
 	}
 
 	// The answer is the row the request's own write left, so it is the
-	// cancelling inventory and never a settlement that follows it.
-	cancelling, requested, err := lister.store.RequestListingCancel(ctx, id, lister.now().UTC())
+	// canceling inventory and never a settlement that follows it.
+	canceling, requested, err := lister.store.RequestListingCancel(ctx, id, lister.now().UTC())
 	if err != nil {
 		return InventoryChange{}, err
 	}
@@ -85,7 +85,7 @@ func (lister *InventoryLister) Cancel(ctx context.Context, id extid.Payload) (In
 		return InventoryChange{Inventory: record}, err
 	}
 	lister.stopCarried(id)
-	return InventoryChange{Inventory: cancelling, Changed: true}, nil
+	return InventoryChange{Inventory: canceling, Changed: true}, nil
 }
 
 // Resume starts the next attempt of the interrupted inventory id

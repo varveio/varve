@@ -17,7 +17,7 @@ import (
 
 // listingStopAllowance is how long a lister asked to stop (SIGTERM) has
 // to exit before it is killed. It bounds how long an inventory stays
-// cancelling in a process that lives: the listing is then settled from
+// canceling in a process that lives: the listing is then settled from
 // what the lister left. A lister whose carrier has died exits once it has
 // passed too (swathlist.FollowCarrier). A variable so that a test can
 // shorten it.

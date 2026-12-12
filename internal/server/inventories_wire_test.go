@@ -67,10 +67,10 @@ func TestInventoryShowsWhatItsStatusAdmits(t *testing.T) {
 	for status, want := range map[storage.InventoryStatus]shown{
 		storage.InventoryPending:     {},
 		storage.InventoryRunning:     {attemptStarted: true, progress: true},
-		storage.InventoryCancelling:  {attemptStarted: true, progress: true},
+		storage.InventoryCanceling:   {attemptStarted: true, progress: true},
 		storage.InventoryCompleted:   {attemptStarted: true, finished: true, result: true, useError: true},
 		storage.InventoryFailed:      {attemptStarted: true, finished: true, failure: true},
-		storage.InventoryCancelled:   {attemptStarted: true, finished: true},
+		storage.InventoryCanceled:    {attemptStarted: true, finished: true},
 		storage.InventoryInterrupted: {attemptStarted: true, finished: true},
 	} {
 		inventory, err := inventoryWire(storedInventory(status), t.TempDir(), true)
@@ -205,7 +205,7 @@ func TestInterruptedInventoryIsResumableWhileItsFolderIsThere(t *testing.T) {
 }
 
 func TestInventoryThatLacksWhatItsStatusRequiresIsNotShown(t *testing.T) {
-	noFinish := storedInventory(storage.InventoryCancelled)
+	noFinish := storedInventory(storage.InventoryCanceled)
 	noFinish.FinishedAt = nil
 	noResult := storedInventory(storage.InventoryCompleted)
 	noResult.Result = nil

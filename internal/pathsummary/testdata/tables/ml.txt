@@ -2,5 +2,5 @@ ml  1,603 files · 2.4 GiB · filesystem inventory of fixture
   1 layout holds 1,600 files (>99%) · 2.1 GiB (88%) · from 1,603 sampled names
       FILES        SIZE  LAYOUT
       1,600     2.1 GiB  runs/run-{001..032}/checkpoints/step-{01000..50000 · 50 values}.safetensors
+                         e.g. runs/run-001/checkpoints/step-01000.safetensors
   Outside the layout: 3 files · 286.1 MiB
-  e.g. runs/run-001/checkpoints/step-01000.safetensors

@@ -239,7 +239,7 @@ func (m cleanupTests) Run() int {
 // TestScenarios/<name>, where <name> is the file's name without ".txtar".
 func TestScenarios(t *testing.T) {
 	// The subtests run in parallel after this function returns, so the
-	// context is cancelled by Cleanup, which waits for them.
+	// context is canceled by Cleanup, which waits for them.
 	ctx := context.Background()
 	if deadline, ok := t.Deadline(); ok {
 		var cancel context.CancelFunc
