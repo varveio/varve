@@ -212,6 +212,17 @@ func (p *figureProbe) usageAt(t *testing.T, path string) apiv1.PathUsage {
 	return got
 }
 
+// summaryAt is the usage at path with no view, which a Bucket inventory
+// counts with Summarize instead of reading each object.
+func (p *figureProbe) summaryAt(t *testing.T, path string) apiv1.PathUsage {
+	t.Helper()
+	got, err := p.usage(t.Context(), p.storage, apiv1.GetUsageParams{Path: &path})
+	if err != nil {
+		t.Fatalf("getUsage summary at %q: %v", path, err)
+	}
+	return got
+}
+
 // machineUsage is the machine's usage at path, or of the whole machine.
 func (p *figureProbe) machineUsage(t *testing.T, path *string) *figures {
 	response, err := p.client.GetMachineUsageWithResponse(t.Context(), p.machine, &apiv1.GetMachineUsageParams{Path: path})
@@ -231,6 +242,16 @@ type figureReader struct {
 
 var figureReaders = []figureReader{
 	{"getUsage", func(t *testing.T, p *figureProbe, path string) *figures { return ofMeasure(p.usageAt(t, path).Subtree) }},
+	{"getUsage summary", func(t *testing.T, p *figureProbe, path string) *figures {
+		return ofMeasure(p.summaryAt(t, path).Subtree)
+	}},
+	{"getUsage summary registered", func(t *testing.T, p *figureProbe, path string) *figures {
+		items := p.summaryAt(t, path).Registered
+		if at := slices.IndexFunc(items, func(item apiv1.UsageRegisteredPath) bool { return item.Path == path }); at >= 0 {
+			return ofMeasure(items[at].Subtree)
+		}
+		return nil
+	}},
 	{"getUsage registered", func(t *testing.T, p *figureProbe, path string) *figures {
 		items := p.usageAt(t, path).Registered
 		if at := slices.IndexFunc(items, func(item apiv1.UsageRegisteredPath) bool { return item.Path == path }); at >= 0 {
@@ -321,7 +342,7 @@ var figureExemptions = []struct {
 	{[]string{"queryPaths group"}, func(f figureFixture, path string) bool {
 		return slices.ContainsFunc(f.targets, func(other string) bool { return other != path && within(other, path) })
 	}, "PathGroup, *Partition files among registered paths*: a path adds its own, less the registered paths below it"},
-	{[]string{"getUsage registered"}, above, "UsageFigures.registered ranks by own: above the prefix the path registered at it owns every file listed"},
+	{[]string{"getUsage registered", "getUsage summary registered"}, above, "UsageFigures.registered ranks by own: above the prefix the path registered at it owns every file listed"},
 	{[]string{"getPath"}, above, "importInventory-reads, *Observe registered paths*: no observation above the prefix"},
 	{[]string{"refreshPath", "getFilePatterns"}, above, "importInventory-reads, *Refresh a path or summarize its files*: refused above the prefix"},
 	{[]string{"listEntries of parent"}, above, "importInventory-reads, *List entries above the prefix*: null subtree above the prefix"},
