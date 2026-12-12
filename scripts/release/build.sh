@@ -50,7 +50,7 @@ trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-export CGO_ENABLED=0 GOTOOLCHAIN=go1.27.4 GOWORK=off GOFLAGS=
+export CGO_ENABLED=0 GOTOOLCHAIN=go1.27.5 GOWORK=off GOFLAGS=
 host="$(go env GOHOSTOS)/$(go env GOHOSTARCH)"
 
 # The packages: everything down to the matching fi, left unindented.
