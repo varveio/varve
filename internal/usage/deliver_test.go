@@ -644,8 +644,8 @@ func (walker concurrentWalker) Walk(ctx context.Context, request listing.WalkReq
 // Bucket, and of a Filesystem listing with directories on another device
 // in every share of the walk, whether the walk hands its batches over
 // from one goroutine or from several at once: each handover keeps its own
-// class cache and kept entries, and Bounds takes them from several
-// goroutines.
+// class cache and kept entries, Bounds takes them from several goroutines,
+// and each tally counts the Bucket's folder markers in its own batches.
 func TestConcurrentHandoverMatchesSerial(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(8))
 	request := Request{
@@ -667,6 +667,18 @@ func TestConcurrentHandoverMatchesSerial(t *testing.T) {
 		}},
 	} {
 		entries := sampleEntries(test.fs)
+		if !test.fs {
+			// A folder marker before each top folder's objects.
+			var marked []listing.Entry
+			for _, entry := range entries {
+				top, _, _ := strings.Cut(string(entry.Key), "/")
+				if n := len(marked); n == 0 || !strings.HasPrefix(string(marked[n-1].Key), top+"/") {
+					marked = append(marked, listing.Entry{Key: []byte(top + "/"), Kind: listing.KindObject, Size: new(int64(0))})
+				}
+				marked = append(marked, entry)
+			}
+			entries = marked
+		}
 		if test.fs {
 			// The directories are on the listing's device, but for the
 			// mounts p5/ and each pN/q4/, which Bounds cuts out with what
@@ -691,8 +703,9 @@ func TestConcurrentHandoverMatchesSerial(t *testing.T) {
 		}
 
 		serial := compute(lendingWalker{entries: entries, failAt: -1})
-		if serial.Total.Objects == 0 || test.fs && serial.NestedMountCount != 8 {
-			t.Fatalf("%s: %d objects, %d nested mounts; want some objects, and 8 mounts in the filesystem", test.name, serial.Total.Objects, serial.NestedMountCount)
+		if serial.Total.Objects == 0 || test.fs && serial.NestedMountCount != 8 || !test.fs && serial.TotalMarkers != 8 {
+			t.Fatalf("%s: %d objects, %d nested mounts, %d folder markers; want some objects, 8 mounts in the filesystem and 8 markers in the Bucket",
+				test.name, serial.Total.Objects, serial.NestedMountCount, serial.TotalMarkers)
 		}
 		concurrent := compute(concurrentWalker{t: t, entries: entries, shares: 4})
 		if !reflect.DeepEqual(serial, concurrent) {
@@ -711,7 +724,9 @@ func TestBatchPoolReusesOwnedBatches(t *testing.T) {
 	runtime.GC()
 	runtime.GC()
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
-	entries := sampleEntries(false)
+	// A listing's batch of 1024 entries fits what an owned batch keeps
+	// (ownedKeep).
+	entries := sampleEntries(false)[:1024]
 	batch := entryBatch{entries: entries, classes: map[string][]byte{}}
 	scan := func() {
 		// Two tallies take eight owned batches, and the scan fills each.
@@ -727,8 +742,16 @@ func TestBatchPoolReusesOwnedBatches(t *testing.T) {
 	}
 	scan()
 	// A scan's own pool, channels and goroutines allocate about 30 times;
-	// growing eight copies of 6,480 rows again allocates over 300.
+	// growing eight copies of 1024 rows again allocates over 250.
 	if allocations := testing.AllocsPerRun(20, scan); allocations > 64 {
 		t.Fatalf("a scan allocated %.0f times; want at most 64, reusing the owned batches", allocations)
+	}
+
+	// The whole sample's 6,480 rows outgrow ownedKeep, so each scan grows
+	// its copies again.
+	batch.entries = sampleEntries(false)
+	scan()
+	if allocations := testing.AllocsPerRun(5, scan); allocations <= 64 {
+		t.Fatalf("a scan of batches past ownedKeep allocated %.0f times; want more than 64, keeping none", allocations)
 	}
 }

@@ -45,9 +45,12 @@ type batchPool struct {
 // one scan to the next, so a report does not allocate them again.
 var ownedBatches = sync.Pool{New: func() any { return &ownedBatch{} }}
 
-// ownedKeep is the most a reused owned batch keeps of its storage; a larger
-// one, from an unusually large batch, is left to the collector.
-const ownedKeep = 4 << 20
+// ownedKeep is the most a reused owned batch keeps of its storage. 1 MiB
+// holds a listing's batch of 1024 entries, its rows and its keys, unless
+// the keys average several hundred bytes, and bounds what the 4 owned
+// batches of each tally keep to 4 MiB. A larger one, from an unusually
+// large batch or long keys, is left to the collector.
+const ownedKeep = 1 << 20
 
 // startPool starts a batchPool; a test wraps the counts to hold them.
 var startPool = startBatchPool
