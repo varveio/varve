@@ -339,11 +339,12 @@ loopback address on your own machine. [Connect to a server](connect-to-a-server.
 
 ## A second server cannot start
 
-> `error: serve local API: "varve service is already running"`
+> `error: serve local API: "varve service is already running on /run/user/1000/varve.sock; to serve another record, use --socket PATH"`
 
-Another server owns the socket. Use its address if it serves the record
-you need. To replace it, stop it in its original terminal first.
-Connected clients lose access until the new server starts. [Serve a record](serve-a-record.md).
+Another server owns the socket, which the error names. Use it if it
+serves the record you need, or serve another record with `--socket PATH`.
+To replace it, stop it in its original terminal first; connected clients
+lose access until the new server starts. [Serve a record](serve-a-record.md).
 
 ## note: … entries could not be read (permission denied)
 
