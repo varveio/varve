@@ -334,6 +334,10 @@ type session struct {
 	// form: a receipt says when nothing is there (noteNothingThere).
 	typedLocal string
 
+	// folderNote is the folder of a Bucket key that a write registers as
+	// typed without having found the key, empty otherwise (noteFolder).
+	folderNote string
+
 	// typedWords are the words of the targets that resolved, each once:
 	// a refusal after them names the storage a bare word could have
 	// meant (colonSteps).

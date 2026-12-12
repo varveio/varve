@@ -16,14 +16,13 @@ import (
 // tag has two forms (api/v1/spec/cli/commands/tag.md): the list form is
 // --list, and also no operand at all; the form with TARGET is every
 // other. --include-varve, --limit and --all belong to the list form,
-// and --no-refresh to the form with TARGET, however the form was
-// chosen.
+// and --no-refresh and --exact to the form with TARGET, however the form
+// was chosen.
 func (a *app) newTag() *cobra.Command {
 	var (
 		list         bool
 		includeVarve bool
-		anonymous    bool
-		noRefresh    bool
+		metadata     metadataFlags
 		paging       pageFlags
 	)
 	command := &cobra.Command{
@@ -35,18 +34,22 @@ func (a *app) newTag() *cobra.Command {
 	setFormats(command, listFormats)
 	command.Flags().BoolVar(&list, "list", false, "List the keys in use, or with KEY its values")
 	command.Flags().BoolVar(&includeVarve, "include-varve", false, "When listing, also the keys Varve sets on its own folders")
-	command.Flags().BoolVar(&anonymous, "anonymous", false, anonymousRegistrationHelp)
-	command.Flags().BoolVar(&noRefresh, "no-refresh", false, "Do not read storage for a first size when this registers a path")
+	command.Flags().BoolVar(&metadata.anonymous, "anonymous", false, anonymousRegistrationHelp)
+	command.Flags().BoolVar(&metadata.noRefresh, "no-refresh", false, "Do not read storage for a first size when this registers a path")
+	metadata.addExact(command)
 	paging.add(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
 		flags := command.Flags()
 		if list || len(args) == 0 {
-			if anonymous {
+			if metadata.anonymous {
 				return mistake("--list and --anonymous cannot be used together")
 			}
-			if noRefresh {
+			if metadata.noRefresh {
 				return mistake("--list and --no-refresh cannot be used together")
+			}
+			if metadata.exact {
+				return mistake("--list and --exact cannot be used together")
 			}
 			if err := (rules{excludes: [][2]string{{"limit", "all"}}}).check(command); err != nil {
 				return err
@@ -90,7 +93,7 @@ func (a *app) newTag() *cobra.Command {
 			return err
 		}
 
-		return a.updatePath(command, typed, apiv1.PathPatch{Tags: wire.Of(tags)}, noRefresh, anonymous)
+		return a.updatePath(command, typed, apiv1.PathPatch{Tags: wire.Of(tags)}, metadata)
 	}
 
 	return command

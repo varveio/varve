@@ -140,6 +140,9 @@ flags:
     name: no-refresh
     sends: 'refresh: false'
     help: Do not read storage for a first size when this registers a path
+  exact: &exact
+    name: exact
+    help: Take a Bucket path without its final slash as typed, even where only its folder exists
   limit: &limit
     name: limit
     short: L
@@ -879,6 +882,7 @@ commands:
       - *attr
       - *attr_json
       - *no_refresh
+      - *exact
       - name: file
         short: f
         value: FILE
@@ -901,12 +905,14 @@ commands:
       - [file, attr]
       - [file, attr-json]
       - [file, no-refresh]
+      - [file, exact]
     prints:
       - 'Without -f, when `created`, print `Registered slug:path`. A successful first reading adds the count and size, size alone, or an absence. [Rules](spec/cli/commands/register.md#the-registered-line).'
       - 'Without -f, for a first reading from inventory, name the listing and its end time inside the parentheses. [Rules](spec/cli/commands/register.md#the-reading-source).'
       - 'Without -f, when already registered and `changed`, print `Updated slug:path`.'
       - 'Without -f, when already registered and unchanged, print `slug:path is already registered`.'
       - 'Without -f, when a newly registered local path was typed as a path on this machine and nothing is there, print a note. [Rules](spec/cli/commands/register.md#the-missing-path-note).'
+      - 'Without -f, when a Bucket path typed without its final slash is registered as typed and its key was not found, print a note. [Rules](spec/cli/commands/register.md#the-missing-path-note).'
       - 'Without -f, the path details follow the receipt. [Rules](spec/cli/commands/register.md#the-registration-details).'
       - 'Without -f, when the first reading fails, print a warning. The path is registered and the exit code stays 0. [Rules](spec/cli/commands/register.md#the-first-reading-warning).'
       - 'For a batch, each line shows one path and its result. [Rules](spec/cli/commands/register.md#the-batch-receipt).'
@@ -946,6 +952,7 @@ commands:
       - *attr_json
       - *remove_attr
       - *no_refresh
+      - *exact
     excludes:
       - [description, remove-description]
     needs_one_of: [description, remove-description, tag, remove-tag, attr, attr-json, remove-attr]
@@ -998,11 +1005,13 @@ commands:
         sends: 'include_varve: true'
         help: Include tags from Varve's own folders when listing
       - *no_refresh
+      - *exact
       - *limit
       - *all
     excludes:
       - [limit, all]
       - [list, no-refresh]
+      - [list, exact]
       - [list, anonymous]
     columns:
       keys:

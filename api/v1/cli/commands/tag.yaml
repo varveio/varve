@@ -37,11 +37,13 @@
         sends: 'include_varve: true'
         help: Include tags from Varve's own folders when listing
       - {use_flag: no_refresh}
+      - {use_flag: exact}
       - {use_flag: limit}
       - {use_flag: all}
     excludes:
       - [limit, all]
       - [list, no-refresh]
+      - [list, exact]
       - [list, anonymous]
     columns:
       keys:
