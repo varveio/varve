@@ -408,6 +408,7 @@ var v1Routes = []v1Route{
 		method:     http.MethodGet,
 		pattern:    "/storage/{storage}/usage",
 		optional:   []string{"path", "sort", "include", "query", "resolution"},
+		repeated:   []string{"include"},
 		queryValue: usageQueryValueAdmitted,
 		emptyBody:  true,
 	},
@@ -419,6 +420,7 @@ var v1Routes = []v1Route{
 		method:     http.MethodGet,
 		pattern:    "/machines/{machine_or_own}/usage",
 		optional:   []string{"path", "depth", "sort", "view", "include", "query", "resolution"},
+		repeated:   []string{"include"},
 		queryValue: usageQueryValueAdmitted,
 		emptyBody:  true,
 	},
@@ -616,12 +618,7 @@ func usageQueryValueAdmitted(key, value string) bool {
 	case "sort":
 		return apiv1.UsageSort(value).Valid()
 	case "include":
-		for part := range strings.SplitSeq(value, ",") {
-			if !apiv1.UsagePart(part).Valid() {
-				return false
-			}
-		}
-		return true
+		return apiv1.UsagePart(value).Valid()
 	case "query":
 		// The server reads the query; the bridge checks its length, as
 		// UsageQueryParam gives it.

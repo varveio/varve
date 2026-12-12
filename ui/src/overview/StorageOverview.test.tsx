@@ -24,8 +24,13 @@ import { MeasureSwitch, StorageOverview } from "./StorageOverview";
 
 const bucket = { id: archive.id, slug: "archive" } satisfies StorageResource;
 
-/** parts is the `include` of the page's parts read, as it is sent. */
-const parts = new URLSearchParams({ include: pageParts.join(",") }).toString();
+/** parts is the `include` of the page's parts read, as it is sent: once per part. */
+const parts = new URLSearchParams(pageParts.map((part) => ["include", part])).toString();
+
+/** included is the parts a read asked for, comma-joined to compare, or null when it asked for none. */
+function included(url: URL) {
+  return url.searchParams.has("include") ? url.searchParams.getAll("include").join(",") : null;
+}
 
 beforeEach(() => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
@@ -208,7 +213,7 @@ it("opens a Filesystem's Overview with its totals strip: size, files and the vol
   expect(screen.getByRole("region", { name: "Totals" }).querySelector(".overview-total")?.getAttribute("title")).toBe("On disk: unavailable · Apparent size: 116 GiB");
   expect(screen.getByRole("region", { name: "Totals" }).getAttribute("data-cells")).toBe("3");
   // One analysis read of the path the page shows.
-  expect(analysisCalls(fetcher).map((url) => url.searchParams.get("include"))).toEqual([`${initialBigParts},space`]);
+  expect(analysisCalls(fetcher).map((url) => included(url))).toEqual([`${initialBigParts},space`]);
   const disk = screen.getByRole("region", { name: "Totals" }).querySelectorAll(".overview-total")[2];
   // In use is total less free: the 10 GiB free but not available is reserved, not used, and each
   // of the three takes its own share of the bar.
@@ -1624,7 +1629,7 @@ function renderThresholdPage(count: number, search: Record<string, string> = {})
   const requests = () => fetcher.mock.calls.map(([url]) => new URL(String(url), "http://varve.test"));
   return {
     usage: () => requests().filter((url) => url.pathname.endsWith("/usage")).map((url) => [
-      url.searchParams.get("include"), url.searchParams.get("query"),
+      included(url), url.searchParams.get("query"),
     ]),
   };
 }
@@ -1675,7 +1680,7 @@ const bucketUsage = `/api/v1/storage/${archive.id}/usage`;
 
 /** requestedParts mirrors getUsage's omission of parts the request did not ask for. */
 function requestedParts(url: URL, usage: PathUsage, overrides: Record<string, unknown> = {}) {
-  const include = url.searchParams.get("include")?.split(",") ?? [];
+  const include = url.searchParams.getAll("include");
   const panels = panelsOf(overrides);
   return { ...usage, ...Object.fromEntries(include.map((part) => [part, panels[part as keyof typeof panels]])) };
 }
@@ -1694,7 +1699,7 @@ it.each([false, true])("waits for the current plain read with a cached small cou
   // The current count is big, so its breakdowns wait to be opened.
   if (failed) await screen.findAllByText(/INVALID_PATH/);
   else await screen.findByRole("button", { name: "Types", pressed: false });
-  expect.soft(analysisCalls(fetcher).map((url) => url.searchParams.get("include"))).toEqual(failed ? [] : [initialBigParts]);
+  expect.soft(analysisCalls(fetcher).map((url) => included(url))).toEqual(failed ? [] : [initialBigParts]);
 });
 
 it("waits for Types to open again after clearing a big prefix's filter", async () => {
@@ -1723,7 +1728,7 @@ it.each(["types", "initial parts"])("refreshes the figures when %s returns anoth
   let replaced = false;
   const { fetcher } = renderOverview({
     [bucketUsage]: (url: URL) => {
-      const include = url.searchParams.get("include");
+      const include = included(url);
       if (include === (changedOn === "types" ? "types" : initialBigParts)) replaced = true;
       const overview = replaced ? replacement : previous;
       return requestedParts(url, overview, {
@@ -1855,7 +1860,7 @@ it("sends the initial parts once when returning from cached inventory A to B", a
   await screen.findByRole("link", { name: "replacement" });
   await act(() => reconcile.resolve());
   await waitFor(() => expect(client.isFetching()).toBe(0));
-  expect(analysisCalls(fetcher).map((url) => url.searchParams.get("include"))).toEqual([initialBigParts, initialBigParts]);
+  expect(analysisCalls(fetcher).map((url) => included(url))).toEqual([initialBigParts, initialBigParts]);
 });
 
 it("lets a big reconciliation read replace the earlier small inventory's bundle", async () => {
@@ -1866,7 +1871,7 @@ it("lets a big reconciliation read replace the earlier small inventory's bundle"
   let recovering = false;
   const { fetcher } = renderOverview({
     [bucketUsage]: (url: URL) => {
-      const include = url.searchParams.get("include");
+      const include = included(url);
       if (!include) return recovering ? c : a;
       recovering = true;
       return requestedParts(url, include === initialBigParts ? c : b);
@@ -1878,10 +1883,10 @@ it("lets a big reconciliation read replace the earlier small inventory's bundle"
 
   const plainCalls = () => fetcher.mock.calls.filter(([url]) => String(url).startsWith(bucketUsage + "?path="));
   await waitFor(() => expect(plainCalls()).toHaveLength(2));
-  expect(analysisCalls(fetcher).map((url) => url.searchParams.get("include"))).toEqual([pageParts.join(",")]);
+  expect(analysisCalls(fetcher).map((url) => included(url))).toEqual([pageParts.join(",")]);
   await act(() => reconcile.resolve());
   await screen.findByRole("link", { name: "dataset" });
-  expect(analysisCalls(fetcher).map((url) => url.searchParams.get("include"))).toEqual([pageParts.join(","), initialBigParts]);
+  expect(analysisCalls(fetcher).map((url) => included(url))).toEqual([pageParts.join(","), initialBigParts]);
 });
 
 it("reconciles a filtered fallback from a replacement before showing its figures", async () => {
@@ -1891,7 +1896,7 @@ it("reconciles a filtered fallback from a replacement before showing its figures
   let recovering = false;
   const { fetcher } = renderOverview({
     [bucketUsage]: (url: URL) => {
-      const include = url.searchParams.get("include");
+      const include = included(url);
       if (include === initialBigParts) return new Failure(500, "INTERNAL");
       if (filteredUsage(url)) {
         recovering = true;
@@ -1927,19 +1932,19 @@ it("reconciles the filtered measures when Types observes a tag edit in the same 
     },
   }, {
     ...taggedVisit,
-    hold: (url) => tagged === 20 && url.searchParams.get("include") === initialBigParts ? refresh.promise : undefined,
+    hold: (url) => tagged === 20 && included(url) === initialBigParts ? refresh.promise : undefined,
   });
 
   await waitFor(() => expect(totals()).toContain("10files"));
   tagged = 20;
   await userEvent.click(screen.getByRole("button", { name: "Types" }));
-  await waitFor(() => expect(analysisCalls(fetcher).some((url) => url.searchParams.get("include") === "types")).toBe(true));
+  await waitFor(() => expect(analysisCalls(fetcher).some((url) => included(url) === "types")).toBe(true));
   await vi.waitFor(() => {
-    const requests = analysisCalls(fetcher).filter((url) => url.searchParams.get("include") === initialBigParts);
+    const requests = analysisCalls(fetcher).filter((url) => included(url) === initialBigParts);
     if (requests.length < 2 && !screen.queryByRole("link", { name: "No extension" })) throw new Error("Waiting for Types");
   });
   expect.soft(screen.queryByRole("link", { name: "No extension" })?.closest("tr")?.textContent ?? "").not.toContain("200%");
-  expect.soft(analysisCalls(fetcher).filter((url) => url.searchParams.get("include") === initialBigParts)).toHaveLength(2);
+  expect.soft(analysisCalls(fetcher).filter((url) => included(url) === initialBigParts)).toHaveLength(2);
   await act(() => refresh.resolve());
   await waitFor(() => expect(totals()).toContain("20files"));
   expect((await screen.findByRole("link", { name: "No extension" })).closest("tr")?.textContent).toMatch(/100%20$/);
@@ -1961,7 +1966,7 @@ it("leaves a never-opened timeline resolution unread when Back changes a closed 
   await act(async () => router.history.back());
   await waitFor(() => expect(router.state.location.search).toMatchObject({ "o.res": "year" }));
   expect(screen.getByRole("button", { name: "Last modified", expanded: false })).toBeTruthy();
-  expect(analysisCalls(fetcher).filter((url) => url.searchParams.get("include") === "timeline").map((url) => url.searchParams.get("resolution"))).toEqual([null]);
+  expect(analysisCalls(fetcher).filter((url) => included(url) === "timeline").map((url) => url.searchParams.get("resolution"))).toEqual([null]);
 });
 
 it.each(["full", "truncated", "failed scope"] as const)("uses the inspection scope on a big filtered prefix (%s)", async (coverage) => {
@@ -1996,7 +2001,7 @@ it.each(["full", "truncated", "failed scope"] as const)("uses the inspection sco
   }
   const look = within(await screen.findByRole("region", { name: "Under a description" }));
   expect(await look.findByRole("link", { name: coverage === "failed scope" ? "data/deep/x/" : "x/" })).toBeTruthy();
-  expect(analysisCalls(fetcher).map((url) => url.searchParams.get("include"))).toEqual([initialBigParts]);
+  expect(analysisCalls(fetcher).map((url) => included(url))).toEqual([initialBigParts]);
 });
 
 it("marks class and file-tag costs for truncated coverage only when it adds a bound", async () => {
@@ -2109,7 +2114,7 @@ it("sends the bar's query to the server, its terms the bar's pills, and drops on
 
   const [url] = analysisCalls(fetcher);
   expect(url.searchParams.get("query")).toBe("kind:dataset file_size:>=64MiB -ext:* modified:>=2026-10-01T00:00:00Z modified:<2026-11-01T00:00:00Z");
-  expect(url.searchParams.get("include")).toBe(pageParts.join(","));
+  expect(included(url)).toBe(pageParts.join(","));
   expect(url.searchParams.get("resolution")).toBe("day");
   expect(url.searchParams.get("path")).toBe("atlas/");
   // The plain read gives the unfiltered count before the filtered parts read.

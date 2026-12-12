@@ -81,6 +81,7 @@ export const v1Routes = [
     method: "GET",
     pattern: "/storage/{storage}/usage",
     optional: ["path", "sort", "include", "query", "resolution"],
+    repeated: ["include"],
     queryValue: usageQueryValueAdmitted,
     emptyBody: true,
   },
@@ -92,6 +93,7 @@ export const v1Routes = [
     method: "GET",
     pattern: "/machines/{machine_or_own}/usage",
     optional: ["path", "depth", "sort", "view", "include", "query", "resolution"],
+    repeated: ["include"],
     queryValue: usageQueryValueAdmitted,
     emptyBody: true,
   },
@@ -303,7 +305,7 @@ const usageParts = [
 function usageQueryValueAdmitted(key, escaped) {
   const allowed = usageQueryEnums.get(key);
   if (allowed) return allowed.includes(queryBytes(escaped).toString("utf8"));
-  if (key === "include") return queryBytes(escaped).toString("utf8").split(",").every((part) => usageParts.includes(part));
+  if (key === "include") return usageParts.includes(queryBytes(escaped).toString("utf8"));
   if (key === "query") {
     // The server reads the query; the bridge checks its length, as UsageQueryParam gives it.
     const bytes = queryBytes(escaped);

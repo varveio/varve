@@ -204,7 +204,7 @@ export interface paths {
         };
         /**
          * Search and group registered paths, asked in the query string
-         * @description The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`. The empty list is the parameter given once with an empty value: `item_attributes=` is `[]`, which returns no attributes. A client writes it so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A parameter written without `=` has an empty value, as form decoding reads it. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+         * @description The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is read as *Lists in the query string* in spec/api/wire-rules.md says: `group_by=project&group_by=area` is `["project","area"]`, and `item_attributes=` is `[]`, which returns no attributes. A client writes the empty list so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
          */
         get: operations["queryPathsGet"];
         put?: never;
@@ -6188,7 +6188,7 @@ export interface components {
          */
         UsageQueryParam: string;
         /**
-         * @description Experimental. The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
+         * @description Experimental. The parts to add to the usage, each named by the member it adds (`UsageParts`), the parameter once per element (*Lists in the query string* in spec/api/wire-rules.md): `include=tags&include=timeline`. Absent or the empty list, `include=`: none. An element that `UsagePart` does not list, an empty one or one holding a comma included, is `INVALID_REQUEST` with `details.field` `include`.
          * @example [
          *       "tags",
          *       "timeline"
@@ -7225,7 +7225,7 @@ export interface operations {
                  */
                 view?: components["parameters"]["UsageViewParam"];
                 /**
-                 * @description Experimental. The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
+                 * @description Experimental. The parts to add to the usage, each named by the member it adds (`UsageParts`), the parameter once per element (*Lists in the query string* in spec/api/wire-rules.md): `include=tags&include=timeline`. Absent or the empty list, `include=`: none. An element that `UsagePart` does not list, an empty one or one holding a comma included, is `INVALID_REQUEST` with `details.field` `include`.
                  * @example [
                  *       "tags",
                  *       "timeline"
@@ -7708,7 +7708,7 @@ export interface operations {
                  */
                 view?: components["parameters"]["UsageViewParam"];
                 /**
-                 * @description Experimental. The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
+                 * @description Experimental. The parts to add to the usage, each named by the member it adds (`UsageParts`), the parameter once per element (*Lists in the query string* in spec/api/wire-rules.md): `include=tags&include=timeline`. Absent or the empty list, `include=`: none. An element that `UsagePart` does not list, an empty one or one holding a comma included, is `INVALID_REQUEST` with `details.field` `include`.
                  * @example [
                  *       "tags",
                  *       "timeline"

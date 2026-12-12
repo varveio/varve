@@ -370,14 +370,12 @@ paths:
         parameters, and the same answer. Each member of `PathQuery` is the
         parameter of its name, and each member of `filter` too, without the
         prefix; `filter.machine` is `machine` and `machine_path`. A list is
-        its parameter given once per element, in order:
-        `group_by=project&group_by=area` is `["project","area"]`. The empty
-        list is the parameter given once with an empty value:
+        read as *Lists in the query string* in spec/api/wire-rules.md says:
+        `group_by=project&group_by=area` is `["project","area"]`, and
         `item_attributes=` is `[]`, which returns no attributes. A client
-        writes it so and never leaves the parameter out, since an absent
-        parameter is an absent member: absent `item_attributes` returns
-        every attribute. A parameter written without `=` has an empty
-        value, as form decoding reads it. A list that is exactly `[""]`,
+        writes the empty list so and never leaves the parameter out, since
+        an absent parameter is an absent member: absent `item_attributes`
+        returns every attribute. A list that is exactly `[""]`,
         which every list refuses, has no GET form: it is asked with
         `queryPaths`. A parameter the query
         string cannot give, as `limit=x` or `limit` twice, is refused
@@ -1790,13 +1788,17 @@ components:
       name: include
       in: query
       style: form
-      explode: false
+      explode: true
+      allowEmptyValue: true
       x-experimental: true
       description: >-
-        Experimental. The parts to add to the usage, comma-separated,
-        each named by the member it adds (`UsageParts`): `include=tags,timeline`.
-        Absent or empty: none. A token that `UsagePart` does not list
-        is `INVALID_REQUEST` with `details.field` `include`.
+        Experimental. The parts to add to the usage, each named by the
+        member it adds (`UsageParts`), the parameter once per element
+        (*Lists in the query string* in spec/api/wire-rules.md):
+        `include=tags&include=timeline`. Absent or the empty list,
+        `include=`: none. An element that `UsagePart` does not list, an
+        empty one or one holding a comma included, is `INVALID_REQUEST`
+        with `details.field` `include`.
       schema:
         type: array
         items:

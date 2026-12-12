@@ -6272,7 +6272,7 @@ type GetMachineUsageParams struct {
 	// View What the usage answers besides the members it always has. `largest` adds `PathUsage.largest`. Absent: the answer has no such member. It is apart from `depth` and `sort`, which neither bound nor order that list. A value that `UsageView` does not list is `INVALID_REQUEST` with `details.field` `view`.
 	View *UsageViewParam `form:"view,omitempty" json:"view,omitempty"`
 
-	// Include Experimental. The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
+	// Include Experimental. The parts to add to the usage, each named by the member it adds (`UsageParts`), the parameter once per element (*Lists in the query string* in spec/api/wire-rules.md): `include=tags&include=timeline`. Absent or the empty list, `include=`: none. An element that `UsagePart` does not list, an empty one or one holding a comma included, is `INVALID_REQUEST` with `details.field` `include`.
 	Include *UsageIncludeParam `form:"include,omitempty" json:"include,omitempty"`
 
 	// Query Experimental. Which files the usage counts, as conditions in Varve's
@@ -6601,7 +6601,7 @@ type GetUsageParams struct {
 	// View What the usage answers besides the members it always has. `largest` adds `PathUsage.largest`. Absent: the answer has no such member. It is apart from `depth` and `sort`, which neither bound nor order that list. A value that `UsageView` does not list is `INVALID_REQUEST` with `details.field` `view`.
 	View *UsageViewParam `form:"view,omitempty" json:"view,omitempty"`
 
-	// Include Experimental. The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
+	// Include Experimental. The parts to add to the usage, each named by the member it adds (`UsageParts`), the parameter once per element (*Lists in the query string* in spec/api/wire-rules.md): `include=tags&include=timeline`. Absent or the empty list, `include=`: none. An element that `UsagePart` does not list, an empty one or one holding a comma included, is `INVALID_REQUEST` with `details.field` `include`.
 	Include *UsageIncludeParam `form:"include,omitempty" json:"include,omitempty"`
 
 	// Query Experimental. Which files the usage counts, as conditions in Varve's
@@ -7534,7 +7534,7 @@ type ClientInterface interface {
 
 	// QueryPathsGet Search and group registered paths, asked in the query string
 	//
-	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`. The empty list is the parameter given once with an empty value: `item_attributes=` is `[]`, which returns no attributes. A client writes it so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A parameter written without `=` has an empty value, as form decoding reads it. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is read as *Lists in the query string* in spec/api/wire-rules.md says: `group_by=project&group_by=area` is `["project","area"]`, and `item_attributes=` is `[]`, which returns no attributes. A client writes the empty list so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
 	//
 	// Corresponds with GET /paths (the `QueryPathsGet` operationId).
 	QueryPathsGet(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -8450,7 +8450,7 @@ func (c *Client) GetMachineUsage(ctx context.Context, machine MachineOrOwnParam,
 
 // QueryPathsGet Search and group registered paths, asked in the query string
 //
-// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`. The empty list is the parameter given once with an empty value: `item_attributes=` is `[]`, which returns no attributes. A client writes it so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A parameter written without `=` has an empty value, as form decoding reads it. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is read as *Lists in the query string* in spec/api/wire-rules.md says: `group_by=project&group_by=area` is `["project","area"]`, and `item_attributes=` is `[]`, which returns no attributes. A client writes the empty list so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
 //
 // Corresponds with GET /paths (the `QueryPathsGet` operationId).
 func (c *Client) QueryPathsGet(ctx context.Context, params *QueryPathsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -10169,7 +10169,7 @@ func NewGetMachineUsageRequest(server string, machine MachineOrOwnParam, params 
 
 		if params.Include != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -12349,7 +12349,7 @@ func NewGetUsageRequest(server string, storage StorageParam, params *GetUsagePar
 
 		if params.Include != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -12848,7 +12848,7 @@ type ClientWithResponsesInterface interface {
 
 	// QueryPathsGetWithResponse Search and group registered paths, asked in the query string
 	//
-	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`. The empty list is the parameter given once with an empty value: `item_attributes=` is `[]`, which returns no attributes. A client writes it so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A parameter written without `=` has an empty value, as form decoding reads it. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+	// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is read as *Lists in the query string* in spec/api/wire-rules.md says: `group_by=project&group_by=area` is `["project","area"]`, and `item_attributes=` is `[]`, which returns no attributes. A client writes the empty list so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -15946,7 +15946,7 @@ func (c *ClientWithResponses) GetMachineUsageWithResponse(ctx context.Context, m
 
 // QueryPathsGetWithResponse Search and group registered paths, asked in the query string
 //
-// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is its parameter given once per element, in order: `group_by=project&group_by=area` is `["project","area"]`. The empty list is the parameter given once with an empty value: `item_attributes=` is `[]`, which returns no attributes. A client writes it so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A parameter written without `=` has an empty value, as form decoding reads it. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
+// The `GET` form of `queryPaths`: the same question in query parameters, and the same answer. Each member of `PathQuery` is the parameter of its name, and each member of `filter` too, without the prefix; `filter.machine` is `machine` and `machine_path`. A list is read as *Lists in the query string* in spec/api/wire-rules.md says: `group_by=project&group_by=area` is `["project","area"]`, and `item_attributes=` is `[]`, which returns no attributes. A client writes the empty list so and never leaves the parameter out, since an absent parameter is an absent member: absent `item_attributes` returns every attribute. A list that is exactly `[""]`, which every list refuses, has no GET form: it is asked with `queryPaths`. A parameter the query string cannot give, as `limit=x` or `limit` twice, is refused naming the parameter; every other refusal is the one `queryPaths` gives for that body, naming the body's member. A question too long for a URL is sent with `queryPaths`.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -18982,7 +18982,7 @@ func (siw *ServerInterfaceWrapper) GetMachineUsage(w http.ResponseWriter, r *htt
 
 	// ------------- Optional query parameter "include" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -20689,7 +20689,7 @@ func (siw *ServerInterfaceWrapper) GetUsage(w http.ResponseWriter, r *http.Reque
 
 	// ------------- Optional query parameter "include" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {

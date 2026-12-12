@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { usageKeys } from "../api/v1/usage";
-import { get, type Route, route } from "../api/v1/request";
+import { get, type Query, type Route, route } from "../api/v1/request";
 import type { components } from "../api/v1.gen";
 import type { OverviewFilters } from "../navigation";
 import { tokenizeQuery } from "../record/query";
@@ -19,12 +19,12 @@ export const pageParts: readonly UsagePart[] = [
 
 /**
  * overviewParameters are the query parameters of an Overview read of `parts` under the page's
- * filters and timeline unit: `include`, the files query as `query`, and the timeline unit only
- * with parts.
+ * filters and timeline unit: `include` once per part, the files query as `query`, and the timeline
+ * unit only with parts.
  */
 export function overviewParameters(parts: readonly UsagePart[], filters: OverviewFilters) {
   const parameters = new URLSearchParams();
-  if (parts.length > 0) parameters.set("include", parts.join(","));
+  for (const part of parts) parameters.append("include", part);
   if (filters.query.trim()) parameters.set("query", filters.query);
   if (parts.length > 0 && filters.resolution !== undefined) parameters.set("resolution", filters.resolution);
   return parameters;
@@ -49,7 +49,10 @@ function partsQuery<T>(key: readonly unknown[], endpoint: () => Route, path: str
     queryFn: ({ signal }) => {
       if (problem) return Promise.reject(new Error(problem.message));
 
-      return get<T>(endpoint(), Object.fromEntries(parameters), signal);
+      // Each parameter goes as every value it has, so `include` is sent once per part.
+      const query: Query = {};
+      for (const name of parameters.keys()) query[name] = parameters.getAll(name);
+      return get<T>(endpoint(), query, signal);
     },
     staleTime: 0,
     ...(problem ? { retry: false } : {}),
