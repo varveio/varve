@@ -143,7 +143,7 @@ func (a *app) updatePath(command *cobra.Command, typed typedTarget, patch apiv1.
 
 		sets := setsValue(patch)
 		if sets {
-			at = s.writeTarget(ctx, at, metadata.exact, metadata.noRefresh, metadata.anonymous)
+			at = s.writeTarget(ctx, at, metadata.exact)
 		}
 		response, err := update(at)
 		if err != nil {

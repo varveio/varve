@@ -37,10 +37,11 @@ In a Bucket, the spelling after the colon matters to the last character.
 slash, `archive:atlas/2026/` names the prefix for listing or measuring
 what is under it. Each address can have its own registration.
 
-Tools such as Spark print a folder without its slash. When no object has
-the key `atlas/2026` and the prefix `atlas/2026/` holds something, Varve
+Tools such as Spark print a folder without its slash. When the inventory
+in use has no object `atlas/2026` and lists the prefix `atlas/2026/`, Varve
 takes `archive:atlas/2026` as the prefix and prints it with the slash.
-To register the key itself, add `--exact` to `register`, `edit` or `tag`.
+Varve goes by that listing, so it misses an object made since. To register
+the key itself, add `--exact` to `register`, `edit` or `tag`.
 For how each command decides, see the
 [target rules](../../api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).
 

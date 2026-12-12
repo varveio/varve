@@ -35,25 +35,23 @@ func refreshReadAccess(refresh bool) access {
 	return readRecord
 }
 
-// refreshBeforeRead refreshes at before a read (refreshPathBeforeRead)
-// and returns the target the read is of: the folder of a Bucket key that
-// is not registered, when the inventory in use has no such key and lists
-// the folder (heldFolder), and at otherwise.
-func (s *session) refreshBeforeRead(ctx context.Context, at resolved, word string) (resolved, error) {
-	err := s.refreshPathBeforeRead(ctx, at, word)
-	if _, ok := unregisteredFolder(at, err); ok {
-		if folder, held, _ := s.heldFolder(ctx, at, nil, false, false); held {
-			return s.useFolder(folder), s.refreshPathBeforeRead(ctx, folder, word)
-		}
+// refreshTargetBeforeRead refreshes before a read (refreshBeforeRead)
+// the target the read is of, and returns it with word, the target as
+// typed: the folder of a Bucket key, and word with its final slash, when
+// the inventory in use has no such key and lists the folder (heldFolder).
+// It is chosen first, since a refresh takes a Bucket prefix alone.
+func (s *session) refreshTargetBeforeRead(ctx context.Context, at resolved, word string) (resolved, string, error) {
+	if folder, held, _ := s.heldFolder(ctx, at, false); held {
+		at, word = s.useFolder(folder), word+"/"
 	}
 
-	return at, err
+	return at, word, s.refreshBeforeRead(ctx, at, word)
 }
 
-// refreshPathBeforeRead accepts only a receipt for a live refresh written
+// refreshBeforeRead accepts only a receipt for a live refresh written
 // into the same inventory. A standalone refresh can also publish
 // observations alone, which would leave an inventory answer unchanged.
-func (s *session) refreshPathBeforeRead(ctx context.Context, at resolved, word string) error {
+func (s *session) refreshBeforeRead(ctx context.Context, at resolved, word string) error {
 	if err := s.checkReadRefresh(ctx, at, word); err != nil {
 		return err
 	}

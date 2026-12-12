@@ -161,7 +161,7 @@ func (a *app) newRegister() *cobra.Command {
 			if command.Flags().Changed("file") {
 				return s.applyBatch(ctx, at, batch, dryRun, atomic, metadata.anonymous)
 			}
-			at = s.writeTarget(ctx, at, metadata.exact, metadata.noRefresh, metadata.anonymous)
+			at = s.writeTarget(ctx, at, metadata.exact)
 
 			body := apiv1.CreatePathRequest{Path: at.path}
 			if command.Flags().Changed("description") {

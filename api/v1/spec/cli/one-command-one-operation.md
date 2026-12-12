@@ -41,21 +41,20 @@ See [the other spelling](targets-forms.md#suggest-the-other-spelling-after-a-ref
 ## Reads that learn which path was meant
 
 For a TARGET of a recorded Bucket whose path does not end in `/` ([*A Bucket path without its final slash*](targets-forms.md#a-bucket-path-without-its-final-slash)), a command may make these calls.
-Each `listEntries` here asks for one entry (`limit: 1`). It reads the source the command's own read would choose, and live for at most five seconds.
+Each `listEntries` here reads the inventory in use and asks for one entry (`limit: 1`). None is made without an inventory in use.
 
 | Command and condition | What the command reads, then calls |
 |---|---|
-| `register`, or `edit` or `tag` with a value to set, without `--exact` | Before its operation: `listEntries` of `PATH`; when refused as absent, `listEntries` of `PATH/`; when that has an entry, `getPath` of `PATH`. Then its operation, for `PATH/` when `getPath` refused `PATH` with `PATH_NOT_REGISTERED`. |
-| `ls` refused for `PATH` with `INVALID_PATH` and any reason but `not_a_folder` | `listEntries` of `PATH/`; when that has an entry, `ls` of `PATH/` again. |
-| `du` answered for `PATH` with a null `kind` and a `full` coverage | The same. |
-| `summary` refused for `PATH` with `INVALID_PATH` | `listEntries` of `PATH`; when refused as absent, the same. |
-| `--refresh` of `ls`, `du` or `summary`, refused with `PATH_NOT_REGISTERED` for `PATH` | As `summary`, from the inventory in use; when `PATH/` has an entry, its refresh and read for `PATH/`. |
+| `register`, or `edit` or `tag` with a value to set, without `--exact` | Before its operation: `listEntries` of `PATH`; when refused as `not_in_inventory`, `listEntries` of `PATH/`; when that has an entry, `getPath` of `PATH`. Then its operation, for `PATH/` when `getPath` refused `PATH` with `PATH_NOT_REGISTERED`. |
+| `ls` refused for `PATH` with `INVALID_PATH` and the `reason` `not_in_inventory` | `listEntries` of `PATH/`; when that has an entry, `ls` of `PATH/` again. |
+| `du` answered from the inventory for `PATH` with a null `kind` and a `full` coverage | The same. |
+| `summary` refused from the inventory for `PATH` with `INVALID_PATH` | `listEntries` of `PATH`; when refused as `not_in_inventory`, the same. |
+| `--refresh` of `ls`, `du` or `summary` | Before its refresh, as `summary`; when `PATH/` has an entry, its refresh and read for `PATH/`. |
 | `show`, `unregister` or `untag`, or `edit` with removals alone, refused with `PATH_NOT_REGISTERED` or answered with a null `registration` for `PATH` | Its operation again for `PATH/`. When that is refused or null too, the command reports the first answer. |
 | `refresh` refused with `PATH_NOT_REGISTERED` for `PATH` | `getPath` of `PATH/`; when it answers, `refreshPath` of `PATH/`. |
 
-`listEntries` refuses `PATH` as absent with `INVALID_PATH` and no `reason` or the `reason` `not_in_inventory` ([`listEntries`](../api/listEntries.md#a-path-the-inventory-does-not-have)).
-A failure of any of these reads leaves the TARGET as typed and changes nothing else.
-A live read among them prints the note of a Bucket's credentials sent over `http`, as the command's own live read does.
+A failure of a `listEntries` or `getPath` here leaves the TARGET as typed and reports the command's first answer.
+Once they have made `PATH/` the TARGET, a failure of the command's operation for it is reported for `PATH/`.
 
 ## Pages
 

@@ -38,9 +38,9 @@ tail starts at its root. Refuse a leading slash and drop repeated and trailing s
 
 A Bucket tail preserves key bytes, including repeated and trailing slashes.
 A tail without a final slash may still name its key prefix. Resolution leaves it as
-typed; each command decides from what it reads, through the one helper set in
+typed; each command decides from the inventory in use, through the one helper set in
 [folder.go](../../internal/cli/folder.go): writes read before the operation, reads
-retry after their own answer. See the
+retry after their own answer. A live lookup cannot tell a refused one from an absent key. See the
 [rule](../../api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash) ·
 [TestBucketPathWithoutItsFinalSlash](../../internal/cli/folder_test.go).
 

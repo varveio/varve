@@ -39,8 +39,8 @@ Registered work:…/lab/runs/42 (1 file, … on disk)
 ## 2. Describe a path in a bucket
 
 Use `archive:atlas/2026/`, with the final slash, for the prefix. Without
-the slash, Varve registers the prefix when only the prefix is there, and
-the receipt shows the slash. See [Targets](../concepts/targets.md).
+the slash, Varve registers the prefix when the inventory in use lists only
+the prefix, and the receipt shows the slash. See [Targets](../concepts/targets.md).
 
 `--no-refresh` skips the first measurement, so this command sends no requests
 to the Bucket. If the record already has a description, Varve replaces it

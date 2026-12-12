@@ -13,14 +13,13 @@ import (
 )
 
 // A path of a recorded Bucket typed without its final slash is the key as
-// typed, unless the key is absent and the key prefix PATH/ holds
-// something: then the target is PATH/, and the command runs as if it had
-// been typed (api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).
-// Each command learns which from what it reads
+// typed, unless the inventory in use has no such key and lists the key
+// prefix PATH/: then the target is PATH/, and the command runs as if it
+// had been typed (api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).
+// Only the inventory says that a key is absent: a live lookup that is
+// refused or fails is answered as a key that is not there. Each command
+// learns which from what it reads
 // (api/v1/spec/cli/one-command-one-operation.md#reads-that-learn-which-path-was-meant).
-
-// folderProbeSeconds bounds a live read that learns which path was meant.
-const folderProbeSeconds = 5
 
 // folder is the key prefix PATH/ that the target may name in place of the
 // key PATH. ok is false for a target that is always as typed: the root, a
@@ -34,32 +33,23 @@ func (r resolved) folder() (resolved, bool) {
 	return r, true
 }
 
-// heldFolder learns whether the key at names is absent and the key prefix
-// PATH/ lists an entry, both read from source (nil for the inventory in
-// use). keyAbsent says that the command's own answer showed the key
-// absent already, so it is not read again. held is true with the folder
-// to use; found is true when the key was there. A read that fails leaves
-// both false.
-func (s *session) heldFolder(ctx context.Context, at resolved, source *apiv1.Source, anonymous, keyAbsent bool) (folder resolved, held, found bool) {
+// heldFolder learns from the inventory in use whether it has no key at
+// and lists an entry under the key prefix PATH/. keyAbsent says that the
+// command's own answer from that inventory showed the key absent already,
+// so it is not read again. held is true with the folder to use; found is
+// true when the inventory has the key. Without an inventory in use, or
+// when a read fails, both are false.
+func (s *session) heldFolder(ctx context.Context, at resolved, keyAbsent bool) (folder resolved, held, found bool) {
 	folder, ok := at.folder()
-	if !ok {
+	if !ok || at.storage.InventoryID == nil {
 		return resolved{}, false, false
 	}
 
-	params := apiv1.ListEntriesParams{Source: source, Limit: new(1)}
-	live := source != nil && *source == apiv1.SourceLive
-	if live {
-		params.MaxDurationSeconds = new(folderProbeSeconds)
-		defer s.noteCredentialedUse(at.storage)
-	}
-	if anonymous {
-		params.Anonymous = new(true)
-	}
-
+	params := apiv1.ListEntriesParams{Limit: new(1)}
 	if !keyAbsent {
 		params.Path = &at.path
 		_, err := s.readEntries(ctx, at, params)
-		if !absentKey(err) {
+		if !notInInventory(err) {
 			return resolved{}, false, isReason(err, "not_a_folder")
 		}
 	}
@@ -73,17 +63,10 @@ func (s *session) heldFolder(ctx context.Context, at resolved, source *apiv1.Sou
 	return folder, true, false
 }
 
-// absentKey reports whether err is listEntries refusing a Bucket key as
-// absent from the source it read: INVALID_PATH with no reason, or with
-// not_in_inventory. A key that is there is refused as not_a_folder.
-func absentKey(err error) bool {
-	var failure *apierr.Error
-	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidPath {
-		return false
-	}
-	reason, given := failure.Details()["reason"]
-
-	return !given || reason == "not_in_inventory"
+// notInInventory reports whether err is listEntries refusing a path the
+// inventory that answered does not have.
+func notInInventory(err error) bool {
+	return isCode(err, apierr.CodeInvalidPath) && isReason(err, "not_in_inventory")
 }
 
 func isReason(err error, reason string) bool {
@@ -91,35 +74,25 @@ func isReason(err error, reason string) bool {
 	return errors.As(err, &failure) && failure.Details()["reason"] == reason
 }
 
-// useFolder makes folder the target the session names in a failure.
+// useFolder makes folder the target the session names in a failure. A
+// command that prints steps with the target as typed adds the final slash
+// to that word too.
 func (s *session) useFolder(folder resolved) resolved {
 	s.target = &folder
 	return folder
 }
 
 // writeTarget is the path a write that registers sends for at: at, or
-// its folder when the key is absent, the folder lists an entry and at is
-// not registered. It reads the inventory in use, or live where none is in
-// use, the live listing is on and the write may read the storage. Where
-// it registers at without having found the key, the receipt says how a
-// folder is written (noteFolder).
-func (s *session) writeTarget(ctx context.Context, at resolved, exact, noRefresh, anonymous bool) resolved {
+// its folder when the inventory in use has no key at, lists the folder,
+// and at is not registered. Where it registers at without having found
+// the key, the receipt says how a folder is written (noteFolder).
+func (s *session) writeTarget(ctx context.Context, at resolved, exact bool) resolved {
 	candidate, ok := at.folder()
 	if exact || !ok {
 		return at
 	}
 
-	var source *apiv1.Source
-	switch {
-	case at.storage.InventoryID != nil:
-	case at.storage.LiveListing && !noRefresh:
-		source = new(apiv1.SourceLive)
-	default:
-		s.folderNote = candidate.address()
-		return at
-	}
-
-	folder, held, found := s.heldFolder(ctx, at, source, anonymous, false)
+	folder, held, found := s.heldFolder(ctx, at, false)
 	if found {
 		return at
 	}

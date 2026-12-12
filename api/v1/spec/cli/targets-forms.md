@@ -64,23 +64,26 @@ These refusals exit 1, as do all failures that depend on what the record holds.
 ## A Bucket path without its final slash
 
 In a Bucket, `runs/42` is the object with that key and `runs/42/` is the key prefix. A TARGET of a recorded Bucket whose path is not empty and does not end in `/` is that key as typed, with one exception.
-When the key is absent and the prefix holds something, the TARGET is the prefix: the command runs as if `PATH/` had been typed. Its output and JSON name the path with its slash.
+When the inventory in use has no object with the key and lists something under the prefix, the TARGET is the prefix: the command runs as if `PATH/` had been typed.
+The CLI decides from that inventory as of its listing, so an object made since then does not count. Its output and JSON name the path used, and `--exact` keeps the path as typed.
 Over HTTP a path is what the caller sends; only the CLI reads a TARGET this way.
 
 Each command learns which is meant from what it reads ([*Reads that learn which path was meant*](one-command-one-operation.md#reads-that-learn-which-path-was-meant)).
 
 | Command | The TARGET is `PATH/` when |
 |---|---|
-| `register`, and `edit` or `tag` with a value to set | `PATH` is not registered, `listEntries` of `PATH` refuses it as absent, and `listEntries` of `PATH/` has an entry. Both are read from the inventory in use, or live where none is in use and the Bucket's live listing is on, but never live with `--no-refresh`. |
-| `ls`, `du` and `summary` | The source the command reads has no key `PATH` and lists an entry under `PATH/`. |
+| `register`, and `edit` or `tag` with a value to set | `PATH` is not registered, `listEntries` of `PATH` from the inventory in use refuses it with the `reason` `not_in_inventory`, and `listEntries` of `PATH/` from it has an entry. |
+| `ls`, `du` and `summary`, reading the inventory in use | That inventory has no key `PATH` and lists an entry under `PATH/`. With `--refresh`, the CLI decides before the refresh. |
 | `show`, `unregister`, `untag`, `refresh`, and `edit` with removals alone | `PATH` is not registered and `PATH/` is. |
 
-Where that cannot be learned, as with no inventory in use and the Bucket's live listing off, the TARGET is the key as typed.
-The root, a path that ends in `/`, a Filesystem's path and an unrecorded Bucket read with `--anonymous` are always as typed.
+With no inventory in use, and for a live read, the TARGET is the key as typed: a live lookup that is refused or fails cannot be told from a key that is absent.
+The root, a path that ends in `/`, a Filesystem's path and an unrecorded Bucket read with `--anonymous` are always as typed. So are the paths of `register -f` and the SRC and DST of `relink`.
 With `--exact`, `register`, `edit` and `tag` take the key as typed and read nothing to learn it.
 A scope of `find`, `paths`, `search --in` and `status --under` is sent as typed: without its slash it already covers `PATH/` and what is under it ([`PathFilter`](../api/schemas/PathFilter.md#under_path)).
 
-When `register`, `edit` or `tag` registers such a key as typed without having found the key, and without `--exact`, it prints a note after its other lines: `a folder of a Bucket ends in /: ` and `slug:PATH/` as a TARGET (`note: a folder of a Bucket ends in /: lake:warehouse/events/`).
+Whether `PATH` is registered is learned in a request of its own before the command's operation. A registration made by another client between the two is not seen.
+
+When `register`, `edit` or `tag` registers such a key as typed without having found it in the inventory in use, and without `--exact`, it prints a note after its other lines: `a folder of a Bucket ends in /: ` and `slug:PATH/` as a TARGET (`note: a folder of a Bucket ends in /: lake:warehouse/events/`).
 
 ## Suggest the other spelling after a refusal
 

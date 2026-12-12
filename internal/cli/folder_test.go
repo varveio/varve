@@ -68,6 +68,15 @@ func TestBucketPathWithoutItsFinalSlash(t *testing.T) {
 	same("ls", "archive:keep")
 	same("summary", "archive:ia")
 
+	// --refresh takes a Bucket prefix alone, so the folder is chosen before
+	// the refresh: archive:ia is refused as archive:ia/ is, here for an
+	// inventory that was imported, not one Varve manages.
+	typed, typedErr, typedStatus := run("du", "archive:ia", "--refresh")
+	folder, folderErr, folderStatus := run("du", "archive:ia/", "--refresh")
+	if typedStatus != folderStatus || typed != folder || typedErr != folderErr {
+		t.Errorf("du --refresh archive:ia: exit %d, stdout %q, stderr %q; want what archive:ia/ gives, exit %d, %q and %q", typedStatus, typed, typedErr, folderStatus, folder, folderErr)
+	}
+
 	stdout, stderr, status = run("ls", "archive:missing")
 	if status != 1 || stdout != "" || !strings.HasPrefix(stderr, "error: no such path in the inventory in use: archive:missing\n") {
 		t.Errorf("ls of a key and folder both absent: exit %d, stdout %q, stderr %q", status, stdout, stderr)
