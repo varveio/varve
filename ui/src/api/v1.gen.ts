@@ -2944,7 +2944,7 @@ export interface components {
             children: components["schemas"]["UsageChild"][];
             /** @description The objects at or under the path by storage class: one item for each class that at least one of them has, in the order `sort` gives, and for a key prefix or the Bucket root their `subtree`s add up to `subtree`. Empty for a Filesystem, whose files have no storage class, and where the path holds nothing. Where `kind` is `object` it has one item, for the object's class, from the same exact lookup: its `subtree` counts the object itself, a `file_count` of 1 and the object's `size_bytes`, which the `subtree` of the usage does not, and its `estimated_storage_cost` is the usage's. */
             classes: components["schemas"]["UsageClass"][];
-            /** @description The registered paths at or under the path that hold the most, by `own`: on a Filesystem by its space on disk, a null `allocated_bytes` as 0, and on a Bucket by its `size_bytes`; then by path. */
+            /** @description The registered paths at or under the path that hold the most, by `own`: on a Filesystem by its space on disk, the known part where `allocated_bytes` is null, and on a Bucket by its `size_bytes`; then by path. */
             registered: components["schemas"]["UsageRegisteredPath"][];
             /** @description The files under the path that no registered path at or under it holds. */
             unregistered: components["schemas"]["Measure"];

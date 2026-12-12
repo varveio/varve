@@ -93,14 +93,21 @@ folder or key prefix and every file or object under the path
 whose bytes are above 0 and at least 0.5 % of the usage's
 own (200 times the one is no less than the other), and
 nothing else. The bytes are a Bucket's `subtree.size_bytes`
-and a Filesystem's space on disk, `subtree.allocated_bytes`,
-an entry whose blocks are unknown adding nothing, so a file
-whose space on disk is unknown is no item. A folder or key
+and a Filesystem's space on disk, `subtree.allocated_bytes`:
+where that is null, the part of it that is known, an entry
+whose blocks are unknown adding nothing, so a file whose
+space on disk is unknown is no item. That part is above 0
+only above the prefix of an imported listing of one prefix,
+where a set that holds no file of the listing has a null
+`allocated_bytes` whatever its folders take
+([*Read usage above the prefix*](../importInventory-reads.md#read-usage-above-the-prefix)).
+A folder or key
 prefix holds no less than what is inside it, so the one that
 an item is directly inside is an item too: every item but
 the first is directly inside another item of the list. Where
-the usage's own bytes are 0 or null no share can be worked
-out, and the path itself is the only item.
+the usage's own bytes, the known part where they are null,
+are 0 no share can be worked out, and the path itself is the
+only item.
 
 **What is no item.** A key that is an object and also a
 prefix of other keys is one item, `object_and_prefix`, with

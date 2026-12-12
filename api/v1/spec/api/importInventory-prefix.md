@@ -22,8 +22,9 @@ That entry is one unmeasured entry ([`Measure`, *A sum of what is known*](schema
 In the receipt (`result`), in the folder's own `subtree` when it is read at the folder, and where the folder is returned as an entry, `allocated_bytes` is the sum of the space on disk the listing records, null when it records space on disk for no entry.
 `unmeasured_entries` counts the folder's own entry and every listed entry whose space on disk is not recorded.
 In usage above the folder the coverage is `truncated` ([*Read usage above the prefix*](importInventory-reads.md#read-usage-above-the-prefix)).
-A `Measure` there that counts a file of the listing counts the folder's own entry in `unmeasured_entries` too, and its `allocated_bytes` is a lower bound when above 0, which `varve du` marks with `≥`, and null when 0.
-One that counts no file has a null `file_count` and null sizes.
+A `Measure` there that counts no file of the listing has a null `file_count` and null sizes, and both its counts are 0.
+In one that counts a file, a size above 0 is a lower bound, which `varve du` marks with `≥`, and a size of 0 is null.
+Its `unmeasured_entries` counts every entry of its set whose space on disk is not recorded, and the folder's own entry only when the set holds the folder, as the `subtree` of the folder or of a folder above it does.
 
 ## Place the Filesystem folder
 
