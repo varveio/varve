@@ -106,6 +106,21 @@ S3 reported a different region from the one you recorded. Run `varve storage edi
 For a one-shot public read, Varve tries the region S3 reports. If discovery fails, retry the read with `--anonymous --s3-region REGION`.
 If the recorded Bucket’s message gives no region, repeat your original `storage add` with `--lookup-location` to check the recorded location.
 
+## The provider could not be reached over HTTPS
+
+> `archive cannot be reached: the provider could not be reached`
+
+On an `https://` endpoint, Varve may not trust the store's certificate.
+This is usual when a private certificate authority signed it. The message
+does not name the certificate, and `inventory create` ends as `interrupted`.
+
+Set `AWS_CA_BUNDLE` to the authority's certificate file for the command, or
+for the server that runs it, and repeat the read. Then continue an
+interrupted listing with `varve inventory resume ID`. Otherwise check the
+endpoint and port in `varve storage show archive`.
+
+See [Trust a private certificate authority](add-an-s3-compatible-bucket.md#2-trust-a-private-certificate-authority).
+
 ## bucket children producer is unavailable
 
 > `error: bucket children producer is unavailable`
