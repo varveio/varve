@@ -304,7 +304,7 @@ commands:
     columns:
       contents:
         - [NAME, display_name, 'the entry''s own name']
-        - [KIND, kind, '']
+        - [KIND, kind, 'What the entry is; `marker` for a folder marker. [Rules](spec/cli/commands/ls.md#the-kind-column).']
         - [FILES, file_count, 'Number of files represented by this entry. [Rules](spec/cli/commands/ls.md#the-files-column).']
         - [SIZE, size_bytes, 'Space on disk for Filesystem entries, or file length for Bucket entries and their contents. [Rules](spec/cli/commands/ls.md#the-size-column).']
         - [MODIFIED, last_modified_at, 'Age of the most recent change to this entry or its contents. [Rules](spec/cli/commands/ls.md#the-modified-column).']

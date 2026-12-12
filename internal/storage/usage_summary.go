@@ -19,7 +19,8 @@ import (
 )
 
 // Summary is the usage report of one folder or key prefix. Subtree counts
-// every file at or under the path, Direct counts the files whose parent is
+// every file at or under the path, FolderMarkers the folder markers among
+// them (usage.FolderMarker), Direct counts the files whose parent is
 // the path, and each registration's Own counts the files for which it is
 // the nearest registered path. ObservedAt dates the end of the listing.
 // Kind and Entry describe the path itself. InventoryID is nil for a live read.
@@ -42,6 +43,7 @@ type Summary struct {
 	Truncated              bool
 	UnreadEntries          int64
 	Subtree                SummaryMeasure
+	FolderMarkers          int64
 	Cost                   *objprice.Estimate
 	ObjectsAtMinimum       int64
 	DirectCost             *objprice.Estimate
@@ -322,9 +324,11 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		summary.NestedMountCount = new(int64)
 	}
 	scoped := result.Scoped
+	summary.FolderMarkers = result.ScopedMarkers
 	if !query.Filter.IsEmpty() {
 		scoped = result.Total
 		summary.Subtree = filePatternMeasure(scoped, filesystem)
+		summary.FolderMarkers = result.TotalMarkers
 	}
 	if filesystem {
 		panels.Space = handle.Space

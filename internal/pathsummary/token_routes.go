@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/varveio/varve/internal/usage"
 )
 
 // Numeric and hex observations share a route. Field evidence retains their
@@ -147,7 +149,7 @@ func classify(s string) string {
 
 func eligible(k string, n int64) (string, bool) {
 	switch {
-	case !utf8.ValidString(k) || k == "" || strings.HasSuffix(k, "/") && n == 0:
+	case !utf8.ValidString(k) || k == "" || usage.FolderMarker(k, n):
 		return "unnamed", false
 	case len(k) > TemplateKeyBytes:
 		return "key_length", false

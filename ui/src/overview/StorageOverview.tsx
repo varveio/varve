@@ -198,6 +198,8 @@ function machinePageOverview(read: MachineUsage, rootID: string): PathUsage {
     storage_id: rootID,
     inventory_id: input.inventory_id,
     path: machineRelativePath(read.path),
+    // A machine's usage is of its Filesystems, which hold no folder markers.
+    folder_markers: 0,
     children: read.children.map((child) => child.path === null ? child : { ...child, path: machineRelativePath(child.path) }),
     registered: read.registered.map((row) => ({ ...row, path: machineRelativePath(row.path) })),
     panel_path: panel_path === undefined ? undefined : machineRelativePath(panel_path),

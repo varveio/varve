@@ -213,6 +213,43 @@ func TestGetUsageOfABucket(t *testing.T) {
 
 // memoryBucketClient serves the S3 Bucket archive, in us-east-1, whose
 // inventory in use, of a complete listing, holds objects.
+// TestGetUsageCountsFolderMarkers says how many of the objects the subtree
+// counts are folder markers, keys of 0 bytes ending in "/", with a key
+// under them or none; an object of bytes so named and an empty file are
+// none, and so is one outside the path. Under a query it counts the
+// markers the query keeps.
+func TestGetUsageCountsFolderMarkers(t *testing.T) {
+	client, _, _, _ := memoryBucketClient(t, map[string]int64{
+		"runs/":         0,
+		"runs/a/":       0,
+		"runs/a/part-0": 10,
+		"runs/b/":       2,
+		"runs/_SUCCESS": 0,
+		"other/":        0,
+	})
+
+	path := "runs/"
+	for _, test := range []struct {
+		query          string
+		files, markers int64
+	}{
+		{"", 5, 2},
+		{"file_size:>0", 2, 0},
+	} {
+		params := &apiv1.GetUsageParams{Path: &path}
+		if test.query != "" {
+			params.Query = &test.query
+		}
+		response, err := client.GetUsageWithResponse(t.Context(), "archive", params)
+		if err != nil || response.JSON200 == nil {
+			t.Fatalf("usage = %v, %s", err, response.Body)
+		}
+		if got := response.JSON200; *got.Subtree.FileCount != test.files || got.FolderMarkers != test.markers {
+			t.Errorf("query %q: %d files, %d folder markers; want %d, %d", test.query, *got.Subtree.FileCount, got.FolderMarkers, test.files, test.markers)
+		}
+	}
+}
+
 func memoryBucketClient(t *testing.T, objects map[string]int64) (*apiv1.ClientWithResponses, extid.StorageID, extid.Payload, time.Time) {
 	t.Helper()
 	return memoryBucketClientWithClasses(t, objects, nil)

@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
 )
 
 // lsFlags are the controls of ls.
@@ -214,12 +215,25 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	s.app.noteCut(s.command, len(result.items), result.info())
 	shownSizes := shownSizeColumns(s.app.format, columns)
 	var leftOut rowsLeftOut
+	var markers int64
 	for _, entry := range result.items {
 		if entry.Subtree != nil {
 			leftOut.countShown(shownSizes, list, list.disk, entry.Subtree.UnsizedFiles, entry.Subtree.UnmeasuredEntries)
 		}
+		if folderMarker(entry) && (entry.Kind == apiv1.EntryKindObject || entry.Subtree != nil) {
+			markers++
+		}
 	}
 	s.noteRowsLeftOut(leftOut)
+	if markers > 0 && slices.ContainsFunc(columns, func(c column[apiv1.Entry]) bool { return c.header == "FILES" }) {
+		s.app.note(s.command, folderMarkersCounted(markers, " listed here"))
+	}
+	// An inventory answers a key prefix that no key begins with as a path
+	// it does not have, so an empty one holds the object at its own key.
+	if len(result.items) == 0 && at.storage.Kind == apiv1.StorageKindBucket && path != "" && listing.Source == apiv1.SourceInventory && !truncated {
+		s.app.note(s.command, printableTarget(at.address())+" is an object with no key under it",
+			step{"to see it in its folder", commandLine(programName+" ls", at.at(duParent(at.storage.Kind, path)))})
+	}
 	noteUntyped(s.app, s.command, result.items, target)
 	if listing.NestedMountCount != nil {
 		s.app.noteOtherDisks(s.command, *listing.NestedMountCount)
@@ -443,9 +457,17 @@ func (s *session) entryColumns(list listFigures, lowerBounds bool) []column[apiv
 	name.text = func(e apiv1.Entry) string { return printablePath(e.DisplayName) }
 	name.fit = true
 
+	kind := valueColumn("KIND", "kind", func(e apiv1.Entry) any { return string(e.Kind) })
+	kind.text = func(e apiv1.Entry) string {
+		if e.Kind == apiv1.EntryKindObject && folderMarker(e) {
+			return "marker"
+		}
+		return string(e.Kind)
+	}
+
 	columns := []column[apiv1.Entry]{
 		name,
-		valueColumn("KIND", "kind", func(e apiv1.Entry) any { return string(e.Kind) }),
+		kind,
 		{
 			header:   "FILES",
 			tsvNames: []string{"file_count"},
@@ -496,6 +518,19 @@ func (s *session) entryColumns(list listFigures, lowerBounds bool) []column[apiv
 		s.entryPathColumn(),
 	}
 	return append(columns, leftOutColumns(func(e apiv1.Entry) *apiv1.SubtreeFacts { return e.Subtree })...)
+}
+
+// folderMarker reports whether an entry's own key is a folder marker
+// (usage.FolderMarker): an object, alone or with keys under it, of 0
+// bytes whose key ends in "/".
+func folderMarker(e apiv1.Entry) bool {
+	if e.Kind != apiv1.EntryKindObject && e.Kind != apiv1.EntryKindObjectAndPrefix || e.Entry == nil || e.Entry.SizeBytes == nil {
+		return false
+	}
+	if e.Path != nil {
+		return usage.FolderMarker(*e.Path, *e.Entry.SizeBytes)
+	}
+	return e.RawKey != nil && usage.FolderMarker(*e.RawKey, *e.Entry.SizeBytes)
 }
 
 // entryPathColumn retains the exact path in TSV.

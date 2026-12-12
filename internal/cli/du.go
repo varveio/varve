@@ -479,6 +479,7 @@ func (s *session) writeDu(now time.Time, at resolved, usage apiv1.PathUsage, byC
 		noteUntyped(s.app, s.command, rows, target)
 	}
 	s.noteDuLeftOut(at, usage)
+	s.noteDuFolderMarkers(at, usage)
 	if usage.NestedMountCount != nil && !byClass {
 		s.app.noteOtherDisks(s.command, *usage.NestedMountCount)
 	}
@@ -652,6 +653,26 @@ func (s *session) noteDuLeftOut(at resolved, usage apiv1.PathUsage) {
 	case files > 0:
 		s.app.note(s.command, leftOut(files, "file", "files", under, "length", "SIZE"))
 	}
+}
+
+// noteDuFolderMarkers says once, from the answer, which counts them for
+// every row, how many folder markers FILES counts as files
+// (PathUsage.folder_markers): "N folder markers under slug:path are
+// counted in FILES", with is for one.
+func (s *session) noteDuFolderMarkers(at resolved, usage apiv1.PathUsage) {
+	if usage.FolderMarkers == 0 {
+		return
+	}
+	s.app.note(s.command, folderMarkersCounted(usage.FolderMarkers, " under "+printableTarget(at.at(usage.Path))))
+}
+
+// folderMarkersCounted is the sentence of du's and ls's note of folder
+// markers: "N folder markers WHERE are counted in FILES", with is for one.
+func folderMarkersCounted(count int64, where string) string {
+	if count == 1 {
+		return "1 folder marker" + where + " is counted in FILES"
+	}
+	return FormatCount(count) + " folder markers" + where + " are counted in FILES"
 }
 
 // leftOut is the sentence of count things under a target that a size
