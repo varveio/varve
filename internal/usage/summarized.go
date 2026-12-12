@@ -32,6 +32,14 @@ const (
 	summaryEntryLimit = 16384
 )
 
+// SummaryTargetRows is the Run.SummaryTargetRows of a swath inventory.
+// Summarize finds each target's rows by seeking its key, which costs about
+// as much as a scan spends on 500 to 1,500 rows, and then counts each row
+// in a small part of a scan's time, so a summary costs less than the scan
+// only when the scope holds that many rows for each target; 2,048 is above
+// every break-even measured on an inventory of five million objects.
+const SummaryTargetRows = 2048
+
 // summarizable reports whether a request reads nothing but the figures a
 // Bucket inventory's Summarize gives: no panel, filter, deeper tree,
 // collapse or Filesystem measure.
@@ -44,11 +52,15 @@ func summarizable(run Run, request Request) bool {
 // summarized computes request from Summarize's counts of the scope, each of
 // its children and each registered path instead of a scan, filling the
 // figures of a tally that the scan would have: the result is then put
-// together as a scanned one is (tally.result). Its folder markers take one
-// more Summarize only when a child holds an object of 0 bytes
-// (folderMarkers). ok is false, with no error, when the counts cannot give
-// the scan's figures: a scope with more than summaryEntryLimit entries
-// directly in it or targets, or a sum that overflows.
+// together as a scanned one is (tally.result). The scope is summarized
+// first, alone, and its count of objects, the rows a scan would read,
+// decides whether its children and registered paths are summarized in a
+// second call: the scope must hold at least run.SummaryTargetRows rows for
+// each target. Its folder markers take one more Summarize only when a child
+// holds an object of 0 bytes (folderMarkers). ok is false, with no error,
+// when the scan costs less or the counts cannot give the scan's figures: a
+// scope with more than summaryEntryLimit entries directly in it or
+// targets, or a sum that overflows.
 //
 // Summarize checks keys as the reader does, but not for a NUL byte, so a key
 // the scan refuses for one is counted unless it, or the child prefix that
@@ -57,6 +69,25 @@ func summarizable(run Run, request Request) bool {
 // folder's newest by a later one, where the scan leaves it unknown.
 func summarized(ctx context.Context, run Run, request Request, records *registry) (Result, bool, error) {
 	scope := []byte(request.Scope)
+	below := registeredBelow(records, scope)
+	if 1+below > summaryEntryLimit {
+		return Result{}, false, nil
+	}
+
+	bounds := sizeBounds(request.ClassMinimums)
+	options := listing.SummaryOptions{
+		Kinds: []listing.Kind{listing.KindObject},
+		Split: listing.Split{StorageClass: true, SizeBounds: bounds},
+	}
+	summaries, _, err := run.Summaries.Summarize(ctx, []listing.Target{{Key: scope, Subtree: true}}, options)
+	if err != nil {
+		return Result{}, false, err
+	}
+	rows := summaries[0].Totals.Entries
+	if !cheaperThanScan(1+below, rows, run.SummaryTargetRows) {
+		return Result{}, false, nil
+	}
+
 	children, ok, err := summaryChildren(ctx, run.Summaries, scope)
 	if err != nil || !ok {
 		return Result{}, false, err
@@ -72,19 +103,17 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 	ownerAt := make([]int, len(records.rows)+1)
 	for slot := 1; slot <= len(records.rows); slot++ {
 		ownerAt[slot] = targets.registration(records, slot, scope)
-		if len(targets.list) > summaryEntryLimit {
-			return Result{}, false, nil
-		}
+	}
+	if len(targets.list) > summaryEntryLimit || !cheaperThanScan(len(targets.list), rows, run.SummaryTargetRows) {
+		return Result{}, false, nil
 	}
 
-	bounds := sizeBounds(request.ClassMinimums)
-	options := listing.SummaryOptions{
-		Kinds: []listing.Kind{listing.KindObject},
-		Split: listing.Split{StorageClass: true, SizeBounds: bounds},
-	}
-	summaries, _, err := run.Summaries.Summarize(ctx, targets.list, options)
-	if err != nil {
-		return Result{}, false, err
+	if len(targets.list) > 1 {
+		rest, _, err := run.Summaries.Summarize(ctx, targets.list[1:], options)
+		if err != nil {
+			return Result{}, false, err
+		}
+		summaries = append(summaries, rest...)
 	}
 
 	counts := newTally(newScanPlan(run, request, records, request.Scope))
@@ -150,6 +179,14 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 	return counts.result(request, request.Scope), true, nil
 }
 
+// cheaperThanScan reports whether a Summarize of targets costs less than a
+// scan of rows, by perTarget, the rows a scan reads in the time Summarize
+// spends finding one target (SummaryTargetRows). A perTarget of 0 counts
+// every summary cheaper.
+func cheaperThanScan(targets int, rows, perTarget int64) bool {
+	return rows/int64(targets) >= perTarget
+}
+
 // summaryChildren pages the scope's level for its child prefixes, as
 // childName names them. ok is false when the level holds more than
 // summaryEntryLimit entries.
@@ -199,25 +236,52 @@ func (targets *summaryTargets) add(target listing.Target) int {
 	return len(targets.list) - 1
 }
 
-// registration adds the target that counts slot's objects in scope, its
-// registered path's, or the scope's own when the path is a folder above
-// it, and returns its index; -1 when the slot holds none of them.
+// registration adds the target that counts slot's objects in scope
+// (registrationTarget) and returns its index; -1 when the slot holds none
+// of them.
 func (targets *summaryTargets) registration(records *registry, slot int, scope []byte) int {
+	target, ok := registrationTarget(records, slot, scope)
+	if !ok {
+		return -1
+	}
+
+	return targets.add(target)
+}
+
+// registrationTarget is the target that counts slot's objects in scope:
+// its registered path's, or the scope's own when the path is a folder
+// above it. ok is false when the slot holds none of them.
+func registrationTarget(records *registry, slot int, scope []byte) (listing.Target, bool) {
 	path := records.rows[slot-1].Path
 	if records.slots[path] != slot || strings.IndexByte(path, 0) >= 0 {
 		// A repeated path, whose last row is the one that owns, or one no
 		// key the scan counts can name.
-		return -1
+		return listing.Target{}, false
 	}
 	subtree := path == "" || strings.HasSuffix(path, "/")
 	switch {
 	case bytes.HasPrefix([]byte(path), scope):
-		return targets.add(listing.Target{Key: []byte(path), Subtree: subtree})
+		return listing.Target{Key: []byte(path), Subtree: subtree}, true
 	case subtree && bytes.HasPrefix(scope, []byte(path)):
-		return targets.add(listing.Target{Key: scope, Subtree: true})
+		return listing.Target{Key: scope, Subtree: true}, true
 	}
 
-	return -1
+	return listing.Target{}, false
+}
+
+// registeredBelow is how many targets other than the scope's own the
+// registered paths add, each once: those below the scope. A child's
+// target is the same as a registered path's at the child, so a summary
+// has at least this many targets beside the scope's.
+func registeredBelow(records *registry, scope []byte) int {
+	below := 0
+	for slot := 1; slot <= len(records.rows); slot++ {
+		if target, ok := registrationTarget(records, slot, scope); ok && !bytes.Equal(target.Key, scope) {
+			below++
+		}
+	}
+
+	return below
 }
 
 // ownerAbove is the slot of the nearest registered path strictly above

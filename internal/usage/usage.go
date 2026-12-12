@@ -5,9 +5,9 @@
 // Swath run: where the bytes are, what the files are, what the record says about
 // them, and which of them are worth inspecting. It reads the run through swath's
 // Walk and stores nothing. A report of a Bucket inventory that asks for the
-// summary alone is instead counted by swath's Summarize, a target for the
-// scope, each child and each registered path, without reading each object
-// (summarized.go).
+// summary alone, of a scope with enough objects for each target, is instead
+// counted by swath's Summarize, a target for the scope, each child and each
+// registered path, without reading each object (summarized.go).
 //
 // # Why this is plain Go and not DuckDB
 //
@@ -439,6 +439,11 @@ type Run struct {
 	// from the counts of the scope, its children and its registered
 	// paths, without a scan (summarized).
 	Summaries Summarizer
+
+	// SummaryTargetRows is the least rows under the scope that each
+	// target of a summary must stand for, or the scope is scanned
+	// instead (summarized); 0 summarizes whatever the rows.
+	SummaryTargetRows int64
 }
 
 // FilesystemSpace is a filesystem's space as a listing measured it. Free can

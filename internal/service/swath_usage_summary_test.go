@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	seekparquet "github.com/varveio/seekparquet/go"
@@ -32,10 +34,11 @@ func (inventory countedSummaries) Summarize(ctx context.Context, targets []listi
 // A Bucket inventory's summary from Summarize is its scan's, field for
 // field, over the S3 and GCS fixtures: at the root and each folder of it,
 // with registrations at, under, above and beside each, and class minimums.
-// The fixtures' one object of 0 bytes, the folder marker "a/", is counted
-// at the root by a second Summarize, which reads the keys of the child
-// that holds it, and in "a/", where it is the scope's own object, from
-// the first.
+// The scope is summarized alone, then its children and the registered
+// paths below it, if any. The fixtures' one object of 0 bytes, the folder
+// marker "a/", is counted at the root by a last Summarize, which reads the
+// keys of the child that holds it, and in "a/", where it is the scope's
+// own object, from the first.
 func TestInventorySummaryMatchesItsScan(t *testing.T) {
 	for _, fixture := range []string{s3Fixture, gcsFixture} {
 		dataset, err := reader.OpenDir(t.Context(), swathFixture(t, fixture), seekparquet.OpenOptions{})
@@ -79,8 +82,11 @@ func TestInventorySummaryMatchesItsScan(t *testing.T) {
 					t.Fatalf("%s: summary: %v", name, err)
 				}
 				want := 1
+				if below(t, inventory, scope, request.Registrations) {
+					want++
+				}
 				if scope == "" {
-					want = 2
+					want++
 				}
 				if calls != want {
 					t.Fatalf("%s: %d Summarize calls, want %d", name, calls, want)
@@ -100,8 +106,26 @@ func TestInventorySummaryMatchesItsScan(t *testing.T) {
 	}
 }
 
-// A Bucket's usage report from its attached inventory is counted by
-// Summarize, its folder marker included, and a panel's is scanned.
+// below reports whether a summary of scope has targets besides the
+// scope's own: a child, or a registered path below it that a key can name.
+func below(t *testing.T, inventory swathsource.Inventory, scope string, registrations []usage.Registration) bool {
+	t.Helper()
+	for _, registration := range registrations {
+		if registration.Path != scope && strings.HasPrefix(registration.Path, scope) && !strings.Contains(registration.Path, "\x00") {
+			return true
+		}
+	}
+	page, err := inventory.Page(t.Context(), listing.PageRequest{Prefix: []byte(scope), Limit: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(page.Entries, func(entry listing.Entry) bool { return entry.Kind == listing.KindPrefix })
+}
+
+// A Bucket's usage report from its attached inventory counts its path
+// with Summarize. The fixture holds fewer objects than SummaryTargetRows
+// for each target, so its report is then scanned, its folder marker
+// included; a panel's is scanned without a Summarize.
 func TestBucketUsageSummarizesItsInventory(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.offlineBucket(t, "fixture-bucket")
@@ -116,8 +140,8 @@ func TestBucketUsageSummarizesItsInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 || summary.Subtree.Files != 1109 || summary.Subtree.SizeBytes != 606685 || summary.FolderMarkers != 1 {
-		t.Fatalf("%d Summarize calls, subtree %+v, %d folder markers; want 2, the second for the marker a/, and the fixture's 1109 objects, 606685 bytes and one marker", calls, summary.Subtree, summary.FolderMarkers)
+	if calls != 1 || summary.Subtree.Files != 1109 || summary.Subtree.SizeBytes != 606685 || summary.FolderMarkers != 1 {
+		t.Fatalf("%d Summarize calls, subtree %+v, %d folder markers; want the root's alone, and the fixture's 1109 objects, 606685 bytes and one marker", calls, summary.Subtree, summary.FolderMarkers)
 	}
 
 	calls = 0

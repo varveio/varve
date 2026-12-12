@@ -213,7 +213,8 @@ func (p *figureProbe) usageAt(t *testing.T, path string) apiv1.PathUsage {
 }
 
 // summaryAt is the usage at path with no view, which a Bucket inventory
-// counts with Summarize instead of reading each object.
+// with usage.SummaryTargetRows objects for each target counts with
+// Summarize instead of reading each object; a fixture's few are read.
 func (p *figureProbe) summaryAt(t *testing.T, path string) apiv1.PathUsage {
 	t.Helper()
 	got, err := p.usage(t.Context(), p.storage, apiv1.GetUsageParams{Path: &path})
