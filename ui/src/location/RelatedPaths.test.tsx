@@ -11,12 +11,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderRelated(attributes: Record<string, unknown>) {
+function renderRelated(attributes: Record<string, unknown>, { listed = false, storage = [archive, work], storageID = archive.id } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  client.setQueryData(storageListQuery.queryKey, [archive, work]);
-  const root = createRootRoute({ component: () => <QueryClientProvider client={client}><RelatedPaths attributes={attributes} storageID={archive.id} /></QueryClientProvider> });
-  render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
+  client.setQueryData(storageListQuery.queryKey, storage);
+  const root = createRootRoute({ component: () => <QueryClientProvider client={client}><RelatedPaths attributes={attributes} listed={listed} storageID={storageID} /></QueryClientProvider> });
+  render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }), trailingSlash: "preserve" })} />);
 }
 
 it("reads a key as words", () => {
@@ -93,5 +93,45 @@ it("asks the inventory of a storage URL of this same storage as of a plain path,
   expect((await related.findByText(/2\.0 KiB/)).closest("li")?.textContent).toContain("Run work directory");
   expect([...new Set(asked)]).toEqual([`${archive.id}:work/sigma/`]);
   expect(related.getAllByRole("link")).toHaveLength(2);
+  vi.unstubAllGlobals();
+});
+
+/** askedPaths answers every usage read with a listed prefix and collects what was asked, as `storage ID:path`. */
+function askedPaths() {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+    const url = new URL(input, "http://varve.test");
+    if (url.pathname.endsWith("/usage")) asked.push(`${url.pathname.split("/").at(-2)}:${url.searchParams.get("path")}`);
+    return Response.json({ kind: "prefix", entry: null, children: [], subtree: { file_count: 3, size_bytes: 2048 } });
+  }));
+  return asked;
+}
+
+it("lists a Filesystem path's attributes that end in a slash, and links and asks a folder of it without the slash", async () => {
+  const asked = askedPaths();
+  renderRelated({ "doc.url": "https://example.org/docs/", "x.note": "s3://example-archive/warehouse/events/", "x.rel-path": "some/folder/" }, { listed: true, storageID: work.id });
+
+  const related = within(await screen.findByRole("region", { name: "Related paths" }));
+  // A web link is no related path; a Bucket's prefix keeps its slash, and the Filesystem's folder has none.
+  expect(related.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([`/s/${archive.slug}/warehouse/events/`, `/s/${work.slug}/some/folder`]);
+  await related.findByText(/2\.0 KiB/);
+  expect([...new Set(asked)]).toEqual([`${work.id}:some/folder`]);
+  vi.unstubAllGlobals();
+});
+
+it("links a storage URL to the object it names, and to the prefix where it ends in a slash, in this storage and another", async () => {
+  const asked = askedPaths();
+  const other = { ...archive, id: "bk_00000000000000000001", slug: "other", uri: "s3://example-runs", settings: { ...archive.settings, bucket: "example-runs" } };
+  renderRelated({
+    "x.other-file": "s3://example-runs/run1/driver.log",
+    "x.other-path": "s3://example-runs/run1/",
+    "x.own-file": "s3://example-archive/out/_SUCCESS",
+    "x.own-path": "s3://example-archive/out/",
+  }, { listed: true, storage: [archive, other] });
+
+  const related = within(await screen.findByRole("region", { name: "Related paths" }));
+  expect(related.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/s/other/run1/driver.log", "/s/other/run1/", `/s/${archive.slug}/out/_SUCCESS`, `/s/${archive.slug}/out/`]);
+  await related.findAllByText(/2\.0 KiB/);
+  expect([...new Set(asked)].sort()).toEqual([`${archive.id}:out/`, `${archive.id}:out/_SUCCESS`]);
   vi.unstubAllGlobals();
 });
