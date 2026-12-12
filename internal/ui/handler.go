@@ -385,7 +385,8 @@ type v1Route struct {
 	optional []string
 	// repeated are the keys of a list given once per element.
 	repeated []string
-	// queryValue checks each value of a matched query key when set.
+	// queryValue checks each value of a matched query key when set, but for
+	// a repeated key's one empty value, the empty list (emptyList).
 	queryValue func(key, value string) bool
 	// body is one of the v1 body shapes for a route checked by its body, and
 	// zero for one checked by its query alone. A body route with query keys
@@ -408,6 +409,7 @@ var v1Routes = []v1Route{
 		method:     http.MethodGet,
 		pattern:    "/storage/{storage}/usage",
 		optional:   []string{"path", "sort", "include", "query", "resolution"},
+		repeated:   []string{"include"},
 		queryValue: usageQueryValueAdmitted,
 		emptyBody:  true,
 	},
@@ -419,6 +421,7 @@ var v1Routes = []v1Route{
 		method:     http.MethodGet,
 		pattern:    "/machines/{machine_or_own}/usage",
 		optional:   []string{"path", "depth", "sort", "view", "include", "query", "resolution"},
+		repeated:   []string{"include"},
 		queryValue: usageQueryValueAdmitted,
 		emptyBody:  true,
 	},
@@ -592,7 +595,7 @@ func (route *v1Route) queryAdmitted(rawQuery string) bool {
 		if len(list) != 1 && !slices.Contains(route.repeated, key) {
 			return false
 		}
-		if route.queryValue != nil {
+		if route.queryValue != nil && !route.emptyList(key, list) {
 			for _, value := range list {
 				if !route.queryValue(key, value) {
 					return false
@@ -609,6 +612,13 @@ func (route *v1Route) queryAdmitted(rawQuery string) bool {
 	return true
 }
 
+// emptyList reports whether list is a repeated key given once with an empty
+// value: the empty list, as the contract reads a list parameter, which has no
+// value for queryValue to check. An empty value among others is checked.
+func (route *v1Route) emptyList(key string, list []string) bool {
+	return slices.Contains(route.repeated, key) && len(list) == 1 && list[0] == ""
+}
+
 func usageQueryValueAdmitted(key, value string) bool {
 	switch key {
 	case "resolution":
@@ -616,12 +626,7 @@ func usageQueryValueAdmitted(key, value string) bool {
 	case "sort":
 		return apiv1.UsageSort(value).Valid()
 	case "include":
-		for part := range strings.SplitSeq(value, ",") {
-			if !apiv1.UsagePart(part).Valid() {
-				return false
-			}
-		}
-		return true
+		return apiv1.UsagePart(value).Valid()
 	case "query":
 		// The server reads the query; the bridge checks its length, as
 		// UsageQueryParam gives it.

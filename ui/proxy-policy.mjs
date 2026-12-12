@@ -81,6 +81,7 @@ export const v1Routes = [
     method: "GET",
     pattern: "/storage/{storage}/usage",
     optional: ["path", "sort", "include", "query", "resolution"],
+    repeated: ["include"],
     queryValue: usageQueryValueAdmitted,
     emptyBody: true,
   },
@@ -92,6 +93,7 @@ export const v1Routes = [
     method: "GET",
     pattern: "/machines/{machine_or_own}/usage",
     optional: ["path", "depth", "sort", "view", "include", "query", "resolution"],
+    repeated: ["include"],
     queryValue: usageQueryValueAdmitted,
     emptyBody: true,
   },
@@ -246,14 +248,14 @@ export function isAllowedQuery(requestURL, shape, v1) {
 const maxQueryPairs = 10_000;
 
 /**
- * queryKeyCounts follows Go's url.ParseQuery: it counts each key's values, or returns null when
- * Go would refuse the query or the route refuses a value.
+ * queryKeyValues follows Go's url.ParseQuery: it gives each key's values, still escaped, or returns
+ * null when Go would refuse the query.
  */
-function queryKeyCounts(rawQuery, queryValue) {
+function queryKeyValues(rawQuery) {
   const pairs = rawQuery.split("&");
   if (pairs.length > maxQueryPairs) return null;
 
-  const counts = new Map();
+  const values = new Map();
   for (const pair of pairs) {
     if (pair.includes(";")) return null;
     if (pair === "") continue;
@@ -261,11 +263,10 @@ function queryKeyCounts(rawQuery, queryValue) {
 
     const separator = pair.indexOf("=");
     const key = queryBytes(separator === -1 ? pair : pair.slice(0, separator)).toString("utf8");
-    if (queryValue && !queryValue(key, separator === -1 ? "" : pair.slice(separator + 1))) return null;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    values.set(key, [...(values.get(key) ?? []), separator === -1 ? "" : pair.slice(separator + 1)]);
   }
 
-  return counts;
+  return values;
 }
 
 /**
@@ -273,16 +274,20 @@ function queryKeyCounts(rawQuery, queryValue) {
  * keys and values, each key once unless the route lists it in `repeated`.
  */
 function v1QueryAdmitted(rawQuery, v1) {
-  const counts = queryKeyCounts(rawQuery, v1.queryValue);
-  if (counts === null) return false;
+  const values = queryKeyValues(rawQuery);
+  if (values === null) return false;
 
   const required = v1.required ?? [];
   const optional = v1.optional ?? [];
-  for (const [key, count] of counts) {
+  const repeated = v1.repeated ?? [];
+  for (const [key, list] of values) {
     if (!required.includes(key) && !optional.includes(key)) return false;
-    if (count !== 1 && !(v1.repeated ?? []).includes(key)) return false;
+    if (list.length !== 1 && !repeated.includes(key)) return false;
+    // A repeated key given once with an empty value is the empty list, with no value to check: emptyList in internal/ui/handler.go.
+    const emptyList = repeated.includes(key) && list.length === 1 && list[0] === "";
+    if (v1.queryValue && !emptyList && !list.every((value) => v1.queryValue(key, value))) return false;
   }
-  return required.every((key) => counts.has(key));
+  return required.every((key) => values.has(key));
 }
 
 function queryBytes(escaped) {
@@ -303,7 +308,7 @@ const usageParts = [
 function usageQueryValueAdmitted(key, escaped) {
   const allowed = usageQueryEnums.get(key);
   if (allowed) return allowed.includes(queryBytes(escaped).toString("utf8"));
-  if (key === "include") return queryBytes(escaped).toString("utf8").split(",").every((part) => usageParts.includes(part));
+  if (key === "include") return usageParts.includes(queryBytes(escaped).toString("utf8"));
   if (key === "query") {
     // The server reads the query; the bridge checks its length, as UsageQueryParam gives it.
     const bytes = queryBytes(escaped);

@@ -42,7 +42,7 @@ func TestRemovedOptionsAreRefused(t *testing.T) {
 	}
 }
 
-// A machine's usage report with parts resolves the machine and requires a counted inventory.
+// A machine's usage report with parts, include once for each, resolves the machine and requires a counted inventory.
 func TestMachineAnalysisRequiresAttachedInventory(t *testing.T) {
 	serve := openRefreshHandler(t)
 	filesystem := addRefreshFilesystem(t, serve, "work", t.TempDir(), false)
@@ -50,7 +50,7 @@ func TestMachineAnalysisRequiresAttachedInventory(t *testing.T) {
 
 	machineID := filesystemSettings(t, filesystem).MachineID
 	want := map[string]any{"machine_id": machineID, "reason": "no_inventory"}
-	for _, path := range []string{target + "resolution=day", "/api/v1/machines/" + machineID + "/usage"} {
+	for _, path := range []string{target + "resolution=day", target + "include=tags", "/api/v1/machines/" + machineID + "/usage"} {
 		var failure apiv1.Error
 		refreshRequestJSON(t, serve, http.MethodGet, path, "", http.StatusConflict, &failure)
 		if failure.Error.Code != apiv1.ErrorCodeINVENTORYREQUIRED || !reflect.DeepEqual(failure.Error.Details, want) {
@@ -62,6 +62,14 @@ func TestMachineAnalysisRequiresAttachedInventory(t *testing.T) {
 	refreshRequestJSON(t, serve, http.MethodGet, target+"query=project:atlas+owner", "", http.StatusBadRequest, &failure)
 	if failure.Error.Code != apiv1.ErrorCodeINVALIDREQUEST {
 		t.Fatalf("invalid query answered %q, want INVALID_REQUEST", failure.Error.Code)
+	}
+
+	// include is the parameter once per part: a comma is part of the one
+	// part it names, which a usage report does not have.
+	failure = apiv1.Error{}
+	refreshRequestJSON(t, serve, http.MethodGet, "/api/v1/machines/"+machineID+"/usage?include=timeline,tags", "", http.StatusBadRequest, &failure)
+	if want := map[string]any{"field": "include"}; failure.Error.Code != apiv1.ErrorCodeINVALIDREQUEST || !reflect.DeepEqual(failure.Error.Details, want) {
+		t.Fatalf("include=timeline,tags answered %q %v, want INVALID_REQUEST %v", failure.Error.Code, failure.Error.Details, want)
 	}
 }
 

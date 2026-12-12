@@ -59,9 +59,9 @@ func TestStorageUsageRouteDecodesPathAndQuery(t *testing.T) {
 }
 
 // TestUsageAnswersThePartsAskedFor reads one path with no part, an
-// empty include and two parts: the answer has the parts asked for, an
-// estimate that cannot be worked out among them as an explicit null, and no
-// other part.
+// empty include, with and without =, and two parts, include once for
+// each: the answer has the parts asked for, an estimate that cannot be
+// worked out among them as an explicit null, and no other part.
 func TestUsageAnswersThePartsAskedFor(t *testing.T) {
 	client, _, _, _ := memoryBucketClient(t, map[string]int64{"a/b": 5, "a/c.txt": 10})
 
@@ -71,7 +71,8 @@ func TestUsageAnswersThePartsAskedFor(t *testing.T) {
 	}{
 		{"path=a/", nil},
 		{"path=a/&include=", nil},
-		{"path=a/&include=tags,median_bytes&query=kind:none", []string{"tags", "median_bytes"}},
+		{"path=a/&include", nil},
+		{"path=a/&include=tags&include=median_bytes&query=kind:none", []string{"tags", "median_bytes"}},
 	} {
 		response, err := client.GetUsageWithResponse(t.Context(), "archive", nil, func(_ context.Context, request *http.Request) error {
 			request.URL.RawQuery = test.query
@@ -111,7 +112,7 @@ func TestUsageRefusesPartsOfAnObject(t *testing.T) {
 func TestStorageUsageRejectsInvalidAnalysisQuery(t *testing.T) {
 	client, _, _, _ := memoryBucketClient(t, nil)
 
-	for _, query := range []string{"sort=size_bytes", "sort=shown_bytes", "unknown=1", "from=2026-03-01T00:00:00Z", "name=x", "name_pattern=x", "type=txt", "include=scope", "include=names", "include=tags,top_percent_bytes", "include=tags,", "include=tags,,timeline", "resolution=decade", "tag=a=b", "size_band=empty", "extension=txt", "modified_at_gte=2026-03-01T00:00:00Z", "modified_at_lt=2026-03-01T00:00:00Z", "query=", "query=a&query=b", "query=a:b&tag=a=b"} {
+	for _, query := range []string{"sort=size_bytes", "sort=shown_bytes", "unknown=1", "from=2026-03-01T00:00:00Z", "name=x", "name_pattern=x", "type=txt", "include=scope", "include=names", "include=tags,top_percent_bytes", "include=tags,", "include=tags,,timeline", "include=tags,timeline", "include=tags&include=", "include=tags&include=scope", "resolution=decade", "tag=a=b", "size_band=empty", "extension=txt", "modified_at_gte=2026-03-01T00:00:00Z", "modified_at_lt=2026-03-01T00:00:00Z", "query=", "query=a&query=b", "query=a:b&tag=a=b"} {
 		t.Run(query, func(t *testing.T) {
 			_, err := client.GetUsageWithResponse(t.Context(), "archive", nil, func(_ context.Context, request *http.Request) error {
 				request.URL.RawQuery = query
@@ -119,7 +120,9 @@ func TestStorageUsageRejectsInvalidAnalysisQuery(t *testing.T) {
 			})
 			failure := wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
 			switch query {
-			case "include=scope", "include=names", "include=tags,top_percent_bytes", "include=tags,", "include=tags,,timeline":
+			case "include=scope", "include=names", "include=tags,top_percent_bytes", "include=tags,", "include=tags,,timeline", "include=tags,timeline", "include=tags&include=", "include=tags&include=scope":
+				// include is the parameter once per part: a comma is part
+				// of the one part it names, and an empty part is none.
 				wantFailureDetails(t, failure, map[string]any{"field": "include"})
 			case "tag=a=b", "size_band=empty", "extension=txt", "modified_at_gte=2026-03-01T00:00:00Z", "modified_at_lt=2026-03-01T00:00:00Z", "query=a:b&tag=a=b":
 				// query is the one filter: a parameter that names a tag, a

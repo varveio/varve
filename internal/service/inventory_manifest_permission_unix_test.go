@@ -34,7 +34,7 @@ func TestInventoryInUseRefusesUnreadableManifest(t *testing.T) {
 
 	serve := wiredServer(t, record.backend)
 	base := "/api/v1/storage/" + disk.ID + "/"
-	routes := []string{"entries", "file-patterns", "usage", "usage?include=tags,timeline"}
+	routes := []string{"entries", "file-patterns", "usage", "usage?include=tags&include=timeline"}
 	for _, route := range routes {
 		if status, body := serve(http.MethodGet, base+route, ""); status != http.StatusOK {
 			t.Fatalf("read %s before permission change = %d %v, want 200", route, status, body)
