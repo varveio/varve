@@ -332,7 +332,7 @@ func (record socketRecord) state(t *testing.T) []string {
 	for _, bucket := range buckets {
 		state = append(state, fmt.Sprintf("bucket %v", bucket.ID))
 	}
-	registrations, err := store.ListUsageRegistrations(t.Context(), record.id)
+	registrations, err := store.ListUsageRegistrations(t.Context(), record.id, "")
 	if err != nil {
 		t.Fatal(err)
 	}

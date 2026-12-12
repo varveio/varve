@@ -37,8 +37,9 @@ func (query UsageQuery) panels() bool {
 }
 
 // apply sets the query on input, with every child at each requested level.
-// input.Registrations hold every registered path of the storage: the base
-// figures alone read those at or under path.
+// input.Registrations hold every registered path of the storage when the
+// query reads panels, and at least those at or under path otherwise: the
+// base figures alone read those at or under path.
 func (query UsageQuery) apply(input *usage.Request, path string) {
 	input.TopChildren = math.MaxInt
 	input.ChildDepth = query.Depth

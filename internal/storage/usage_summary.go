@@ -217,7 +217,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 
 	input := usage.Request{Scope: path}
 	if selected.transient == nil && !object {
-		input, err = s.usageInput(ctx, id, path)
+		input, err = s.usageInput(ctx, id, path, query.panels())
 		if err != nil {
 			return Summary{}, err
 		}

@@ -147,6 +147,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 	// one's keys pass through scopedUsageScan, so it is scanned.
 	if id.Type == extid.Bucket && len(scope) == 0 {
 		listing.run.Summaries = lister
+		listing.run.SummaryTargetRows = usage.SummaryTargetRows
 	}
 
 	return listing, nil

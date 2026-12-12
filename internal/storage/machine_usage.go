@@ -286,7 +286,7 @@ func (s *Service) summarizeMachine(ctx context.Context, source machineUsageSourc
 		if mount.Handle == nil {
 			continue
 		}
-		mount.Registrations, err = s.repository.ListUsageRegistrations(ctx, mount.ID())
+		mount.Registrations, err = s.repository.ListUsageRegistrations(ctx, mount.ID(), "")
 		if err != nil {
 			return MachineUsageSummary{}, err
 		}

@@ -125,6 +125,16 @@ FROM paths
 WHERE storage_pk = ?
 ORDER BY path;
 
+-- name: ListUsagePathsInRange :many
+SELECT
+  path,
+  description
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path >= sqlc.arg(lower_path)
+  AND path < sqlc.arg(upper_path)
+ORDER BY path;
+
 -- name: ListUsageTags :many
 SELECT
   path,
@@ -132,6 +142,17 @@ SELECT
   value
 FROM path_tags
 WHERE storage_pk = ?
+ORDER BY path, key;
+
+-- name: ListUsageTagsInRange :many
+SELECT
+  path,
+  key,
+  value
+FROM path_tags
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path >= sqlc.arg(lower_path)
+  AND path < sqlc.arg(upper_path)
 ORDER BY path, key;
 
 -- name: UpsertRegistration :execresult
