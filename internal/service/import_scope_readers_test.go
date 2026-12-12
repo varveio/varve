@@ -359,8 +359,8 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 					t.Errorf("entries at %q: want subtree of %d files of 4 bytes each, got %+v", check.path, check.count, subtree)
 				}
 			}
-			if check.last == scope && subtree != nil && subtree.AllocatedBytes != nil {
-				t.Errorf("listed folder subtree allocated_bytes = %d, want null", *subtree.AllocatedBytes)
+			if check.last == scope && (subtree == nil || subtree.AllocatedBytes == nil || subtree.UnmeasuredEntries != 1) {
+				t.Errorf("listed folder subtree = %s, want the listed sum and one unmeasured entry", asJSON(t, subtree))
 			}
 		}
 	})
@@ -398,8 +398,8 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 				unmeasured = 0
 			}
 			allocated := got.Subtree.AllocatedBytes
-			if path == scope && allocated != nil {
-				t.Errorf("usage at %q: allocated_bytes = %d, want null", path, *allocated)
+			if path == scope && (allocated == nil || *allocated != known) {
+				t.Errorf("usage at %q: allocated_bytes = %s, want the listed sum %d", path, asJSON(t, allocated), known)
 			}
 			if path == nested && allocated == nil {
 				t.Errorf("usage at %q: allocated_bytes is null for a listed directory", path)
@@ -429,6 +429,38 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 		}
 	})
 
+	// The listing has no row for the folder itself: every answer at the
+	// folder gives the sum of what the listing records and counts the
+	// folder's own entry as unmeasured.
+	t.Run("one figure at the folder", func(t *testing.T) {
+		receipt := imported.Inventory.Result
+		report, usageErr := record.usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: new(scope)})
+		page, entriesErr := record.entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: new("a")})
+		registered, pathErr := record.path(t.Context(), disk.ID, scope)
+		if receipt == nil || usageErr != nil || entriesErr != nil || len(page.Items) != 1 || page.Items[0].Subtree == nil ||
+			pathErr != nil || registered.Observation == nil || registered.Observation.Subtree == nil {
+			t.Fatalf("receipt %s, usage %v, entries %v, path %v: want each answer at %q", asJSON(t, receipt), usageErr, entriesErr, pathErr, scope)
+		}
+
+		entry := page.Items[0].Subtree
+		stored := registered.Observation.Subtree
+		answers := map[string]struct {
+			allocated  *int64
+			unmeasured int64
+		}{
+			"receipt": {receipt.AllocatedBytes, receipt.UnmeasuredEntries},
+			"usage":   {report.Subtree.AllocatedBytes, report.Subtree.UnmeasuredEntries},
+			"entry":   {entry.AllocatedBytes, entry.UnmeasuredEntries},
+			"path":    {stored.AllocatedBytes, stored.UnmeasuredEntries},
+		}
+		for name, got := range answers {
+			if got.allocated == nil || stored.AllocatedBytes == nil || *got.allocated != *stored.AllocatedBytes || got.unmeasured != 1 {
+				t.Errorf("%s at %q: allocated_bytes = %s with %d unmeasured, want %s with 1 like the stored path figures",
+					name, scope, asJSON(t, got.allocated), got.unmeasured, asJSON(t, stored.AllocatedBytes))
+			}
+		}
+	})
+
 	t.Run("largest keeps listed files", func(t *testing.T) {
 		page, err := record.entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: new(scope)})
 		if err != nil || len(page.Items) == 0 || page.Items[0].Entry == nil {
@@ -445,8 +477,8 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Subtree.AllocatedBytes != nil {
-			t.Errorf("folder subtree allocated_bytes = %d, want null", *got.Subtree.AllocatedBytes)
+		if got.Subtree.AllocatedBytes == nil || got.Subtree.UnmeasuredEntries != 1 {
+			t.Errorf("folder subtree = %s, want the listed sum and one unmeasured entry", asJSON(t, got.Subtree))
 		}
 		if got.Largest != nil {
 			for _, item := range *got.Largest {

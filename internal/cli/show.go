@@ -44,6 +44,11 @@ func (a *app) newShow() *cobra.Command {
 			}
 
 			response, err := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path})
+			if folder, ok := unregisteredFolder(at, err); ok {
+				if again, folderErr := s.client.GetPathWithResponse(ctx, string(folder.storage.ID), &apiv1.GetPathParams{Path: folder.path}); folderErr == nil {
+					at, response, err = s.useFolder(folder), again, nil
+				}
+			}
 			if err != nil {
 				return s.explainUnregisteredShow(ctx, at, err)
 			}

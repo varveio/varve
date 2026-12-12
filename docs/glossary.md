@@ -47,6 +47,7 @@ When this page and a contract disagree, the contract is right.
 | **kind** | What was found at a path. A Filesystem gives `absent`, `file`, `directory`, `symlink` or `other`; a Bucket gives `absent`, `object`, `prefix` or `object_and_prefix`. A symbolic link is reported and never followed. | `ObservedKind`, [`EntryKind`](../api/v1/spec/api/schemas/EntryKind.md) |
 | **absent** | Nothing was at the path when it was last read. The registered path and what was written about it stay. | `ObservedKind` |
 | **entry** | One file, folder or object at one address, as a listing shows it; an observation's `entry` holds the facts of that one address: its size, its space on disk and when it was modified. | `Entry`, `EntryFacts`, `listEntries` |
+| **folder marker** | An empty object whose key ends in `/`, which tools such as Spark leave to stand for a folder. Varve counts it as a file, as the Bucket does, and `du` and `ls` say when `FILES` includes one. | `PathUsageFields.folder_markers`, `varve ls` (`marker`) |
 | **subtree** | Everything at or under an address: the files counted, the sum of their sizes, space on disk, and the newest modification. The subtrees of nested paths overlap. | `SubtreeFacts` |
 | **coverage** | `full` when everything was read; `truncated` when the read stopped early or left something out, and its figures are then a lower bound. Not the word for how much of a storage is registered; the Overview says "in the record". | `Coverage` |
 | **exclusions** | How many entries a walk left out of a subtree's figures, by reason. | `Exclusions` |

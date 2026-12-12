@@ -68,6 +68,7 @@ func (a *app) newDu() *cobra.Command {
 		}
 
 		return a.run(command, refreshReadAccess(live.refresh), 0, func(ctx context.Context, s *session) error {
+			word := args[0]
 			at, err := s.resolveBucketRead(ctx, typed, live.anonymous, live.region)
 			if err != nil {
 				return err
@@ -83,7 +84,7 @@ func (a *app) newDu() *cobra.Command {
 				return mistake("--tag needs recorded storage")
 			}
 			if live.refresh {
-				if err := s.refreshBeforeRead(ctx, at, args[0]); err != nil {
+				if at, word, err = s.refreshTargetBeforeRead(ctx, at, word); err != nil {
 					return err
 				}
 			}
@@ -101,6 +102,12 @@ func (a *app) newDu() *cobra.Command {
 			}
 			readCtx, done := s.liveReadContext(ctx, at, params.Source != nil, readLimit)
 			response, err := s.duUsage(readCtx, at, params)
+			if err == nil && params.Source == nil && response.JSON200.Kind == nil && response.JSON200.Coverage == apiv1.CoverageFull {
+				if folder, held, _ := s.heldFolder(readCtx, at, true); held {
+					at, params.Path, word = s.useFolder(folder), &folder.path, word+"/"
+					response, err = s.duUsage(readCtx, at, params)
+				}
+			}
 			readDuration := done()
 			if params.Source != nil && !live.anonymous && (err == nil || liveReadFailed(err)) {
 				s.noteCredentialedUse(at.storage)
@@ -109,10 +116,10 @@ func (a *app) newDu() *cobra.Command {
 				return ctx.Err()
 			}
 			if err != nil {
-				return s.liveReadRefusal(at, args[0], err)
+				return s.liveReadRefusal(at, word, err)
 			}
 			usage := *response.JSON200
-			if err := s.checkRefreshedInventory(at, usage.InventoryID, args[0]); err != nil {
+			if err := s.checkRefreshedInventory(at, usage.InventoryID, word); err != nil {
 				return err
 			}
 			refusal := duRefusal(at, usage, a.format == formatTSV)
@@ -131,7 +138,7 @@ func (a *app) newDu() *cobra.Command {
 			var measured func()
 			var stale func()
 			if refusal == nil && params.Source == nil {
-				stale = s.inventoryAgeNote(ctx, at, args[0], now.Sub(usage.ObservedAt.Time))
+				stale = s.inventoryAgeNote(ctx, at, word, now.Sub(usage.ObservedAt.Time))
 			}
 			after := func() error {
 				if params.Source != nil {
@@ -472,6 +479,7 @@ func (s *session) writeDu(now time.Time, at resolved, usage apiv1.PathUsage, byC
 		noteUntyped(s.app, s.command, rows, target)
 	}
 	s.noteDuLeftOut(at, usage)
+	s.noteDuFolderMarkers(at, usage)
 	if usage.NestedMountCount != nil && !byClass {
 		s.app.noteOtherDisks(s.command, *usage.NestedMountCount)
 	}
@@ -645,6 +653,26 @@ func (s *session) noteDuLeftOut(at resolved, usage apiv1.PathUsage) {
 	case files > 0:
 		s.app.note(s.command, leftOut(files, "file", "files", under, "length", "SIZE"))
 	}
+}
+
+// noteDuFolderMarkers says once, from the answer, which counts them for
+// every row, how many folder markers FILES counts as files
+// (PathUsage.folder_markers): "N folder markers under slug:path are
+// counted in FILES", with is for one.
+func (s *session) noteDuFolderMarkers(at resolved, usage apiv1.PathUsage) {
+	if usage.FolderMarkers == 0 {
+		return
+	}
+	s.app.note(s.command, folderMarkersCounted(usage.FolderMarkers, " under "+printableTarget(at.at(usage.Path))))
+}
+
+// folderMarkersCounted is the sentence of du's and ls's note of folder
+// markers: "N folder markers WHERE are counted in FILES", with is for one.
+func folderMarkersCounted(count int64, where string) string {
+	if count == 1 {
+		return "1 folder marker" + where + " is counted in FILES"
+	}
+	return FormatCount(count) + " folder markers" + where + " are counted in FILES"
 }
 
 // leftOut is the sentence of count things under a target that a size
