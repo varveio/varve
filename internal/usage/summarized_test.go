@@ -308,11 +308,12 @@ func TestSummarizedFallsBackToTheScan(t *testing.T) {
 		rows      []testRow
 		minimums  map[string]int64
 		summaries int
+		scanned   bool
 	}{
-		{"overflow", []testRow{row("a/b", math.MaxInt64, 0, ""), row("a/c", 2, 0, "")}, nil, 1},
-		{"billable wraps", []testRow{row("a/b", 1, 0, "IA"), row("a/c", 1, 0, "IA")}, map[string]int64{"IA": math.MaxInt64}, 1},
-		{"at the limit", flat(summaryEntryLimit), nil, 1},
-		{"above the limit", flat(summaryEntryLimit + 1), nil, 0},
+		{"overflow", []testRow{row("a/b", math.MaxInt64, 0, ""), row("a/c", 2, 0, "")}, nil, 1, true},
+		{"billable wraps", []testRow{row("a/b", 1, 0, "IA"), row("a/c", 1, 0, "IA")}, map[string]int64{"IA": math.MaxInt64}, 1, false},
+		{"at the limit", flat(summaryEntryLimit), nil, 1, false},
+		{"above the limit", flat(summaryEntryLimit + 1), nil, 0, true},
 	} {
 		request := Request{ClassMinimums: test.minimums}
 		scanned, err := Compute(context.Background(), writeRun(t, test.rows), request)
@@ -320,6 +321,8 @@ func TestSummarizedFallsBackToTheScan(t *testing.T) {
 			t.Fatal(err)
 		}
 		run, summaries := summarizedRun(writeRun(t, test.rows))
+		scans := 0
+		run.Objects = countedScans{Scanner: run.Objects, scans: &scans}
 		got, err := Compute(context.Background(), run, request)
 		if err != nil {
 			t.Fatal(err)
@@ -327,10 +330,24 @@ func TestSummarizedFallsBackToTheScan(t *testing.T) {
 		if summaries.pages == 0 || summaries.summaries != test.summaries {
 			t.Fatalf("%s: %d pages, %d Summarize calls, want some pages and %d", test.name, summaries.pages, summaries.summaries, test.summaries)
 		}
+		if scanned := scans > 0; scanned != test.scanned {
+			t.Fatalf("%s: %d scans, want a scan %t", test.name, scans, test.scanned)
+		}
 		if !reflect.DeepEqual(got, scanned) {
 			t.Fatalf("%s: summarized %+v, scanned %+v", test.name, got, scanned)
 		}
 	}
+}
+
+// countedScans counts the scans of a Scanner.
+type countedScans struct {
+	Scanner
+	scans *int
+}
+
+func (objects countedScans) ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(Batch) error) error {
+	*objects.scans++
+	return objects.Scanner.ScanBatches(ctx, prefix, workers, fn)
 }
 
 func ptr[T any](value T) *T { return &value }
