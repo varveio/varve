@@ -68,6 +68,7 @@ type figureFixture struct {
 	links   map[string]string // a hard link to the file it names
 	locked  string            // a folder the listing cannot read
 	symlink string            // a symbolic link to nothing
+	zeroGap bool              // built to show zeroGap on every platform
 	scope   string            // the folder or key prefix listed; "" is the whole storage
 	targets []string
 }
@@ -77,7 +78,8 @@ var bucketObjects = map[string]int64{"top": 5, "data/a": 100, "data/sub/b": 200,
 var figureFixtures = []figureFixture{
 	{name: "nested tree", files: map[string]int64{"a": 2, "one/x": 5000, "one/deep/y": 1, "one/deep/deeper/z": 20000, "two/w": 12000}, targets: []string{"", "one", "one/deep"}},
 	{name: "folder-rooted import", files: map[string]int64{"a/lab/file": 4, "a/lab/nested/file": 4}, scope: "a/lab", targets: []string{"a", "a/lab", "a/lab/nested"}},
-	{name: "only a symbolic link", symlink: "link", targets: []string{""}},
+	{name: "only a symbolic link", symlink: "link", zeroGap: true, targets: []string{""}},
+	{name: "folder of a symbolic link", symlink: "a/s/link", scope: "a/s", zeroGap: true, targets: []string{"a/s"}},
 	{name: "no files", dirs: []string{"empty", "hollow/x", "hollow/y"}, targets: []string{"", "empty", "hollow"}},
 	{name: "hard links", files: map[string]int64{"l/f": 9000, "two/left/s": 12000}, links: map[string]string{"l/deep/g": "l/f", "two/right/s": "two/left/s"}, targets: []string{"", "l", "l/deep", "two", "two/left"}},
 	{name: "unreadable folder", files: map[string]int64{"ok/f": 10, "locked/secret": 10}, locked: "locked", targets: []string{"", "ok", "locked"}},
@@ -151,6 +153,7 @@ func writeFigureTree(t *testing.T, root string, f figureFixture) {
 		check(os.Link(at(target), at(name)))
 	}
 	if f.symlink != "" {
+		check(os.MkdirAll(filepath.Dir(at(f.symlink)), 0o700))
 		testtemp.Symlink(t, "missing", at(f.symlink))
 	}
 	if f.locked != "" {
@@ -322,6 +325,9 @@ var figureExemptions = []struct {
 	{[]string{"getPath"}, above, "importInventory-reads, *Observe registered paths*: no observation above the prefix"},
 	{[]string{"refreshPath", "getFilePatterns"}, above, "importInventory-reads, *Refresh a path or summarize its files*: refused above the prefix"},
 	{[]string{"listEntries of parent"}, above, "importInventory-reads, *List entries above the prefix*: null subtree above the prefix"},
+	{[]string{"getUsage child of parent"}, func(f figureFixture, path string) bool {
+		return above(f, parentOf(path)) && !slices.ContainsFunc(slices.Collect(maps.Keys(f.files)), func(key string) bool { return within(key, path) })
+	}, "importInventory-prefix: above the folder, a Measure that counts no file has null figures and counts of 0"},
 	{[]string{"getPath", "refreshPath", "listEntries of parent", "getUsage child of parent"}, keyAlone,
 		"refreshPath-buckets, *A Bucket's path*: a prefix whose only key is itself is an object, with no subtree and no child row"},
 }
@@ -343,19 +349,33 @@ func keyAlone(f figureFixture, path string) bool {
 
 // knownGaps are the cells that disagree with getUsage because of a defect
 // not yet fixed. Each fails once it agrees, so that its mark goes with the
-// fix.
+// fix. The zero gap below is recognized by its figures instead, since
+// whether a folder's entries record 0 bytes depends on the platform.
 var knownGaps = map[figureCell]string{}
 
 type figureCell struct{ fixture, path, reader string }
 
 func init() {
-	const zeroKnown = "known, no issue yet: 0 known bytes beside an unmeasured entry is stored and received as null"
-	knownGaps[figureCell{"only a symbolic link", "", "getPath"}] = zeroKnown
-	knownGaps[figureCell{"only a symbolic link", "", "importInventory result"}] = zeroKnown
 	for _, fixture := range []string{"nested tree", "only a symbolic link", "no files", "hard links", "unreadable folder"} {
 		knownGaps[figureCell{fixture, "", "getMachineUsage of the machine"}] = "known, no issue yet: machine usage counts the root's unmeasured entry twice"
 	}
 	knownGaps[figureCell{"unreadable folder", "locked", "listEntries of parent"}] = "found by this harness, no issue yet: an unreadable folder's entry has a null subtree"
+}
+
+// zeroGapReaders store, receive or list as null an allocated_bytes of 0
+// known bytes beside an unmeasured entry, where getUsage gives 0.
+var zeroGapReaders = []string{"getPath", "importInventory result", "refreshPath", "listEntries of parent"}
+
+const zeroGapReason = "known, no issue yet: 0 known bytes beside an unmeasured entry is stored, received and listed as null"
+
+// zeroGap says whether got is want but for its 0 known bytes given as null.
+func zeroGap(want, got *figures) bool {
+	if want == nil || got == nil || want.allocated == nil || *want.allocated != 0 || want.unmeasured == 0 || got.allocated != nil {
+		return false
+	}
+	nulled := *want
+	nulled.allocated = nil
+	return nulled.String() == got.String()
 }
 
 // TestEveryReaderGivesAPathOneFigure reads each fixture's paths through
@@ -386,14 +406,23 @@ func TestEveryReaderGivesAPathOneFigure(t *testing.T) {
 							if why := figureExemption(f, reader.name, path); why != "" {
 								t.Skip(why)
 							}
-							agrees := got[path][reader.name].String() == want.String()
-							switch gap, known := knownGaps[figureCell{f.name, path, reader.name}]; {
-							case known && agrees:
-								t.Errorf("%s at %q: %s now agrees with getUsage (%s): remove its known gap %q", f.name, path, reader.name, want, gap)
+							have := got[path][reader.name]
+							agrees := have.String() == want.String()
+							gap, known := knownGaps[figureCell{f.name, path, reader.name}]
+							shows := !agrees
+							// Wherever its figures show it the zero gap is tolerated, and
+							// the fixtures built for it must show it.
+							if slices.Contains(zeroGapReaders, reader.name) && (f.zeroGap || zeroGap(want, have)) {
+								gap, known, shows = zeroGapReason, true, zeroGap(want, have)
+							}
+							switch {
+							case known && !shows:
+								t.Errorf("%s at %q: %s gives %s, getUsage gives %s, without its known gap %q: remove the gap once fixed",
+									f.name, path, reader.name, have, want, gap)
 							case known:
-								t.Skipf("known gap, %s: %s gives %s, getUsage gives %s", gap, reader.name, got[path][reader.name], want)
+								t.Skipf("known gap, %s: %s gives %s, getUsage gives %s", gap, reader.name, have, want)
 							case !agrees:
-								t.Errorf("%s at %q: %s gives %s, getUsage gives %s", f.name, path, reader.name, got[path][reader.name], want)
+								t.Errorf("%s at %q: %s gives %s, getUsage gives %s", f.name, path, reader.name, have, want)
 							}
 						})
 					}
