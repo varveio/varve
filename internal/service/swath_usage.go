@@ -72,12 +72,6 @@ func (source *listingSource) inventoryUsage(ctx context.Context, inventory inven
 		return usage.Result{}, usage.Run{}, usageFailure(ctx, inventoryListingRefusal(request.ID, handle, err))
 	}
 
-	// At the folder itself the subtree allocation is unknown because the
-	// listing lacks its directory row. Keep the listed sum for ranking.
-	if listing.recorded != "" && listing.manifest == "" && request.Usage.Scope == directoryKey(listing.recorded) {
-		result.Scoped.Allocation.Known = 0
-	}
-
 	return result, listing.run, nil
 }
 

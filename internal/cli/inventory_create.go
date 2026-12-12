@@ -228,6 +228,7 @@ func (a *app) newInventoryImport() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			s.noteInventoryLeftOut(ctx, inventory)
 			s.noteStorageMatch(ctx, command, inventory)
 			if inventory.UseError == nil {
 				if !noUse && inventory.ScopePrefix != nil && !inventory.InUse && a.format != formatJSON && a.format != formatTSV {

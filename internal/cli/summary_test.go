@@ -52,8 +52,8 @@ archive:  at least 129 files · at least 402.9 MiB
   1 layout holds at least 60 files (47%) · at least 114.8 MiB (28%) · from 100 sampled names
       FILES        SIZE  LAYOUT
         ≥60  ≥114.8 MiB  ts/{2026-01-01T00:00:00Z..2026-01-03T00:00:00Z · endpoints}.json
+                         e.g. ts/2026-01-01T00:00:00Z.json
   Outside the layout: at least 69 files · at least 288.1 MiB
-  e.g. ts/2026-01-01T00:00:00Z.json
 `, nil, "warning: the listing is not complete\n"},
 		{"folders", "", true, `Inventory as of 0001-01-01 00:00 UTC · 0s ago
 archive:  at least 129 files · at least 402.9 MiB
@@ -70,16 +70,16 @@ archive:  129 files · 402.9 MiB
   1 layout holds 60 files (47%) · 114.8 MiB (28%) · from 100 sampled names
       FILES        SIZE  LAYOUT
          60   114.8 MiB  ts/{2026-01-01T00:00:00Z..2026-01-03T00:00:00Z · endpoints}.json
+                         e.g. ts/2026-01-01T00:00:00Z.json
   Outside the layout: 69 files · 288.1 MiB
-  e.g. ts/2026-01-01T00:00:00Z.json
 `, new(int64(3)), "note: 3 entries could not be read\n"},
 		{"unread entries only below inventory root", "nested/", false, `Inventory as of 0001-01-01 00:00 UTC · 0s ago
 archive:nested/  129 files · 402.9 MiB
   1 layout holds 60 files (47%) · 114.8 MiB (28%) · from 100 sampled names
       FILES        SIZE  LAYOUT
          60   114.8 MiB  ts/{2026-01-01T00:00:00Z..2026-01-03T00:00:00Z · endpoints}.json
+                         e.g. ts/2026-01-01T00:00:00Z.json
   Outside the layout: 69 files · 288.1 MiB
-  e.g. ts/2026-01-01T00:00:00Z.json
 `, new(int64(3)), "note: 3 entries could not be read in this inventory\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -361,8 +361,8 @@ archive:  12 files · 5.8 KiB
       FILES        SIZE  LAYOUT
          12     5.8 KiB  per suffix: reads/sample{.bam,.bam.bai}
                 .bam 6 files · 5.3 KiB | .bam.bai 6 files · 540 B
+                         e.g. reads/sample.bam
   Outside the layout: 0 files · 0 B
-  e.g. reads/sample.bam
 `
 	if got := print(); got != wantFolded {
 		t.Errorf("grouped stdout = %q, want %q", got, wantFolded)
@@ -374,9 +374,9 @@ archive:  12 files · 5.8 KiB
   2 layouts hold 12 files (100%) · 5.8 KiB (100%) · from 12 sampled names
       FILES        SIZE  LAYOUT
           6     5.3 KiB  reads/sample.bam
+                         e.g. reads/sample.bam
           6       540 B  reads/sample.bam.bai
   Outside all 2 layouts: 0 files · 0 B
-  e.g. reads/sample.bam
 `
 	if got := print(); got != wantApart {
 		t.Errorf("separate stdout = %q, want %q", got, wantApart)
@@ -411,8 +411,8 @@ archive:  2 files · 5.3 KiB
       FILES        SIZE  LAYOUT
           2     5.3 KiB  per suffix: reads/sample{.bam,.bam.bai}
                 .bam 1 file · 5.3 KiB | .bam.bai 1 file · unknown
+                         e.g. reads/sample.bam
   Outside the layout: 0 files · 0 B
-  e.g. reads/sample.bam
 `
 	if got := stdout.String(); got != want {
 		t.Errorf("stdout = %q, want %q", got, want)

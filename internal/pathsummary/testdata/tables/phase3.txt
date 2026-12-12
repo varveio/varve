@@ -2,6 +2,7 @@ phase3  280,114 files · 235.6 TiB · inventory of fixture
   15 layouts hold 259,068 files (92%) · 225.7 TiB (96%) · from 65,536 sampled names
       FILES        SIZE  LAYOUT
     114,996    90.7 TiB  data/{HG,NA}{00096..21144 · >256 values}/sequence_read/{ERR,SRR}{000020..824936 · >256 values}_{1,2}.filt.fastq.gz
+                         e.g. data/HG00096/sequence_read/SRR062634_1.filt.fastq.gz
      63,038     7.2 TiB  data/{HG,NA}{00096..21144 · >256 values}/sequence_read/{ERR,SRR}{000018..824936 · >256 values}.filt.fastq.gz
      15,210     3.6 TiB  per suffix: data/{A=HG,NA}{B=00096..21144 · >256 values}/alignment/{=A}{=B}.chrom{11,20}.ILLUMINA.bwa.{code · 26 values}.low_coverage.{20120522..20130502 · 5 values}{.bam,.bam.bai,.bam.bas}
                 .bam 5,070 files · 3.6 TiB | .bam.bai 5,070 files · 1.4 GiB | .bam.bas 5,070 files · 14.3 MiB
@@ -25,4 +26,3 @@ phase3  280,114 files · 235.6 TiB · inventory of fixture
       7,605   192.2 GiB  per suffix: data/{A=HG,NA}{B=00096..21144 · >256 values}/exome_alignment/{=A}{=B}.unmapped.ILLUMINA.bwa.{code · 26 values}.exome.{20120522..20130422 · 4 values}{.bam,.bam.bai,.bam.bas}
                 .bam 2,535 files · 192.2 GiB | .bam.bai 2,535 files · 16.1 MiB | .bam.bas 2,535 files · 4.3 MiB
   Outside all 15 layouts: 21,046 files · 10.0 TiB · 1 empty, invalid or folder-marker name
-  e.g. data/HG00096/sequence_read/SRR062634_1.filt.fastq.gz
