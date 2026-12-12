@@ -13,7 +13,7 @@ varve show work:
 [!windows] varve swath list $WORK/tree/lab --output filesystem-listing --metadata stat --one-file-system
 [windows] varve swath list $WORK/tree/lab --output filesystem-listing --metadata links --one-file-system
 varve inventory import work filesystem-listing
-stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1 file, (—|[0-9.]+ (B|KiB|MiB)) on disk\), in use, of work:lab\n'
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1 file, [0-9.]+ (B|KiB|MiB) on disk\), in use, of work:lab\n'
 varve register work:lab-old --no-refresh
 
 freeport S3

@@ -289,7 +289,7 @@ func TestFieldLinesSkipLiteralValues(t *testing.T) {
 
 	var details []string
 	for _, line := range lines {
-		if strings.HasPrefix(line, strings.Repeat(" ", 16)) {
+		if strings.HasPrefix(line, strings.Repeat(" ", 16)) && !strings.Contains(line, "e.g. ") {
 			details = append(details, strings.TrimSpace(line))
 		}
 	}
@@ -448,7 +448,7 @@ func TestAllPrintsEveryFigure(t *testing.T) {
 		"\n                .gz 22 files · 0 B | .gz.tbi 22 files · 0 B\n",
 		"\n  Outside all 9 layouts: 35 files · 80.3 GiB\n",
 		"\n  Outside, e.g. 1000G_2504_high_coverage.sequence.index (947.8 KiB), additional_698_related/1000G_698_related_high_coverage.sequence.index (286.1 KiB), working/20201028_3202_raw_GT_with_annot/20201028_CCDG_14151_B01_GRM_WGS_2020-08-05_chrX.recalibrated_variants.vcf.gz (56.5 GiB)\n",
-		"\n  e.g. data/ERR3239276/NA06985.final.cram\n",
+		"\n                         e.g. data/ERR3239276/NA06985.final.cram\n",
 		"\n                in the .cram.crai files:\n",
 		"\n                Field 1 · COUNTER · 22 distinct · range 1..22 (complete) · top values 1 (1 file), 10 (1 file), 11 (1 file), 12 (1 file), 13 (1 file)\n",
 	} {

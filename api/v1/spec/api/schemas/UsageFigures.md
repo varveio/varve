@@ -96,7 +96,12 @@ nothing else. The bytes are a Bucket's `subtree.size_bytes`
 and a Filesystem's space on disk, `subtree.allocated_bytes`:
 where that is null, the part of it that is known, an entry
 whose blocks are unknown adding nothing, so a file whose
-space on disk is unknown is no item. A folder or key
+space on disk is unknown is no item. That part is above 0
+only above the prefix of an imported listing of one prefix,
+where a set that holds no file of the listing has a null
+`allocated_bytes` whatever its folders take
+([*Read usage above the prefix*](../importInventory-reads.md#read-usage-above-the-prefix)).
+A folder or key
 prefix holds no less than what is inside it, so the one that
 an item is directly inside is an item too: every item but
 the first is directly inside another item of the list. Where

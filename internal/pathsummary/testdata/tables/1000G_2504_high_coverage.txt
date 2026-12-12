@@ -3,10 +3,10 @@
       FILES        SIZE  LAYOUT
       5,008    37.6 TiB  per suffix: data/ERR{3239276..3243163 · >256 values}/{HG,NA}{00096..21144 · >256 values}.final{.cram,.cram.crai}
                 .cram 2,504 files · 37.6 TiB | .cram.crai 2,504 files · 3.2 GiB
+                         e.g. data/ERR3239276/NA06985.final.cram
       1,396    10.1 TiB  per suffix: additional_698_related/data/ERR{3988761..3989458}/{HG,NA}{00405..20358 · >256 values}.final{.cram,.cram.crai}
                 .cram 698 files · 10.1 TiB | .cram.crai 698 files · 916.5 MiB
          44     1.5 TiB  per suffix: working/20201028_3202_raw_GT_with_annot/20201028_CCDG_14151_B01_GRM_WGS_2020-08-05_chr{1..22}.recalibrated_variants.vcf{.gz,.gz.tbi}
                 .gz 22 files · 1.5 TiB | .gz.tbi 22 files · 2.9 MiB
   + 6 smaller layouts · 176 files · 76.1 GiB · --all shows them
   Outside all 9 layouts: 35 files · 80.3 GiB
-  e.g. data/ERR3239276/NA06985.final.cram
