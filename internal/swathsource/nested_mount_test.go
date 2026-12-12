@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/varveio/swath/reader"
@@ -112,6 +114,78 @@ func TestOpenedInventoryKeepsNestedMountsOutOfItsGaps(t *testing.T) {
 				t.Fatalf("gaps = %q, %v; want %q", keys(gaps.Unread), err, keys(test.want))
 			}
 		})
+	}
+}
+
+// concurrentInventory is an inventory whose walk hands each of its
+// batches to emit on a goroutine of its own, all at once, as swath's
+// parallel walk of an inventory does when the request allows it.
+type concurrentInventory struct {
+	gapInventory
+	batches []listing.WalkBatch
+}
+
+func (inventory concurrentInventory) Walk(_ context.Context, _ listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	var summary listing.WalkSummary
+	for _, batch := range inventory.batches {
+		summary.Entries += int64(len(batch.Entries))
+		summary.Unread += int64(len(batch.Unread))
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, len(inventory.batches))
+	var workers sync.WaitGroup
+	for _, batch := range inventory.batches {
+		workers.Go(func() {
+			<-start
+			errs <- emit(batch)
+		})
+	}
+	close(start)
+	workers.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			return summary, err
+		}
+	}
+
+	none := int64(0)
+	summary.Evidence = listing.Evidence{Unlocated: &none}
+	return summary, nil
+}
+
+// TestKeptMountsUnderConcurrentEmits walks an inventory that hands nested
+// mounts' places to emit from several goroutines at once: the walk leaves
+// out every one of them and is complete. Run with -race.
+func TestKeptMountsUnderConcurrentEmits(t *testing.T) {
+	const workers = 8
+	reason := fmt.Errorf("%w: on another device than the root", listing.ErrOtherDevice)
+	var batches []listing.WalkBatch
+	var mounts []string
+	for worker := range workers {
+		mount := fmt.Sprintf("a/mnt%d/", worker)
+		mounts = append(mounts, mount)
+		batches = append(batches, listing.WalkBatch{
+			Entries: []listing.Entry{{Key: []byte(mount), Kind: listing.KindDir}},
+			Unread:  []listing.Unread{{Key: []byte(mount), Reason: reason}},
+		})
+	}
+	inventory := mountsKept{gapInventory: concurrentInventory{batches: batches}, mounts: mounts}
+
+	var handed atomic.Int64
+	summary, err := inventory.Walk(t.Context(), listing.WalkRequest{Workers: workers, ConcurrentEmit: true}, func(batch listing.WalkBatch) error {
+		if len(batch.Unread) != 0 {
+			return fmt.Errorf("walk handed on places %q", keys(batch.Unread))
+		}
+		handed.Add(int64(len(batch.Entries)))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if handed.Load() != workers || summary.Unread != 0 || !summary.Complete {
+		t.Fatalf("walk handed %d entries, summary %+v; want %d entries, no places, complete", handed.Load(), summary, workers)
 	}
 }
 
