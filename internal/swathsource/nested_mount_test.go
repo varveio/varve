@@ -4,52 +4,36 @@
 package swathsource
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/swath/reader/view"
+	"github.com/varveio/varve/internal/testwalk"
 )
 
 // placedInventory is an inventory whose walk hands on its entries and
-// then places, as swath's view of a partial refresh does, and whose gaps
-// are those places.
+// places as testwalk.Listing does, and whose gaps are those places. A walk
+// whose evidence has no count of unlocated entries is of a range whose
+// places, too many to record, were all nested mounts.
 type placedInventory struct {
 	gapInventory
-	entries   []listing.Entry
-	places    []listing.Unread
-	unlocated int64
-	// mountsCounted is a range whose places, too many to record, were all
-	// nested mounts: the walk's evidence then has no count.
-	mountsCounted bool
+	walk testwalk.Listing
 }
 
-func (inventory placedInventory) Walk(_ context.Context, _ listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-	if err := emit(listing.WalkBatch{Entries: inventory.entries}); err != nil {
-		return listing.WalkSummary{}, err
-	}
-	if len(inventory.places) > 0 {
-		if err := emit(listing.WalkBatch{Unread: inventory.places}); err != nil {
-			return listing.WalkSummary{}, err
-		}
-	}
-	evidence := listing.Evidence{Unlocated: &inventory.unlocated}
-	if inventory.mountsCounted {
-		evidence.Unlocated = nil
-	}
-	return listing.WalkSummary{
-		Entries:  int64(len(inventory.entries)),
-		Unread:   int64(len(inventory.places)),
-		Complete: len(inventory.places) == 0 && inventory.unlocated == 0 && !inventory.mountsCounted,
-		Evidence: evidence,
-	}, nil
+func (inventory placedInventory) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	return inventory.walk.Walk(ctx, request, emit)
 }
 
 func (inventory placedInventory) Gaps([]byte, bool) (view.Gaps, error) {
-	return view.Gaps{Unread: inventory.places, Unlocated: inventory.unlocated > 0, UnlocatedOtherDevice: inventory.mountsCounted}, nil
+	unlocated := inventory.walk.Evidence.Unlocated
+	return view.Gaps{Unread: inventory.walk.Unread, Unlocated: unlocated != nil && *unlocated > 0, UnlocatedOtherDevice: unlocated == nil}, nil
 }
 
 // TestOpenedInventoryKeepsNestedMountsOutOfItsGaps reads an inventory a
@@ -78,6 +62,7 @@ func TestOpenedInventoryKeepsNestedMountsOutOfItsGaps(t *testing.T) {
 		{name: "a nested mount and a folder it could not read", places: []listing.Unread{locked, mount}, want: []listing.Unread{locked}},
 		{name: "a former mount whose row a later read restated", places: []listing.Unread{mount}, mounts: []string{}, want: []listing.Unread{mount}},
 		{name: "a walk under a mount", places: []listing.Unread{under}, want: nil, complete: true},
+		{name: "a nested mount and a place under it", places: []listing.Unread{mount, under}, want: nil, complete: true},
 		{name: "nested mounts too many to record", mountsCounted: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -85,16 +70,26 @@ func TestOpenedInventoryKeepsNestedMountsOutOfItsGaps(t *testing.T) {
 			if mounts == nil {
 				mounts = []string{"a/mnt/"}
 			}
+			evidence := listing.Evidence{Unlocated: new(test.unlocated)}
+			if test.mountsCounted {
+				evidence.Unlocated = nil
+			}
 			inventory := mountsKept{
-				gapInventory: placedInventory{entries: entries, places: test.places, unlocated: test.unlocated, mountsCounted: test.mountsCounted},
+				gapInventory: placedInventory{walk: testwalk.Listing{Entries: entries, Unread: test.places, Evidence: evidence}},
 				mounts:       mounts,
 			}
 
+			var mu sync.Mutex
 			var handed []listing.Unread
-			var batches int
-			summary, err := inventory.Walk(t.Context(), listing.WalkRequest{}, func(batch listing.WalkBatch) error {
-				batches++
-				handed = append(handed, batch.Unread...)
+			summary, err := inventory.Walk(t.Context(), testwalk.Concurrent(listing.WalkRequest{}), func(batch listing.WalkBatch) error {
+				mu.Lock()
+				defer mu.Unlock()
+				if len(batch.Entries) == 0 && len(batch.Unread) == 0 {
+					return errors.New("walk handed on a batch that held only places it leaves out")
+				}
+				for _, place := range batch.Unread {
+					handed = append(handed, listing.Unread{Key: bytes.Clone(place.Key), Reason: place.Reason})
+				}
 				return nil
 			})
 			if err != nil {
@@ -102,9 +97,6 @@ func TestOpenedInventoryKeepsNestedMountsOutOfItsGaps(t *testing.T) {
 			}
 			if !sameKeys(handed, test.want) || summary.Unread != int64(len(test.want)) || summary.Complete != test.complete || summary.Entries != 2 {
 				t.Fatalf("walk handed %q, summary %+v; want %q, complete %t", keys(handed), summary, keys(test.want), test.complete)
-			}
-			if len(test.want) == 0 && batches != 1 {
-				t.Fatalf("walk handed %d batches, want only the entries'", batches)
 			}
 
 			gaps, err := inventory.Gaps([]byte("a/"), true)

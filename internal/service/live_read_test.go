@@ -6,9 +6,12 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/testwalk"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -120,17 +124,14 @@ func TestTemporaryInventoryCleanup(t *testing.T) {
 	}
 }
 
-type heldUsageWalk struct{ swathsource.Lister }
+// walkedLister is a lister whose one question is a walk of its listing.
+type walkedLister struct {
+	swathsource.Lister
+	walk testwalk.Listing
+}
 
-func (heldUsageWalk) Walk(ctx context.Context, _ listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-	if err := emit(listing.WalkBatch{Entries: []listing.Entry{{
-		Key: []byte("sample"), Kind: listing.KindFile,
-		Size: new(int64(3)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1)),
-	}}}); err != nil {
-		return listing.WalkSummary{}, err
-	}
-	<-ctx.Done()
-	return listing.WalkSummary{Entries: 1}, ctx.Err()
+func (lister walkedLister) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	return lister.walk.Walk(ctx, request, emit)
 }
 
 // TestLiveUsageBudgetKeepsDeliveredRows holds a walk after a known row
@@ -139,7 +140,12 @@ func TestLiveUsageBudgetKeepsDeliveredRows(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	var facts storage.LiveRead
-	walk := &liveUsageWalk{Lister: heldUsageWalk{}, budget: time.Millisecond, facts: &facts}
+	sample := listing.Entry{
+		Key: []byte("sample"), Kind: listing.KindFile,
+		Size: new(int64(3)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1)),
+	}
+	lister := walkedLister{walk: testwalk.Listing{Entries: []listing.Entry{sample}, StopAfter: 1}}
+	walk := &liveUsageWalk{Lister: lister, budget: time.Millisecond, facts: &facts}
 	run := usage.Run{Objects: usage.WalkedLiveFilesystem(walk, new(uint64(1)))}
 	result, err := usage.Compute(ctx, run, usage.Request{Components: true, FilesystemMeasures: true})
 	if err != nil || !facts.Stopped || result.Scoped.Objects != 1 || result.Scoped.Bytes != 3 || result.Scoped.Allocation.Bytes != 4096 {
@@ -147,10 +153,12 @@ func TestLiveUsageBudgetKeepsDeliveredRows(t *testing.T) {
 	}
 }
 
-type unreadUsageWalk struct{ swathsource.Lister }
-
-func (unreadUsageWalk) Walk(_ context.Context, _ listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-	batch := listing.WalkBatch{
+// TestLiveUsageRecordsUnreadFolders keeps the issue of each folder a live
+// walk could not read that a row of the answer names (issue #14): a child
+// at the depth asked for, and not a nested mount, a deeper folder, one
+// outside the scope or a file it could not stat, which it still counts.
+func TestLiveUsageRecordsUnreadFolders(t *testing.T) {
+	lister := walkedLister{walk: testwalk.Listing{
 		Entries: []listing.Entry{
 			{Key: []byte("data/locked/"), Kind: listing.KindDir, Device: new(uint64(1))},
 			{Key: []byte("data/open/"), Kind: listing.KindDir, Device: new(uint64(1))},
@@ -164,15 +172,7 @@ func (unreadUsageWalk) Walk(_ context.Context, _ listing.WalkRequest, emit func(
 			{Key: []byte("data/mount/"), Reason: listing.ErrOtherDevice},
 			{Key: []byte("other/locked/"), Reason: listing.ErrAuth},
 		},
-	}
-	return listing.WalkSummary{Entries: int64(len(batch.Entries)), Unread: int64(len(batch.Unread))}, emit(batch)
-}
-
-// TestLiveUsageRecordsUnreadFolders keeps the issue of each folder a live
-// walk could not read that a row of the answer names (issue #14): a child
-// at the depth asked for, and not a nested mount, a deeper folder, one
-// outside the scope or a file it could not stat, which it still counts.
-func TestLiveUsageRecordsUnreadFolders(t *testing.T) {
+	}}
 	for _, tc := range []struct {
 		depth int
 		want  map[string]storage.EntryIssue
@@ -182,7 +182,7 @@ func TestLiveUsageRecordsUnreadFolders(t *testing.T) {
 		{depth: 2, want: map[string]storage.EntryIssue{"data/locked": storage.EntryIssuePermissionDenied, "data/open/deep": storage.EntryIssueIOError}},
 	} {
 		var facts storage.LiveRead
-		walk := &liveUsageWalk{Lister: unreadUsageWalk{}, facts: &facts, scope: "data", depth: tc.depth}
+		walk := &liveUsageWalk{Lister: lister, facts: &facts, scope: "data", depth: tc.depth}
 		run := usage.Run{Objects: usage.WalkedLiveFilesystem(walk, new(uint64(1)))}
 		if _, err := usage.Compute(t.Context(), run, usage.Request{Scope: "data/", ChildDepth: tc.depth, FilesystemMeasures: true}); err != nil {
 			t.Fatal(err)
@@ -190,5 +190,49 @@ func TestLiveUsageRecordsUnreadFolders(t *testing.T) {
 		if facts.Unread != 4 || !maps.Equal(facts.UnreadPlaces, tc.want) {
 			t.Errorf("depth %d: unread = %d, places = %v; want 4 and %v", tc.depth, facts.Unread, facts.UnreadPlaces, tc.want)
 		}
+	}
+}
+
+// TestLiveWalksCountEveryBatch counts a live Filesystem walk and a live
+// Bucket walk that hand their listings over in many batches, from several
+// goroutines where the request permits it (testwalk): what each counts as
+// it goes adds up to the whole listing. Run with -race.
+func TestLiveWalksCountEveryBatch(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(4))
+	var files, objects []listing.Entry
+	var places []listing.Unread
+	for i := range 40 {
+		key, size := fmt.Appendf(nil, "d%d/f%d", i%4, i), int64(i+1)
+		objects = append(objects, listing.Entry{Key: key, Kind: listing.KindObject, Size: &size})
+		files = append(files, listing.Entry{
+			Key: key, Kind: listing.KindFile, Size: &size, AllocatedBytes: new(int64(4096)),
+			Device: new(uint64(1)), Inode: new(uint64(i + 1)), Links: new(uint32(1)),
+		})
+	}
+	for i := range 4 {
+		places = append(places, listing.Unread{Key: fmt.Appendf(nil, "locked%d/", i), Reason: listing.ErrAuth})
+	}
+
+	var mu sync.Mutex
+	var reported storage.LiveProgress
+	ctx := storage.WithLiveProgress(t.Context(), func(progress storage.LiveProgress) {
+		mu.Lock()
+		defer mu.Unlock()
+		reported.Entries, reported.Bytes = max(reported.Entries, progress.Entries), max(reported.Bytes, progress.Bytes)
+	})
+	whole := storage.LiveProgress{Entries: 40, Bytes: 820}
+
+	var facts storage.LiveRead
+	filesystem := &liveUsageWalk{Lister: walkedLister{walk: testwalk.Listing{Entries: files, Unread: places}}, facts: &facts, depth: 1}
+	result, err := usage.Compute(ctx, usage.Run{Objects: usage.WalkedLiveFilesystem(filesystem, new(uint64(1)))}, usage.Request{ChildDepth: 1, FilesystemMeasures: true})
+	if err != nil || result.Scoped.Objects != 40 || facts.Unread != 4 || len(facts.UnreadPlaces) != 4 || reported != whole {
+		t.Errorf("filesystem: %d files, %d places %v, progress %+v, err %v; want 40 files, 4 places, %+v", result.Scoped.Objects, facts.Unread, facts.UnreadPlaces, reported, err, whole)
+	}
+
+	reported = storage.LiveProgress{}
+	bucket := &liveBucketWalk{Lister: walkedLister{walk: testwalk.Listing{Entries: objects}}, counts: storage.LiveProgress{Phase: "listing"}}
+	result, err = usage.Compute(ctx, usage.Run{Objects: usage.Walked(bucket)}, usage.Request{})
+	if err != nil || result.Scoped.Objects != 40 || bucket.counts.Entries != 40 || bucket.counts.Bytes != 820 || reported != whole {
+		t.Fatalf("bucket: %d objects, counts %+v, progress %+v, err %v; want 40 objects, %+v", result.Scoped.Objects, bucket.counts, reported, err, whole)
 	}
 }
