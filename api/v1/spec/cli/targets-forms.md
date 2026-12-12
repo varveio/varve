@@ -52,7 +52,7 @@ In form 4, the meaning of `REST` depends on what `HEAD` names. The two commands 
 | Filesystem, nothing after the colon | The word names the root, as in `work:`. |
 | Filesystem, `REST` begins with `/` | The CLI refuses it with `INVALID_PATH`. The path must be inside the Filesystem. |
 | Filesystem, other nonempty path | Join components with `/`, dropping empty components and a final `/`, as in `work:atlas/runs/42`. |
-| Bucket | Keep the key or key prefix exactly, including any leading `/`. The paths `runs/42` and `runs/42/` differ. Examples include `archive:atlas/2026/` and `archive:`. |
+| Bucket | Keep the key or key prefix exactly, including any leading `/`. The paths `runs/42` and `runs/42/` differ. Examples include `archive:atlas/2026/` and `archive:`. A path without its final slash can still [name the key prefix](#a-bucket-path-without-its-final-slash). |
 | Machine, nothing after the colon | The word names the machine itself. The two machine queries accept it. Every other command refuses it as it would a relative machine path. |
 | Machine, nonempty relative path | The CLI returns `INVALID_PATH`. A machine path must be absolute: `REST` begins with `/`, or with a drive or `\\` on a Windows machine. |
 | Machine, absolute `REST`, as in `devbox:/mnt/work/atlas` | Place it as the CLI places a path on this machine (*Placing a machine's path* in [the FilesystemSettings schema](../api/schemas/FilesystemSettings.md)), except for the two machine queries, which search under the path. |
@@ -60,6 +60,27 @@ In form 4, the meaning of `REST` depends on what `HEAD` names. The two commands 
 
 For a path-shape refusal, the next step names the other form, for example when someone tries `work:/mnt/…` after seeing `work:atlas`. See the `errors` entry for [`INVALID_PATH` in the CLI contract](../../cli/errors/INVALID_PATH.yaml).
 These refusals exit 1, as do all failures that depend on what the record holds.
+
+## A Bucket path without its final slash
+
+In a Bucket, `runs/42` is the object with that key and `runs/42/` is the key prefix. A TARGET of a recorded Bucket whose path is not empty and does not end in `/` is that key as typed, with one exception.
+When the key is absent and the prefix holds something, the TARGET is the prefix: the command runs as if `PATH/` had been typed. Its output and JSON name the path with its slash.
+Over HTTP a path is what the caller sends; only the CLI reads a TARGET this way.
+
+Each command learns which is meant from what it reads ([*Reads that learn which path was meant*](one-command-one-operation.md#reads-that-learn-which-path-was-meant)).
+
+| Command | The TARGET is `PATH/` when |
+|---|---|
+| `register`, and `edit` or `tag` with a value to set | `PATH` is not registered, `listEntries` of `PATH` refuses it as absent, and `listEntries` of `PATH/` has an entry. Both are read from the inventory in use, or live where none is in use and the Bucket's live listing is on, but never live with `--no-refresh`. |
+| `ls`, `du` and `summary` | The source the command reads has no key `PATH` and lists an entry under `PATH/`. |
+| `show`, `unregister`, `untag`, `refresh`, and `edit` with removals alone | `PATH` is not registered and `PATH/` is. |
+
+Where that cannot be learned, as with no inventory in use and the Bucket's live listing off, the TARGET is the key as typed.
+The root, a path that ends in `/`, a Filesystem's path and an unrecorded Bucket read with `--anonymous` are always as typed.
+With `--exact`, `register`, `edit` and `tag` take the key as typed and read nothing to learn it.
+A scope of `find`, `paths`, `search --in` and `status --under` is sent as typed: without its slash it already covers `PATH/` and what is under it ([`PathFilter`](../api/schemas/PathFilter.md#under_path)).
+
+When `register`, `edit` or `tag` registers such a key as typed without having found the key, and without `--exact`, it prints a note after its other lines: `a folder of a Bucket ends in /: ` and `slug:PATH/` as a TARGET (`note: a folder of a Bucket ends in /: lake:warehouse/events/`).
 
 ## Suggest the other spelling after a refusal
 

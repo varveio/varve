@@ -75,7 +75,7 @@ func (a *app) newEdit() *cobra.Command {
 			patch.Attributes = wire.Of(attributes)
 		}
 
-		return a.updatePath(command, typed, patch, flags.noRefresh, flags.anonymous)
+		return a.updatePath(command, typed, patch, flags.metadataFlags)
 	}
 
 	return command
@@ -112,29 +112,49 @@ func (f *editFlags) checkSetAndRemoved() error {
 }
 
 // updatePath sends one updatePath and prints what edit prints (cli.yaml,
-// edit's `prints`). It is edit, tag with a TARGET, and untag.
-func (a *app) updatePath(command *cobra.Command, typed typedTarget, patch apiv1.PathPatch, noRefresh, anonymous bool) error {
+// edit's `prints`). It is edit, tag with a TARGET, and untag. Of
+// metadata it reads noRefresh, anonymous and exact. A patch that sets a
+// value may register the path, and is sent where writeTarget says; a
+// patch of removals alone is asked again for the folder of a Bucket key
+// that is not registered.
+func (a *app) updatePath(command *cobra.Command, typed typedTarget, patch apiv1.PathPatch, metadata metadataFlags) error {
 	return a.run(command, writeRecord, registerLimit, func(ctx context.Context, s *session) error {
 		at, err := s.resolve(ctx, typed)
 		if err != nil {
 			return err
 		}
 
-		params := &apiv1.UpdatePathParams{Path: at.path}
-		if anonymous {
+		params := &apiv1.UpdatePathParams{}
+		if metadata.anonymous {
 			params.Anonymous = new(true)
 		}
-		if noRefresh {
+		if metadata.noRefresh {
 			refresh := false
 			params.Refresh = &refresh
 		}
-		response, err := s.client.UpdatePathWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, string(at.storage.ID), params, patch)
+		update := func(at resolved) (*apiv1.UpdatePathResponse, error) {
+			params.Path = at.path
+			response, err := s.client.UpdatePathWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, string(at.storage.ID), params, patch)
+			if err == nil && response.JSON200 == nil {
+				err = unexpected(response.Status())
+			}
+			return response, err
+		}
+
+		sets := setsValue(patch)
+		if sets {
+			at = s.writeTarget(ctx, at, metadata.exact, metadata.noRefresh, metadata.anonymous)
+		}
+		response, err := update(at)
 		if err != nil {
 			return err
 		}
-		if response.JSON200 == nil {
-			return unexpected(response.Status())
+		if folder, ok := at.folder(); ok && !sets && !metadata.exact && response.JSON200.Registration == nil {
+			if again, err := update(folder); err == nil && again.JSON200.Registration != nil {
+				at, response = s.useFolder(folder), again
+			}
 		}
+
 		if a.format == formatJSON {
 			return writeJSON(command.OutOrStdout(), response.Body)
 		}
@@ -145,6 +165,26 @@ func (a *app) updatePath(command *cobra.Command, typed typedTarget, patch apiv1.
 
 		return s.writeTagReceipt(ctx, at, *response.JSON200, patch.Tags.Value)
 	})
+}
+
+// setsValue reports whether patch sets a description, tag or attribute,
+// which registers a path that is not registered.
+func setsValue(patch apiv1.PathPatch) bool {
+	if patch.Description.Set && !patch.Description.Null {
+		return true
+	}
+	for _, value := range patch.Tags.Value {
+		if value != nil {
+			return true
+		}
+	}
+	for _, value := range patch.Attributes.Value {
+		if value != nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (a *app) newUntag() *cobra.Command {
@@ -167,7 +207,7 @@ func (a *app) newUntag() *cobra.Command {
 			tags[key] = nil
 		}
 
-		return a.updatePath(command, typed, apiv1.PathPatch{Tags: wire.Of(tags)}, false, false)
+		return a.updatePath(command, typed, apiv1.PathPatch{Tags: wire.Of(tags)}, metadataFlags{})
 	}
 
 	return command

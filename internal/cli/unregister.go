@@ -44,6 +44,12 @@ func (a *app) newUnregister() *cobra.Command {
 				params.Force = &force
 			}
 			response, err := s.client.UnregisterPathWithResponse(ctx, string(at.storage.ID), params)
+			if folder, ok := unregisteredFolder(at, err); ok {
+				params.Path = folder.path
+				if again, folderErr := s.client.UnregisterPathWithResponse(ctx, string(folder.storage.ID), params); folderErr == nil {
+					at, response, err = s.useFolder(folder), again, nil
+				}
+			}
 			if err != nil {
 				return err
 			}

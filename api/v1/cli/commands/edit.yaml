@@ -28,6 +28,7 @@
       - {use_flag: attr_json}
       - {use_flag: remove_attr}
       - {use_flag: no_refresh}
+      - {use_flag: exact}
     excludes:
       - [description, remove-description]
     needs_one_of: [description, remove-description, tag, remove-tag, attr, attr-json, remove-attr]

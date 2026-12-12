@@ -181,8 +181,9 @@ and the [storage add reference](../reference/cli/storage-add.md).
 
 > `no such path in this inventory: archive:runs`
 
-Bucket paths match keys exactly. On a live S3 read, `varve du archive:runs` looks up the object key `runs`
-and reports this error if that key is absent. For the prefix total, add the trailing slash and run `varve du archive:runs/`.
+Without its final slash, `varve du archive:runs` looks up the object key `runs`.
+When that key is absent, Varve reads the prefix `runs/` instead, and reports this error only if the prefix is empty too.
+Check the spelling with `varve ls archive:`.
 
 If an object with the exact key exists, a `HeadObject` 403 due to missing `s3:GetObject` produces the same error.
 With permission, `du` reports that the target is a file. See [Add a bucket](add-a-bucket.md).

@@ -83,26 +83,38 @@ func (a *app) newLs() *cobra.Command {
 				return err
 			}
 			if flags.refresh {
-				if err := s.refreshBeforeRead(ctx, at, word); err != nil {
+				if at, err = s.refreshBeforeRead(ctx, at, word); err != nil {
 					return err
 				}
 			}
-			return s.listEntries(ctx, at, word, flags, projection)
+			err = s.listEntries(ctx, at, word, flags, projection)
+			if absentKey(err) {
+				if folder, held, _ := s.heldFolder(ctx, at, s.lsSource(ctx, at, flags), flags.anonymous, true); held {
+					return s.listEntries(ctx, s.useFolder(folder), word, flags, projection)
+				}
+			}
+			return err
 		})
 	}
 
 	return command
 }
 
+// lsSource is the source ls reads: live with --live or --anonymous, or for
+// a storage with no inventory in use; otherwise nil, the inventory in use.
+func (s *session) lsSource(ctx context.Context, at resolved, flags lsFlags) *apiv1.Source {
+	if flags.live || flags.anonymous || s.noInventoryLive(ctx, at) {
+		return new(apiv1.SourceLive)
+	}
+
+	return nil
+}
+
 // listEntries is ls: one level of what the storage holds, at the target
 // word typed.
 func (s *session) listEntries(ctx context.Context, at resolved, word string, flags lsFlags, projection lsProjection) error {
 	path := at.path
-	params := apiv1.ListEntriesParams{Path: &path, Limit: flags.paging.limitValue()}
-	if flags.live || flags.anonymous || s.noInventoryLive(ctx, at) {
-		source := apiv1.SourceLive
-		params.Source = &source
-	}
+	params := apiv1.ListEntriesParams{Path: &path, Limit: flags.paging.limitValue(), Source: s.lsSource(ctx, at, flags)}
 	if flags.sort != "" {
 		sort := apiv1.EntrySort(flags.sort)
 		params.Sort = &sort

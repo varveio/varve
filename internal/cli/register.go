@@ -32,6 +32,7 @@ type metadataFlags struct {
 	attrJSON    []string
 	anonymous   bool
 	noRefresh   bool
+	exact       bool
 }
 
 // addSetters adds register's flags that set what is written on a path.
@@ -54,6 +55,13 @@ func (m *metadataFlags) addPathSetters(command *cobra.Command) {
 	arrayFlag(command, &m.attrJSON, "attr-json", "", formKeyJSON, "Set an attribute to a JSON string, number or boolean")
 	command.Flags().BoolVar(&m.anonymous, "anonymous", false, anonymousRegistrationHelp)
 	command.Flags().BoolVar(&m.noRefresh, "no-refresh", false, "Do not read storage for a first size when this registers a path")
+	m.addExact(command)
+}
+
+// addExact adds --exact, which takes a Bucket path without its final
+// slash as typed (writeTarget).
+func (m *metadataFlags) addExact(command *cobra.Command) {
+	command.Flags().BoolVar(&m.exact, "exact", false, "Take a Bucket path without its final slash as typed, even where only its folder exists")
 }
 
 // checkTagValues checks path tag assignments before resolving the target.
@@ -94,7 +102,7 @@ func (m *metadataFlags) attributeValues() map[string]any {
 }
 
 var registerRules = rules{
-	excludes: [][2]string{{"file", "description"}, {"file", "tag"}, {"file", "attr"}, {"file", "attr-json"}, {"file", "no-refresh"}},
+	excludes: [][2]string{{"file", "description"}, {"file", "tag"}, {"file", "attr"}, {"file", "attr-json"}, {"file", "no-refresh"}, {"file", "exact"}},
 	needs:    [][2]string{{"dry-run", "file"}, {"atomic", "file"}},
 }
 
@@ -153,6 +161,7 @@ func (a *app) newRegister() *cobra.Command {
 			if command.Flags().Changed("file") {
 				return s.applyBatch(ctx, at, batch, dryRun, atomic, metadata.anonymous)
 			}
+			at = s.writeTarget(ctx, at, metadata.exact, metadata.noRefresh, metadata.anonymous)
 
 			body := apiv1.CreatePathRequest{Path: at.path}
 			if command.Flags().Changed("description") {
@@ -211,6 +220,7 @@ func (s *session) writePathReceipt(writer io.Writer, at resolved, result apiv1.P
 	}
 	if result.Created {
 		s.noteNothingThere()
+		s.noteFolder(result.Registration)
 	}
 
 	return nil

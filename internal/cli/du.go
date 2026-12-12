@@ -83,7 +83,7 @@ func (a *app) newDu() *cobra.Command {
 				return mistake("--tag needs recorded storage")
 			}
 			if live.refresh {
-				if err := s.refreshBeforeRead(ctx, at, args[0]); err != nil {
+				if at, err = s.refreshBeforeRead(ctx, at, args[0]); err != nil {
 					return err
 				}
 			}
@@ -101,6 +101,12 @@ func (a *app) newDu() *cobra.Command {
 			}
 			readCtx, done := s.liveReadContext(ctx, at, params.Source != nil, readLimit)
 			response, err := s.duUsage(readCtx, at, params)
+			if err == nil && response.JSON200.Kind == nil && response.JSON200.Coverage == apiv1.CoverageFull {
+				if folder, held, _ := s.heldFolder(readCtx, at, params.Source, live.anonymous, true); held {
+					at, params.Path = s.useFolder(folder), &folder.path
+					response, err = s.duUsage(readCtx, at, params)
+				}
+			}
 			readDuration := done()
 			if params.Source != nil && !live.anonymous && (err == nil || liveReadFailed(err)) {
 				s.noteCredentialedUse(at.storage)

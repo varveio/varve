@@ -1,0 +1,37 @@
+# targets-bucket-folder: a Bucket path typed without its final slash names
+# its folder when no object has that key and the folder holds objects.
+# register, ls and du read atlas/2026 as atlas/2026/ and print the slash.
+# A path with neither an object nor a folder is registered as typed, with
+# a note on how a folder is written; --exact registers the key as typed.
+
+cp $SCENARIO_HELPERS/s3-example-kept.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-kept --slug plain --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+varve inventory create plain --anonymous
+
+# The Bucket holds atlas/2026/big.bin and atlas/drafts/d1.txt, and no
+# object atlas or atlas/2026.
+varve register plain:atlas/2026
+stdout '\ARegistered plain:atlas/2026/ \(1 file, 50\.8 TiB, from inventory inv_[0-9a-v]{20} of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC\)\n'
+empty stderr
+
+varve ls plain:atlas
+stdout '^2026/ +prefix +1 +50\.8 TiB '
+stdout '^drafts/ +prefix +1 +10\.0 GiB '
+
+varve du plain:atlas -d 0
+stdout '^plain:atlas/ +2 +50\.8 TiB '
+
+varve register plain:nothing --no-refresh
+stdout '\ARegistered plain:nothing\n'
+cmp stderr want/note.txt
+
+varve register plain:atlas --exact --no-refresh
+stdout '\ARegistered plain:atlas\n'
+empty stderr
+
+-- want/note.txt --
+note: a folder of a Bucket ends in /: plain:nothing/

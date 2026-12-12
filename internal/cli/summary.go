@@ -51,7 +51,7 @@ func (a *app) newSummary() *cobra.Command {
 				return err
 			}
 			if live.refresh {
-				if err := s.refreshBeforeRead(ctx, at, args[0]); err != nil {
+				if at, err = s.refreshBeforeRead(ctx, at, args[0]); err != nil {
 					return err
 				}
 			}
@@ -71,6 +71,12 @@ func (a *app) newSummary() *cobra.Command {
 				params.Anonymous = new(true)
 			}
 			response, err := s.readLayouts(readCtx, at, params)
+			if isCode(err, apierr.CodeInvalidPath) {
+				if folder, held, _ := s.heldFolder(readCtx, at, source, live.anonymous, false); held {
+					at, params.Path, word = s.useFolder(folder), &folder.path, word+"/"
+					response, err = s.readLayouts(readCtx, at, params)
+				}
+			}
 			readDuration := done()
 			if source != nil && !live.anonymous && (err == nil || liveReadFailed(err)) {
 				s.noteCredentialedUse(at.storage)

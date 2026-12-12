@@ -66,6 +66,10 @@ func (a *app) newRefresh() *cobra.Command {
 
 			params := &apiv1.RefreshPathParams{Path: at.path}
 			response, err := s.client.RefreshPathWithResponse(ctx, string(at.storage.ID), params, body)
+			if folder, ok := unregisteredFolder(at, err); ok && s.getPath(ctx, folder) == nil {
+				at, params.Path = s.useFolder(folder), folder.path
+				response, err = s.client.RefreshPathWithResponse(ctx, string(at.storage.ID), params, body)
+			}
 			if !flags.anonymous && sentCredentials(at, body, response, err) {
 				s.noteCredentialedUse(at.storage)
 			}
