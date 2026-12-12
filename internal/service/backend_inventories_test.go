@@ -441,7 +441,7 @@ func TestInventoryReadsRefuseWhatNamesNone(t *testing.T) {
 
 // An external inventory is answered unchanged by cancelInventory and
 // refused by resumeInventory, whose reason is its status.
-func TestAnExternalInventoryIsNeitherCancelledNorResumed(t *testing.T) {
+func TestAnExternalInventoryIsNeitherCanceledNorResumed(t *testing.T) {
 	record := newWiredRecord(t)
 	record.addGCSBucket(t, "fixture-gcs")
 	_, imported := record.importing(t, "fixture-gcs", map[string]any{"location": gcsListing(t), "use": false})

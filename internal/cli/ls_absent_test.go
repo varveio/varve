@@ -120,7 +120,7 @@ func openLocalTestClient(t *testing.T) (*apiv1.ClientWithResponses, cli.Connect)
 	if err != nil {
 		t.Fatal(err)
 	}
-	connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		return client, func() error { return nil }, nil
 	}
 

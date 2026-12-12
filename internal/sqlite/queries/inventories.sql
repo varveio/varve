@@ -197,7 +197,7 @@ WHERE (
   );
 
 -- name: GetActiveInventoryOfStorage :one
--- The storage's inventory that is pending, running or cancelling, with
+-- The storage's inventory that is pending, running or canceling, with
 -- its storage and the inventory that storage has in use. The record holds
 -- at most one (inventories_live_idx).
 SELECT
@@ -209,10 +209,10 @@ FROM inventories
 JOIN storage_resources
   ON storage_resources.storage_pk = inventories.storage_pk
 WHERE inventories.storage_pk = sqlc.arg(storage_pk)
-  AND inventories.status IN ('pending', 'running', 'cancelling');
+  AND inventories.status IN ('pending', 'running', 'canceling');
 
 -- name: ListActiveManagedInventories :many
--- Every managed inventory that is pending, running or cancelling, with
+-- Every managed inventory that is pending, running or canceling, with
 -- its storage: those a reader asks whether a process still carries.
 SELECT
   sqlc.embed(inventories),
@@ -223,7 +223,7 @@ FROM inventories
 JOIN storage_resources
   ON storage_resources.storage_pk = inventories.storage_pk
 WHERE inventories.ownership = 'managed'
-  AND inventories.status IN ('pending', 'running', 'cancelling')
+  AND inventories.status IN ('pending', 'running', 'canceling')
 ORDER BY inventories.inventory_pk;
 
 -- name: MarkInventoryStarting :execrows
@@ -287,4 +287,4 @@ WHERE id = sqlc.arg(id)
   AND attempt = CAST(sqlc.arg(attempt) AS INTEGER)
   AND ownership = 'managed'
   AND (cancel_requested_at IS NOT NULL) = CAST(sqlc.arg(cancel_seen) AS INTEGER)
-  AND status IN ('pending', 'running', 'cancelling');
+  AND status IN ('pending', 'running', 'canceling');

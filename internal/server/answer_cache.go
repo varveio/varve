@@ -32,7 +32,7 @@ const (
 
 // flightLimit bounds a read that others may wait for, which no one
 // client's leaving ends: past it the read fails as any read that is
-// cancelled does, and frees what it holds. It is the longest an
+// canceled does, and frees what it holds. It is the longest an
 // operation reads (storage.UsageTimeout). A test shortens it.
 var flightLimit = storage.UsageTimeout
 

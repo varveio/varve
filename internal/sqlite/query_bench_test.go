@@ -373,7 +373,7 @@ func BenchmarkQueryPathsRuns(b *testing.B) {
 		{"X3_sort_tag_runs", storage.PathQuery{SortField: storage.PathQuerySortTag, SortKey: "outcome"}},
 		{"X4_sort_tag_sparse", storage.PathQuery{SortField: storage.PathQuerySortTag, SortKey: "pipeline"}},
 		{"X5_tag_runs_sort_tag_dense", storage.PathQuery{Tags: tags("outcome", "failed"), SortField: storage.PathQuerySortTag, SortKey: "kind"}},
-		{"X6_condition_attribute_or", storage.PathQuery{Filter: storage.PathFilter{Condition: condition("@cpu:>90 OR outcome:cancelled")}}},
+		{"X6_condition_attribute_or", storage.PathQuery{Filter: storage.PathFilter{Condition: condition("@cpu:>90 OR outcome:canceled")}}},
 		{"X7_condition_attribute_and_tag", storage.PathQuery{Filter: storage.PathFilter{Condition: condition("@cpu:>90 (outcome:failed OR path:*t07)")}}},
 		{"X8_tag_sparse_sort_attribute", storage.PathQuery{Tags: tags("pipeline", "pipe03"), SortField: cpu.SortField, SortKey: cpu.SortKey}},
 		{"X9_view_tag_dense", storage.PathQuery{Tags: tags("kind", "task"), GroupKeys: []string{"outcome"}, Summary: true, GroupRecordOnly: true, ListAttributeKeys: true}},
@@ -426,7 +426,7 @@ func openRunsBenchmarkStore(b *testing.B, path string, count int) (*Store, extid
 		outcome := "ok"
 		switch {
 		case run%20 == 0:
-			outcome = "cancelled"
+			outcome = "canceled"
 		case run%20 < 4:
 			outcome = "failed"
 		}

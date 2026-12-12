@@ -130,7 +130,7 @@ in `allocated_bytes` for measures and file examples.
   instead of a summary. Its `entries_read` is a lower bound on the number
   of entries in the folder. It counts distinct entries read, including
   directories, links and extra names, once across the two passes. A caller
-  that cancels first gets `CANCELLED`.
+  that cancels first gets `CANCELED`.
   [compute](../../internal/service/filesystem_path_summary.go) ·
   [filePatternsLimit, GetFilePatterns and filePatternsTimedOut](../../internal/server/summary.go) ·
   [TestSummaryTimeLimit](../../internal/server/summary_limit_test.go)

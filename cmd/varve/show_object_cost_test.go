@@ -67,7 +67,7 @@ func TestShowBucketObjectCostBinary(t *testing.T) {
 		binary("register", "archive:"+object.path, "--no-refresh")
 	}
 
-	client, closeClient, err := connectTo(t, home, true)(t.Context())
+	client, closeClient, err := connectTo(t, home, true)(t.Context(), func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -79,6 +79,9 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 	if err != nil {
 		return err
 	}
+	if from, to, ok := record.Upgraded(); ok {
+		fmt.Fprintf(stderr, "varve: %s\n", upgradedSentence(from, to))
+	}
 
 	if verbose {
 		fmt.Fprintf(stderr, "varve: local database %s\n", cli.PrintablePath(home.DatabasePath()))
@@ -125,6 +128,9 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	record, err := openServer(ctx, home, options.ReadOnly, options.Logger)
 	if err != nil {
 		return newLocalStartupError("open local database", err)
+	}
+	if from, to, ok := record.Upgraded(); ok {
+		fmt.Fprintf(options.Stderr, "varve: %s\n", upgradedSentence(from, to))
 	}
 
 	serveErr := runBoundListeners(ctx, record, home, options.ReadOnly, socketPath, listenConfig, options.Stderr)

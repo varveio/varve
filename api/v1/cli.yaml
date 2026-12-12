@@ -2070,7 +2070,7 @@ commands:
         value: STATUS
         repeatable: true
         sends: 'status, once for each'
-        help: Filter by pending, running, cancelling, completed, failed, cancelled or interrupted. Repeat to match any given status
+        help: Filter by pending, running, canceling, completed, failed, canceled or interrupted. Repeat to match any given status
       - *limit
       - *all
     excludes:
@@ -3188,8 +3188,8 @@ errors:
       - 'for a live summary, give only `to take an inventory: varve inventory create SLUG`'
       - 'For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed'
       - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `FILE_PATTERNS_TIME_LIMIT`.'
-  - code: CANCELLED
-    sentence: '`cancelled`'
+  - code: CANCELED
+    sentence: '`canceled`'
   - code: INTERNAL
     sentence: the message
     steps:

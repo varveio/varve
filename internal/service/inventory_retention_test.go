@@ -307,7 +307,7 @@ func TestARootRefreshDropsTheOlderManagedListings(t *testing.T) {
 		t.Fatalf("refreshPath of the root = %d %v", status, answer)
 	}
 	third := answer["inventory"].(map[string]any)["id"].(string)
-	if ended := record.waitFor(t, third, "completed", "failed", "interrupted", "cancelled"); ended["status"] != "completed" || ended["in_use"] != true {
+	if ended := record.waitFor(t, third, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" || ended["in_use"] != true {
 		t.Fatalf("ended = %v", ended)
 	}
 	record.closeLister(t)

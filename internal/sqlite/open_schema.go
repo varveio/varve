@@ -20,7 +20,7 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const latestSchemaVersion = 1
+const latestSchemaVersion = 2
 
 // versionTable is the table in which goose records the applied schema
 // versions.
@@ -30,6 +30,13 @@ const versionTable = "goose_db_version"
 // file header: VRV1 in big-endian order.
 const varveApplicationID = 0x56525631
 
+// migrate applies the migrations the database has not applied, each on
+// the one connection goose holds for the run, so the pragmas, BEGIN and
+// COMMIT of a NO TRANSACTION migration share a connection. Goose writes a
+// migration's version row in the transaction that applies it, except for
+// a NO TRANSACTION migration, which commits its own transaction before
+// goose writes the row: such a migration must be safe to apply again. The
+// caller closes db when migrate fails.
 func migrate(ctx context.Context, db *sql.DB) error {
 	migrationFiles, err := fs.Sub(migrations, "migrations")
 	if err != nil {
@@ -93,8 +100,9 @@ func openValidatedRead(ctx context.Context, path string) (*sql.DB, bool, int64, 
 // A database that holds no stored object, or only goose's version table as a
 // first open cut short leaves it, is version 0, which an open completes. Any
 // other database with no applied version is refused before a writable
-// connection opens, as is a version this binary does not create. A database
-// whose header carries another application's ID, or a database at an applied
+// connection opens, as is a version newer than this binary writes. An older
+// version is returned, for an open to upgrade or refuse. A database whose
+// header carries another application's ID, or a database at an applied
 // version without varve's, is refused before an open changes it. It reads in
 // one read transaction, so a first open that another process commits between
 // two reads cannot make a valid record look foreign. It reads the application
@@ -159,9 +167,6 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 	if version.Int64 > latestSchemaVersion {
 		message := fmt.Sprintf("%s: schema version %d is newer than supported version %d. Use the newer Varve that wrote this record or set VARVE_HOME to another record folder", path, version.Int64, latestSchemaVersion)
 		return 0, apierr.New(apierr.CodeUnavailable, message, nil)
-	}
-	if version.Int64 != 0 && version.Int64 < latestSchemaVersion {
-		return 0, fmt.Errorf("database schema version %d is older than supported version %d and is not upgraded", version.Int64, latestSchemaVersion)
 	}
 
 	return version.Int64, nil

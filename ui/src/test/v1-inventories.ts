@@ -50,8 +50,8 @@ export const archiveRunning = {
 /** archivePending is that listing before its attempt began, as createInventory answers it. */
 export const archivePending = { ...archiveRunning, status: "pending", attempt_started_at: null, progress: null } satisfies Inventory;
 
-/** archiveCancelling is that listing, asked to stop. */
-export const archiveCancelling = { ...archiveRunning, status: "cancelling", cancel_requested_at: "2026-11-26T09:21:40.730016294Z" } satisfies Inventory;
+/** archiveCanceling is that listing, asked to stop. */
+export const archiveCanceling = { ...archiveRunning, status: "canceling", cancel_requested_at: "2026-11-26T09:21:40.730016294Z" } satisfies Inventory;
 
 /** archiveInterrupted is that listing after the process that carried it ended; its folder is there. */
 export const archiveInterrupted = { ...archiveRunning, status: "interrupted", finished_at: "2026-11-26T09:25:00.000000000Z", progress: null, resumable: true } satisfies Inventory;

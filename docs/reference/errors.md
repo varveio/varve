@@ -407,11 +407,11 @@ Steps:
 - For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
 - For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `FILE_PATTERNS_TIME_LIMIT`.
 
-## [CANCELLED](../../api/v1/cli/errors/CANCELLED.yaml)
+## [CANCELED](../../api/v1/cli/errors/CANCELED.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: `cancelled`
+Sentence: `canceled`
 
 ## [INTERNAL](../../api/v1/cli/errors/INTERNAL.yaml)
 

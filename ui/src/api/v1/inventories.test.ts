@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { archiveCancelling, archiveExternal, archiveInUse, archivePending, archiveResumed, archiveRunning, inventoryPage } from "../../test/v1-inventories";
+import { archiveCanceling, archiveExternal, archiveInUse, archivePending, archiveResumed, archiveRunning, inventoryPage } from "../../test/v1-inventories";
 import { establishSession, resetSessionForTest } from "../session";
 import { activeInventories, cancelInventory, createInventory, getInventory, importInventory, listInventories, resumeInventory } from "./inventories";
 import { APIFailure, type ErrorBody } from "./request";
@@ -43,7 +43,7 @@ it("reads every active inventory, one status at a time, following each list's cu
   expect(fetcher.mock.calls.map((call) => call[0])).toEqual([
     "/api/v1/inventories?storage=bk_d6jc2u0fctc5g3p2m7hg&status=pending&limit=1000",
     "/api/v1/inventories?storage=bk_d6jc2u0fctc5g3p2m7hg&status=running&limit=1000",
-    "/api/v1/inventories?storage=bk_d6jc2u0fctc5g3p2m7hg&status=cancelling&limit=1000",
+    "/api/v1/inventories?storage=bk_d6jc2u0fctc5g3p2m7hg&status=canceling&limit=1000",
     "/api/v1/inventories?storage=bk_d6jc2u0fctc5g3p2m7hg&status=running&limit=1000&cursor=more",
   ]);
 });
@@ -69,7 +69,7 @@ it("imports a listing by its location alone", async () => {
 });
 
 it("cancels and resumes an inventory with no body", async () => {
-  const stopped = { inventory: archiveCancelling, changed: false };
+  const stopped = { inventory: archiveCanceling, changed: false };
   const resumed = { inventory: archiveResumed, changed: true };
   const fetcher = stub((url) => url.endsWith("/cancel") ? stopped : resumed);
 

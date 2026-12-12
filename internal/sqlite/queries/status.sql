@@ -45,7 +45,7 @@ SELECT
 SELECT
   count(*) FILTER (WHERE i.status = 'pending') AS pending_count,
   count(*) FILTER (WHERE i.status = 'running') AS running_count,
-  count(*) FILTER (WHERE i.status = 'cancelling') AS cancelling_count,
+  count(*) FILTER (WHERE i.status = 'canceling') AS canceling_count,
   count(*) FILTER (WHERE i.status = 'interrupted' AND NOT EXISTS (
     SELECT 1
     FROM inventories AS later
@@ -55,4 +55,4 @@ SELECT
       AND coalesce(later.requested_at, later.imported_at) > coalesce(i.requested_at, i.imported_at)
   )) AS interrupted_count
 FROM inventories AS i
-WHERE i.status IN ('pending', 'running', 'cancelling', 'interrupted');
+WHERE i.status IN ('pending', 'running', 'canceling', 'interrupted');

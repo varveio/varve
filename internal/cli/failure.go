@@ -233,8 +233,8 @@ func (s *session) report(ctx context.Context, err error) error {
 		failure = apierr.Wrap(apierr.CodeUnavailable, err.Error(), nil, err)
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil:
 		// The command's own time limit ended the call: the caller gave
-		// up, which the server answers as CANCELLED when it sees it.
-		failure = apierr.Wrap(apierr.CodeCancelled, "the request was cancelled", nil, err)
+		// up, which the server answers as CANCELED when it sees it.
+		failure = apierr.Wrap(apierr.CodeCanceled, "the request was canceled", nil, err)
 	default:
 		failure = apierr.New(apierr.CodeInternal, err.Error(), nil)
 	}

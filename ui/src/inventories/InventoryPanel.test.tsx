@@ -12,7 +12,7 @@ import { parseRecordSearch } from "../navigation";
 import { MachinePage } from "../storage/MachinePage";
 import { answerRecord, archive, archiveRoot, devbox, fakeAPI, page, storyAnswers, work } from "../test/v1";
 import { v1Entry } from "../test/v1-explorer";
-import { archiveCancelling, archiveExternal, archiveFailed, archiveInterrupted, archiveInUse, archivePending, archiveRefused, archiveResumed, archiveRunning, workInUse } from "../test/v1-inventories";
+import { archiveCanceling, archiveExternal, archiveFailed, archiveInterrupted, archiveInUse, archivePending, archiveRefused, archiveResumed, archiveRunning, workInUse } from "../test/v1-inventories";
 import { InventoryPanel, ProgressLine } from "./InventoryPanel";
 
 const resource: StorageResource = { id: archive.id, provider: "s3", slug: "archive" };
@@ -115,7 +115,7 @@ describe("finding work again", () => {
     expect(calls.map((call) => call.url).filter((url) => url.startsWith(`${collection}?`))).toEqual([
       listOf("pending"),
       listOf("running"),
-      listOf("cancelling"),
+      listOf("canceling"),
       `${collection}?storage=${archive.id}&limit=5`,
     ]);
     expect(text(".inventory-facts")).toContain(archiveRunning.id);
@@ -267,7 +267,7 @@ describe("states and actions", () => {
     ["requested", { ...archivePending, stage: "requested" as const }, "Requested", "Waiting to start.", ["Stop"]],
     ["starting", { ...archivePending, stage: "starting" as const }, "Starting", "Checking access and starting.", ["Stop"]],
     ["importing", { ...archiveRunning, stage: "importing" as const, progress: { ...archiveRunning.progress, phase: "finished" as const } }, "Listed", "The listing finished.", ["Stop"]],
-    ["cancelling", archiveCancelling, "Stopping", "Stopping.", []],
+    ["canceling", archiveCanceling, "Stopping", "Stopping.", []],
   ] as const)("shows %s with its words and actions", async (_, shown, badge, words, actions) => {
     serve([shown]);
     await renderPanel();
@@ -278,7 +278,7 @@ describe("states and actions", () => {
   });
 
   it("shows a running listing's progress and stops it with no body", async () => {
-    const { calls } = serve([archiveRunning], { [`POST ${collection}/${archiveRunning.id}/cancel`]: { body: { inventory: archiveCancelling, changed: true } } });
+    const { calls } = serve([archiveRunning], { [`POST ${collection}/${archiveRunning.id}/cancel`]: { body: { inventory: archiveCanceling, changed: true } } });
     await renderPanel();
 
     expect(text(".inventory-progress")).toContain("31,200 objects listed · 786 GiB");
@@ -376,8 +376,8 @@ describe("states and actions", () => {
 
   it("keeps saying an unsupervised listing may go on after Stop records the wish", async () => {
     const running = { ...archiveRunning, supervised: false };
-    const cancelling = { ...archiveCancelling, supervised: false };
-    serve([running], { [`POST ${collection}/${running.id}/cancel`]: { body: { inventory: cancelling, changed: false } } });
+    const canceling = { ...archiveCanceling, supervised: false };
+    serve([running], { [`POST ${collection}/${running.id}/cancel`]: { body: { inventory: canceling, changed: false } } });
     await renderPanel();
 
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
@@ -539,7 +539,7 @@ describe("states and actions", () => {
   });
 
   it("offers Start again for a stopped inventory", async () => {
-    serve([{ ...archiveCancelling, status: "cancelled", finished_at: "2026-11-26T09:22:00.000000000Z", progress: null }]);
+    serve([{ ...archiveCanceling, status: "canceled", finished_at: "2026-11-26T09:22:00.000000000Z", progress: null }]);
     await renderPanel();
 
     expect(text('[data-slot="badge"]')).toBe("Stopped");

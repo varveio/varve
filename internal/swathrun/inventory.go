@@ -37,20 +37,20 @@ const (
 	Starting    Status = "starting"
 	Running     Status = "running"
 	Importing   Status = "importing"
-	Cancelling  Status = "cancelling"
+	Canceling   Status = "canceling"
 	Interrupted Status = "interrupted"
 	Failed      Status = "failed"
-	Cancelled   Status = "cancelled"
+	Canceled    Status = "canceled"
 	Completed   Status = "completed"
 )
 
 // Statuses lists every retired status, active ones first. The record
 // conversion probe selects every inventory with it.
-var Statuses = []Status{Requested, Starting, Running, Importing, Cancelling, Interrupted, Failed, Cancelled, Completed}
+var Statuses = []Status{Requested, Starting, Running, Importing, Canceling, Interrupted, Failed, Canceled, Completed}
 
 // ActiveStatuses lists the retired lifecycle's active statuses. Nothing
 // outside this package uses it.
-var ActiveStatuses = []Status{Requested, Starting, Running, Importing, Cancelling}
+var ActiveStatuses = []Status{Requested, Starting, Running, Importing, Canceling}
 
 // ResumeReason says why an interrupted inventory can or cannot resume.
 type ResumeReason string

@@ -446,7 +446,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 		}
 	})
 	t.Run("du of the listed root", func(t *testing.T) {
-		connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+		connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 			return record.client, func() error { return nil }, nil
 		}
 		var out, diagnostic bytes.Buffer
@@ -491,7 +491,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 	})
 	t.Run("du", func(t *testing.T) {
 		deviceEvidence = true
-		connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+		connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 			return record.client, func() error { return nil }, nil
 		}
 		const mountNote = "note: 1 folder here is on another disk and is not counted"

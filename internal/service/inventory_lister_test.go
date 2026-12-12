@@ -269,7 +269,7 @@ func TestCreateInventoryListsAFilesystemAndRegistersItsFolder(t *testing.T) {
 	}
 	id := started["id"].(string)
 
-	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "cancelled")
+	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
 	if ended["status"] != "completed" || ended["in_use"] != true || ended["use_error"] != nil || ended["error"] != nil || ended["progress"] != nil {
 		t.Fatalf("ended = %v", ended)
 	}
@@ -321,7 +321,7 @@ func TestSettlementObservesTheFoldersItRegisters(t *testing.T) {
 	}
 	id := answer["inventory"].(map[string]any)["id"].(string)
 
-	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "cancelled")
+	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
 	if ended["status"] != "failed" {
 		t.Fatalf("ended = %v", ended)
 	}
@@ -353,7 +353,7 @@ func TestCreateInventoryOfAListingShortOfItsEndFails(t *testing.T) {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	id := answer["inventory"].(map[string]any)["id"].(string)
-	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "cancelled")
+	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
 	failure, _ := ended["error"].(map[string]any)
 	details, _ := failure["details"].(map[string]any)
 	if ended["status"] != "failed" || ended["result"] != nil || failure["code"] != "LISTING_FAILED" || details["reason"] != "incomplete" {
@@ -390,7 +390,7 @@ func TestAMalformedEndInterruptsTheInventory(t *testing.T) {
 				t.Fatalf("createInventory = %d %v", status, answer)
 			}
 			id := answer["inventory"].(map[string]any)["id"].(string)
-			ended := record.waitFor(t, id, "completed", "failed", "interrupted", "cancelled")
+			ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
 			if ended["status"] != "interrupted" || ended["result"] != nil {
 				t.Fatalf("ended = %v, want interrupted", ended)
 			}
@@ -436,7 +436,7 @@ func TestSettlementTagsTheStorageFolderAsItIsNamedWhenItSettles(t *testing.T) {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	inventory := answer["inventory"].(map[string]any)
-	record.waitFor(t, inventory["id"].(string), "completed", "failed", "interrupted", "cancelled")
+	record.waitFor(t, inventory["id"].(string), "completed", "failed", "interrupted", "canceled")
 
 	status, path := record.serve(http.MethodGet, "/api/v1/storage/renamed/path?path=home/inventories/"+inventory["storage_id"].(string), "")
 	if status != http.StatusOK {
@@ -599,7 +599,7 @@ func TestCreateInventoryWhoseListerCannotStartFails(t *testing.T) {
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
-	ended := record.waitFor(t, answer["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "cancelled")
+	ended := record.waitFor(t, answer["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
 	failure, _ := ended["error"].(map[string]any)
 	if ended["status"] != "failed" || failure["code"] != "LISTING_FAILED" || ended["resumable"] != false {
 		t.Fatalf("ended = %v", ended)

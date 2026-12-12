@@ -24,7 +24,7 @@ Varve runs as one account on one machine and keeps one record for it.
 It is built to keep safe:
 
 - the record, which a refresh of a registered path other than the root
-  leaves as it was when it fails or is cancelled before it publishes its
+  leaves as it was when it fails or is canceled before it publishes its
   observations;
 - the files and objects Varve measures, other than its own (its marker
   file `.varveio-fs`, what it keeps in the varve home, and a listing a
@@ -103,9 +103,9 @@ these defenses fall short.
 A live measurement of a named path records counts and sizes for registered
 paths and discards the names it walks past. Varve does not delete, move, copy, or modify files or
 objects in storage. A refresh of a path that is not a root publishes nothing
-when it fails or is cancelled. A root refresh starts or joins a managed
+when it fails or is canceled. A root refresh starts or joins a managed
 inventory. A machine refresh attempts this separately for each Filesystem. An
-inventory stays in the record as `failed`, `cancelled` or `interrupted` when
+inventory stays in the record as `failed`, `canceled` or `interrupted` when
 its listing does not complete, and the inventory changes observations for its
 storage only when it completes and is put in use. A refresh never overwrites
 the tags and descriptions a user set.

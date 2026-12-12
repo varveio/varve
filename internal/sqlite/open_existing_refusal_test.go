@@ -72,7 +72,7 @@ func TestOpenExistingFailureAfterWritableOpenLeavesTheRecordUnchanged(t *testing
 	store, err := openExisting(ctx, path, cancelThenBuild)
 	if err == nil {
 		_ = store.Close()
-		t.Fatal("openExisting built a Store with a cancelled context")
+		t.Fatal("openExisting built a Store with a canceled context")
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("openExisting error = %v, want context.Canceled", err)
@@ -156,7 +156,7 @@ func requireFilesUnchanged(t *testing.T, operation string, before map[string][]b
 // a current record that has no -wal file. Once the writable connection is
 // open, another connection commits a write to the -wal file and closes, as
 // a writer that commits and exits during the open leaves it; then the open
-// is cancelled while it prepares the Store's statements. Closing the failed
+// is canceled while it prepares the Store's statements. Closing the failed
 // writable connection must checkpoint nothing and remove no file.
 func TestOpenExistingFailureLeavesAWriteAheadLogThatAppearedDuringTheOpen(t *testing.T) {
 	path := freshRecord(t)
@@ -185,7 +185,7 @@ func TestOpenExistingFailureLeavesAWriteAheadLogThatAppearedDuringTheOpen(t *tes
 	store, err := openExisting(ctx, path, commitThenCancel)
 	if err == nil {
 		_ = store.Close()
-		t.Fatal("openExisting built a Store with a cancelled context")
+		t.Fatal("openExisting built a Store with a canceled context")
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("openExisting error = %v, want context.Canceled", err)

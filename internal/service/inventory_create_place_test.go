@@ -93,7 +93,7 @@ func TestCreateInventoryListsThePlaceItChecked(t *testing.T) {
 
 	created := <-answered
 	if created.status == http.StatusCreated {
-		record.waitFor(t, created.body["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "cancelled")
+		record.waitFor(t, created.body["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
 	}
 	if _, err := os.Stat(arguments); err == nil && recordedListing(t, arguments).Source == placeA {
 		t.Fatalf("createInventory = %d %v listed A, the place it read before the move", created.status, created.body)

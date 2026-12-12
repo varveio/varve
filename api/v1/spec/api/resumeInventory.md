@@ -19,7 +19,7 @@ The checks, in this order:
    `status` when the inventory is not `interrupted` and
    `workspace_missing` when its folder is no longer there;
 3. its storage must have no other inventory `pending`,
-   `running` or `cancelling` (`INVENTORY_ACTIVE`);
+   `running` or `canceling` (`INVENTORY_ACTIVE`);
 4. the storage must be one this server can list now, as
    `createInventory` checks it (`ON_OTHER_MACHINE`,
    `STORAGE_UNREACHABLE`).

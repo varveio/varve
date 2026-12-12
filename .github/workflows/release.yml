@@ -240,7 +240,7 @@ jobs:
           retention-days: 1
 
   # The archives and SHA256SUMS, from the code-signed packages for a pushed
-  # tag and from the built ones for a manual run. A failed, cancelled or
+  # tag and from the built ones for a manual run. A failed, canceled or
   # unapproved codesign archives nothing.
   pack:
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.codesign.result == 'success' || (github.event_name != 'push' && needs.codesign.result == 'skipped')) }}

@@ -141,7 +141,7 @@ func TestScopedBucketImportCLI(t *testing.T) {
 		}
 	}
 
-	client, _, err := connect(t.Context())
+	client, _, err := connect(t.Context(), func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}

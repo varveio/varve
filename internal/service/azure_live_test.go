@@ -166,7 +166,7 @@ func TestCreateInventoryListsAnAzureContainer(t *testing.T) {
 	if status != http.StatusCreated || created["status"] != "pending" {
 		t.Fatalf("createInventory of the Azure container = %d %v", status, answer)
 	}
-	record.waitFor(t, created["id"].(string), "completed", "failed", "interrupted", "cancelled")
+	record.waitFor(t, created["id"].(string), "completed", "failed", "interrupted", "canceled")
 
 	id := created["id"].(string)
 	got := recordedListing(t, arguments)
@@ -218,7 +218,7 @@ func TestAnAzureListingSwathRefusesForItsNamespaceIsNotListable(t *testing.T) {
 				t.Fatalf("createInventory of the Azure container = %d %v", status, answer)
 			}
 
-			ended := record.waitFor(t, created["id"].(string), "completed", "failed", "interrupted", "cancelled")
+			ended := record.waitFor(t, created["id"].(string), "completed", "failed", "interrupted", "canceled")
 			failure, _ := ended["error"].(map[string]any)
 			details, _ := failure["details"].(map[string]any)
 			if ended["status"] != "failed" || failure["code"] != "LISTING_FAILED" || details["reason"] != test.want {
@@ -255,7 +255,7 @@ func TestAListingEndsBySwathsReason(t *testing.T) {
 				t.Fatalf("createInventory = %d %v", status, answer)
 			}
 
-			ended := record.waitFor(t, created["id"].(string), "completed", "failed", "interrupted", "cancelled")
+			ended := record.waitFor(t, created["id"].(string), "completed", "failed", "interrupted", "canceled")
 			failure, _ := ended["error"].(map[string]any)
 			details, _ := failure["details"].(map[string]any)
 			if ended["status"] != test.status || (test.want != "" && details["reason"] != test.want) {
@@ -399,7 +399,7 @@ func TestRefreshAnAzureRootAnonymously(t *testing.T) {
 	if status != http.StatusAccepted || started["anonymous"] != true {
 		t.Fatalf("refreshPath of the Azure root = %d %v, want 202 with an anonymous inventory", status, answer)
 	}
-	record.waitFor(t, started["id"].(string), "completed", "failed", "interrupted", "cancelled")
+	record.waitFor(t, started["id"].(string), "completed", "failed", "interrupted", "canceled")
 
 	if got := recordedListing(t, arguments); !got.Anonymous {
 		t.Fatalf("the listing document = %+v, want anonymous", got)

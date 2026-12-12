@@ -89,12 +89,12 @@ func (a *app) newInventoryCancel() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cancelled, err := answered(response.JSON200, response.Status())
+			canceled, err := answered(response.JSON200, response.Status())
 			if err != nil {
 				return err
 			}
 			stdout := command.OutOrStdout()
-			inventory := cancelled.Inventory
+			inventory := canceled.Inventory
 			switch a.format {
 			case formatTSV:
 				return s.writeInventoryListRow(ctx, stdout, inventory)
@@ -104,9 +104,9 @@ func (a *app) newInventoryCancel() *cobra.Command {
 
 			receipt := inventory.ID + " is not active; nothing changed"
 			switch {
-			case cancelled.Changed:
+			case canceled.Changed:
 				receipt = "Requested stop of " + inventory.ID
-			case inventory.Status == apiv1.InventoryStatusCancelling:
+			case inventory.Status == apiv1.InventoryStatusCanceling:
 				receipt = inventory.ID + " is stopping already; nothing changed"
 			}
 			if _, err := fmt.Fprintln(stdout, receipt); err != nil {

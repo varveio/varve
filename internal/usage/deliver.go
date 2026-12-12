@@ -74,7 +74,7 @@ func (pool *batchPool) countInto(tally int) {
 }
 
 // deliver copies batch, which is valid only until it returns, and queues
-// the copy for its tally. Once the pool is cancelled it queues nothing and
+// the copy for its tally. Once the pool is canceled it queues nothing and
 // returns the cause.
 func (pool *batchPool) deliver(batch Batch) error {
 	if mounted, ok := batch.(mountedBatch); ok {
@@ -123,7 +123,7 @@ func (pool *batchPool) drainMount() {
 
 // wait records walked, the scan's own result, unless a failure came first,
 // waits until every queued batch is counted or dropped, and returns the
-// first failure. A rescan request drains the counts without cancelling them.
+// first failure. A rescan request drains the counts without canceling them.
 func (pool *batchPool) wait(walked error) error {
 	if walked != nil && !errors.Is(walked, errRescan) {
 		pool.cancel(walked)

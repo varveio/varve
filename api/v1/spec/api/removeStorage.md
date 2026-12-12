@@ -24,7 +24,7 @@ The refusal's `path_count` and the answer's `path_count` use this same count. A 
 Before checking for an active inventory, settle a listing that stopped because its process ended ([`createInventory`, *Who carries the listing*](createInventory.md#who-carries-the-listing)).
 Such a stopped listing does not refuse the removal.
 
-If the storage has an inventory `pending`, `running` or `cancelling`, refuse with `INVENTORY_ACTIVE`, with `force` and without it.
+If the storage has an inventory `pending`, `running` or `canceling`, refuse with `INVENTORY_ACTIVE`, with `force` and without it.
 This refusal comes before `STORAGE_NOT_EMPTY`. Cancel the active listing first ([`cancelInventory`](../../openapi/paths/inventories-by-inventory-cancel.yaml)).
 
 In both refusal and answer, `inventory_count` counts every inventory of the storage, managed and external, whatever its status, whether it lists the whole storage or one prefix.

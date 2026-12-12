@@ -13,7 +13,7 @@ import (
 )
 
 // CancelInventory asks the listing of an inventory to stop and answers it
-// cancelling, or as it is when it is not pending or running, settled first
+// canceling, or as it is when it is not pending or running, settled first
 // when no process carries its listing any more.
 func (ops *operations) CancelInventory(ctx context.Context, request apiv1.CancelInventoryRequestObject) (apiv1.CancelInventoryResponseObject, error) {
 	result, err := ops.inventoryAttempt(ctx, request.Inventory, (*storage.InventoryLister).Cancel)

@@ -142,7 +142,7 @@ func recordStatus(snapshot sqlite.StatusSnapshot, request statusRequest) (*apiv1
 	answer.Counts.RegisteredPathCount = snapshot.Counts.RegisteredPathCount
 	answer.Activity.PendingInventoryCount = snapshot.Activity.PendingCount
 	answer.Activity.RunningInventoryCount = snapshot.Activity.RunningCount
-	answer.Activity.CancellingInventoryCount = snapshot.Activity.CancellingCount
+	answer.Activity.CancelingInventoryCount = snapshot.Activity.CancelingCount
 	answer.Activity.InterruptedInventoryCount = snapshot.Activity.InterruptedCount
 	answer.Measurements.NeverRefreshedPathCount = snapshot.Counts.NeverRefreshedPathCount
 	answer.Measurements.NewerObservationStorageCount = snapshot.Counts.NewerObservationStorageCount

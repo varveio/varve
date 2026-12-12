@@ -26,9 +26,11 @@ import (
 const programName = "varve"
 
 // Connect opens the client a command calls and returns the function that
-// releases what the client holds. A command connects when it runs, so help
-// and mistakes of the command line open nothing.
-type Connect func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error)
+// releases what the client holds. It calls note with a sentence the
+// command writes as a note, such as one saying it upgraded the record. A
+// command connects when it runs, so help and mistakes of the command line
+// open nothing.
+type Connect func(ctx context.Context, note func(sentence string)) (*apiv1.ClientWithResponses, func() error, error)
 
 // Runners connects foreground commands to the executable's process lifecycle.
 type Runners struct {
@@ -394,13 +396,14 @@ func (a *app) connect(ctx context.Context, command *cobra.Command, mode access) 
 		release func() error
 		err     error
 	)
+	note := func(sentence string) { a.note(command, sentence) }
 	switch {
 	case a.endpointValue(command) != "":
 		client, release, err = a.connectEndpoint(ctx, command)
 	case mode == writeRecord:
-		client, release, err = a.write(ctx)
+		client, release, err = a.write(ctx, note)
 	default:
-		client, release, err = a.read(ctx)
+		client, release, err = a.read(ctx, note)
 	}
 	if err != nil {
 		return nil, nil, err

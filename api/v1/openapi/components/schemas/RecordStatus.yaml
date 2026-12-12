@@ -86,7 +86,7 @@ properties:
     description: >-
       The inventories of the record that are on their way or
       stopped, by `Inventory.status`, across all storages.
-    required: [pending_inventory_count, running_inventory_count, cancelling_inventory_count, interrupted_inventory_count]
+    required: [pending_inventory_count, running_inventory_count, canceling_inventory_count, interrupted_inventory_count]
     properties:
       pending_inventory_count:
         type: integer
@@ -98,11 +98,11 @@ properties:
         format: int64
         minimum: 0
         description: The inventories that are `running`.
-      cancelling_inventory_count:
+      canceling_inventory_count:
         type: integer
         format: int64
         minimum: 0
-        description: The inventories that are `cancelling`.
+        description: The inventories that are `canceling`.
       interrupted_inventory_count:
         type: integer
         format: int64
@@ -222,6 +222,6 @@ properties:
 example:
   here: {state: outside_recorded_filesystem, target: null, nearest: null}
   counts: {filesystem_count: 0, bucket_count: 0, registered_path_count: 0}
-  activity: {pending_inventory_count: 0, running_inventory_count: 0, cancelling_inventory_count: 0, interrupted_inventory_count: 0}
+  activity: {pending_inventory_count: 0, running_inventory_count: 0, canceling_inventory_count: 0, interrupted_inventory_count: 0}
   measurements: {never_refreshed_path_count: 0, newer_observation_storage_count: 0, example_storage_id: null}
   conventions: {scope: none, under: null, tags: {}, items: [], more: false}

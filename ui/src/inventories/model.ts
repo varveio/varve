@@ -186,13 +186,13 @@ function statusState(inventory: Inventory): InventoryState {
       return pendingState(inventory.stage ?? null);
     case "running":
       return runningState(runningPhase(inventory));
-    case "cancelling":
+    case "canceling":
       return { ...settled, status: "Stopping", tone: "neutral", shown: "Stopping.", actions: [] };
     case "interrupted":
       return interruptedState(inventory);
     case "failed":
       return { ...settled, status: "Failed", tone: "destructive", ...failedState(inventory.error, inventory.anonymous === true), actions: ["start"] };
-    case "cancelled":
+    case "canceled":
       return { ...settled, status: "Stopped", tone: "neutral", shown: null, actions: ["start"] };
     case "completed":
       return completedState(inventory);
@@ -206,7 +206,7 @@ function statusState(inventory: Inventory): InventoryState {
  */
 function unsupervisedState(state: InventoryState, inventory: Inventory): InventoryState {
   const { status } = inventory;
-  if (status === "cancelling") return { ...state, status: runningActivity(inventory), tone: "warning", shown: UNSUPERVISED_STOPPING, showProgress: true };
+  if (status === "canceling") return { ...state, status: runningActivity(inventory), tone: "warning", shown: UNSUPERVISED_STOPPING, showProgress: true };
   if (status !== "pending" && status !== "running") return state;
 
   const shown = status === "running" ? unsupervisedActivity(runningPhase(inventory)) ?? state.shown : state.shown;

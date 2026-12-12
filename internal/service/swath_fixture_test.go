@@ -750,7 +750,7 @@ func (record *v1Record) waitInventory(t *testing.T, id string) apiv1.Inventory {
 			t.Fatal(err)
 		}
 		switch listed.Status {
-		case apiv1.InventoryStatusCompleted, apiv1.InventoryStatusFailed, apiv1.InventoryStatusCancelled, apiv1.InventoryStatusInterrupted:
+		case apiv1.InventoryStatusCompleted, apiv1.InventoryStatusFailed, apiv1.InventoryStatusCanceled, apiv1.InventoryStatusInterrupted:
 			return listed
 		}
 		if time.Now().After(deadline) {

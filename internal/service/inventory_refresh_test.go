@@ -166,7 +166,7 @@ func TestInventoryObserverReturnsCompleteResultsAndMapsErrors(t *testing.T) {
 	cancel()
 	observer.inventory = &fakeSummaries{err: errors.New("read aborted")}
 	if _, err := observer.ObserveMany(ctx, observation.Target{Path: "a/"}, paths, observation.Limits{}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled observe = %v", err)
+		t.Fatalf("canceled observe = %v", err)
 	}
 
 	// An imported directory's refusal names the dataset as invalid, with no

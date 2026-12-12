@@ -90,8 +90,8 @@ it.each(["other_storage", "scoped"])("does not offer Retry use for an imported p
 });
 
 it("counts the contract's active statuses as active, and the old client's while ListingRun reads them", () => {
-  for (const status of ["pending", "running", "cancelling", "requested", "starting", "importing"]) expect(isActive(status)).toBe(true);
-  for (const status of ["completed", "failed", "cancelled", "interrupted"]) expect(isActive(status)).toBe(false);
+  for (const status of ["pending", "running", "canceling", "requested", "starting", "importing"]) expect(isActive(status)).toBe(true);
+  for (const status of ["completed", "failed", "canceled", "interrupted"]) expect(isActive(status)).toBe(false);
 });
 
 it("plans a live read where the server lists, naming the source only with an inventory in use", () => {

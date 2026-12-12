@@ -174,16 +174,16 @@ func TestInventoryShowDatesStopRequest(t *testing.T) {
 
 func TestInventoryCancelPrintsStopRequestInContractOrder(t *testing.T) {
 	const cancelRoute = "POST /api/v1/inventories/" + standInInventoryID + "/cancel"
-	item := `{"id":"` + standInInventoryID + `","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","ownership":"managed","status":"cancelled","in_use":false,"location":"/runs/a","attempt":1,"created_at":"2026-11-24T02:58:07Z","finished_at":"2026-11-24T03:10:04Z","cancel_requested_at":"2026-11-24T03:09:45Z","result":null,"error":null}`
+	item := `{"id":"` + standInInventoryID + `","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","ownership":"managed","status":"canceled","in_use":false,"location":"/runs/a","attempt":1,"created_at":"2026-11-24T02:58:07Z","finished_at":"2026-11-24T03:10:04Z","cancel_requested_at":"2026-11-24T03:09:45Z","result":null,"error":null}`
 	server, _ := serveRoutes(t, map[string][]standInAnswer{cancelRoute: {ok(changedInventory(item, false))}, workByID: {ok(standInWork)}})
 
 	runAgainst(t, server, "inventory", "cancel", standInInventoryID).check(t, commandRun{
 		stdout: standInInventoryID + " is not active; nothing changed\n" +
-			standInInventoryID + " cancelled\n" +
+			standInInventoryID + " canceled\n" +
 			"ID:              " + standInInventoryID + "\n" +
 			"Storage:         work\n" +
 			"Ownership:       managed\n" +
-			"Status:          cancelled\n" +
+			"Status:          canceled\n" +
 			"In use:          no\n" +
 			"Location:        /runs/a\n" +
 			"Attempt:         1\n" +

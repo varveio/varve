@@ -585,7 +585,7 @@ func TestALaterEndThroughALinkedHomeWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	testtemp.DirectoryLink(t, moved, fixture.home.Directory)
-	later := fixture.ended(failed, storage.InventoryCancelled)
+	later := fixture.ended(failed, storage.InventoryCanceled)
 	later.Attempt = 2
 	fixture.settle(t, later)
 	if got := fixture.tags(t, fixture.inventoryPath(failed)); !maps.Equal(got, before) {
@@ -737,19 +737,19 @@ func TestAFirstSlugTagsTheSettledStorageFolder(t *testing.T) {
 // person wrote it.
 func TestSettlementLeavesAPersonsEarlierRowAtItsFolder(t *testing.T) {
 	fixture := newSettleFixture(t)
-	cancelled := fixture.managed(t, 1, storage.InventoryRunning)
+	canceled := fixture.managed(t, 1, storage.InventoryRunning)
 	mine := map[string]string{"owner": "me"}
-	fixture.register(t, fixture.inventoryPath(cancelled), mine)
+	fixture.register(t, fixture.inventoryPath(canceled), mine)
 
-	fixture.settle(t, fixture.ended(cancelled, storage.InventoryCancelled))
-	if got := fixture.tags(t, fixture.inventoryPath(cancelled)); !maps.Equal(got, mine) {
+	fixture.settle(t, fixture.ended(canceled, storage.InventoryCanceled))
+	if got := fixture.tags(t, fixture.inventoryPath(canceled)); !maps.Equal(got, mine) {
 		t.Fatalf("person's row after settlement = %v, want %v", got, mine)
 	}
 
-	if _, _, err := fixture.store.DeleteInventory(context.Background(), cancelled, fixture.home.Directory); err != nil {
+	if _, _, err := fixture.store.DeleteInventory(context.Background(), canceled, fixture.home.Directory); err != nil {
 		t.Fatal(err)
 	}
-	if got := fixture.tags(t, fixture.inventoryPath(cancelled)); !maps.Equal(got, mine) {
+	if got := fixture.tags(t, fixture.inventoryPath(canceled)); !maps.Equal(got, mine) {
 		t.Fatalf("person's row after the delete = %v, want %v", got, mine)
 	}
 }

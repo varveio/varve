@@ -72,7 +72,7 @@ FROM inventories
 JOIN storage_resources
   ON storage_resources.storage_pk = inventories.storage_pk
 WHERE inventories.storage_pk = ?1
-  AND inventories.status IN ('pending', 'running', 'cancelling')
+  AND inventories.status IN ('pending', 'running', 'canceling')
 `
 
 type GetActiveInventoryOfStorageRow struct {
@@ -82,7 +82,7 @@ type GetActiveInventoryOfStorageRow struct {
 	InUseID      []byte    `db:"in_use_id"`
 }
 
-// The storage's inventory that is pending, running or cancelling, with
+// The storage's inventory that is pending, running or canceling, with
 // its storage and the inventory that storage has in use. The record holds
 // at most one (inventories_live_idx).
 func (q *Queries) GetActiveInventoryOfStorage(ctx context.Context, storagePk int64) (GetActiveInventoryOfStorageRow, error) {
@@ -628,7 +628,7 @@ FROM inventories
 JOIN storage_resources
   ON storage_resources.storage_pk = inventories.storage_pk
 WHERE inventories.ownership = 'managed'
-  AND inventories.status IN ('pending', 'running', 'cancelling')
+  AND inventories.status IN ('pending', 'running', 'canceling')
 ORDER BY inventories.inventory_pk
 `
 
@@ -639,7 +639,7 @@ type ListActiveManagedInventoriesRow struct {
 	InUseID      []byte    `db:"in_use_id"`
 }
 
-// Every managed inventory that is pending, running or cancelling, with
+// Every managed inventory that is pending, running or canceling, with
 // its storage: those a reader asks whether a process still carries.
 func (q *Queries) ListActiveManagedInventories(ctx context.Context) ([]ListActiveManagedInventoriesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listActiveManagedInventories)
@@ -1047,7 +1047,7 @@ WHERE id = ?17
   AND attempt = CAST(?18 AS INTEGER)
   AND ownership = 'managed'
   AND (cancel_requested_at IS NOT NULL) = CAST(?19 AS INTEGER)
-  AND status IN ('pending', 'running', 'cancelling')
+  AND status IN ('pending', 'running', 'canceling')
 `
 
 type SettleListingParams struct {

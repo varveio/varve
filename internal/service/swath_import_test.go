@@ -182,15 +182,15 @@ func TestImportTallyStopsAtTheLinkLimitAsARefreshDoes(t *testing.T) {
 	}
 }
 
-// cancelledAtTheLimit is a listing whose context is cancelled while its
+// canceledAtTheLimit is a listing whose context is canceled while its
 // key-order walk's last batch is tallied, as swath's walk then returns
 // the tally's error and not the cancellation.
-type cancelledAtTheLimit struct {
+type canceledAtTheLimit struct {
 	wholeWalk
 	cancel context.CancelFunc
 }
 
-func (inventory cancelledAtTheLimit) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+func (inventory canceledAtTheLimit) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
 	return inventory.wholeWalk.Walk(ctx, request, func(batch listing.WalkBatch) error {
 		err := emit(batch)
 		if request.Workers == 1 && err != nil {
@@ -200,8 +200,8 @@ func (inventory cancelledAtTheLimit) Walk(ctx context.Context, request listing.W
 	})
 }
 
-// A tally whose context is cancelled as the link limit stops it is
-// cancelled, not settled with the figures taken before the stop.
+// A tally whose context is canceled as the link limit stops it is
+// canceled, not settled with the figures taken before the stop.
 func TestImportTallyAtTheLinkLimitHonorsCancellation(t *testing.T) {
 	limit := maxLinkedFiles
 	maxLinkedFiles = 1
@@ -215,7 +215,7 @@ func TestImportTallyAtTheLinkLimitHonorsCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	inventory := cancelledAtTheLimit{wholeWalk{reversedInventory{entries: entries}}, cancel}
+	inventory := canceledAtTheLimit{wholeWalk{reversedInventory{entries: entries}}, cancel}
 	figures, err := tallyListing(ctx, inventory, true, int64(len(entries)), nil)
 	if ctx.Err() == nil {
 		t.Fatal("the key-order walk never met the limit")

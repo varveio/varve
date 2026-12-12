@@ -79,7 +79,7 @@ func TestUsageAndGroupStorageCost(t *testing.T) {
 			t.Fatalf("register %s: %v %v", path, registered, err)
 		}
 
-		connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+		connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 			return client, func() error { return nil }, nil
 		}
 		var stdout, stderr bytes.Buffer

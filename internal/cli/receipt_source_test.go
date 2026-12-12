@@ -30,7 +30,7 @@ func TestReceiptNamesItsInventory(t *testing.T) {
 	t.Setenv("VARVE_PATH_MAP", "")
 
 	home := service.Home(filepath.Join(t.TempDir(), "home"))
-	connect := func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	connect := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		backend, closeRecord, err := service.OpenBackend(ctx, home, "test")
 		if err != nil {
 			return nil, nil, err

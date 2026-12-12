@@ -26,7 +26,7 @@ type InventoryListStore interface {
 	InventoryAttachmentBinding(ctx context.Context, id extid.StorageID) (RefreshBinding, error)
 
 	// ActiveInventory is the storage's inventory that is pending, running
-	// or cancelling, and false when it has none.
+	// or canceling, and false when it has none.
 	ActiveInventory(ctx context.Context, id extid.StorageID) (InventoryRecord, bool, error)
 
 	// ActiveManagedInventories are every managed inventory that is active.
@@ -60,7 +60,7 @@ type InventoryListStore interface {
 	GetInventoryRecord(ctx context.Context, id extid.Payload) (InventoryRecord, error)
 
 	// RequestListingCancel makes a pending or running managed inventory
-	// cancelling, asked to stop at at, and returns it as that write left
+	// canceling, asked to stop at at, and returns it as that write left
 	// it, with true; false when it was neither.
 	RequestListingCancel(ctx context.Context, id extid.Payload, at time.Time) (InventoryRecord, bool, error)
 

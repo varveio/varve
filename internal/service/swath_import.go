@@ -471,7 +471,7 @@ func countNames(ctx context.Context, inventory swathsource.Lister, committed int
 // are those that refresh publishes when the limit stops it: of the entries
 // taken before the stop, not whole, their space on disk a lower bound that
 // leaves out a file without it. Their length is unknown, the stop or not,
-// when a file they count lacks it. A walk the context ended is cancelled, whatever stopped it.
+// when a file they count lacks it. A walk the context ended is canceled, whatever stopped it.
 func tallyListing(ctx context.Context, inventory swathsource.Lister, filesystem bool, committed int64, prefix []byte) (listingFigures, error) {
 	figures, err := tallyWalk(ctx, inventory, filesystem, committed, prefix, 0, nil)
 	if errors.Is(err, du.ErrInodeLimit) {

@@ -147,7 +147,7 @@ func (p *inventoryPoll) answer() <-chan inventoryAnswer {
 // it rather than holding the command for ever.
 func listingActive(status apiv1.InventoryStatus) bool {
 	switch status {
-	case apiv1.InventoryStatusPending, apiv1.InventoryStatusRunning, apiv1.InventoryStatusCancelling:
+	case apiv1.InventoryStatusPending, apiv1.InventoryStatusRunning, apiv1.InventoryStatusCanceling:
 		return true
 	default:
 		return false

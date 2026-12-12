@@ -112,7 +112,7 @@ func TestRemovalWithHomeAtTheRoot(t *testing.T) {
 
 func TestRemovalRefusesWhileListing(t *testing.T) {
 	bucket := removalBucket()
-	listing := RemovedInventory{ID: extid.Payload{4}, Status: InventoryCancelling, Ownership: InventoryManaged}
+	listing := RemovedInventory{ID: extid.Payload{4}, Status: InventoryCanceling, Ownership: InventoryManaged}
 	snapshot := RemovalSnapshot{
 		Resource:    bucket,
 		Paths:       []WrittenPath{{Path: "atlas/"}},

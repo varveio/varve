@@ -188,7 +188,7 @@ func TestLsLimit(t *testing.T) {
 		{[]string{"paths", "--nearest", "--all", "work:"}, false},
 	} {
 		connected, deadline := false, false
-		read := func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+		read := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 			connected = true
 			_, deadline = ctx.Deadline()
 			return nil, nil, errors.New("no record in this test")

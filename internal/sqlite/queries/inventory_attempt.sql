@@ -1,10 +1,10 @@
 -- name: RequestListingCancel :execrows
 -- A pending or running managed inventory is asked to stop: it becomes
--- cancelling, with the time of the first request, which a later request
+-- canceling, with the time of the first request, which a later request
 -- never moves.
 UPDATE inventories
 SET
-  status = 'cancelling',
+  status = 'canceling',
   engine_phase = CASE WHEN status = 'pending' THEN NULL ELSE engine_phase END,
   cancel_requested_at = sqlc.arg(cancel_requested_at)
 WHERE id = sqlc.arg(id)

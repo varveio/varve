@@ -17,7 +17,7 @@ Apply these checks in order. The first failure decides the answer.
    See `refreshPath`, [*What the lister does not read*](refreshPath-buckets.md#what-the-lister-does-not-read).
    On either refusal, record nothing and start no listing.
 5. If this check would return an inventory whose listing process has ended, [settle it first](#who-carries-the-listing).
-   If the storage has an inventory `pending`, `running` or `cancelling`, return 200 with that inventory and `created: false`.
+   If the storage has an inventory `pending`, `running` or `canceling`, return 200 with that inventory and `created: false`.
    Do not apply the request's settings to it.
 6. If the server cannot reach a Filesystem, return `STORAGE_UNREACHABLE` with one of the reasons of [`UnreachableReason`](../../openapi/components/schemas/UnreachableReason.yaml).
 7. For a Filesystem, inspect the storage's root on disk. If a symbolic link has replaced the root, return `INVALID_PATH`.
@@ -61,7 +61,7 @@ For what an observation read from the listing then is, see [`InventoryResult.cov
 
 1. If the listing wrote its whole result, record `completed`, even when someone asked for a cancel meanwhile.
    A listing that reached the end of the storage is whole although it could not read some entry. Its `result.coverage` is then `truncated`.
-2. Otherwise, if someone asked for a cancel, record `cancelled`.
+2. Otherwise, if someone asked for a cancel, record `canceled`.
 3. Otherwise, if the listing stopped in a way another attempt can carry on from, record `interrupted` with `interruption_reason`. This includes the end of the process that made it.
 4. In every other case, record `failed` with `error`.
 

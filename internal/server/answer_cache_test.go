@@ -267,7 +267,7 @@ func TestReadOnlyReadsOnForThoseWhoWait(t *testing.T) {
 		once.Do(func() { close(entered) })
 		<-release
 		if r.Context().Err() != nil {
-			writeError(w, apierr.New(apierr.CodeCancelled, "cancelled", nil))
+			writeError(w, apierr.New(apierr.CodeCanceled, "canceled", nil))
 			return
 		}
 		_, _ = w.Write([]byte(`{"total":42}`))
@@ -519,7 +519,7 @@ func TestReadOnlyEndsAStuckRead(t *testing.T) {
 		}
 		defer leave()
 		<-r.Context().Done()
-		writeError(w, apierr.New(apierr.CodeCancelled, "cancelled", nil))
+		writeError(w, apierr.New(apierr.CodeCanceled, "canceled", nil))
 	}}
 	cache := newAnswerCache(recordVersion(nil))
 

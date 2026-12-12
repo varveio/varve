@@ -34,7 +34,7 @@ type pathStorage struct {
 // the caller has checked the body, the storage and the path. A refresh of
 // the root answers the refusals that need no listing and is otherwise
 // NOT_IMPLEMENTED: it starts a listing, which is not built yet. A read that
-// fails or is cancelled publishes nothing.
+// fails or is canceled publishes nothing.
 func (service *Refresher) RefreshPath(ctx context.Context, id extid.StorageID, path string, request PathRefreshRequest) (PathRefreshResult, error) {
 	target, err := service.pathStorage(ctx, id)
 	if err != nil {

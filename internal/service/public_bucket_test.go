@@ -257,7 +257,7 @@ func TestPublicBucketCommandParity(t *testing.T) {
 	if err := os.WriteFile(file, []byte("fixture-server-token"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		client, err := apiclient.Local(handler)
 		return client, func() error { return nil }, err
 	}
@@ -422,7 +422,7 @@ func TestPublicBucketCLIErrors(t *testing.T) {
 			}
 			backend := h.record.backend
 			backend.Service = h.inventories
-			connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+			connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 				client, err := apiclient.Local(NewAPIHandler(backend))
 				return client, func() error { return nil }, err
 			}
@@ -504,7 +504,7 @@ func TestPublicBucketCLIReadBackend(t *testing.T) {
 	t.Run("seed record", func(t *testing.T) {
 		openV1RecordAt(t, home).swathTestBucket(t, "already-recorded")
 	})
-	connect := func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	connect := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		backend, closeRecord, err := OpenReadBackend(ctx, home, "test")
 		if err != nil {
 			return nil, nil, err

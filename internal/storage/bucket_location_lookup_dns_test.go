@@ -45,7 +45,7 @@ func TestAddGCSBucketHostNotFound(t *testing.T) {
 
 	var failure *apierr.Error
 	if errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("registration returned 499 CANCELLED after %v, want 409 STORAGE_UNREACHABLE (network) well before %v", elapsed, timeout)
+		t.Fatalf("registration returned 499 CANCELED after %v, want 409 STORAGE_UNREACHABLE (network) well before %v", elapsed, timeout)
 	}
 	if !errors.As(err, &failure) || failure.HTTPStatus() != http.StatusConflict ||
 		failure.Code() != apierr.CodeStorageUnreachable || failure.Details()["reason"] != "network" || elapsed >= timeout/2 {

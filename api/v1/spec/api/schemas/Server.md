@@ -121,7 +121,7 @@ them under a running server is not supported; restart it.
 
 **Inventories are reported as they stand.** A read-only server
 settles no listing: an inventory that is `pending`, `running`
-or `cancelling` with no process carrying it any more is reported
+or `canceling` with no process carrying it any more is reported
 so (`listInventories`, `getInventory`; *What a read settles* in
 spec/api/createInventory.md) until a server that is not read-only
 reads the record.

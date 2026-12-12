@@ -912,7 +912,7 @@ export interface paths {
         };
         /**
          * Get an inventory and its listing status
-         * @description Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `cancelled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
+         * @description Poll this operation to follow a listing's progress until its status is `completed`, `failed`, `canceled` or `interrupted`. If the listing has stopped, Varve records its outcome before returning. This can put the inventory in use and leaves other inventories in place.
          */
         get: operations["getInventory"];
         put?: never;
@@ -953,8 +953,8 @@ export interface paths {
         put?: never;
         /**
          * Request cancellation of an inventory listing
-         * @description Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `cancelling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
-         *     Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already cancelling, it returns `changed: false`.
+         * @description Varve asks a pending or running listing to stop and returns immediately with `changed: true`, status `canceling` and `cancel_requested_at` set. The listing can still complete if it has already written its full result. Its files stay until you delete the inventory.
+         *     Varve records the outcome of any already stopped listing first. For an inventory that has ended or is already canceling, it returns `changed: false`.
          */
         post: operations["cancelInventory"];
         delete?: never;
@@ -1103,7 +1103,7 @@ export interface components {
          *     | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
          *     | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
          *     | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
-         *     | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `cancelling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
+         *     | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
          *     | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
          *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getFilePatterns` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getFilePatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
          *     | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
@@ -1113,14 +1113,14 @@ export interface components {
          *     | `FILE_PATTERNS_TIME_LIMIT` | 422 | The experimental `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
          *     | `FILE_PATTERNS_ROW_LIMIT` | 422 | The experimental `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
          *     | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
-         *     | `CANCELLED` | 499 | The caller gave up | |
+         *     | `CANCELED` | 499 | The caller gave up | |
          *     | `INTERNAL` | 500 | A fault in the server | |
          *     | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or the experimental `getFilePatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getFilePatterns`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` (experimental) |
          *     | `UNAVAILABLE` | 503 | The server cannot answer now | |
          * @example PATH_NOT_REGISTERED
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "FILE_PATTERNS_TIME_LIMIT" | "FILE_PATTERNS_ROW_LIMIT" | "LISTING_FAILED" | "CANCELLED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "FILE_PATTERNS_TIME_LIMIT" | "FILE_PATTERNS_ROW_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
         /**
          * Format: date-time
          * @description An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
@@ -4940,7 +4940,7 @@ export interface components {
          *       "activity": {
          *         "pending_inventory_count": 0,
          *         "running_inventory_count": 0,
-         *         "cancelling_inventory_count": 0,
+         *         "canceling_inventory_count": 0,
          *         "interrupted_inventory_count": 0
          *       },
          *       "measurements": {
@@ -5009,9 +5009,9 @@ export interface components {
                 running_inventory_count: number;
                 /**
                  * Format: int64
-                 * @description The inventories that are `cancelling`.
+                 * @description The inventories that are `canceling`.
                  */
-                cancelling_inventory_count: number;
+                canceling_inventory_count: number;
                 /**
                  * Format: int64
                  * @description The inventories that are `interrupted` and not superseded. An interrupted inventory is superseded when a whole-storage inventory of the same storage was recorded after it and is `completed`. A superseded one is still an inventory and is still listed by `listInventories`; it is left out here alone, which is the count the command line's `Needs attention` line prints.
@@ -5628,7 +5628,7 @@ export interface components {
             cancel_requested_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /** @description True when `resumeInventory` would be accepted for this inventory itself: it is `interrupted`, and its folder is there. Another attempt needs no more: it carries on from a checkpoint when the folder holds one it can use, and lists from the beginning otherwise (`createInventory`, *Attempts* in spec/api/createInventory.md). */
             resumable: boolean;
-            /** @description How far the current attempt has got, while the inventory is `running` or `cancelling`; null before its first report and in every other status. */
+            /** @description How far the current attempt has got, while the inventory is `running` or `canceling`; null before its first report and in every other status. */
             progress: (components["schemas"]["InventoryProgress"] | components["schemas"]["NullValue"]) | null;
             /** @description What the listing holds, once it is `completed`; null in every other status. */
             result: (components["schemas"]["InventoryResult"] | components["schemas"]["NullValue"]) | null;
@@ -5656,7 +5656,7 @@ export interface components {
             stored_bytes?: number | null;
         };
         /**
-         * @description Experimental. A step of an active inventory that its status does not tell apart (`Inventory.stage`), in the order the server records them: `requested` and then `starting` on a `pending` one, `importing` on a `running` or `cancelling` one.
+         * @description Experimental. A step of an active inventory that its status does not tell apart (`Inventory.stage`), in the order the server records them: `requested` and then `starting` on a `pending` one, `importing` on a `running` or `canceling` one.
          * @enum {string}
          */
         InventoryStage: "requested" | "starting" | "importing";
@@ -5677,11 +5677,11 @@ export interface components {
          */
         InventoryOwnership: "managed" | "external";
         /**
-         * @description Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `cancelling` are active; `completed`, `failed`, `cancelled` and `interrupted` have ended. The tag `varve.inventory_status` on a managed inventory's folder holds one of these words.
+         * @description Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `canceling` are active; `completed`, `failed`, `canceled` and `interrupted` have ended. The tag `varve.inventory_status` on a managed inventory's folder holds one of these words.
          * @example completed
          * @enum {string}
          */
-        InventoryStatus: "pending" | "running" | "cancelling" | "completed" | "failed" | "cancelled" | "interrupted";
+        InventoryStatus: "pending" | "running" | "canceling" | "completed" | "failed" | "canceled" | "interrupted";
         /**
          * @description How an imported listing was found to be of its storage, where that was by less than the identity `addStorage` states (*Which storage it is* in spec/api/addStorage.md). It has one value. `name_only`: the listing records no S3 partition or endpoint, and was matched to the Bucket by its protocol and its bucket name (`importInventory`, *A listing of an S3 bucket* in spec/api/importInventory-checks.md). An inventory whose listing was matched by the whole identity, or that Varve listed itself, has no such member (`Inventory.storage_match`).
          * @example name_only
@@ -5851,7 +5851,7 @@ export interface components {
          *         "id": "inv_d6jf8q0fctc5g3p2m7k0",
          *         "storage_id": "bk_d6jc2u0fctc5g3p2m7hg",
          *         "ownership": "managed",
-         *         "status": "cancelling",
+         *         "status": "canceling",
          *         "in_use": false,
          *         "location": "/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0",
          *         "scope_prefix": null,
@@ -5872,7 +5872,7 @@ export interface components {
          */
         InventoryChangeResult: {
             inventory: components["schemas"]["Inventory"];
-            /** @description True when this call did what it asks for: `cancelInventory` recorded the request to stop (`cancel_requested_at`), or `resumeInventory` started the attempt. False when the inventory is answered as the call found it: `cancelling` already, or ended. Settling a listing that had stopped, which any call does first (`createInventory`, *Who carries the listing* in spec/api/createInventory.md), is not this call's change. */
+            /** @description True when this call did what it asks for: `cancelInventory` recorded the request to stop (`cancel_requested_at`), or `resumeInventory` started the attempt. False when the inventory is answered as the call found it: `canceling` already, or ended. Settling a listing that had stopped, which any call does first (`createInventory`, *Who carries the listing* in spec/api/createInventory.md), is not this call's change. */
             changed: boolean;
         };
         /**

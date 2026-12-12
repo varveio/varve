@@ -132,15 +132,15 @@ func TestARefusedUseLeavesTheListingCompletedNotInUse(t *testing.T) {
 
 // TestASettlementThatMissedACancelIsNotWritten asks a listing to cancel
 // after its settlement was decided without seeing that: the settlement
-// writes nothing and the listing stays cancelling, until a settlement that
+// writes nothing and the listing stays canceling, until a settlement that
 // saw the cancel ends it.
 func TestASettlementThatMissedACancelIsNotWritten(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
 	bucket := testInventoryBucket(t, store, 1)
 	id := insertTestInventory(t, store, bucket, 1)
-	if _, cancelling, err := store.RequestListingCancel(ctx, id, inventoryTestTime); err != nil || !cancelling {
-		t.Fatalf("cancel = (%t, %v)", cancelling, err)
+	if _, canceling, err := store.RequestListingCancel(ctx, id, inventoryTestTime); err != nil || !canceling {
+		t.Fatalf("cancel = (%t, %v)", canceling, err)
 	}
 
 	settlement := storage.ListingSettlement{
@@ -155,11 +155,11 @@ func TestASettlementThatMissedACancelIsNotWritten(t *testing.T) {
 	if settled, _, err := store.SettleListing(ctx, settlement, "", noFolders); err != nil || settled {
 		t.Fatalf("a settlement that missed the cancel = (%t, %v), want nothing written", settled, err)
 	}
-	if record, err := store.GetInventoryRecord(ctx, id); err != nil || record.Status != storage.InventoryCancelling {
-		t.Fatalf("after the missed settlement = (%+v, %v), want cancelling", record, err)
+	if record, err := store.GetInventoryRecord(ctx, id); err != nil || record.Status != storage.InventoryCanceling {
+		t.Fatalf("after the missed settlement = (%+v, %v), want canceling", record, err)
 	}
 
 	settlement.CancelSeen = true
-	settlement.Status = storage.InventoryCancelled
+	settlement.Status = storage.InventoryCanceled
 	settleTestListing(t, store, settlement)
 }

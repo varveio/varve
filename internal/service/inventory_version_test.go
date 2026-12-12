@@ -84,7 +84,7 @@ func (record versionedRecord) list(t *testing.T) string {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	id := at(answer, "inventory.id").(string)
-	if ended := record.lister.waitFor(t, id, "completed", "failed", "interrupted", "cancelled"); ended["status"] != "completed" {
+	if ended := record.lister.waitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
 		t.Fatalf("listing = %v", ended)
 	}
 	return id
@@ -378,7 +378,7 @@ func runVersionCLI(t *testing.T, record versionedRecord, args ...string) (int, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		return client, func() error { return nil }, nil
 	}
 	var stdout, stderr bytes.Buffer
