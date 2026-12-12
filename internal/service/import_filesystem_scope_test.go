@@ -97,9 +97,9 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 				got.Result.FileCount != 1 {
 				t.Fatalf("inventory = %+v, want one file scoped to lab", got)
 			}
-			if unmeasured := int64(0); test.folderRelative && (got.Result.AllocatedBytes != nil || got.Result.UnmeasuredEntries != 1) ||
+			if unmeasured := int64(0); test.folderRelative && (got.Result.AllocatedBytes == nil || got.Result.UnmeasuredEntries != 1) ||
 				!test.folderRelative && got.Result.UnmeasuredEntries != unmeasured {
-				t.Fatalf("allocated = (%v, %d left out), want null allocation and one entry left out for a folder-rooted listing, no entries left out otherwise", deref(got.Result.AllocatedBytes), got.Result.UnmeasuredEntries)
+				t.Fatalf("allocated = (%v, %d left out), want the listed sum and one entry left out for a folder-rooted listing, no entries left out otherwise", deref(got.Result.AllocatedBytes), got.Result.UnmeasuredEntries)
 			}
 		})
 	}

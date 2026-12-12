@@ -18,7 +18,9 @@ After the root passes the storage identity check, refuse a listing with both a r
 The server never rewrites the listing files. On every later read, the manifest selects the row for interpreting its keys. That row must agree with the recorded `scope_prefix`.
 
 A listing written in the first way has no entry for the folder itself, the folder being its root, so the space the folder's own directory takes is not recorded.
-`allocated_bytes` is null in the receipt (`result`) and in the folder's own `subtree` when it is read at the folder or returned as an entry. Above the folder, the space on disk is the sum from the listed entries as a lower bound: `varve du` marks it with `≥`, and JSON marks a known sum as partial with `unmeasured_entries`.
+That entry is one unmeasured entry ([`Measure`, *A sum of what is known*](schemas/Measure.md)).
+`allocated_bytes` is the sum of what the listing records, and `unmeasured_entries` counts the folder's own entry.
+This holds in the receipt (`result`), in the folder's own `subtree` when it is read at the folder, and where the folder is returned as an entry. Above the folder, the space on disk is the sum from the listed entries as a lower bound: `varve du` marks it with `≥`, and JSON marks a known sum as partial with `unmeasured_entries`.
 
 ## Place the Filesystem folder
 

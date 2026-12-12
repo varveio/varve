@@ -38,10 +38,15 @@ func TestScopedFilesystemImportCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The listing has no entry for the folder itself, so the receipt
-	// leaves its space on disk unknown.
+	// The listing has no entry for the folder itself. The receipt gives the
+	// space on disk the listing records, the figure du gives the folder.
 	imported := execute(t.Context(), connect, "inventory", "import", "work", location)
-	id := checkScopedReceipt(t, imported, "work:lab", "2 files, — on disk", true)
+	usage := execute(t.Context(), connect, "du", "work:lab")
+	onDisk := regexp.MustCompile(`(?m)^work:lab +2 +([0-9.]+ (?:B|[KMGTPE]iB))$`).FindStringSubmatch(usage.stdout)
+	if usage.status != 0 || onDisk == nil {
+		t.Fatalf("du work:lab = %+v, want 2 files and their space on disk", usage)
+	}
+	id := checkScopedReceipt(t, imported, "work:lab", "2 files, "+onDisk[1]+" on disk", true)
 	for _, test := range []struct {
 		path        string
 		files, size int64

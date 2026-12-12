@@ -109,11 +109,6 @@ func readOpenedListing(ctx context.Context, opened *swathListing, source invento
 		return storage.ImportedListing{}, notAListing(ctx)
 	}
 
-	// A folder-relative listing has no row for the folder itself.
-	if fsScope.folderRelative {
-		figures.allocated = nil
-	}
-
 	read := storage.ImportedListing{
 		ManifestSHA256: manifestSHA256(metadata),
 		VolumeID:       volumeID,
