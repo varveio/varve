@@ -5290,9 +5290,9 @@ components:
           type: array
           description: >-
             The registered paths at or under the path that hold the most,
-            by `own`: on a Filesystem by its space on disk, the known part
-            where `allocated_bytes` is null, and on a Bucket by its
-            `size_bytes`; then by path.
+            by `own`: on a Filesystem by its space on disk, a null
+            `allocated_bytes` as 0, and on a Bucket by its `size_bytes`;
+            then by path.
           items:
             $ref: '#/components/schemas/UsageRegisteredPath'
         unregistered:

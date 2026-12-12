@@ -186,6 +186,10 @@ func checkScopedReceipt(t *testing.T, got run, target, figures string, inUse boo
 	}
 	inUseWord := "yes"
 	var wantStderr string
+	if strings.HasPrefix(target, "work:") {
+		// A listing rooted at the folder does not measure the folder's own entry.
+		wantStderr = "note: 1 entry under " + target + " has no recorded space on disk and is not in On disk\n"
+	}
 	if strings.HasPrefix(target, "archive:") {
 		wantStderr = "note: this listing does not record which S3 partition or endpoint it was made against; it was matched to archive by name\n"
 	}

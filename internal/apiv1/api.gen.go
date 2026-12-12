@@ -3491,7 +3491,7 @@ type MachineUsage struct {
 	// Pricing The prices every cost of this usage was worked out with. It is given once, here, and not on each cost, because a price line belongs to the Bucket and not to a set of its objects: every cost of one usage report has the same. Null for a Filesystem, and for a Bucket that has no price line (`StoragePricing`), where no cost of the usage has an amount.
 	Pricing *StoragePricing `json:"pricing"`
 
-	// Registered The registered paths at or under the path that hold the most, by `own`: on a Filesystem by its space on disk, the known part where `allocated_bytes` is null, and on a Bucket by its `size_bytes`; then by path.
+	// Registered The registered paths at or under the path that hold the most, by `own`: on a Filesystem by its space on disk, a null `allocated_bytes` as 0, and on a Bucket by its `size_bytes`; then by path.
 	Registered []UsageRegisteredPath `json:"registered"`
 
 	// SizeBands The files by size, one row for each band, in the order of `UsageSizeBand`.
@@ -4453,7 +4453,7 @@ type PathUsage struct {
 	// Pricing The prices every cost of this usage was worked out with. It is given once, here, and not on each cost, because a price line belongs to the Bucket and not to a set of its objects: every cost of one usage report has the same. Null for a Filesystem, and for a Bucket that has no price line (`StoragePricing`), where no cost of the usage has an amount.
 	Pricing *StoragePricing `json:"pricing"`
 
-	// Registered The registered paths at or under the path that hold the most, by `own`: on a Filesystem by its space on disk, the known part where `allocated_bytes` is null, and on a Bucket by its `size_bytes`; then by path.
+	// Registered The registered paths at or under the path that hold the most, by `own`: on a Filesystem by its space on disk, a null `allocated_bytes` as 0, and on a Bucket by its `size_bytes`; then by path.
 	Registered []UsageRegisteredPath `json:"registered"`
 
 	// RowObservedAt The finish of the oldest read the selected path's figures draw on.
@@ -4610,7 +4610,7 @@ type PathUsageFields struct {
 	// Pricing The prices every cost of this usage was worked out with. It is given once, here, and not on each cost, because a price line belongs to the Bucket and not to a set of its objects: every cost of one usage report has the same. Null for a Filesystem, and for a Bucket that has no price line (`StoragePricing`), where no cost of the usage has an amount.
 	Pricing *StoragePricing `json:"pricing"`
 
-	// Registered The registered paths at or under the path that hold the most, by `own`: on a Filesystem by its space on disk, the known part where `allocated_bytes` is null, and on a Bucket by its `size_bytes`; then by path.
+	// Registered The registered paths at or under the path that hold the most, by `own`: on a Filesystem by its space on disk, a null `allocated_bytes` as 0, and on a Bucket by its `size_bytes`; then by path.
 	Registered []UsageRegisteredPath `json:"registered"`
 
 	// RowObservedAt The finish of the oldest read the selected path's figures draw on.
@@ -5658,7 +5658,7 @@ type UsageFigures struct {
 	// Pricing The prices every cost of this usage was worked out with. It is given once, here, and not on each cost, because a price line belongs to the Bucket and not to a set of its objects: every cost of one usage report has the same. Null for a Filesystem, and for a Bucket that has no price line (`StoragePricing`), where no cost of the usage has an amount.
 	Pricing *StoragePricing `json:"pricing"`
 
-	// Registered The registered paths at or under the path that hold the most, by `own`: on a Filesystem by its space on disk, the known part where `allocated_bytes` is null, and on a Bucket by its `size_bytes`; then by path.
+	// Registered The registered paths at or under the path that hold the most, by `own`: on a Filesystem by its space on disk, a null `allocated_bytes` as 0, and on a Bucket by its `size_bytes`; then by path.
 	Registered []UsageRegisteredPath `json:"registered"`
 
 	// Subtree Every file at or under the path, but for a file of a

@@ -105,6 +105,72 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 	}
 }
 
+// TestImportFolderRootedReceiptLeavesOutRootFacts checks a listing rooted
+// at the folder whose manifest records the space on disk of that root
+// directory: the receipt and the folder's stored figures give what usage
+// at the folder gives, the listed sum with the folder's own entry
+// unmeasured.
+func TestImportFolderRootedReceiptLeavesOutRootFacts(t *testing.T) {
+	record := openV1Record(t)
+	root := t.TempDir()
+	folder := filepath.Join(root, "lab")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "a"), []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	disk := record.addFilesystem(t, root)
+	if _, err := record.register(t.Context(), disk.ID, apiv1.CreatePathRequest{Path: "lab", Refresh: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	dataset := filepath.Join(t.TempDir(), "listing")
+	if _, err := command.List(t.Context(), command.ListOptions{
+		Source: folder, Output: dataset, Metadata: filesystemListingTier(), OneFileSystem: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	editManifest(t, dataset, func(manifest map[string]any) {
+		swathExtension(manifest)["root_directory"] = map[string]any{"allocated_bytes": 4096}
+	})
+
+	imported, err := record.importInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: dataset})
+	if err != nil || imported.Inventory.Result == nil {
+		t.Fatalf("import of lab = %+v, %v", imported.Inventory, err)
+	}
+	report, err := record.usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: new("lab")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A refresh that names the listing stores the receipt's figures.
+	if _, err := record.refresh(t.Context(), disk.ID, "lab", apiv1.RefreshRequest{InventoryID: &imported.Inventory.ID}); err != nil {
+		t.Fatal(err)
+	}
+	registered, err := record.path(t.Context(), disk.ID, "lab")
+	if err != nil || registered.Observation == nil || registered.Observation.Subtree == nil {
+		t.Fatalf("path lab = %+v, %v, want stored figures", registered, err)
+	}
+
+	want := report.Subtree
+	if want.AllocatedBytes == nil || want.UnmeasuredEntries != 1 {
+		t.Fatalf("usage at lab = %s, want the listed sum and one unmeasured entry", asJSON(t, want))
+	}
+	receipt := imported.Inventory.Result
+	stored := registered.Observation.Subtree
+	for name, got := range map[string]struct {
+		allocated  *int64
+		unmeasured int64
+	}{
+		"receipt": {receipt.AllocatedBytes, receipt.UnmeasuredEntries},
+		"path":    {stored.AllocatedBytes, stored.UnmeasuredEntries},
+	} {
+		if got.allocated == nil || *got.allocated != *want.AllocatedBytes || got.unmeasured != want.UnmeasuredEntries {
+			t.Errorf("%s: allocated_bytes = %s with %d unmeasured, want %d with %d as usage at lab",
+				name, asJSON(t, got.allocated), got.unmeasured, *want.AllocatedBytes, want.UnmeasuredEntries)
+		}
+	}
+}
+
 func TestRecordedFilesystemScopeKeepsManifestSpelling(t *testing.T) {
 	root := t.TempDir()
 	source := inventorySource{kind: "local", root: root, schema: reader.LocalV1}

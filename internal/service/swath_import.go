@@ -97,7 +97,13 @@ func readOpenedListing(ctx context.Context, opened *swathListing, source invento
 		}
 		figures, err = walkPrefixFigures(ctx, opened.dataset, prefix, device)
 	} else {
-		figures, err = walkFigures(ctx, opened.dataset, filesystem, prefix, root)
+		rootBlocks := manifestRootAllocatedBytes(metadata)
+		if fsScope.folderRelative {
+			// The listing's root is the folder, whose own directory every
+			// reader of the folder counts as unmeasured.
+			rootBlocks = nil
+		}
+		figures, err = walkFigures(ctx, opened.dataset, filesystem, prefix, root, rootBlocks)
 	}
 	if err != nil {
 		return storage.ImportedListing{}, unreadPart(ctx, err, madeHere)
@@ -341,7 +347,10 @@ type listingFigures struct {
 // of the root sums a subtree: its files and objects, a hard-linked file
 // once, their lengths, and, for a Filesystem, their space on disk. A
 // Filesystem listing of names alone is counted by name (countNames).
-func walkFigures(ctx context.Context, dataset *reader.Dataset, filesystem bool, prefix []byte, root string) (listingFigures, error) {
+// rootBlocks is the space on disk of the listing root's own directory,
+// which a whole Filesystem listing adds; nil counts that directory as
+// unmeasured.
+func walkFigures(ctx context.Context, dataset *reader.Dataset, filesystem bool, prefix []byte, root string, rootBlocks *int64) (listingFigures, error) {
 	inventory, err := swathsource.OpenInventory(dataset)
 	if err != nil {
 		return listingFigures{}, err
@@ -369,7 +378,7 @@ func walkFigures(ctx context.Context, dataset *reader.Dataset, filesystem bool, 
 	}
 
 	if filesystem && len(prefix) == 0 && wholeScope(metadata.Scope) {
-		return figures.withRootAllocation(usage.RootAllocation(manifestRootAllocatedBytes(metadata)))
+		return figures.withRootAllocation(usage.RootAllocation(rootBlocks))
 	}
 
 	return figures, nil

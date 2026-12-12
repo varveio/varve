@@ -18,9 +18,12 @@ After the root passes the storage identity check, refuse a listing with both a r
 The server never rewrites the listing files. On every later read, the manifest selects the row for interpreting its keys. That row must agree with the recorded `scope_prefix`.
 
 A listing written in the first way has no entry for the folder itself, the folder being its root, so the space the folder's own directory takes is not recorded.
-That entry is one unmeasured entry ([`Measure`, *A sum of what is known*](schemas/Measure.md)).
-`allocated_bytes` is the sum of what the listing records, and `unmeasured_entries` counts the folder's own entry.
-This holds in the receipt (`result`), in the folder's own `subtree` when it is read at the folder, and where the folder is returned as an entry. Above the folder, the space on disk is the sum from the listed entries as a lower bound: `varve du` marks it with `≥`, and JSON marks a known sum as partial with `unmeasured_entries`.
+That entry is one unmeasured entry ([`Measure`, *A sum of what is known*](schemas/Measure.md)), even where the manifest records the space of the listing's root directory.
+In the receipt (`result`), in the folder's own `subtree` when it is read at the folder, and where the folder is returned as an entry, `allocated_bytes` is the sum of the space on disk the listing records, null when it records space on disk for no entry.
+`unmeasured_entries` counts the folder's own entry and every listed entry whose space on disk is not recorded.
+In usage above the folder the coverage is `truncated` ([*Read usage above the prefix*](importInventory-reads.md#read-usage-above-the-prefix)).
+A `Measure` there that counts a file of the listing counts the folder's own entry in `unmeasured_entries` too, and its `allocated_bytes` is a lower bound when above 0, which `varve du` marks with `≥`, and null when 0.
+One that counts no file has a null `file_count` and null sizes.
 
 ## Place the Filesystem folder
 
