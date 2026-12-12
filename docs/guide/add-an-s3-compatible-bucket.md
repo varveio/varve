@@ -63,6 +63,22 @@ For your own store, use the same command with its settings from the
 table. For accepted endpoints and flags, see the
 [endpoint rules](../../api/v1/spec/cli/commands/storage-add.md).
 
+## 2. Trust a private certificate authority
+
+Skip this step if a public authority signed the store's certificate.
+A store on your own network often has a certificate from a private
+authority, which Varve does not trust. Varve then reports only
+`the provider could not be reached`.
+
+Set `AWS_CA_BUNDLE` to the file that holds the authority's certificate in
+PEM form, such as `AWS_CA_BUNDLE=/etc/ssl/store-ca.pem`. Varve trusts it
+in addition to your system's authorities.
+
+Set it in the environment of every command that reads the bucket, and of
+`varve serve` and `varve ui`. A command that connects to a server uses the
+server's environment.
+If a read still fails, see [Troubleshooting](troubleshooting.md#the-provider-could-not-be-reached-over-https).
+
 ## Check it worked
 
 Check the saved endpoint for your store. Here is the Tigris example.

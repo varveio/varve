@@ -65,7 +65,7 @@ func TestLiveDuProgressOnTerminal(t *testing.T) {
 		})
 		handler.ServeHTTP(w, r.WithContext(ctx))
 	})
-	connect := func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		client, err := apiclient.Local(local)
 		return client, func() error { return nil }, err
 	}

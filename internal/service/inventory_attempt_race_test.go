@@ -32,7 +32,7 @@ func noFolders(storage.OwnFolderPlace, storage.ListedStorage) []storage.OwnFolde
 }
 
 // settleOnReadStore is the record's store with a carrier that settles a
-// cancelling inventory before anyone reads it again: the settlement wins
+// canceling inventory before anyone reads it again: the settlement wins
 // every race with what reads the inventory after its cancel.
 type settleOnReadStore struct {
 	storage.InventoryListStore
@@ -40,7 +40,7 @@ type settleOnReadStore struct {
 
 func (store settleOnReadStore) GetInventoryRecord(ctx context.Context, id extid.Payload) (storage.InventoryRecord, error) {
 	record, err := store.InventoryListStore.GetInventoryRecord(ctx, id)
-	if err != nil || record.Status != storage.InventoryCancelling {
+	if err != nil || record.Status != storage.InventoryCanceling {
 		return record, err
 	}
 
@@ -49,7 +49,7 @@ func (store settleOnReadStore) GetInventoryRecord(ctx context.Context, id extid.
 		StorageID:  record.StorageID,
 		Attempt:    *record.Attempt,
 		CancelSeen: true,
-		Status:     storage.InventoryCancelled,
+		Status:     storage.InventoryCanceled,
 		FinishedAt: time.Now().UTC(),
 	}
 	if _, _, err := store.SettleListing(ctx, settlement, "", noFolders); err != nil {
@@ -58,10 +58,10 @@ func (store settleOnReadStore) GetInventoryRecord(ctx context.Context, id extid.
 	return store.InventoryListStore.GetInventoryRecord(ctx, id)
 }
 
-// TestCancelAnswersCancellingWhenTheSettlementFollowsAtOnce cancels a
+// TestCancelAnswersCancelingWhenTheSettlementFollowsAtOnce cancels a
 // listing whose settlement commits before anything reads the inventory
-// again: the cancel still answers it cancelling, as its own write left it.
-func TestCancelAnswersCancellingWhenTheSettlementFollowsAtOnce(t *testing.T) {
+// again: the cancel still answers it canceling, as its own write left it.
+func TestCancelAnswersCancelingWhenTheSettlementFollowsAtOnce(t *testing.T) {
 	skipWithoutSIGTERM(t)
 	t.Setenv(hangingListerVariable, "1")
 	record := newListerRecord(t)
@@ -69,9 +69,9 @@ func TestCancelAnswersCancellingWhenTheSettlementFollowsAtOnce(t *testing.T) {
 	id := record.startListing(t)
 
 	status, answer := record.attempt(t, id, "cancel")
-	cancelling := inventoryFromChange(t, status, answer, true)
-	if cancelling["status"] != "cancelling" || cancelling["finished_at"] != nil {
-		t.Fatalf("cancelInventory = %d %v", status, cancelling)
+	canceling := inventoryFromChange(t, status, answer, true)
+	if canceling["status"] != "canceling" || canceling["finished_at"] != nil {
+		t.Fatalf("cancelInventory = %d %v", status, canceling)
 	}
 }
 
@@ -273,7 +273,7 @@ func TestAResumeThatReadTheInventoryBeforeAnotherRanToItsEndIsRefusedForItsStatu
 	if status, resumed := record.attempt(t, id, "resume"); status != http.StatusOK {
 		t.Fatalf("the other resumeInventory = %d %v", status, resumed)
 	}
-	if ended := record.waitFor(t, id, "completed", "failed", "interrupted", "cancelled"); ended["status"] != "completed" {
+	if ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
 		t.Fatalf("the other resume's listing reads %v", ended)
 	}
 	t.Setenv(hangingListerVariable, "1")

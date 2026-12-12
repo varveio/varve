@@ -26,7 +26,7 @@ func TestReportTellsAnEndSpace(t *testing.T) {
 	if !strings.Contains(report, `  runs\u{20}/run-{`) {
 		t.Errorf("the template does not print runs\\u{20}/:\n%s", report)
 	}
-	if !slices.Contains(lines, `  e.g. runs\u{20}/run-001.bin`) {
+	if !slices.ContainsFunc(lines, func(line string) bool { return strings.HasSuffix(line, "  e.g. runs\\u{20}/run-001.bin") }) {
 		t.Errorf("the example does not print runs\\u{20}/run-001.bin:\n%s", report)
 	}
 	if strings.Contains(report, "runs /") {

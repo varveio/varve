@@ -132,8 +132,8 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 			text.steps = []step{{"to keep what can be read, as a lower bound", "leave out --require-full"}}
 		}
 		return text
-	case apierr.CodeCancelled:
-		return failureText{sentence: "cancelled"}
+	case apierr.CodeCanceled:
+		return failureText{sentence: "canceled"}
 	case apierr.CodeInternal:
 		message.steps = []step{
 			{text: "this is a fault in " + programName + "; --verbose shows the request"},

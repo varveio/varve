@@ -211,16 +211,16 @@ func TestInventoryDistinguishesStartingAndImporting(t *testing.T) {
 		}
 	}
 	t.Run("requests stop", func(t *testing.T) {
-		checkCancel(t, true, apiv1.InventoryStatusCancelling, apiv1.InventoryStageImporting)
+		checkCancel(t, true, apiv1.InventoryStatusCanceling, apiv1.InventoryStageImporting)
 	})
 	t.Run("already stopping", func(t *testing.T) {
-		checkCancel(t, false, apiv1.InventoryStatusCancelling, apiv1.InventoryStageImporting)
+		checkCancel(t, false, apiv1.InventoryStatusCanceling, apiv1.InventoryStageImporting)
 	})
-	show(apiv1.InventoryStatusCancelling, apiv1.InventoryStageImporting)
+	show(apiv1.InventoryStatusCanceling, apiv1.InventoryStageImporting)
 	process.importing.release()
 
 	store.settling.await(ctx, t, "settling")
-	show(apiv1.InventoryStatusCancelling, apiv1.InventoryStageImporting)
+	show(apiv1.InventoryStatusCanceling, apiv1.InventoryStageImporting)
 	store.settling.release()
 	if err := backend.Lister.Close(ctx); err != nil {
 		t.Fatal(err)

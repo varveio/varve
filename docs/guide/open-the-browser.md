@@ -87,7 +87,8 @@ It does not show cloud accounts, AWS profiles, a machine's own Overview, or wher
 A Filesystem that holds the home still shows the home's path, among its folders and in Varve's own registered paths, so keep a public record's home on a disk that is not one of its Filesystems.
 An inventory that was listing when its server stopped stays shown as listing until a server that is not read-only opens the record.
 `varve serve --read-only` serves the record to other programs the same way; with `--listen` its listener has a token of its own, not `serve-token` in the home, in a file beside the socket (on Windows, in the system's temporary folder) that Varve removes when it stops. A cleaner of temporary files can remove that file sooner where the socket's folder is under the temporary folder; restart the server for a new token.
-A read-only server opens only a record that a server or command without `--read-only` has already created with this release: it does not finish a record file that no open has finished, so open such a home once without `--read-only` first.
+A read-only server opens only a record this release has already created or upgraded.
+It neither finishes a record no open has finished nor upgrades one an earlier release wrote, so open such a home once without `--read-only` first.
 A home on a read-only mount needs `db/varve.db-wal` and `db/varve.db-shm` beside the record already: SQLite cannot create them there, and cannot open the record without them.
 The rules are in [`Server`, *A read-only server*](../../api/v1/spec/api/schemas/Server.md#a-read-only-server).
 To publish such a record at a public address, see [Serve the browser behind a proxy](serve-behind-a-proxy.md).

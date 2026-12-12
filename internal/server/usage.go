@@ -121,6 +121,7 @@ func usageReport(summary storage.Summary) (apiv1.PathUsage, error) {
 		Pricing:              pricingFromDomain(summary.Pricing),
 		Classes:              make([]apiv1.UsageClass, 0, len(summary.Classes)),
 		Subtree:              measure(summary.Subtree),
+		FolderMarkers:        summary.FolderMarkers,
 		Children:             usageChildrenFromDomain(summary.Children, measure),
 		Registered:           make([]apiv1.UsageRegisteredPath, 0, len(summary.Registered)),
 		Unregistered:         measure(summary.Unregistered),

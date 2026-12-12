@@ -71,17 +71,17 @@ func TestInventoryUseTSVReceipt(t *testing.T) {
 
 func TestInventoryCancel(t *testing.T) {
 	const cancelRoute = "POST /api/v1/inventories/" + standInInventoryID + "/cancel"
-	cancelling := strings.Replace(standInRunning, `"running"`, `"cancelling"`, 1)
-	cancelling = strings.TrimSuffix(cancelling, "}") + `, "location": "/fixtures/\u001b\t\u202elisting"}`
-	server, stand := serveRoutes(t, map[string][]standInAnswer{cancelRoute: {ok(changedInventory(cancelling, true))}, workByID: {ok(standInWork)}})
+	canceling := strings.Replace(standInRunning, `"running"`, `"canceling"`, 1)
+	canceling = strings.TrimSuffix(canceling, "}") + `, "location": "/fixtures/\u001b\t\u202elisting"}`
+	server, stand := serveRoutes(t, map[string][]standInAnswer{cancelRoute: {ok(changedInventory(canceling, true))}, workByID: {ok(standInWork)}})
 
 	runAgainst(t, server, "inventory", "cancel", standInInventoryID).check(t, commandRun{
 		stdout: "Requested stop of " + standInInventoryID + "\n" +
-			"inv_d6jf8q0fctc5g3p2m7k0 cancelling\n" +
+			"inv_d6jf8q0fctc5g3p2m7k0 canceling\n" +
 			"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
 			"Storage:    work\n" +
 			"Ownership:  managed\n" +
-			"Status:     cancelling\n" +
+			"Status:     canceling\n" +
 			"In use:     no\n" +
 			"Location:   /fixtures/\\u{1B}\\u{9}\\u{202E}listing\n" +
 			"Created:    0001-01-01 00:00 UTC\n",
@@ -94,16 +94,16 @@ func TestInventoryCancelPrintsStorageFromLookup(t *testing.T) {
 
 	const cancelRoute = "POST /api/v1/inventories/" + standInInventoryID + "/cancel"
 	routes := unnamedRoutes(disk.Path + "?sig=REVIEW_FIXTURE")
-	routes[cancelRoute] = []standInAnswer{ok(changedInventory(strings.Replace(standInRunning, `"running"`, `"cancelling"`, 1), false))}
+	routes[cancelRoute] = []standInAnswer{ok(changedInventory(strings.Replace(standInRunning, `"running"`, `"canceling"`, 1), false))}
 	server, _ := serveRoutes(t, routes)
 
 	runAgainst(t, server, "inventory", "cancel", standInInventoryID).check(t, commandRun{
 		stdout: standInInventoryID + " is stopping already; nothing changed\n" +
-			standInInventoryID + " cancelling\n" +
+			standInInventoryID + " canceling\n" +
 			"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
 			"Storage:    devbox:" + disk.Path + "?sig=REVIEW_FIXTURE\n" +
 			"Ownership:  managed\n" +
-			"Status:     cancelling\n" +
+			"Status:     canceling\n" +
 			"In use:     no\n" +
 			"Created:    0001-01-01 00:00 UTC\n",
 	})

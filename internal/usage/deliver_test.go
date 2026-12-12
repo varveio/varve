@@ -429,10 +429,10 @@ func TestBatchPoolRefusesABatchAfterCancellation(t *testing.T) {
 		return nil
 	})
 	if err := pool.deliver(oneBatch(cancel)); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled during the copy: err = %v, want %v", err, context.Canceled)
+		t.Fatalf("canceled during the copy: err = %v, want %v", err, context.Canceled)
 	}
 	if err := pool.deliver(oneBatch(func() {})); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled before: err = %v, want %v", err, context.Canceled)
+		t.Fatalf("canceled before: err = %v, want %v", err, context.Canceled)
 	}
 	if err := pool.wait(nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("wait: err = %v, want %v", err, context.Canceled)

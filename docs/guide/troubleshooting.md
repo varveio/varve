@@ -106,6 +106,21 @@ S3 reported a different region from the one you recorded. Run `varve storage edi
 For a one-shot public read, Varve tries the region S3 reports. If discovery fails, retry the read with `--anonymous --s3-region REGION`.
 If the recorded Bucket’s message gives no region, repeat your original `storage add` with `--lookup-location` to check the recorded location.
 
+## The provider could not be reached over HTTPS
+
+> `archive cannot be reached: the provider could not be reached`
+
+On an `https://` endpoint, Varve may not trust the store's certificate.
+This is usual when a private certificate authority signed it. The message
+does not name the certificate, and `inventory create` ends as `interrupted`.
+
+Set `AWS_CA_BUNDLE` to the authority's certificate file for the command, or
+for the server that runs it, and repeat the read. Then continue an
+interrupted listing with `varve inventory resume ID`. Otherwise check the
+endpoint and port in `varve storage show archive`.
+
+See [Trust a private certificate authority](add-an-s3-compatible-bucket.md#2-trust-a-private-certificate-authority).
+
 ## bucket children producer is unavailable
 
 > `error: bucket children producer is unavailable`
@@ -166,8 +181,9 @@ and the [storage add reference](../reference/cli/storage-add.md).
 
 > `no such path in this inventory: archive:runs`
 
-Bucket paths match keys exactly. On a live S3 read, `varve du archive:runs` looks up the object key `runs`
-and reports this error if that key is absent. For the prefix total, add the trailing slash and run `varve du archive:runs/`.
+Without its final slash, `varve du archive:runs` looks up the object key `runs`.
+When the inventory has no such key, Varve reads the prefix `runs/` instead, and reports this error only if the prefix is not in the inventory either.
+Check the spelling with `varve ls archive:`.
 
 If an object with the exact key exists, a `HeadObject` 403 due to missing `s3:GetObject` produces the same error.
 With permission, `du` reports that the target is a file. See [Add a bucket](add-a-bucket.md).
@@ -324,11 +340,12 @@ loopback address on your own machine. [Connect to a server](connect-to-a-server.
 
 ## A second server cannot start
 
-> `error: serve local API: "varve service is already running"`
+> `error: serve local API: "varve service is already running on /run/user/1000/varve.sock; to serve another record, use --socket PATH"`
 
-Another server owns the socket. Use its address if it serves the record
-you need. To replace it, stop it in its original terminal first.
-Connected clients lose access until the new server starts. [Serve a record](serve-a-record.md).
+Another server owns the socket, which the error names. Use it if it
+serves the record you need, or serve another record with `--socket PATH`.
+To replace it, stop it in its original terminal first; connected clients
+lose access until the new server starts. [Serve a record](serve-a-record.md).
 
 ## note: … entries could not be read (permission denied)
 

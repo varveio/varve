@@ -134,34 +134,34 @@ func skipWithoutSIGTERM(t *testing.T) {
 	}
 }
 
-func TestCancelAnswersCancellingAndTheListingEndsCancelled(t *testing.T) {
+func TestCancelAnswersCancelingAndTheListingEndsCanceled(t *testing.T) {
 	skipWithoutSIGTERM(t)
 	t.Setenv(hangingListerVariable, "1")
 	record := newListerRecord(t)
 	id := record.startListing(t)
 
 	status, answer := record.attempt(t, id, "cancel")
-	cancelling := inventoryFromChange(t, status, answer, true)
-	if cancelling["status"] != "cancelling" || cancelling["cancel_requested_at"] == nil || cancelling["finished_at"] != nil {
-		t.Fatalf("cancelInventory = %d %v", status, cancelling)
+	canceling := inventoryFromChange(t, status, answer, true)
+	if canceling["status"] != "canceling" || canceling["cancel_requested_at"] == nil || canceling["finished_at"] != nil {
+		t.Fatalf("cancelInventory = %d %v", status, canceling)
 	}
-	cancelled := record.waitFor(t, id, "cancelled", "completed", "interrupted", "failed")
-	if cancelled["status"] != "cancelled" || cancelled["result"] != nil || cancelled["resumable"] != false || cancelled["cancel_requested_at"] != cancelling["cancel_requested_at"] {
-		t.Fatalf("after the cancel, the inventory reads %v", cancelled)
+	canceled := record.waitFor(t, id, "canceled", "completed", "interrupted", "failed")
+	if canceled["status"] != "canceled" || canceled["result"] != nil || canceled["resumable"] != false || canceled["cancel_requested_at"] != canceling["cancel_requested_at"] {
+		t.Fatalf("after the cancel, the inventory reads %v", canceled)
 	}
 
 	status, answer = record.attempt(t, id, "cancel")
 	again := inventoryFromChange(t, status, answer, false)
-	if again["status"] != "cancelled" || again["finished_at"] != cancelled["finished_at"] || again["cancel_requested_at"] != cancelled["cancel_requested_at"] {
+	if again["status"] != "canceled" || again["finished_at"] != canceled["finished_at"] || again["cancel_requested_at"] != canceled["cancel_requested_at"] {
 		t.Fatalf("a second cancelInventory = %d %v", status, again)
 	}
 	status, refused := record.attempt(t, id, "resume")
-	wantError(t, "resumeInventory of a cancelled inventory", status, refused, http.StatusConflict, "INVENTORY_NOT_RESUMABLE", map[string]any{"inventory_id": id, "status": "cancelled", "reason": "status"})
+	wantError(t, "resumeInventory of a canceled inventory", status, refused, http.StatusConflict, "INVENTORY_NOT_RESUMABLE", map[string]any{"inventory_id": id, "status": "canceled", "reason": "status"})
 }
 
 // TestACancelIsBoundedWhenTheListerIgnoresIt cancels a listing whose
 // lister ignores SIGTERM: it is killed once the stop allowance has passed,
-// and the inventory ends cancelled instead of staying cancelling.
+// and the inventory ends canceled instead of staying canceling.
 func TestACancelIsBoundedWhenTheListerIgnoresIt(t *testing.T) {
 	skipWithoutSIGTERM(t)
 	allowance := listingStopAllowance
@@ -176,13 +176,13 @@ func TestACancelIsBoundedWhenTheListerIgnoresIt(t *testing.T) {
 
 	asked := time.Now()
 	status, answer := record.attempt(t, id, "cancel")
-	cancelling := inventoryFromChange(t, status, answer, true)
-	if cancelling["status"] != "cancelling" {
-		t.Fatalf("cancelInventory = %d %v", status, cancelling)
+	canceling := inventoryFromChange(t, status, answer, true)
+	if canceling["status"] != "canceling" {
+		t.Fatalf("cancelInventory = %d %v", status, canceling)
 	}
-	ended := record.waitFor(t, id, "cancelled", "completed", "interrupted", "failed")
-	if ended["status"] != "cancelled" {
-		t.Fatalf("a deaf lister's cancelled listing reads %v", ended)
+	ended := record.waitFor(t, id, "canceled", "completed", "interrupted", "failed")
+	if ended["status"] != "canceled" {
+		t.Fatalf("a deaf lister's canceled listing reads %v", ended)
 	}
 	if waited := time.Since(asked); waited < listingStopAllowance {
 		t.Fatalf("the listing ended %v after the cancel, before the allowance: the lister was not deaf", waited)
@@ -202,11 +202,11 @@ func TestCompletionWinsOverACancel(t *testing.T) {
 	waitForFile(t, ready)
 
 	status, answer := record.attempt(t, id, "cancel")
-	cancelling := inventoryFromChange(t, status, answer, true)
-	if cancelling["status"] != "cancelling" {
-		t.Fatalf("cancelInventory = %d %v", status, cancelling)
+	canceling := inventoryFromChange(t, status, answer, true)
+	if canceling["status"] != "canceling" {
+		t.Fatalf("cancelInventory = %d %v", status, canceling)
 	}
-	ended := record.waitFor(t, id, "cancelled", "completed", "interrupted", "failed")
+	ended := record.waitFor(t, id, "canceled", "completed", "interrupted", "failed")
 	if ended["status"] != "completed" || ended["result"] == nil || ended["cancel_requested_at"] == nil {
 		t.Fatalf("a listing whose result was whole reads %v", ended)
 	}
@@ -223,12 +223,12 @@ func TestACancelThroughAnotherRecordStopsTheListing(t *testing.T) {
 	other := openListerRecord(t, carrier.home, carrier.work)
 
 	status, answer := other.attempt(t, id, "cancel")
-	cancelling := inventoryFromChange(t, status, answer, true)
-	if cancelling["status"] != "cancelling" {
-		t.Fatalf("cancelInventory through the other record = %d %v", status, cancelling)
+	canceling := inventoryFromChange(t, status, answer, true)
+	if canceling["status"] != "canceling" {
+		t.Fatalf("cancelInventory through the other record = %d %v", status, canceling)
 	}
-	if ended := other.waitFor(t, id, "cancelled", "completed", "interrupted", "failed"); ended["status"] != "cancelled" {
-		t.Fatalf("the listing cancelled through the other record reads %v", ended)
+	if ended := other.waitFor(t, id, "canceled", "completed", "interrupted", "failed"); ended["status"] != "canceled" {
+		t.Fatalf("the listing canceled through the other record reads %v", ended)
 	}
 }
 

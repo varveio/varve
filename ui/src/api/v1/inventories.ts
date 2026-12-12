@@ -15,7 +15,7 @@ export type CreateInventoryResult = components["schemas"]["CreateInventoryResult
 type InventoryChangeResult = components["schemas"]["InventoryChangeResult"];
 
 /** ACTIVE_STATUSES are the statuses of an inventory whose listing has not ended. */
-export const ACTIVE_STATUSES: readonly InventoryStatus[] = ["pending", "running", "cancelling"];
+export const ACTIVE_STATUSES: readonly InventoryStatus[] = ["pending", "running", "canceling"];
 
 /** inventoryKeys are the query keys of inventory reads; `all` is the prefix of every one. */
 export const inventoryKeys = {

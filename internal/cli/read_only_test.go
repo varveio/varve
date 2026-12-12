@@ -29,7 +29,7 @@ func TestTagThroughAReadOnlyServer(t *testing.T) {
 	t.Setenv("VARVE_TOKEN", "")
 	t.Setenv("VARVE_TOKEN_FILE", "")
 	home := service.Home(filepath.Join(t.TempDir(), "home"))
-	write := func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	write := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		backend, closeRecord, err := service.OpenBackend(ctx, home, "test")
 		if err != nil {
 			return nil, nil, err
@@ -80,7 +80,7 @@ func TestReadAStorageWithNoInventoryThroughAReadOnlyServer(t *testing.T) {
 	t.Setenv("VARVE_TOKEN", "")
 	t.Setenv("VARVE_TOKEN_FILE", "")
 	home := service.Home(filepath.Join(t.TempDir(), "home"))
-	write := func(ctx context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	write := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		backend, closeRecord, err := service.OpenBackend(ctx, home, "test")
 		if err != nil {
 			return nil, nil, err

@@ -10,7 +10,7 @@ import { type Storage, storageQuery } from "../api/v1/storage";
 import { rowKeys } from "../explorer/legacyRows";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { answerRecord, archive, work } from "../test/v1";
-import { archiveCancelling, archiveFailed, archiveInterrupted, archiveInUse, archiveRefused, archiveRunning, workInUse } from "../test/v1-inventories";
+import { archiveCanceling, archiveFailed, archiveInterrupted, archiveInUse, archiveRefused, archiveRunning, workInUse } from "../test/v1-inventories";
 import { attention, InventoryChipDetails, InventoryStrip } from "./InventoryBar";
 
 const resource: StorageResource = { id: archive.id, provider: "s3", slug: "archive" };
@@ -34,7 +34,7 @@ function serve(items: Inventory[], inUse: string | null, storage: Storage = arch
     const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (init?.method === "POST") {
       posts.push(path);
-      return reply({ inventory: archiveCancelling, changed: true });
+      return reply({ inventory: archiveCanceling, changed: true });
     }
     if (path === `/api/v1/storage/${storage.id}`) return reply({ ...storage, inventory_id: inUse });
     if (path === collection) {
@@ -405,7 +405,7 @@ describe("attention", () => {
     expect(attention([], [archiveRefused])?.id).toBe(archiveRefused.id);
     expect(attention([], [archiveInterrupted])?.status).toBe("interrupted");
     expect(attention([], [archiveInUse])).toBeUndefined();
-    expect(attention([], [{ ...archiveInterrupted, status: "cancelled" }])).toBeUndefined();
+    expect(attention([], [{ ...archiveInterrupted, status: "canceled" }])).toBeUndefined();
     expect(attention([], [])).toBeUndefined();
   });
 

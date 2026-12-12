@@ -1,0 +1,92 @@
+# A folder marker, an empty object whose key ends in /, is an object of
+# the Bucket, and FILES counts it as a file. du says once how many it
+# counts. ls shows a marker alone as kind marker in its table, and the
+# object in TSV, and says how many of its rows' own keys are markers. ls of
+# a marker's own key prefix says that nothing is under it.
+#
+# The bucket is example-lake, served by provider.py from bucket.json:
+#
+#   events/_temporary/0/_temporary/                    0 B   a marker alone
+#   events/_temporary/0/task_0001/part-00000.parquet  3000 B
+#   events/done/                                       0 B   a marker, with keys under it
+#   events/done/_SUCCESS                               0 B   empty, and no marker
+#   events/done/part-00000.parquet                   100 B
+
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+env TZ=UTC
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+varve inventory create lake
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(5 files, 3.0 KiB\), in use\n\z'
+
+varve du lake:events/ -d 3
+capture STAMP stdout '\AInventory as of ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC) · [0-9]+[smhd] ago$'
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)$'
+cmpvars stdout want/du.txt STAMP AGE
+stderr '^note: 2 folder markers under lake:events/ are counted in FILES$'
+
+varve du lake:events/done/ -d 0
+stderr '^note: 1 folder marker under lake:events/done/ is counted in FILES$'
+
+varve ls lake:events/_temporary/0/ --fields display_name,kind,file_count
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)$'
+cmpvars stdout want/ls-temporary.txt STAMP AGE
+cmp stderr want/ls-temporary-note.txt
+
+varve ls lake:events/_temporary/0/ --fields display_name,kind -o tsv
+cmp stdout want/ls-temporary.tsv
+empty stderr
+
+varve ls lake:events/ --fields display_name,kind,file_count
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)$'
+cmpvars stdout want/ls-events.txt STAMP AGE
+cmp stderr want/ls-events-note.txt
+
+varve ls lake:events/_temporary/0/_temporary/
+capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)$'
+cmpvars stdout want/ls-marker.txt STAMP AGE
+cmp stderr want/ls-marker-note.txt
+
+-- bucket.json --
+{
+  "events/_temporary/0/_temporary/": [0, "STANDARD", "2026-11-20T10:00:00.000Z"],
+  "events/_temporary/0/task_0001/part-00000.parquet": [3000, "STANDARD", "2026-11-20T10:00:01.000Z"],
+  "events/done/": [0, "STANDARD", "2026-11-20T10:00:02.000Z"],
+  "events/done/_SUCCESS": [0, "STANDARD", "2026-11-20T10:00:03.000Z"],
+  "events/done/part-00000.parquet": [100, "STANDARD", "2026-11-20T10:00:04.000Z"]
+}
+-- want/du.txt --
+Inventory as of @STAMP@ · @AGE@
+PATH                     FILES     SIZE  COST/MO
+lake:events/                 5  3.0 KiB     <$1*
+_temporary/                  2  2.9 KiB     <$1*
+_temporary/0/                2  2.9 KiB     <$1*
+_temporary/0/task_0001/      1  2.9 KiB     <$1*
+done/                        3    100 B     <$1*
+-- want/ls-temporary.txt --
+Inventory as of @STAMP@ · @AGE@
+NAME         KIND    FILES
+_temporary/  marker      1
+task_0001/   prefix      1
+-- want/ls-temporary-note.txt --
+note: 1 folder marker listed here is counted in FILES
+-- want/ls-temporary.tsv --
+display_name	kind
+_temporary/	object
+task_0001/	prefix
+-- want/ls-events.txt --
+Inventory as of @STAMP@ · @AGE@
+NAME         KIND               FILES
+_temporary/  prefix                 2
+done/        object_and_prefix      3
+-- want/ls-events-note.txt --
+note: 1 folder marker listed here is counted in FILES
+-- want/ls-marker.txt --
+Inventory as of @STAMP@ · @AGE@
+-- want/ls-marker-note.txt --
+note: lake:events/_temporary/0/_temporary/ is an object with no key under it
+  to see it in its folder: varve ls lake:events/_temporary/0/

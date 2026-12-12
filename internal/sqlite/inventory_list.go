@@ -16,7 +16,7 @@ import (
 )
 
 // ActiveInventory reads the storage's inventory that is pending, running
-// or cancelling, and false when it has none.
+// or canceling, and false when it has none.
 func (store *Store) ActiveInventory(ctx context.Context, id extid.StorageID) (storage.InventoryRecord, bool, error) {
 	queries := sqlcgen.New(store.db)
 	storagePK, err := getStoragePK(ctx, queries, id)
@@ -41,7 +41,7 @@ func activeInventory(ctx context.Context, queries *sqlcgen.Queries, storagePK in
 }
 
 // ActiveManagedInventories reads every managed inventory that is pending,
-// running or cancelling.
+// running or canceling.
 func (store *Store) ActiveManagedInventories(ctx context.Context) ([]storage.InventoryRecord, error) {
 	rows, err := sqlcgen.New(store.db).ListActiveManagedInventories(ctx)
 	if err != nil {

@@ -39,7 +39,7 @@ func TestListingEndTakesTheFirstRuleThatHolds(t *testing.T) {
 	}{
 		{"a whole listing that left something out", InventoryRecord{}, listingStop{false, whole, true, ended}, InventoryCompleted, InventoryCoverageTruncated, ""},
 		{"a whole listing, after a cancel was asked", cancelAsked, listingStop{false, &full, true, failed}, InventoryCompleted, InventoryCoverageFull, ""},
-		{"a cancel asked", cancelAsked, listingStop{false, nil, false, failed}, InventoryCancelled, "", ""},
+		{"a cancel asked", cancelAsked, listingStop{false, nil, false, failed}, InventoryCanceled, "", ""},
 		{"a listing that does not cover the storage", InventoryRecord{}, listingStop{false, partial, true, ended}, InventoryFailed, "", "incomplete"},
 		{"a whole listing short of its end, of a lister that ran to it", InventoryRecord{}, listingStop{false, whole, false, ended}, InventoryFailed, "", "incomplete"},
 		{"a whole listing short of its end, of a lister stopped", InventoryRecord{}, listingStop{false, whole, false, stopped}, InventoryInterrupted, "", ""},
@@ -263,7 +263,7 @@ func TestAnInventoryIsRecordedOnlyOnceItsFilesAreHeld(t *testing.T) {
 func TestTheSettledInventoryFolderClaimsOnlyItsOwnRow(t *testing.T) {
 	home := OwnHome{Directory: "/varve", Folder: func(context.Context, string) bool { return true }}
 	lister := NewInventoryLister(nil, &Service{}, nil, home, true)
-	settlement := ListingSettlement{ID: extid.Payload{1}, StorageID: extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{2}}}, Status: InventoryCancelled}
+	settlement := ListingSettlement{ID: extid.Payload{1}, StorageID: extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{2}}}, Status: InventoryCanceled}
 	place := OwnFolderPlace{Filesystem: extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{3}}}, Home: "home"}
 
 	rows := lister.folderPlan(context.Background(), settlement)(place, ListedStorage{})

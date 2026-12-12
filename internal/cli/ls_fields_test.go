@@ -57,6 +57,18 @@ func TestLsProjectionValidation(t *testing.T) {
 	}
 }
 
+func TestLsUnknownFieldListsTheFieldsInColumnOrder(t *testing.T) {
+	var sent []string
+	server := listingServer(t, noPaths, &sent)
+	_, stderr, exit := runCommand(t, []string{"ls", "work:", "--endpoint", server.URL, "--fields", "name,size"})
+	want := `error: unknown field "name"; the fields are display_name, kind, file_count, size_bytes, ` +
+		"last_modified_at, registered_at, allocated_bytes, issue, path, unsized_files, unmeasured_entries\n" +
+		"  see: varve ls --help\n"
+	if exit != 2 || stderr != want {
+		t.Errorf("exit %d, stderr %q, want 2 and %q", exit, stderr, want)
+	}
+}
+
 func TestLsProjectedContentsPathIsSafeForTerminal(t *testing.T) {
 	const typed = "s3://fixture-bucket/key/"
 	const entries = `{"items":[{"display_name":"why","path":"key/why\t\u202E","kind":"object"}],"next_cursor":null,"total":1,"listing":{"source":"inventory","coverage":"full","observed_at":"2026-11-24T03:10:00Z"}}`

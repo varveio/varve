@@ -73,7 +73,7 @@ const statusCodes: Record<number, ErrorBody["code"]> = {
   401: "UNAUTHORIZED",
   403: "FORBIDDEN",
   404: "NOT_FOUND",
-  499: "CANCELLED",
+  499: "CANCELED",
   501: "NOT_IMPLEMENTED",
   502: "UNAVAILABLE",
   503: "UNAVAILABLE",
@@ -196,7 +196,7 @@ async function send<T>(url: string, init: { method?: string; headers?: Record<st
   try {
     response = await fetch(withBase(url), { ...init, headers: { accept: "application/json", ...init.headers, ...sessionHeader() }, signal });
   } catch {
-    if (signal?.aborted) throw failure("CANCELLED", "The request was cancelled", null);
+    if (signal?.aborted) throw failure("CANCELED", "The request was canceled", null);
     reportConnection("offline");
     throw failure("UNAVAILABLE", "The Varve API could not be reached", null);
   }
@@ -206,7 +206,7 @@ async function send<T>(url: string, init: { method?: string; headers?: Record<st
     answer = await response.json();
   } catch {
     // A cancellation while the body is read is still a cancellation.
-    if (signal?.aborted) throw failure("CANCELLED", "The request was cancelled", null);
+    if (signal?.aborted) throw failure("CANCELED", "The request was canceled", null);
     answer = undefined;
   }
   const refused = response.ok ? undefined : response.status === 429 ? tooManyRequests(response) : errorBody(answer, response.status);

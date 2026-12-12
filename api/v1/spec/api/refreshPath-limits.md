@@ -11,7 +11,7 @@ For a live Bucket read, follow [A Bucket's path](refreshPath-buckets.md).
 
 A live read has no time limit of its own. Neither the server nor a client adds one.
 It runs until it finishes, the request's `max_duration_seconds` or `max_entry_count` stops it, or the caller gives up.
-If the caller gives up, return `CANCELLED` and publish nothing.
+If the caller gives up, return `CANCELED` and publish nothing.
 Both limits belong to a live read. With source `inventory`, either limit is `INVALID_REQUEST`.
 
 ## Apply the entry limit

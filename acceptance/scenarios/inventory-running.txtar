@@ -1,7 +1,7 @@
 # A listing while it runs, and one whose process was lost. A storage being
 # listed is not listed twice: another request for a listing, and a refresh
 # of the root, join the one on its way, and the storage cannot be removed
-# meanwhile. A listing asked to stop ends cancelled; one whose process ended
+# meanwhile. A listing asked to stop ends canceled; one whose process ended
 # under it is interrupted, and resumed under the same ID as another attempt.
 # The folder of the inventory names each status it ends in.
 #
@@ -120,38 +120,38 @@ cp stdout got.json
 exec jq -c -f members.jq got.json --args slug inventory_id
 stdout '\A\["slow",null\]\n\z'
 
-# cancel answers at once, cancelling. The listing then ends cancelled, with
+# cancel answers at once, canceling. The listing then ends canceled, with
 # no result and no error, not in use, and not resumable. Waiting for it is
 # exit 1, since it did not complete, with the answer on standard output.
 varve inventory cancel $FIRST -o json
 cp stdout got.json
 exec jq -c -f members.jq got.json --args changed inventory.status inventory.finished_at inventory.result
-stdout '\A\[true,"cancelling",null,null\]\n\z'
+stdout '\A\[true,"canceling",null,null\]\n\z'
 exec jq -e '.inventory.cancel_requested_at | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z\\z")' got.json
 ! varve inventory show $FIRST --wait -o json
 status 1
 empty stderr
-cp stdout cancelled.json
-exec jq -c -f members.jq cancelled.json --args status attempt in_use resumable progress result error use_error
-stdout '\A\["cancelled",1,false,false,null,null,null,null\]\n\z'
-exec jq -e '(.finished_at | type) == "string" and (.cancel_requested_at | type) == "string" and .finished_at >= .cancel_requested_at' cancelled.json
+cp stdout canceled.json
+exec jq -c -f members.jq canceled.json --args status attempt in_use resumable progress result error use_error
+stdout '\A\["canceled",1,false,false,null,null,null,null\]\n\z'
+exec jq -e '(.finished_at | type) == "string" and (.cancel_requested_at | type) == "string" and .finished_at >= .cancel_requested_at' canceled.json
 varve inventory show $FIRST
-stdout '^Status: +cancelled$'
+stdout '^Status: +canceled$'
 stdout '^Stop requested:  [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC$'
 
 # A second cancel changes nothing.
 varve inventory cancel $FIRST -o json
 cp stdout got.json
-exec jq -S . cancelled.json
+exec jq -S . canceled.json
 cp stdout before.json
 exec jq -e -S 'select(.changed == false) | .inventory' got.json
 cmp stdout before.json
 
 # Its folder is registered now that it has ended, and says how.
-varve find --include-varve --tag varve.inventory_status=cancelled -o json
+varve find --include-varve --tag varve.inventory_status=canceled -o json
 cp stdout got.json
 exec jq -S --slurpfile place place.json --arg view found -f views.jq got.json
-cmp stdout want/cancelled.json
+cmp stdout want/canceled.json
 exec jq -e --arg id $FIRST '.items[0].attributes["varve.inventory_id"] == $id' got.json
 
 # Nothing is listed any more: the storage is refused for what it has.
@@ -186,7 +186,7 @@ stdout '\A\["STORAGE_NOT_EMPTY",0,2\]\n\z'
 # The inventory is interrupted, and can be resumed. Newest first.
 varve inventory list slow -o json
 cp stdout list.json
-exec jq -e --arg id $FIRST '.total == 2 and (.items | map([.status, .resumable, .attempt, .in_use])) == [["interrupted", true, 1, false], ["cancelled", false, 1, false]] and .items[1].id == $id' list.json
+exec jq -e --arg id $FIRST '.total == 2 and (.items | map([.status, .resumable, .attempt, .in_use])) == [["interrupted", true, 1, false], ["canceled", false, 1, false]] and .items[1].id == $id' list.json
 exec jq -c -f members.jq list.json --args items.0.progress items.0.result items.0.error items.0.cancel_requested_at
 stdout '\A\[null,null,null,null\]\n\z'
 exec jq -e '.items[0].finished_at | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z\\z")' list.json
@@ -230,7 +230,7 @@ stdin stdout
 exec jq -e --arg id $SECOND '.total == 1 and (.items | map(.attributes["varve.inventory_id"] == $id)) == [true] and (.items | map(.tags["varve.in_use"])) == ["false"]'
 varve inventory list slow -o json
 stdin stdout
-exec jq -e '.total == 2 and (.items | map([.status, .attempt])) == [["failed", 2], ["cancelled", 1]]'
+exec jq -e '.total == 2 and (.items | map([.status, .attempt])) == [["failed", 2], ["canceled", 1]]'
 
 -- flag --
 -- lab/data/a.txt --
@@ -340,7 +340,7 @@ signal.signal(signal.SIGINT, lambda *args: os._exit(0))
 server = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Provider)
 server.daemon_threads = True
 server.serve_forever()
--- want/cancelled.json --
+-- want/canceled.json --
 {
   "items": [
     {
@@ -361,7 +361,7 @@ server.serve_forever()
         "varve.inventory_status": {
           "inherited": false,
           "inherited_from": null,
-          "value": "cancelled"
+          "value": "canceled"
         },
         "varve.protocol": {
           "inherited": true,
@@ -387,7 +387,7 @@ server.serve_forever()
       "path": "HOME/inventories/BK/INV",
       "tags": {
         "varve.in_use": "false",
-        "varve.inventory_status": "cancelled"
+        "varve.inventory_status": "canceled"
       }
     }
   ],

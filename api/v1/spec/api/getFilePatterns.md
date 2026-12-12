@@ -246,7 +246,7 @@ If the 30-second inventory deadline expires before the answer is ready, return `
 | `limit_seconds` | 30 |
 | `entries_read` | Distinct entries read under the path by the deadline, a lower bound. Count each once across both passes. Include directories, links and additional file names on a Filesystem. |
 
-A caller that gives up first is answered `CANCELLED`, as for any operation.
+A caller that gives up first is answered `CANCELED`, as for any operation.
 
 ## How much it reads
 

@@ -23,7 +23,7 @@ import (
 // shown: result only when completed, use_error only when completed and
 // not in use, error only when failed, finished_at exactly when ended,
 // attempt_started_at never while pending, progress only while running or
-// cancelling. A row that lacks what its status requires, or that breaks a
+// canceling. A row that lacks what its status requires, or that breaks a
 // rule of the contract the schema does not hold (checkInventoryRow), is
 // not shown at all: it is an INTERNAL failure, never a partial or invalid
 // inventory. home is the record's home, which holds the folder of a

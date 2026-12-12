@@ -110,7 +110,7 @@ func connectTo(t *testing.T, home service.Home, remote bool) cli.Connect {
 		t.Fatal(err)
 	}
 
-	return func(context.Context) (*apiv1.ClientWithResponses, func() error, error) {
+	return func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		return client, func() error { return nil }, nil
 	}
 }

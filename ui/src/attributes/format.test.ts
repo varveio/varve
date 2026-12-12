@@ -40,6 +40,13 @@ it("links only web URLs out, and storage URLs and places only where the resolver
   expect(formatAttribute("nextflow.run-name", "sigma/run", resolver).href).toBeUndefined();
 });
 
+it("leaves a value with a scheme Varve does not place as text, under any key", () => {
+  const resolver = { storageURL: () => undefined, path: (value: string) => `/s/lake/${value}` };
+  for (const [key, value] of [["x.s3a-path", "s3a://example-runs/run1/"], ["x.fileuri-path", "file:///var/log/spark/x.log"], ["x.hdfs-file", "hdfs://nn/logs/x.log"], ["x.archive-dir", "ftp://example.org/archive/"]]) {
+    expect(formatAttribute(key, value, resolver)).toEqual({ text: value, title: undefined, numeric: false });
+  }
+});
+
 it("heads a path with the storage's chosen keys it carries, else its status, durations, hours, sizes and places", () => {
   const attributes = { "nextflow.latest-status": "succeeded", "nextflow.duration-s": 1, "nextflow.cpu-hours": 2, "nextflow.work-dir": "s3://b/w", "nextflow.run-name": "x", "ui.header-attributes": "[]", "task.peak-rss-bytes": 3 };
 

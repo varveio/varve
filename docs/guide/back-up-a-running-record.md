@@ -39,7 +39,7 @@ record and counts listings that are waiting, running or stopping.
 
 <!-- example: continue -->
 ```console
-$ result=$( (unset VARVE_ENDPOINT; varve inventory list --all --status pending --status running --status cancelling -o json) ) && \
+$ result=$( (unset VARVE_ENDPOINT; varve inventory list --all --status pending --status running --status canceling -o json) ) && \
   printf '%s\n' "$result" | jq '.items | length'
 0
 ```

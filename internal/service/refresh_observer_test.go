@@ -17,7 +17,7 @@ import (
 	"github.com/varveio/varve/internal/testtemp"
 )
 
-func TestRefreshObserverResolverRejectsInvalidUnsupportedAndCancelledBindings(t *testing.T) {
+func TestRefreshObserverResolverRejectsInvalidUnsupportedAndCanceledBindings(t *testing.T) {
 	locator := testtemp.NewDisk(t).Address
 	resolver := newRefreshObserverResolver("test", nil)
 	if _, err := resolver.Resolve(context.Background(), extid.StorageID{}, storage.RefreshBinding{}); err == nil {
@@ -50,7 +50,7 @@ func TestRefreshObserverResolverRejectsInvalidUnsupportedAndCancelledBindings(t 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := resolver.Resolve(ctx, filesystemID, filesystem); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled resolve error = %v", err)
+		t.Fatalf("canceled resolve error = %v", err)
 	}
 }
 

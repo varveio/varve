@@ -309,7 +309,7 @@ func TestBucketChildrenSourcePropagatesCancellation(t *testing.T) {
 	cancel()
 	_, err := newListingSource(nil).ListBucketChildren(ctx, testBucketRecord(), storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled children = %v", err)
+		t.Fatalf("canceled children = %v", err)
 	}
 }
 

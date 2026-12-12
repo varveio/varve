@@ -754,7 +754,7 @@ The [HTTP error table](../../api/v1/openapi/components/schemas/ErrorCode.yaml) g
 | `FILE_PATTERNS_TIME_LIMIT` | 422 |
 | `FILE_PATTERNS_ROW_LIMIT` | 422 |
 | `LISTING_FAILED` | none |
-| `CANCELLED` | 499 |
+| `CANCELED` | 499 |
 | `INTERNAL` | 500 |
 | `NOT_IMPLEMENTED` | 501 |
 | `UNAVAILABLE` | 503 |

@@ -160,6 +160,24 @@ Order rows with the same tags by their names.
 
 Follow the [sort rules](#sort-the-contents) and send the word as `sort`: [`EntrySort`](../../api/schemas/EntrySort.md) takes the words `--sort` takes.
 
+## The KIND column
+
+Print `kind` as the answer has it, but for a folder marker of kind `object`, whose KIND is `marker` in `table` and `wide`.
+A folder marker is an object whose key, `path` or else `raw_key`, ends in `/` and whose `entry.size_bytes` is 0.
+Tools that write to a Bucket leave one to stand for a folder. TSV and JSON give `kind` as the answer has it.
+
+## Report folder markers
+
+FILES counts a folder marker as the object it is.
+With `table` and `wide`, count the rows whose own key is a folder marker: one of kind `object`, and an `object_and_prefix` with a `subtree`.
+When FILES is shown and the count N is above 0, print `note: N folder markers listed here are counted in FILES`. For one, use `1 folder marker` and `is`.
+A row's FILES can count folder markers below it, which the page does not show: [`du`](du.md#report-folder-markers-counted-as-files) counts them.
+
+The inventory in use lists no row under a Bucket key prefix other than the root only when an object has that key and no key is under it ([`listEntries`](../../api/listEntries.md#a-path-the-inventory-does-not-have)).
+For such an answer with `coverage` `full`, print `note: slug:path is an object with no key under it`.
+Give the step `to see it in its folder: varve ls ` and the key prefix above as a TARGET.
+`tsv` and JSON print neither note.
+
 ## The FILES column
 
 Use the [file-count mapping](../output-columns.md#tsv) in both table and TSV: one for a file or object, otherwise subtree.file_count.

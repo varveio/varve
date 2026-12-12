@@ -13,7 +13,7 @@ The first receipt line reports that distinction. With `-o json`, read `changed`.
 | Returned state | First line |
 |---|---|
 | `changed` is true | `Requested stop of ID` |
-| Unchanged and `cancelling` | `ID is stopping already; nothing changed` |
+| Unchanged and `canceling` | `ID is stopping already; nothing changed` |
 | Unchanged and ended | `ID is not active; nothing changed` |
 
 The exit code is 0 in each case.

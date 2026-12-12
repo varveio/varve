@@ -134,7 +134,7 @@ func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.Stora
 // limit ends are all three. A read that fails of itself as the limit ends,
 // here a listing the source refuses as unreadable, is answered by that
 // failure, INVENTORY_NOT_USABLE. A caller that gives up while the read
-// is held is answered CANCELLED, as before the limit, even when the read
+// is held is answered CANCELED, as before the limit, even when the read
 // then fails of itself.
 func TestSummaryTimeLimit(t *testing.T) {
 	limit := filePatternsLimit
@@ -233,8 +233,8 @@ func TestSummaryTimeLimit(t *testing.T) {
 				if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 					t.Fatalf("answer %d %s: %v", response.Code, response.Body, err)
 				}
-				if response.Code != 499 || body.Error.Code != string(apierr.CodeCancelled) {
-					t.Fatalf("answer %d %s, want 499 CANCELLED", response.Code, response.Body)
+				if response.Code != 499 || body.Error.Code != string(apierr.CodeCanceled) {
+					t.Fatalf("answer %d %s, want 499 CANCELED", response.Code, response.Body)
 				}
 			})
 		}

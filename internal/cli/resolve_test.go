@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -145,8 +146,10 @@ func TestShowPrintsKeyWithAtSign(t *testing.T) {
 	if got.exit != 1 {
 		t.Errorf("show = %+v, want exit 1", got)
 	}
-	if sent := stand.queries("GET /api/v1/storage/" + id + "/path"); len(sent) != 2 || sent[0] != "path=DEMO_TOKEN%40part" || sent[1] != "path=" {
-		t.Errorf("sent queries %q, want the key exactly followed by the root", sent)
+	// The key is not registered, so show asks for its folder, then for the
+	// root that the refusal names.
+	if sent := stand.queries("GET /api/v1/storage/" + id + "/path"); !slices.Equal(sent, []string{"path=DEMO_TOKEN%40part", "path=DEMO_TOKEN%40part%2F", "path="}) {
+		t.Errorf("sent queries %q, want the key exactly, its folder, then the root", sent)
 	}
 }
 

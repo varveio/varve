@@ -64,6 +64,7 @@ Keep the copy only after all of the commands succeed.
 
 Open the copy locally and list the inventories you expected to save.
 The check reads the copied record and leaves the original alone.
+Check it with the release that wrote it: a newer release upgrades the copy, and the earlier one cannot open it after that.
 
 <!-- example: continue -->
 ```console

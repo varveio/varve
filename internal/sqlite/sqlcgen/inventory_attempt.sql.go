@@ -45,7 +45,7 @@ func (q *Queries) GetListingAttemptState(ctx context.Context, arg GetListingAtte
 const requestListingCancel = `-- name: RequestListingCancel :execrows
 UPDATE inventories
 SET
-  status = 'cancelling',
+  status = 'canceling',
   engine_phase = CASE WHEN status = 'pending' THEN NULL ELSE engine_phase END,
   cancel_requested_at = ?1
 WHERE id = ?2
@@ -59,7 +59,7 @@ type RequestListingCancelParams struct {
 }
 
 // A pending or running managed inventory is asked to stop: it becomes
-// cancelling, with the time of the first request, which a later request
+// canceling, with the time of the first request, which a later request
 // never moves.
 func (q *Queries) RequestListingCancel(ctx context.Context, arg RequestListingCancelParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, requestListingCancel, arg.CancelRequestedAt, arg.ID)

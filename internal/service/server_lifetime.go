@@ -52,6 +52,12 @@ func OpenServer(ctx context.Context, home Home, version string, logger *slog.Log
 	}, nil
 }
 
+// Upgraded reports the schema versions the open upgraded the record
+// between, as sqlite.Store.Upgraded does.
+func (selected *Server) Upgraded() (from, to int64, ok bool) {
+	return selected.backend.Store.Upgraded()
+}
+
 // Handler is the v1 API over the record, logging to the default logger
 // (NewServerHandler).
 func (selected *Server) Handler() http.Handler {
@@ -61,7 +67,7 @@ func (selected *Server) Handler() http.Handler {
 // Run calls serve with the handler and returns what it returns. Varve's
 // own folders are registered in the background meanwhile, so serving
 // never waits for them. Once serve returns, that registration is
-// cancelled, and Run returns only after it has returned, so the record
+// canceled, and Run returns only after it has returned, so the record
 // Close closes has no writer of them left.
 func (selected *Server) Run(ctx context.Context, serve func(context.Context, http.Handler) error) error {
 	stop := startOwnFolders(ctx, selected.registerOwnFolders)
@@ -84,7 +90,7 @@ func (selected *Server) Close() error {
 }
 
 // startOwnFolders runs register in the background under its own
-// cancellable context. stop cancels it and returns once it has returned.
+// cancelable context. stop cancels it and returns once it has returned.
 func startOwnFolders(ctx context.Context, register func(context.Context)) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})

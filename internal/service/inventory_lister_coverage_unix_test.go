@@ -57,7 +57,7 @@ func listOnce(t *testing.T, record *listerRecord) map[string]any {
 	}
 
 	id := answer["inventory"].(map[string]any)["id"].(string)
-	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "cancelled")
+	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
 	if ended["status"] != "completed" || ended["result"] == nil {
 		t.Fatalf("ended = %v", ended)
 	}

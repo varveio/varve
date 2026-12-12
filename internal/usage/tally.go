@@ -231,6 +231,10 @@ type tally struct {
 	next     folderTally
 	deeper   folderTally
 
+	// scopedMarkers and totalMarkers count the folder markers
+	// (FolderMarker) among the objects of scoped and of total.
+	scopedMarkers, totalMarkers int64
+
 	sizes    [len(sizeLabels)]Measure
 	ages     [len(ageLabels)]Measure
 	modified modifiedCounts
@@ -449,8 +453,12 @@ func (counts *tally) add(item object) {
 	rest := item.key[len(counts.plan.scope):]
 	child, isChild := childName(rest)
 	counts.shape.observe(child, isChild)
+	marker := FolderMarker(item.key, item.size)
 	if counts.first(item, figureScoped, nil) {
 		counts.scoped.merge(item.measure(1))
+		if marker {
+			counts.scopedMarkers++
+		}
 	}
 	if !counts.passes(item, leaf, slot) {
 		return
@@ -463,6 +471,9 @@ func (counts *tally) add(item object) {
 	class := counts.classes.of(item.class)
 	if counts.first(item, figureTotal, nil) {
 		counts.total.merge(item.measure(1))
+		if marker {
+			counts.totalMarkers++
+		}
 		if item.size != unknownLength && parts.has(PartSizes) {
 			counts.sizes[sizeBand(item.size)].merge(item.measure(1))
 		}
@@ -672,6 +683,8 @@ func (counts *tally) merge(other *tally) {
 	counts.uncountedEntries += other.uncountedEntries
 	counts.scoped.merge(other.scoped)
 	counts.total.merge(other.total)
+	counts.scopedMarkers += other.scopedMarkers
+	counts.totalMarkers += other.totalMarkers
 	counts.nonFiles.merge(other.nonFiles)
 	counts.direct.merge(other.direct)
 
@@ -740,6 +753,8 @@ func (counts *tally) result(request Request, scope string) Result {
 		Scope:         scope,
 		Scoped:        counts.scoped,
 		Total:         counts.total,
+		ScopedMarkers: counts.scopedMarkers,
+		TotalMarkers:  counts.totalMarkers,
 		NonFiles:      counts.nonFiles,
 		Direct:        counts.direct,
 		DirectClasses: counts.classes.groups(counts.directClasses),

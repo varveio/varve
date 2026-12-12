@@ -28,7 +28,7 @@ SELECT
 FROM inventories
 WHERE inventories.ownership = 'managed'
   AND inventories.location IS NULL
-  AND inventories.status IN ('completed', 'failed', 'cancelled', 'interrupted')
+  AND inventories.status IN ('completed', 'failed', 'canceled', 'interrupted')
 ORDER BY
   inventories.storage_pk,
   inventories.inventory_pk;
@@ -45,7 +45,7 @@ DELETE FROM inventories
 WHERE inventories.storage_pk = sqlc.arg(storage_pk)
   AND inventories.ownership = 'managed'
   AND inventories.location IS NULL
-  AND inventories.status IN ('completed', 'failed', 'cancelled', 'interrupted')
+  AND inventories.status IN ('completed', 'failed', 'canceled', 'interrupted')
   AND inventories.scope_prefix IS sqlc.narg(scope_prefix)
   AND inventories.id <> sqlc.arg(completed_id)
   AND NOT EXISTS (

@@ -505,9 +505,9 @@ func TestFirstObservationOfAnUnreachableFilesystem(t *testing.T) {
 	}
 }
 
-// TestDeadlineIsCancelled serves a request whose deadline has passed. The
+// TestDeadlineIsCanceled serves a request whose deadline has passed. The
 // generated client refuses to send one, so the handler is called directly.
-func TestDeadlineIsCancelled(t *testing.T) {
+func TestDeadlineIsCanceled(t *testing.T) {
 	handler := responsecheck.Handler(t, NewHandler(newTestRecord(t).backend))
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
@@ -516,7 +516,7 @@ func TestDeadlineIsCancelled(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
 	var envelope apiv1.Error
-	if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil || w.Code != 499 || envelope.Error.Code != apiv1.ErrorCode(apierr.CodeCancelled) {
+	if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil || w.Code != 499 || envelope.Error.Code != apiv1.ErrorCode(apierr.CodeCanceled) {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
 }

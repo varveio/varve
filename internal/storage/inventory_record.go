@@ -18,18 +18,18 @@ type InventoryStatus string
 const (
 	InventoryPending     InventoryStatus = "pending"
 	InventoryRunning     InventoryStatus = "running"
-	InventoryCancelling  InventoryStatus = "cancelling"
+	InventoryCanceling   InventoryStatus = "canceling"
 	InventoryCompleted   InventoryStatus = "completed"
 	InventoryFailed      InventoryStatus = "failed"
-	InventoryCancelled   InventoryStatus = "cancelled"
+	InventoryCanceled    InventoryStatus = "canceled"
 	InventoryInterrupted InventoryStatus = "interrupted"
 )
 
 // Valid reports whether status is one of the seven.
 func (status InventoryStatus) Valid() bool {
 	switch status {
-	case InventoryPending, InventoryRunning, InventoryCancelling,
-		InventoryCompleted, InventoryFailed, InventoryCancelled, InventoryInterrupted:
+	case InventoryPending, InventoryRunning, InventoryCanceling,
+		InventoryCompleted, InventoryFailed, InventoryCanceled, InventoryInterrupted:
 		return true
 	}
 	return false
@@ -37,12 +37,12 @@ func (status InventoryStatus) Valid() bool {
 
 // Active reports whether the storage is being listed in this status.
 func (status InventoryStatus) Active() bool {
-	return status == InventoryPending || status == InventoryRunning || status == InventoryCancelling
+	return status == InventoryPending || status == InventoryRunning || status == InventoryCanceling
 }
 
 // Listing reports whether the lister reports progress in this status.
 func (status InventoryStatus) Listing() bool {
-	return status == InventoryRunning || status == InventoryCancelling
+	return status == InventoryRunning || status == InventoryCanceling
 }
 
 // InterruptionReason records why a managed inventory attempt stopped.

@@ -81,7 +81,7 @@ func TestAResumeWithNoCheckpointListsAnewOverWhatTheRunLeft(t *testing.T) {
 	if resumed["id"] != id || resumed["attempt"] != 2.0 {
 		t.Fatalf("resumeInventory = %d %v", status, resumed)
 	}
-	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "cancelled")
+	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
 	if ended["status"] != "completed" || ended["location"] != folder {
 		t.Fatalf("the resumed listing reads %v", ended)
 	}
@@ -201,7 +201,7 @@ func TestAResumeKeepsAFileTheListerDidNotWrite(t *testing.T) {
 	if status, resumed := record.attempt(t, id, "resume"); status != http.StatusOK {
 		t.Fatalf("resumeInventory = %d %v", status, resumed)
 	}
-	if ended := record.waitFor(t, id, "completed", "failed", "interrupted", "cancelled"); ended["status"] != "failed" {
+	if ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "failed" {
 		t.Fatalf("the resumed listing reads %v", ended)
 	}
 	requireFiles(t, folder, left...)
@@ -231,7 +231,7 @@ func TestAResumeKeepsASymbolicLinkAtAPartName(t *testing.T) {
 	if status, resumed := record.attempt(t, id, "resume"); status != http.StatusOK {
 		t.Fatalf("resumeInventory = %d %v", status, resumed)
 	}
-	if ended := record.waitFor(t, id, "completed", "failed", "interrupted", "cancelled"); ended["status"] != "failed" {
+	if ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "failed" {
 		t.Fatalf("the resumed listing reads %v", ended)
 	}
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {

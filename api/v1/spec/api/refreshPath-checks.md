@@ -19,7 +19,7 @@ The first check that fails decides the answer.
    For every other path without a named listing, use [Live or the inventory](schemas/Storage.md#live_listing).
    When a non-root request names its listing, use the four checks of [A listing named](refreshPath-named-listing.md#a-listing-named) instead.
 6. **Expected inventory.** Check `expected_inventory_id` (`INVENTORY_CONFLICT`).
-7. **Read and coverage.** Check the read itself. This list does not order its outcomes; the [Bucket lister refusals](refreshPath-buckets.md#what-the-lister-does-not-read) say which come before the provider is asked. It can fail with `STORAGE_UNREACHABLE` or `CANCELLED`.
+7. **Read and coverage.** Check the read itself. This list does not order its outcomes; the [Bucket lister refusals](refreshPath-buckets.md#what-the-lister-does-not-read) say which come before the provider is asked. It can fail with `STORAGE_UNREACHABLE` or `CANCELED`.
    Apply the [Bucket lister refusals](refreshPath-buckets.md#what-the-lister-does-not-read) for `STORAGE_NOT_LISTABLE`.
    They cover an Azure container the lister does not walk, an S3 directory bucket and a Bucket the server has no lister for.
    A listing that cannot be opened as recorded gives `INVENTORY_NOT_USABLE`.

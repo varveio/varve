@@ -25,6 +25,7 @@ export function rootUsage(
     estimated_storage_cost: null,
     classes: [],
     subtree: totals,
+    folder_markers: 0,
     direct: directFiles(totals),
     children: [],
     registered: [],

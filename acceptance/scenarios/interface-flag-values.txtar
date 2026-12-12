@@ -77,7 +77,7 @@ error: --max-duration needs DURATION, got "soon"
 error: unknown flag --min-allocated
   see: varve find --help
 -- want/unknown-field.txt --
-error: unknown field "bytes"
+error: unknown field "bytes"; the fields are display_name, kind, file_count, size_bytes, last_modified_at, registered_at, allocated_bytes, issue, path, unsized_files, unmeasured_entries
   see: varve ls --help
 -- want/flag-not-a-word.txt --
 error: --sort needs name, kind, size, on_disk, file_size, files, modified, registered, issue or tags, got "allocated"

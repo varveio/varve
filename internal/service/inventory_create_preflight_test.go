@@ -234,7 +234,7 @@ func TestCreateInventoryListsTheRootItChecked(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			ended := record.waitFor(t, created["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "cancelled")
+			ended := record.waitFor(t, created["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
 			if ended["in_use"] != true {
 				return
 			}
@@ -296,7 +296,7 @@ func TestCreateInventoryListsTheMarkedVolumeItChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ended := record.waitFor(t, created["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "cancelled")
+	ended := record.waitFor(t, created["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
 	if ended["in_use"] == true {
 		t.Fatalf("the inventory in use lists the folder left at work's path, without the marker the record expects: %v", ended)
 	}

@@ -54,10 +54,10 @@ func TestAListingWhoseProcessWasKilledWhileTheProviderHangsIsNotActive(t *testin
 		t.Fatalf("createInventory after the kill = %d %v", status, answer)
 	}
 	newer := answer["inventory"].(map[string]any)["id"].(string)
-	if status, cancelling := other.attempt(t, newer, "cancel"); status != http.StatusOK {
-		t.Fatalf("cancelInventory of the new listing = %d %v", status, cancelling)
+	if status, canceling := other.attempt(t, newer, "cancel"); status != http.StatusOK {
+		t.Fatalf("cancelInventory of the new listing = %d %v", status, canceling)
 	}
-	other.waitFor(t, newer, "cancelled")
+	other.waitFor(t, newer, "canceled")
 	status, refused := other.serve(http.MethodDelete, "/api/v1/storage/slow", "")
 	wantError(t, "deleteStorage after the kill", status, refused, http.StatusConflict, "STORAGE_NOT_EMPTY", map[string]any{"inventory_count": 2.0})
 }
@@ -125,7 +125,7 @@ func unblockPipe(t *testing.T, path string) {
 // SIGTERM. The lister holds the owner lock while it lives, and exits once
 // the stop allowance has passed after its carrier ended. A cancel asked
 // for through another record meanwhile, which no process is left to read,
-// is then settled: the inventory ends cancelled.
+// is then settled: the inventory ends canceled.
 func TestAListerWhoseCarrierWasKilledExitsWithinTheAllowance(t *testing.T) {
 	home, work := closedListerRecord(t)
 
@@ -145,13 +145,13 @@ func TestAListerWhoseCarrierWasKilledExitsWithinTheAllowance(t *testing.T) {
 
 	other := openListerRecord(t, home, work)
 	status, answer := other.attempt(t, id, "cancel")
-	cancelling := inventoryFromChange(t, status, answer, true)
-	if cancelling["status"] != "cancelling" {
-		t.Fatalf("cancelInventory with the carrier dead and its lister alive = %d %v", status, cancelling)
+	canceling := inventoryFromChange(t, status, answer, true)
+	if canceling["status"] != "canceling" {
+		t.Fatalf("cancelInventory with the carrier dead and its lister alive = %d %v", status, canceling)
 	}
 	storageID := other.inventory(t, id)["storage_id"].(string)
 	waitUnheld(t, filepath.Join(home.InventoriesDirectory(), storageID, id+".owner"))
-	if ended := other.inventory(t, id); ended["status"] != "cancelled" {
+	if ended := other.inventory(t, id); ended["status"] != "canceled" {
 		t.Fatalf("once the lister has exited, the listing reads %v", ended)
 	}
 }

@@ -512,7 +512,7 @@ func missingPath() error {
 
 // logListing records one inventory-backed contents page: its outcome class,
 // the open inventory's instance number and its duration. It records no key,
-// prefix, location, pin or error text. Successful and cancelled pages log
+// prefix, location, pin or error text. Successful and canceled pages log
 // at Debug and failures at Warn.
 func (browser *inventoryBrowser) logListing(ctx context.Context, opened openInventory, outcome listingOutcomeClass, duration time.Duration) {
 	if browser == nil || browser.logger == nil {
