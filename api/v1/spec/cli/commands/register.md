@@ -80,6 +80,8 @@ After the other lines, print `nothing is at that path now` on standard error.
 The path is registered and the exit code stays 0.
 Both `edit` and `tag` print the note when they register such a path.
 
+A Bucket path typed without its final slash has [its own note](../targets-forms.md#a-bucket-path-without-its-final-slash) when the command registers the key without having found it.
+
 ## The batch receipt
 
 With -f, print one line per item. Write its `status`, one space and the path as a TARGET.

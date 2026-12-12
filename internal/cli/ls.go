@@ -83,11 +83,17 @@ func (a *app) newLs() *cobra.Command {
 				return err
 			}
 			if flags.refresh {
-				if err := s.refreshBeforeRead(ctx, at, word); err != nil {
+				if at, word, err = s.refreshTargetBeforeRead(ctx, at, word); err != nil {
 					return err
 				}
 			}
-			return s.listEntries(ctx, at, word, flags, projection)
+			err = s.listEntries(ctx, at, word, flags, projection)
+			if notInInventory(err) {
+				if folder, held, _ := s.heldFolder(ctx, at, true); held {
+					return s.listEntries(ctx, s.useFolder(folder), word+"/", flags, projection)
+				}
+			}
+			return err
 		})
 	}
 

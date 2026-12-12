@@ -50,16 +50,20 @@ func (a *app) newSummary() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if live.refresh {
-				if err := s.refreshBeforeRead(ctx, at, args[0]); err != nil {
-					return err
-				}
-			}
 			word := target.word
 			// A mapped local path loses the trailing slash during resolution.
 			// Use its mapped Bucket address to retain the literal key prefix.
 			if target.form == formHeadRest && word != target.head+":"+target.tail {
 				word = target.head + ":" + target.tail
+			}
+			if live.refresh {
+				typedPath := at.path
+				if at, target.word, err = s.refreshTargetBeforeRead(ctx, at, target.word); err != nil {
+					return err
+				}
+				if at.path != typedPath {
+					word += "/"
+				}
 			}
 			source, budget, err := live.params(at, s.noInventoryLive(ctx, at))
 			if err != nil {
@@ -71,6 +75,12 @@ func (a *app) newSummary() *cobra.Command {
 				params.Anonymous = new(true)
 			}
 			response, err := s.readLayouts(readCtx, at, params)
+			if source == nil && isCode(err, apierr.CodeInvalidPath) {
+				if folder, held, _ := s.heldFolder(readCtx, at, false); held {
+					at, params.Path, word, target.word = s.useFolder(folder), &folder.path, word+"/", target.word+"/"
+					response, err = s.readLayouts(readCtx, at, params)
+				}
+			}
 			readDuration := done()
 			if source != nil && !live.anonymous && (err == nil || liveReadFailed(err)) {
 				s.noteCredentialedUse(at.storage)

@@ -68,6 +68,7 @@ func (a *app) newDu() *cobra.Command {
 		}
 
 		return a.run(command, refreshReadAccess(live.refresh), 0, func(ctx context.Context, s *session) error {
+			word := args[0]
 			at, err := s.resolveBucketRead(ctx, typed, live.anonymous, live.region)
 			if err != nil {
 				return err
@@ -83,7 +84,7 @@ func (a *app) newDu() *cobra.Command {
 				return mistake("--tag needs recorded storage")
 			}
 			if live.refresh {
-				if err := s.refreshBeforeRead(ctx, at, args[0]); err != nil {
+				if at, word, err = s.refreshTargetBeforeRead(ctx, at, word); err != nil {
 					return err
 				}
 			}
@@ -101,6 +102,12 @@ func (a *app) newDu() *cobra.Command {
 			}
 			readCtx, done := s.liveReadContext(ctx, at, params.Source != nil, readLimit)
 			response, err := s.duUsage(readCtx, at, params)
+			if err == nil && params.Source == nil && response.JSON200.Kind == nil && response.JSON200.Coverage == apiv1.CoverageFull {
+				if folder, held, _ := s.heldFolder(readCtx, at, true); held {
+					at, params.Path, word = s.useFolder(folder), &folder.path, word+"/"
+					response, err = s.duUsage(readCtx, at, params)
+				}
+			}
 			readDuration := done()
 			if params.Source != nil && !live.anonymous && (err == nil || liveReadFailed(err)) {
 				s.noteCredentialedUse(at.storage)
@@ -109,10 +116,10 @@ func (a *app) newDu() *cobra.Command {
 				return ctx.Err()
 			}
 			if err != nil {
-				return s.liveReadRefusal(at, args[0], err)
+				return s.liveReadRefusal(at, word, err)
 			}
 			usage := *response.JSON200
-			if err := s.checkRefreshedInventory(at, usage.InventoryID, args[0]); err != nil {
+			if err := s.checkRefreshedInventory(at, usage.InventoryID, word); err != nil {
 				return err
 			}
 			refusal := duRefusal(at, usage, a.format == formatTSV)
@@ -131,7 +138,7 @@ func (a *app) newDu() *cobra.Command {
 			var measured func()
 			var stale func()
 			if refusal == nil && params.Source == nil {
-				stale = s.inventoryAgeNote(ctx, at, args[0], now.Sub(usage.ObservedAt.Time))
+				stale = s.inventoryAgeNote(ctx, at, word, now.Sub(usage.ObservedAt.Time))
 			}
 			after := func() error {
 				if params.Source != nil {
