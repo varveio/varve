@@ -1,0 +1,280 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package usage
+
+import (
+	"bytes"
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/varveio/swath/reader/listing"
+)
+
+// Summarizer counts a Bucket inventory's objects by key prefix without
+// handing each one on: swath's Page and Summarize over the same listing a
+// Run's Objects scan.
+type Summarizer interface {
+	Page(ctx context.Context, request listing.PageRequest) (listing.Page, error)
+	Summarize(ctx context.Context, targets []listing.Target, options listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error)
+}
+
+const (
+	// summaryPageEntries is how many entries one Page of the scope asks
+	// for while finding its children.
+	summaryPageEntries = 1024
+
+	// summaryEntryLimit bounds the entries directly in the scope, its
+	// children and its direct objects, that a summarized report reads
+	// one by one. A scope with more is scanned.
+	summaryEntryLimit = 16384
+)
+
+// summarizable reports whether a request reads nothing but the figures a
+// Bucket inventory's Summarize gives: no panel, filter, deeper tree,
+// collapse or Filesystem measure.
+func summarizable(run Run, request Request) bool {
+	return run.Summaries != nil && !request.FilesystemMeasures && !request.Components &&
+		request.Parts == 0 && request.Filter.IsEmpty() && !request.Largest &&
+		request.ChildDepth <= 1 && !request.CollapseSingleChild
+}
+
+// summarized computes request from Summarize's counts of the scope, each of
+// its children and each registered path instead of a scan, filling the
+// figures of a tally that the scan would have: the result is then put
+// together as a scanned one is (tally.result). ok is false, with no error,
+// when the counts cannot give the scan's figures: a scope with more than
+// summaryEntryLimit entries directly in it, or a sum that overflows.
+//
+// Summarize does not read keys, so a key the scan refuses (a NUL byte) is
+// counted, and a modification time outside the years 1 to 9999, which the
+// scan treats as unknown, dates its folder.
+func summarized(ctx context.Context, run Run, request Request, records *registry) (Result, bool, error) {
+	scope := []byte(request.Scope)
+	children, ok, err := summaryChildren(ctx, run.Summaries, scope)
+	if err != nil || !ok {
+		return Result{}, false, err
+	}
+
+	targets := summaryTargets{index: map[summaryTarget]int{}}
+	scopeAt := targets.add(listing.Target{Key: scope, Subtree: true})
+	childAt := make([]int, len(children))
+	for i, child := range children {
+		childAt[i] = targets.add(listing.Target{Key: child, Subtree: true})
+	}
+	ownerAt := make([]int, len(records.rows)+1)
+	for slot := 1; slot <= len(records.rows); slot++ {
+		ownerAt[slot] = targets.registration(records, slot, scope)
+	}
+
+	minimums := classBounds(request.ClassMinimums)
+	options := listing.SummaryOptions{
+		Kinds: []listing.Kind{listing.KindObject},
+		Split: listing.Split{StorageClass: true, SizeBounds: minimums},
+	}
+	summaries, _, err := run.Summaries.Summarize(ctx, targets.list, options)
+	if err != nil {
+		return Result{}, false, err
+	}
+
+	counts := newTally(newScanPlan(run, request, records, request.Scope))
+	measures := make([]classMeasures, len(summaries))
+	for i := range summaries {
+		if measures[i], ok = counts.classMeasures(summaries[i], minimums); !ok {
+			return Result{}, false, nil
+		}
+	}
+
+	whole := measures[scopeAt]
+	counts.scoped, counts.total = whole.total, whole.total
+	counts.totalClasses = whole.split
+	counts.direct, counts.directClasses = whole.total, slices.Clone(whole.split)
+	for i, child := range children {
+		at := childAt[i]
+		folder := &folderCounts{Measure: measures[at].total, classes: measures[at].split}
+		folder.exact = summaries[at].Self != nil
+		if newest := summaries[at].Newest; newest != nil {
+			folder.newest, folder.dated = newest.UnixMicro(), true
+		} else {
+			folder.undated = 1
+		}
+		counts.children.folders[string(child[len(scope):])] = folder
+		counts.direct.remove(folder.Measure)
+		counts.directClasses.remove(folder.classes)
+	}
+
+	// Each object has one owner slot, the nearest registered path at or
+	// above it, and a slot's objects are those under its own path and
+	// under none of its registered children's.
+	owners := counts.owners
+	owners[noRegistration] = whole.total
+	for slot := 1; slot <= len(records.rows); slot++ {
+		if ownerAt[slot] < 0 {
+			continue
+		}
+		inclusive := measures[ownerAt[slot]].total
+		owners[slot].merge(inclusive)
+		owners[records.ownerAbove(slot)].remove(inclusive)
+	}
+
+	return counts.result(request, request.Scope), true, nil
+}
+
+// summaryChildren pages the scope's level for its child prefixes, as
+// childName names them. ok is false when the level holds more than
+// summaryEntryLimit entries.
+func summaryChildren(ctx context.Context, summaries Summarizer, scope []byte) ([][]byte, bool, error) {
+	var children [][]byte
+	request := listing.PageRequest{Prefix: scope, Limit: summaryPageEntries}
+	for entries := 0; ; {
+		page, err := summaries.Page(ctx, request)
+		if err != nil {
+			return nil, false, err
+		}
+		if entries += len(page.Entries); entries > summaryEntryLimit {
+			return nil, false, nil
+		}
+		for _, entry := range page.Entries {
+			if entry.Kind == listing.KindPrefix {
+				children = append(children, bytes.Clone(entry.Key))
+			}
+		}
+		if page.Next == "" {
+			return children, true, nil
+		}
+		request.Token = page.Next
+	}
+}
+
+// summaryTargets is the targets of one Summarize call, each once.
+type summaryTargets struct {
+	list  []listing.Target
+	index map[summaryTarget]int
+}
+
+type summaryTarget struct {
+	key     string
+	subtree bool
+}
+
+// add returns target's index, adding it unless it is there.
+func (targets *summaryTargets) add(target listing.Target) int {
+	key := summaryTarget{key: string(target.Key), subtree: target.Subtree}
+	if at, ok := targets.index[key]; ok {
+		return at
+	}
+	targets.index[key] = len(targets.list)
+	targets.list = append(targets.list, target)
+
+	return len(targets.list) - 1
+}
+
+// registration adds the target that counts slot's objects in scope, its
+// registered path's, or the scope's own when the path is a folder above
+// it, and returns its index; -1 when the slot holds none of them.
+func (targets *summaryTargets) registration(records *registry, slot int, scope []byte) int {
+	path := records.rows[slot-1].Path
+	if records.slots[path] != slot {
+		return -1 // a repeated path: its last row is the one that owns
+	}
+	subtree := path == "" || strings.HasSuffix(path, "/")
+	switch {
+	case bytes.HasPrefix([]byte(path), scope):
+		return targets.add(listing.Target{Key: []byte(path), Subtree: subtree})
+	case subtree && bytes.HasPrefix(scope, []byte(path)):
+		return targets.add(listing.Target{Key: scope, Subtree: true})
+	}
+
+	return -1
+}
+
+// ownerAbove is the slot of the nearest registered path strictly above
+// slot's, by the rule slotOf assigns objects with: a mounted root's
+// objects are taken from it too, though no registration above governs it.
+func (records *registry) ownerAbove(slot int) int {
+	return records.nearestAbove(records.rows[slot-1].Path)
+}
+
+// classBounds returns the positive class minimums, ascending and each once:
+// the size bounds that tell an object below its class's minimum.
+func classBounds(minimums map[string]int64) []int64 {
+	var bounds []int64
+	for _, minimum := range minimums {
+		if minimum > 0 {
+			bounds = append(bounds, minimum)
+		}
+	}
+	slices.Sort(bounds)
+
+	return slices.Compact(bounds)
+}
+
+// classMeasures is one target's counts: its total, and its split by the
+// tally's storage classes.
+type classMeasures struct {
+	total Measure
+	split classSplit
+}
+
+// classMeasures converts a target's groups, split by storage class and by
+// the size bounds minimums, into the tally's figures: a class with no name
+// is the class "", as the scan counts it, and an object below its class's
+// minimum bills the minimum. ok is false when a sum overflowed.
+func (counts *tally) classMeasures(summary listing.TargetSummary, minimums []int64) (classMeasures, bool) {
+	var measures classMeasures
+	if summary.BytesOverflow {
+		return measures, false
+	}
+	measures.total = summaryMeasure(summary.Totals)
+	for _, group := range summary.Groups {
+		if group.BytesOverflow {
+			return measures, false
+		}
+		var name []byte
+		if group.StorageClass != nil {
+			name = []byte(*group.StorageClass)
+		}
+		class := counts.classes.of(name)
+		measures.split.grow(class.index + 1)
+		split := &measures.split[class.index]
+		measure := summaryMeasure(group.Totals)
+		split.Measure.merge(measure)
+		if group.SizeBand >= 0 && group.SizeBand < len(minimums) && minimums[group.SizeBand] <= class.minimum {
+			// Every size in the band is below the class's minimum, one
+			// of the bounds.
+			sized := measure.Objects - measure.Unsized
+			split.billable += class.minimum * sized
+			split.atMinimum += sized
+			continue
+		}
+		split.billable += measure.Bytes
+	}
+
+	return measures, true
+}
+
+// summaryMeasure is a Bucket's Measure of totals: the known sizes, and the
+// objects with none in Unsized.
+func summaryMeasure(totals listing.Totals) Measure {
+	measure := Measure{Objects: totals.Entries, Unsized: totals.SizeMissing}
+	if totals.KnownBytes != nil {
+		measure.Bytes = *totals.KnownBytes
+	}
+
+	return measure
+}
+
+func (measure *classMeasure) remove(other classMeasure) {
+	measure.Measure.remove(other.Measure)
+	measure.billable -= other.billable
+	measure.atMinimum -= other.atMinimum
+}
+
+// remove takes other, at the same indexes, out of split.
+func (split *classSplit) remove(other classSplit) {
+	split.grow(len(other))
+	for index, measure := range other {
+		(*split)[index].remove(measure)
+	}
+}
