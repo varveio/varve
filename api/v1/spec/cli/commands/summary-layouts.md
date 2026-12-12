@@ -36,6 +36,10 @@ Join these entries with ` | ` (`                .cram 2,504 files · 37.6 TiB | 
 If an ending does not fit, start a line for it after the same 16 spaces.
 These lines come before those of `--fields`.
 
+Under the last line of the first group printed, when its first row has an `examples` entry, indent to the start of the `LAYOUT` column (25 spaces).
+Print `e.g. ` and the first of the `examples` of that row, cut to the width as any line is (`                         e.g. logs/2024/01/01/app-00.log.gz`).
+No other group has an example line.
+
 ## Display a field in a template
 
 In the row's `template`, replace each placeholder with what its field's profile proves, in braces.
