@@ -74,9 +74,14 @@ type liveUsageWalk struct {
 }
 
 // Walk ends on the listing budget while leaving earlier deliveries available.
+// It counts progress and records unread places on each batch without a
+// lock, so it asks its lister for one batch at a time, whatever the
+// request says (listing.WalkRequest.ConcurrentEmit).
 func (walk *liveUsageWalk) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
 	listCtx, cancel := listingContext(ctx, walk.budget)
 	defer cancel()
+
+	request.ConcurrentEmit = false
 
 	progress := storage.LiveProgress{Phase: "listing"}
 	summary, err := walk.Lister.Walk(listCtx, request, func(batch listing.WalkBatch) error {

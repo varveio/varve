@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync/atomic"
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
@@ -183,26 +184,28 @@ func inRange(refreshed reader.RefreshedRange, key []byte) bool {
 // complete when its source has no unlocated gap, as WalkSummary.Complete
 // says. A range whose places were too many to record leaves the walk's
 // evidence with no count, so the walk stays incomplete, whatever their
-// reasons.
+// reasons. It calls emit from as many goroutines at once as the
+// inventory's walk does (listing.WalkRequest.ConcurrentEmit).
 func (inventory mountsKept) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-	var mounts int64
+	var mounts atomic.Int64
 	summary, err := inventory.gapInventory.Walk(ctx, request, func(batch listing.WalkBatch) error {
 		unread := inventory.unreadOnly(batch.Unread)
 		if len(unread) == len(batch.Unread) {
 			return emit(batch)
 		}
-		mounts += int64(len(batch.Unread) - len(unread))
+		mounts.Add(int64(len(batch.Unread) - len(unread)))
 		if len(batch.Entries) == 0 && len(unread) == 0 {
 			return nil
 		}
 		batch.Unread = unread
 		return emit(batch)
 	})
-	if mounts == 0 {
+	dropped := mounts.Load()
+	if dropped == 0 {
 		return summary, err
 	}
 
-	summary.Unread = max(summary.Unread-mounts, 0)
+	summary.Unread = max(summary.Unread-dropped, 0)
 	unlocated := summary.Evidence.Unlocated
 	summary.Complete = err == nil && summary.Unread == 0 && unlocated != nil && *unlocated == 0
 	return summary, err

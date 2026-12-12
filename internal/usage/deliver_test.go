@@ -10,8 +10,11 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -583,5 +586,149 @@ func checkWalkValidationFailureDuringUnwind(t *testing.T, wrap func(Scanner) Sca
 	_, err := Compute(t.Context(), Run{Objects: objects, PublishedAt: published}, Request{})
 	if !errors.Is(err, ErrIdentityUnknown) {
 		t.Fatalf("err = %v, want %v from walk validation", err, ErrIdentityUnknown)
+	}
+}
+
+// concurrentWalker hands its entries over as lendingWalker does, in
+// shares that goroutines hand over at once when the walk asks for
+// ConcurrentEmit, each lending from buffers of its own. The first share
+// waits for a second to reach emit, so the shares overlap instead of
+// finishing one after another.
+type concurrentWalker struct {
+	t       *testing.T
+	entries []listing.Entry
+	shares  int
+}
+
+func (walker concurrentWalker) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	if !request.ConcurrentEmit {
+		walker.t.Error("the walk was not asked to hand batches over concurrently")
+		return lendingWalker{entries: walker.entries, failAt: -1}.Walk(ctx, request, emit)
+	}
+
+	var begun atomic.Int32
+	together := make(chan struct{})
+	held := func(batch listing.WalkBatch) error {
+		if begun.Add(1) == 2 {
+			close(together)
+		}
+		select {
+		case <-together:
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+			walker.t.Error("no second batch was handed over while the first was held")
+		}
+		return emit(batch)
+	}
+
+	size := (len(walker.entries) + walker.shares - 1) / walker.shares
+	summaries := make([]listing.WalkSummary, walker.shares)
+	errs := make([]error, walker.shares)
+	var group sync.WaitGroup
+	for share := range walker.shares {
+		group.Go(func() {
+			part := walker.entries[min(share*size, len(walker.entries)):min((share+1)*size, len(walker.entries))]
+			summaries[share], errs[share] = lendingWalker{entries: part, failAt: -1}.Walk(ctx, request, held)
+		})
+	}
+	group.Wait()
+
+	var summary listing.WalkSummary
+	for share := range walker.shares {
+		summary.Entries += summaries[share].Entries
+	}
+	return summary, errors.Join(errs...)
+}
+
+// TestConcurrentHandoverMatchesSerial computes the same reports of a
+// Bucket, and of a Filesystem listing with directories on another device
+// in every share of the walk, whether the walk hands its batches over
+// from one goroutine or from several at once: each handover keeps its own
+// class cache and kept entries, and Bounds takes them from several
+// goroutines.
+func TestConcurrentHandoverMatchesSerial(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(8))
+	request := Request{
+		Parts:         AllParts,
+		ChildDepth:    2,
+		Largest:       true,
+		Reference:     published,
+		ClassMinimums: map[string]int64{"STANDARD_IA": 128 << 10},
+	}
+	device := uint64(9)
+	for _, test := range []struct {
+		name    string
+		fs      bool
+		scanner func(entries []listing.Entry, walker Walker) Scanner
+	}{
+		{"bucket", false, func(_ []listing.Entry, walker Walker) Scanner { return Walked(walker) }},
+		{"filesystem with bounds", true, func(entries []listing.Entry, walker Walker) Scanner {
+			return WalkedFilesystem(walker, NewBounds(entryWalker(entries), &device))
+		}},
+	} {
+		entries := sampleEntries(test.fs)
+		if test.fs {
+			// The directories are on the listing's device, but for the
+			// mounts p5/ and each pN/q4/, which Bounds cuts out with what
+			// lies under them: eight, as p5/q4/ is under p5/.
+			foreign := uint64(10)
+			for index := range entries {
+				switch key := string(entries[index].Key); {
+				case key == "p5/" || strings.HasSuffix(key, "/q4/"):
+					entries[index].Device = &foreign
+				case entries[index].Kind == listing.KindDir:
+					entries[index].Device = &device
+				}
+			}
+		}
+		compute := func(walker Walker) Result {
+			t.Helper()
+			result, err := Compute(t.Context(), Run{Objects: test.scanner(entries, walker), ID: "run", PublishedAt: published}, request)
+			if err != nil {
+				t.Fatalf("%s: %v", test.name, err)
+			}
+			return canonical(result)
+		}
+
+		serial := compute(lendingWalker{entries: entries, failAt: -1})
+		if serial.Total.Objects == 0 || test.fs && serial.NestedMountCount != 8 {
+			t.Fatalf("%s: %d objects, %d nested mounts; want some objects, and 8 mounts in the filesystem", test.name, serial.Total.Objects, serial.NestedMountCount)
+		}
+		concurrent := compute(concurrentWalker{t: t, entries: entries, shares: 4})
+		if !reflect.DeepEqual(serial, concurrent) {
+			t.Fatalf("%s: serial\n%+v\nconcurrent\n%+v", test.name, serial, concurrent)
+		}
+	}
+}
+
+// TestBatchPoolReusesOwnedBatches scans again with the owned batches a
+// finished scan gave back, so a report does not grow its copies anew.
+func TestBatchPoolReusesOwnedBatches(t *testing.T) {
+	if raceEnabled {
+		t.Skip("sync.Pool drops items at random in race builds")
+	}
+	// Two collections empty the pool of what earlier tests left there.
+	runtime.GC()
+	runtime.GC()
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	entries := sampleEntries(false)
+	batch := entryBatch{entries: entries, classes: map[string][]byte{}}
+	scan := func() {
+		// Two tallies take eight owned batches, and the scan fills each.
+		pool := startBatchPool(t.Context(), 2, func(int, Batch) error { return nil })
+		for range 8 {
+			if err := pool.deliver(batch); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := pool.wait(nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scan()
+	// A scan's own pool, channels and goroutines allocate about 30 times;
+	// growing eight copies of 6,480 rows again allocates over 300.
+	if allocations := testing.AllocsPerRun(20, scan); allocations > 64 {
+		t.Fatalf("a scan allocated %.0f times; want at most 64, reusing the owned batches", allocations)
 	}
 }

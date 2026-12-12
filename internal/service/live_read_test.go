@@ -192,3 +192,44 @@ func TestLiveUsageRecordsUnreadFolders(t *testing.T) {
 		}
 	}
 }
+
+// requestedWalk is a lister that keeps each walk's request and hands on
+// one file.
+type requestedWalk struct {
+	swathsource.Lister
+	requests *[]listing.WalkRequest
+}
+
+func (walk requestedWalk) Walk(_ context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	*walk.requests = append(*walk.requests, request)
+	return listing.WalkSummary{Entries: 1}, emit(listing.WalkBatch{Entries: []listing.Entry{{
+		Key: []byte("sample"), Kind: listing.KindFile,
+		Size: new(int64(3)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1)),
+	}}})
+}
+
+// TestLiveWalksEmitOneBatchAtATime: a usage report asks its walker for
+// concurrent emits, and the live walks, which count each batch without a
+// lock, ask their lister for one batch at a time.
+func TestLiveWalksEmitOneBatchAtATime(t *testing.T) {
+	var requests []listing.WalkRequest
+	lister := requestedWalk{requests: &requests}
+	var facts storage.LiveRead
+	filesystem := usage.WalkedLiveFilesystem(&liveUsageWalk{Lister: lister, facts: &facts, depth: 1}, new(uint64(1)))
+	bucket := usage.Walked(&liveBucketWalk{Lister: lister, counts: storage.LiveProgress{Phase: "listing"}})
+
+	for name, objects := range map[string]usage.Scanner{"filesystem": filesystem, "bucket": bucket} {
+		requests = nil
+		if _, err := usage.Compute(t.Context(), usage.Run{Objects: objects}, usage.Request{FilesystemMeasures: name == "filesystem"}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(requests) == 0 {
+			t.Fatalf("%s: the report did not walk", name)
+		}
+		for _, request := range requests {
+			if request.ConcurrentEmit {
+				t.Errorf("%s: live walk asked its lister for concurrent emits", name)
+			}
+		}
+	}
+}

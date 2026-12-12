@@ -8,16 +8,21 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 )
 
 // batchPool counts the batches a scan hands over on one goroutine per
 // tally, as serial counting would assign them: the nth batch handed over
 // goes to tally n mod tallies, and each tally counts its batches in the
-// order they were handed over. What a tally's limits drop therefore does
-// not depend on the goroutines' schedule. A scanner lends each batch only
-// until its callback returns, so deliver copies it into one of a bounded
-// set of owned batches; once every owned batch is taken, deliver waits,
-// which is the walk's backpressure.
+// order they were handed over: what a tally's limits drop depends on that
+// order alone, not on the counting goroutines' schedule. Batches handed
+// over from several goroutines at once have no order, and may reach a
+// tally in either order of their numbers. A scanner lends each
+// batch only until its callback returns, so deliver copies it into one of
+// a bounded set of owned batches; once every owned batch is taken, deliver
+// waits, which is the walk's backpressure. deliver is safe for concurrent
+// use: a walk that hands batches over from several goroutines copies them
+// on those goroutines at once.
 //
 // The first failure, of a count, of the walk or the caller's cancellation,
 // is the pool's cause. It cancels the walk, the batches not yet counted are
@@ -36,6 +41,14 @@ type batchPool struct {
 	mount   int
 }
 
+// ownedBatches keeps owned batches, grown to a listing's batch size, from
+// one scan to the next, so a report does not allocate them again.
+var ownedBatches = sync.Pool{New: func() any { return &ownedBatch{} }}
+
+// ownedKeep is the most a reused owned batch keeps of its storage; a larger
+// one, from an unusually large batch, is left to the collector.
+const ownedKeep = 4 << 20
+
 // startPool starts a batchPool; a test wraps the counts to hold them.
 var startPool = startBatchPool
 
@@ -43,7 +56,10 @@ var startPool = startBatchPool
 // the returned pool's ctx, handing batches to deliver, and finish with wait.
 func startBatchPool(ctx context.Context, tallies int, count func(tally int, batch Batch) error) *batchPool {
 	ctx, cancel := context.WithCancelCause(ctx)
-	batches := 2 * tallies
+	// Up to tallies readers copy at once while the tallies count, so twice
+	// that leaves a queued batch for each tally, and the readers do not wait
+	// for the slowest count.
+	batches := 4 * tallies
 	pool := &batchPool{
 		ctx:     ctx,
 		cancel:  cancel,
@@ -52,7 +68,7 @@ func startBatchPool(ctx context.Context, tallies int, count func(tally int, batc
 		tallies: make([]chan *ownedBatch, tallies),
 	}
 	for range batches {
-		pool.free <- &ownedBatch{}
+		pool.free <- ownedBatches.Get().(*ownedBatch)
 	}
 	for tally := range pool.tallies {
 		pool.tallies[tally] = make(chan *ownedBatch, batches)
@@ -132,6 +148,14 @@ func (pool *batchPool) wait(walked error) error {
 		close(queue)
 	}
 	pool.done.Wait()
+	// The walk has returned and every count has finished, so each owned
+	// batch is back.
+	for range cap(pool.free) {
+		owned := <-pool.free
+		if cap(owned.bytes)+cap(owned.rows)*int(unsafe.Sizeof(ownedRow{})) <= ownedKeep {
+			ownedBatches.Put(owned)
+		}
+	}
 
 	err := context.Cause(pool.ctx)
 	pool.cancel(nil)
