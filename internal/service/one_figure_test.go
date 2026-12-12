@@ -349,11 +349,6 @@ var knownGaps = map[figureCell]string{}
 type figureCell struct{ fixture, path, reader string }
 
 func init() {
-	const folderRooted = "#75, PR 92: getUsage at the folder a listing is rooted at gives a null allocated_bytes"
-	for _, reader := range []string{"getUsage registered", "getUsage child of parent", "getPath", "getFilePatterns",
-		"getMachineUsage", "refreshPath"} {
-		knownGaps[figureCell{"folder-rooted import", "a/lab", reader}] = folderRooted
-	}
 	const zeroKnown = "known, no issue yet: 0 known bytes beside an unmeasured entry is stored and received as null"
 	knownGaps[figureCell{"only a symbolic link", "", "getPath"}] = zeroKnown
 	knownGaps[figureCell{"only a symbolic link", "", "importInventory result"}] = zeroKnown
