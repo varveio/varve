@@ -74,7 +74,7 @@ done
 
 # A tag run names the version even if several tags point to this commit.
 # Local builds and dispatch dry runs keep the Makefile's version selection.
-version=${RELEASE_VERSION:-$(git describe --tags --match 'v*' --exact-match HEAD 2>/dev/null || echo 0.2.0-dev)}
+version=${RELEASE_VERSION:-$(git describe --tags --match 'v*' --exact-match HEAD 2>/dev/null || echo 0.3.0-dev)}
 commit=$(git rev-parse --short HEAD)
 date=$(git log -1 --format=%cI)
 archive_epoch=$(git log -1 --format=%ct)
