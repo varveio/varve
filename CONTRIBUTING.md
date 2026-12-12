@@ -4,8 +4,8 @@ Thank you for helping with Varve. Use the [contributor index](docs/internals/REA
 
 ## Build
 
-Use Go 1.27.4 or newer in the 1.27 line. With automatic toolchain selection,
-an older Go installation may need network access to download Go 1.27.4.
+Use Go 1.27.5 or newer in the 1.27 line. With automatic toolchain selection,
+an older Go installation may need network access to download Go 1.27.5.
 Release builds and `make build` set `CGO_ENABLED=0`. For the browser UI, use Node 24.19.0 and npm 11.17.0 as specified in `ui/package.json`.
 Git obtains the checkout and supplies the version's commit and date.
 Without Git metadata, `varve version` reports `unknown` for the commit and uses the executable's modification time for the date.

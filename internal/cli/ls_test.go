@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -821,5 +822,59 @@ func TestLiveLsKeepsTSVRowsWhenLaterPageFails(t *testing.T) {
 	}
 	if want := "path\na\n"; stdout != want {
 		t.Fatalf("stdout = %q, want %q from the first page", stdout, want)
+	}
+}
+
+// TestLsFolderMarkers prints a folder marker, a key ending in "/" of 0
+// bytes, as kind marker in table and wide and as the answer has it in
+// TSV, and says how many folder markers listed here FILES counts: that
+// one, and the one an object_and_prefix holds at its own key. An object
+// of bytes whose key ends in "/" and an empty object of another name are
+// none. A key prefix that holds only the object at its own key says so.
+func TestLsFolderMarkers(t *testing.T) {
+	const bucketID = "bk_d6jc2u0fctc5g3p2m7hg"
+	object := func(path, kind string, size int64, subtree string) string {
+		return `{"path": "` + path + `", "display_name": "` + strings.TrimPrefix(path, "runs/") + `", "raw_key": null, "kind": "` + kind +
+			`", "entry": {"size_bytes": ` + strconv.FormatInt(size, 10) + `, "allocated_bytes": null, "last_modified_at": null}, "subtree": ` + subtree +
+			`, "issue": null, "raw_link_target": null, "registration": null}`
+	}
+	page := func(items ...string) standInAnswer {
+		return ok(`{"items": [` + strings.Join(items, ", ") + `], "next_cursor": null, "total": ` + strconv.Itoa(len(items)) +
+			`, "listing": {"source": "inventory", "coverage": "full", "observed_at": "2026-11-27T17:17:00.000000000Z", "inventory_id": "` + standInInventoryID + `"}, "warnings": []}`)
+	}
+	subtree := `{"file_count": 3, "size_bytes": 10, "allocated_bytes": null, "unsized_files": 0, "unmeasured_entries": 0, "last_modified_at": null}`
+	listed := page(
+		object("runs/_SUCCESS", "object", 0, "null"),
+		object("runs/_temporary/", "object", 0, "null"),
+		object("runs/big/", "object", 5, "null"),
+		object("runs/done/", "object_and_prefix", 0, subtree),
+	)
+	serve := func(entries standInAnswer) *httptest.Server {
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive":                  {ok(folderNoteBucket("example-archive", false, true))},
+			"GET /api/v1/storage/" + bucketID + "/entries": {entries},
+			"POST /api/v1/paths/query":                     {ok(noPaths)},
+		})
+		return server
+	}
+
+	table := runAgainst(t, serve(listed), "ls", "archive:runs/", "--fields", "display_name,kind,file_count")
+	want := "NAME         KIND               FILES\n" +
+		"_SUCCESS     object                 1\n" +
+		"_temporary/  marker                 1\n" +
+		"big/         object                 1\n" +
+		"done/        object_and_prefix      3\n"
+	if _, rows, _ := strings.Cut(table.stdout, "\n"); table.exit != 0 || rows != want || table.stderr != "note: 2 folder markers listed here are counted in FILES\n" {
+		t.Errorf("table: exit %d, stdout %q, stderr %q; want rows %q and the note", table.exit, table.stdout, table.stderr, want)
+	}
+
+	tsv := runAgainst(t, serve(listed), "ls", "archive:runs/", "--fields", "display_name,kind", "-o", "tsv")
+	if tsv.exit != 0 || !strings.Contains(tsv.stdout, "_temporary/\tobject\n") || tsv.stderr != "" {
+		t.Errorf("tsv: exit %d, stdout %q, stderr %q; want the kind object and no note", tsv.exit, tsv.stdout, tsv.stderr)
+	}
+
+	alone := runAgainst(t, serve(page()), "ls", "archive:runs/_temporary/")
+	if alone.exit != 0 || alone.stderr != "note: archive:runs/_temporary/ is an object with no key under it\n  to see it in its folder: varve ls archive:runs/\n" {
+		t.Errorf("marker alone: exit %d, stdout %q, stderr %q", alone.exit, alone.stdout, alone.stderr)
 	}
 }

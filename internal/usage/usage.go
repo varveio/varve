@@ -607,6 +607,15 @@ func (measure Measure) SizeKnown() bool {
 // statistic or ranking by size.
 const unknownLength int64 = -1
 
+// FolderMarker reports whether a Bucket object of key and size is a folder
+// marker: a key that ends in "/" and holds 0 bytes, which tools that write
+// to object stores leave to stand for a folder. Every figure counts it as
+// the object it is. An object whose length is not recorded, or that holds
+// bytes, is no marker; a Filesystem's file keys never end in "/".
+func FolderMarker[K ~string | ~[]byte](key K, size int64) bool {
+	return size == 0 && len(key) > 0 && key[len(key)-1] == '/'
+}
+
 func (measure *Measure) add(size int64) {
 	measure.Objects++
 	if size == unknownLength {
@@ -825,6 +834,11 @@ type Result struct {
 	Total         Measure
 	Direct        Measure
 	DirectClasses []ClassGroup
+
+	// ScopedMarkers and TotalMarkers count the folder markers
+	// (FolderMarker) among the objects of Scoped and of Total.
+	ScopedMarkers int64
+	TotalMarkers  int64
 
 	// NonFiles is, without a filter, the own blocks of a Filesystem's
 	// directories, symlinks and other entries in Total.

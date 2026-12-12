@@ -78,7 +78,7 @@ Columns of `contents`:
 | Column | `tsv` header | What it holds |
 |---|---|---|
 | NAME | `display_name` | the entry's own name |
-| KIND | `kind` |  |
+| KIND | `kind` | What the entry is; `marker` for a folder marker. |
 | FILES | `file_count` | Number of files represented by this entry. |
 | SIZE | `size_bytes` | Space on disk for Filesystem entries, or file length for Bucket entries and their contents. |
 | MODIFIED | `last_modified_at` | Age of the most recent change to this entry or its contents. |

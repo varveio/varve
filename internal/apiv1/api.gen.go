@@ -4399,6 +4399,9 @@ type PathUsage struct {
 	// EstimatedStorageCost What keeping the objects that `subtree` counts stored costs a month. Null for a Filesystem and never null for a Bucket, here and on each child and class. Where `kind` is `object` it is the cost of that one object, which `subtree` does not count: the object at its storage class, from the one exact lookup that gave `entry`, with nothing under it added up. An object that has no price (`EstimatedStorageCost`) is counted as any unpriced object is: `unpriced_objects` is 1, `unpriced_bytes` is its length, null where the listing records none, and `monthly_usd` is null.
 	EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
 
+	// FolderMarkers How many of the files `subtree.file_count` counts are folder markers: objects whose key ends in `/` and whose length is 0, which tools that write to a Bucket leave to stand for a folder. They are objects of the Bucket, and every figure of this usage counts them as files. 0 for a Filesystem, which has none, and where `kind` is `object`, which `subtree` does not count.
+	FolderMarkers int64 `json:"folder_markers"`
+
 	// Hints For each immediate child of `panel_path` with one, by its path, its effective value of the tag that best tells folders apart: the first key of `tags` with three values or more. Only nonempty values are listed, and a child whose path is not valid UTF-8 has no hint, as it has no path to be a key.
 	Hints *map[string]string `json:"hints,omitempty"`
 
@@ -4555,6 +4558,9 @@ type PathUsageFields struct {
 
 	// EstimatedStorageCost What keeping the objects that `subtree` counts stored costs a month. Null for a Filesystem and never null for a Bucket, here and on each child and class. Where `kind` is `object` it is the cost of that one object, which `subtree` does not count: the object at its storage class, from the one exact lookup that gave `entry`, with nothing under it added up. An object that has no price (`EstimatedStorageCost`) is counted as any unpriced object is: `unpriced_objects` is 1, `unpriced_bytes` is its length, null where the listing records none, and `monthly_usd` is null.
 	EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
+
+	// FolderMarkers How many of the files `subtree.file_count` counts are folder markers: objects whose key ends in `/` and whose length is 0, which tools that write to a Bucket leave to stand for a folder. They are objects of the Bucket, and every figure of this usage counts them as files. 0 for a Filesystem, which has none, and where `kind` is `object`, which `subtree` does not count.
+	FolderMarkers int64 `json:"folder_markers"`
 
 	// Hints For each immediate child of `panel_path` with one, by its path, its effective value of the tag that best tells folders apart: the first key of `tags` with three values or more. Only nonempty values are listed, and a child whose path is not valid UTF-8 has no hint, as it has no path to be a key.
 	Hints *map[string]string `json:"hints,omitempty"`
