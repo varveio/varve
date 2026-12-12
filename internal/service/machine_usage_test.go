@@ -673,7 +673,7 @@ func machineTestMount(t *testing.T, record *v1Record, filesystem apiv1.Storage, 
 	if !found {
 		return mount
 	}
-	registrations, err := record.backend.Store.ListUsageRegistrations(t.Context(), id)
+	registrations, err := record.backend.Store.ListUsageRegistrations(t.Context(), id, "")
 	if err != nil {
 		t.Fatal(err)
 	}
