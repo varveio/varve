@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/testwalk"
 )
 
 // entryRow is a Filesystem entry of a run: a directory when kind is "dir",
@@ -209,17 +210,12 @@ func TestComputeCountsAPathWithSpaceAndNoFiles(t *testing.T) {
 }
 
 // entryWalker is a Filesystem listing in memory, entries in key order: a
-// Walk hands them over in one batch, and a Page lists what is below a key.
+// Walk hands them over as testwalk.Listing does, and a Page lists what is
+// below a key.
 type entryWalker []listing.Entry
 
-func (entries entryWalker) Walk(_ context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-	var batch []listing.Entry
-	for _, entry := range entries {
-		if bytes.HasPrefix(entry.Key, request.Prefix) {
-			batch = append(batch, entry)
-		}
-	}
-	return listing.WalkSummary{Entries: int64(len(batch))}, emit(listing.WalkBatch{Entries: batch})
+func (entries entryWalker) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	return testwalk.Listing{Entries: entries}.Walk(ctx, request, emit)
 }
 
 func (entries entryWalker) Lookup(_ context.Context, key []byte) (listing.LookupResult, error) {
