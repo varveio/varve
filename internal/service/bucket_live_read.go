@@ -76,10 +76,15 @@ type liveBucketWalk struct {
 }
 
 // Walk counts and times the listing independently of final aggregation.
+// It counts each batch without a lock, so it asks its lister for one
+// batch at a time, whatever the request says
+// (listing.WalkRequest.ConcurrentEmit).
 func (walk *liveBucketWalk) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
 	calls := new(bucketCalls)
 	listCtx, cancel := listingContext(objfile.WithObserver(ctx, calls), walk.budget)
 	defer cancel()
+
+	request.ConcurrentEmit = false
 
 	var emitted error
 	summary, err := walk.Lister.Walk(listCtx, request, func(batch listing.WalkBatch) error {

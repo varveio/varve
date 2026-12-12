@@ -127,7 +127,9 @@ type Scanner interface {
 }
 
 // Walker is the one listing question a usage report asks: swath's Walk, live
-// or over an inventory.
+// or over an inventory. The report asks for concurrent emits
+// (listing.WalkRequest.ConcurrentEmit); a wrapper whose own emit is not
+// safe for concurrent use clears that before it walks.
 type Walker interface {
 	Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error)
 }
