@@ -321,10 +321,16 @@ func (batch entryBatch) LastModified(i int) (int64, bool) {
 	if modified == nil {
 		return 0, false
 	}
-	if year := modified.UTC().Year(); year < 1 || year > 9999 {
+	if !datable(*modified) {
 		return 0, false
 	}
 	return modified.UnixMicro(), true
+}
+
+// datable reports whether RFC 3339 can carry a time: its year is 1 to 9999.
+func datable(at time.Time) bool {
+	year := at.UTC().Year()
+	return year >= 1 && year <= 9999
 }
 
 func (batch entryBatch) StorageClass(i int) ([]byte, bool) {

@@ -27,7 +27,8 @@ const (
 
 	// summaryEntryLimit bounds the entries directly in the scope, its
 	// children and its direct objects, that a summarized report reads
-	// one by one. A scope with more is scanned.
+	// one by one, and the targets it summarizes. A scope with more, or
+	// more registered paths, is scanned.
 	summaryEntryLimit = 16384
 )
 
@@ -48,9 +49,10 @@ func summarizable(run Run, request Request) bool {
 // summaryEntryLimit entries directly in it, or a sum that overflows.
 //
 // Summarize checks keys as the reader does, but not for a NUL byte, so a key
-// the scan refuses for one is counted unless it is directly in the scope;
-// and a modification time outside the years 1 to 9999, which the scan
-// treats as unknown, dates its folder.
+// the scan refuses for one is counted unless it, or the child prefix that
+// holds it, is at the scope's level; and a modification time outside the
+// years 1 to 9999, which the scan treats as unknown, is hidden from a
+// folder's newest by a later one, where the scan leaves it unknown.
 func summarized(ctx context.Context, run Run, request Request, records *registry) (Result, bool, error) {
 	scope := []byte(request.Scope)
 	children, ok, err := summaryChildren(ctx, run.Summaries, scope)
@@ -68,6 +70,10 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 	ownerAt := make([]int, len(records.rows)+1)
 	for slot := 1; slot <= len(records.rows); slot++ {
 		ownerAt[slot] = targets.registration(records, slot, scope)
+	}
+
+	if len(targets.list) > summaryEntryLimit {
+		return Result{}, false, nil
 	}
 
 	minimums := classBounds(request.ClassMinimums)
@@ -104,7 +110,7 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 		at := childAt[i]
 		folder := &folderCounts{Measure: measures[at].total, classes: measures[at].split}
 		folder.exact = summaries[at].Self != nil
-		if newest := summaries[at].Newest; newest != nil {
+		if newest := summaries[at].Newest; newest != nil && datable(*newest) {
 			folder.newest, folder.dated = newest.UnixMicro(), true
 		} else {
 			folder.undated = 1

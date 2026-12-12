@@ -6,6 +6,7 @@ package usage
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"math/bits"
@@ -296,6 +297,13 @@ func TestSummarizedOnlyTheSummary(t *testing.T) {
 // scan's. A scope with exactly summaryEntryLimit entries directly in it is
 // summarized, and one with more is scanned without a Summarize.
 func TestSummarizedFallsBackToTheScan(t *testing.T) {
+	nested := func(n int) []testRow {
+		rows := make([]testRow, 0, n)
+		for i := range n {
+			rows = append(rows, row(fmt.Sprintf("d%06d/x", i), int64(i), 0, ""))
+		}
+		return rows
+	}
 	flat := func(n int) []testRow {
 		rows := make([]testRow, 0, n)
 		for i := range n {
@@ -314,8 +322,15 @@ func TestSummarizedFallsBackToTheScan(t *testing.T) {
 		{"billable wraps", []testRow{row("a/b", 1, 0, "IA"), row("a/c", 1, 0, "IA")}, map[string]int64{"IA": math.MaxInt64}, 1, false},
 		{"at the limit", flat(summaryEntryLimit), nil, 1, false},
 		{"above the limit", flat(summaryEntryLimit + 1), nil, 0, true},
+		{"more registered paths than the limit", flat(10), nil, 0, true},
+		{"children over many pages", nested(summaryPageEntries + 5), nil, 1, false},
 	} {
 		request := Request{ClassMinimums: test.minimums}
+		if test.name == "more registered paths than the limit" {
+			for i := range summaryEntryLimit + 1 {
+				request.Registrations = append(request.Registrations, Registration{Path: fmt.Sprintf("r%06d/", i)})
+			}
+		}
 		scanned, err := Compute(context.Background(), writeRun(t, test.rows), request)
 		if err != nil {
 			t.Fatal(err)
@@ -351,3 +366,46 @@ func (objects countedScans) ScanBatches(ctx context.Context, prefix []byte, work
 }
 
 func ptr[T any](value T) *T { return &value }
+
+// A Summarize that fails fails the report, without a scan.
+func TestSummarizedReadFailure(t *testing.T) {
+	failure := errors.New("refused")
+	run, _ := summarizedRun(writeRun(t, []testRow{row("a/b", 1, 0, "")}))
+	run.Summaries = failingSummaries{Summarizer: run.Summaries, err: failure}
+	scans := 0
+	run.Objects = countedScans{Scanner: run.Objects, scans: &scans}
+	if _, err := Compute(context.Background(), run, Request{}); !errors.Is(err, failure) || scans != 0 {
+		t.Fatalf("error %v after %d scans, want the Summarize failure and none", err, scans)
+	}
+}
+
+// failingSummaries pages as Summarizer does and fails every Summarize.
+type failingSummaries struct {
+	Summarizer
+	err error
+}
+
+func (run failingSummaries) Summarize(context.Context, []listing.Target, listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error) {
+	return nil, listing.Evidence{}, run.err
+}
+
+// A folder whose only times are outside the years 1 to 9999, which RFC
+// 3339 cannot carry, has no newest time, as a scanned one has none
+// (entryBatch.LastModified); memoryRun does not apply that rule, so the
+// result is checked directly.
+func TestSummarizedLeavesUnwritableTimesUnknown(t *testing.T) {
+	late := row("a/x", 1, 0, "")
+	late.LastModified = ptr(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro())
+	early := row("b/y", 1, 0, "")
+	early.LastModified = ptr(time.Date(0, 6, 1, 0, 0, 0, 0, time.UTC).UnixMicro())
+	run, _ := summarizedRun(writeRun(t, []testRow{late, early, row("c/z", 1, 0, "")}))
+	got, err := Compute(context.Background(), run, Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, child := range got.Children {
+		if dated := child.Newest != nil; dated != (child.Label == "c/") {
+			t.Errorf("%s: newest %v", child.Label, child.Newest)
+		}
+	}
+}
