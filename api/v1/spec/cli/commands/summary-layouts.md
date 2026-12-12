@@ -37,7 +37,7 @@ If an ending does not fit, start a line for it after the same 16 spaces.
 These lines come before those of `--fields`.
 
 Under the last line of the first group printed, when its first row has an `examples` entry, indent to the start of the `LAYOUT` column (25 spaces).
-Print `e.g. ` and the first of the `examples` of that row, cut to the width as any line is (`                         e.g. logs/2024/01/01/app-00.log.gz`).
+Print `e.g. ` and the first of the `examples` of that row, cut to the width as any line is and whole with `--all`, which cuts no line (`                         e.g. logs/2024/01/01/app-00.log.gz`).
 No other group has an example line.
 
 ## Display a field in a template
@@ -78,7 +78,7 @@ A name with letters in place of a number of a range, such as chrX among chr1 to 
    When shortening those templates, set aside a leading letter and `=` in each brace. Shorten a brace if the remaining words exceed 12 characters or contain ` · `.
    For a brace that needs shortening, print `{#}` if those words begin with a digit or `>` or contain `..`. Print `{*}` otherwise.
    Keep other braces (`{HG,NA}`, `{1..22}`), letters (`{A=#}`, `{=A}`) and the endings of a suffix group.
-   Then print `{#} a number · {*} a name · --fields shows ranges and counts` after the example.
+   Then print `{#} a number · {*} a name · --fields shows ranges and counts` as the last line of the layouts view, before `Next:`.
 
 2. Then fit a template still wider than the width less 24. Keep its first and last components and replace whole components from its middle with one `…`.
    Remove the middle component of those left first, then another until it fits (`phase3/data/…/{ERR,SRR}{#}_{1,2}.filt.fastq.gz`).
