@@ -4,7 +4,10 @@
 // Package usage computes the storage usage report of one path in one attached
 // Swath run: where the bytes are, what the files are, what the record says about
 // them, and which of them are worth inspecting. It reads the run through swath's
-// Walk and stores nothing.
+// Walk and stores nothing. A report of a Bucket inventory that asks for the
+// summary alone is instead counted by swath's Summarize, a target for the
+// scope, each child and each registered path, without reading each object
+// (summarized.go).
 //
 // # Why this is plain Go and not DuckDB
 //
@@ -318,10 +321,16 @@ func (batch entryBatch) LastModified(i int) (int64, bool) {
 	if modified == nil {
 		return 0, false
 	}
-	if year := modified.UTC().Year(); year < 1 || year > 9999 {
+	if !datable(*modified) {
 		return 0, false
 	}
 	return modified.UnixMicro(), true
+}
+
+// datable reports whether RFC 3339 can carry a time: its year is 1 to 9999.
+func datable(at time.Time) bool {
+	year := at.UTC().Year()
+	return year >= 1 && year <= 9999
 }
 
 func (batch entryBatch) StorageClass(i int) ([]byte, bool) {
@@ -409,6 +418,12 @@ type Run struct {
 	// RootAllocatedBytes is the whole Filesystem root directory's own
 	// allocation measured by the listing, or nil when unknown.
 	RootAllocatedBytes *int64
+
+	// Summaries, when set, counts the Bucket inventory Objects scans by
+	// key prefix. Compute then answers a request for the summary alone
+	// from the counts of the scope, its children and its registered
+	// paths, without a scan (summarized).
+	Summaries Summarizer
 }
 
 // FilesystemSpace is a filesystem's space as a listing measured it. Free can
@@ -889,6 +904,12 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 	}
 
 	records := newRegistry(request.Registrations, request.Components, request.DescribeRoot)
+	if summarizable(run, request) {
+		result, ok, err := summarized(ctx, run, request, records)
+		if err != nil || ok {
+			return result, err
+		}
+	}
 	scope := request.Scope
 	var scoped, unregistered Measure
 	var nestedMountCount, uncountedEntries int64

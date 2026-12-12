@@ -149,6 +149,11 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 	if id.Type == extid.Filesystem && len(scope) == 0 {
 		listing.run.RootAllocatedBytes = manifestRootAllocatedBytes(metadata)
 	}
+	// A whole Bucket's inventory counts a summary by key prefix. A scoped
+	// one's keys pass through scopedUsageScan, so it is scanned.
+	if id.Type == extid.Bucket && len(scope) == 0 {
+		listing.run.Summaries = lister
+	}
 
 	return listing, nil
 }
