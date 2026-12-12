@@ -136,12 +136,19 @@ export function formatAttributeBound(key: string, value: number | string): strin
 export type LinkResolver = {
   storageURL?(url: string): string | undefined;
   path?(value: string): string | undefined;
-  /** ownPath is the path inside the page's storage that a storage URL of that same storage names; undefined for any other value. */
-  ownPath?(url: string): string | undefined;
+  /**
+   * ownPath is the path inside the page's storage that a value placed there names, a storage URL
+   * of that same storage or a path of it, as the storage spells it: a Filesystem folder without its
+   * final slash. It is undefined for a storage URL of another storage.
+   */
+  ownPath?(value: string): string | undefined;
 };
 
-/** FormattedValue is a value ready to show, its exact form in `title`, and where it leads. */
-export type FormattedValue = { text: string; title?: string; numeric: boolean; href?: string; external?: boolean };
+/**
+ * FormattedValue is a value ready to show, its exact form in `title`, where it leads, and the
+ * path in the page's own storage it leads to, if it does.
+ */
+export type FormattedValue = { text: string; title?: string; numeric: boolean; href?: string; external?: boolean; path?: string };
 
 const grouped = (value: number, digits: number) => value.toLocaleString("en-US", { maximumFractionDigits: digits });
 
@@ -179,7 +186,9 @@ export function middle(text: string, limit = 56) {
 /**
  * formatAttribute shows one attribute value by its key's suffix, then its shape: a size, a
  * duration, hours, a percentage or money; a time; a web link; a storage URL or a path the
- * resolver places; or the value as it is. Null or absent is "—", never 0.
+ * resolver places; or the value as it is. Null or absent is "—", never 0. A storage URL names an
+ * object, or a prefix where it ends in `/` or its key names a folder (`-dir`, `-folder`). A value
+ * with any other scheme names no place, under any key.
  */
 export function formatAttribute(key: string, value: unknown, resolver?: LinkResolver): FormattedValue {
   if (value === null || value === undefined) return { text: "—", numeric: false };
@@ -194,10 +203,11 @@ export function formatAttribute(key: string, value: unknown, resolver?: LinkReso
   if (local && day) return { text: local[2] ? `${day}, ${local[2]}` : day, title: local[2] ? `${text}, with no time zone recorded` : text, numeric: false };
   const web = webLink(text);
   if (web) return { text: middle(`${web.host}${web.pathname === "/" ? "" : web.pathname}${web.search}`), title: text, numeric: false, href: web.href, external: true };
-  const internal = /^(?:s3|gs|az):\/\/[^/\s]+/.test(text) ? resolver?.storageURL?.(text)
-    : keyUnit(key) === "place" && text !== "" && !/\s|^\/|(?:^|\/)\.\.?(?:\/|$)/.test(text) ? resolver?.path?.(text) : undefined;
+  const url = /^(?:s3|gs|az):\/\/[^/\s]+/.test(text) ? (/^(?:dir|folder)$/.test(keySuffix(key)) && !text.endsWith("/") ? `${text}/` : text) : undefined;
+  const internal = url ? resolver?.storageURL?.(url)
+    : keyUnit(key) === "place" && text !== "" && !/\s|^\/|^[a-z][a-z\d+.-]*:\/\/|(?:^|\/)\.\.?(?:\/|$)/i.test(text) ? resolver?.path?.(text) : undefined;
   // A place here is shown as its path in that storage, shortened in the middle; the title keeps it whole.
-  if (internal) return { text: middle(text.replace(/^\w+:\/\/[^/]+\//, "")), title: text, numeric: false, href: internal };
+  if (internal) return { text: middle(text.replace(/^\w+:\/\/[^/]+\//, "")), title: text, numeric: false, href: internal, path: resolver?.ownPath?.(url ?? text) };
   return { text, title: text.length > 80 ? text : undefined, numeric: false };
 }
 
@@ -208,22 +218,23 @@ export function formatAttribute(key: string, value: unknown, resolver?: LinkReso
 export function useLinkResolver(here?: string): LinkResolver {
   const storage = useQuery(storageListQuery);
   const own = here === undefined ? undefined : storage.data?.find((item) => item.id === here);
-  /** placed is the storage of this record a storage URL names, and the key prefix in it. */
+  /** placed is the storage of this record a storage URL names, and the key or key prefix in it. */
   const placed = (url: string) => {
     const match = /^(s3|gs|az):\/\/([^/]+)\/?(.*)$/.exec(url);
     const protocol = match && { s3: "s3", gs: "gcs", az: "azure" }[match[1]];
     const found = match && storage.data?.find((item) => item.kind === "bucket" && item.protocol === protocol
       && [(item.settings as { bucket?: string }).bucket, (item.settings as { container?: string }).container].includes(match[2]));
     if (!found || !match) return undefined;
-    return { found, rest: match[3].endsWith("/") || !match[3] ? match[3] : `${match[3]}/` };
+    return { found, rest: match[3] };
   };
   return {
     storageURL(url) {
       const place = placed(url);
       return place && resourceHref("bucket", place.found.slug ?? place.found.id, place.rest);
     },
-    ownPath(url) {
-      const place = placed(url);
+    ownPath(value) {
+      if (!/^(?:s3|gs|az):\/\//.test(value)) return own && (own.kind === "filesystem" ? value.replace(/\/+$/, "") : value);
+      const place = placed(value);
       return place && place.found.id === here ? place.rest : undefined;
     },
     path: own ? (value) => resourceHref(own.kind, own.slug ?? own.id, value) : undefined,
