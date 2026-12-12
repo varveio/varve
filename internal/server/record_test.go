@@ -33,7 +33,7 @@ func TestRecordNamesTheServersBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const wantUnknown = `{"api_version":"1.0.0","built_at":null,"commit":null,"features":null,"name":"varve","read_only":false,"version":"0.2.0-dev"}`
+	const wantUnknown = `{"api_version":"1.0.0","built_at":null,"commit":null,"features":null,"name":"varve","read_only":false,"version":"0.3.0-dev"}`
 	if string(unknown) != wantUnknown {
 		t.Errorf("server of an unstamped build = %s, want %s", unknown, wantUnknown)
 	}
