@@ -110,13 +110,17 @@ UsageIncludeParam:
   name: include
   in: query
   style: form
-  explode: false
+  explode: true
+  allowEmptyValue: true
   x-experimental: true
   description: >-
-    Experimental. The parts to add to the usage, comma-separated,
-    each named by the member it adds (`UsageParts`): `include=tags,timeline`.
-    Absent or empty: none. A token that `UsagePart` does not list
-    is `INVALID_REQUEST` with `details.field` `include`.
+    Experimental. The parts to add to the usage, each named by the
+    member it adds (`UsageParts`), the parameter once per element
+    (*Lists in the query string* in spec/api/wire-rules.md):
+    `include=tags&include=timeline`. Absent or the empty list,
+    `include=`: none. An element that `UsagePart` does not list, an
+    empty one or one holding a comma included, is `INVALID_REQUEST`
+    with `details.field` `include`.
   schema:
     type: array
     items:
