@@ -60,31 +60,30 @@ Start with [docs/README.md](docs/README.md).
 
 ## Public stability and open decisions
 
-The stability sections of both contracts govern 0.1. Preserve stable
-behavior across its patch releases. A later minor release may change a
-stable part when its release notes name the change. Both contracts specify
-which additions a client must tolerate.
+Varve is at 0.x. We try not to break existing commands, flags, fields
+and output, but anything may change in a minor release, and the release
+notes name what changed. A patch release fixes bugs and keeps them as
+they are. The stability sections of both contracts state this rule and
+which additions a client must tolerate. Do not mark any part of either
+contract experimental.
 
-- The stable CLI surface covers command names and operands, flags, exit
-  codes, JSON and TSV output, JSON errors, target forms and environment
+- The CLI rule covers command names and operands, flags, exit codes,
+  JSON and TSV output, JSON errors, target forms and environment
   variables, subject to the contract's exceptions. Human-readable text
   must match this release's contract and may change in a patch. Hidden
-  commands are outside the stability promise.
-- The stable HTTP surface covers routes and methods, operation IDs,
-  parameter and field names, types and meanings, required request fields,
-  response non-null guarantees, enum meanings, error codes, statuses and
+  commands are outside the rule.
+- The HTTP rule covers routes and methods, operation IDs, parameter and
+  field names, types and meanings, required request fields, response
+  non-null guarantees, enum meanings, error codes, statuses and
   documented details, and the contract's shared rules. Error message
-  wording, object member order, cursor contents and generator annotations
-  are outside the stability promise.
-- Experimental surfaces may change or go away in any release. Look for
-  `experimental: true` and the experimental forms listed in the CLI
-  contract, and `x-experimental: true` in the HTTP contract.
+  wording, object member order, cursor contents and generator
+  annotations are outside the rule.
 - The public ID codes are frozen as `fs_`, `bk_`, `ca_`, `mch_` and
   `inv_`. Use `register` and `registered path`. A row means the path is
   registered, and writing direct metadata implies registration.
   `unregister` removes the row.
 - Ownership and presentation of nested registered paths in grouped totals
-  remain open. Follow the current experimental `PathGroup` contract.
+  remain open. Follow the current `PathGroup` contract.
 
 ## Development posture
 
