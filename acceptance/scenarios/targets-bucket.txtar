@@ -1,7 +1,8 @@
 # targets-bucket: a Bucket's path is its key, to the letter, after the
 # Bucket's slug or ID or in its URI. Without the slash at its end it is
-# another key, which is not registered; a slash at the start is part of
-# the key. A storage's root is its slug and a colon.
+# another key; show takes it as the registered folder when that key is
+# not registered itself. A slash at the start is part of the key. A
+# storage's root is its slug and a colon.
 
 cp $SCENARIO_HELPERS/where.sh where.sh
 
@@ -38,15 +39,20 @@ stdin stdout
 exec jq -c '[.storage_id, .path]'
 cmpvars stdout want/prefix.txt BK
 
-! varve show archive:atlas/2026 -o json
-status 1
-stdin stderr
-exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED" and .error.details.path == "atlas/2026"'
+varve show archive:atlas/2026 -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/prefix.txt BK
 
-! varve show s3://example-archive/atlas/2026 -o json
+varve show s3://example-archive/atlas/2026 -o json
+stdin stdout
+exec jq -c '[.storage_id, .path]'
+cmpvars stdout want/prefix.txt BK
+
+! varve show archive:atlas -o json
 status 1
 stdin stderr
-exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED" and .error.details.path == "atlas/2026"'
+exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "PATH_NOT_REGISTERED" and .error.details.path == "atlas"'
 
 ! varve show archive:/atlas/2026/ -o json
 status 1

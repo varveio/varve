@@ -33,6 +33,7 @@ example:
     allocated_bytes: null
     unsized_files: 0
     unmeasured_entries: 0
+  folder_markers: 0
   estimated_storage_cost:
     monthly_usd: '0.176718'
     billable_bytes: 8250000000

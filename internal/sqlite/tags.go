@@ -15,10 +15,11 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// ListUsageRegistrations reads every registered path of a resource with its
-// description and direct tags, from one read-only snapshot, so a batch applied
-// between the two reads cannot pair a path with the wrong tags.
-func (store *Store) ListUsageRegistrations(ctx context.Context, id extid.StorageID) ([]storage.Registration, error) {
+// ListUsageRegistrations reads the registered paths of a resource whose bytes
+// begin with prefix, every one for an empty prefix, with their descriptions
+// and direct tags, from one read-only snapshot, so a batch applied between
+// the two reads cannot pair a path with the wrong tags.
+func (store *Store) ListUsageRegistrations(ctx context.Context, id extid.StorageID, prefix string) ([]storage.Registration, error) {
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, classify(err)
@@ -31,11 +32,7 @@ func (store *Store) ListUsageRegistrations(ctx context.Context, id extid.Storage
 		return nil, err
 	}
 
-	paths, err := queries.ListUsagePaths(ctx, storagePK)
-	if err != nil {
-		return nil, err
-	}
-	tags, err := queries.ListUsageTags(ctx, storagePK)
+	paths, tags, err := usageRows(ctx, queries, storagePK, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +54,42 @@ func (store *Store) ListUsageRegistrations(ctx context.Context, id extid.Storage
 	}
 
 	return registrations, nil
+}
+
+// usageRows reads the paths of a storage whose bytes begin with prefix, with
+// their descriptions, and their direct tags, in byte order of path.
+func usageRows(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, prefix string) ([]sqlcgen.ListUsagePathsRow, []sqlcgen.ListUsageTagsRow, error) {
+	upper, bounded := keyPrefixUpper(prefix)
+	if !bounded {
+		// Only the root has no upper bound: a path is UTF-8, so it never
+		// ends in the byte 0xff.
+		paths, err := queries.ListUsagePaths(ctx, storagePK)
+		if err != nil {
+			return nil, nil, err
+		}
+		tags, err := queries.ListUsageTags(ctx, storagePK)
+		return paths, tags, err
+	}
+
+	ranged, err := queries.ListUsagePathsInRange(ctx, sqlcgen.ListUsagePathsInRangeParams{StoragePk: storagePK, LowerPath: prefix, UpperPath: upper})
+	if err != nil {
+		return nil, nil, err
+	}
+	rangedTags, err := queries.ListUsageTagsInRange(ctx, sqlcgen.ListUsageTagsInRangeParams{StoragePk: storagePK, LowerPath: prefix, UpperPath: upper})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	paths := make([]sqlcgen.ListUsagePathsRow, len(ranged))
+	for index, row := range ranged {
+		paths[index] = sqlcgen.ListUsagePathsRow(row)
+	}
+	tags := make([]sqlcgen.ListUsageTagsRow, len(rangedTags))
+	for index, row := range rangedTags {
+		tags[index] = sqlcgen.ListUsageTagsRow(row)
+	}
+
+	return paths, tags, nil
 }
 
 func listTagsForPaths(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, paths []string) ([]sqlcgen.ListTagsForPathsRow, error) {

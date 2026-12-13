@@ -38,10 +38,15 @@ func TestScopedFilesystemImportCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The listing has no entry for the folder itself, so the receipt
-	// leaves its space on disk unknown.
+	// The listing has no entry for the folder itself. The receipt gives the
+	// space on disk the listing records, the figure du gives the folder.
 	imported := execute(t.Context(), connect, "inventory", "import", "work", location)
-	id := checkScopedReceipt(t, imported, "work:lab", "2 files, — on disk", true)
+	usage := execute(t.Context(), connect, "du", "work:lab")
+	onDisk := regexp.MustCompile(`(?m)^work:lab +2 +([0-9.]+ (?:B|[KMGTPE]iB))$`).FindStringSubmatch(usage.stdout)
+	if usage.status != 0 || onDisk == nil {
+		t.Fatalf("du work:lab = %+v, want 2 files and their space on disk", usage)
+	}
+	id := checkScopedReceipt(t, imported, "work:lab", "2 files, "+onDisk[1]+" on disk", true)
 	for _, test := range []struct {
 		path        string
 		files, size int64
@@ -181,6 +186,10 @@ func checkScopedReceipt(t *testing.T, got run, target, figures string, inUse boo
 	}
 	inUseWord := "yes"
 	var wantStderr string
+	if strings.HasPrefix(target, "work:") {
+		// A listing rooted at the folder does not measure the folder's own entry.
+		wantStderr = "note: 1 entry under " + target + " has no recorded space on disk and is not in On disk\n"
+	}
 	if strings.HasPrefix(target, "archive:") {
 		wantStderr = "note: this listing does not record which S3 partition or endpoint it was made against; it was matched to archive by name\n"
 	}

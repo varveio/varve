@@ -414,6 +414,7 @@ Flags:
       --attr-json KEY=JSON    Set an attribute to a JSON string, number or boolean (repeatable)
   -d, --description TEXT      Set the description
       --dry-run               With -f, preview what would change without writing to the record (experimental)
+      --exact                 Take a Bucket path without its final slash as typed, even where only its folder exists
   -f, --file FILE             Register paths from a JSON file. Use - to read standard input (experimental)
       --no-refresh            Do not read storage for a first size when this registers a path
   -t, --tag KEY=VALUE         Set a tag (repeatable)
@@ -451,6 +452,7 @@ Flags:
       --attr KEY=VALUE        Set an attribute to a string (repeatable)
       --attr-json KEY=JSON    Set an attribute to a JSON string, number or boolean (repeatable)
   -d, --description TEXT      Set the description
+      --exact                 Take a Bucket path without its final slash as typed, even where only its folder exists
       --no-refresh            Do not read storage for a first size when this registers a path
       --remove-attr KEY       Remove an attribute (repeatable)
       --remove-description    Remove the description
@@ -494,6 +496,7 @@ Examples:
 Flags:
       --all                   Print every row
       --anonymous             Use no credentials if registration reads the Bucket live
+      --exact                 Take a Bucket path without its final slash as typed, even where only its folder exists
       --include-varve         Include tags from Varve's own folders when listing
   -L, --limit N               Print at most N rows, up to 1000 (default 100)
       --list                  List tag keys or list the values for KEY

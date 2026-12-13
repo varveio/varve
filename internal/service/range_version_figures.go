@@ -326,7 +326,7 @@ func (measure versionMeasure) hasRootAllocation() bool {
 func (measure versionMeasure) walkTotals(ctx context.Context, figures *versionFigures) error {
 	source := measure.capture.source
 	metadata := measure.metadata
-	walked, err := walkFigures(ctx, measure.next, source.kind == "local", nil, source.root)
+	walked, err := walkFigures(ctx, measure.next, source.kind == "local", nil, source.root, manifestRootAllocatedBytes(metadata))
 	if err != nil {
 		return err
 	}

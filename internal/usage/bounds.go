@@ -6,6 +6,7 @@ package usage
 import (
 	"bytes"
 	"context"
+	"sync"
 
 	"github.com/varveio/swath/reader/listing"
 )
@@ -25,11 +26,15 @@ type BoundsLister interface {
 // Bounds keeps boundary rows and zeros verified foreign allocations.
 // A parallel walk can see descendants before the directory that excludes
 // them. Settle checks for those descendants and requests a rescan if needed.
-// Keep is called from one goroutine.
+// Keep can be called from several goroutines at once, as a walk hands
+// batches over; Enter and Settle run while no Keep does.
 type Bounds struct {
-	pager   BoundsLister
-	root    *uint64
-	cut     map[string]struct{}
+	pager BoundsLister
+	root  *uint64
+	cut   map[string]struct{}
+
+	// mu guards checked and found, which Keep adds to.
+	mu      sync.Mutex
 	checked map[string]struct{}
 	found   [][]byte
 }
@@ -72,7 +77,7 @@ func (bounds *Bounds) Enter(ctx context.Context, scope []byte) (bool, error) {
 
 // Keep returns the entries a refresh's walk would reach, appended to kept:
 // those not below a place the count stops at. It notes each directory it
-// has yet to ask about.
+// has yet to ask about, locking only for those.
 func (bounds *Bounds) Keep(entries, kept []listing.Entry) []listing.Entry {
 	for _, entry := range entries {
 		if bounds.below(entry.Key) {
@@ -83,13 +88,20 @@ func (bounds *Bounds) Keep(entries, kept []listing.Entry) []listing.Entry {
 		}
 		kept = append(kept, entry)
 		if entry.Kind == listing.KindDir && !sameDevice(entry.Device, bounds.root) {
-			if _, known := bounds.checked[string(entry.Key)]; !known {
-				bounds.checked[string(entry.Key)] = struct{}{}
-				bounds.found = append(bounds.found, bytes.Clone(entry.Key))
-			}
+			bounds.note(entry.Key)
 		}
 	}
 	return kept
+}
+
+// note adds a directory to ask about, unless it has been asked about.
+func (bounds *Bounds) note(key []byte) {
+	bounds.mu.Lock()
+	defer bounds.mu.Unlock()
+	if _, known := bounds.checked[string(key)]; !known {
+		bounds.checked[string(key)] = struct{}{}
+		bounds.found = append(bounds.found, bytes.Clone(key))
+	}
 }
 
 // NestedMount reports a directory verified to be on a different device.

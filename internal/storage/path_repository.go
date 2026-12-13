@@ -20,7 +20,10 @@ type PathRepository interface {
 	ListNearestRegisteredChildren(context.Context, extid.StorageID, string) ([]string, error)
 	ListTagsForPaths(context.Context, extid.StorageOrMachineID, []string) ([]TagRecord, error)
 	ListStorageTagKeys(context.Context) ([]TagKeyRecord, error)
-	ListUsageRegistrations(context.Context, extid.StorageID) ([]Registration, error)
+	// ListUsageRegistrations reads the registered paths whose bytes begin
+	// with a prefix, every one for "", with their descriptions and direct
+	// tags.
+	ListUsageRegistrations(context.Context, extid.StorageID, string) ([]Registration, error)
 	RegisterPathWithMetadata(context.Context, extid.StorageID, string, RegisterPathInput, time.Time) (bool, error)
 	ApplyRegistrations(context.Context, extid.StorageID, []RegistrationWrite, time.Time) ([]RegistrationWriteResult, error)
 	ApplyRegistrationsAtomically(context.Context, extid.StorageID, []RegistrationWrite, time.Time) ([]RegistrationWriteResult, error)

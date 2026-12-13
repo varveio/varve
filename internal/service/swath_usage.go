@@ -72,12 +72,6 @@ func (source *listingSource) inventoryUsage(ctx context.Context, inventory inven
 		return usage.Result{}, usage.Run{}, usageFailure(ctx, inventoryListingRefusal(request.ID, handle, err))
 	}
 
-	// At the folder itself the subtree allocation is unknown because the
-	// listing lacks its directory row. Keep the listed sum for ranking.
-	if listing.recorded != "" && listing.manifest == "" && request.Usage.Scope == directoryKey(listing.recorded) {
-		result.Scoped.Allocation.Known = 0
-	}
-
 	return result, listing.run, nil
 }
 
@@ -148,6 +142,12 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 
 	if id.Type == extid.Filesystem && len(scope) == 0 {
 		listing.run.RootAllocatedBytes = manifestRootAllocatedBytes(metadata)
+	}
+	// A whole Bucket's inventory counts a summary by key prefix. A scoped
+	// one's keys pass through scopedUsageScan, so it is scanned.
+	if id.Type == extid.Bucket && len(scope) == 0 {
+		listing.run.Summaries = lister
+		listing.run.SummaryTargetRows = usage.SummaryTargetRows
 	}
 
 	return listing, nil
@@ -289,12 +289,11 @@ func (batch scopedUsageBatch) Key(index int) []byte {
 	return translateInventoryKey(batch.manifest, batch.recorded, batch.Batch.Key(index))
 }
 
-// computeUsage computes a usage report of run, read from listings. The
-// usage report reads the whole run once, so it bypasses the byte cache rather
-// than evicting the pages browsing revisits. A run the usage report refuses
-// evicts each listing, so the next read re-validates it.
+// computeUsage computes a usage report of run, read from listings. A run
+// the usage report refuses evicts each listing, so the next read
+// re-validates it.
 func (source *listingSource) computeUsage(ctx context.Context, run usage.Run, request usage.Request, listings []usageListing) (usage.Result, error) {
-	result, err := usage.Compute(objfile.WithCacheMode(ctx, objfile.CacheBypass), run, request)
+	result, err := usage.Compute(ctx, run, request)
 	if err != nil && refusedUsage(err) {
 		for _, listing := range listings {
 			source.inventories.evict(listing.id, listing.opened)

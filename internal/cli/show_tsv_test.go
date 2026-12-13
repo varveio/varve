@@ -145,16 +145,16 @@ func TestShowUnregisteredPathInheritedTags(t *testing.T) {
 		stderr  string
 		queries []string
 	}{
-		{"inherits", `"parent"`, parent, nil, steps + nearest + register + tags, []string{"path=parent%2Fchild", "path=parent"}},
-		{"no-nearest", "null", parent, nil, steps + register, []string{"path=parent%2Fchild"}},
-		{"read-failed", `"parent"`, refusal(http.StatusNotFound, "NOT_FOUND", `{}`), nil, steps + nearest + register, []string{"path=parent%2Fchild", "path=parent"}},
-		{"json", `"parent"`, parent, []string{"-o", "json"}, "", []string{"path=parent%2Fchild"}},
+		{"inherits", `"parent"`, parent, nil, steps + nearest + register + tags, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
+		{"no-nearest", "null", parent, nil, steps + register, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F"}},
+		{"read-failed", `"parent"`, refusal(http.StatusNotFound, "NOT_FOUND", `{}`), nil, steps + nearest + register, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
+		{"json", `"parent"`, parent, []string{"-o", "json"}, "", []string{"path=parent%2Fchild", "path=parent%2Fchild%2F"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			failure := refusal(http.StatusNotFound, "PATH_NOT_REGISTERED", details+tc.path+"}")
 			server, stand := serveRoutes(t, map[string][]standInAnswer{
 				"GET /api/v1/storage/archive": {ok(standInArchive)},
-				route:                         {failure, tc.answer},
+				route:                         {failure, failure, tc.answer},
 			})
 			got := runAgainst(t, server, append([]string{"show", "archive:parent/child"}, tc.args...)...)
 			if tc.name == "json" {

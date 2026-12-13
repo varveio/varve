@@ -94,9 +94,6 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 			if err != nil {
 				return false, err
 			}
-			if manifest == "" && result.Items[0].Stats != nil {
-				result.Items[0].Stats.Bytes = nil
-			}
 
 			restoreFilesystemEntryKeys(result.Items, manifest, handle.ScopePrefix)
 			return false, nil
