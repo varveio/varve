@@ -80,18 +80,15 @@ func usageAskedOf(params apiv1.GetUsageParams) (usageAsked, error) {
 		}
 		asked.query.Largest = *params.View == apiv1.UsageViewLargest
 	}
-	// An empty include asks for no part; an empty token in a list is no part.
-	if params.Include != nil && !slices.Equal(*params.Include, []apiv1.UsagePart{""}) {
-		for _, part := range *params.Include {
-			engine, known := usageEngineParts[part]
-			if !known {
-				return usageAsked{}, invalidParameter("include", "include names a part a usage report does not have")
-			}
-			asked.parts[part] = true
-			asked.query.Parts |= engine
+	for _, part := range params.Parts() {
+		engine, known := usageEngineParts[part]
+		if !known {
+			return usageAsked{}, invalidParameter("include", "include names a part a usage report does not have")
 		}
-		asked.query.AnyPart = len(asked.parts) > 0
+		asked.parts[part] = true
+		asked.query.Parts |= engine
 	}
+	asked.query.AnyPart = len(asked.parts) > 0
 	asked.query.PanelPath = asked.parts[apiv1.UsagePartPanelPath] || asked.parts[apiv1.UsagePartInspection] || asked.parts[apiv1.UsagePartHints]
 
 	var err error

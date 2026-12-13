@@ -24,7 +24,9 @@ type storageSettings struct {
 	azure      *apiv1.AzureBlobSettings
 }
 
-// r2Endpoint reports whether Swath refuses a live prefix walk at this S3 endpoint.
+// r2Endpoint reports whether the Bucket is at a Cloudflare R2 endpoint, whose
+// refreshed prefix Varve does not write into its inventory
+// (swathsource.WalkRefused).
 func (settings storageSettings) r2Endpoint() bool {
 	return settings.s3 != nil && swathsource.WalkRefused(storage.BucketRecord{Provider: storage.BucketProviderS3, EndpointURL: settings.s3.EndpointURL})
 }

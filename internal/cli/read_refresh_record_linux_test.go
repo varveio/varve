@@ -30,13 +30,13 @@ import (
 func TestReadRefreshPreflightKeepsRecord(t *testing.T) {
 	for _, name := range []string{
 		"imported", "no inventory", "live listing off", "other machine", "root",
-		"live flag", "duration flag", "unsupported walk", "selection already changed", "file", "endpoint file", "symlink", "ancestor file", "endpoint ancestor file",
+		"live flag", "duration flag", "r2 prefix refresh", "selection already changed", "file", "endpoint file", "symlink", "ancestor file", "endpoint ancestor file",
 		"endpoint redacted ancestor file", "endpoint older ancestor file",
 	} {
 		t.Run(name, func(t *testing.T) {
 			record := newReadRefreshRecord(t)
 			args := []string{"du", "work:data/sub", "--refresh"}
-			want, recovery := "", ""
+			want, recovery, offer := "", "", ""
 			recoveryTarget := "work:data"
 			switch name {
 			case "imported":
@@ -69,12 +69,13 @@ func TestReadRefreshPreflightKeepsRecord(t *testing.T) {
 			case "duration flag":
 				args = append(args, "--max-duration", "1s")
 				want = "without --live or --max-duration"
-			case "unsupported walk":
+			case "r2 prefix refresh":
 				record.success("storage", "add", "s3://lake", "--slug", "lake", "--s3-region", "auto",
 					"--endpoint-url", "https://fixture.r2.cloudflarestorage.com", "--live-listing")
 				record.selectedBucket = true
 				args[1] = "lake:data/"
 				want = "cannot write a refreshed prefix"
+				offer = "  to read it live: varve du --live lake:data/\n"
 			case "selection already changed":
 				record.success("inventory", "create", "work")
 				record.staleStorage = record.success("storage", "show", "work", "-o", "json")
@@ -156,6 +157,9 @@ func TestReadRefreshPreflightKeepsRecord(t *testing.T) {
 			}
 			if exit != 1 || stdout != "" || !strings.Contains(stderr, want) {
 				t.Errorf("exit %d, stdout %q, stderr %q, want refusal containing %q", exit, stdout, stderr, want)
+			}
+			if offer != "" && !strings.HasSuffix(stderr, offer) {
+				t.Errorf("stderr %q, want the offer %q", stderr, offer)
 			}
 			if recovery != "" {
 				if !strings.HasSuffix(stderr, recovery) {

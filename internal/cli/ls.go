@@ -327,7 +327,7 @@ func suggestDuAfterLs(st apiv1.Storage, anonymous bool) bool {
 		return false
 	}
 	settings := readStorageSettings(st)
-	return settings.gcs != nil || settings.s3 != nil && !settings.r2Endpoint()
+	return settings.gcs != nil || settings.s3 != nil
 }
 
 // joinEntryPages is what the joined body of ls --all says beside its

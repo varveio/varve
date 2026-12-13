@@ -132,7 +132,7 @@ it("collapses a chain of single folders of a Bucket and says which folder it sho
   expect(within(screen.getByRole("region", { name: "Folders" })).getByRole("link", { name: "x/" }).getAttribute("href")).toBe("/s/archive/a/b/x/?view=overview");
   expect(fetched.filter((url) => url.includes("/usage"))).toEqual([
     `/api/v1/storage/${archive.id}/usage?path=`,
-    `/api/v1/storage/${archive.id}/usage?${new URLSearchParams({ include: pageParts.join(",") })}&path=`,
+    `/api/v1/storage/${archive.id}/usage?${new URLSearchParams(pageParts.map((part) => ["include", part]))}&path=`,
     `/api/v1/storage/${archive.id}/usage?path=a%2F`,
     `/api/v1/storage/${archive.id}/usage?path=a%2Fb%2F`,
   ]);

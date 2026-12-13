@@ -13,8 +13,8 @@ import { measure, workUsage } from "../test/v1-usage";
 import { MachinePage } from "./MachinePage";
 import { pageParts } from "../overview/analysis";
 
-/** pageQuery is the `include` of an Overview page's one read, as it is sent. */
-const pageQuery = new URLSearchParams({ include: pageParts.join(",") }).toString();
+/** pageQuery is the `include` of an Overview page's one read, as it is sent: once per part. */
+const pageQuery = new URLSearchParams(pageParts.map((part) => ["include", part])).toString();
 
 /** browse.real has a test render the real Browse in place of its stand-in. */
 const browse = vi.hoisted(() => ({ real: false }));

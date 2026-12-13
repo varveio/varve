@@ -20,6 +20,14 @@ In a patch an absent member is unchanged, null removes, and a value sets (JSON M
 A list takes `limit` and `cursor` and returns `items`, `total` and `next_cursor`.
 `next_cursor` is null on the last page. A cursor is opaque and is valid only with the request that issued it.
 
+## Lists in the query string
+
+A query parameter that takes a list is given once per element, in order: `include=tags&include=timeline` is `["tags","timeline"]`.
+Each value is one element as written. A comma is part of it and never separates two.
+Given once with an empty value, a list parameter marked `allowEmptyValue` is the empty list: `include=` is `[]`.
+A parameter written without `=` has an empty value, as form decoding reads it.
+An absent parameter is an absent member, and the parameter says what that means.
+
 ## Times
 
 An answer always writes a time in RFC 3339 in UTC with nine fractional digits, as in `2026-11-25T16:48:41.192735911Z`.

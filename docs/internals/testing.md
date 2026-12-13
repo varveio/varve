@@ -19,8 +19,11 @@ Three kinds of check stand behind a release:
   read marked `real-run` runs against a bucket stand-in. The comparison preserves literal cells, row order and row count.
 
 Before a change merges, it has to pass `gofmt`, `go vet` (also for
-Windows), the Go tests, race-detector runs of the storage, SQLite, local
-disk and inventory packages, and the acceptance suite. These run on Linux.
+Windows), the Go tests, race-detector runs of the packages that walk
+listings and count them, and the acceptance suite. These run on Linux. On
+main the race detector runs the whole suite. Tests of a caller of a walk
+use `internal/testwalk`, which hands batches over in any order the walk
+contract permits and overwrites each once emit returns.
 The public CI also runs Go checks on macOS and Windows and acceptance tests on macOS.
 See [Windows arm64 lacks a native CI run](../guide/known-limits.md#windows-arm64-lacks-a-native-ci-run).
 
