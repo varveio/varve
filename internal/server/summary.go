@@ -19,7 +19,7 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// Keep the experimental route and its allowed query together.
+// Keep the route and its allowed query together.
 func init() {
 	queryParameters["GET /api/v1/storage/{storage}/file-patterns"] = []string{"path", "source", "max_duration_seconds", "anonymous"}
 }

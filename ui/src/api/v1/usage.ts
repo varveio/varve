@@ -3,8 +3,8 @@ import type { components } from "../v1.gen";
 import { get, route } from "./request";
 
 /**
- * PathUsage is the summary of one folder or key prefix from the inventory in use (`getUsage`,
- * experimental): its `subtree`, its `direct` files, its children and its registered paths.
+ * PathUsage is the summary of one folder or key prefix from the inventory in use (`getUsage`):
+ * its `subtree`, its `direct` files, its children and its registered paths.
  */
 export type PathUsage = components["schemas"]["PathUsage"];
 

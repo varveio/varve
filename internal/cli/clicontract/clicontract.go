@@ -45,15 +45,14 @@ type Contract struct {
 // Flag is a flag of a command or a global flag. A flag with no Value is a
 // switch.
 type Flag struct {
-	Name         string `yaml:"name"`
-	Short        string `yaml:"short"`
-	Value        string `yaml:"value"`
-	Help         string `yaml:"help"`
-	Sends        string `yaml:"sends"`
-	Repeatable   bool   `yaml:"repeatable"`
-	Required     bool   `yaml:"required"`
-	Experimental bool   `yaml:"experimental"`
-	TakenBy      Sets   `yaml:"taken_by"`
+	Name       string `yaml:"name"`
+	Short      string `yaml:"short"`
+	Value      string `yaml:"value"`
+	Help       string `yaml:"help"`
+	Sends      string `yaml:"sends"`
+	Repeatable bool   `yaml:"repeatable"`
+	Required   bool   `yaml:"required"`
+	TakenBy    Sets   `yaml:"taken_by"`
 
 	// Env is the variable the flag wins over, For the form of operand it
 	// belongs to, and Needs the flag it is given with.
@@ -171,11 +170,10 @@ type Word struct {
 // Help is a row of the environment topic. Reads is what the reference says
 // after it, and Flag the global flag that wins over it.
 type Variable struct {
-	Name         string `yaml:"name"`
-	Help         string `yaml:"help"`
-	Reads        string `yaml:"reads"`
-	Flag         string `yaml:"flag"`
-	Experimental bool   `yaml:"experimental"`
+	Name  string `yaml:"name"`
+	Help  string `yaml:"help"`
+	Reads string `yaml:"reads"`
+	Flag  string `yaml:"flag"`
 }
 
 // ExitCode is a row of the closed table of exit codes. Help is its row in
