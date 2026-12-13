@@ -64,10 +64,9 @@ properties:
   scope_prefix:
     type: string
     nullable: true
-    x-experimental: true
     x-omitempty: false
     description: >-
-      Experimental. For an imported Filesystem folder, its path inside
+      For an imported Filesystem folder, its path inside
       the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never
       the root, in the spelling the disk returned at import. For an
       imported Bucket key prefix, that prefix to the letter, ending in `/`
@@ -188,7 +187,6 @@ properties:
       - $ref: 'NullValue.yaml'
     nullable: true
     x-go-type: InventoryStage
-    x-experimental: true
     description: |
       A step of an active inventory that its `status` does not
       tell apart.
@@ -197,20 +195,17 @@ properties:
   supervised:
     type: boolean
     nullable: true
-    x-experimental: true
     description: >-
       While the inventory is active, whether a server is watching
       its lister and will settle the inventory when the lister
       stops. The member is left out when that is not known and in
       every other status: the server never sends it null.
-      Experimental.
   resume_reason:
     oneOf:
       - $ref: 'InventoryResumeReason.yaml'
       - $ref: 'NullValue.yaml'
     nullable: true
     x-go-type: InventoryResumeReason
-    x-experimental: true
     description: >-
       For an `interrupted` inventory, what `resumeInventory` would
       do: `checkpoint_available`, carry on from the lister's
@@ -220,14 +215,12 @@ properties:
       `workspace_missing`, refuse, as
       the inventory's folder is gone. The member is left out in
       every other status: the server never sends it null.
-      Experimental.
   interruption_reason:
     oneOf:
       - $ref: 'InventoryInterruptionReason.yaml'
       - $ref: 'NullValue.yaml'
     nullable: true
     x-go-type: InventoryInterruptionReason
-    x-experimental: true
     description: >-
       For an `interrupted` inventory, why its listing stopped: one
       word of a closed list (`InventoryInterruptionReason`), never
@@ -238,19 +231,17 @@ properties:
       status, so from the moment `resumeInventory` makes the
       inventory `pending` again: the server never sends it null.
       A `failed` inventory says why in `error`, and has no such
-      member. Experimental.
+      member.
   stored_bytes:
     type: integer
     format: int64
     minimum: 0
     nullable: true
-    x-experimental: true
     description: >-
       The bytes the inventory's files take where they are kept.
       The member is left out when they were not measured (a named
       part missing, not a regular file, or unreadable): the
       server never sends it null. Zero is a measured value.
-      Experimental.
 example:
   id: inv_d6jd41gfctc5g3p2m7j0
   storage_id: bk_d6jc2u0fctc5g3p2m7hg

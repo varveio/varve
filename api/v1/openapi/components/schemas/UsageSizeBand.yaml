@@ -1,7 +1,6 @@
 type: string
-x-experimental: true
 description: >-
-  Experimental. A band of file sizes, by a key that does not
+  A band of file sizes, by a key that does not
   change with how the band is shown: `empty` is the files of 0
   bytes alone, `under_16_kib` those of 1 byte up to 16 KiB,
   `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib`

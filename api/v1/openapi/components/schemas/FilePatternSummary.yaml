@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: |
-  Experimental. The repeating layouts of the names under one
+  The repeating layouts of the names under one
   folder of a Filesystem or one path of a Bucket, read from the
   inventory in use or a temporary live inventory (`getFilePatterns`).
 

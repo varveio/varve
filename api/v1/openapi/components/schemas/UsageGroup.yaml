@@ -1,6 +1,5 @@
 type: object
-x-experimental: true
-description: Experimental. The files of one label of a breakdown.
+description: The files of one label of a breakdown.
 required: [label, subtree]
 properties:
   label:

@@ -8,9 +8,8 @@ properties:
   source:
     allOf:
       - $ref: 'Source.yaml'
-    x-experimental: true
     description: >-
-      Experimental override of where to read from. Without it `refreshPath` chooses. For
+      Override of where to read from. Without it `refreshPath` chooses. For
       the root of a storage `inventory` is refused, with
       `INVALID_REQUEST` and the field `source`: a root is always
       listed anew. Which field a request names that is refused
@@ -24,9 +23,7 @@ properties:
   inventory_id:
     allOf:
       - $ref: 'InventoryID.yaml'
-    x-experimental: true
     description: |
-      Experimental.
       The inventory to read, in place of the one in use: a
       listing of one prefix that the path is at or under, or a
       listing of the whole storage.

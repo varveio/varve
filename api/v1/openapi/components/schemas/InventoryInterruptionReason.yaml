@@ -1,7 +1,6 @@
 type: string
-x-experimental: true
 description: >-
-  Experimental. Why the listing of an `interrupted` inventory
+  Why the listing of an `interrupted` inventory
   stopped (`Inventory.interruption_reason`). `stopped`: the lister
   was told to stop, by a signal or by the process that carried
   it, as a command line that is interrupted while it waits tells

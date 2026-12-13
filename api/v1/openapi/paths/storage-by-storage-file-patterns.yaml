@@ -5,7 +5,7 @@ get:
   tags: [contents]
   summary: Summarize recurring file or object name patterns
   description: |
-    This operation is experimental. Varve reads the inventory in use for
+    Varve reads the inventory in use for
     one folder or key prefix and reports recurring name templates, counts,
     sizes and coverage. With source live it reads a local Filesystem through
     a temporary inventory that it removes before answering, or lists a Bucket prefix once.
@@ -18,7 +18,6 @@ get:
     exceeds one million distinct entries under the path.
 
     The full rules are in spec/api/getFilePatterns.md, beside this file.
-  x-experimental: true
   parameters:
     - $ref: '../components/parameters.yaml#/OptionalPathParam'
     - $ref: '../components/parameters.yaml#/SourceParam'

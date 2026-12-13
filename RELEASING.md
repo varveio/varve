@@ -11,9 +11,11 @@ company's Apple Developer account.
 
 ## Choose the version
 
-A release that changes a stable part of the contracts is a new minor version.
-Its notes list every such change under a heading of their own, as
-[*Stability*](api/v1/spec/api/README.md#stability) requires. A patch release changes none.
+A release that changes existing commands, flags, fields or machine-readable
+output is a new minor version. Its notes name every such change under a heading
+of their own, as [*Stability*](api/v1/spec/api/README.md#stability) requires. A
+patch release fixes bugs and changes none of them. Text for people may change in
+any release ([CLI stability](api/v1/spec/cli/stability.md)).
 
 For a new minor version, set the development version to `X.Y.0-dev` in
 `internal/buildinfo/buildinfo.go`, `cmd/varve/main.go`, `Makefile`,

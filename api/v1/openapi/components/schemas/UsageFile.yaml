@@ -1,6 +1,4 @@
-x-experimental: true
 description: >-
-  Experimental.
   One file whose length the listing records, named as
   `UsageAddress` says.
 allOf:

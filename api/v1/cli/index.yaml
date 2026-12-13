@@ -27,8 +27,7 @@ values: {$ref: values.yaml}
 # (the word shown in help; none for a switch), `repeatable`, `required`,
 # `sends` (the member or parameter of the operation it sets, and with what),
 # and `help`; on `storage add` alone, `for` (the form of operand the flag
-# belongs to). `experimental: true` marks a flag that may change or leave in
-# any release (*Stability*); help prints ` (experimental)` after it.
+# belongs to).
 #
 # A top-level command's `group` is the `id` of the group of `groups` it is
 # listed under, and `unlisted: true` keeps it off the root page. On a
@@ -145,7 +144,7 @@ commands:
 
   - {$ref: commands/help.yaml}
 
-# Not in the help and not part of the stable surface: `varve swath ARGS…`
+# Not in the help and not covered by *Stability*: `varve swath ARGS…`
 # hands its arguments to the lister built into the binary, calls no
 # operation and may change in any release.
 hidden: {$ref: hidden.yaml}

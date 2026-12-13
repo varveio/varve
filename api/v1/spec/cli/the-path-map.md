@@ -3,9 +3,7 @@
 `VARVE_PATH_MAP` says that a folder of this machine is a place the record
 knows under another address, for a checkout seen inside a container or a
 disk mounted elsewhere. It is read by the client, sent nowhere and
-written nowhere. It is experimental ([*Stability*](stability.md)): its `,` and
-`=`
-cannot be part of a path it names, so the form of its value may change.
+written nowhere. Its `,` and `=` cannot be part of a path it names.
 
     VARVE_PATH_MAP=/workspaces/proj=mac:/Users/me/proj
 

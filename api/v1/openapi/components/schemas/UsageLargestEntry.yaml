@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental. One item of `PathUsage.largest`: the usage's path
+  One item of `PathUsage.largest`: the usage's path
   itself, or a folder or key prefix, a file or an object under it.
   Where the usage's `coverage` is `truncated`, its counts, its
   known sizes and the amount of its cost are lower bounds, as every
@@ -56,7 +55,6 @@ properties:
   observed_at:
     allOf:
       - $ref: 'Timestamp.yaml'
-    x-experimental: true
     description: >-
       The finish of the oldest read this item's figures draw on.
       Present only on a folder, prefix or object entry.

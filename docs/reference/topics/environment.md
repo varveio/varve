@@ -18,7 +18,6 @@ Varve keeps its record in one folder, ~/.varveio.
   VARVE_PATH_MAP           Folders of this machine that the record
                            knows under another address:
                            LOCAL=TARGET, separated by commas.
-                           Experimental: its form may change.
   NO_COLOR                 Set to anything: never use color.
 
 A flag wins over its variable.

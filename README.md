@@ -323,9 +323,9 @@ Dealing with a messy storage estate or want to compare notes? Email
 
 ## Release status
 
-Varve 0.1 is the first release. Stable commands keep their behavior across patch
-releases. In 0.1, `du`, `find --group-by`, and `summary` are experimental, so
-their flags and output may change between releases.
+Varve is at 0.x. We try not to break existing commands, flags, fields and
+output, but anything may change in a minor release, and the release notes name
+what changed. A patch release fixes bugs and keeps them as they are.
 
 Read the [docs](https://varve.io/docs) or
 [report a problem](https://github.com/varveio/varve/issues). For security

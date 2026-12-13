@@ -61,9 +61,7 @@ properties:
       refused. Absent, a new Bucket has it false.
   lookup_location:
     type: boolean
-    x-experimental: true
     description: |
-      Experimental.
       Ask the provider for a Bucket's location when adding it.
 
       The full rules are in spec/api/schemas/CreateStorageRequest.md#lookup_location, beside this file.

@@ -1,6 +1,5 @@
 # Summary report and view selection
 
-The command is experimental as a whole ([*Stability*](../stability.md)).
 The command reports file layouts using the [CLI source selection rules](../the-inventory-first-and-live-by-name.md#choose-the-source).
 
 ## Choose the output

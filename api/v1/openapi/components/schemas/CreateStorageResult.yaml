@@ -26,7 +26,6 @@ properties:
     description: What was done with the marker; null unless the request set `write_marker`.
   location_lookup_skipped:
     type: boolean
-    x-experimental: true
     x-go-type-skip-optional-pointer: true
     description: >-
       True on a successful add or repeat when the request set

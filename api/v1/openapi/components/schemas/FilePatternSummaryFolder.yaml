@@ -1,6 +1,5 @@
 type: object
-x-experimental: true
-description: Experimental. One folder directly under the path of a summary.
+description: One folder directly under the path of a summary.
 required: [name, subtree, layout_confirmed]
 properties:
   name:

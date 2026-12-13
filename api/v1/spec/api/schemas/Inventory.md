@@ -81,7 +81,6 @@ listing made elsewhere (`importInventory`) is recorded
 out of an inventory that has no step to tell, a `running`
 or `canceling` one that is not `importing` and one of
 every other status: the server never sends it null.
-Experimental.
 
 ## Related rules
 

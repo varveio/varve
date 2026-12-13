@@ -1,7 +1,5 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental.
   Folders worth a look. The folders looked at are those one level
   below the immediate children of the usage's `panel_path`, and with
   them each immediate child that has no folder of its own, so that

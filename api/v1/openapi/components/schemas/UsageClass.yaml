@@ -1,7 +1,5 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental.
   The objects at or under the usage's path that have one storage
   class.
 required: [storage_class, subtree, estimated_storage_cost]

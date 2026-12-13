@@ -49,5 +49,4 @@
       VARVE_PATH_MAP=/workspaces/proj=mac:/Users/me/proj
 
     Then ./runs in /workspaces/proj is mac:/Users/me/proj/runs. Several
-    entries are separated by commas. The map is experimental: its form
-    may change. See: varve help environment
+    entries are separated by commas. See: varve help environment

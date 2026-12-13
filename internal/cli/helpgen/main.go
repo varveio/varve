@@ -191,9 +191,6 @@ func flagBlock(title string, flags []clicontract.Flag, width int, c clicontract.
 		if f.Repeatable {
 			help += " (repeatable)"
 		}
-		if f.Experimental {
-			help += " (experimental)"
-		}
 		lines = append(lines, fmt.Sprintf("%-*s  %s", width, flagText(f), help))
 	}
 

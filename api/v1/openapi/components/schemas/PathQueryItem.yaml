@@ -19,9 +19,8 @@ allOf:
           - $ref: 'NullValue.yaml'
         nullable: true
         x-go-type: Slug
-        x-experimental: true
         description: >-
-          The slug of the path's storage. Experimental.
+          The slug of the path's storage.
 example:
   storage_id: bk_d6jc2u0fctc5g3p2m7hg
   path: atlas/2026/

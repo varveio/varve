@@ -1,8 +1,7 @@
 type: object
-x-experimental: true
 description: |
-  Experimental: how a group owns and shows registered paths that
-  nest is not settled, so grouped totals may change in any release.
+  How a group owns and shows registered paths that
+  nest is not settled yet.
 
   The full rules are in spec/api/schemas/PathGroup.md, beside this file.
 required: [basis, storages, overlaps, total_values, values]

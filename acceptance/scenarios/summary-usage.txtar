@@ -1,4 +1,4 @@
-# summary help describes the experimental report. Invalid command lines
+# summary help describes the report. Invalid command lines
 # exit 2 before opening a record. --live reads the local folder.
 
 varve summary --help
@@ -36,10 +36,10 @@ error: varve summary needs TARGET
 -- want/help.txt --
 Summarize repeating file name layouts under a folder or Bucket prefix.
 
-The summary command is experimental. Varve shows repeating layouts
-such as runs/run-{001..030}/step-{0001..0100}.bin with file counts
-and sizes. When the layouts cover too little, the report shows
-immediate folders and the largest files.
+Varve shows repeating layouts such as
+runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
+When the layouts cover too little, the report shows immediate folders
+and the largest files.
 
 Varve reads the inventory in use, even for an unregistered path,
 and writes nothing to the record. With no inventory in use, Varve reads storage live.

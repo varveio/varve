@@ -37,7 +37,7 @@ varve refresh TARGET
 | Flag | What it does |
 |---|---|
 | `--anonymous` | Read a public Bucket live without sending credentials. |
-| `--inventory INVENTORY` | Read a named Filesystem inventory, even if it isn't in use. Use on a registered path below the root. Experimental. |
+| `--inventory INVENTORY` | Read a named Filesystem inventory, even if it isn't in use. Use on a registered path below the root. |
 | `--max-duration DURATION` | Set a time limit for a live read of a registered path below the root, such as 1s. |
 | `--max-entries N` | Cap a live read of a registered path below the root at N entries. |
 | `--no-wait` | Do not wait for the listing; needs a server. |

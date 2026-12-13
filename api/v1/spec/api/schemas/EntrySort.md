@@ -40,8 +40,6 @@ is not compared.
 `direction=desc` the four are the other way round and the
 entries with no tag are last all the same.
 
-`registered`, `issue` and `tags` are experimental.
-
 The words are those of a query's fields (`PathFilter.query`). A
 response's name for a figure (`size_bytes`, `allocated_bytes`,
 `shown_bytes`, `file_count`, `last_modified_at`, `registered_at`)

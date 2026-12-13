@@ -226,18 +226,3 @@ or edit its settings, use the release that added it. [Install Varve](install.md)
 
 Check the signs beside a cost before using it to predict savings.
 [Cost estimates](../concepts/cost-estimates.md#the-signs-beside-an-amount).
-
-## Experimental commands
-
-**Experimental behavior can change in a patch.** Check the
-[stability reference](../reference/stability.md) before depending on any
-of these in a script.
-
-- `du` and `summary`
-- `register --file`, `--dry-run` and `--atomic`
-- `find --group-by`, `--group-sort` and `--group-limit`
-- `refresh --inventory` and `VARVE_PATH_MAP`
-- `status --include`, `--under` and `--tag`
-- `paths --sort` and `--reverse`
-- `ls --sort` with `registered`, `issue` or `tags`
-- `tag --list KEY`

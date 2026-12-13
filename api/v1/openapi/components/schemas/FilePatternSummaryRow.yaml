@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental. One layout of a summary: a template, and the
+  One layout of a summary: a template, and the
   files whose names have its form.
 required: [template, group, matched, fields, examples]
 properties:

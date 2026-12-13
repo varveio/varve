@@ -143,7 +143,7 @@ func TestEntryPages(t *testing.T) {
 			}
 		}
 		if page == "guide/known-limits.md" {
-			want := []string{"Other accounts can have write access to a record home", "A stored measurement can be incomplete", "Varve imports only Swath listings", "Windows arm64 lacks a native CI run", "Experimental commands"}
+			want := []string{"Other accounts can have write access to a record home", "A stored measurement can be incomplete", "Varve imports only Swath listings", "Windows arm64 lacks a native CI run"}
 			for _, heading := range want {
 				if !slices.Contains(headings, heading) {
 					t.Errorf("%s: missing linkable section %q", page, heading)

@@ -28,13 +28,11 @@ environment:
     reads: 'A value the command does not take, or no format at all, is read as `table`.'
     help: The format when -o is not given.
   - name: VARVE_PATH_MAP
-    experimental: true
-    reads: 'See *The path map*. The change may come in any release.'
+    reads: 'See *The path map*.'
     help: |-
       Folders of this machine that the record
       knows under another address:
       LOCAL=TARGET, separated by commas.
-      Experimental: its form may change.
   - name: NO_COLOR
     flag: no-color
     reads: 'Anything but the empty value.'

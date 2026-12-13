@@ -85,7 +85,7 @@ For an inventory of one prefix, see [which paths it can answer](#an-imported-lis
 
 **Live listings.** A live listing of a Filesystem that finds nothing at the path is refused with `INVALID_PATH` and no `reason`, and a live listing of a Bucket answers an empty level for a key prefix no key begins with.
 
-**Error details.** No `INVALID_PATH` of this operation has a `reason` but these two, `not_a_folder` and `not_in_inventory`. The member is experimental.
+**Error details.** No `INVALID_PATH` of this operation has a `reason` but these two, `not_a_folder` and `not_in_inventory`.
 
 ## An imported listing of one prefix in use
 

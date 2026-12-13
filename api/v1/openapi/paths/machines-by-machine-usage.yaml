@@ -5,7 +5,7 @@ get:
   tags: [machines]
   summary: Get usage for a folder across a machine's Filesystems
   description: >-
-    This operation is experimental. Varve combines inventories in use for
+    Varve combines inventories in use for
     the Filesystem containing the folder and those mounted at or below it.
     The response names Filesystems it could not count.
 
@@ -18,7 +18,6 @@ get:
     call writes nothing.
 
     The full rules are in spec/api/getMachineUsage.md, beside this file.
-  x-experimental: true
   parameters:
     - $ref: '../components/parameters.yaml#/MachinePathParam'
     - $ref: '../components/parameters.yaml#/UsageDepthParam'

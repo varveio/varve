@@ -4,9 +4,9 @@
 
 Show folder or prefix sizes and estimated Bucket costs.
 
-The du command is experimental. Varve totals a folder or key
-prefix from the inventory in use, even for an unregistered path.
-With no inventory in use, Varve reads storage live and saves nothing.
+Varve totals a folder or key prefix from the inventory in use, even
+for an unregistered path. With no inventory in use, Varve reads
+storage live and saves nothing.
 
 Totals can omit unmeasured or unlisted entries. Reading a remote
 inventory can incur charges for the account that hosts it.
@@ -48,15 +48,15 @@ varve du TARGET
 | Flag | What it does |
 |---|---|
 | `--anonymous` | Read this public Bucket live without credentials. |
-| `--by WHAT` | Use class to show totals by Bucket storage class. Choose --by or --depth. Experimental. One of `class`. |
-| `-d, --depth N` | Show N levels below TARGET (default 1). Use 0 for TARGET alone. Experimental. |
+| `--by WHAT` | Use class to show totals by Bucket storage class. Choose --by or --depth. One of `class`. |
+| `-d, --depth N` | Show N levels below TARGET (default 1). Use 0 for TARGET alone. |
 | `--live` | Answer from storage now and save nothing. |
 | `--max-duration DURATION` | Stop a live listing after this long. |
-| `-q, --query QUERY` | Count only the files that meet a query: ext:bam modified:<now-90d. Experimental. |
+| `-q, --query QUERY` | Count only the files that meet a query: ext:bam modified:<now-90d. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |
 | `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |
-| `--sort FIELD` | Sort the rows under each folder by size, file_size, on_disk, cost, files or name. Experimental. One of `size`, `file_size`, `on_disk`, `cost`, `files` or `name`. |
-| `-t, --tag KEY=VALUE` | Count only the files the tag applies to. Repeatable. Experimental. |
+| `--sort FIELD` | Sort the rows under each folder by size, file_size, on_disk, cost, files or name. One of `size`, `file_size`, `on_disk`, `cost`, `files` or `name`. |
+| `-t, --tag KEY=VALUE` | Count only the files the tag applies to. Repeatable. |
 
 - `--anonymous` and `--refresh` cannot be used together.
 - `--by` and `--depth` cannot be used together.

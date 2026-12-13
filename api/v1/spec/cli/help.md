@@ -18,8 +18,8 @@ and from nothing else, in this layout, with one empty line between two parts and
    name: two spaces; `-X, ` or four spaces; `--name`, a space and the
    value's word when it takes one; spaces up to the longest such text of
    the page and two more; the flag's `help`, then ` (required)` for a flag
-   that must be given, ` (repeatable)` for one that may be repeated and
-   ` (experimental)` for one marked `experimental`, in that order;
+   that must be given and ` (repeatable)` for one that may be repeated, in
+   that order;
 7. `Global flags:` and the global flags the command takes, in the same
    form and in one alignment with the flags above;
 8. the page's last line: `See also: varve help targets` for a command

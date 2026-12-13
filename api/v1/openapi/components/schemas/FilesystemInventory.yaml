@@ -1,7 +1,6 @@
-x-experimental: true
 type: object
 description: >-
-  Experimental. One inventory of one Filesystem, by the two IDs:
+  One inventory of one Filesystem, by the two IDs:
   how a machine's usage names a listing it read.
 required: [storage_id, inventory_id]
 properties:

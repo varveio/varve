@@ -30,7 +30,6 @@ never null, as `Inventory.storage_match` is left out and
 never null. A request the view itself refuses (`getRecord`,
 *The status view* in spec/api/getRecord.md) is refused whole and has
 no status.
-Experimental.
 
 ## Related rules
 

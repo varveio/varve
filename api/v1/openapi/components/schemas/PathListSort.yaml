@@ -1,7 +1,6 @@
 type: string
-x-experimental: true
 description: >-
-  Experimental. What `listPaths` orders paths by: a `PathSort`
+  What `listPaths` orders paths by: a `PathSort`
   built-in word, ordering as it does, or one of two more; a tag or
   attribute reference is not taken here. `kind` follows
   the order of `ObservedKind`'s list, by `observation.kind`; a

@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental. One attribute key set on a matching path, and the types
+  One attribute key set on a matching path, and the types
   of its values. Tag keys are listed by `listTagKeys`.
 required: [key, path_count, number_count, string_count, min, max]
 properties:

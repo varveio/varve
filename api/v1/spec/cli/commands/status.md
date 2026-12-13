@@ -18,8 +18,8 @@
 
 - Human and JSON output present the same requested sections. Even without flags,
   `status` requests `view=status` in a single `getRecord` read. Its JSON includes
-  the experimental `status` member alongside the other top-level members of `Record`.
-  See [Stability](../stability.md). `location` is the working directory as
+  the `status` member alongside the other top-level members of `Record`.
+  `location` is the working directory as
   this client placed it, a storage ID and a path (`RecordLocation`), and every
   place in the answer keeps its storage ID and path. Optional display data in
   `status.here` supplies the address for the location and nearest registration.

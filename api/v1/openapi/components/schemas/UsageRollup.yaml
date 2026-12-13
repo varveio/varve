@@ -1,7 +1,5 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental.
   The leading labels of a breakdown. `top` and `other` sum to the
   files the filters keep.
 required: [top, other, distinct, capped]

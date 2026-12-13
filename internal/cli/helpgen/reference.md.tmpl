@@ -161,7 +161,7 @@ A flag wins over its variable.
 
 | Variable | Flag | What it is |
 |---|---|---|
-{{range .Rows}}| `{{.Name}}` | {{with .Flag}}`--{{.}}`{{end}} | {{with .Help}}{{cell .}} {{end}}{{cell (specLinks .Reads)}}{{if .Experimental}} (experimental){{end}} |
+{{range .Rows}}| `{{.Name}}` | {{with .Flag}}`--{{.}}`{{end}} | {{with .Help}}{{cell .}} {{end}}{{cell (specLinks .Reads)}} |
 {{end}}{{template "footer" .}}{{end}}
 
 {{define "errors"}}{{template "generated" .}}

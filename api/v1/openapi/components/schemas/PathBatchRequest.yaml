@@ -1,6 +1,5 @@
 type: object
-x-experimental: true
-description: Experimental, with `applyPathBatch`. Many paths of one storage to register or edit in one call.
+description: Many paths of one storage to register or edit in one call.
 additionalProperties: false
 required: [items]
 properties:

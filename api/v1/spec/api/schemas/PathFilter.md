@@ -15,12 +15,11 @@ Filesystem and `atlas/runs/` in a Bucket, and never
 that cannot hold the path has nothing under it and matches
 nothing, which is no error. With more than one entry in
 `storage_ids` it is `INVALID_REQUEST` with the field
-`filter.under_path`. Without `storage_ids` it is
-experimental.
+`filter.under_path`.
 
 ## strictly_under
 
-Experimental. With `strictly_under: true`, the path `under_path`
+With `strictly_under: true`, the path `under_path`
 names does not match, and the paths under it do:
 `{"filter":{"under_path":"atlas","strictly_under":true}}` matches
 `atlas/runs` and never `atlas`. A summary of a registered location's

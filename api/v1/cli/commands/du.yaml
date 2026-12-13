@@ -8,9 +8,9 @@
       - 'for an unrecorded Bucket URI with --anonymous: `getPublicBucketUsage`'
     formats: [table, wide, tsv, json]
     description: |
-      The du command is experimental. Varve totals a folder or key
-      prefix from the inventory in use, even for an unregistered path.
-      With no inventory in use, Varve reads storage live and saves nothing.
+      Varve totals a folder or key prefix from the inventory in use, even
+      for an unregistered path. With no inventory in use, Varve reads
+      storage live and saves nothing.
 
       Totals can omit unmeasured or unlisted entries. Reading a remote
       inventory can incur charges for the account that hosts it.
@@ -61,32 +61,27 @@
         short: d
         value: N
         sends: depth
-        experimental: true
         help: Show N levels below TARGET (default 1). Use 0 for TARGET alone
       - name: sort
         value: FIELD
         one_of: [size, file_size, on_disk, cost, files, name]
         sends: 'sort: FIELD, as typed. [Rules](spec/cli/commands/du-columns.md#the-sort-flag).'
-        experimental: true
         help: 'Sort the rows under each folder by size, file_size, on_disk, cost, files or name'
       - name: by
         value: WHAT
         one_of: [class]
         sends: 'Groups Bucket totals by storage class. [Rules](spec/cli/commands/du-columns.md#the-class-flag).'
-        experimental: true
         help: 'Use class to show totals by Bucket storage class. Choose --by or --depth'
       - name: tag
         short: t
         value: KEY=VALUE
         repeatable: true
         sends: 'the term KEY:"VALUE" in query; the values given for one key in one term'
-        experimental: true
         help: Count only the files the tag applies to
       - name: query
         short: q
         value: QUERY
         sends: 'query, after the terms --tag writes. [Rules](spec/cli/commands/du.md#filter-the-files).'
-        experimental: true
         help: 'Count only the files that meet a query: ext:bam modified:<now-90d'
     excludes:
       - [anonymous, refresh]

@@ -35,8 +35,8 @@ The browser reads the list before offering live browsing, machine refresh or fil
 | `live.gcs` | reads a GCS Bucket as it is now, in the same three ways | reads a GCS Bucket from its inventory in use, and expects no first size |
 | `live.azure_blob` | reads an Azure container as it is now, in the same three ways, within what its lister reads of one (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | reads an Azure container from its inventory in use, and expects no first size |
 | `inventory.create` | lists a whole storage itself and keeps the listing: `createInventory`, `resumeInventory`, `refreshMachine`, and `refreshPath` of a root | can import an inventory with `importInventory`. The browser hides machine refresh. A client can still request `createInventory`, `resumeInventory` or `refreshPath` of a root. |
-| `query.groups` | adds up grouped totals: `group_by` of `queryPaths`, which is experimental | sends the requested grouped query. The command line shows any server refusal. |
-| `file-patterns` | answers `getFilePatterns`, which is experimental: the repeating layouts of the names under one folder of a Filesystem or one path of a Bucket | does not offer file patterns |
+| `query.groups` | adds up grouped totals: `group_by` of `queryPaths` | sends the requested grouped query. The command line shows any server refusal. |
+| `file-patterns` | answers `getFilePatterns`: the repeating layouts of the names under one folder of a Filesystem or one path of a Bucket | does not offer file patterns |
 
 A `live.` name ends in `filesystem` or in a Bucket's `protocol`.
 This release's server always lists `query.groups`, and `live.s3`, `live.gcs`, `live.azure_blob` and `inventory.create` unless it is read-only.

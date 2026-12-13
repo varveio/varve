@@ -1,7 +1,5 @@
-x-experimental: true
 type: object
 description: >-
-  Experimental.
   One listing a machine's usage read: the `FilesystemInventory`,
   with where its Filesystem is on the machine and when its listing
   ended.

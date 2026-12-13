@@ -398,9 +398,6 @@ func flagHelp(f clicontract.Flag, c clicontract.Command) string {
 	if f.Repeatable {
 		parts = append(parts, "Repeatable.")
 	}
-	if f.Experimental {
-		parts = append(parts, "Experimental.")
-	}
 	if f.Needs != "" {
 		parts = append(parts, fmt.Sprintf("Needs `--%s`.", f.Needs))
 	}

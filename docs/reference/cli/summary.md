@@ -6,10 +6,10 @@ Summarize repeating file name layouts under a folder or Bucket prefix.
 
 Needs a server that lists `file-patterns`.
 
-The summary command is experimental. Varve shows repeating layouts
-such as runs/run-{001..030}/step-{0001..0100}.bin with file counts
-and sizes. When the layouts cover too little, the report shows
-immediate folders and the largest files.
+Varve shows repeating layouts such as
+runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
+When the layouts cover too little, the report shows immediate folders
+and the largest files.
 
 Varve reads the inventory in use, even for an unregistered path,
 and writes nothing to the record. With no inventory in use, Varve reads storage live.

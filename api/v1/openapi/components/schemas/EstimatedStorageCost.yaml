@@ -1,8 +1,6 @@
 type: object
-x-experimental: true
 description: |
-  Experimental, with the answers that carry it: the usage,
-  grouped totals, and a page of entries. What
+  Carried by the usage, grouped totals, and a page of entries. What
   keeping a set of a Bucket's objects
   stored costs a month, at the provider's public list price, or
   for a Bucket at an endpoint of its own at an assumed one
@@ -72,7 +70,6 @@ properties:
     type: integer
     format: int64
     minimum: 0
-    x-experimental: true
     # The generated Go member stays a pointer while
     # internal/server/entries_wire.go sets it through one; the
     # change that sets it by value there removes this line. Every

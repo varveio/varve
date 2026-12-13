@@ -13,7 +13,7 @@ A flag wins over its variable.
 | `VARVE_ALLOW_HTTP_HOSTS` | `--allow-http-host` | Hosts a plain http:// endpoint may name, separated by commas: --allow-http-host. The flag replaces the variable. |
 | `VARVE_SITE` | `--site` | The site file of varve ui: --site. Read by `varve ui` alone. [The site file](../../api/v1/spec/cli/commands/ui.md#the-site-file). |
 | `VARVE_OUTPUT` | `--output` | The format when -o is not given. A value the command does not take, or no format at all, is read as `table`. |
-| `VARVE_PATH_MAP` |  | Folders of this machine that the record knows under another address: LOCAL=TARGET, separated by commas. Experimental: its form may change. See *The path map*. The change may come in any release. (experimental) |
+| `VARVE_PATH_MAP` |  | Folders of this machine that the record knows under another address: LOCAL=TARGET, separated by commas. See *The path map*. |
 | `NO_COLOR` | `--no-color` | Set to anything: never use color. Anything but the empty value. |
 | `TERM` |  | `dumb`: no color. |
 | `HOME` |  | On Windows `USERPROFILE`. Where `~/.varveio` is, when VARVE_HOME is not set. |

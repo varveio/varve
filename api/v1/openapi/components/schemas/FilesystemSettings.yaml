@@ -37,9 +37,8 @@ properties:
     nullable: true
     x-go-type: BootVolumeGroup
     readOnly: true
-    x-experimental: true
     x-omitempty: false
-    description: Experimental. Null except on the Filesystem of a Mac's boot disk.
+    description: Null except on the Filesystem of a Mac's boot disk.
   volume_id:
     oneOf:
       - $ref: 'FilesystemVolumeID.yaml'
@@ -47,8 +46,7 @@ properties:
     nullable: true
     x-go-type: FilesystemVolumeID
     readOnly: true
-    x-experimental: true
-    description: Experimental. The volume ID observed when the Filesystem was added, or null when unknown.
+    description: The volume ID observed when the Filesystem was added, or null when unknown.
 example:
   machine_id: mch_d6jc2rofctc5g3p2m7f0
   path: /mnt/work

@@ -101,45 +101,6 @@ func forEachOperation(t *testing.T, pathValue func(name string) string, check fu
 	}
 }
 
-// TestStableSchemaRequiresNoExperimentalMember holds the contract to its
-// rule that an experimental member may leave: a schema that is not
-// experimental does not list one in its required members.
-func TestStableSchemaRequiresNoExperimentalMember(t *testing.T) {
-	doc, err := openapi3.NewLoader().LoadFromFile("../../api/v1/openapi.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for name, schema := range doc.Components.Schemas {
-		if experimental(schema) {
-			continue
-		}
-		for _, member := range schema.Value.Required {
-			if experimental(schema.Value.Properties[member]) {
-				t.Errorf("%s requires the experimental member %s", name, member)
-			}
-		}
-	}
-}
-
-// experimental says schema, a schema it refers to, or one of its oneOf
-// alternatives is marked x-experimental.
-func experimental(schema *openapi3.SchemaRef) bool {
-	if schema == nil || schema.Value == nil {
-		return false
-	}
-	if schema.Value.Extensions["x-experimental"] == true {
-		return true
-	}
-
-	for _, alternative := range schema.Value.OneOf {
-		if experimental(alternative) {
-			return true
-		}
-	}
-	return false
-}
-
 type statusProbe struct {
 	http.ResponseWriter
 	status int

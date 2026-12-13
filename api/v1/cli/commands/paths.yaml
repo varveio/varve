@@ -28,11 +28,9 @@
         value: FIELD
         one_of: [path, registered, refreshed, size, on_disk, file_size, files, modified, kind, tags]
         sends: 'sort: FIELD, as typed. [Rules](spec/cli/commands/paths.md#the-sort-flag).'
-        experimental: true
         help: 'Order by: path, registered, refreshed, size, on_disk, file_size, files, modified, kind or tags; kind and tags with --nearest'
       - name: reverse
         sends: 'direction: desc'
-        experimental: true
         help: Reverse the sort order
       - name: fields
         value: NAMES

@@ -1,6 +1,5 @@
-x-experimental: true
 description: |
-  Experimental, with the status view. Where a client is, as the
+  Where a client is, as the
   client found it, one of four.
 
   The full rules are in spec/api/schemas/RecordLocation.md, beside this file.

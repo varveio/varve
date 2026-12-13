@@ -1,5 +1,4 @@
 type: object
-x-experimental: true
 x-go-type: URIUsage
 description: An unsigned live result identified by its requested URI.
 allOf:

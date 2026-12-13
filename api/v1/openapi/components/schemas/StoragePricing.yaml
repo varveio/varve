@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: |
-  Experimental, with `EstimatedStorageCost`. The price line of one
+  The price line of one
   Bucket: which of the price tables built into the server its costs
   were worked out with, and the day that table was fetched from the
   provider.

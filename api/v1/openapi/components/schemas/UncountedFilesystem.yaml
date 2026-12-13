@@ -1,7 +1,5 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental.
   One Filesystem under the folder that the machine's usage does
   not count, and why: `no_inventory`, it has no inventory in use;
   `names_only`, its inventory in use records names and no sizes;

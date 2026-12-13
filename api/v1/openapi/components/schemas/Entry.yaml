@@ -87,23 +87,21 @@ properties:
       path: github.com/varveio/varve/internal/wire
     x-go-type-skip-optional-pointer: true
     x-omitzero: true
-    x-experimental: true
     description: >-
       What keeping the object, or the objects its `subtree` counts,
       stored costs a month, priced by `EntryPage.pricing`. Left out
       for a Filesystem, which has no price; null where the page's
-      `pricing` is null or the entry has no estimate. Experimental.
+      `pricing` is null or the entry has no estimate.
   effective_tags:
     allOf:
       - $ref: 'EffectiveTags.yaml'
-    x-experimental: true
     description: >-
       Every tag that applies at this address, as
       `Path.effective_tags` gives it for a registered path, and for
       one that is not registered the tags it inherits from the
       registered paths above it, each with where it is set; `{}`
       where none applies. Left out for an entry whose `path` is
-      null, which no path names. Experimental.
+      null, which no path names.
 example:
   path: atlas/runs/config.yaml
   display_name: config.yaml

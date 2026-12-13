@@ -1,6 +1,5 @@
 type: object
-x-experimental: true
-description: Experimental. Some of the files a tag key divides, and what keeping them costs a month.
+description: Some of the files a tag key divides, and what keeping them costs a month.
 required: [subtree, estimated_storage_cost]
 properties:
   subtree:

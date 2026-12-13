@@ -1,6 +1,4 @@
-x-experimental: true
 description: >-
-  Experimental.
   One folder or key prefix directly inside the usage's path, or
   inside another child of it, named as `UsageAddress` says, as a
   file row and a folder row of its parts are: `path` is its
@@ -21,7 +19,6 @@ allOf:
       observed_at:
         allOf:
           - $ref: 'Timestamp.yaml'
-        x-experimental: true
         description: The finish of the oldest read this child's figures draw on.
       estimated_storage_cost:
         oneOf:
@@ -45,13 +42,11 @@ allOf:
           - $ref: 'NullValue.yaml'
         nullable: true
         x-go-type: EntryIssue
-        x-experimental: true
         description: >-
           Why the inventory could not read this folder or go below it,
           as `Entry.issue` says it; absent or null when it could. A
           child with an issue holds files the inventory did not count:
           its `subtree` counts none of them, and its 0 is no size.
-          Experimental.
 example:
   path: atlas/2026/
   raw_key: null

@@ -15,54 +15,47 @@ get:
   parameters:
     - name: view
       in: query
-      x-experimental: true
       description: >-
         What the answer has besides the members it always has, as
         `view` of `getUsage` adds one to a usage report. `status`
         adds `Record.status`. Absent: the answer has no such member,
         and none of its counts is made. A value that `RecordView`
         does not list is `INVALID_REQUEST` with `details.field`
-        `view`. Experimental.
+        `view`.
       schema:
         $ref: '../components/schemas/RecordView.yaml'
       example: status
     - name: location
       in: query
-      x-experimental: true
       description: >-
         With `view=status`: where the client is, as JSON
         (`RecordLocation`), by exact identity: the client resolves
         what a person typed before it asks. Absent is the same as
-        `{"unplaced":"unavailable"}`. Experimental.
+        `{"unplaced":"unavailable"}`.
       content:
         application/json:
           schema:
             $ref: '../components/schemas/RecordLocation.yaml'
     - name: include
       in: query
-      x-experimental: true
       description: >-
         With `view=status`: `conventions` adds the placement
         examples, `status.conventions`. Absent: the status has no
         such member, unless `under` or `tag` asks for it.
-        Experimental.
       schema: {type: string, enum: [conventions]}
     - name: under
       in: query
-      x-experimental: true
       description: >-
         With `view=status`: limit the examples to one place and
         what is under it, as JSON (`RecordScope`), by exact
         identity: the client resolves what a person typed before it
         asks, as it does for `location`. Implies conventions.
-        Experimental.
       content:
         application/json:
           schema:
             $ref: '../components/schemas/RecordScope.yaml'
     - name: tag
       in: query
-      x-experimental: true
       description: >-
         With `view=status`: limit the examples to the registered
         paths whose effective tags match, each condition as
@@ -71,7 +64,7 @@ get:
         grammars and no other, the values given for one key are
         alternatives, and every key given must be matched. Any other
         condition is `INVALID_REQUEST` with `details.field` `tag`.
-        Implies conventions. Experimental.
+        Implies conventions.
       style: form
       explode: true
       schema:

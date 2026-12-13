@@ -75,9 +75,8 @@ MachinePathParam:
 UsageQueryParam:
   name: query
   in: query
-  x-experimental: true
   description: |
-    Experimental. Which files the usage counts, as conditions in Varve's
+    Which files the usage counts, as conditions in Varve's
     search syntax (`PathFilter.query`), read for a file:
     `project:atlas ext:bam file_size:>=1GiB modified:<now-90d`.
 
@@ -112,9 +111,8 @@ UsageIncludeParam:
   style: form
   explode: true
   allowEmptyValue: true
-  x-experimental: true
   description: >-
-    Experimental. The parts to add to the usage, each named by the
+    The parts to add to the usage, each named by the
     member it adds (`UsageParts`), the parameter once per element
     (*Lists in the query string* in spec/api/wire-rules.md):
     `include=tags&include=timeline`. Absent or the empty list,
@@ -129,9 +127,7 @@ UsageIncludeParam:
 UsageResolutionParam:
   name: resolution
   in: query
-  x-experimental: true
   description: >-
-    Experimental.
     The calendar unit of `UsageParts.timeline`'s bins. `auto`,
     the default, chooses the finest that shows the dates in a few
     dozen bins.
@@ -142,34 +138,29 @@ UsageResolutionParam:
 PathSortParam:
   name: sort
   in: query
-  x-experimental: true
   description: >-
     What to order the paths by, as `PathQuery.sort` orders. Without
     it, path order. The order is settled over every path the request
     selects, after `under_path` and `nearest_descendants` have chosen them
     and before `limit` and `cursor` are applied: a page is a run of
-    that one order, and no page is ordered by itself. Experimental.
+    that one order, and no page is ordered by itself.
   schema:
     $ref: 'schemas/PathListSort.yaml'
 PathDirectionParam:
   name: direction
   in: query
-  x-experimental: true
   description: >-
-    The order of `sort`. Experimental.
+    The order of `sort`.
   schema:
     $ref: 'schemas/Direction.yaml'
 TagValueBasisParam:
   name: basis
   in: query
-  x-experimental: true
   description: >-
-    Experimental.
     Which registered paths give a value its row and are counted in
     its `path_count`: `set`, the default, the paths the key is set
     on directly; `effective`, the paths it applies to, those that
-    inherit it included (`listTagValues`). `effective` is
-    experimental.
+    inherit it included (`listTagValues`).
   schema:
     type: string
     enum: [set, effective]
@@ -376,7 +367,7 @@ InventoryStatusParam:
   description: >-
     Only the inventories in this status. Given more than once, in any
     of them (`?status=completed&status=failed` lists the inventories
-    that are either); more than one is experimental.
+    that are either).
   explode: true
   schema:
     type: array

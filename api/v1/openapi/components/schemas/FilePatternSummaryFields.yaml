@@ -1,5 +1,4 @@
 type: object
-x-experimental: true
 description: Fields shared by recorded and public Bucket reads.
 required:
   - path

@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental. The receipt of the inventory a storage has in use,
+  The receipt of the inventory a storage has in use,
   as it was put in use: where its files are, which listing they
   are and since when it is read. Which inventory it is, is
   `Storage.inventory_id` beside the receipt, the one place that

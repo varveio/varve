@@ -1,6 +1,5 @@
 type: object
-x-experimental: true
-description: Experimental, with `PathGroup`. One value of a grouped tag key, and the paths that have it.
+description: One value of a grouped tag key, and the paths that have it.
 required:
   - value
   - path_count
@@ -158,18 +157,16 @@ properties:
     description: The newest of the same reads.
   attributes:
     type: object
-    x-experimental: true
     description: >-
-      Experimental, with `group_attributes`: the values of each of its
+      With `group_attributes`, the values of each of its
       keys on this value's paths. Absent without it.
     additionalProperties:
       $ref: 'PathGroupAttribute.yaml'
   columns:
     allOf:
       - $ref: 'PathGroup.yaml'
-    x-experimental: true
     description: >-
-      Experimental, with `group_columns`: this value's paths grouped
+      With `group_columns`, this value's paths grouped
       by their effective value of that key. Absent without it, and in
       the group of that key itself.
 example:

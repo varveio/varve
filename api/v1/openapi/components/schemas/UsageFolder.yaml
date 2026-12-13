@@ -1,6 +1,4 @@
-x-experimental: true
 description: >-
-  Experimental.
   One folder or key prefix, named as `UsageAddress` says.
   `last_modified_at` is the newest modification time of its
   files, null when one has none.
