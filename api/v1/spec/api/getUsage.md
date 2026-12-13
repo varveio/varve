@@ -50,7 +50,9 @@ refused together. A request without `view` is answered without
 `include` adds the parts the browser's overview page shows
 besides these, each the member of the answer that has the name
 of the token which asks for it (`UsagePart`, `UsageParts`):
-`include=tags,timeline` adds `tags` and `timeline`, and nothing
+`include=tags&include=timeline` adds `tags` and `timeline`, a
+list as [*Lists in the query string*](wire-rules.md#lists-in-the-query-string)
+says, and nothing
 is counted for a part not asked for, which the answer does not
 have. Asking for a part changes no other member. `query`
 keeps the files that meet it (`UsageQueryParam`); absent, it keeps
