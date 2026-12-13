@@ -22,18 +22,19 @@ import (
 )
 
 // concurrent reports whether request lets a walk call emit from several
-// goroutines at once. In swath v0.5.0 a backend calls emit "from one
-// goroutine, one batch at a time, in no order", whatever the request. Once
-// the dependency has listing.WalkRequest.ConcurrentEmit, this returns
-// request.ConcurrentEmit && request.Workers != 1, as an inventory's walk
-// does, and Concurrent sets that flag.
-func concurrent(listing.WalkRequest) bool { return false }
+// goroutines at once (listing.WalkRequest.ConcurrentEmit), as an
+// inventory's parallel walk does; a walk of one worker ignores the flag.
+func concurrent(request listing.WalkRequest) bool {
+	return request.ConcurrentEmit && request.Workers != 1
+}
 
-// Concurrent is request with concurrent emits permitted, where the contract
-// can say so (concurrent). A test of a wrapper's Walk asks through it, so
-// that the test drives the wrapper's emit from several goroutines as soon
-// as the contract allows it.
-func Concurrent(request listing.WalkRequest) listing.WalkRequest { return request }
+// Concurrent is request with concurrent emits permitted (concurrent). A
+// test of a wrapper's Walk asks through it, so that the test drives the
+// wrapper's emit from several goroutines.
+func Concurrent(request listing.WalkRequest) listing.WalkRequest {
+	request.ConcurrentEmit = true
+	return request
+}
 
 // maxBatches bounds the batches of one walk, and so its goroutines.
 const maxBatches = 64
