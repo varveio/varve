@@ -870,8 +870,14 @@ test("a machine's overview accepts its parts, one query and one resolution, and 
   const target = "/api/v1/machines/devbox/usage";
   const route = apiRoute("GET", target);
   assert.ok(route, "a machine's overview needs a GET route");
-  const query = target + "?include=tags%2Chints&query=project%3Aatlas+owner%3Aana&resolution=day";
+  const query = target + "?include=tags&include=hints&query=project%3Aatlas+owner%3Aana&resolution=day";
   assert.equal(isAllowedQuery(query, route.shape, route.v1), true);
+  assert.equal(isAllowedQuery(target + "?include=tags%2Chints", route.shape, route.v1), false);
+  // One empty include is the empty list; an empty part among others is none.
+  assert.equal(isAllowedQuery(target + "?include=", route.shape, route.v1), true);
+  assert.equal(isAllowedQuery(target + "?include", route.shape, route.v1), true);
+  assert.equal(isAllowedQuery(target + "?include=tags&include=", route.shape, route.v1), false);
+  assert.equal(isAllowedQuery(target + "?include&include", route.shape, route.v1), false);
   assert.equal(isAllowedQuery(query + "&resolution=week", route.shape, route.v1), false);
   assert.equal(isAllowedQuery(query + "&query=ext%3Abam", route.shape, route.v1), false);
   for (const unknown of ["tag=project%3Datlas", "size_band=empty", "modified_at_gte=2026-01-01T00%3A00%3A00Z"]) {

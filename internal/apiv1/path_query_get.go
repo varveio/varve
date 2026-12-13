@@ -111,7 +111,7 @@ func QueryPathsGetParamsOf(body PathQuery) (params QueryPathsGetParams, ok bool)
 
 // listOf is the values of a list parameter as the list of a body: one
 // empty value is the empty list.
-func listOf[T ~string](values []string) []T {
+func listOf[T ~string, V ~string](values []V) []T {
 	if len(values) == 1 && values[0] == "" {
 		return []T{}
 	}
