@@ -57,14 +57,20 @@ func (source *listingSource) ReadGroupOwn(ctx context.Context, id extid.StorageI
 
 	handle := lease.handle
 	parts, stable := groupPartStats(handle, lease.listing.dataset.Metadata())
-	// Verify every part even on a hit. A miss must also walk this fresh
-	// opening: the leased dataset may retain descriptors to replaced parts.
-	opened, err := reopenSwathListing(ctx, handle, binding, lease.entry.cache)
-	if err != nil {
-		groups.own = nil
-		return nil, source.inventories.admissionError(ctx, handle, err)
+	// A local inventory is opened afresh, which checks every part even on
+	// a hit, and a miss walks that opening: the leased dataset may retain
+	// descriptors to replaced parts. A remote one is read through the
+	// lease, whose manifest acquire just proved and whose pins refuse a
+	// replaced part at the read that touches it.
+	opened := lease.listing
+	if !remoteLocation(handle.Location) {
+		opened, err = reopenSwathListing(ctx, handle, binding, lease.entry.cache)
+		if err != nil {
+			groups.own = nil
+			return nil, source.inventories.admissionError(ctx, handle, err)
+		}
+		defer opened.Close()
 	}
-	defer opened.Close()
 
 	key := inventoryGroupKey{handle.InventoryID, handle.ListingFinishedAt, coverage, selection.Paths, selection.Pricing.ClassMinimums()}
 	if stable && reflect.DeepEqual(groups.key, key) && sameGroupParts(groups.parts, parts) {
@@ -110,7 +116,7 @@ type inventoryGroupKey struct {
 
 func groupPartStats(handle storage.InventoryHandleRecord, metadata reader.Metadata) ([]fs.FileInfo, bool) {
 	if remoteLocation(handle.Location) {
-		// A sealed reopen verifies all parts against the entry's snapshot.
+		// The entry's pins hold every part at the version it was admitted.
 		return nil, len(handle.Snapshot) != 0
 	}
 	root, err := os.OpenRoot(handle.Location)

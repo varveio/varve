@@ -64,6 +64,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader/listing"
 )
 
@@ -219,6 +220,11 @@ func (objects walkedObjects) ScanBatches(ctx context.Context, prefix []byte, wor
 			return err
 		}
 	}
+
+	// The walk reads the whole of prefix once, so it bypasses the byte cache
+	// of a remote inventory rather than evicting the pages browsing
+	// revisits. The reads that answer without a walk (summarized) keep it.
+	ctx = objfile.WithCacheMode(ctx, objfile.CacheBypass)
 
 	// A walker that supports it hands batches over from several goroutines
 	// at once (ConcurrentEmit), so each call takes its own class cache and kept

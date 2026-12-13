@@ -289,12 +289,11 @@ func (batch scopedUsageBatch) Key(index int) []byte {
 	return translateInventoryKey(batch.manifest, batch.recorded, batch.Batch.Key(index))
 }
 
-// computeUsage computes a usage report of run, read from listings. The
-// usage report reads the whole run once, so it bypasses the byte cache rather
-// than evicting the pages browsing revisits. A run the usage report refuses
-// evicts each listing, so the next read re-validates it.
+// computeUsage computes a usage report of run, read from listings. A run
+// the usage report refuses evicts each listing, so the next read
+// re-validates it.
 func (source *listingSource) computeUsage(ctx context.Context, run usage.Run, request usage.Request, listings []usageListing) (usage.Result, error) {
-	result, err := usage.Compute(objfile.WithCacheMode(ctx, objfile.CacheBypass), run, request)
+	result, err := usage.Compute(ctx, run, request)
 	if err != nil && refusedUsage(err) {
 		for _, listing := range listings {
 			source.inventories.evict(listing.id, listing.opened)

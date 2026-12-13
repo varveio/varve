@@ -161,9 +161,12 @@ func (browser *inventoryBrowser) handle(ctx context.Context, id extid.StorageID)
 // acquire leases the open inventory for handle, reopening it when the Bucket
 // has none current or its handle identity changed; a replaced entry is
 // retired. Open failures return their cause; see reopenSwathListing. An
-// inventory already open is leased only after its manifest is read again at
-// the handle's location (recheckManifest), so each read refuses a listing
-// that is gone or replaced as a reopen would.
+// inventory already open is leased only after its manifest is proven again
+// at the handle's location (recheckManifest), so each read refuses a listing
+// whose manifest is gone or replaced as a reopen would. A remote part
+// replaced under an unchanged manifest is refused by a read that fetches it;
+// a read answered from what the entry already holds of the pinned version
+// answers.
 //
 // A request reads the handle once and reads the version it names
 // throughout. When that version's manifest is gone (errManifestMissing),
