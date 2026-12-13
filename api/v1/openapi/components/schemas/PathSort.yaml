@@ -2,7 +2,7 @@ type: string
 description: |
   What to order paths by: a field as `PathFilter.query` names it. One
   of `path`, `size`, `file_size`, `on_disk`, `files`, `modified`,
-  `registered`, `refreshed`; or, experimental, `KEY` for a tag's
+  `registered`, `refreshed`; or `KEY` for a tag's
   effective value and `@KEY` for an attribute.
 
   The full rules are in spec/api/schemas/PathSort.md, beside this file.

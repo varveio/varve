@@ -19,7 +19,7 @@ info:
     `site` and overrides `retention` with `scratch`; and `atlas/2026/` in
     the Bucket.
 
-    The rules that hold everywhere, and what is stable, are in
+    The rules that hold everywhere, and the stability rule, are in
     spec/api/README.md, beside this file.
 servers:
   - url: /api/v1

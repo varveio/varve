@@ -40,17 +40,14 @@
         short: f
         value: FILE
         sends: 'Send the file’s paths and metadata as the batch’s `items` under TARGET. [Rules](spec/cli/commands/register.md#the-batch-file).'
-        experimental: true
         help: Register paths from a JSON file. Use - to read standard input
       - name: dry-run
         sends: 'dry_run: true'
         needs: file
-        experimental: true
         help: With -f, preview what would change without writing to the record
       - name: atomic
         sends: 'atomic: true'
         needs: file
-        experimental: true
         help: With -f, save every registration or leave the record as it is
     excludes:
       - [file, description]

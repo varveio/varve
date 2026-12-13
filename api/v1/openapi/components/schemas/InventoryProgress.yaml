@@ -40,17 +40,15 @@ properties:
   phase:
     type: string
     enum: [listing, draining, publishing, finished]
-    x-experimental: true
     description: >-
       What the lister is doing: `listing` the storage, `draining`
       what it has listed to its files, `publishing` the result, or
-      `finished`. Experimental.
+      `finished`.
   retained_entry_count:
     type: integer
     format: int64
     minimum: 0
     nullable: true
-    x-experimental: true
     description: >-
       The entries this attempt carried forward from the earlier
       attempts of the inventory: what a resumed listing keeps of
@@ -63,7 +61,6 @@ properties:
       never sends it null. A resumed attempt that has listed
       nothing yet and kept 7 entries of the attempt before it has
       `entry_count` 0 and `retained_entry_count` 7.
-      Experimental.
 example:
   entry_count: 31200
   size_bytes: 844102266880

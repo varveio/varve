@@ -106,11 +106,10 @@ properties:
   artifact_state:
     type: string
     enum: [available, archived, deleted]
-    x-experimental: true
     description: >-
       Whether the inventory's files are there to read: `available`,
       `archived` to a class that must be restored first, or
-      `deleted`. Experimental.
+      `deleted`.
 example:
   coverage: full
   file_count: 48210

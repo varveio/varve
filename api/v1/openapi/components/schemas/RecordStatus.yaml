@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: |
-  Experimental. The status of a record: `Record.status`, answered
+  The status of a record: `Record.status`, answered
   to a request with `view=status` and to no other (`getRecord`,
   *The status view* in spec/api/getRecord.md).
 
@@ -158,7 +157,6 @@ properties:
   conventions_error:
     allOf:
       - $ref: 'ErrorBody.yaml'
-    x-experimental: true
     description: |
       Why the examples that were asked for (`include=conventions`,
       or an `under` or a `tag`, which imply them) are not in the

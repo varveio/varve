@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental. One bin of `UsageTimeline`: the files last
+  One bin of `UsageTimeline`: the files last
   modified between `start` and `end`, as that schema says its
   bins are.
 required: [start, end, subtree]

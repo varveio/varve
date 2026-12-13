@@ -1,7 +1,5 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental.
   The files by one tag key's effective value: `values`, the leading
   five by bytes, `other` and `none`, the files with no value, sum to
   the files the filters keep. `values` has the most bytes

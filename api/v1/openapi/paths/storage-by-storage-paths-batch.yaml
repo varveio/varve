@@ -4,9 +4,8 @@ post:
   operationId: applyPathBatch
   tags: [paths]
   summary: Register or update several paths in one storage
-  x-experimental: true
   description: >-
-    This operation is experimental. Varve registers or updates the paths
+    Varve registers or updates the paths
     you name and leaves other registrations in place. Use `dry_run` to
     preview the batch or `atomic` to write all registrations in one
     transaction.

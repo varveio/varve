@@ -23,9 +23,8 @@ properties:
   strictly_under:
     type: boolean
     default: false
-    x-experimental: true
     description: |
-      Experimental. With `under_path`, leave out the path it names,
+      With `under_path`, leave out the path it names,
       keeping only the paths under it.
 
       The full rules are in spec/api/schemas/PathFilter.md#strictly_under, beside this file.

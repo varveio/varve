@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental: it may change or leave in any release. On a Mac the
+  On a Mac the
   boot disk is two volumes shown as one tree. The Filesystem is the
   Data volume, recorded at its own mount point, and this says which
   folders of `/` are really folders of it, so that a path a person

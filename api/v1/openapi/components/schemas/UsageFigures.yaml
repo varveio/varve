@@ -1,6 +1,5 @@
-x-experimental: true
 type: object
-description: Experimental. The figures shared by storage and machine usage reports.
+description: The figures shared by storage and machine usage reports.
 required:
   - kind
   - entry
@@ -141,7 +140,6 @@ properties:
               - $ref: 'NullValue.yaml'
             nullable: true
             x-go-type: EstimatedStorageCost
-            x-experimental: true
             description: >-
               What keeping the objects that `direct` counts stored
               costs a month, with those of them that have no price
@@ -149,7 +147,6 @@ properties:
               Null for a Filesystem and never null for a Bucket,
               as the cost beside `subtree` is. That cost still
               prices the whole subtree, these objects included.
-              Experimental.
     description: >-
       The files whose parent folder is the path itself: a `Measure`,
       with its count and its two sizes as its own members, and
@@ -194,9 +191,8 @@ properties:
     description: The files under the path that no registered path at or under it holds.
   largest:
     type: array
-    x-experimental: true
     description: |
-      Experimental. Given only in the answer to a request with `view=largest`;
+      Given only in the answer to a request with `view=largest`;
       the answer to any other request has no such member. What
       holds the most at or under the path, at whatever depth it
       is: folders or key prefixes and files or objects alike, each

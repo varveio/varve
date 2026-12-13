@@ -1,8 +1,7 @@
 # FilePatternSummary rules: spec/api/schemas/FilePatternSummary.md
 type: object
-x-experimental: true
 description: >-
-  Experimental. One folder directly under the path of a summary
+  One folder directly under the path of a summary
   that the summary's rows say little of
   (`FilePatternSummary.uncovered_branches`).
 required: [name, subtree, covered, unexplained_bytes]

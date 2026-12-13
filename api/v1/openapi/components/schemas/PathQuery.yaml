@@ -12,8 +12,7 @@ properties:
       attribute keys of the matching paths
       (`PathQueryResult.attribute_keys`), `summary` the figures of
       every matching path (`PathQueryResult.summary`). Absent means
-      `items`. The values `groups`, `attribute_keys` and `summary`
-      are experimental.
+      `items`.
     uniqueItems: true
     minItems: 1
     items:
@@ -25,9 +24,8 @@ properties:
     description: "What to order the paths by. Absent: `path`."
   item_attributes:
     type: array
-    x-experimental: true
     description: >-
-      Experimental. Return only the attributes of these keys in each
+      Return only the attributes of these keys in each
       item's `attributes`; an empty list returns none. Absent returns
       them all. Filters, sorts and groups still read every attribute.
     uniqueItems: true
@@ -45,8 +43,7 @@ properties:
     type: string
   group_by:
     type: array
-    x-experimental: true
-    description: Experimental (`PathGroup`). Tag keys to group the matching paths by, each by its effective value. Needs `groups` in `include`.
+    description: Tag keys to group the matching paths by, each by its effective value. Needs `groups` in `include`.
     uniqueItems: true
     minItems: 1
     maxItems: 16
@@ -54,9 +51,8 @@ properties:
       $ref: 'Key.yaml'
   group_sort:
     type: string
-    x-experimental: true
     description: |
-      Experimental, with `group_by`.
+      With `group_by`.
       What to order each key's values by, largest first.
 
       The full rules are in spec/api/schemas/PathQuery.md#group_sort, beside this file.
@@ -64,26 +60,22 @@ properties:
     default: size
   group_limit:
     type: integer
-    x-experimental: true
-    description: Experimental, with `group_by`. The most values to return for each key; `total_values` says how many there are.
+    description: With `group_by`. The most values to return for each key; `total_values` says how many there are.
     minimum: 1
     maximum: 1000
     default: 100
   group_unfiltered_keys:
     type: boolean
     default: false
-    x-experimental: true
     description: >-
       With `group_by`. Count each key of `group_by`
       without the filter's own conditions on that key, those at the
       top level of `query` that read it alone, so that the groups
       show the values the other conditions leave.
-      Experimental.
   group_attributes:
     type: array
-    x-experimental: true
     description: >-
-      Experimental, with `group_by` or `summary`. Attribute keys whose
+      With `group_by` or `summary`. Attribute keys whose
       values each value of a group, and the summary, add up, in
       `PathGroupValue.attributes`.
     uniqueItems: true
@@ -93,9 +85,8 @@ properties:
       $ref: 'Key.yaml'
   group_figures:
     type: string
-    x-experimental: true
     description: |
-      Experimental, with `group_by` or `summary`. Where the sizes of a
+      With `group_by` or `summary`. Where the sizes of a
       group and of the summary come from: `all` as `PathGroup` says,
       `record` from the record alone, reading no inventory.
 
@@ -105,9 +96,8 @@ properties:
   group_columns:
     allOf:
       - $ref: 'Key.yaml'
-    x-experimental: true
     description: |
-      Experimental, with `group_by` naming one other key, and this
+      With `group_by` naming one other key, and this
       key at most besides. Group the paths of each value of that key
       again by their effective value of this key, in
       `PathGroupValue.columns`, for a table of two keys.

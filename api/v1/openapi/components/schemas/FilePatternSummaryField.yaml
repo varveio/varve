@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental. The profile of one varying part of a row's
+  The profile of one varying part of a row's
   template: what was seen there, counted over every file the row
   counts and not over a sample. Every member is in every answer.
 required:

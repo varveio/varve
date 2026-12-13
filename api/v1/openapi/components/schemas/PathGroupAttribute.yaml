@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental, with `group_attributes`. The values one attribute key
+  The values one attribute key
   has on the paths of a group's value. Each path counts once, nested or
   not, whatever rule its storage uses for sizes.
 required: [count, other_count, sum, min, max]

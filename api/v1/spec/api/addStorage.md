@@ -95,7 +95,7 @@ When the Filesystem added holds Varve's record, the same call registers [Varve's
 A server that cannot look up the mounts of its machine cannot
 know that a folder is the top of one, and adds no Filesystem
 unchecked: the request is refused with `NOT_IMPLEMENTED`, whose
-details have `mount_check_skipped: true` (experimental), and
+details have `mount_check_skipped: true`, and
 nothing is added, registered or written.
 
 <a id="the-marker"></a>

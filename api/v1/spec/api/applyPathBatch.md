@@ -1,8 +1,7 @@
 # applyPathBatch: rules
 
-Experimental: what a later file means for a path it leaves out is not
-decided, and a file says nothing of its own form, so this operation and
-its shapes may change in any release.
+What a later file means for a path it leaves out is not decided, and a
+file says nothing of its own form.
 
 Each item is one `registerPath` request: it
 registers its path when the path is not registered, and sets and

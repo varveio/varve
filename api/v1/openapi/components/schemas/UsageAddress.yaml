@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: |
-  Experimental. How a child of a usage report, and a file row or a
+  How a child of a usage report, and a file row or a
   folder row of its parts, names what it counts, by the rule a
   listed entry has
   (`Entry.path`, `Entry.raw_key`, `Entry.display_name`).

@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental. One folder that the machine shows at `machine_path`
+  One folder that the machine shows at `machine_path`
   and that is the folder `filesystem_path` of the Filesystem.
 required: [machine_path, filesystem_path]
 properties:

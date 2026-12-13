@@ -145,20 +145,18 @@ properties:
       - $ref: 'NullValue.yaml'
     nullable: true
     x-go-type: InventoryUse
-    x-experimental: true
     description: >-
       The receipt of the inventory in use, beside `inventory_id`;
       null when none is in use. Every answer that has a `Storage`
       has it, and in the `storage` of `removeStorage`'s answer it
       is the receipt as it was just before the storage was removed
-      (`StorageRemoval`). Experimental.
+      (`StorageRemoval`).
   pricing:
     oneOf:
       - $ref: 'StoragePricing.yaml'
       - $ref: 'NullValue.yaml'
     nullable: true
     x-go-type: StoragePricing
-    x-experimental: true
     x-omitempty: false
     description: >-
       The Bucket's price line: the table its costs are worked out
@@ -167,7 +165,7 @@ properties:
       (`StoragePricing`), and a client that names the table reads
       it here and not from the Bucket's settings. Every answer
       that has a `Storage` has it. Null for a Filesystem, and for
-      a Bucket that has no price line. Experimental.
+      a Bucket that has no price line.
 example:
   id: fs_d6jc2s8fctc5g3p2m7g0
   slug: work

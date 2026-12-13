@@ -11,18 +11,15 @@
     flags:
       - name: include
         value: conventions
-        experimental: true
         help: Show examples of where to put and how to tag data
         sends: 'Includes placement examples in the status report. [Rules](spec/cli/commands/status.md#the-include-flag).'
       - name: under
         value: TARGET
-        experimental: true
         help: Limit examples to TARGET and paths below it
         sends: 'Shows placement examples at or below the selected path. [Rules](spec/cli/commands/status.md#the-under-flag).'
       - name: tag
         value: KEY=VALUE
         repeatable: true
-        experimental: true
         help: Show examples with this tag, whether set directly or inherited
         sends: 'Selects placement examples with the requested tags. [Rules](spec/cli/commands/status.md#the-tag-flag).'
     lines:

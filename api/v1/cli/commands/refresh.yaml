@@ -29,7 +29,6 @@
       - name: inventory
         value: INVENTORY
         sends: inventory_id
-        experimental: true
         help: Read a named Filesystem inventory, even if it isn't in use. Use on a registered path below the root
       - name: max-entries
         value: N

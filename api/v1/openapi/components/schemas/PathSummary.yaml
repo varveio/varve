@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: |
-  Experimental. The figures of every matching path together, by the
+  The figures of every matching path together, by the
   rules of one value of a `PathGroup` that all of them have, and the
   rule and prices each storage used. Each figure means what the member
   of the same name of `PathGroupValue` means, over every matching path.
@@ -115,9 +114,8 @@ properties:
     x-go-type: Timestamp
   attributes:
     type: object
-    x-experimental: true
     description: >-
-      Experimental, with `group_attributes`: the values of each of its
+      With `group_attributes`, the values of each of its
       keys on the matching paths. Absent without it.
     additionalProperties:
       $ref: 'PathGroupAttribute.yaml'

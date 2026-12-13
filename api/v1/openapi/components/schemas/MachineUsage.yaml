@@ -1,6 +1,5 @@
-x-experimental: true
 description: >-
-  Experimental. The usage of one folder of a machine
+  The usage of one folder of a machine
   (`getMachineUsage`), with the Filesystems under it that it
   could not count.
 type: object
@@ -37,7 +36,6 @@ properties:
     type: integer
     format: int64
     minimum: 0
-    x-experimental: true
     description: >-
       The same count as `Observation.exclusions.nested_mount` for
       the scope of this answer. Absent when the count is unknown.

@@ -40,7 +40,6 @@ properties:
     type: integer
     format: int64
     minimum: 0
-    x-experimental: true
     description: >-
       The same count as `Observation.exclusions.nested_mount` for
       the scope of this answer. Absent when the count is unknown.

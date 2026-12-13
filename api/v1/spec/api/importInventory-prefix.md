@@ -3,7 +3,7 @@
 A listing can cover one Filesystem folder and all under it, or one Bucket key prefix and every key under it.
 The server imports such a listing with that folder or key prefix in `scope_prefix`. It never treats the listing as covering the whole storage.
 That field is null for a listing of the whole storage and for no other.
-Importing one prefix is experimental, as `scope_prefix` is. How it is put in use is in [*Its use*](importInventory-record.md#its-use), and what is read while it is in use is in [*What is read while it is in use*](importInventory-reads.md#what-is-read-while-it-is-in-use).
+How it is put in use is in [*Its use*](importInventory-record.md#its-use), and what is read while it is in use is in [*What is read while it is in use*](importInventory-reads.md#what-is-read-while-it-is-in-use).
 
 ## Interpret the keys of a Filesystem folder
 

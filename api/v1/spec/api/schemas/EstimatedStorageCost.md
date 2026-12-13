@@ -38,7 +38,7 @@ provider's billing. It is no lower bound of a reading: what
 says that a cost is a lower bound is `unpriced_objects` and
 the coverage beside the cost, and never this count. In
 grouped totals it is the sum of the counts of the paths that
-added an amount. Experimental.
+added an amount.
 
 ## Related rules
 

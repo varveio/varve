@@ -1,7 +1,5 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental.
   The files by last modification, in contiguous UTC calendar bins of
   `resolution`, oldest first, each from `start` up to, not
   including, `end`. `older` is the files before the first bin, and

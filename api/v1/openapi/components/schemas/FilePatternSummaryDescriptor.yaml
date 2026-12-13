@@ -1,7 +1,6 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental. The descriptors of one name under the path of a
+  The descriptors of one name under the path of a
   file pattern report (`FilePatternSummary.outside_examples`).
 required: [name, nearest, matched]
 properties:

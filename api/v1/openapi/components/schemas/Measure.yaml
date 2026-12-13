@@ -20,8 +20,7 @@ properties:
       that listing counts no file (`importInventory`, *Read usage above the
       prefix* in spec/api/importInventory-reads.md). Nothing
       then says that the set
-      is empty, which 0 would say. The null is experimental, as
-      those two operations are.
+      is empty, which 0 would say.
   size_bytes:
     type: integer
     format: int64

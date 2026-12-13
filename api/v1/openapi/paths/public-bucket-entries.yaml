@@ -2,7 +2,6 @@ get:
   operationId: listPublicBucketEntries
   tags: [contents]
   summary: Read live entries by public Bucket URI
-  x-experimental: true
   description: >-
     Read the prefix unsigned and save nothing. Apply recorded settings and
     live-listing restrictions when the URI matches one Bucket. Refuse an

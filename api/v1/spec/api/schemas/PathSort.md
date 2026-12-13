@@ -17,7 +17,7 @@ of the response each word refers to.
 | `registered` | when the path was registered |
 | `refreshed` | when the path was last refreshed |
 
-Experimental: a tag orders by its effective value and an attribute by
+A tag orders by its effective value and an attribute by
 its value on the path. Values that are, or for a tag read as, a number
 come first, by value; the rest follow, comparing bytes; a boolean
 orders as the text `true` or `false`. Two values equal as numbers, as

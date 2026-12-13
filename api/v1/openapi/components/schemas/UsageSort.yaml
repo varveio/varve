@@ -1,7 +1,5 @@
 type: string
-x-experimental: true
 description: >-
-  Experimental.
   What `children`, at every level, and `classes` are ordered by.
   `size`, the default, puts the largest shown figure first: the
   space on disk (`subtree.allocated_bytes`) in a Filesystem and the

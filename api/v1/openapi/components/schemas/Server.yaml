@@ -2,7 +2,7 @@ type: object
 description: >-
   The server that answers: what it can do (`features`), whether it
   is read-only (`read_only`) and, as `varve version` prints it,
-  which build it is. The build members are experimental.
+  which build it is.
 required: [features, read_only]
 properties:
   features:
@@ -33,15 +33,12 @@ properties:
     example: false
   name:
     type: string
-    x-experimental: true
     example: varve
   version:
     type: string
-    x-experimental: true
   commit:
     type: string
     nullable: true
-    x-experimental: true
     description: >-
       The commit the server was built from, as the build stamped
       it or as the Go toolchain recorded it. Null when the build
@@ -53,7 +50,6 @@ properties:
       - $ref: 'NullValue.yaml'
     nullable: true
     x-go-type: Timestamp
-    x-experimental: true
     description: >-
       When the server was built, as the build stamped it: the
       clock of the machine that built it, written as every
@@ -62,5 +58,4 @@ properties:
       was written; null when none of the three is known.
   api_version:
     type: string
-    x-experimental: true
     description: The version of this contract the server answers, `info.version`.

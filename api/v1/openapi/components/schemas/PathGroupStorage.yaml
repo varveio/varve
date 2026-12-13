@@ -1,6 +1,5 @@
 type: object
-x-experimental: true
-description: Experimental, with `PathGroup`. The rule by which one storage's paths were added into a group.
+description: The rule by which one storage's paths were added into a group.
 required: [storage_id, basis, pricing]
 properties:
   storage_id:

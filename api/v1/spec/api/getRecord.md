@@ -22,4 +22,3 @@ resolves it to exact identities before it asks (`location`,
 `under`), and the answer names every place by its storage's ID
 and its exact path (`StoragePath`), with optional display data
 for the location and its nearest registration (`RecordStatus.here`).
-Experimental.

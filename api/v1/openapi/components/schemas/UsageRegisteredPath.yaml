@@ -1,7 +1,5 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental.
   One registered path in a usage report, with what it holds itself and
   what it holds in all.
 required: [path, description, own, subtree]

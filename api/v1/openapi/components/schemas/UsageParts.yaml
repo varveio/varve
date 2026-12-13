@@ -1,6 +1,5 @@
-x-experimental: true
 description: |
-  Experimental. The parts of a usage report, the panels of the
+  The parts of a usage report, the panels of the
   browser's overview page, which the usage of a storage's path
   and of a machine's folder both have (`getUsage`,
   `getMachineUsage`).

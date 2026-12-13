@@ -10,24 +10,14 @@ These pages are part of the HTTP contract in [`api/v1/openapi/`](../../openapi/)
 
 ## Stability
 
-The first release is 0.1. The `v1` of `/api/v1` and of this folder, and `info.version`, number the wire contract and not the release.
+Varve is at 0.x. We try not to break existing commands, flags, fields and output, but anything may change in a minor release, and the release notes name what changed. A patch release fixes bugs and keeps them as they are.
+
+The `v1` of `/api/v1` and of this folder, and `info.version`, number the wire contract and not the release.
 Every 0.x release serves these routes under `/api/v1`.
 A *minor version* is 0.1 or 0.2. Its releases, for 0.1, are 0.1.0, 0.1.1 and every later 0.1.z.
 All but the first are *patch releases*.
 
-**Stable** is a promise that holds within a minor version. A request
-that one release of it takes, every later release of it takes, and it
-means the same there. A client written for one of them works with
-every later one, as long as it keeps the rules for a client under
-[*What may be added*](stability.md#what-may-be-added).
-
-**From one minor version to the next** (0.1 to 0.2) a stable part may change only if the new minor version's release notes name the change.
-The notes list every such change under a heading of their own.
-A stable part they do not list stays as it was.
-A stable part is meant to stay as it is and changes only for cause.
-An experimental part is published to be tried and is expected to change.
-
-See [what the stability promise covers](stability.md) and [which parts are experimental](stability.md#experimental).
+See [what the rule covers and what a client tolerates](stability.md).
 
 ## Rules of one operation
 

@@ -1,7 +1,5 @@
 type: object
-x-experimental: true
 description: >-
-  Experimental, with `applyPathBatch`.
   One path to register and what to write on it: the members of a
   `CreatePathRequest` except `refresh`, with the same meaning.
 additionalProperties: false
@@ -43,9 +41,7 @@ properties:
   refresh:
     type: boolean
     default: false
-    x-experimental: true
     description: >-
-      Experimental.
       Take a reading of the path as `registerPath` does with
       `refresh`: with `true`, the first observation of a path the
       item registers may be a live read, where the inventory in

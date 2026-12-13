@@ -17,11 +17,7 @@ get:
     exceeds the limit on files with several names, Varve returns an error
     without figures.
 
-    This operation is experimental. Only the names of its counts and sizes
-    are settled.
-
     The full rules are in spec/api/getUsage.md, beside this file.
-  x-experimental: true
   parameters:
     - $ref: '../components/parameters.yaml#/OptionalPathParam'
     - $ref: '../components/parameters.yaml#/SourceParam'

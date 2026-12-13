@@ -16,14 +16,14 @@ after the order is settled.
 
 ## group_figures
 
-Experimental. Under `record`, every storage uses the `subtree` rule of
+Under `record`, every storage uses the `subtree` rule of
 `PathGroup` with its paths' last refreshes, and no inventory is read,
 so `pricing` is null and no value has a known cost. Path counts and
 `PathGroupValue.attributes` are the same under either word.
 
 ## group_unfiltered_keys
 
-Experimental. The group of each key of `group_by` leaves out every
+The group of each key of `group_by` leaves out every
 condition at the top level of `filter.query` that reads that tag key
 alone, however it is written: `env:prod`, `direct:env:prod`,
 `-env:tmp`, `env:prod*`, `env:*`, `-env:*`, `env:>2`, `env:1..10` or
@@ -38,7 +38,7 @@ conditions keep.
 
 ## group_columns
 
-Experimental. `group_by` names one other key, the key of the rows, and
+`group_by` names one other key, the key of the rows, and
 may name this key too. Any other `group_by` is `INVALID_REQUEST` with
 the field `group_columns`, and so is `group_columns` without `group_by`.
 
@@ -57,7 +57,7 @@ cells. This key keeps its condition when `group_by` does not name it.
 
 ## summary
 
-Experimental. With `summary` in `include`, `PathQueryResult.summary` is
+With `summary` in `include`, `PathQueryResult.summary` is
 the figures of every matching path as one value of `PathGroup` that
 all of them have: its rules, `group_figures` and `group_attributes`
 apply, so each object counts once and each path's attributes once.

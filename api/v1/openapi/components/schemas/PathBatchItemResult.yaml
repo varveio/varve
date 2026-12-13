@@ -1,6 +1,5 @@
 type: object
-x-experimental: true
-description: Experimental, with `applyPathBatch`. What happened to one item of a batch.
+description: What happened to one item of a batch.
 required: [path, status, error, result]
 properties:
   path:

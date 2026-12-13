@@ -123,7 +123,6 @@
         value: KEY
         repeatable: true
         sends: 'Shows totals by tag value. [Rules](spec/cli/commands/find-columns.md#the-group-by-flag).'
-        experimental: true
         requires_capabilities: [query.groups]
         help: 'Show totals by tag value'
       - name: group-sort
@@ -131,14 +130,12 @@
         one_of: [size, on_disk, file_size, files, paths]
         sends: 'group_sort: FIELD, as typed. [Rules](spec/cli/commands/find-columns.md#the-group-sort-flag).'
         needs: group-by
-        experimental: true
         requires_capabilities: [query.groups]
         help: 'Sort tag values by size, on_disk, file_size, files or paths'
       - name: group-limit
         value: N
         sends: group_limit
         needs: group-by
-        experimental: true
         requires_capabilities: [query.groups]
         help: Print at most N values of each key (default 100)
       - {use_flag: limit}

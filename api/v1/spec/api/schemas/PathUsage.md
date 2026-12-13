@@ -1,7 +1,6 @@
 # PathUsage: rules
 
-The members here are the ones whose names are
-settled: every count and size is a `Measure`, under one of the four
+Every count and size here is a `Measure`, under one of the four
 words `subtree`, `direct` and `own` (and `entry`, which a usage report
 has for a path that is a file or an object, and for nothing else). For a Bucket
 it says what keeping the objects stored costs a month, in

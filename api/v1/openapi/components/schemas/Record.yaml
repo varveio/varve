@@ -37,13 +37,11 @@ properties:
   status:
     allOf:
       - $ref: 'RecordStatus.yaml'
-    x-experimental: true
     description: >-
       The status of the record. Given only in the answer to a
       request with `view=status` (`getRecord`, *The status
       view* in spec/api/getRecord.md); the answer to any other request has
       no such member.
-      Experimental.
 example:
   home_path: /home/dana/.varveio
   own_machine:
