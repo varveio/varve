@@ -228,11 +228,7 @@ func openLocalDataset(ctx context.Context, location string) (*swathListing, erro
 // restored from snapshot when one is given, keeping the bytes it reads in
 // cache, which may be nil.
 func openRemoteDataset(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache, options seekparquet.OpenOptions) (*swathListing, error) {
-	open := swathremote.OpenObjects
-	if storage.UnsignedInventoryRead(ctx) {
-		open = swathremote.OpenAnonymousObjects
-	}
-	objects, err := open(ctx, location, snapshot, cache)
+	objects, err := openRemoteObjects(ctx, location, snapshot, cache)
 	if err != nil {
 		return nil, err
 	}
@@ -241,6 +237,30 @@ func openRemoteDataset(ctx context.Context, location string, snapshot []byte, ca
 		return nil, errors.Join(missingDataset(err), objects.Close())
 	}
 	return &swathListing{dataset: dataset, objects: objects}, nil
+}
+
+// openRemoteObjects opens the objects of the remote dataset at location
+// through its recorded pins, signed or not as ctx says.
+func openRemoteObjects(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache) (*swathremote.ObjectSource, error) {
+	open := swathremote.OpenObjects
+	if storage.UnsignedInventoryRead(ctx) {
+		open = swathremote.OpenAnonymousObjects
+	}
+	return open(ctx, location, snapshot, cache)
+}
+
+// recheckPinnedManifest proves the manifest of the remote dataset handle
+// names is still the pinned one, without reading it.
+func recheckPinnedManifest(ctx context.Context, handle storage.InventoryHandleRecord) error {
+	objects, err := openRemoteObjects(ctx, handle.Location, handle.Snapshot, nil)
+	if err != nil {
+		return err
+	}
+	manifest, err := objects.Open(ctx, seekparquet.ManifestName)
+	if err != nil {
+		return errors.Join(missingDataset(err), objects.Close())
+	}
+	return errors.Join(manifest.Close(), objects.Close())
 }
 
 // manifestSHA256 is the hex SHA-256 of the manifest bytes the reader read.

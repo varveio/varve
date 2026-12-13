@@ -146,8 +146,10 @@ func TestRemoteInventoryAttachmentPinsAcrossRestart(t *testing.T) {
 
 // TestRemoteInventoryReadsStayWarm browses a remote inventory, revisits the
 // page, and browses it again after a re-attach of the same parts reopens
-// the run: the revisit reads no part, and the reopen reads only what proves
-// each part's pinned version, the rest coming from the Bucket's byte cache.
+// the run: the revisit reads no part and proves the manifest's pin with one
+// metadata request, a replaced manifest refuses the open inventory, and the
+// reopen reads only what proves each part's pinned version, the rest coming
+// from the Bucket's byte cache.
 func TestRemoteInventoryReadsStayWarm(t *testing.T) {
 	ctx := context.Background()
 	remote := serveSwathFixture(t, swathFixture(t, s3Fixture))
@@ -174,9 +176,18 @@ func TestRemoteInventoryReadsStayWarm(t *testing.T) {
 		return remote.partReads() - before
 	}
 	cold := browse()
+	requests, heads := remote.requestCount(), remote.headCount()
 	if revisit := browse(); revisit != 0 {
 		t.Fatalf("revisited page read %d part ranges, want none", revisit)
 	}
+	if requests, heads = remote.requestCount()-requests, remote.headCount()-heads; requests != 1 || heads != 1 {
+		t.Fatalf("revisited page made %d requests, %d of them HEAD, want one HEAD that proves the manifest's pin", requests, heads)
+	}
+
+	// The open inventory is refused once its manifest is replaced.
+	remote.replace("manifest.json", nil, `"manifest-v1b"`)
+	_, err = selected.ListEntries(ctx, id, "a/", storage.EntriesRequest{Limit: 50})
+	assertRefusedHandle(t, err)
 
 	remote.replace("manifest.json", nil, `"manifest-v2"`)
 	if _, err := attachBucketHandle(ctx, database, id, location); err != nil {
