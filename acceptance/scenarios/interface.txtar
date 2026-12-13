@@ -139,8 +139,7 @@ checkout seen inside a container, is mapped with VARVE_PATH_MAP:
   VARVE_PATH_MAP=/workspaces/proj=mac:/Users/me/proj
 
 Then ./runs in /workspaces/proj is mac:/Users/me/proj/runs. Several
-entries are separated by commas. The map is experimental: its form
-may change. See: varve help environment
+entries are separated by commas. See: varve help environment
 -- help/topic-inventories.txt --
 Inventories and their dates.
 
@@ -238,7 +237,6 @@ Varve keeps its record in one folder, ~/.varveio.
   VARVE_PATH_MAP           Folders of this machine that the record
                            knows under another address:
                            LOCAL=TARGET, separated by commas.
-                           Experimental: its form may change.
   NO_COLOR                 Set to anything: never use color.
 
 A flag wins over its variable.
