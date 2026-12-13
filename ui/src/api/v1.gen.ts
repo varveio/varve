@@ -184,7 +184,7 @@ export interface paths {
         put?: never;
         /**
          * Register or update several paths in one storage
-         * @description This operation is experimental. Varve registers or updates the paths you name and leaves other registrations in place. Use `dry_run` to preview the batch or `atomic` to write all registrations in one transaction.
+         * @description Varve registers or updates the paths you name and leaves other registrations in place. Use `dry_run` to preview the batch or `atomic` to write all registrations in one transaction.
          *     New paths can get a first observation from the inventory in use. Only items with `refresh: true` can trigger a live observation. A live Bucket read can incur charges for the Bucket owner.
          *     The full rules are in spec/api/applyPathBatch.md, beside this file.
          */
@@ -390,7 +390,6 @@ export interface paths {
          * Get usage for a folder or key prefix
          * @description Varve counts files and bytes and estimates monthly Bucket storage costs, even for unregistered paths. It reads the inventory in use by default. Use source live to read a local Filesystem or Bucket directly. Both sources use the same Bucket pricing rules and write nothing to the record. Reading a remote listing can incur charges for its host.
          *     Incomplete inventories can yield lower bounds or unknown figures. A scoped import covers its prefix and descendants, gives partial figures for ancestors and cannot answer for unrelated paths. If the read exceeds the limit on files with several names, Varve returns an error without figures.
-         *     This operation is experimental. Only the names of its counts and sizes are settled.
          *     The full rules are in spec/api/getUsage.md, beside this file.
          */
         get: operations["getUsage"];
@@ -417,7 +416,7 @@ export interface paths {
         };
         /**
          * Summarize recurring file or object name patterns
-         * @description This operation is experimental. Varve reads the inventory in use for
+         * @description Varve reads the inventory in use for
          *     one folder or key prefix and reports recurring name templates, counts,
          *     sizes and coverage. With source live it reads a local Filesystem through
          *     a temporary inventory that it removes before answering, or lists a Bucket prefix once.
@@ -674,7 +673,7 @@ export interface paths {
         };
         /**
          * Get usage for a folder across a machine's Filesystems
-         * @description This operation is experimental. Varve combines inventories in use for the Filesystem containing the folder and those mounted at or below it. The response names Filesystems it could not count.
+         * @description Varve combines inventories in use for the Filesystem containing the folder and those mounted at or below it. The response names Filesystems it could not count.
          *     Give an absolute machine path or omit it for the machine's root. Use `-` for the record's own machine. If the record has none, Varve returns `MACHINE_NOT_FOUND`.
          *     The same parts and filters as `getUsage` are available. Reading a remote inventory can incur charges for the account that hosts it. The call writes nothing.
          *     The full rules are in spec/api/getMachineUsage.md, beside this file.
@@ -1110,12 +1109,12 @@ export interface components {
          *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
          *     | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
          *     | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
-         *     | `FILE_PATTERNS_TIME_LIMIT` | 422 | The experimental `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-         *     | `FILE_PATTERNS_ROW_LIMIT` | 422 | The experimental `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+         *     | `FILE_PATTERNS_TIME_LIMIT` | 422 | The `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
+         *     | `FILE_PATTERNS_ROW_LIMIT` | 422 | `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
          *     | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
          *     | `CANCELED` | 499 | The caller gave up | |
          *     | `INTERNAL` | 500 | A fault in the server | |
-         *     | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or the experimental `getFilePatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getFilePatterns`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` (experimental) |
+         *     | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getFilePatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getFilePatterns`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
          *     | `UNAVAILABLE` | 503 | The server cannot answer now | |
          * @example PATH_NOT_REGISTERED
          * @enum {string}
@@ -1326,7 +1325,7 @@ export interface components {
         Measure: {
             /**
              * Format: int64
-             * @description How many files are in the set; 0 is a count that was measured. Null in one case alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md). Nothing then says that the set is empty, which 0 would say. The null is experimental, as those two operations are.
+             * @description How many files are in the set; 0 is a count that was measured. Null in one case alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md). Nothing then says that the set is empty, which 0 would say.
              */
             file_count: number | null;
             /**
@@ -1677,7 +1676,7 @@ export interface components {
             error: (components["schemas"]["ErrorBody"] | components["schemas"]["NullValue"]) | null;
         };
         /**
-         * @description Experimental, with `applyPathBatch`. Many paths of one storage to register or edit in one call.
+         * @description Many paths of one storage to register or edit in one call.
          * @example {
          *       "items": [
          *         {
@@ -1713,7 +1712,7 @@ export interface components {
             atomic?: boolean;
         };
         /**
-         * @description Experimental, with `applyPathBatch`. One path to register and what to write on it: the members of a `CreatePathRequest` except `refresh`, with the same meaning.
+         * @description One path to register and what to write on it: the members of a `CreatePathRequest` except `refresh`, with the same meaning.
          * @example {
          *       "path": "atlas/runs/43",
          *       "tags": {
@@ -1731,13 +1730,13 @@ export interface components {
                 [key: string]: components["schemas"]["AttributeWriteValue"];
             } | null;
             /**
-             * @description Experimental. Take a reading of the path as `registerPath` does with `refresh`: with `true`, the first observation of a path the item registers may be a live read, where the inventory in use has nothing at the path. Without it that observation comes from the inventory in use alone. A reading that failed is in the `refresh.error` of the item's `result`, as `registerPath` gives it, and the item is written all the same; with `dry_run` no reading is taken.
+             * @description Take a reading of the path as `registerPath` does with `refresh`: with `true`, the first observation of a path the item registers may be a live read, where the inventory in use has nothing at the path. Without it that observation comes from the inventory in use alone. A reading that failed is in the `refresh.error` of the item's `result`, as `registerPath` gives it, and the item is written all the same; with `dry_run` no reading is taken.
              * @default false
              */
             refresh?: boolean;
         };
         /**
-         * @description Experimental, with `applyPathBatch`. What a batch did, item by item.
+         * @description What a batch did, item by item.
          * @example {
          *       "storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
          *       "dry_run": true,
@@ -1759,7 +1758,7 @@ export interface components {
             items: components["schemas"]["PathBatchItemResult"][];
         };
         /**
-         * @description Experimental, with `applyPathBatch`. What happened to one item of a batch.
+         * @description What happened to one item of a batch.
          * @example {
          *       "path": "atlas/Runs 44",
          *       "status": "invalid",
@@ -1808,20 +1807,20 @@ export interface components {
          */
         PathQuery: {
             filter?: components["schemas"]["PathFilter"];
-            /** @description The parts of the result to fill: `items` the page of paths, `groups` the groups of `group_by`, `attribute_keys` the attribute keys of the matching paths (`PathQueryResult.attribute_keys`), `summary` the figures of every matching path (`PathQueryResult.summary`). Absent means `items`. The values `groups`, `attribute_keys` and `summary` are experimental. */
+            /** @description The parts of the result to fill: `items` the page of paths, `groups` the groups of `group_by`, `attribute_keys` the attribute keys of the matching paths (`PathQueryResult.attribute_keys`), `summary` the figures of every matching path (`PathQueryResult.summary`). Absent means `items`. */
             include?: ("items" | "groups" | "attribute_keys" | "summary")[];
             /** @description What to order the paths by. Absent: `path`. */
             sort?: components["schemas"]["PathSort"];
-            /** @description Experimental. Return only the attributes of these keys in each item's `attributes`; an empty list returns none. Absent returns them all. Filters, sorts and groups still read every attribute. */
+            /** @description Return only the attributes of these keys in each item's `attributes`; an empty list returns none. Absent returns them all. Filters, sorts and groups still read every attribute. */
             item_attributes?: components["schemas"]["Key"][];
             direction?: components["schemas"]["Direction"];
             /** @default 100 */
             limit?: number;
             cursor?: string;
-            /** @description Experimental (`PathGroup`). Tag keys to group the matching paths by, each by its effective value. Needs `groups` in `include`. */
+            /** @description Tag keys to group the matching paths by, each by its effective value. Needs `groups` in `include`. */
             group_by?: components["schemas"]["Key"][];
             /**
-             * @description Experimental, with `group_by`.
+             * @description With `group_by`.
              *     What to order each key's values by, largest first.
              *
              *     The full rules are in spec/api/schemas/PathQuery.md#group_sort, beside this file.
@@ -1830,19 +1829,19 @@ export interface components {
              */
             group_sort?: "size" | "on_disk" | "file_size" | "files" | "paths";
             /**
-             * @description Experimental, with `group_by`. The most values to return for each key; `total_values` says how many there are.
+             * @description With `group_by`. The most values to return for each key; `total_values` says how many there are.
              * @default 100
              */
             group_limit?: number;
             /**
-             * @description With `group_by`. Count each key of `group_by` without the filter's own conditions on that key, those at the top level of `query` that read it alone, so that the groups show the values the other conditions leave. Experimental.
+             * @description With `group_by`. Count each key of `group_by` without the filter's own conditions on that key, those at the top level of `query` that read it alone, so that the groups show the values the other conditions leave.
              * @default false
              */
             group_unfiltered_keys?: boolean;
-            /** @description Experimental, with `group_by` or `summary`. Attribute keys whose values each value of a group, and the summary, add up, in `PathGroupValue.attributes`. */
+            /** @description With `group_by` or `summary`. Attribute keys whose values each value of a group, and the summary, add up, in `PathGroupValue.attributes`. */
             group_attributes?: components["schemas"]["Key"][];
             /**
-             * @description Experimental, with `group_by` or `summary`. Where the sizes of a
+             * @description With `group_by` or `summary`. Where the sizes of a
              *     group and of the summary come from: `all` as `PathGroup` says,
              *     `record` from the record alone, reading no inventory.
              *
@@ -1852,7 +1851,7 @@ export interface components {
              */
             group_figures?: "all" | "record";
             /**
-             * @description Experimental, with `group_by` naming one other key, and this
+             * @description With `group_by` naming one other key, and this
              *     key at most besides. Group the paths of each value of that key
              *     again by their effective value of this key, in
              *     `PathGroupValue.columns`, for a table of two keys.
@@ -1864,7 +1863,7 @@ export interface components {
         /**
          * @description What to order paths by: a field as `PathFilter.query` names it. One
          *     of `path`, `size`, `file_size`, `on_disk`, `files`, `modified`,
-         *     `registered`, `refreshed`; or, experimental, `KEY` for a tag's
+         *     `registered`, `refreshed`; or `KEY` for a tag's
          *     effective value and `@KEY` for an attribute.
          *
          *     The full rules are in spec/api/schemas/PathSort.md, beside this file.
@@ -1873,7 +1872,7 @@ export interface components {
          */
         PathSort: string;
         /**
-         * @description Experimental. What `listPaths` orders paths by: a `PathSort` built-in word, ordering as it does, or one of two more; a tag or attribute reference is not taken here. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
+         * @description What `listPaths` orders paths by: a `PathSort` built-in word, ordering as it does, or one of two more; a tag or attribute reference is not taken here. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
          * @default path
          * @example size
          * @enum {string}
@@ -1901,7 +1900,7 @@ export interface components {
              */
             under_path?: string;
             /**
-             * @description Experimental. With `under_path`, leave out the path it names,
+             * @description With `under_path`, leave out the path it names,
              *     keeping only the paths under it.
              *
              *     The full rules are in spec/api/schemas/PathFilter.md#strictly_under, beside this file.
@@ -2042,13 +2041,13 @@ export interface components {
              */
             total: number;
             next_cursor: string | null;
-            /** @description Experimental (`PathGroup`). One group for each key of `group_by`, also when no path matches; empty when no grouping was asked for. */
+            /** @description One group for each key of `group_by`, also when no path matches; empty when no grouping was asked for. */
             groups?: {
                 [key: string]: components["schemas"]["PathGroup"];
             };
-            /** @description Experimental. With `attribute_keys` in `include`, every attribute key set on a matching path, in key order comparing bytes. Absent otherwise. */
+            /** @description With `attribute_keys` in `include`, every attribute key set on a matching path, in key order comparing bytes. Absent otherwise. */
             attribute_keys?: components["schemas"]["AttributeKeySummary"][];
-            /** @description Experimental. With `summary` in `include`, the figures of every matching path together. Absent otherwise. */
+            /** @description With `summary` in `include`, the figures of every matching path together. Absent otherwise. */
             summary?: components["schemas"]["PathSummary"];
         };
         /**
@@ -2104,7 +2103,7 @@ export interface components {
         PathQueryItem: components["schemas"]["Path"] & {
             /** @description Where the free text of `filter.query` matched; null when it has none. */
             match: (components["schemas"]["PathMatch"] | components["schemas"]["NullValue"]) | null;
-            /** @description The slug of the path's storage. Experimental. */
+            /** @description The slug of the path's storage. */
             storage_slug?: (components["schemas"]["Slug"] | components["schemas"]["NullValue"]) | null;
         };
         /**
@@ -2126,8 +2125,8 @@ export interface components {
             keys: components["schemas"]["Key"][];
         };
         /**
-         * @description Experimental: how a group owns and shows registered paths that
-         *     nest is not settled, so grouped totals may change in any release.
+         * @description How a group owns and shows registered paths that
+         *     nest is not settled yet.
          *
          *     The full rules are in spec/api/schemas/PathGroup.md, beside this file.
          * @example {
@@ -2193,7 +2192,7 @@ export interface components {
             values: components["schemas"]["PathGroupValue"][];
         };
         /**
-         * @description Experimental, with `PathGroup`. The rule by which one storage's paths were added into a group.
+         * @description The rule by which one storage's paths were added into a group.
          * @example {
          *       "storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
          *       "basis": "subtree",
@@ -2211,7 +2210,7 @@ export interface components {
             pricing: (components["schemas"]["StoragePricing"] | components["schemas"]["NullValue"]) | null;
         };
         /**
-         * @description Experimental, with `PathGroup`. One value of a grouped tag key, and the paths that have it.
+         * @description One value of a grouped tag key, and the paths that have it.
          * @example {
          *       "value": null,
          *       "path_count": 3,
@@ -2304,15 +2303,15 @@ export interface components {
             oldest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /** @description The newest of the same reads. */
             newest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
-            /** @description Experimental, with `group_attributes`: the values of each of its keys on this value's paths. Absent without it. */
+            /** @description With `group_attributes`, the values of each of its keys on this value's paths. Absent without it. */
             attributes?: {
                 [key: string]: components["schemas"]["PathGroupAttribute"];
             };
-            /** @description Experimental, with `group_columns`: this value's paths grouped by their effective value of that key. Absent without it, and in the group of that key itself. */
+            /** @description With `group_columns`, this value's paths grouped by their effective value of that key. Absent without it, and in the group of that key itself. */
             columns?: components["schemas"]["PathGroup"];
         };
         /**
-         * @description Experimental, with `group_attributes`. The values one attribute key has on the paths of a group's value. Each path counts once, nested or not, whatever rule its storage uses for sizes.
+         * @description The values one attribute key has on the paths of a group's value. Each path counts once, nested or not, whatever rule its storage uses for sizes.
          * @example {
          *       "count": 12,
          *       "other_count": 0,
@@ -2349,7 +2348,7 @@ export interface components {
             max: number | null;
         };
         /**
-         * @description Experimental. The figures of every matching path together, by the
+         * @description The figures of every matching path together, by the
          *     rules of one value of a `PathGroup` that all of them have, and the
          *     rule and prices each storage used. Each figure means what the member
          *     of the same name of `PathGroupValue` means, over every matching path.
@@ -2419,13 +2418,13 @@ export interface components {
             truncated_count: number;
             oldest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             newest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
-            /** @description Experimental, with `group_attributes`: the values of each of its keys on the matching paths. Absent without it. */
+            /** @description With `group_attributes`, the values of each of its keys on the matching paths. Absent without it. */
             attributes?: {
                 [key: string]: components["schemas"]["PathGroupAttribute"];
             };
         };
         /**
-         * @description Experimental. One attribute key set on a matching path, and the types of its values. Tag keys are listed by `listTagKeys`.
+         * @description One attribute key set on a matching path, and the types of its values. Tag keys are listed by `listTagKeys`.
          * @example {
          *       "key": "task.realtime-s",
          *       "path_count": 1437,
@@ -2599,9 +2598,9 @@ export interface components {
             raw_link_target: string | null;
             /** @description The registered path at this address; null when it is not registered. */
             registration: (components["schemas"]["Path"] | components["schemas"]["NullValue"]) | null;
-            /** @description What keeping the object, or the objects its `subtree` counts, stored costs a month, priced by `EntryPage.pricing`. Left out for a Filesystem, which has no price; null where the page's `pricing` is null or the entry has no estimate. Experimental. */
+            /** @description What keeping the object, or the objects its `subtree` counts, stored costs a month, priced by `EntryPage.pricing`. Left out for a Filesystem, which has no price; null where the page's `pricing` is null or the entry has no estimate. */
             estimated_storage_cost?: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
-            /** @description Every tag that applies at this address, as `Path.effective_tags` gives it for a registered path, and for one that is not registered the tags it inherits from the registered paths above it, each with where it is set; `{}` where none applies. Left out for an entry whose `path` is null, which no path names. Experimental. */
+            /** @description Every tag that applies at this address, as `Path.effective_tags` gives it for a registered path, and for one that is not registered the tags it inherits from the registered paths above it, each with where it is set; `{}` where none applies. Left out for an entry whose `path` is null, which no path names. */
             effective_tags?: components["schemas"]["EffectiveTags"];
         };
         /**
@@ -2681,7 +2680,7 @@ export interface components {
             listing: components["schemas"]["EntryListing"];
             /** @description Why the page may be incomplete, and what it shows without a length, as counts without names; empty when neither. Each code's `EntryWarning` says what its `count` counts. */
             warnings: components["schemas"]["EntryWarning"][];
-            /** @description The prices every `estimated_storage_cost` of the page was worked out with, as `PathUsage.pricing` is. Left out for a Filesystem, which has no price; null for a page of a Bucket with no price line. A live page prices the objects listed at this level. A child prefix has no subtree estimate on that page. Experimental. */
+            /** @description The prices every `estimated_storage_cost` of the page was worked out with, as `PathUsage.pricing` is. Left out for a Filesystem, which has no price; null for a page of a Bucket with no price line. A live page prices the objects listed at this level. A child prefix has no subtree estimate on that page. */
             pricing?: (components["schemas"]["StoragePricing"] | components["schemas"]["NullValue"]) | null;
         };
         /**
@@ -2745,7 +2744,7 @@ export interface components {
             folder_markers: number;
         } & (components["schemas"]["UsageFigures"] & components["schemas"]["UsageParts"]);
         /**
-         * @description Experimental. A summary of one folder or key prefix, read from the
+         * @description A summary of one folder or key prefix, read from the
          *     inventory in use or live from a local Filesystem or Bucket.
          *
          *     The full rules are in spec/api/schemas/PathUsage.md, beside this file.
@@ -2895,7 +2894,7 @@ export interface components {
         PathUsage: {
             storage_id: components["schemas"]["StorageID"];
         } & components["schemas"]["PathUsageFields"];
-        /** @description Experimental. The figures shared by storage and machine usage reports. */
+        /** @description The figures shared by storage and machine usage reports. */
         UsageFigures: {
             /**
              * @description What the inventory in use has at the path itself.
@@ -2943,7 +2942,7 @@ export interface components {
             estimated_storage_cost: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
             /** @description The files whose parent folder is the path itself: a `Measure`, with its count and its two sizes as its own members, and here with what keeping them costs as well. */
             direct: components["schemas"]["Measure"] & {
-                /** @description What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem and never null for a Bucket, as the cost beside `subtree` is. That cost still prices the whole subtree, these objects included. Experimental. */
+                /** @description What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem and never null for a Bucket, as the cost beside `subtree` is. That cost still prices the whole subtree, these objects included. */
                 estimated_storage_cost: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
             };
             /** @description The folders or key prefixes directly inside the path, every one of them, in the order `sort` gives: largest first unless it says otherwise. `direct` and the children's subtrees add up to `subtree` on a Bucket. Empty when `depth` is 0. */
@@ -2955,7 +2954,7 @@ export interface components {
             /** @description The files under the path that no registered path at or under it holds. */
             unregistered: components["schemas"]["Measure"];
             /**
-             * @description Experimental. Given only in the answer to a request with `view=largest`;
+             * @description Given only in the answer to a request with `view=largest`;
              *     the answer to any other request has no such member. What
              *     holds the most at or under the path, at whatever depth it
              *     is: folders or key prefixes and files or objects alike, each
@@ -2967,7 +2966,7 @@ export interface components {
             largest?: components["schemas"]["UsageLargestEntry"][];
         };
         /**
-         * @description Experimental. One folder or key prefix directly inside the usage's path, or inside another child of it, named as `UsageAddress` says, as a file row and a folder row of its parts are: `path` is its whole path inside the storage, as `PathUsage.path` is one, and exact, a U+FFFD in it being a character of the name itself. Where the bytes of its path are not valid UTF-8, `path` is null and `raw_key` has them: no string with U+FFFD in it stands for such a path, and nothing is to be sent back for it.
+         * @description One folder or key prefix directly inside the usage's path, or inside another child of it, named as `UsageAddress` says, as a file row and a folder row of its parts are: `path` is its whole path inside the storage, as `PathUsage.path` is one, and exact, a U+FFFD in it being a character of the name itself. Where the bytes of its path are not valid UTF-8, `path` is null and `raw_key` has them: no string with U+FFFD in it stands for such a path, and nothing is to be sent back for it.
          * @example {
          *       "path": "atlas/2026/",
          *       "raw_key": null,
@@ -3000,11 +2999,11 @@ export interface components {
             estimated_storage_cost: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
             /** @description The folders or key prefixes directly inside this one, every one of them, in the same order, when the request's `depth` reaches that level. Empty at the last level asked for, and where it has none. */
             children: components["schemas"]["UsageChild"][];
-            /** @description Why the inventory could not read this folder or go below it, as `Entry.issue` says it; absent or null when it could. A child with an issue holds files the inventory did not count: its `subtree` counts none of them, and its 0 is no size. Experimental. */
+            /** @description Why the inventory could not read this folder or go below it, as `Entry.issue` says it; absent or null when it could. A child with an issue holds files the inventory did not count: its `subtree` counts none of them, and its 0 is no size. */
             issue?: (components["schemas"]["EntryIssue"] | components["schemas"]["NullValue"]) | null;
         };
         /**
-         * @description Experimental. One item of `PathUsage.largest`: the usage's path itself, or a folder or key prefix, a file or an object under it. Where the usage's `coverage` is `truncated`, its counts, its known sizes and the amount of its cost are lower bounds, as every figure of that usage is.
+         * @description One item of `PathUsage.largest`: the usage's path itself, or a folder or key prefix, a file or an object under it. Where the usage's `coverage` is `truncated`, its counts, its known sizes and the amount of its cost are lower bounds, as every figure of that usage is.
          * @example {
          *       "path": "atlas/2026/run-07/weights.safetensors",
          *       "kind": "object",
@@ -3050,7 +3049,7 @@ export interface components {
             registered: boolean;
         };
         /**
-         * @description Experimental. The objects at or under the usage's path that have one storage class.
+         * @description The objects at or under the usage's path that have one storage class.
          * @example {
          *       "storage_class": "STANDARD",
          *       "subtree": {
@@ -3079,27 +3078,26 @@ export interface components {
             estimated_storage_cost: components["schemas"]["EstimatedStorageCost"];
         };
         /**
-         * @description Experimental. What `children`, at every level, and `classes` are ordered by. `size`, the default, puts the largest shown figure first: the space on disk (`subtree.allocated_bytes`) in a Filesystem and the length (`subtree.size_bytes`) in a Bucket. `file_size` puts the largest length first in either, `on_disk` the largest space on disk, `files` the largest `subtree.file_count`, and `cost` the largest amount of `estimated_storage_cost`. A null comes after every figure, and a cost without an amount after every amount. `name` is the order of the paths, and of the classes' names with the null class last, comparing bytes: the bytes of a child's path, and its raw bytes where its `path` is null (`UsageAddress`). Items that are equal in the chosen figure are in the order of `name`. A response's name for a figure (`size_bytes`, `allocated_bytes`, `file_count`, `monthly_usd`) is `INVALID_REQUEST` with `details.field` `sort`, naming the word to write.
+         * @description What `children`, at every level, and `classes` are ordered by. `size`, the default, puts the largest shown figure first: the space on disk (`subtree.allocated_bytes`) in a Filesystem and the length (`subtree.size_bytes`) in a Bucket. `file_size` puts the largest length first in either, `on_disk` the largest space on disk, `files` the largest `subtree.file_count`, and `cost` the largest amount of `estimated_storage_cost`. A null comes after every figure, and a cost without an amount after every amount. `name` is the order of the paths, and of the classes' names with the null class last, comparing bytes: the bytes of a child's path, and its raw bytes where its `path` is null (`UsageAddress`). Items that are equal in the chosen figure are in the order of `name`. A response's name for a figure (`size_bytes`, `allocated_bytes`, `file_count`, `monthly_usd`) is `INVALID_REQUEST` with `details.field` `sort`, naming the word to write.
          * @default size
          * @example size
          * @enum {string}
          */
         UsageSort: "size" | "file_size" | "on_disk" | "files" | "cost" | "name";
         /**
-         * @description Experimental. What a usage report is asked for besides the members it always has. `largest` asks for `PathUsage.largest`.
+         * @description What a usage report is asked for besides the members it always has. `largest` asks for `PathUsage.largest`.
          * @example largest
          * @enum {string}
          */
         UsageView: "largest";
         /**
-         * @description Experimental. Which kind of price list an amount was worked out at. `provider` is the list of the Bucket's own provider, at the location recorded for the Bucket. An `assumed` price uses a fallback price list or a tariff based on a setting Varve does not know (`StoragePricing`).
+         * @description Which kind of price list an amount was worked out at. `provider` is the list of the Bucket's own provider, at the location recorded for the Bucket. An `assumed` price uses a fallback price list or a tariff based on a setting Varve does not know (`StoragePricing`).
          * @example provider
          * @enum {string}
          */
         PriceBasis: "provider" | "assumed";
         /**
-         * @description Experimental, with the answers that carry it: the usage,
-         *     grouped totals, and a page of entries. What
+         * @description Carried by the usage, grouped totals, and a page of entries. What
          *     keeping a set of a Bucket's objects
          *     stored costs a month, at the provider's public list price, or
          *     for a Bucket at an endpoint of its own at an assumed one
@@ -3149,7 +3147,7 @@ export interface components {
             objects_at_minimum: number;
         };
         /**
-         * @description Experimental, with `EstimatedStorageCost`. The price line of one
+         * @description The price line of one
          *     Bucket: which of the price tables built into the server its costs
          *     were worked out with, and the day that table was fetched from the
          *     provider.
@@ -3187,7 +3185,7 @@ export interface components {
             price_basis: components["schemas"]["PriceBasis"];
         };
         /**
-         * @description Experimental. One registered path in a usage report, with what it holds itself and what it holds in all.
+         * @description One registered path in a usage report, with what it holds itself and what it holds in all.
          * @example {
          *       "path": "atlas/2026/",
          *       "description": "Atlas results kept for the 2026 paper",
@@ -3216,12 +3214,12 @@ export interface components {
             subtree: components["schemas"]["Measure"];
         };
         /**
-         * @description Experimental. A part of a usage report, by the name of the member it adds (`UsageParts`).
+         * @description A part of a usage report, by the name of the member it adds (`UsageParts`).
          * @enum {string}
          */
         UsagePart: "panel_path" | "unfiltered" | "timeline" | "ages" | "size_bands" | "types" | "largest_files" | "largest_one_percent_size_bytes" | "median_bytes" | "described" | "inspection" | "tags" | "hints" | "kinds" | "space";
         /**
-         * @description Experimental. The parts of a usage report, the panels of the
+         * @description The parts of a usage report, the panels of the
          *     browser's overview page, which the usage of a storage's path
          *     and of a machine's folder both have (`getUsage`,
          *     `getMachineUsage`).
@@ -3267,20 +3265,20 @@ export interface components {
             space?: components["schemas"]["MeasuredSpace"];
         };
         /**
-         * @description Experimental. A band of file sizes, by a key that does not change with how the band is shown: `empty` is the files of 0 bytes alone, `under_16_kib` those of 1 byte up to 16 KiB, `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib` from 1 MiB up to 64 MiB, and `64_mib_and_over` the rest; each band but the last ends before its upper size. In a usage query (`UsageQueryParam`) the bands are `file_size:0`, `file_size:>0 file_size:<16KiB`, `file_size:>=16KiB file_size:<1MiB`, `file_size:>=1MiB file_size:<64MiB` and `file_size:>=64MiB`.
+         * @description A band of file sizes, by a key that does not change with how the band is shown: `empty` is the files of 0 bytes alone, `under_16_kib` those of 1 byte up to 16 KiB, `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib` from 1 MiB up to 64 MiB, and `64_mib_and_over` the rest; each band but the last ends before its upper size. In a usage query (`UsageQueryParam`) the bands are `file_size:0`, `file_size:>0 file_size:<16KiB`, `file_size:>=16KiB file_size:<1MiB`, `file_size:>=1MiB file_size:<64MiB` and `file_size:>=64MiB`.
          * @enum {string}
          */
         UsageSizeBand: "empty" | "under_16_kib" | "16_kib_to_1_mib" | "1_mib_to_64_mib" | "64_mib_and_over";
-        /** @description Experimental. The files of one size band: its key, `band`, and its `label` for showing, `0 B`, `<16 KiB`, `16 KiB-1 MiB`, `1-64 MiB` or `>=64 MiB` in the order of the keys. */
+        /** @description The files of one size band: its key, `band`, and its `label` for showing, `0 B`, `<16 KiB`, `16 KiB-1 MiB`, `1-64 MiB` or `>=64 MiB` in the order of the keys. */
         UsageSizeBandGroup: components["schemas"]["UsageGroup"] & {
             band: components["schemas"]["UsageSizeBand"];
         };
-        /** @description Experimental. The files of one label of a breakdown. */
+        /** @description The files of one label of a breakdown. */
         UsageGroup: {
             label: string;
             subtree: components["schemas"]["Measure"];
         };
-        /** @description Experimental. The leading labels of a breakdown. `top` and `other` sum to the files the filters keep. */
+        /** @description The leading labels of a breakdown. `top` and `other` sum to the files the filters keep. */
         UsageRollup: {
             /** @description The labels with the most bytes (`subtree.size_bytes`), most first; labels equal in bytes in the order of the labels, comparing bytes. Where `capped` is true it leads among the labels that were counted, and a label that was not may hold more. */
             top: components["schemas"]["UsageGroup"][];
@@ -3294,7 +3292,7 @@ export interface components {
             /** @description True when counting labels stopped at a limit. The files are all counted all the same, in `top` or in `other`. */
             capped: boolean;
         };
-        /** @description Experimental. The files by last modification, in contiguous UTC calendar bins of `resolution`, oldest first, each from `start` up to, not including, `end`. `older` is the files before the first bin, and `undated_count` those with no modification time or one after the listing's end. */
+        /** @description The files by last modification, in contiguous UTC calendar bins of `resolution`, oldest first, each from `start` up to, not including, `end`. `older` is the files before the first bin, and `undated_count` those with no modification time or one after the listing's end. */
         UsageTimeline: {
             /** @enum {string} */
             resolution: "hour" | "day" | "week" | "month" | "quarter" | "year";
@@ -3303,14 +3301,14 @@ export interface components {
             /** Format: int64 */
             undated_count: number;
         };
-        /** @description Experimental. One bin of `UsageTimeline`: the files last modified between `start` and `end`, as that schema says its bins are. */
+        /** @description One bin of `UsageTimeline`: the files last modified between `start` and `end`, as that schema says its bins are. */
         UsageTimeBin: {
             start: components["schemas"]["Timestamp"];
             end: components["schemas"]["Timestamp"];
             subtree: components["schemas"]["Measure"];
         };
         /**
-         * @description Experimental. How a child of a usage report, and a file row or a
+         * @description How a child of a usage report, and a file row or a
          *     folder row of its parts, names what it counts, by the rule a
          *     listed entry has
          *     (`Entry.path`, `Entry.raw_key`, `Entry.display_name`).
@@ -3333,7 +3331,7 @@ export interface components {
             /** @description The row's own name, for showing: the last component of the path, with the `/` that ends a key prefix kept. Bytes that are not UTF-8 are shown as U+FFFD. Never send it back as a path. */
             display_name: string;
         };
-        /** @description Experimental. One file whose length the listing records, named as `UsageAddress` says. */
+        /** @description One file whose length the listing records, named as `UsageAddress` says. */
         UsageFile: components["schemas"]["UsageAddress"] & {
             /**
              * Format: int64
@@ -3347,7 +3345,7 @@ export interface components {
             allocated_bytes: number | null;
             last_modified_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
         };
-        /** @description Experimental. Folders worth a look. The folders looked at are those one level below the immediate children of the usage's `panel_path`, and with them each immediate child that has no folder of its own, so that a flat level has something to list. Each list has a test of its own and its own order, and is at most eight folders. Folders equal in a list's measure are in the order of their paths, comparing bytes (`UsageAddress`). */
+        /** @description Folders worth a look. The folders looked at are those one level below the immediate children of the usage's `panel_path`, and with them each immediate child that has no folder of its own, so that a flat level has something to list. Each list has a test of its own and its own order, and is at most eight folders. Folders equal in a list's measure are in the order of their paths, comparing bytes (`UsageAddress`). */
         UsageInspection: {
             /** @description The folders that hold files with no description at or above them. Each row's `subtree` counts those files alone, and not the folder's other files; the most bytes of them (`subtree.size_bytes`) first. */
             no_description: components["schemas"]["UsageFolder"][];
@@ -3358,12 +3356,12 @@ export interface components {
             /** @description True when counting folders stopped at a limit: the lists then lead among the folders that were counted, and a folder that was not may belong in one. */
             capped: boolean;
         };
-        /** @description Experimental. One folder or key prefix, named as `UsageAddress` says. `last_modified_at` is the newest modification time of its files, null when one has none. */
+        /** @description One folder or key prefix, named as `UsageAddress` says. `last_modified_at` is the newest modification time of its files, null when one has none. */
         UsageFolder: components["schemas"]["UsageAddress"] & {
             subtree: components["schemas"]["Measure"];
             last_modified_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
         };
-        /** @description Experimental. The files by one tag key's effective value: `values`, the leading five by bytes, `other` and `none`, the files with no value, sum to the files the filters keep. `values` has the most bytes (`subtree.size_bytes`) first, and values equal in it in the order of the values, comparing bytes. */
+        /** @description The files by one tag key's effective value: `values`, the leading five by bytes, `other` and `none`, the files with no value, sum to the files the filters keep. `values` has the most bytes (`subtree.size_bytes`) first, and values equal in it in the order of the values, comparing bytes. */
         UsageTag: {
             key: components["schemas"]["Key"];
             /**
@@ -3375,24 +3373,24 @@ export interface components {
             other: components["schemas"]["UsageTagAmount"];
             none: components["schemas"]["UsageTagAmount"];
         };
-        /** @description Experimental. The files of one value of the key: an `UsageTagAmount`, with the value it is the amount of. */
+        /** @description The files of one value of the key: an `UsageTagAmount`, with the value it is the amount of. */
         UsageTagValue: {
             value: components["schemas"]["TagValue"];
         } & components["schemas"]["UsageTagAmount"];
-        /** @description Experimental. Some of the files a tag key divides, and what keeping them costs a month. */
+        /** @description Some of the files a tag key divides, and what keeping them costs a month. */
         UsageTagAmount: {
             subtree: components["schemas"]["Measure"];
             /** @description What keeping the objects that `subtree` counts stored costs a month, by the prices of the usage's `pricing`. Null for a Filesystem and never null for a Bucket, as on every cost of a usage report (`UsageFigures.estimated_storage_cost`): the objects of a Bucket that have no price are counted in its `unpriced_objects`, and its amount is null where none has one. */
             estimated_storage_cost: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
         };
-        /** @description Experimental. How many entries of one kind are at or under the path. */
+        /** @description How many entries of one kind are at or under the path. */
         UsageKind: {
             kind: components["schemas"]["EntryKind"];
             /** Format: int64 */
             entry_count: number;
         };
         /**
-         * @description Experimental. The space of a disk as it was measured once and kept: a `Space`, whose three figures mean here what they mean there, with the time they were read. It is given only where a complete, plausible measurement was recorded; where there is none the member that would hold it is absent, and no figure stands for one. `free_bytes` can exceed `total_bytes` where the total is within a user's quota.
+         * @description The space of a disk as it was measured once and kept: a `Space`, whose three figures mean here what they mean there, with the time they were read. It is given only where a complete, plausible measurement was recorded; where there is none the member that would hold it is absent, and no figure stands for one. `free_bytes` can exceed `total_bytes` where the total is within a user's quota.
          * @example {
          *       "total_bytes": 1000204886016,
          *       "free_bytes": 400000000000,
@@ -3405,7 +3403,7 @@ export interface components {
             measured_at: components["schemas"]["Timestamp"];
         };
         /**
-         * @description Experimental. The usage of one folder of a machine (`getMachineUsage`), with the Filesystems under it that it could not count.
+         * @description The usage of one folder of a machine (`getMachineUsage`), with the Filesystems under it that it could not count.
          * @example {
          *       "machine_id": "mch_d6jc2rofctc5g3p2m7f0",
          *       "path": "/work/empty",
@@ -3472,24 +3470,24 @@ export interface components {
              */
             nested_mount_count?: number;
         } & (components["schemas"]["UsageFigures"] & components["schemas"]["UncountedFilesystems"] & components["schemas"]["UsageParts"]);
-        /** @description Experimental. One inventory of one Filesystem, by the two IDs: how a machine's usage names a listing it read. */
+        /** @description One inventory of one Filesystem, by the two IDs: how a machine's usage names a listing it read. */
         FilesystemInventory: {
             storage_id: components["schemas"]["FilesystemID"];
             inventory_id: components["schemas"]["InventoryID"];
         };
-        /** @description Experimental. One listing a machine's usage read: the `FilesystemInventory`, with where its Filesystem is on the machine and when its listing ended. */
+        /** @description One listing a machine's usage read: the `FilesystemInventory`, with where its Filesystem is on the machine and when its listing ended. */
         MachineUsageInput: {
             /** @description The absolute place of this Filesystem on the machine. */
             path: string;
             /** @description When this Filesystem's inventory listing ended. */
             observed_at: components["schemas"]["Timestamp"];
         } & components["schemas"]["FilesystemInventory"];
-        /** @description Experimental. The Filesystems under a machine's folder that its usage does not count. */
+        /** @description The Filesystems under a machine's folder that its usage does not count. */
         UncountedFilesystems: {
             /** @description Every Filesystem of the machine at or under the folder that the usage left out whole, each with why; empty when all of them were counted, and always given, so that no Filesystem leaves the figures without being named. It is apart from `coverage`: a Filesystem here adds nothing to any figure, while a Filesystem among `inputs` whose listing is `truncated` adds what was read of it and makes the figures lower bounds. */
             uncounted_filesystems: components["schemas"]["UncountedFilesystem"][];
         };
-        /** @description Experimental. One Filesystem under the folder that the machine's usage does not count, and why: `no_inventory`, it has no inventory in use; `names_only`, its inventory in use records names and no sizes; `same_place`, another Filesystem counted has the same place. */
+        /** @description One Filesystem under the folder that the machine's usage does not count, and why: `no_inventory`, it has no inventory in use; `names_only`, its inventory in use records names and no sizes; `same_place`, another Filesystem counted has the same place. */
         UncountedFilesystem: {
             storage_id: components["schemas"]["FilesystemID"];
             /** @description The Filesystem's place, its `FilesystemSettings.path`. */
@@ -3566,7 +3564,7 @@ export interface components {
             largest_files: components["schemas"]["FilePatternSummaryFile"][];
         };
         /**
-         * @description Experimental. The repeating layouts of the names under one
+         * @description The repeating layouts of the names under one
          *     folder of a Filesystem or one path of a Bucket, read from the
          *     inventory in use or a temporary live inventory (`getFilePatterns`).
          *
@@ -3853,7 +3851,7 @@ export interface components {
             storage_id: components["schemas"]["StorageID"];
         } & components["schemas"]["FilePatternSummaryFields"];
         /**
-         * @description Experimental. One layout of a summary: a template, and the files whose names have its form.
+         * @description One layout of a summary: a template, and the files whose names have its form.
          * @example {
          *       "template": "runs/run-{1}/checkpoints/step-{2}.safetensors",
          *       "group": 1,
@@ -3958,7 +3956,7 @@ export interface components {
             examples: string[];
         };
         /**
-         * @description Experimental. The profile of one varying part of a row's template: what was seen there, counted over every file the row counts and not over a sample. Every member is in every answer.
+         * @description The profile of one varying part of a row's template: what was seen there, counted over every file the row counts and not over a sample. Every member is in every answer.
          * @example {
          *       "placeholder": 1,
          *       "name": null,
@@ -4059,7 +4057,7 @@ export interface components {
             top_values: components["schemas"]["FilePatternSummaryFieldValue"][];
         };
         /**
-         * @description Experimental. One value of a field of a summary, with the files that have it.
+         * @description One value of a field of a summary, with the files that have it.
          * @example {
          *       "value": "001",
          *       "file_count": 10
@@ -4075,7 +4073,7 @@ export interface components {
             file_count: number;
         };
         /**
-         * @description Experimental. The descriptors of one name under the path of a file pattern report (`FilePatternSummary.outside_examples`).
+         * @description The descriptors of one name under the path of a file pattern report (`FilePatternSummary.outside_examples`).
          * @example {
          *       "name": "README.md",
          *       "nearest": "README.md",
@@ -4097,7 +4095,7 @@ export interface components {
             matched: components["schemas"]["Measure"];
         };
         /**
-         * @description Experimental. One file of a summary, by its path and its two sizes (*Sizes* in spec/api/wire-rules.md); its size is that of `FilePatternSummary`, *Which size* in spec/api/schemas/FilePatternSummary.md.
+         * @description One file of a summary, by its path and its two sizes (*Sizes* in spec/api/wire-rules.md); its size is that of `FilePatternSummary`, *Which size* in spec/api/schemas/FilePatternSummary.md.
          * @example {
          *       "path": "README.md",
          *       "size_bytes": 1208,
@@ -4119,7 +4117,7 @@ export interface components {
             allocated_bytes: number | null;
         };
         /**
-         * @description Experimental. One folder directly under the path of a summary.
+         * @description One folder directly under the path of a summary.
          * @example {
          *       "name": "runs",
          *       "subtree": {
@@ -4141,7 +4139,7 @@ export interface components {
             layout_confirmed: boolean | null;
         };
         /**
-         * @description Experimental. One folder directly under the path of a summary that the summary's rows say little of (`FilePatternSummary.uncovered_branches`).
+         * @description One folder directly under the path of a summary that the summary's rows say little of (`FilePatternSummary.uncovered_branches`).
          * @example {
          *       "name": "raw",
          *       "subtree": {
@@ -4295,9 +4293,9 @@ export interface components {
              *     The full rules are in spec/api/schemas/Storage.md#anonymous, beside this file.
              */
             anonymous: boolean;
-            /** @description The receipt of the inventory in use, beside `inventory_id`; null when none is in use. Every answer that has a `Storage` has it, and in the `storage` of `removeStorage`'s answer it is the receipt as it was just before the storage was removed (`StorageRemoval`). Experimental. */
+            /** @description The receipt of the inventory in use, beside `inventory_id`; null when none is in use. Every answer that has a `Storage` has it, and in the `storage` of `removeStorage`'s answer it is the receipt as it was just before the storage was removed (`StorageRemoval`). */
             inventory_use?: (components["schemas"]["InventoryUse"] | components["schemas"]["NullValue"]) | null;
-            /** @description The Bucket's price line: the table its costs are worked out with, as `PathUsage.pricing` is in a usage report of it. Which table prices a Bucket is decided by the server alone (`StoragePricing`), and a client that names the table reads it here and not from the Bucket's settings. Every answer that has a `Storage` has it. Null for a Filesystem, and for a Bucket that has no price line. Experimental. */
+            /** @description The Bucket's price line: the table its costs are worked out with, as `PathUsage.pricing` is in a usage report of it. Which table prices a Bucket is decided by the server alone (`StoragePricing`), and a client that names the table reads it here and not from the Bucket's settings. Every answer that has a `Storage` has it. Null for a Filesystem, and for a Bucket that has no price line. */
             pricing?: (components["schemas"]["StoragePricing"] | components["schemas"]["NullValue"]) | null;
         };
         StorageSettings: components["schemas"]["FilesystemSettings"] | components["schemas"]["S3Settings"] | components["schemas"]["GCSSettings"] | components["schemas"]["AzureBlobSettings"] | components["schemas"]["OpaqueStorageSettings"];
@@ -4330,13 +4328,13 @@ export interface components {
             path: string;
             /** @description True once Varve has written the Filesystem's marker or found it in place; nothing makes it false. Such a Filesystem is read only while the top of its mount holds the marker that names it, so an empty folder left by an unplugged disk is never taken for the disk. False means the Filesystem is known by its machine and path alone. */
             readonly marker_required: boolean;
-            /** @description Experimental. Null except on the Filesystem of a Mac's boot disk. */
+            /** @description Null except on the Filesystem of a Mac's boot disk. */
             readonly boot_volume_group?: (components["schemas"]["BootVolumeGroup"] | components["schemas"]["NullValue"]) | null;
-            /** @description Experimental. The volume ID observed when the Filesystem was added, or null when unknown. */
+            /** @description The volume ID observed when the Filesystem was added, or null when unknown. */
             readonly volume_id?: (components["schemas"]["FilesystemVolumeID"] | components["schemas"]["NullValue"]) | null;
         };
         /**
-         * @description Experimental: it may change or leave in any release. On a Mac the boot disk is two volumes shown as one tree. The Filesystem is the Data volume, recorded at its own mount point, and this says which folders of `/` are really folders of it, so that a path a person types under `/` can be placed in the Filesystem. It is written by the server when the Filesystem is added and never by a request.
+         * @description On a Mac the boot disk is two volumes shown as one tree. The Filesystem is the Data volume, recorded at its own mount point, and this says which folders of `/` are really folders of it, so that a path a person types under `/` can be placed in the Filesystem. It is written by the server when the Filesystem is added and never by a request.
          * @example {
          *       "firmlinks": [
          *         {
@@ -4351,7 +4349,7 @@ export interface components {
             firmlinks: components["schemas"]["Firmlink"][];
         };
         /**
-         * @description Experimental. One folder that the machine shows at `machine_path` and that is the folder `filesystem_path` of the Filesystem.
+         * @description One folder that the machine shows at `machine_path` and that is the folder `filesystem_path` of the Filesystem.
          * @example {
          *       "machine_path": "/Users",
          *       "filesystem_path": "Users"
@@ -4452,7 +4450,7 @@ export interface components {
          * @enum {string}
          */
         AzureRedundancy: "LRS" | "ZRS" | "GRS" | "RA-GRS" | "GZRS" | "RA-GZRS";
-        /** @description Experimental. The receipt of the inventory a storage has in use, as it was put in use: where its files are, which listing they are and since when it is read. Which inventory it is, is `Storage.inventory_id` beside the receipt, the one place that says so; the receipt does not repeat it. */
+        /** @description The receipt of the inventory a storage has in use, as it was put in use: where its files are, which listing they are and since when it is read. Which inventory it is, is `Storage.inventory_id` beside the receipt, the one place that says so; the receipt does not repeat it. */
         InventoryUse: {
             /** @description Where the inventory's files are: the inventory's `Inventory.location`, in the one form and by the rules that member states for a managed and for an external inventory. Null from a read-only server, as that member is. */
             location: string | null;
@@ -4518,8 +4516,7 @@ export interface components {
             /** @description Whether the Bucket is public and read without credentials; `Storage.anonymous` says what it does and when it is refused. Absent, a new Bucket has it false. */
             anonymous?: boolean;
             /**
-             * @description Experimental.
-             *     Ask the provider for a Bucket's location when adding it.
+             * @description Ask the provider for a Bucket's location when adding it.
              *
              *     The full rules are in spec/api/schemas/CreateStorageRequest.md#lookup_location, beside this file.
              */
@@ -4892,7 +4889,7 @@ export interface components {
             path: string;
         };
         /**
-         * @description Experimental, with the status view. A place and everything under it, as the client resolved it from what a person typed, one of the two scopes a `PathFilter` has: a `StoragePath`, the path of one storage that `storage_ids` with `under_path` names there, or a `MachineScope`, the folder of a machine that `PathFilter.machine` takes, with the meaning it has there.
+         * @description A place and everything under it, as the client resolved it from what a person typed, one of the two scopes a `PathFilter` has: a `StoragePath`, the path of one storage that `storage_ids` with `under_path` names there, or a `MachineScope`, the folder of a machine that `PathFilter.machine` takes, with the meaning it has there.
          * @example {
          *       "storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
          *       "path": "atlas"
@@ -4900,7 +4897,7 @@ export interface components {
          */
         RecordScope: components["schemas"]["StoragePath"] | components["schemas"]["MachineScope"];
         /**
-         * @description Experimental, with the status view. Where a client is, as the
+         * @description Where a client is, as the
          *     client found it, one of four.
          *
          *     The full rules are in spec/api/schemas/RecordLocation.md, beside this file.
@@ -4921,13 +4918,13 @@ export interface components {
             path: string;
         };
         /**
-         * @description Experimental. What a record is asked for besides the members it always has. `status` asks for `Record.status`.
+         * @description What a record is asked for besides the members it always has. `status` asks for `Record.status`.
          * @example status
          * @enum {string}
          */
         RecordView: "status";
         /**
-         * @description Experimental. The status of a record: `Record.status`, answered
+         * @description The status of a record: `Record.status`, answered
          *     to a request with `view=status` and to no other (`getRecord`,
          *     *The status view* in spec/api/getRecord.md).
          *
@@ -5115,10 +5112,10 @@ export interface components {
             /** @description While `own_machine` is null: the slug it would be given now, which is the host's name in lowercase with every run of other characters replaced by `-`. Null when that gives no valid slug that is free, in which case whatever needs the machine is refused with `SLUG_REQUIRED` until `updateRecordMachine` gives it one. Null once the machine exists, and always null from a read-only server. */
             default_machine_slug: string | null;
             server: components["schemas"]["Server"];
-            /** @description The status of the record. Given only in the answer to a request with `view=status` (`getRecord`, *The status view* in spec/api/getRecord.md); the answer to any other request has no such member. Experimental. */
+            /** @description The status of the record. Given only in the answer to a request with `view=status` (`getRecord`, *The status view* in spec/api/getRecord.md); the answer to any other request has no such member. */
             status?: components["schemas"]["RecordStatus"];
         };
-        /** @description The server that answers: what it can do (`features`), whether it is read-only (`read_only`) and, as `varve version` prints it, which build it is. The build members are experimental. */
+        /** @description The server that answers: what it can do (`features`), whether it is read-only (`read_only`) and, as `varve version` prints it, which build it is. */
         Server: {
             /**
              * @description What this server can do, as a list of names, for a client that
@@ -5611,7 +5608,7 @@ export interface components {
             in_use: boolean;
             /** @description Where the listing's files are. For a managed inventory, the absolute path on the server's machine of its folder in Varve's record: `inventories`, the storage's ID and the inventory's ID, under the record's home. For an external one, the location it was imported from: an absolute path on the server's machine, or the URI of a key prefix, in the one form `importInventory` stores (*Store the location* in spec/api/importInventory-record.md). Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), and from no other. */
             location: string | null;
-            /** @description Experimental. For an imported Filesystem folder, its path inside the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never the root, in the spelling the disk returned at import. For an imported Bucket key prefix, that prefix to the letter, ending in `/` (`importInventory`, *A listing of one prefix, imported* in spec/api/importInventory-prefix.md). It never changes. Null for a listing of the whole storage, and for no other. */
+            /** @description For an imported Filesystem folder, its path inside the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never the root, in the spelling the disk returned at import. For an imported Bucket key prefix, that prefix to the letter, ending in `/` (`importInventory`, *A listing of one prefix, imported* in spec/api/importInventory-prefix.md). It never changes. Null for a listing of the whole storage, and for no other. */
             scope_prefix?: string | null;
             /** @description True when a Bucket was listed without credentials, as asked or because its `Storage.anonymous` is true. False for a Filesystem and for an external inventory. */
             anonymous: boolean;
@@ -5649,30 +5646,30 @@ export interface components {
              *     The full rules are in spec/api/schemas/Inventory.md#stage, beside this file.
              */
             stage?: (components["schemas"]["InventoryStage"] | components["schemas"]["NullValue"]) | null;
-            /** @description While the inventory is active, whether a server is watching its lister and will settle the inventory when the lister stops. The member is left out when that is not known and in every other status: the server never sends it null. Experimental. */
+            /** @description While the inventory is active, whether a server is watching its lister and will settle the inventory when the lister stops. The member is left out when that is not known and in every other status: the server never sends it null. */
             supervised?: boolean | null;
-            /** @description For an `interrupted` inventory, what `resumeInventory` would do: `checkpoint_available`, carry on from the lister's checkpoint; `not_started`, list from the beginning, as nothing was listed; `restart_required`, list from the beginning, as the checkpoint cannot be used; `workspace_missing`, refuse, as the inventory's folder is gone. The member is left out in every other status: the server never sends it null. Experimental. */
+            /** @description For an `interrupted` inventory, what `resumeInventory` would do: `checkpoint_available`, carry on from the lister's checkpoint; `not_started`, list from the beginning, as nothing was listed; `restart_required`, list from the beginning, as the checkpoint cannot be used; `workspace_missing`, refuse, as the inventory's folder is gone. The member is left out in every other status: the server never sends it null. */
             resume_reason?: (components["schemas"]["InventoryResumeReason"] | components["schemas"]["NullValue"]) | null;
-            /** @description For an `interrupted` inventory, why its listing stopped: one word of a closed list (`InventoryInterruptionReason`), never a message. It is recorded with the status when the attempt is settled (`createInventory`, *How it ends* in spec/api/createInventory.md), and is that of the latest attempt. The member is left out in every other status, so from the moment `resumeInventory` makes the inventory `pending` again: the server never sends it null. A `failed` inventory says why in `error`, and has no such member. Experimental. */
+            /** @description For an `interrupted` inventory, why its listing stopped: one word of a closed list (`InventoryInterruptionReason`), never a message. It is recorded with the status when the attempt is settled (`createInventory`, *How it ends* in spec/api/createInventory.md), and is that of the latest attempt. The member is left out in every other status, so from the moment `resumeInventory` makes the inventory `pending` again: the server never sends it null. A `failed` inventory says why in `error`, and has no such member. */
             interruption_reason?: (components["schemas"]["InventoryInterruptionReason"] | components["schemas"]["NullValue"]) | null;
             /**
              * Format: int64
-             * @description The bytes the inventory's files take where they are kept. The member is left out when they were not measured (a named part missing, not a regular file, or unreadable): the server never sends it null. Zero is a measured value. Experimental.
+             * @description The bytes the inventory's files take where they are kept. The member is left out when they were not measured (a named part missing, not a regular file, or unreadable): the server never sends it null. Zero is a measured value.
              */
             stored_bytes?: number | null;
         };
         /**
-         * @description Experimental. A step of an active inventory that its status does not tell apart (`Inventory.stage`), in the order the server records them: `requested` and then `starting` on a `pending` one, `importing` on a `running` or `canceling` one.
+         * @description A step of an active inventory that its status does not tell apart (`Inventory.stage`), in the order the server records them: `requested` and then `starting` on a `pending` one, `importing` on a `running` or `canceling` one.
          * @enum {string}
          */
         InventoryStage: "requested" | "starting" | "importing";
         /**
-         * @description Experimental. What `resumeInventory` would do with an `interrupted` inventory (`Inventory.resume_reason`).
+         * @description What `resumeInventory` would do with an `interrupted` inventory (`Inventory.resume_reason`).
          * @enum {string}
          */
         InventoryResumeReason: "checkpoint_available" | "not_started" | "restart_required" | "workspace_missing";
         /**
-         * @description Experimental. Why the listing of an `interrupted` inventory stopped (`Inventory.interruption_reason`). `stopped`: the lister was told to stop, by a signal or by the process that carried it, as a command line that is interrupted while it waits tells its own. `folder_in_use`: another run of the lister held the inventory's folder. `network`, `timeout`, `disk` and `configuration`: the lister met what the same word names as the `reason` of `LISTING_FAILED`, and another attempt can carry its listing on. `process_lost`: the process that carried the listing ended and the lister left no account of how the listing ended. `unknown`: anything else.
+         * @description Why the listing of an `interrupted` inventory stopped (`Inventory.interruption_reason`). `stopped`: the lister was told to stop, by a signal or by the process that carried it, as a command line that is interrupted while it waits tells its own. `folder_in_use`: another run of the lister held the inventory's folder. `network`, `timeout`, `disk` and `configuration`: the lister met what the same word names as the `reason` of `LISTING_FAILED`, and another attempt can carry its listing on. `process_lost`: the process that carried the listing ended and the lister left no account of how the listing ended. `unknown`: anything else.
          * @enum {string}
          */
         InventoryInterruptionReason: "stopped" | "folder_in_use" | "network" | "timeout" | "disk" | "configuration" | "process_lost" | "unknown";
@@ -5722,13 +5719,13 @@ export interface components {
             /** @description When the lister made this report. */
             updated_at: components["schemas"]["Timestamp"];
             /**
-             * @description What the lister is doing: `listing` the storage, `draining` what it has listed to its files, `publishing` the result, or `finished`. Experimental.
+             * @description What the lister is doing: `listing` the storage, `draining` what it has listed to its files, `publishing` the result, or `finished`.
              * @enum {string}
              */
             phase?: "listing" | "draining" | "publishing" | "finished";
             /**
              * Format: int64
-             * @description The entries this attempt carried forward from the earlier attempts of the inventory: what a resumed listing keeps of the attempts before it and does not list again. They are not among `entry_count`, which counts what this attempt has listed itself, so the listing holds the two together. 0 when the lister reports that it kept none, as a first attempt does. The member is left out when it does not report the figure, which is not known then and is no 0: the server never sends it null. A resumed attempt that has listed nothing yet and kept 7 entries of the attempt before it has `entry_count` 0 and `retained_entry_count` 7. Experimental.
+             * @description The entries this attempt carried forward from the earlier attempts of the inventory: what a resumed listing keeps of the attempts before it and does not list again. They are not among `entry_count`, which counts what this attempt has listed itself, so the listing holds the two together. 0 when the lister reports that it kept none, as a first attempt does. The member is left out when it does not report the figure, which is not known then and is no 0: the server never sends it null. A resumed attempt that has listed nothing yet and kept 7 entries of the attempt before it has `entry_count` 0 and `retained_entry_count` 7.
              */
             retained_entry_count?: number | null;
         };
@@ -5789,7 +5786,7 @@ export interface components {
             listing_finished_at: components["schemas"]["Timestamp"];
             manifest_digest: components["schemas"]["ManifestDigest"];
             /**
-             * @description Whether the inventory's files are there to read: `available`, `archived` to a class that must be restored first, or `deleted`. Experimental.
+             * @description Whether the inventory's files are there to read: `available`, `archived` to a class that must be restored first, or `deleted`.
              * @enum {string}
              */
             artifact_state?: "available" | "archived" | "deleted";
@@ -5907,11 +5904,10 @@ export interface components {
          *     }
          */
         RefreshRequest: {
-            /** @description Experimental override of where to read from. Without it `refreshPath` chooses. For the root of a storage `inventory` is refused, with `INVALID_REQUEST` and the field `source`: a root is always listed anew. Which field a request names that is refused for more than one member, `inventory_id` among them, is settled by `refreshPath` alone, in its one order of these checks (check 4 of *The order of the checks*, and *A listing named* in spec/api/refreshPath-named-listing.md); this description defers to it. */
+            /** @description Override of where to read from. Without it `refreshPath` chooses. For the root of a storage `inventory` is refused, with `INVALID_REQUEST` and the field `source`: a root is always listed anew. Which field a request names that is refused for more than one member, `inventory_id` among them, is settled by `refreshPath` alone, in its one order of these checks (check 4 of *The order of the checks*, and *A listing named* in spec/api/refreshPath-named-listing.md); this description defers to it. */
             source?: components["schemas"]["Source"];
             /**
-             * @description Experimental.
-             *     The inventory to read, in place of the one in use: a
+             * @description The inventory to read, in place of the one in use: a
              *     listing of one prefix that the path is at or under, or a
              *     listing of the whole storage.
              *
@@ -6166,7 +6162,7 @@ export interface components {
          */
         MachinePathParam: string;
         /**
-         * @description Experimental. Which files the usage counts, as conditions in Varve's
+         * @description Which files the usage counts, as conditions in Varve's
          *     search syntax (`PathFilter.query`), read for a file:
          *     `project:atlas ext:bam file_size:>=1GiB modified:<now-90d`.
          *
@@ -6194,20 +6190,20 @@ export interface components {
          */
         UsageQueryParam: string;
         /**
-         * @description Experimental. The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
+         * @description The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
          * @example [
          *       "tags",
          *       "timeline"
          *     ]
          */
         UsageIncludeParam: components["schemas"]["UsagePart"][];
-        /** @description Experimental. The calendar unit of `UsageParts.timeline`'s bins. `auto`, the default, chooses the finest that shows the dates in a few dozen bins. */
+        /** @description The calendar unit of `UsageParts.timeline`'s bins. `auto`, the default, chooses the finest that shows the dates in a few dozen bins. */
         UsageResolutionParam: "auto" | "hour" | "day" | "week" | "month" | "quarter" | "year";
-        /** @description What to order the paths by, as `PathQuery.sort` orders. Without it, path order. The order is settled over every path the request selects, after `under_path` and `nearest_descendants` have chosen them and before `limit` and `cursor` are applied: a page is a run of that one order, and no page is ordered by itself. Experimental. */
+        /** @description What to order the paths by, as `PathQuery.sort` orders. Without it, path order. The order is settled over every path the request selects, after `under_path` and `nearest_descendants` have chosen them and before `limit` and `cursor` are applied: a page is a run of that one order, and no page is ordered by itself. */
         PathSortParam: components["schemas"]["PathListSort"];
-        /** @description The order of `sort`. Experimental. */
+        /** @description The order of `sort`. */
         PathDirectionParam: components["schemas"]["Direction"];
-        /** @description Experimental. Which registered paths give a value its row and are counted in its `path_count`: `set`, the default, the paths the key is set on directly; `effective`, the paths it applies to, those that inherit it included (`listTagValues`). `effective` is experimental. */
+        /** @description Which registered paths give a value its row and are counted in its `path_count`: `set`, the default, the paths the key is set on directly; `effective`, the paths it applies to, those that inherit it included (`listTagValues`). */
         TagValueBasisParam: "set" | "effective";
         /**
          * @description Only paths at or under this one. It matches whole components in a Filesystem and in a Bucket (`atlas` never matches `atlas-old`), and in a Bucket a path that ends in `/` matches every key that begins with it. This selects; it is not the *above* rule of spec/api/wire-rules.md.
@@ -6327,7 +6323,7 @@ export interface components {
          */
         InventoryStorageParam: string;
         /**
-         * @description Only the inventories in this status. Given more than once, in any of them (`?status=completed&status=failed` lists the inventories that are either); more than one is experimental.
+         * @description Only the inventories in this status. Given more than once, in any of them (`?status=completed&status=failed` lists the inventories that are either).
          * @example [
          *       "completed"
          *     ]
@@ -6637,9 +6633,9 @@ export interface operations {
                  * @example false
                  */
                 nearest_descendants?: components["parameters"]["NearestDescendantsParam"];
-                /** @description What to order the paths by, as `PathQuery.sort` orders. Without it, path order. The order is settled over every path the request selects, after `under_path` and `nearest_descendants` have chosen them and before `limit` and `cursor` are applied: a page is a run of that one order, and no page is ordered by itself. Experimental. */
+                /** @description What to order the paths by, as `PathQuery.sort` orders. Without it, path order. The order is settled over every path the request selects, after `under_path` and `nearest_descendants` have chosen them and before `limit` and `cursor` are applied: a page is a run of that one order, and no page is ordered by itself. */
                 sort?: components["parameters"]["PathSortParam"];
-                /** @description The order of `sort`. Experimental. */
+                /** @description The order of `sort`. */
                 direction?: components["parameters"]["PathDirectionParam"];
                 /**
                  * @description The most items to return.
@@ -6947,7 +6943,7 @@ export interface operations {
                  * @example false
                  */
                 include_varve?: components["parameters"]["IncludeVarveParam"];
-                /** @description Experimental. Which registered paths give a value its row and are counted in its `path_count`: `set`, the default, the paths the key is set on directly; `effective`, the paths it applies to, those that inherit it included (`listTagValues`). `effective` is experimental. */
+                /** @description Which registered paths give a value its row and are counted in its `path_count`: `set`, the default, the paths the key is set on directly; `effective`, the paths it applies to, those that inherit it included (`listTagValues`). */
                 basis?: components["parameters"]["TagValueBasisParam"];
                 /**
                  * @description The most items to return.
@@ -7231,7 +7227,7 @@ export interface operations {
                  */
                 view?: components["parameters"]["UsageViewParam"];
                 /**
-                 * @description Experimental. The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
+                 * @description The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
                  * @example [
                  *       "tags",
                  *       "timeline"
@@ -7239,7 +7235,7 @@ export interface operations {
                  */
                 include?: components["parameters"]["UsageIncludeParam"];
                 /**
-                 * @description Experimental. Which files the usage counts, as conditions in Varve's
+                 * @description Which files the usage counts, as conditions in Varve's
                  *     search syntax (`PathFilter.query`), read for a file:
                  *     `project:atlas ext:bam file_size:>=1GiB modified:<now-90d`.
                  *
@@ -7266,7 +7262,7 @@ export interface operations {
                  * @example project:atlas ext:bam file_size:>=1GiB modified:<now-90d
                  */
                 query?: components["parameters"]["UsageQueryParam"];
-                /** @description Experimental. The calendar unit of `UsageParts.timeline`'s bins. `auto`, the default, chooses the finest that shows the dates in a few dozen bins. */
+                /** @description The calendar unit of `UsageParts.timeline`'s bins. `auto`, the default, chooses the finest that shows the dates in a few dozen bins. */
                 resolution?: components["parameters"]["UsageResolutionParam"];
             };
             header?: never;
@@ -7544,17 +7540,17 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description What the answer has besides the members it always has, as `view` of `getUsage` adds one to a usage report. `status` adds `Record.status`. Absent: the answer has no such member, and none of its counts is made. A value that `RecordView` does not list is `INVALID_REQUEST` with `details.field` `view`. Experimental.
+                 * @description What the answer has besides the members it always has, as `view` of `getUsage` adds one to a usage report. `status` adds `Record.status`. Absent: the answer has no such member, and none of its counts is made. A value that `RecordView` does not list is `INVALID_REQUEST` with `details.field` `view`.
                  * @example status
                  */
                 view?: components["schemas"]["RecordView"];
-                /** @description With `view=status`: where the client is, as JSON (`RecordLocation`), by exact identity: the client resolves what a person typed before it asks. Absent is the same as `{"unplaced":"unavailable"}`. Experimental. */
+                /** @description With `view=status`: where the client is, as JSON (`RecordLocation`), by exact identity: the client resolves what a person typed before it asks. Absent is the same as `{"unplaced":"unavailable"}`. */
                 location?: string;
-                /** @description With `view=status`: `conventions` adds the placement examples, `status.conventions`. Absent: the status has no such member, unless `under` or `tag` asks for it. Experimental. */
+                /** @description With `view=status`: `conventions` adds the placement examples, `status.conventions`. Absent: the status has no such member, unless `under` or `tag` asks for it. */
                 include?: "conventions";
-                /** @description With `view=status`: limit the examples to one place and what is under it, as JSON (`RecordScope`), by exact identity: the client resolves what a person typed before it asks, as it does for `location`. Implies conventions. Experimental. */
+                /** @description With `view=status`: limit the examples to one place and what is under it, as JSON (`RecordScope`), by exact identity: the client resolves what a person typed before it asks, as it does for `location`. Implies conventions. */
                 under?: string;
-                /** @description With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, split at the first `=`, as `TagFilter` matches: KEY is a `Key` and VALUE a non-empty `TagValue`, by those grammars and no other, the values given for one key are alternatives, and every key given must be matched. Any other condition is `INVALID_REQUEST` with `details.field` `tag`. Implies conventions. Experimental. */
+                /** @description With `view=status`: limit the examples to the registered paths whose effective tags match, each condition as `KEY=VALUE`, split at the first `=`, as `TagFilter` matches: KEY is a `Key` and VALUE a non-empty `TagValue`, by those grammars and no other, the values given for one key are alternatives, and every key given must be matched. Any other condition is `INVALID_REQUEST` with `details.field` `tag`. Implies conventions. */
                 tag?: string[];
             };
             header?: never;
@@ -7714,7 +7710,7 @@ export interface operations {
                  */
                 view?: components["parameters"]["UsageViewParam"];
                 /**
-                 * @description Experimental. The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
+                 * @description The parts to add to the usage, comma-separated, each named by the member it adds (`UsageParts`): `include=tags,timeline`. Absent or empty: none. A token that `UsagePart` does not list is `INVALID_REQUEST` with `details.field` `include`.
                  * @example [
                  *       "tags",
                  *       "timeline"
@@ -7722,7 +7718,7 @@ export interface operations {
                  */
                 include?: components["parameters"]["UsageIncludeParam"];
                 /**
-                 * @description Experimental. Which files the usage counts, as conditions in Varve's
+                 * @description Which files the usage counts, as conditions in Varve's
                  *     search syntax (`PathFilter.query`), read for a file:
                  *     `project:atlas ext:bam file_size:>=1GiB modified:<now-90d`.
                  *
@@ -7749,7 +7745,7 @@ export interface operations {
                  * @example project:atlas ext:bam file_size:>=1GiB modified:<now-90d
                  */
                 query?: components["parameters"]["UsageQueryParam"];
-                /** @description Experimental. The calendar unit of `UsageParts.timeline`'s bins. `auto`, the default, chooses the finest that shows the dates in a few dozen bins. */
+                /** @description The calendar unit of `UsageParts.timeline`'s bins. `auto`, the default, chooses the finest that shows the dates in a few dozen bins. */
                 resolution?: components["parameters"]["UsageResolutionParam"];
             };
             header?: never;
@@ -8076,7 +8072,7 @@ export interface operations {
                  */
                 storage?: components["parameters"]["InventoryStorageParam"];
                 /**
-                 * @description Only the inventories in this status. Given more than once, in any of them (`?status=completed&status=failed` lists the inventories that are either); more than one is experimental.
+                 * @description Only the inventories in this status. Given more than once, in any of them (`?status=completed&status=failed` lists the inventories that are either).
                  * @example [
                  *       "completed"
                  *     ]

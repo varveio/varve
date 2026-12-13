@@ -18,9 +18,9 @@ varve status
 
 | Flag | What it does |
 |---|---|
-| `--include conventions` | Show examples of where to put and how to tag data. Experimental. |
-| `--tag KEY=VALUE` | Show examples with this tag, whether set directly or inherited. Repeatable. Experimental. |
-| `--under TARGET` | Limit examples to TARGET and paths below it. Experimental. |
+| `--include conventions` | Show examples of where to put and how to tag data. |
+| `--tag KEY=VALUE` | Show examples with this tag, whether set directly or inherited. Repeatable. |
+| `--under TARGET` | Limit examples to TARGET and paths below it. |
 
 ## Global flags
 

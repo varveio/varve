@@ -20,7 +20,7 @@ info:
     `site` and overrides `retention` with `scratch`; and `atlas/2026/` in
     the Bucket.
 
-    The rules that hold everywhere, and what is stable, are in
+    The rules that hold everywhere, and the stability rule, are in
     spec/api/README.md, beside this file.
 servers:
   - url: /api/v1
@@ -326,9 +326,8 @@ paths:
       operationId: applyPathBatch
       tags: [paths]
       summary: Register or update several paths in one storage
-      x-experimental: true
       description: >-
-        This operation is experimental. Varve registers or updates the paths
+        Varve registers or updates the paths
         you name and leaves other registrations in place. Use `dry_run` to
         preview the batch or `atomic` to write all registrations in one
         transaction.
@@ -521,7 +520,6 @@ paths:
       operationId: getPublicBucketUsage
       tags: [contents]
       summary: Read live usage by public Bucket URI
-      x-experimental: true
       description: >-
         Read the prefix unsigned and save nothing. Apply recorded settings and
         live-listing restrictions when the URI matches one Bucket. Refuse an
@@ -549,7 +547,6 @@ paths:
       operationId: getPublicBucketLayouts
       tags: [contents]
       summary: Read live file-patterns by public Bucket URI
-      x-experimental: true
       description: >-
         Read the prefix unsigned and save nothing. Apply recorded settings and
         live-listing restrictions when the URI matches one Bucket. Refuse an
@@ -573,7 +570,6 @@ paths:
       operationId: listPublicBucketEntries
       tags: [contents]
       summary: Read live entries by public Bucket URI
-      x-experimental: true
       description: >-
         Read the prefix unsigned and save nothing. Apply recorded settings and
         live-listing restrictions when the URI matches one Bucket. Refuse an
@@ -659,11 +655,7 @@ paths:
         exceeds the limit on files with several names, Varve returns an error
         without figures.
 
-        This operation is experimental. Only the names of its counts and sizes
-        are settled.
-
         The full rules are in spec/api/getUsage.md, beside this file.
-      x-experimental: true
       parameters:
         - $ref: '#/components/parameters/OptionalPathParam'
         - $ref: '#/components/parameters/SourceParam'
@@ -698,7 +690,7 @@ paths:
       tags: [contents]
       summary: Summarize recurring file or object name patterns
       description: |
-        This operation is experimental. Varve reads the inventory in use for
+        Varve reads the inventory in use for
         one folder or key prefix and reports recurring name templates, counts,
         sizes and coverage. With source live it reads a local Filesystem through
         a temporary inventory that it removes before answering, or lists a Bucket prefix once.
@@ -711,7 +703,6 @@ paths:
         exceeds one million distinct entries under the path.
 
         The full rules are in spec/api/getFilePatterns.md, beside this file.
-      x-experimental: true
       parameters:
         - $ref: '#/components/parameters/OptionalPathParam'
         - $ref: '#/components/parameters/SourceParam'
@@ -961,54 +952,47 @@ paths:
       parameters:
         - name: view
           in: query
-          x-experimental: true
           description: >-
             What the answer has besides the members it always has, as
             `view` of `getUsage` adds one to a usage report. `status`
             adds `Record.status`. Absent: the answer has no such member,
             and none of its counts is made. A value that `RecordView`
             does not list is `INVALID_REQUEST` with `details.field`
-            `view`. Experimental.
+            `view`.
           schema:
             $ref: '#/components/schemas/RecordView'
           example: status
         - name: location
           in: query
-          x-experimental: true
           description: >-
             With `view=status`: where the client is, as JSON
             (`RecordLocation`), by exact identity: the client resolves
             what a person typed before it asks. Absent is the same as
-            `{"unplaced":"unavailable"}`. Experimental.
+            `{"unplaced":"unavailable"}`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/RecordLocation'
         - name: include
           in: query
-          x-experimental: true
           description: >-
             With `view=status`: `conventions` adds the placement
             examples, `status.conventions`. Absent: the status has no
             such member, unless `under` or `tag` asks for it.
-            Experimental.
           schema: {type: string, enum: [conventions]}
         - name: under
           in: query
-          x-experimental: true
           description: >-
             With `view=status`: limit the examples to one place and
             what is under it, as JSON (`RecordScope`), by exact
             identity: the client resolves what a person typed before it
             asks, as it does for `location`. Implies conventions.
-            Experimental.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/RecordScope'
         - name: tag
           in: query
-          x-experimental: true
           description: >-
             With `view=status`: limit the examples to the registered
             paths whose effective tags match, each condition as
@@ -1017,7 +1001,7 @@ paths:
             grammars and no other, the values given for one key are
             alternatives, and every key given must be matched. Any other
             condition is `INVALID_REQUEST` with `details.field` `tag`.
-            Implies conventions. Experimental.
+            Implies conventions.
           style: form
           explode: true
           schema:
@@ -1158,7 +1142,7 @@ paths:
       tags: [machines]
       summary: Get usage for a folder across a machine's Filesystems
       description: >-
-        This operation is experimental. Varve combines inventories in use for
+        Varve combines inventories in use for
         the Filesystem containing the folder and those mounted at or below it.
         The response names Filesystems it could not count.
 
@@ -1171,7 +1155,6 @@ paths:
         call writes nothing.
 
         The full rules are in spec/api/getMachineUsage.md, beside this file.
-      x-experimental: true
       parameters:
         - $ref: '#/components/parameters/MachinePathParam'
         - $ref: '#/components/parameters/UsageDepthParam'
@@ -1755,9 +1738,8 @@ components:
     UsageQueryParam:
       name: query
       in: query
-      x-experimental: true
       description: |
-        Experimental. Which files the usage counts, as conditions in Varve's
+        Which files the usage counts, as conditions in Varve's
         search syntax (`PathFilter.query`), read for a file:
         `project:atlas ext:bam file_size:>=1GiB modified:<now-90d`.
 
@@ -1791,9 +1773,8 @@ components:
       in: query
       style: form
       explode: false
-      x-experimental: true
       description: >-
-        Experimental. The parts to add to the usage, comma-separated,
+        The parts to add to the usage, comma-separated,
         each named by the member it adds (`UsageParts`): `include=tags,timeline`.
         Absent or empty: none. A token that `UsagePart` does not list
         is `INVALID_REQUEST` with `details.field` `include`.
@@ -1805,9 +1786,7 @@ components:
     UsageResolutionParam:
       name: resolution
       in: query
-      x-experimental: true
       description: >-
-        Experimental.
         The calendar unit of `UsageParts.timeline`'s bins. `auto`,
         the default, chooses the finest that shows the dates in a few
         dozen bins.
@@ -1818,34 +1797,29 @@ components:
     PathSortParam:
       name: sort
       in: query
-      x-experimental: true
       description: >-
         What to order the paths by, as `PathQuery.sort` orders. Without
         it, path order. The order is settled over every path the request
         selects, after `under_path` and `nearest_descendants` have chosen them
         and before `limit` and `cursor` are applied: a page is a run of
-        that one order, and no page is ordered by itself. Experimental.
+        that one order, and no page is ordered by itself.
       schema:
         $ref: '#/components/schemas/PathListSort'
     PathDirectionParam:
       name: direction
       in: query
-      x-experimental: true
       description: >-
-        The order of `sort`. Experimental.
+        The order of `sort`.
       schema:
         $ref: '#/components/schemas/Direction'
     TagValueBasisParam:
       name: basis
       in: query
-      x-experimental: true
       description: >-
-        Experimental.
         Which registered paths give a value its row and are counted in
         its `path_count`: `set`, the default, the paths the key is set
         on directly; `effective`, the paths it applies to, those that
-        inherit it included (`listTagValues`). `effective` is
-        experimental.
+        inherit it included (`listTagValues`).
       schema:
         type: string
         enum: [set, effective]
@@ -2078,7 +2052,7 @@ components:
       description: >-
         Only the inventories in this status. Given more than once, in any
         of them (`?status=completed&status=failed` lists the inventories
-        that are either); more than one is experimental.
+        that are either).
       explode: true
       schema:
         type: array
@@ -2360,12 +2334,12 @@ components:
         | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
         | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
         | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
-        | `FILE_PATTERNS_TIME_LIMIT` | 422 | The experimental `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-        | `FILE_PATTERNS_ROW_LIMIT` | 422 | The experimental `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*); it is experimental with that operation | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+        | `FILE_PATTERNS_TIME_LIMIT` | 422 | The `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
+        | `FILE_PATTERNS_ROW_LIMIT` | 422 | `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
         | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
         | `CANCELED` | 499 | The caller gave up | |
         | `INTERNAL` | 500 | A fault in the server | |
-        | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or the experimental `getFilePatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getFilePatterns`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` (experimental) |
+        | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getFilePatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getFilePatterns`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
         | `UNAVAILABLE` | 503 | The server cannot answer now | |
       enum:
         - INVALID_REQUEST
@@ -2760,8 +2734,7 @@ components:
             that listing counts no file (`importInventory`, *Read usage above the
             prefix* in spec/api/importInventory-reads.md). Nothing
             then says that the set
-            is empty, which 0 would say. The null is experimental, as
-            those two operations are.
+            is empty, which 0 would say.
         size_bytes:
           type: integer
           format: int64
@@ -3352,8 +3325,7 @@ components:
         error: null
     PathBatchRequest:
       type: object
-      x-experimental: true
-      description: Experimental, with `applyPathBatch`. Many paths of one storage to register or edit in one call.
+      description: Many paths of one storage to register or edit in one call.
       additionalProperties: false
       required: [items]
       properties:
@@ -3386,9 +3358,7 @@ components:
         atomic: true
     PathBatchItem:
       type: object
-      x-experimental: true
       description: >-
-        Experimental, with `applyPathBatch`.
         One path to register and what to write on it: the members of a
         `CreatePathRequest` except `refresh`, with the same meaning.
       additionalProperties: false
@@ -3430,9 +3400,7 @@ components:
         refresh:
           type: boolean
           default: false
-          x-experimental: true
           description: >-
-            Experimental.
             Take a reading of the path as `registerPath` does with
             `refresh`: with `true`, the first observation of a path the
             item registers may be a live read, where the inventory in
@@ -3447,8 +3415,7 @@ components:
           retention: scratch
     PathBatchResult:
       type: object
-      x-experimental: true
-      description: Experimental, with `applyPathBatch`. What a batch did, item by item.
+      description: What a batch did, item by item.
       required: [storage_id, dry_run, atomic, items]
       properties:
         storage_id:
@@ -3472,8 +3439,7 @@ components:
             result: null
     PathBatchItemResult:
       type: object
-      x-experimental: true
-      description: Experimental, with `applyPathBatch`. What happened to one item of a batch.
+      description: What happened to one item of a batch.
       required: [path, status, error, result]
       properties:
         path:
@@ -3538,8 +3504,7 @@ components:
             attribute keys of the matching paths
             (`PathQueryResult.attribute_keys`), `summary` the figures of
             every matching path (`PathQueryResult.summary`). Absent means
-            `items`. The values `groups`, `attribute_keys` and `summary`
-            are experimental.
+            `items`.
           uniqueItems: true
           minItems: 1
           items:
@@ -3551,9 +3516,8 @@ components:
           description: "What to order the paths by. Absent: `path`."
         item_attributes:
           type: array
-          x-experimental: true
           description: >-
-            Experimental. Return only the attributes of these keys in each
+            Return only the attributes of these keys in each
             item's `attributes`; an empty list returns none. Absent returns
             them all. Filters, sorts and groups still read every attribute.
           uniqueItems: true
@@ -3571,8 +3535,7 @@ components:
           type: string
         group_by:
           type: array
-          x-experimental: true
-          description: Experimental (`PathGroup`). Tag keys to group the matching paths by, each by its effective value. Needs `groups` in `include`.
+          description: Tag keys to group the matching paths by, each by its effective value. Needs `groups` in `include`.
           uniqueItems: true
           minItems: 1
           maxItems: 16
@@ -3580,9 +3543,8 @@ components:
             $ref: '#/components/schemas/Key'
         group_sort:
           type: string
-          x-experimental: true
           description: |
-            Experimental, with `group_by`.
+            With `group_by`.
             What to order each key's values by, largest first.
 
             The full rules are in spec/api/schemas/PathQuery.md#group_sort, beside this file.
@@ -3590,26 +3552,22 @@ components:
           default: size
         group_limit:
           type: integer
-          x-experimental: true
-          description: Experimental, with `group_by`. The most values to return for each key; `total_values` says how many there are.
+          description: With `group_by`. The most values to return for each key; `total_values` says how many there are.
           minimum: 1
           maximum: 1000
           default: 100
         group_unfiltered_keys:
           type: boolean
           default: false
-          x-experimental: true
           description: >-
             With `group_by`. Count each key of `group_by`
             without the filter's own conditions on that key, those at the
             top level of `query` that read it alone, so that the groups
             show the values the other conditions leave.
-            Experimental.
         group_attributes:
           type: array
-          x-experimental: true
           description: >-
-            Experimental, with `group_by` or `summary`. Attribute keys whose
+            With `group_by` or `summary`. Attribute keys whose
             values each value of a group, and the summary, add up, in
             `PathGroupValue.attributes`.
           uniqueItems: true
@@ -3619,9 +3577,8 @@ components:
             $ref: '#/components/schemas/Key'
         group_figures:
           type: string
-          x-experimental: true
           description: |
-            Experimental, with `group_by` or `summary`. Where the sizes of a
+            With `group_by` or `summary`. Where the sizes of a
             group and of the summary come from: `all` as `PathGroup` says,
             `record` from the record alone, reading no inventory.
 
@@ -3631,9 +3588,8 @@ components:
         group_columns:
           allOf:
             - $ref: '#/components/schemas/Key'
-          x-experimental: true
           description: |
-            Experimental, with `group_by` naming one other key, and this
+            With `group_by` naming one other key, and this
             key at most besides. Group the paths of each value of that key
             again by their effective value of this key, in
             `PathGroupValue.columns`, for a table of two keys.
@@ -3652,7 +3608,7 @@ components:
       description: |
         What to order paths by: a field as `PathFilter.query` names it. One
         of `path`, `size`, `file_size`, `on_disk`, `files`, `modified`,
-        `registered`, `refreshed`; or, experimental, `KEY` for a tag's
+        `registered`, `refreshed`; or `KEY` for a tag's
         effective value and `@KEY` for an attribute.
 
         The full rules are in spec/api/schemas/PathSort.md, beside this file.
@@ -3662,9 +3618,8 @@ components:
       example: size
     PathListSort:
       type: string
-      x-experimental: true
       description: >-
-        Experimental. What `listPaths` orders paths by: a `PathSort`
+        What `listPaths` orders paths by: a `PathSort`
         built-in word, ordering as it does, or one of two more; a tag or
         attribute reference is not taken here. `kind` follows
         the order of `ObservedKind`'s list, by `observation.kind`; a
@@ -3704,9 +3659,8 @@ components:
         strictly_under:
           type: boolean
           default: false
-          x-experimental: true
           description: |
-            Experimental. With `under_path`, leave out the path it names,
+            With `under_path`, leave out the path it names,
             keeping only the paths under it.
 
             The full rules are in spec/api/schemas/PathFilter.md#strictly_under, beside this file.
@@ -3814,17 +3768,15 @@ components:
           nullable: true
         groups:
           type: object
-          x-experimental: true
           x-go-type-skip-optional-pointer: true
           x-omitempty: false
-          description: Experimental (`PathGroup`). One group for each key of `group_by`, also when no path matches; empty when no grouping was asked for.
+          description: One group for each key of `group_by`, also when no path matches; empty when no grouping was asked for.
           additionalProperties:
             $ref: '#/components/schemas/PathGroup'
         attribute_keys:
           type: array
-          x-experimental: true
           description: >-
-            Experimental. With `attribute_keys` in `include`, every attribute
+            With `attribute_keys` in `include`, every attribute
             key set on a matching path, in key order comparing bytes. Absent
             otherwise.
           items:
@@ -3832,9 +3784,8 @@ components:
         summary:
           allOf:
             - $ref: '#/components/schemas/PathSummary'
-          x-experimental: true
           description: >-
-            Experimental. With `summary` in `include`, the figures of every
+            With `summary` in `include`, the figures of every
             matching path together. Absent otherwise.
       example:
         items: []
@@ -3904,9 +3855,8 @@ components:
                 - $ref: '#/components/schemas/NullValue'
               nullable: true
               x-go-type: Slug
-              x-experimental: true
               description: >-
-                The slug of the path's storage. Experimental.
+                The slug of the path's storage.
       example:
         storage_id: bk_d6jc2u0fctc5g3p2m7hg
         path: atlas/2026/
@@ -3968,10 +3918,9 @@ components:
         keys: [git.commit]
     PathGroup:
       type: object
-      x-experimental: true
       description: |
-        Experimental: how a group owns and shows registered paths that
-        nest is not settled, so grouped totals may change in any release.
+        How a group owns and shows registered paths that
+        nest is not settled yet.
 
         The full rules are in spec/api/schemas/PathGroup.md, beside this file.
       required: [basis, storages, overlaps, total_values, values]
@@ -4036,8 +3985,7 @@ components:
             newest_observed_at: '2026-11-24T03:10:00.000000000Z'
     PathGroupStorage:
       type: object
-      x-experimental: true
-      description: Experimental, with `PathGroup`. The rule by which one storage's paths were added into a group.
+      description: The rule by which one storage's paths were added into a group.
       required: [storage_id, basis, pricing]
       properties:
         storage_id:
@@ -4066,8 +4014,7 @@ components:
         pricing: null
     PathGroupValue:
       type: object
-      x-experimental: true
-      description: Experimental, with `PathGroup`. One value of a grouped tag key, and the paths that have it.
+      description: One value of a grouped tag key, and the paths that have it.
       required:
         - value
         - path_count
@@ -4225,18 +4172,16 @@ components:
           description: The newest of the same reads.
         attributes:
           type: object
-          x-experimental: true
           description: >-
-            Experimental, with `group_attributes`: the values of each of its
+            With `group_attributes`, the values of each of its
             keys on this value's paths. Absent without it.
           additionalProperties:
             $ref: '#/components/schemas/PathGroupAttribute'
         columns:
           allOf:
             - $ref: '#/components/schemas/PathGroup'
-          x-experimental: true
           description: >-
-            Experimental, with `group_columns`: this value's paths grouped
+            With `group_columns`, this value's paths grouped
             by their effective value of that key. Absent without it, and in
             the group of that key itself.
       example:
@@ -4258,9 +4203,8 @@ components:
         newest_observed_at: null
     PathGroupAttribute:
       type: object
-      x-experimental: true
       description: >-
-        Experimental, with `group_attributes`. The values one attribute key
+        The values one attribute key
         has on the paths of a group's value. Each path counts once, nested or
         not, whatever rule its storage uses for sizes.
       required: [count, other_count, sum, min, max]
@@ -4298,9 +4242,8 @@ components:
         max: 1800
     PathSummary:
       type: object
-      x-experimental: true
       description: |
-        Experimental. The figures of every matching path together, by the
+        The figures of every matching path together, by the
         rules of one value of a `PathGroup` that all of them have, and the
         rule and prices each storage used. Each figure means what the member
         of the same name of `PathGroupValue` means, over every matching path.
@@ -4414,9 +4357,8 @@ components:
           x-go-type: Timestamp
         attributes:
           type: object
-          x-experimental: true
           description: >-
-            Experimental, with `group_attributes`: the values of each of its
+            With `group_attributes`, the values of each of its
             keys on the matching paths. Absent without it.
           additionalProperties:
             $ref: '#/components/schemas/PathGroupAttribute'
@@ -4443,9 +4385,8 @@ components:
         newest_observed_at: '2026-11-25T16:48:43.007311250Z'
     AttributeKeySummary:
       type: object
-      x-experimental: true
       description: >-
-        Experimental. One attribute key set on a matching path, and the types
+        One attribute key set on a matching path, and the types
         of its values. Tag keys are listed by `listTagKeys`.
       required: [key, path_count, number_count, string_count, min, max]
       properties:
@@ -4663,23 +4604,21 @@ components:
             path: github.com/varveio/varve/internal/wire
           x-go-type-skip-optional-pointer: true
           x-omitzero: true
-          x-experimental: true
           description: >-
             What keeping the object, or the objects its `subtree` counts,
             stored costs a month, priced by `EntryPage.pricing`. Left out
             for a Filesystem, which has no price; null where the page's
-            `pricing` is null or the entry has no estimate. Experimental.
+            `pricing` is null or the entry has no estimate.
         effective_tags:
           allOf:
             - $ref: '#/components/schemas/EffectiveTags'
-          x-experimental: true
           description: >-
             Every tag that applies at this address, as
             `Path.effective_tags` gives it for a registered path, and for
             one that is not registered the tags it inherits from the
             registered paths above it, each with where it is set; `{}`
             where none applies. Left out for an entry whose `path` is
-            null, which no path names. Experimental.
+            null, which no path names.
       example:
         path: atlas/runs/config.yaml
         display_name: config.yaml
@@ -4733,7 +4672,6 @@ components:
       example: name
     PublicBucketUsage:
       type: object
-      x-experimental: true
       x-go-type: URIUsage
       description: An unsigned live result identified by its requested URI.
       allOf:
@@ -4750,7 +4688,6 @@ components:
           description: The S3 region used, when applicable.
     PublicBucketLayouts:
       type: object
-      x-experimental: true
       x-go-type: URILayouts
       description: An unsigned live result identified by its requested URI.
       allOf:
@@ -4767,7 +4704,6 @@ components:
           description: The S3 region used, when applicable.
     PublicBucketEntries:
       type: object
-      x-experimental: true
       x-go-type: URIEntries
       description: An unsigned live result identified by its requested URI.
       allOf:
@@ -4825,13 +4761,12 @@ components:
             path: github.com/varveio/varve/internal/wire
           x-go-type-skip-optional-pointer: true
           x-omitzero: true
-          x-experimental: true
           description: >-
             The prices every `estimated_storage_cost` of the page was
             worked out with, as `PathUsage.pricing` is. Left out for a
             Filesystem, which has no price; null for a page of a Bucket
             with no price line. A live page prices the objects listed at this
-            level. A child prefix has no subtree estimate on that page. Experimental.
+            level. A child prefix has no subtree estimate on that page.
       example:
         items: []
         total: 0
@@ -4885,7 +4820,6 @@ components:
           type: integer
           format: int64
           minimum: 0
-          x-experimental: true
           description: >-
             The same count as `Observation.exclusions.nested_mount` for
             the scope of this answer. Absent when the count is unknown.
@@ -4932,7 +4866,6 @@ components:
         count: 3
     PathUsageFields:
       type: object
-      x-experimental: true
       description: Fields shared by recorded and public Bucket reads.
       allOf:
         - $ref: '#/components/schemas/UsageFigures'
@@ -4948,7 +4881,6 @@ components:
             - $ref: '#/components/schemas/NullValue'
           nullable: true
           x-go-type: EntryIssue
-          x-experimental: true
           x-omitempty: true
           description: Present as `nested_mount` when the selected folder is the top of another volume.
         inventory_id:
@@ -4965,13 +4897,11 @@ components:
         row_observed_at:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-          x-experimental: true
           description: The finish of the oldest read the selected path's figures draw on.
         nested_mount_count:
           type: integer
           format: int64
           minimum: 0
-          x-experimental: true
           description: >-
             The same count as `Observation.exclusions.nested_mount` for
             the scope of this answer. Absent when the count is unknown.
@@ -4989,9 +4919,8 @@ components:
             count.
     PathUsage:
       type: object
-      x-experimental: true
       description: |
-        Experimental. A summary of one folder or key prefix, read from the
+        A summary of one folder or key prefix, read from the
         inventory in use or live from a local Filesystem or Bucket.
 
         The full rules are in spec/api/schemas/PathUsage.md, beside this file.
@@ -5118,9 +5047,8 @@ components:
           unsized_files: 0
           unmeasured_entries: 0
     UsageFigures:
-      x-experimental: true
       type: object
-      description: Experimental. The figures shared by storage and machine usage reports.
+      description: The figures shared by storage and machine usage reports.
       required:
         - kind
         - entry
@@ -5261,7 +5189,6 @@ components:
                     - $ref: '#/components/schemas/NullValue'
                   nullable: true
                   x-go-type: EstimatedStorageCost
-                  x-experimental: true
                   description: >-
                     What keeping the objects that `direct` counts stored
                     costs a month, with those of them that have no price
@@ -5269,7 +5196,6 @@ components:
                     Null for a Filesystem and never null for a Bucket,
                     as the cost beside `subtree` is. That cost still
                     prices the whole subtree, these objects included.
-                    Experimental.
           description: >-
             The files whose parent folder is the path itself: a `Measure`,
             with its count and its two sizes as its own members, and
@@ -5314,9 +5240,8 @@ components:
           description: The files under the path that no registered path at or under it holds.
         largest:
           type: array
-          x-experimental: true
           description: |
-            Experimental. Given only in the answer to a request with `view=largest`;
+            Given only in the answer to a request with `view=largest`;
             the answer to any other request has no such member. What
             holds the most at or under the path, at whatever depth it
             is: folders or key prefixes and files or objects alike, each
@@ -5327,9 +5252,7 @@ components:
           items:
             $ref: '#/components/schemas/UsageLargestEntry'
     UsageChild:
-      x-experimental: true
       description: >-
-        Experimental.
         One folder or key prefix directly inside the usage's path, or
         inside another child of it, named as `UsageAddress` says, as a
         file row and a folder row of its parts are: `path` is its
@@ -5350,7 +5273,6 @@ components:
             observed_at:
               allOf:
                 - $ref: '#/components/schemas/Timestamp'
-              x-experimental: true
               description: The finish of the oldest read this child's figures draw on.
             estimated_storage_cost:
               oneOf:
@@ -5374,13 +5296,11 @@ components:
                 - $ref: '#/components/schemas/NullValue'
               nullable: true
               x-go-type: EntryIssue
-              x-experimental: true
               description: >-
                 Why the inventory could not read this folder or go below it,
                 as `Entry.issue` says it; absent or null when it could. A
                 child with an issue holds files the inventory did not count:
                 its `subtree` counts none of them, and its 0 is no size.
-                Experimental.
       example:
         path: atlas/2026/
         raw_key: null
@@ -5402,9 +5322,8 @@ components:
         children: []
     UsageLargestEntry:
       type: object
-      x-experimental: true
       description: >-
-        Experimental. One item of `PathUsage.largest`: the usage's path
+        One item of `PathUsage.largest`: the usage's path
         itself, or a folder or key prefix, a file or an object under it.
         Where the usage's `coverage` is `truncated`, its counts, its
         known sizes and the amount of its cost are lower bounds, as every
@@ -5459,7 +5378,6 @@ components:
         observed_at:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-          x-experimental: true
           description: >-
             The finish of the oldest read this item's figures draw on.
             Present only on a folder, prefix or object entry.
@@ -5498,9 +5416,7 @@ components:
         registered: false
     UsageClass:
       type: object
-      x-experimental: true
       description: >-
-        Experimental.
         The objects at or under the usage's path that have one storage
         class.
       required: [storage_class, subtree, estimated_storage_cost]
@@ -5537,9 +5453,7 @@ components:
           objects_at_minimum: 0
     UsageSort:
       type: string
-      x-experimental: true
       description: >-
-        Experimental.
         What `children`, at every level, and `classes` are ordered by.
         `size`, the default, puts the largest shown figure first: the
         space on disk (`subtree.allocated_bytes`) in a Filesystem and the
@@ -5560,18 +5474,14 @@ components:
       example: size
     UsageView:
       type: string
-      x-experimental: true
       description: >-
-        Experimental.
         What a usage report is asked for besides the members it always has.
         `largest` asks for `PathUsage.largest`.
       enum: [largest]
       example: largest
     PriceBasis:
       type: string
-      x-experimental: true
       description: >-
-        Experimental.
         Which kind of price list an amount was worked out at. `provider`
         is the list of the Bucket's own provider, at the location
         recorded for the Bucket. An `assumed` price uses a fallback
@@ -5581,10 +5491,8 @@ components:
       example: provider
     EstimatedStorageCost:
       type: object
-      x-experimental: true
       description: |
-        Experimental, with the answers that carry it: the usage,
-        grouped totals, and a page of entries. What
+        Carried by the usage, grouped totals, and a page of entries. What
         keeping a set of a Bucket's objects
         stored costs a month, at the provider's public list price, or
         for a Bucket at an endpoint of its own at an assumed one
@@ -5654,7 +5562,6 @@ components:
           type: integer
           format: int64
           minimum: 0
-          x-experimental: true
           # The generated Go member stays a pointer while
           # internal/server/entries_wire.go sets it through one; the
           # change that sets it by value there removes this line. Every
@@ -5675,9 +5582,8 @@ components:
         objects_at_minimum: 5
     StoragePricing:
       type: object
-      x-experimental: true
       description: |
-        Experimental, with `EstimatedStorageCost`. The price line of one
+        The price line of one
         Bucket: which of the price tables built into the server its costs
         were worked out with, and the day that table was fetched from the
         provider.
@@ -5740,9 +5646,7 @@ components:
         price_basis: provider
     UsageRegisteredPath:
       type: object
-      x-experimental: true
       description: >-
-        Experimental.
         One registered path in a usage report, with what it holds itself and
         what it holds in all.
       required: [path, description, own, subtree]
@@ -5777,8 +5681,7 @@ components:
           unmeasured_entries: 0
     UsagePart:
       type: string
-      x-experimental: true
-      description: Experimental. A part of a usage report, by the name of the member it adds (`UsageParts`).
+      description: A part of a usage report, by the name of the member it adds (`UsageParts`).
       enum:
         - panel_path
         - unfiltered
@@ -5796,9 +5699,8 @@ components:
         - kinds
         - space
     UsageParts:
-      x-experimental: true
       description: |
-        Experimental. The parts of a usage report, the panels of the
+        The parts of a usage report, the panels of the
         browser's overview page, which the usage of a storage's path
         and of a machine's folder both have (`getUsage`,
         `getMachineUsage`).
@@ -5916,9 +5818,8 @@ components:
             recorded no complete, plausible measurement.
     UsageSizeBand:
       type: string
-      x-experimental: true
       description: >-
-        Experimental. A band of file sizes, by a key that does not
+        A band of file sizes, by a key that does not
         change with how the band is shown: `empty` is the files of 0
         bytes alone, `under_16_kib` those of 1 byte up to 16 KiB,
         `16_kib_to_1_mib` from 16 KiB up to 1 MiB, `1_mib_to_64_mib`
@@ -5930,9 +5831,8 @@ components:
         `file_size:>=64MiB`.
       enum: [empty, under_16_kib, 16_kib_to_1_mib, 1_mib_to_64_mib, 64_mib_and_over]
     UsageSizeBandGroup:
-      x-experimental: true
       description: >-
-        Experimental. The files of one size band: its key, `band`, and
+        The files of one size band: its key, `band`, and
         its `label` for showing, `0 B`, `<16 KiB`, `16 KiB-1 MiB`,
         `1-64 MiB` or `>=64 MiB` in the order of the keys.
       allOf:
@@ -5944,8 +5844,7 @@ components:
               $ref: '#/components/schemas/UsageSizeBand'
     UsageGroup:
       type: object
-      x-experimental: true
-      description: Experimental. The files of one label of a breakdown.
+      description: The files of one label of a breakdown.
       required: [label, subtree]
       properties:
         label:
@@ -5954,9 +5853,7 @@ components:
           $ref: '#/components/schemas/Measure'
     UsageRollup:
       type: object
-      x-experimental: true
       description: >-
-        Experimental.
         The leading labels of a breakdown. `top` and `other` sum to the
         files the filters keep.
       required: [top, other, distinct, capped]
@@ -5991,9 +5888,7 @@ components:
             all counted all the same, in `top` or in `other`.
     UsageTimeline:
       type: object
-      x-experimental: true
       description: >-
-        Experimental.
         The files by last modification, in contiguous UTC calendar bins of
         `resolution`, oldest first, each from `start` up to, not
         including, `end`. `older` is the files before the first bin, and
@@ -6016,9 +5911,8 @@ components:
           minimum: 0
     UsageTimeBin:
       type: object
-      x-experimental: true
       description: >-
-        Experimental. One bin of `UsageTimeline`: the files last
+        One bin of `UsageTimeline`: the files last
         modified between `start` and `end`, as that schema says its
         bins are.
       required: [start, end, subtree]
@@ -6031,9 +5925,8 @@ components:
           $ref: '#/components/schemas/Measure'
     UsageAddress:
       type: object
-      x-experimental: true
       description: |
-        Experimental. How a child of a usage report, and a file row or a
+        How a child of a usage report, and a file row or a
         folder row of its parts, names what it counts, by the rule a
         listed entry has
         (`Entry.path`, `Entry.raw_key`, `Entry.display_name`).
@@ -6065,9 +5958,7 @@ components:
         raw_key: null
         display_name: weights.bin
     UsageFile:
-      x-experimental: true
       description: >-
-        Experimental.
         One file whose length the listing records, named as
         `UsageAddress` says.
       allOf:
@@ -6103,9 +5994,7 @@ components:
               x-go-type: Timestamp
     UsageInspection:
       type: object
-      x-experimental: true
       description: >-
-        Experimental.
         Folders worth a look. The folders looked at are those one level
         below the immediate children of the usage's `panel_path`, and with
         them each immediate child that has no folder of its own, so that
@@ -6150,9 +6039,7 @@ components:
             then lead among the folders that were counted, and a folder
             that was not may belong in one.
     UsageFolder:
-      x-experimental: true
       description: >-
-        Experimental.
         One folder or key prefix, named as `UsageAddress` says.
         `last_modified_at` is the newest modification time of its
         files, null when one has none.
@@ -6171,9 +6058,7 @@ components:
               x-go-type: Timestamp
     UsageTag:
       type: object
-      x-experimental: true
       description: >-
-        Experimental.
         The files by one tag key's effective value: `values`, the leading
         five by bytes, `other` and `none`, the files with no value, sum to
         the files the filters keep. `values` has the most bytes
@@ -6200,9 +6085,7 @@ components:
           $ref: '#/components/schemas/UsageTagAmount'
     UsageTagValue:
       type: object
-      x-experimental: true
       description: >-
-        Experimental.
         The files of one value of the key: an `UsageTagAmount`, with
         the value it is the amount of.
       allOf:
@@ -6213,8 +6096,7 @@ components:
           $ref: '#/components/schemas/TagValue'
     UsageTagAmount:
       type: object
-      x-experimental: true
-      description: Experimental. Some of the files a tag key divides, and what keeping them costs a month.
+      description: Some of the files a tag key divides, and what keeping them costs a month.
       required: [subtree, estimated_storage_cost]
       properties:
         subtree:
@@ -6235,8 +6117,7 @@ components:
             one.
     UsageKind:
       type: object
-      x-experimental: true
-      description: Experimental. How many entries of one kind are at or under the path.
+      description: How many entries of one kind are at or under the path.
       required: [kind, entry_count]
       properties:
         kind:
@@ -6246,9 +6127,8 @@ components:
           format: int64
           minimum: 0
     MeasuredSpace:
-      x-experimental: true
       description: >-
-        Experimental. The space of a disk as it was measured once and
+        The space of a disk as it was measured once and
         kept: a `Space`, whose three figures mean here what they mean
         there, with the time they were read. It is given only where a
         complete, plausible measurement was recorded; where there is
@@ -6272,9 +6152,8 @@ components:
         available_bytes: 380000000000
         measured_at: '2026-11-24T03:10:00.000000000Z'
     MachineUsage:
-      x-experimental: true
       description: >-
-        Experimental. The usage of one folder of a machine
+        The usage of one folder of a machine
         (`getMachineUsage`), with the Filesystems under it that it
         could not count.
       type: object
@@ -6311,7 +6190,6 @@ components:
           type: integer
           format: int64
           minimum: 0
-          x-experimental: true
           description: >-
             The same count as `Observation.exclusions.nested_mount` for
             the scope of this answer. Absent when the count is unknown.
@@ -6339,10 +6217,9 @@ components:
         unregistered: {file_count: 0, size_bytes: 0, allocated_bytes: 0, unsized_files: 0, unmeasured_entries: 0}
         uncounted_filesystems: []
     FilesystemInventory:
-      x-experimental: true
       type: object
       description: >-
-        Experimental. One inventory of one Filesystem, by the two IDs:
+        One inventory of one Filesystem, by the two IDs:
         how a machine's usage names a listing it read.
       required: [storage_id, inventory_id]
       properties:
@@ -6351,10 +6228,8 @@ components:
         inventory_id:
           $ref: '#/components/schemas/InventoryID'
     MachineUsageInput:
-      x-experimental: true
       type: object
       description: >-
-        Experimental.
         One listing a machine's usage read: the `FilesystemInventory`,
         with where its Filesystem is on the machine and when its listing
         ended.
@@ -6371,8 +6246,7 @@ components:
           description: When this Filesystem's inventory listing ended.
     UncountedFilesystems:
       type: object
-      x-experimental: true
-      description: Experimental. The Filesystems under a machine's folder that its usage does not count.
+      description: The Filesystems under a machine's folder that its usage does not count.
       required: [uncounted_filesystems]
       properties:
         uncounted_filesystems:
@@ -6390,9 +6264,7 @@ components:
             $ref: '#/components/schemas/UncountedFilesystem'
     UncountedFilesystem:
       type: object
-      x-experimental: true
       description: >-
-        Experimental.
         One Filesystem under the folder that the machine's usage does
         not count, and why: `no_inventory`, it has no inventory in use;
         `names_only`, its inventory in use records names and no sizes;
@@ -6409,7 +6281,6 @@ components:
           enum: [no_inventory, names_only, same_place]
     FilePatternSummaryFields:
       type: object
-      x-experimental: true
       description: Fields shared by recorded and public Bucket reads.
       required:
         - path
@@ -6649,9 +6520,8 @@ components:
             $ref: '#/components/schemas/FilePatternSummaryFile'
     FilePatternSummary:
       type: object
-      x-experimental: true
       description: |
-        Experimental. The repeating layouts of the names under one
+        The repeating layouts of the names under one
         folder of a Filesystem or one path of a Bucket, read from the
         inventory in use or a temporary live inventory (`getFilePatterns`).
 
@@ -6857,9 +6727,8 @@ components:
             allocated_bytes: null
     FilePatternSummaryRow:
       type: object
-      x-experimental: true
       description: >-
-        Experimental. One layout of a summary: a template, and the
+        One layout of a summary: a template, and the
         files whose names have its form.
       required: [template, group, matched, fields, examples]
       properties:
@@ -6973,9 +6842,8 @@ components:
           - runs/run-001/checkpoints/step-03000.safetensors
     FilePatternSummaryField:
       type: object
-      x-experimental: true
       description: >-
-        Experimental. The profile of one varying part of a row's
+        The profile of one varying part of a row's
         template: what was seen there, counted over every file the row
         counts and not over a sample. Every member is in every answer.
       required:
@@ -7152,9 +7020,8 @@ components:
             file_count: 10
     FilePatternSummaryFieldValue:
       type: object
-      x-experimental: true
       description: >-
-        Experimental. One value of a field of a summary, with the
+        One value of a field of a summary, with the
         files that have it.
       required: [value, file_count]
       properties:
@@ -7173,9 +7040,8 @@ components:
         file_count: 10
     FilePatternSummaryDescriptor:
       type: object
-      x-experimental: true
       description: >-
-        Experimental. The descriptors of one name under the path of a
+        The descriptors of one name under the path of a
         file pattern report (`FilePatternSummary.outside_examples`).
       required: [name, nearest, matched]
       properties:
@@ -7207,9 +7073,8 @@ components:
           unmeasured_entries: 0
     FilePatternSummaryFile:
       type: object
-      x-experimental: true
       description: >-
-        Experimental. One file of a summary, by its path and its two
+        One file of a summary, by its path and its two
         sizes (*Sizes* in spec/api/wire-rules.md); its size is that of
         `FilePatternSummary`, *Which size* in spec/api/schemas/FilePatternSummary.md.
       required: [path, size_bytes, allocated_bytes]
@@ -7244,8 +7109,7 @@ components:
         allocated_bytes: null
     FilePatternSummaryFolder:
       type: object
-      x-experimental: true
-      description: Experimental. One folder directly under the path of a summary.
+      description: One folder directly under the path of a summary.
       required: [name, subtree, layout_confirmed]
       properties:
         name:
@@ -7284,9 +7148,8 @@ components:
     FilePatternSummaryBranch:
       # FilePatternSummary rules: spec/api/schemas/FilePatternSummary.md
       type: object
-      x-experimental: true
       description: >-
-        Experimental. One folder directly under the path of a summary
+        One folder directly under the path of a summary
         that the summary's rows say little of
         (`FilePatternSummary.uncovered_branches`).
       required: [name, subtree, covered, unexplained_bytes]
@@ -7527,20 +7390,18 @@ components:
             - $ref: '#/components/schemas/NullValue'
           nullable: true
           x-go-type: InventoryUse
-          x-experimental: true
           description: >-
             The receipt of the inventory in use, beside `inventory_id`;
             null when none is in use. Every answer that has a `Storage`
             has it, and in the `storage` of `removeStorage`'s answer it
             is the receipt as it was just before the storage was removed
-            (`StorageRemoval`). Experimental.
+            (`StorageRemoval`).
         pricing:
           oneOf:
             - $ref: '#/components/schemas/StoragePricing'
             - $ref: '#/components/schemas/NullValue'
           nullable: true
           x-go-type: StoragePricing
-          x-experimental: true
           x-omitempty: false
           description: >-
             The Bucket's price line: the table its costs are worked out
@@ -7549,7 +7410,7 @@ components:
             (`StoragePricing`), and a client that names the table reads
             it here and not from the Bucket's settings. Every answer
             that has a `Storage` has it. Null for a Filesystem, and for
-            a Bucket that has no price line. Experimental.
+            a Bucket that has no price line.
       example:
         id: fs_d6jc2s8fctc5g3p2m7g0
         slug: work
@@ -7636,9 +7497,8 @@ components:
           nullable: true
           x-go-type: BootVolumeGroup
           readOnly: true
-          x-experimental: true
           x-omitempty: false
-          description: Experimental. Null except on the Filesystem of a Mac's boot disk.
+          description: Null except on the Filesystem of a Mac's boot disk.
         volume_id:
           oneOf:
             - $ref: '#/components/schemas/FilesystemVolumeID'
@@ -7646,8 +7506,7 @@ components:
           nullable: true
           x-go-type: FilesystemVolumeID
           readOnly: true
-          x-experimental: true
-          description: Experimental. The volume ID observed when the Filesystem was added, or null when unknown.
+          description: The volume ID observed when the Filesystem was added, or null when unknown.
       example:
         machine_id: mch_d6jc2rofctc5g3p2m7f0
         path: /mnt/work
@@ -7655,9 +7514,8 @@ components:
         boot_volume_group: null
     BootVolumeGroup:
       type: object
-      x-experimental: true
       description: >-
-        Experimental: it may change or leave in any release. On a Mac the
+        On a Mac the
         boot disk is two volumes shown as one tree. The Filesystem is the
         Data volume, recorded at its own mount point, and this says which
         folders of `/` are really folders of it, so that a path a person
@@ -7676,9 +7534,8 @@ components:
             filesystem_path: Users
     Firmlink:
       type: object
-      x-experimental: true
       description: >-
-        Experimental. One folder that the machine shows at `machine_path`
+        One folder that the machine shows at `machine_path`
         and that is the folder `filesystem_path` of the Filesystem.
       required: [machine_path, filesystem_path]
       properties:
@@ -7864,9 +7721,8 @@ components:
 # providers:end settings-schemas
     InventoryUse:
       type: object
-      x-experimental: true
       description: >-
-        Experimental. The receipt of the inventory a storage has in use,
+        The receipt of the inventory a storage has in use,
         as it was put in use: where its files are, which listing they
         are and since when it is read. Which inventory it is, is
         `Storage.inventory_id` beside the receipt, the one place that
@@ -8005,9 +7861,7 @@ components:
             refused. Absent, a new Bucket has it false.
         lookup_location:
           type: boolean
-          x-experimental: true
           description: |
-            Experimental.
             Ask the provider for a Bucket's location when adding it.
 
             The full rules are in spec/api/schemas/CreateStorageRequest.md#lookup_location, beside this file.
@@ -8192,7 +8046,6 @@ components:
           description: What was done with the marker; null unless the request set `write_marker`.
         location_lookup_skipped:
           type: boolean
-          x-experimental: true
           x-go-type-skip-optional-pointer: true
           description: >-
             True on a successful add or repeat when the request set
@@ -8676,9 +8529,8 @@ components:
         storage_id: fs_d6jc2s8fctc5g3p2m7g0
         path: atlas/runs
     RecordScope:
-      x-experimental: true
       description: >-
-        Experimental, with the status view. A place and everything under
+        A place and everything under
         it, as the client resolved it from what a person typed, one of
         the two scopes a `PathFilter` has: a `StoragePath`, the path of
         one storage that `storage_ids` with `under_path` names there,
@@ -8691,9 +8543,8 @@ components:
         storage_id: fs_d6jc2s8fctc5g3p2m7g0
         path: atlas
     RecordLocation:
-      x-experimental: true
       description: |
-        Experimental, with the status view. Where a client is, as the
+        Where a client is, as the
         client found it, one of four.
 
         The full rules are in spec/api/schemas/RecordLocation.md, beside this file.
@@ -8723,17 +8574,15 @@ components:
               minLength: 1
     RecordView:
       type: string
-      x-experimental: true
       description: >-
-        Experimental. What a record is asked for besides the members it
+        What a record is asked for besides the members it
         always has. `status` asks for `Record.status`.
       enum: [status]
       example: status
     RecordStatus:
       type: object
-      x-experimental: true
       description: |
-        Experimental. The status of a record: `Record.status`, answered
+        The status of a record: `Record.status`, answered
         to a request with `view=status` and to no other (`getRecord`,
         *The status view* in spec/api/getRecord.md).
 
@@ -8890,7 +8739,6 @@ components:
         conventions_error:
           allOf:
             - $ref: '#/components/schemas/ErrorBody'
-          x-experimental: true
           description: |
             Why the examples that were asked for (`include=conventions`,
             or an `under` or a `tag`, which imply them) are not in the
@@ -8998,13 +8846,11 @@ components:
         status:
           allOf:
             - $ref: '#/components/schemas/RecordStatus'
-          x-experimental: true
           description: >-
             The status of the record. Given only in the answer to a
             request with `view=status` (`getRecord`, *The status
             view* in spec/api/getRecord.md); the answer to any other request has
             no such member.
-            Experimental.
       example:
         home_path: /home/dana/.varveio
         own_machine:
@@ -9037,7 +8883,7 @@ components:
       description: >-
         The server that answers: what it can do (`features`), whether it
         is read-only (`read_only`) and, as `varve version` prints it,
-        which build it is. The build members are experimental.
+        which build it is.
       required: [features, read_only]
       properties:
         features:
@@ -9068,15 +8914,12 @@ components:
           example: false
         name:
           type: string
-          x-experimental: true
           example: varve
         version:
           type: string
-          x-experimental: true
         commit:
           type: string
           nullable: true
-          x-experimental: true
           description: >-
             The commit the server was built from, as the build stamped
             it or as the Go toolchain recorded it. Null when the build
@@ -9088,7 +8931,6 @@ components:
             - $ref: '#/components/schemas/NullValue'
           nullable: true
           x-go-type: Timestamp
-          x-experimental: true
           description: >-
             When the server was built, as the build stamped it: the
             clock of the machine that built it, written as every
@@ -9097,7 +8939,6 @@ components:
             was written; null when none of the three is known.
         api_version:
           type: string
-          x-experimental: true
           description: The version of this contract the server answers, `info.version`.
     Machine:
       type: object
@@ -9849,10 +9690,9 @@ components:
         scope_prefix:
           type: string
           nullable: true
-          x-experimental: true
           x-omitempty: false
           description: >-
-            Experimental. For an imported Filesystem folder, its path inside
+            For an imported Filesystem folder, its path inside
             the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never
             the root, in the spelling the disk returned at import. For an
             imported Bucket key prefix, that prefix to the letter, ending in `/`
@@ -9973,7 +9813,6 @@ components:
             - $ref: '#/components/schemas/NullValue'
           nullable: true
           x-go-type: InventoryStage
-          x-experimental: true
           description: |
             A step of an active inventory that its `status` does not
             tell apart.
@@ -9982,20 +9821,17 @@ components:
         supervised:
           type: boolean
           nullable: true
-          x-experimental: true
           description: >-
             While the inventory is active, whether a server is watching
             its lister and will settle the inventory when the lister
             stops. The member is left out when that is not known and in
             every other status: the server never sends it null.
-            Experimental.
         resume_reason:
           oneOf:
             - $ref: '#/components/schemas/InventoryResumeReason'
             - $ref: '#/components/schemas/NullValue'
           nullable: true
           x-go-type: InventoryResumeReason
-          x-experimental: true
           description: >-
             For an `interrupted` inventory, what `resumeInventory` would
             do: `checkpoint_available`, carry on from the lister's
@@ -10005,14 +9841,12 @@ components:
             `workspace_missing`, refuse, as
             the inventory's folder is gone. The member is left out in
             every other status: the server never sends it null.
-            Experimental.
         interruption_reason:
           oneOf:
             - $ref: '#/components/schemas/InventoryInterruptionReason'
             - $ref: '#/components/schemas/NullValue'
           nullable: true
           x-go-type: InventoryInterruptionReason
-          x-experimental: true
           description: >-
             For an `interrupted` inventory, why its listing stopped: one
             word of a closed list (`InventoryInterruptionReason`), never
@@ -10023,19 +9857,17 @@ components:
             status, so from the moment `resumeInventory` makes the
             inventory `pending` again: the server never sends it null.
             A `failed` inventory says why in `error`, and has no such
-            member. Experimental.
+            member.
         stored_bytes:
           type: integer
           format: int64
           minimum: 0
           nullable: true
-          x-experimental: true
           description: >-
             The bytes the inventory's files take where they are kept.
             The member is left out when they were not measured (a named
             part missing, not a regular file, or unreadable): the
             server never sends it null. Zero is a measured value.
-            Experimental.
       example:
         id: inv_d6jd41gfctc5g3p2m7j0
         storage_id: bk_d6jc2u0fctc5g3p2m7hg
@@ -10066,23 +9898,20 @@ components:
         use_error: null
     InventoryStage:
       type: string
-      x-experimental: true
       description: >-
-        Experimental. A step of an active inventory that its status does
+        A step of an active inventory that its status does
         not tell apart (`Inventory.stage`), in the order the server
         records them: `requested` and then `starting` on a `pending`
         one, `importing` on a `running` or `canceling` one.
       enum: [requested, starting, importing]
     InventoryResumeReason:
       type: string
-      x-experimental: true
-      description: Experimental. What `resumeInventory` would do with an `interrupted` inventory (`Inventory.resume_reason`).
+      description: What `resumeInventory` would do with an `interrupted` inventory (`Inventory.resume_reason`).
       enum: [checkpoint_available, not_started, restart_required, workspace_missing]
     InventoryInterruptionReason:
       type: string
-      x-experimental: true
       description: >-
-        Experimental. Why the listing of an `interrupted` inventory
+        Why the listing of an `interrupted` inventory
         stopped (`Inventory.interruption_reason`). `stopped`: the lister
         was told to stop, by a signal or by the process that carried
         it, as a command line that is interrupted while it waits tells
@@ -10170,17 +9999,15 @@ components:
         phase:
           type: string
           enum: [listing, draining, publishing, finished]
-          x-experimental: true
           description: >-
             What the lister is doing: `listing` the storage, `draining`
             what it has listed to its files, `publishing` the result, or
-            `finished`. Experimental.
+            `finished`.
         retained_entry_count:
           type: integer
           format: int64
           minimum: 0
           nullable: true
-          x-experimental: true
           description: >-
             The entries this attempt carried forward from the earlier
             attempts of the inventory: what a resumed listing keeps of
@@ -10193,7 +10020,6 @@ components:
             never sends it null. A resumed attempt that has listed
             nothing yet and kept 7 entries of the attempt before it has
             `entry_count` 0 and `retained_entry_count` 7.
-            Experimental.
       example:
         entry_count: 31200
         size_bytes: 844102266880
@@ -10308,11 +10134,10 @@ components:
         artifact_state:
           type: string
           enum: [available, archived, deleted]
-          x-experimental: true
           description: >-
             Whether the inventory's files are there to read: `available`,
             `archived` to a class that must be restored first, or
-            `deleted`. Experimental.
+            `deleted`.
       example:
         coverage: full
         file_count: 48210
@@ -10475,9 +10300,8 @@ components:
         source:
           allOf:
             - $ref: '#/components/schemas/Source'
-          x-experimental: true
           description: >-
-            Experimental override of where to read from. Without it `refreshPath` chooses. For
+            Override of where to read from. Without it `refreshPath` chooses. For
             the root of a storage `inventory` is refused, with
             `INVALID_REQUEST` and the field `source`: a root is always
             listed anew. Which field a request names that is refused
@@ -10491,9 +10315,7 @@ components:
         inventory_id:
           allOf:
             - $ref: '#/components/schemas/InventoryID'
-          x-experimental: true
           description: |
-            Experimental.
             The inventory to read, in place of the one in use: a
             listing of one prefix that the path is at or under, or a
             listing of the whole storage.

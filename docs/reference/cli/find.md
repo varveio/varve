@@ -51,9 +51,9 @@ varve find [TARGET]
 |---|---|
 | `--all` | Print every row. |
 | `--direct-tag KEY=VALUE` | Only paths the tag is set on directly. Repeatable. |
-| `--group-by KEY` | Show totals by tag value. Repeatable. Experimental. Needs a server that lists `query.groups`. |
-| `--group-limit N` | Print at most N values of each key (default 100). Experimental. Needs `--group-by`. Needs a server that lists `query.groups`. |
-| `--group-sort FIELD` | Sort tag values by size, on_disk, file_size, files or paths. Experimental. Needs `--group-by`. One of `size`, `on_disk`, `file_size`, `files` or `paths`. Needs a server that lists `query.groups`. |
+| `--group-by KEY` | Show totals by tag value. Repeatable. Needs a server that lists `query.groups`. |
+| `--group-limit N` | Print at most N values of each key (default 100). Needs `--group-by`. Needs a server that lists `query.groups`. |
+| `--group-sort FIELD` | Sort tag values by size, on_disk, file_size, files or paths. Needs `--group-by`. One of `size`, `on_disk`, `file_size`, `files` or `paths`. Needs a server that lists `query.groups`. |
 | `--include-varve` | Also the folders Varve registers for itself. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--max-file-size SIZE` | Only paths whose files add up to at most SIZE. |

@@ -84,8 +84,7 @@ values:
 # (the word shown in help; none for a switch), `repeatable`, `required`,
 # `sends` (the member or parameter of the operation it sets, and with what),
 # and `help`; on `storage add` alone, `for` (the form of operand the flag
-# belongs to). `experimental: true` marks a flag that may change or leave in
-# any release (*Stability*); help prints ` (experimental)` after it.
+# belongs to).
 #
 # A top-level command's `group` is the `id` of the group of `groups` it is
 # listed under, and `unlisted: true` keeps it off the root page. On a
@@ -181,18 +180,15 @@ commands:
     flags:
       - name: include
         value: conventions
-        experimental: true
         help: Show examples of where to put and how to tag data
         sends: 'Includes placement examples in the status report. [Rules](spec/cli/commands/status.md#the-include-flag).'
       - name: under
         value: TARGET
-        experimental: true
         help: Limit examples to TARGET and paths below it
         sends: 'Shows placement examples at or below the selected path. [Rules](spec/cli/commands/status.md#the-under-flag).'
       - name: tag
         value: KEY=VALUE
         repeatable: true
-        experimental: true
         help: Show examples with this tag, whether set directly or inherited
         sends: 'Selects placement examples with the requested tags. [Rules](spec/cli/commands/status.md#the-tag-flag).'
     lines:
@@ -352,11 +348,9 @@ commands:
         value: FIELD
         one_of: [path, registered, refreshed, size, on_disk, file_size, files, modified, kind, tags]
         sends: 'sort: FIELD, as typed. [Rules](spec/cli/commands/paths.md#the-sort-flag).'
-        experimental: true
         help: 'Order by: path, registered, refreshed, size, on_disk, file_size, files, modified, kind or tags; kind and tags with --nearest'
       - name: reverse
         sends: 'direction: desc'
-        experimental: true
         help: Reverse the sort order
       - name: fields
         value: NAMES
@@ -554,7 +548,6 @@ commands:
         value: KEY
         repeatable: true
         sends: 'Shows totals by tag value. [Rules](spec/cli/commands/find-columns.md#the-group-by-flag).'
-        experimental: true
         requires_capabilities: [query.groups]
         help: 'Show totals by tag value'
       - name: group-sort
@@ -562,14 +555,12 @@ commands:
         one_of: [size, on_disk, file_size, files, paths]
         sends: 'group_sort: FIELD, as typed. [Rules](spec/cli/commands/find-columns.md#the-group-sort-flag).'
         needs: group-by
-        experimental: true
         requires_capabilities: [query.groups]
         help: 'Sort tag values by size, on_disk, file_size, files or paths'
       - name: group-limit
         value: N
         sends: group_limit
         needs: group-by
-        experimental: true
         requires_capabilities: [query.groups]
         help: Print at most N values of each key (default 100)
       - *limit
@@ -662,9 +653,9 @@ commands:
       - 'for an unrecorded Bucket URI with --anonymous: `getPublicBucketUsage`'
     formats: [table, wide, tsv, json]
     description: |
-      The du command is experimental. Varve totals a folder or key
-      prefix from the inventory in use, even for an unregistered path.
-      With no inventory in use, Varve reads storage live and saves nothing.
+      Varve totals a folder or key prefix from the inventory in use, even
+      for an unregistered path. With no inventory in use, Varve reads
+      storage live and saves nothing.
 
       Totals can omit unmeasured or unlisted entries. Reading a remote
       inventory can incur charges for the account that hosts it.
@@ -715,32 +706,27 @@ commands:
         short: d
         value: N
         sends: depth
-        experimental: true
         help: Show N levels below TARGET (default 1). Use 0 for TARGET alone
       - name: sort
         value: FIELD
         one_of: [size, file_size, on_disk, cost, files, name]
         sends: 'sort: FIELD, as typed. [Rules](spec/cli/commands/du-columns.md#the-sort-flag).'
-        experimental: true
         help: 'Sort the rows under each folder by size, file_size, on_disk, cost, files or name'
       - name: by
         value: WHAT
         one_of: [class]
         sends: 'Groups Bucket totals by storage class. [Rules](spec/cli/commands/du-columns.md#the-class-flag).'
-        experimental: true
         help: 'Use class to show totals by Bucket storage class. Choose --by or --depth'
       - name: tag
         short: t
         value: KEY=VALUE
         repeatable: true
         sends: 'the term KEY:"VALUE" in query; the values given for one key in one term'
-        experimental: true
         help: Count only the files the tag applies to
       - name: query
         short: q
         value: QUERY
         sends: 'query, after the terms --tag writes. [Rules](spec/cli/commands/du.md#filter-the-files).'
-        experimental: true
         help: 'Count only the files that meet a query: ext:bam modified:<now-90d'
     excludes:
       - [anonymous, refresh]
@@ -786,10 +772,10 @@ commands:
       - 'for an unrecorded Bucket URI with --anonymous: `getPublicBucketLayouts`'
     formats: [table, tsv, json]
     description: |
-      The summary command is experimental. Varve shows repeating layouts
-      such as runs/run-{001..030}/step-{0001..0100}.bin with file counts
-      and sizes. When the layouts cover too little, the report shows
-      immediate folders and the largest files.
+      Varve shows repeating layouts such as
+      runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
+      When the layouts cover too little, the report shows immediate folders
+      and the largest files.
 
       Varve reads the inventory in use, even for an unregistered path,
       and writes nothing to the record. With no inventory in use, Varve reads storage live.
@@ -887,17 +873,14 @@ commands:
         short: f
         value: FILE
         sends: 'Send the file’s paths and metadata as the batch’s `items` under TARGET. [Rules](spec/cli/commands/register.md#the-batch-file).'
-        experimental: true
         help: Register paths from a JSON file. Use - to read standard input
       - name: dry-run
         sends: 'dry_run: true'
         needs: file
-        experimental: true
         help: With -f, preview what would change without writing to the record
       - name: atomic
         sends: 'atomic: true'
         needs: file
-        experimental: true
         help: With -f, save every registration or leave the record as it is
     excludes:
       - [file, description]
@@ -1136,7 +1119,6 @@ commands:
       - name: inventory
         value: INVENTORY
         sends: inventory_id
-        experimental: true
         help: Read a named Filesystem inventory, even if it isn't in use. Use on a registered path below the root
       - name: max-entries
         value: N
@@ -2413,7 +2395,7 @@ commands:
       - varve help storage add
       - varve help targets
 
-# Not in the help and not part of the stable surface: `varve swath ARGS…`
+# Not in the help and not covered by *Stability*: `varve swath ARGS…`
 # hands its arguments to the lister built into the binary, calls no
 # operation and may change in any release.
 hidden:
@@ -2585,8 +2567,7 @@ topics:
       VARVE_PATH_MAP=/workspaces/proj=mac:/Users/me/proj
 
     Then ./runs in /workspaces/proj is mac:/Users/me/proj/runs. Several
-    entries are separated by commas. The map is experimental: its form
-    may change. See: varve help environment
+    entries are separated by commas. See: varve help environment
   output: |
     -o, --output chooses how a result is printed:
 
@@ -2943,13 +2924,11 @@ environment:
     reads: 'A value the command does not take, or no format at all, is read as `table`.'
     help: The format when -o is not given.
   - name: VARVE_PATH_MAP
-    experimental: true
-    reads: 'See *The path map*. The change may come in any release.'
+    reads: 'See *The path map*.'
     help: |-
       Folders of this machine that the record
       knows under another address:
       LOCAL=TARGET, separated by commas.
-      Experimental: its form may change.
   - name: NO_COLOR
     flag: no-color
     reads: 'Anything but the empty value.'
