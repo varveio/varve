@@ -14,12 +14,14 @@ import (
 	"time"
 
 	openapi "github.com/oapi-codegen/runtime/types"
+	swathlisting "github.com/varveio/swath/reader/listing"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/testwalk"
 	"github.com/varveio/varve/internal/usage"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -52,45 +54,22 @@ func (memoryInventory) FilesystemUsage(context.Context, storage.FilesystemRecord
 	return usage.Result{}, usage.Run{}, errors.New("no Filesystem inventory")
 }
 
-func (inventory memoryInventory) ScanBatches(_ context.Context, prefix []byte, _ int, fn func(usage.Batch) error) error {
-	batch := memoryBatch{}
-	for key := range inventory.objects {
-		if bytes.HasPrefix([]byte(key), prefix) {
-			batch.keys = append(batch.keys, key)
+// ScanBatches scans the objects under prefix as a walk of them that
+// testwalk.Listing hands over.
+func (inventory memoryInventory) ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(usage.Batch) error) error {
+	var walk testwalk.Listing
+	for key, size := range inventory.objects {
+		object := swathlisting.Entry{Key: []byte(key), Kind: swathlisting.KindObject, Size: &size}
+		if class := inventory.classes[key]; class != "" {
+			object.StorageClass = &class
 		}
+		if at := inventory.modified[key]; !at.IsZero() {
+			object.LastModified = &at
+		}
+		walk.Entries = append(walk.Entries, object)
 	}
-	slices.Sort(batch.keys)
-	for _, key := range batch.keys {
-		batch.sizes = append(batch.sizes, inventory.objects[key])
-		batch.classes = append(batch.classes, inventory.classes[key])
-		batch.modified = append(batch.modified, inventory.modified[key])
-	}
-
-	return fn(batch)
+	return usage.Walked(walk).ScanBatches(ctx, prefix, workers, fn)
 }
-
-type memoryBatch struct {
-	keys     []string
-	sizes    []int64
-	classes  []string
-	modified []time.Time
-}
-
-func (batch memoryBatch) Len() int         { return len(batch.keys) }
-func (batch memoryBatch) Key(i int) []byte { return []byte(batch.keys[i]) }
-func (batch memoryBatch) Size(i int) int64 { return batch.sizes[i] }
-
-// LastModified is the object's time, none when it has the zero time.
-func (batch memoryBatch) LastModified(i int) (int64, bool) {
-	at := batch.modified[i]
-	return at.UnixMicro(), !at.IsZero()
-}
-func (batch memoryBatch) StorageClass(i int) ([]byte, bool) {
-	class := batch.classes[i]
-	return []byte(class), class != ""
-}
-func (memoryBatch) Kind(int) ([]byte, bool)     { return nil, false }
-func (memoryBatch) Identity(int) usage.Identity { return usage.Identity{} }
 
 // TestGetUsageOfABucket summarizes a key prefix of a Bucket from its
 // inventory in use: every file at or under it, the files directly in it,
