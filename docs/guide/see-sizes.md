@@ -11,7 +11,7 @@ It walks that folder each time. Use a saved listing for faster repeat reads or w
 
 With live listing on and no inventory in use, `du` walks the prefix on a supported Bucket.
 
-- **S3** supports live reads on general-purpose buckets and compatible endpoints. On Cloudflare R2, `ls` can list one level, but `du` and `summary` need a saved listing. S3 directory buckets support no live reads.
+- **S3** supports live reads on general-purpose buckets and compatible endpoints. S3 directory buckets support no live reads.
 - **Google Cloud Storage** supports live `ls`, `du` and `summary`.
 - **Azure Blob Storage** supports live `du` and `summary` when Varve can confirm a flat namespace. A one-level `ls` can work even when a walk cannot.
 

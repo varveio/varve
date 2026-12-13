@@ -252,9 +252,6 @@ func (s *session) nonFolderReadStep(at resolved, path string) step {
 }
 
 func (s *session) liveReadStep(at resolved, word string) step {
-	if s.command.Name() != "ls" && readStorageSettings(at.storage).r2Endpoint() {
-		return step{"to take an inventory", commandLine(programName+" inventory create", at.label())}
-	}
 	return step{"to read it live", s.readAgain(word, "--live")}
 }
 
