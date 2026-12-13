@@ -199,9 +199,9 @@ also refuse `inventory create`. For folder totals, [import a listing](import-a-l
 See [Buckets you can read live](see-sizes.md#buckets-you-can-read-live).
 For an Azure namespace refusal, see [Troubleshoot Azure listing](troubleshooting.md#varve-cannot-list-).
 
-## A live R2 read lists every folder
+## A live R2 total lists every folder
 
-On R2, a live read sends at least one listing request per folder and fails
+On R2, a live `du` or `summary` lists each folder separately and fails
 on a folder over about 190,000 objects.
 
 ## An R2 listing is missing keys
