@@ -95,15 +95,16 @@ func TestRemoteInventoryAttachmentPinsAcrossRestart(t *testing.T) {
 		t.Fatalf("attachment published observations = (%+v, %v)", root, err)
 	}
 
-	// A replaced manifest or part is refused by a fresh open with the recorded
-	// pins, which it never replaces.
-	for _, name := range []string{"manifest.json", "data/part-00001.parquet"} {
+	// A replaced manifest is refused by a fresh open with the recorded pins,
+	// and a replaced part by the read that touches it; neither replaces the
+	// pins. A fresh open reads no part it is not asked for.
+	for name, prefix := range map[string]string{"manifest.json": "a/", "data/part-00001.parquet": "bulk/"} {
 		remote.replace(name, nil, `"replacement"`)
 		freshBackend, closeFresh, err := OpenBackend(ctx, home, "test")
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = freshBackend.Service.ListEntries(ctx, id, "a/", page)
+		_, err = freshBackend.Service.ListEntries(ctx, id, prefix, page)
 		_ = closeFresh()
 		assertRefusedHandle(t, err)
 		kept, _, err := store.GetInventoryHandle(ctx, id)
@@ -112,6 +113,20 @@ func TestRemoteInventoryAttachmentPinsAcrossRestart(t *testing.T) {
 		}
 		remote.replace(name, nil, `"original"`)
 	}
+
+	// Opening checks no part again: with one part replaced, a fresh open
+	// still answers from another, whose pinned version is unchanged.
+	remote.replace("data/part-00001.parquet", nil, `"replacement"`)
+	freshBackend, closeFresh, err := OpenBackend(ctx, home, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	untouched, err := freshBackend.Service.ListEntries(ctx, id, "a/", page)
+	_ = closeFresh()
+	if err != nil || !reflect.DeepEqual(first.Items, untouched.Items) {
+		t.Fatalf("contents of an unchanged part beside a replaced one = (%+v, %v)", untouched, err)
+	}
+	remote.replace("data/part-00001.parquet", nil, `"original"`)
 
 	// Attaching the same bytes stored again as a new version records new
 	// pins, and the dataset reads again under them.

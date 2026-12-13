@@ -122,9 +122,9 @@ func checkSwathListing(ctx context.Context, location string, snapshot []byte, so
 // than served under the old handle.
 // A snapshot of another encoding is refused with objfile.ErrInvalidSnapshot
 // and is never re-pinned. Every part's footer is then checked, as at
-// admission, so prefix counts are read without opening the parts again,
-// but for a version whose writing proved its parts (checkOpenedParts). A
-// remote dataset keeps the bytes it reads in cache, which may be nil.
+// admission, but for a dataset whose parts are already proven
+// (checkOpenedParts). A remote dataset keeps the bytes it reads in cache,
+// which may be nil.
 func reopenSwathListing(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
 	if err := checkHandleShape(handle); err != nil {
 		return nil, err
@@ -155,16 +155,27 @@ func reopenSwathListing(ctx context.Context, handle storage.InventoryHandleRecor
 }
 
 // checkOpenedParts checks every part of listing, opened for handle, against
-// its schema (reader.Dataset.CheckSchema), unless the version's writing
-// already proved them (writtenVersion): an opening then reads the
-// manifest alone, whatever the number of files it names, and a read checks
-// the footer of each file it touches and every value it decodes, as the
-// reader does of any part.
+// its schema (reader.Dataset.CheckSchema), unless they are already proven:
+// by the version's writing (writtenVersion) or by the pins of a remote
+// dataset (pinnedParts). An opening then reads the manifest alone, whatever
+// the number of files it names, and a read checks the footer of each file
+// it touches and every value it decodes, as the reader does of any part.
 func checkOpenedParts(ctx context.Context, listing *swathListing, handle storage.InventoryHandleRecord) error {
-	if writtenVersion(handle, listing.Metadata()) {
+	if writtenVersion(handle, listing.Metadata()) || pinnedParts(handle) {
 		return nil
 	}
 	return listing.dataset.CheckSchema(ctx)
+}
+
+// pinnedParts reports whether handle names a remote dataset. Its admission
+// checked every part and recorded each one's size and stored version
+// (swathListing.snapshot), and its source, restored from those pins, opens
+// no other file and refuses one whose stored version changed
+// (objfile.ErrObjectChanged) at the read that touches it. The bytes a
+// reopening would check are therefore the ones admission checked. A local
+// directory has no pins, so its parts are checked at each opening.
+func pinnedParts(handle storage.InventoryHandleRecord) bool {
+	return remoteLocation(handle.Location) && len(handle.Snapshot) != 0
 }
 
 // writtenVersion reports whether metadata, of the dataset opened for
