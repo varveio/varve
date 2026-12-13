@@ -193,12 +193,16 @@ record. Use a mount writable only by your account before trying again.
 
 ## A Bucket gives no live folder total
 
-On R2, use `varve inventory create` to save a listing for folder totals.
-For S3 directory buckets and Azure accounts whose namespace is hierarchical or cannot be confirmed flat,
-Varve also refuses `inventory create`. For folder totals from a listing that covers the prefix, see [Import a listing](import-a-listing.md).
+S3 directory buckets and Azure accounts whose namespace is hierarchical or cannot be confirmed flat
+also refuse `inventory create`. For folder totals, [import a listing](import-a-listing.md) that covers the prefix.
 
-For provider support, see [Buckets you can read live](see-sizes.md#buckets-you-can-read-live).
+See [Buckets you can read live](see-sizes.md#buckets-you-can-read-live).
 For an Azure namespace refusal, see [Troubleshoot Azure listing](troubleshooting.md#varve-cannot-list-).
+
+## A live R2 read lists every folder
+
+On R2, a live read sends at least one listing request per folder and fails
+on a folder over about 190,000 objects.
 
 ## An R2 listing is missing keys
 

@@ -118,7 +118,7 @@ func TestLsBucketFolderTotalsHint(t *testing.T) {
 	}{
 		{"s3", s3, du, false},
 		{"gcs", gcs, du, false},
-		{"r2", r2, saved, false},
+		{"r2", r2, du, false},
 		{"azure namespace unknown", azure, saved, false},
 		{"inventory in use", s3 + `,"inventory_id":"` + standInInventoryID + `"`, saved, false},
 		{"anonymous override", s3, saved, true},

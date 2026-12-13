@@ -34,7 +34,7 @@ func (*bucketCalls) BatchPlanned(int64, int64, int64) {}
 func (*bucketCalls) CacheHit(int64)                   {}
 
 func (source *listingSource) openBucketRead(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID) (swathsource.Lister, error) {
-	if !bucket.Provider.Known() || bucket.UnreadSettings || swathsource.WalkRefused(bucket) {
+	if !bucket.Provider.Known() || bucket.UnreadSettings {
 		return nil, storage.ProviderNotListable(id, bucket.Provider)
 	}
 	if storage.IsDirectoryBucket(bucket.Provider, bucket.Name) {
