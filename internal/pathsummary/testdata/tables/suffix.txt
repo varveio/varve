@@ -3,6 +3,6 @@ suffix  20 files · 20 B · inventory of fixture
       FILES        SIZE  LAYOUT
          16        16 B  per suffix: part-{10,11,12,13}{.bam,.csv,.json,.tsv}
                 .bam 4 files · 4 B | .csv 4 files · 4 B | .json 4 files · 4 B | .tsv 4 files · 4 B
+                         e.g. part-10.bam
           4         4 B  part-{10,11,12,13}.txt
   Outside all 2 layouts: 0 files · 0 B
-  e.g. part-10.bam

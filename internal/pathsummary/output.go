@@ -275,7 +275,7 @@ func (p *page) layouts(s Summary, groups, selected, rest []group, options TableO
 		level = 1
 	}
 	p.put(fmt.Sprintf("  %9s  %10s  %s", "FILES", sizeHead(s), "LAYOUT"))
-	for _, g := range selected {
+	for i, g := range selected {
 		title := g.display(level)
 		if p.width > 0 {
 			title = fit(title, room)
@@ -284,6 +284,9 @@ func (p *page) layouts(s Summary, groups, selected, rest []group, options TableO
 		p.members(g)
 		if options.Fields {
 			p.fields(g, options.All)
+		}
+		if i == 0 && len(g.rows[0].Examples) > 0 {
+			p.put(fmt.Sprintf("  %9s  %10s  e.g. %s", "", "", terminalPath(g.rows[0].Examples[0])))
 		}
 	}
 
@@ -347,9 +350,6 @@ func (p *page) layouts(s Summary, groups, selected, rest []group, options TableO
 			p.folderTable(s, options)
 			p.largestFiles(s.Largest)
 		}
-	}
-	if len(selected) > 0 && len(selected[0].rows[0].Examples) > 0 {
-		p.put("  e.g. " + terminalPath(selected[0].rows[0].Examples[0]))
 	}
 	if level > 0 {
 		p.wrap("  {#} a number", []string{"{*} a name", "--fields shows ranges and counts"})

@@ -327,15 +327,25 @@ func (s *session) writeInventory(ctx context.Context, writer io.Writer, body []b
 	if err := writeFields(writer, inventoryFields(ctx, s, inventory)); err != nil {
 		return err
 	}
-	if result := inventory.Result; result != nil {
-		listed := s.displayInventoryStorage(ctx, inventory.StorageID) + ":"
-		if inventory.ScopePrefix != nil {
-			listed += *inventory.ScopePrefix
-		}
-		s.noteMeasureLeftOut(printableTarget(listed), result.UnsizedFiles, result.UnmeasuredEntries, result.AllocatedBytes)
-	}
+	s.noteInventoryLeftOut(ctx, inventory)
 	s.noteInventoryUnreadEntries(inventory)
 	return nil
+}
+
+// noteInventoryLeftOut writes the note of what the Size and On disk of a
+// completed inventory's result leave out (noteMeasureLeftOut), under the
+// storage or the prefix it lists.
+func (s *session) noteInventoryLeftOut(ctx context.Context, inventory apiv1.Inventory) {
+	result := inventory.Result
+	if result == nil {
+		return
+	}
+
+	listed := s.displayInventoryStorage(ctx, inventory.StorageID) + ":"
+	if inventory.ScopePrefix != nil {
+		listed += *inventory.ScopePrefix
+	}
+	s.noteMeasureLeftOut(printableTarget(listed), result.UnsizedFiles, result.UnmeasuredEntries, result.AllocatedBytes)
 }
 
 // noteStorageMatch writes, for an inventory whose listing was matched to

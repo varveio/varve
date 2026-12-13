@@ -216,6 +216,34 @@ func TestInventoryImportPreservesTableReceipt(t *testing.T) {
 	})
 }
 
+// The receipt of a listing of one folder prints its space on disk with the
+// note of the folder's own entry, which the listing does not measure.
+func TestInventoryImportNotesWhatOnDiskLeavesOut(t *testing.T) {
+	item := strings.Replace(standInExternal, `"result": {"coverage": "full", "file_count": 3, "size_bytes": 12}`,
+		`"scope_prefix": "lab", "result": {"artifact_state":"available","listing_started_at":"2026-11-19T13:00:00Z","listing_finished_at":"2026-11-19T13:50:00Z","coverage": "full", "file_count": 3, "size_bytes": 12, "allocated_bytes": 24576, "unsized_files": 0, "unmeasured_entries": 1}`, 1)
+	item = strings.TrimSuffix(item, "}") + `,"created_at":"2026-11-19T14:00:00Z","finished_at":"2026-11-19T14:00:00Z"}`
+	server, _ := serveRoutes(t, map[string][]standInAnswer{importInventoryRoute: {{201, started(item)}}, workByID: {ok(standInWork)}})
+
+	runAgainst(t, server, "inventory", "import", "work", "/runs/a", "--no-use").check(t, commandRun{
+		stdout: standInInventoryID + " completed (3 files, 24.0 KiB on disk), of work:lab\n" +
+			"ID:         " + standInInventoryID + "\n" +
+			"Storage:    work\n" +
+			"Prefix:     work:lab\n" +
+			"Ownership:  external\n" +
+			"Status:     completed\n" +
+			"In use:     no\n" +
+			"Location:   s3://example-inventories/work/\n" +
+			"Created:    2026-11-19 14:00 UTC\n" +
+			"Ended:      2026-11-19 14:00 UTC\n" +
+			"Coverage:   full\n" +
+			"Files:      3\n" +
+			"On disk:    24.0 KiB\n" +
+			"Size:       12 B\n" +
+			"Listed:     2026-11-19 13:00 UTC to 2026-11-19 13:50 UTC\n",
+		stderr: "note: 1 entry under work:lab has no recorded space on disk and is not in On disk\n",
+	})
+}
+
 func TestInventoryShowInterruptedReasonBeforeResume(t *testing.T) {
 	item := `{"id":"` + standInInventoryID + `","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","ownership":"managed","status":"interrupted","in_use":false,"location":"/runs/a","attempt":1,"created_at":"2026-11-24T02:58:07Z","finished_at":"2026-11-24T03:10:04Z","interruption_reason":"process_lost","resume_reason":"checkpoint_available","resumable":true}`
 	server, _ := serveRoutes(t, map[string][]standInAnswer{inventoryRoute: {ok(item)}, workByID: {ok(standInWork)}})

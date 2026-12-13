@@ -46,8 +46,8 @@ kept:cohort/  24 files · 165.1 KiB
          24   165.1 KiB  sample-{A=0003..0052 · 8 values}/sample-{=A}.chrom{11,20,22}.vcf.gz
                 {0003..0052 · 8 values}  number  8 values, 0003..0052, not every one · 3 files each
                 {11,20,22}               number  3 values, 11..22, not every one · 8 files each
+                         e.g. sample-0003/sample-0003.chrom11.vcf.gz
   Outside the layout: 0 files · 0 B
-  e.g. sample-0003/sample-0003.chrom11.vcf.gz
 -- want/runs.txt --
 Inventory as of @STAMP@ · @AGE@
 kept:runs/  61 files · 114.8 MiB
@@ -56,5 +56,5 @@ kept:runs/  61 files · 114.8 MiB
          60   114.8 MiB  run-{001..012}/checkpoints/step-{00001..00005}.safetensors
                 {001..012}      number  12 values, every one of 001..012 · 5 files each
                 {00001..00005}  number  5 values, every one of 00001..00005 · 12 files each
+                         e.g. run-001/checkpoints/step-00001.safetensors
   Outside the layout: 1 file · 320 B
-  e.g. run-001/checkpoints/step-00001.safetensors

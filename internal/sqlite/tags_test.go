@@ -13,6 +13,52 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
+// ListUsageRegistrations reads the paths whose bytes begin with the prefix,
+// each with its description and direct tags: neither the path the prefix
+// names without its "/", nor a sibling that sorts right after it, nor
+// another's tags; an empty prefix reads every path.
+func TestListUsageRegistrationsReadsThePathsUnderAPrefix(t *testing.T) {
+	store := testStore(t)
+	id := testFilesystem(t, store)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for _, path := range []string{"", "a", "a/b", "a/b/c", "a0", "ab", "b"} {
+		if _, err := store.PatchTags(ctx, id.Owner(), path, map[string]string{"path": path + "!", "kind": "test"}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.SetDescription(ctx, id.Owner(), "a/b", "described", now); err != nil {
+		t.Fatal(err)
+	}
+
+	for prefix, want := range map[string][]string{
+		"a/": {"a/b", "a/b/c"},
+		"a":  {"a", "a/b", "a/b/c", "a0", "ab"},
+		"c":  {},
+		"":   {"", "a", "a/b", "a/b/c", "a0", "ab", "b"},
+	} {
+		got, err := store.ListUsageRegistrations(ctx, id, prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths := []string{}
+		for _, registration := range got {
+			paths = append(paths, registration.Path)
+			tags := map[string]string{"path": registration.Path + "!", "kind": "test"}
+			description := ""
+			if registration.Path == "a/b" {
+				description = "described"
+			}
+			if !reflect.DeepEqual(registration.Tags, tags) || registration.Description != description {
+				t.Fatalf("prefix %q: %+v, want tags %v and description %q", prefix, registration, tags, description)
+			}
+		}
+		if !reflect.DeepEqual(paths, want) {
+			t.Fatalf("prefix %q: paths %q, want %q", prefix, paths, want)
+		}
+	}
+}
+
 func TestListTagsForPathsBatchesDeduplicatedPathsInOrder(t *testing.T) {
 	store := testStore(t)
 	id := testFilesystem(t, store)

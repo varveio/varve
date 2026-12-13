@@ -4,7 +4,10 @@
 // Package usage computes the storage usage report of one path in one attached
 // Swath run: where the bytes are, what the files are, what the record says about
 // them, and which of them are worth inspecting. It reads the run through swath's
-// Walk and stores nothing.
+// Walk and stores nothing. A report of a Bucket inventory that asks for the
+// summary alone, of a scope with enough objects for each target, is instead
+// counted by swath's Summarize, a target for the scope, each child and each
+// registered path, without reading each object (summarized.go).
 //
 // # Why this is plain Go and not DuckDB
 //
@@ -58,8 +61,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader/listing"
 )
 
@@ -126,7 +131,9 @@ type Scanner interface {
 }
 
 // Walker is the one listing question a usage report asks: swath's Walk, live
-// or over an inventory.
+// or over an inventory. The report asks for concurrent emits
+// (listing.WalkRequest.ConcurrentEmit); a wrapper whose own emit is not
+// safe for concurrent use clears that before it walks.
 type Walker interface {
 	Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error)
 }
@@ -190,6 +197,13 @@ var ErrIdentityUnknown = errors.New("usage: link counts are unknown")
 // walkFailureKey carries the pool's first-cause recorder through scanner wrappers.
 type walkFailureKey struct{}
 
+// walkBuffer is what one call of a walk's emit uses: the storage class
+// labels met (entryBatch.classes) and the entries Bounds keeps.
+type walkBuffer struct {
+	classes map[string][]byte
+	kept    []listing.Entry
+}
+
 type walkedObjects struct {
 	requireBucket   bool
 	lengths         bool
@@ -207,18 +221,26 @@ func (objects walkedObjects) ScanBatches(ctx context.Context, prefix []byte, wor
 		}
 	}
 
-	// emit runs on one goroutine at a time, so the batches share the cache
-	// and the bounds.
-	classes := map[string][]byte{}
-	var kept []listing.Entry
-	request := listing.WalkRequest{Prefix: prefix, Workers: workers}
+	// The walk reads the whole of prefix once, so it bypasses the byte cache
+	// of a remote inventory rather than evicting the pages browsing
+	// revisits. The reads that answer without a walk (summarized) keep it.
+	ctx = objfile.WithCacheMode(ctx, objfile.CacheBypass)
+
+	// A walker that supports it hands batches over from several goroutines
+	// at once (ConcurrentEmit), so each call takes its own class cache and kept
+	// entries; fn, the pool's delivery, copies each batch on the goroutine
+	// that hands it over.
+	buffers := sync.Pool{New: func() any { return &walkBuffer{classes: map[string][]byte{}} }}
+	request := listing.WalkRequest{Prefix: prefix, Workers: workers, ConcurrentEmit: true}
 	summary, err := objects.walker.Walk(ctx, request, func(walked listing.WalkBatch) error {
+		buffer := buffers.Get().(*walkBuffer)
+		defer buffers.Put(buffer)
 		entries := walked.Entries
 		if objects.bounds != nil {
-			kept = objects.bounds.Keep(entries, kept[:0])
-			entries = kept
+			buffer.kept = objects.bounds.Keep(entries, buffer.kept[:0])
+			entries = buffer.kept
 		}
-		batch := entryBatch{lengths: objects.lengths, entries: entries, classes: classes, bounds: objects.bounds, live: objects.live, partialIdentity: objects.partialIdentity}
+		batch := entryBatch{lengths: objects.lengths, entries: entries, classes: buffer.classes, bounds: objects.bounds, live: objects.live, partialIdentity: objects.partialIdentity}
 		if err := batch.check(); err != nil {
 			// Record the failure before the walker can release any held counts.
 			if fail, ok := ctx.Value(walkFailureKey{}).(context.CancelCauseFunc); ok {
@@ -318,10 +340,16 @@ func (batch entryBatch) LastModified(i int) (int64, bool) {
 	if modified == nil {
 		return 0, false
 	}
-	if year := modified.UTC().Year(); year < 1 || year > 9999 {
+	if !datable(*modified) {
 		return 0, false
 	}
 	return modified.UnixMicro(), true
+}
+
+// datable reports whether RFC 3339 can carry a time: its year is 1 to 9999.
+func datable(at time.Time) bool {
+	year := at.UTC().Year()
+	return year >= 1 && year <= 9999
 }
 
 func (batch entryBatch) StorageClass(i int) ([]byte, bool) {
@@ -332,8 +360,10 @@ func (batch entryBatch) StorageClass(i int) ([]byte, bool) {
 
 	label, ok := batch.classes[*class]
 	if !ok {
+		// The walk's class is valid only during its batch; the cache
+		// outlives it.
 		label = []byte(*class)
-		batch.classes[*class] = label
+		batch.classes[string(label)] = label
 	}
 	return label, true
 }
@@ -409,6 +439,17 @@ type Run struct {
 	// RootAllocatedBytes is the whole Filesystem root directory's own
 	// allocation measured by the listing, or nil when unknown.
 	RootAllocatedBytes *int64
+
+	// Summaries, when set, counts the Bucket inventory Objects scans by
+	// key prefix. Compute then answers a request for the summary alone
+	// from the counts of the scope, its children and its registered
+	// paths, without a scan (summarized).
+	Summaries Summarizer
+
+	// SummaryTargetRows is the least rows under the scope that each
+	// target of a summary must stand for, or the scope is scanned
+	// instead (summarized); 0 summarizes whatever the rows.
+	SummaryTargetRows int64
 }
 
 // FilesystemSpace is a filesystem's space as a listing measured it. Free can
@@ -606,6 +647,15 @@ func (measure Measure) SizeKnown() bool {
 // not record: Measure.add counts it in Unsized, and it is in no size band,
 // statistic or ranking by size.
 const unknownLength int64 = -1
+
+// FolderMarker reports whether a Bucket object of key and size is a folder
+// marker: a key that ends in "/" and holds 0 bytes, which tools that write
+// to object stores leave to stand for a folder. Every figure counts it as
+// the object it is. An object whose length is not recorded, or that holds
+// bytes, is no marker; a Filesystem's file keys never end in "/".
+func FolderMarker[K ~string | ~[]byte](key K, size int64) bool {
+	return size == 0 && len(key) > 0 && key[len(key)-1] == '/'
+}
 
 func (measure *Measure) add(size int64) {
 	measure.Objects++
@@ -826,6 +876,11 @@ type Result struct {
 	Direct        Measure
 	DirectClasses []ClassGroup
 
+	// ScopedMarkers and TotalMarkers count the folder markers
+	// (FolderMarker) among the objects of Scoped and of Total.
+	ScopedMarkers int64
+	TotalMarkers  int64
+
 	// NonFiles is, without a filter, the own blocks of a Filesystem's
 	// directories, symlinks and other entries in Total.
 	NonFiles Measure
@@ -889,6 +944,12 @@ func Compute(ctx context.Context, run Run, request Request) (Result, error) {
 	}
 
 	records := newRegistry(request.Registrations, request.Components, request.DescribeRoot)
+	if summarizable(run, request) {
+		result, ok, err := summarized(ctx, run, request, records)
+		if err != nil || ok {
+			return result, err
+		}
+	}
 	scope := request.Scope
 	var scoped, unregistered Measure
 	var nestedMountCount, uncountedEntries int64

@@ -2,6 +2,7 @@ pilot_data  37,880 files · 12.4 TiB · inventory of fixture
   15 layouts hold 33,439 files (88%) · 11.5 TiB (93%) · from 37,879 sampled names
       FILES        SIZE  LAYOUT
       8,968     1.5 TiB  data/NA{06985..20828 · >256 values}/{pilot3_unrecal,sequence_read}/{ERR,SRR}{002976..017280 · >256 values}_{1,2}.fastq.gz
+                         e.g. data/NA06985/sequence_read/SRR008003_1.fastq.gz
       7,616     2.6 TiB  data/NA{06986..20828 · >256 values}/sequence_read/{ERR,SRR}{000020..017280 · >256 values}_{1,2}.recal.fastq.gz
       4,933   381.7 GiB  data/NA{06984..20828 · >256 values}/{pilot3_unrecal,sequence_read}/{ERR,SRR}{000451..017280 · >256 values}.fastq.gz
       4,235     1.1 TiB  data/NA{06984..20828 · >256 values}/sequence_read/{ERR,SRR}{000018..017280 · >256 values}.recal.fastq.gz
@@ -24,4 +25,3 @@ pilot_data  37,880 files · 12.4 TiB · inventory of fixture
                 .bam 351 files · 58.3 GiB | .bam.bai 351 files · 1.5 GiB | .bam.bas 351 files · 187.6 KiB
   + 1 smaller layout · 106 files · 35.6 GiB · more past the limit of 15 · --all shows them
   Outside all 15 layouts: 4,441 files · 840.8 GiB · 1 empty, invalid or folder-marker name
-  e.g. data/NA06985/sequence_read/SRR008003_1.fastq.gz

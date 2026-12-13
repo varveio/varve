@@ -35,6 +35,7 @@ varve tag --list [KEY]
 |---|---|
 | `--all` | Print every row. |
 | `--anonymous` | Use no credentials if registration reads the Bucket live. |
+| `--exact` | Take a Bucket path without its final slash as typed, even where only its folder exists. |
 | `--include-varve` | Include tags from Varve's own folders when listing. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--list` | List tag keys or list the values for KEY. |
@@ -42,6 +43,7 @@ varve tag --list [KEY]
 
 - `--limit` and `--all` cannot be used together.
 - `--list` and `--no-refresh` cannot be used together.
+- `--list` and `--exact` cannot be used together.
 - `--list` and `--anonymous` cannot be used together.
 
 ## Global flags

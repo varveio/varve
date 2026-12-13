@@ -2738,6 +2738,11 @@ export interface components {
              * @description The same count as `Observation.exclusions.nested_mount` for the scope of this answer. Absent when the count is unknown.
              */
             nested_mount_count?: number;
+            /**
+             * Format: int64
+             * @description How many of the files `subtree.file_count` counts are folder markers: objects whose key ends in `/` and whose length is 0, which tools that write to a Bucket leave to stand for a folder. They are objects of the Bucket, and every figure of this usage counts them as files. 0 for a Filesystem, which has none, and where `kind` is `object`, which `subtree` does not count.
+             */
+            folder_markers: number;
         } & (components["schemas"]["UsageFigures"] & components["schemas"]["UsageParts"]);
         /**
          * @description Experimental. A summary of one folder or key prefix, read from the
@@ -2768,6 +2773,7 @@ export interface components {
          *         "unsized_files": 0,
          *         "unmeasured_entries": 0
          *       },
+         *       "folder_markers": 0,
          *       "estimated_storage_cost": {
          *         "monthly_usd": "0.176718",
          *         "billable_bytes": 8250000000,

@@ -779,6 +779,51 @@ func (q *Queries) ListUsagePaths(ctx context.Context, storagePk int64) ([]ListUs
 	return items, nil
 }
 
+const listUsagePathsInRange = `-- name: ListUsagePathsInRange :many
+SELECT
+  path,
+  description
+FROM paths
+WHERE storage_pk = ?1
+  AND path >= ?2
+  AND path < ?3
+ORDER BY path
+`
+
+type ListUsagePathsInRangeParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	LowerPath string `db:"lower_path"`
+	UpperPath string `db:"upper_path"`
+}
+
+type ListUsagePathsInRangeRow struct {
+	Path        string      `db:"path"`
+	Description interface{} `db:"description"`
+}
+
+func (q *Queries) ListUsagePathsInRange(ctx context.Context, arg ListUsagePathsInRangeParams) ([]ListUsagePathsInRangeRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUsagePathsInRange, arg.StoragePk, arg.LowerPath, arg.UpperPath)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUsagePathsInRangeRow{}
+	for rows.Next() {
+		var i ListUsagePathsInRangeRow
+		if err := rows.Scan(&i.Path, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsageTags = `-- name: ListUsageTags :many
 SELECT
   path,
@@ -804,6 +849,53 @@ func (q *Queries) ListUsageTags(ctx context.Context, storagePk int64) ([]ListUsa
 	items := []ListUsageTagsRow{}
 	for rows.Next() {
 		var i ListUsageTagsRow
+		if err := rows.Scan(&i.Path, &i.Key, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUsageTagsInRange = `-- name: ListUsageTagsInRange :many
+SELECT
+  path,
+  key,
+  value
+FROM path_tags
+WHERE storage_pk = ?1
+  AND path >= ?2
+  AND path < ?3
+ORDER BY path, key
+`
+
+type ListUsageTagsInRangeParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	LowerPath string `db:"lower_path"`
+	UpperPath string `db:"upper_path"`
+}
+
+type ListUsageTagsInRangeRow struct {
+	Path  string `db:"path"`
+	Key   string `db:"key"`
+	Value string `db:"value"`
+}
+
+func (q *Queries) ListUsageTagsInRange(ctx context.Context, arg ListUsageTagsInRangeParams) ([]ListUsageTagsInRangeRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUsageTagsInRange, arg.StoragePk, arg.LowerPath, arg.UpperPath)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUsageTagsInRangeRow{}
+	for rows.Next() {
+		var i ListUsageTagsInRangeRow
 		if err := rows.Scan(&i.Path, &i.Key, &i.Value); err != nil {
 			return nil, err
 		}

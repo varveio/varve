@@ -67,10 +67,9 @@ In that folder listing, print the largest files last.
 
 ## Finish the layouts view
 
-Then print `e.g. ` and the first of the `examples` of the first row of the first group printed.
-Then print the line of `{#}` when the braces were shortened.
+Print the line of `{#}` when the braces were shortened.
 Then, when `uncovered_branches` has a folder of more than one file, print `Next: ` and the command that summarizes the first such folder.
-In the full report, the example and `Next:` follow its extra details. In the full report, every other uncovered folder has its own summary command on its line.
+In the full report, `Next:` follows its extra details. In the full report, every other uncovered folder has its own summary command on its line.
 The full report (`--all`) prints every figure in the answer that the report without it prints or counts, and `--fields` the fields of every row.
 
 ## Open the folders view
