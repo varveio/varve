@@ -137,7 +137,7 @@ func TestSiteFlagNamesItsValue(t *testing.T) {
 }
 
 // TestSiteFileMistakesAreUsageErrors refuses a site file whose page is
-// null, misspelled in case or holds a control character: exit 2, a message
+// null, misspelled in case, repeated or holds a control character: exit 2, a message
 // that names the file and the member, and no server.
 func TestSiteFileMistakesAreUsageErrors(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
@@ -147,7 +147,8 @@ func TestSiteFileMistakesAreUsageErrors(t *testing.T) {
 		{`{"page":null}`, "page must not be null"},
 		{`{"page":{"title":null,"description":"Archive"}}`, "page.title must not be null"},
 		{`{"Page":{"title":"First","Title":"Last"}}`, `unknown member "Page"`},
-		{`{"page":{"title":"\u0000"}}`, "page.title must not hold a control character"},
+		{`{"page":{"title":"X"},"page":{"description":"A"}}`, "page is given twice"},
+		{`{"page":{"title":"\u0000"}}`, "page.title must be one line without control characters"},
 	} {
 		path := writeSiteFile(t, test.file)
 		_, started, stderr, exit := runUIForSite(t, "--site", path)

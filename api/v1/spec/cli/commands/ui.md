@@ -60,7 +60,7 @@ The page, its files, `/ui/config`, `/ui/session` and `/api/v1` are all under the
 
 --site takes the path of a JSON file, and `VARVE_SITE` names one when the flag is not given; the flag wins. The file belongs to whoever hosts the instance: it says who serves it and on what terms. `varve serve` takes no site file: it serves no browser.
 
-The file is one JSON object of at most 65,536 bytes. Every member is optional, is spelled as listed, case included, and is never `null`:
+The file is one JSON object of at most 65,536 bytes. Every member is optional:
 
 | Member | Value |
 |---|---|
@@ -74,9 +74,9 @@ The file is one JSON object of at most 65,536 bytes. Every member is optional, i
 | `read_only.controls` | `hide`, the default, or `show` |
 | `read_only.save_message` | text that explains a refused edit, in place of the browser's own |
 
-A link is an object with two members, both required: `label`, its text, and `url`. A label has at most 20 characters in `notice.links`, 24 in `notice.button` and 40 in `footer.links`. Two rules hold for a `url`: its scheme is `https`, and it names a host, with a port of at most 65535 when it gives one. A `footer` has text, links or both, and a `page` a title, a description or both. A title or description is one line with no control character. An empty list is the same as none.
+A link is an object with two members, both required: `label`, its text, and `url`. A label has at most 20 characters in `notice.links`, 24 in `notice.button` and 40 in `footer.links`. Two rules hold for a `url`: its scheme is `https`, and it names a host, with a port of at most 65535 when it gives one. A `footer` has text, links or both, and a `page` a title, a description or both. `page`, `title` and `description` are spelled as listed, case included, each given once and never `null`. A title or description is one line, with no control character and no U+2028 or U+2029 separator. An empty list is the same as none.
 
-Varve reads the file once, when it starts. A mistake in it is a usage error, exit 2: a file that cannot be read, is too long or is not one JSON object, a member not listed here, a member of the wrong type or `null`, blank text, a label, title or description that is too long, a control character in a title or description, a `url` that breaks a rule, a fourth notice link, or another value of `controls`. The message names the file and, for a member at fault, the member. A `read_only` member on a server started without --read-only is the same mistake, and its message names the member and the flag. No record is opened and no address is bound.
+Varve reads the file once, when it starts. A mistake in it is a usage error, exit 2: a file that cannot be read, is too long or is not one JSON object, a member not listed here, a member of the wrong type, a `page` member that breaks its rules, blank text, a label, title or description that is too long, a title or description of more than one line, a `url` that breaks a rule, a fourth notice link, or another value of `controls`. The message names the file and, for a member at fault, the member. A `read_only` member on a server started without --read-only is the same mistake, and its message names the member and the flag. No record is opened and no address is bound.
 
 The browser reads the content as the `site` member of `GET /ui/config`, which needs no session: the file must hold nothing private. It shows text as text and a link as a link, never as markup.
 

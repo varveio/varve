@@ -10,10 +10,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"net/url"
 	"os"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -115,6 +113,9 @@ func LoadSite(path string) (*Site, error) {
 func parseSite(data []byte) (*Site, error) {
 	// Editors on Windows begin a file with a byte order mark.
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	if err := checkPage(data); err != nil {
+		return nil, err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 
@@ -126,73 +127,73 @@ func parseSite(data []byte) (*Site, error) {
 		return nil, errors.New("the file must be one JSON object")
 	}
 
-	// The decoder matches a member's name in any case and reads null as
-	// absent; the file spells each name exactly and gives no null.
-	var members any
-	if err := json.Unmarshal(data, &members); err != nil {
-		return nil, siteDecodeError(err)
-	}
-	if err := checkMembers(members, reflect.TypeFor[Site](), ""); err != nil {
-		return nil, err
-	}
-
 	return site, site.validate()
 }
 
-// checkMembers walks value, the file or a part of it decoded as it is
-// written, against kind, the type it decoded into: every member of an object
-// is named by a field's JSON name, spelled exactly, and no member or list
-// item is null. where names value in an error, as validate does.
-func checkMembers(value any, kind reflect.Type, where string) error {
-	for kind.Kind() == reflect.Pointer {
-		kind = kind.Elem()
-	}
+// checkPage holds the page member to rules the decoder into Site does not
+// keep: it matches a member's name in any case, reads null as absent, and
+// takes the last of a repeated member. Each of page, page.title and
+// page.description is spelled exactly, given once and not null. checkPage
+// judges no other member, and leaves a file that is not a JSON object, and
+// a member of the wrong type, to the decoder.
+func checkPage(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	seen := false
+	return eachMember(decoder, func(name string, value json.RawMessage) error {
+		if !strings.EqualFold(name, "page") {
+			return nil
+		}
+		if err := checkMember("", name, value, []string{"page"}, &seen); err != nil {
+			return err
+		}
 
-	switch kind.Kind() {
-	case reflect.Struct:
-		// The decoder into kind has checked that value is an object.
-		object := value.(map[string]any)
-		for _, name := range slices.Sorted(maps.Keys(object)) {
-			field, found := memberField(kind, name)
-			if !found {
-				return fmt.Errorf("unknown member %q", name)
+		var title, description bool
+		return eachMember(json.NewDecoder(bytes.NewReader(value)), func(name string, value json.RawMessage) error {
+			member := &title
+			if strings.EqualFold(name, "description") {
+				member = &description
 			}
-			member := name
-			if where != "" {
-				member = where + "." + name
-			}
-			if err := checkItem(object[name], field.Type, member); err != nil {
-				return err
-			}
-		}
-	case reflect.Slice:
-		for index, item := range value.([]any) {
-			if err := checkItem(item, kind.Elem(), fmt.Sprintf("%s[%d]", where, index)); err != nil {
-				return err
-			}
-		}
+
+			return checkMember("page.", name, value, []string{"title", "description"}, member)
+		})
+	})
+}
+
+// checkMember refuses a member that is not one of names as spelled, that
+// seen says was given before, or that is null.
+func checkMember(where, name string, value json.RawMessage, names []string, seen *bool) error {
+	switch {
+	case !slices.Contains(names, name):
+		return fmt.Errorf("unknown member %q", where+name)
+	case *seen:
+		return fmt.Errorf("%s%s is given twice", where, name)
+	case string(value) == "null":
+		return fmt.Errorf("%s%s must not be null", where, name)
 	}
+	*seen = true
 
 	return nil
 }
 
-func checkItem(value any, kind reflect.Type, where string) error {
-	if value == nil {
-		return fmt.Errorf("%s must not be null", where)
+// eachMember calls visit with each member of the JSON object decoder reads,
+// in order. It stops without an error where the input is not an object.
+func eachMember(decoder *json.Decoder, visit func(name string, value json.RawMessage) error) error {
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return nil
 	}
-
-	return checkMembers(value, kind, where)
-}
-
-// memberField finds the field of kind whose JSON name is name, in its case.
-func memberField(kind reflect.Type, name string) (reflect.StructField, bool) {
-	for field := range kind.Fields() {
-		if tag, _, _ := strings.Cut(field.Tag.Get("json"), ","); tag == name {
-			return field, true
+	for decoder.More() {
+		token, err := decoder.Token()
+		name, isName := token.(string)
+		var value json.RawMessage
+		if err != nil || !isName || decoder.Decode(&value) != nil {
+			return nil
+		}
+		if err := visit(name, value); err != nil {
+			return err
 		}
 	}
 
-	return reflect.StructField{}, false
+	return nil
 }
 
 // siteDecodeError says a decoding error in the words of the file, without
@@ -272,9 +273,8 @@ func (site *Site) validate() error {
 }
 
 // validateText checks an optional text of the page: given, it is not
-// blank, holds no control character, which the HTML document cannot carry
-// (NUL) or a title and a description do not show (a line break), and has
-// at most length characters.
+// blank, is one line without control characters (breaksLine), and has at
+// most length characters.
 func validateText(where string, text *string, length int) error {
 	if text == nil {
 		return nil
@@ -282,14 +282,21 @@ func validateText(where string, text *string, length int) error {
 	if blank(text) {
 		return fmt.Errorf("%s must not be empty", where)
 	}
-	if strings.ContainsFunc(*text, unicode.IsControl) {
-		return fmt.Errorf("%s must not hold a control character", where)
+	if strings.ContainsFunc(*text, breaksLine) {
+		return fmt.Errorf("%s must be one line without control characters", where)
 	}
 	if count := utf8.RuneCountInString(*text); count > length {
 		return fmt.Errorf("%s has %d characters, at most %d", where, count, length)
 	}
 
 	return nil
+}
+
+// breaksLine reports a character a page's title or description must not
+// hold: a control character, which the HTML document cannot carry (NUL) or
+// a title does not show (a line feed), or a line or paragraph separator.
+func breaksLine(character rune) bool {
+	return unicode.IsControl(character) || character == '\u2028' || character == '\u2029'
 }
 
 func validateLinks(where string, links []SiteLink, labelLength int) error {
