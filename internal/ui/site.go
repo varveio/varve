@@ -10,11 +10,15 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -110,7 +114,8 @@ func LoadSite(path string) (*Site, error) {
 // checks it.
 func parseSite(data []byte) (*Site, error) {
 	// Editors on Windows begin a file with a byte order mark.
-	decoder := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))))
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 
 	var site *Site
@@ -121,7 +126,73 @@ func parseSite(data []byte) (*Site, error) {
 		return nil, errors.New("the file must be one JSON object")
 	}
 
+	// The decoder matches a member's name in any case and reads null as
+	// absent; the file spells each name exactly and gives no null.
+	var members any
+	if err := json.Unmarshal(data, &members); err != nil {
+		return nil, siteDecodeError(err)
+	}
+	if err := checkMembers(members, reflect.TypeFor[Site](), ""); err != nil {
+		return nil, err
+	}
+
 	return site, site.validate()
+}
+
+// checkMembers walks value, the file or a part of it decoded as it is
+// written, against kind, the type it decoded into: every member of an object
+// is named by a field's JSON name, spelled exactly, and no member or list
+// item is null. where names value in an error, as validate does.
+func checkMembers(value any, kind reflect.Type, where string) error {
+	for kind.Kind() == reflect.Pointer {
+		kind = kind.Elem()
+	}
+
+	switch kind.Kind() {
+	case reflect.Struct:
+		// The decoder into kind has checked that value is an object.
+		object := value.(map[string]any)
+		for _, name := range slices.Sorted(maps.Keys(object)) {
+			field, found := memberField(kind, name)
+			if !found {
+				return fmt.Errorf("unknown member %q", name)
+			}
+			member := name
+			if where != "" {
+				member = where + "." + name
+			}
+			if err := checkItem(object[name], field.Type, member); err != nil {
+				return err
+			}
+		}
+	case reflect.Slice:
+		for index, item := range value.([]any) {
+			if err := checkItem(item, kind.Elem(), fmt.Sprintf("%s[%d]", where, index)); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func checkItem(value any, kind reflect.Type, where string) error {
+	if value == nil {
+		return fmt.Errorf("%s must not be null", where)
+	}
+
+	return checkMembers(value, kind, where)
+}
+
+// memberField finds the field of kind whose JSON name is name, in its case.
+func memberField(kind reflect.Type, name string) (reflect.StructField, bool) {
+	for field := range kind.Fields() {
+		if tag, _, _ := strings.Cut(field.Tag.Get("json"), ","); tag == name {
+			return field, true
+		}
+	}
+
+	return reflect.StructField{}, false
 }
 
 // siteDecodeError says a decoding error in the words of the file, without
@@ -200,14 +271,19 @@ func (site *Site) validate() error {
 	return nil
 }
 
-// validateText checks an optional text: given, it is not blank and has at
-// most length characters.
+// validateText checks an optional text of the page: given, it is not
+// blank, holds no control character, which the HTML document cannot carry
+// (NUL) or a title and a description do not show (a line break), and has
+// at most length characters.
 func validateText(where string, text *string, length int) error {
 	if text == nil {
 		return nil
 	}
 	if blank(text) {
 		return fmt.Errorf("%s must not be empty", where)
+	}
+	if strings.ContainsFunc(*text, unicode.IsControl) {
+		return fmt.Errorf("%s must not hold a control character", where)
 	}
 	if count := utf8.RuneCountInString(*text); count > length {
 		return fmt.Errorf("%s has %d characters, at most %d", where, count, length)

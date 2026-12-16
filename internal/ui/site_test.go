@@ -13,6 +13,9 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 const fullSiteFile = `{
@@ -95,6 +98,15 @@ func TestParseSiteRefusals(t *testing.T) {
 		{"a page title of the wrong type", `{"page":{"title":["t"]}}`, "page.title has the wrong type"},
 		{"a long page title", `{"page":{"title":"` + strings.Repeat("é", 71) + `"}}`, "page.title has 71 characters, at most 70"},
 		{"a long page description", `{"page":{"description":"` + strings.Repeat("é", 201) + `"}}`, "page.description has 201 characters, at most 200"},
+		{"a null member", `{"page":null}`, "page must not be null"},
+		{"a null member of a member", `{"page":{"title":null,"description":"Archive"}}`, "page.title must not be null"},
+		{"a null notice", `{"notice":null}`, "notice must not be null"},
+		{"a null link", `{"footer":{"links":[null]}}`, "footer.links[0] must not be null"},
+		{"a member in another case", `{"Page":{"title":"First"}}`, `unknown member "Page"`},
+		{"a member of a member in another case", `{"page":{"title":"First","Title":"Last"}}`, `unknown member "Title"`},
+		{"a member of a link in another case", `{"footer":{"links":[{"Label":"l","url":"https://example.org"}]}}`, `unknown member "Label"`},
+		{"a NUL page title", `{"page":{"title":"\u0000"}}`, "page.title must not hold a control character"},
+		{"a page description of two lines", `{"page":{"description":"one\ntwo"}}`, "page.description must not hold a control character"},
 		{"a blank save message", `{"read_only":{"controls":"show","save_message":"  "}}`, "read_only.save_message must not be empty"},
 		{"empty controls", `{"read_only":{"controls":""}}`, `read_only.controls must be "hide" or "show"`},
 		{"a long notice label", `{"notice":{"text":"t","links":[{"label":"` + strings.Repeat("é", 21) + `","url":"https://example.org"}]}}`, "notice.links[0].label has 21 characters, at most 20"},
@@ -232,19 +244,14 @@ func TestIndexCarriesTheSitePage(t *testing.T) {
 		escaped     = "Read-only snapshot of nf-core&#39;s public test bucket: follow results folders to recorded Nextflow runs, work directories and failing tasks."
 	)
 	document := serve(&Site{Page: &SitePage{Title: new(title), Description: new(description)}})
+	assertPageMetadata(t, document, title, description)
 	for _, want := range []string{
-		"<title>" + title + "</title>",
-		`<meta property="og:title" content="` + title + `" />`,
 		`<meta name="description" content="` + escaped + `" />`,
 		`<meta property="og:description" content="` + escaped + `" />`,
-		`<meta property="og:site_name" content="Varve" />`,
 	} {
 		if strings.Count(document, want) != 1 {
 			t.Errorf("document does not hold %s once:\n%s", want, document)
 		}
-	}
-	if strings.Contains(document, "<title>Varve</title>") || strings.Contains(document, "A record of the folders") {
-		t.Errorf("document keeps Varve's own title or description:\n%s", document)
 	}
 
 	// Markup is text, in an element's text and in an attribute.
@@ -254,8 +261,59 @@ func TestIndexCarriesTheSitePage(t *testing.T) {
 		t.Errorf("title is not escaped:\n%s", document)
 	}
 	// A page without a description keeps Varve's own.
-	if strings.Count(document, `content="A record of the folders`) != 2 {
-		t.Errorf("description is not Varve's own:\n%s", document)
+	assertPageMetadata(t, document, `<b>"Tom" & 'Jerry'</b>`, varveDescription)
+}
+
+// varveDescription is the description of Varve's own document.
+const varveDescription = "A record of the folders and prefixes that matter: what they are, how big they are, and when that was last read."
+
+// assertPageMetadata parses document as a browser or a link preview does and
+// finds one title and one of each metadata element, whatever the order of
+// its attributes, holding title and description, and Varve as og:site_name.
+func assertPageMetadata(t *testing.T, document, title, description string) {
+	t.Helper()
+
+	root, err := html.Parse(strings.NewReader(document))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string][]string{}
+	for node := range root.Descendants() {
+		if node.Type != html.ElementNode {
+			continue
+		}
+		if node.DataAtom == atom.Title {
+			text := ""
+			if node.FirstChild != nil {
+				text = node.FirstChild.Data
+			}
+			found["title"] = append(found["title"], text)
+			continue
+		}
+		if node.DataAtom != atom.Meta {
+			continue
+		}
+		attributes := map[string]string{}
+		for _, attribute := range node.Attr {
+			attributes[attribute.Key] = attribute.Val
+		}
+		for _, key := range []string{"name", "property"} {
+			if attributes[key] != "" {
+				found[attributes[key]] = append(found[attributes[key]], attributes["content"])
+			}
+		}
+	}
+
+	for name, want := range map[string]string{
+		"title":          title,
+		"og:title":       title,
+		"description":    description,
+		"og:description": description,
+		"og:site_name":   "Varve",
+	} {
+		if got := found[name]; len(got) != 1 || got[0] != want {
+			t.Errorf("%s = %q, want one %q", name, got, want)
+		}
 	}
 }
 
