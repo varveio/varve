@@ -28,6 +28,10 @@ const (
 	siteFooterLabel  = 40
 	siteControlsHide = "hide"
 	siteControlsShow = "show"
+
+	// A link preview shows about this much of a title and a description.
+	sitePageTitle       = 70
+	sitePageDescription = 200
 )
 
 // Site is what the host of one instance says to its visitors: the content
@@ -36,6 +40,7 @@ const (
 type Site struct {
 	Notice *SiteNotice `json:"notice,omitempty"`
 	Footer *SiteFooter `json:"footer,omitempty"`
+	Page   *SitePage   `json:"page,omitempty"`
 	// ReadOnly is accepted only on a read-only server (Options.Validate).
 	ReadOnly *SiteReadOnly `json:"read_only,omitempty"`
 }
@@ -52,6 +57,14 @@ type SiteNotice struct {
 type SiteFooter struct {
 	Text  *string    `json:"text,omitempty"`
 	Links []SiteLink `json:"links,omitempty"`
+}
+
+// SitePage is what the document of every page says about the instance
+// (injectPage): the title and description a link preview shows. The
+// preview runs no script, so the server writes them.
+type SitePage struct {
+	Title       *string `json:"title,omitempty"`
+	Description *string `json:"description,omitempty"`
 }
 
 // SiteLink is a labeled https URL.
@@ -164,6 +177,17 @@ func (site *Site) validate() error {
 			return err
 		}
 	}
+	if page := site.Page; page != nil {
+		if page.Title == nil && page.Description == nil {
+			return errors.New("page must have a title or a description")
+		}
+		if err := validateText("page.title", page.Title, sitePageTitle); err != nil {
+			return err
+		}
+		if err := validateText("page.description", page.Description, sitePageDescription); err != nil {
+			return err
+		}
+	}
 	if readOnly := site.ReadOnly; readOnly != nil {
 		if controls := readOnly.Controls; controls != nil && *controls != siteControlsHide && *controls != siteControlsShow {
 			return fmt.Errorf("read_only.controls must be %q or %q", siteControlsHide, siteControlsShow)
@@ -171,6 +195,22 @@ func (site *Site) validate() error {
 		if blank(readOnly.SaveMessage) {
 			return errors.New("read_only.save_message must not be empty")
 		}
+	}
+
+	return nil
+}
+
+// validateText checks an optional text: given, it is not blank and has at
+// most length characters.
+func validateText(where string, text *string, length int) error {
+	if text == nil {
+		return nil
+	}
+	if blank(text) {
+		return fmt.Errorf("%s must not be empty", where)
+	}
+	if count := utf8.RuneCountInString(*text); count > length {
+		return fmt.Errorf("%s has %d characters, at most %d", where, count, length)
 	}
 
 	return nil

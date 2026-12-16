@@ -30,6 +30,12 @@ func TestEmbeddedBundleIsPresentWithoutSourceMaps(t *testing.T) {
 	if !bytes.Contains(index, []byte("<title>Varve</title>")) {
 		t.Fatalf("embedded index is not the built Varve UI: %q", index)
 	}
+	// The site file's page is written into these (injectPage).
+	for _, element := range pageElements {
+		if bytes.Count(index, []byte(element.open)) != 1 {
+			t.Fatalf("embedded index does not open %s once: %q", element.open, index)
+		}
+	}
 	if err := fs.WalkDir(assets, ".", func(name string, _ fs.DirEntry, err error) error {
 		if err == nil && path.Ext(name) == ".map" {
 			t.Fatalf("source map embedded: %s", name)

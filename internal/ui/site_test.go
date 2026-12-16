@@ -22,6 +22,7 @@ const fullSiteFile = `{
     "button": { "label": "Get it", "url": "https://example.org/get" }
   },
   "footer": { "text": "Hosted by Example.", "links": [ { "label": "Terms", "url": "https://example.org/terms?a=1#b" } ] },
+  "page": { "title": "Example archive · Varve", "description": "A public copy of example data." },
   "read_only": { "controls": "show", "save_message": "Nothing is kept here." }
 }`
 
@@ -38,6 +39,7 @@ func TestParseSiteAcceptsAFullFile(t *testing.T) {
 			Button: &SiteLink{Label: "Get it", URL: "https://example.org/get"},
 		},
 		Footer:   &SiteFooter{Text: new("Hosted by Example."), Links: []SiteLink{{Label: "Terms", URL: "https://example.org/terms?a=1#b"}}},
+		Page:     &SitePage{Title: new("Example archive · Varve"), Description: new("A public copy of example data.")},
 		ReadOnly: &SiteReadOnly{Controls: new(siteControlsShow), SaveMessage: new("Nothing is kept here.")},
 	}
 	if !reflect.DeepEqual(site, want) {
@@ -52,6 +54,8 @@ func TestParseSiteAcceptsEveryMemberAlone(t *testing.T) {
 		`{"notice":{"text":"t","links":[]}}`,
 		`{"footer":{"text":"Only text"}}`,
 		`{"footer":{"links":[{"label":"Only a link","url":"https://example.org"}]}}`,
+		`{"page":{"title":"Only a title"}}`,
+		`{"page":{"description":"Only a description"}}`,
 		`{"read_only":{}}`,
 		`{"read_only":{"controls":"hide","save_message":"kept for later"}}`,
 		`{"read_only":{"controls":"show"}}`,
@@ -85,6 +89,12 @@ func TestParseSiteRefusals(t *testing.T) {
 		{"four notice links", `{"notice":{"text":"t","links":[` + fourLinks + `]}}`, "notice.links has 4 links, at most 3"},
 		{"an empty footer", `{"footer":{}}`, "footer must have text or links"},
 		{"a blank footer text", `{"footer":{"text":" ","links":[{"label":"l","url":"https://example.org"}]}}`, "footer.text must not be empty"},
+		{"an empty page", `{"page":{}}`, "page must have a title or a description"},
+		{"a blank page title", `{"page":{"title":" "}}`, "page.title must not be empty"},
+		{"a blank page description", `{"page":{"title":"t","description":""}}`, "page.description must not be empty"},
+		{"a page title of the wrong type", `{"page":{"title":["t"]}}`, "page.title has the wrong type"},
+		{"a long page title", `{"page":{"title":"` + strings.Repeat("é", 71) + `"}}`, "page.title has 71 characters, at most 70"},
+		{"a long page description", `{"page":{"description":"` + strings.Repeat("é", 201) + `"}}`, "page.description has 201 characters, at most 200"},
 		{"a blank save message", `{"read_only":{"controls":"show","save_message":"  "}}`, "read_only.save_message must not be empty"},
 		{"empty controls", `{"read_only":{"controls":""}}`, `read_only.controls must be "hide" or "show"`},
 		{"a long notice label", `{"notice":{"text":"t","links":[{"label":"` + strings.Repeat("é", 21) + `","url":"https://example.org"}]}}`, "notice.links[0].label has 21 characters, at most 20"},
@@ -183,5 +193,85 @@ func TestConfigCarriesTheSite(t *testing.T) {
 	want := `{"auth_required":false,"site":{"notice":{"text":"Hello.","button":{"label":"Get it","url":"https://example.org/get"}},"read_only":{"controls":"show"}}}` + "\n"
 	if got := config(site); got != want {
 		t.Fatalf("config with a site =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestIndexCarriesTheSitePage serves the source document of the browser
+// (ui/index.html): a site file's page is written into its title and
+// description elements as text, and without one the document is served as
+// it always was.
+func TestIndexCarriesTheSitePage(t *testing.T) {
+	index, err := os.ReadFile(filepath.Join("..", "..", "ui", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve := func(site *Site) string {
+		t.Helper()
+		handler := newHandler(fstest.MapFS{"index.html": {Data: index}}, http.NotFoundHandler(), testHosts(), "", "", "", time.Now(), time.Now, false)
+		handler.site = site
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, newOriginRequest(http.MethodGet, testHost, "/s/archive", nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d", response.Code)
+		}
+		nonce := assertDocumentNonce(t, response)
+
+		return strings.Replace(response.Body.String(), nonce, cspNoncePlaceholder, 1)
+	}
+	served := strings.Replace(string(index), basePathPlaceholder, "", 1)
+
+	for _, site := range []*Site{nil, {Notice: &SiteNotice{Text: "A public copy."}}} {
+		if got := serve(site); got != served {
+			t.Fatalf("with %+v the document =\n%s\nwant\n%s", site, got, served)
+		}
+	}
+
+	const (
+		title       = "nf-core megatests · Varve"
+		description = "Read-only snapshot of nf-core's public test bucket: follow results folders to recorded Nextflow runs, work directories and failing tasks."
+		escaped     = "Read-only snapshot of nf-core&#39;s public test bucket: follow results folders to recorded Nextflow runs, work directories and failing tasks."
+	)
+	document := serve(&Site{Page: &SitePage{Title: new(title), Description: new(description)}})
+	for _, want := range []string{
+		"<title>" + title + "</title>",
+		`<meta property="og:title" content="` + title + `" />`,
+		`<meta name="description" content="` + escaped + `" />`,
+		`<meta property="og:description" content="` + escaped + `" />`,
+		`<meta property="og:site_name" content="Varve" />`,
+	} {
+		if strings.Count(document, want) != 1 {
+			t.Errorf("document does not hold %s once:\n%s", want, document)
+		}
+	}
+	if strings.Contains(document, "<title>Varve</title>") || strings.Contains(document, "A record of the folders") {
+		t.Errorf("document keeps Varve's own title or description:\n%s", document)
+	}
+
+	// Markup is text, in an element's text and in an attribute.
+	document = serve(&Site{Page: &SitePage{Title: new(`<b>"Tom" & 'Jerry'</b>`)}})
+	const markup = `&lt;b&gt;&#34;Tom&#34; &amp; &#39;Jerry&#39;&lt;/b&gt;`
+	if !strings.Contains(document, "<title>"+markup+"</title>") || !strings.Contains(document, `<meta property="og:title" content="`+markup+`" />`) {
+		t.Errorf("title is not escaped:\n%s", document)
+	}
+	// A page without a description keeps Varve's own.
+	if strings.Count(document, `content="A record of the folders`) != 2 {
+		t.Errorf("description is not Varve's own:\n%s", document)
+	}
+}
+
+func TestInjectPage(t *testing.T) {
+	page := &SitePage{Title: new("Archive"), Description: new("A copy.")}
+
+	// The stand-in for an unbuilt bundle has no og: elements.
+	got, err := injectPage([]byte(`<meta name="description" content="not built" /><title>Varve UI not built</title>`), page)
+	if want := `<meta name="description" content="A copy." /><title>Archive</title>`; err != nil || string(got) != want {
+		t.Fatalf("document = %q, %v; want %q", got, err, want)
+	}
+
+	if _, err := injectPage([]byte(`<title>a</title><title>b</title>`), page); err == nil {
+		t.Fatal("two titles accepted")
+	}
+	if _, err := injectPage([]byte(`<title>a`), page); err == nil {
+		t.Fatal("an unclosed title accepted")
 	}
 }
