@@ -135,3 +135,25 @@ func TestSiteFlagNamesItsValue(t *testing.T) {
 		t.Errorf("exit %d, started %v, stderr %q", exit, started, stderr)
 	}
 }
+
+// TestSiteFileMistakesAreUsageErrors refuses a site file whose page is
+// null, misspelled in case, repeated or holds a control character: exit 2, a message
+// that names the file and the member, and no server.
+func TestSiteFileMistakesAreUsageErrors(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_SITE", "")
+
+	for _, test := range []struct{ file, want string }{
+		{`{"page":null}`, "page must not be null"},
+		{`{"page":{"title":null,"description":"Archive"}}`, "page.title must not be null"},
+		{`{"Page":{"title":"First","Title":"Last"}}`, `unknown member "Page"`},
+		{`{"page":{"title":"X"},"page":{"description":"A"}}`, "page is given twice"},
+		{`{"page":{"title":"\u0000"}}`, "page.title must be one line without control characters"},
+	} {
+		path := writeSiteFile(t, test.file)
+		_, started, stderr, exit := runUIForSite(t, "--site", path)
+		if want := "error: site file " + path + ": " + test.want + "\n"; exit != exitUsage || started || !strings.HasPrefix(stderr, want) {
+			t.Errorf("%s: exit %d, started %v, stderr %q, want it to begin %q", test.file, exit, started, stderr, want)
+		}
+	}
+}

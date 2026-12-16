@@ -9,6 +9,8 @@ export type SiteLink = { label: string; url: string };
 export type Site = {
   notice?: { text: string; links?: SiteLink[]; button?: SiteLink };
   footer?: { text?: string; links?: SiteLink[] };
+  /** The server writes this into the document's title and description; the page does not read it. */
+  page?: { title?: string; description?: string };
   read_only?: { controls?: "hide" | "show"; save_message?: string };
 };
 

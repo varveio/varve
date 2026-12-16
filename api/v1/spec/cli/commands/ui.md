@@ -69,14 +69,18 @@ The file is one JSON object of at most 65,536 bytes. Every member is optional:
 | `notice.button` | one link, shown as a button where the page has no sidebar |
 | `footer.text` | text under every page |
 | `footer.links` | links under every page |
+| `page.title` | the title of every page, at most 70 characters |
+| `page.description` | the description of every page, at most 200 characters |
 | `read_only.controls` | `hide`, the default, or `show` |
 | `read_only.save_message` | text that explains a refused edit, in place of the browser's own |
 
-A link is an object with two members, both required: `label`, its text, and `url`. A label has at most 20 characters in `notice.links`, 24 in `notice.button` and 40 in `footer.links`. Two rules hold for a `url`: its scheme is `https`, and it names a host, with a port of at most 65535 when it gives one. A `footer` has text, links or both. An empty list is the same as none.
+A link is an object with two members, both required: `label`, its text, and `url`. A label has at most 20 characters in `notice.links`, 24 in `notice.button` and 40 in `footer.links`. Two rules hold for a `url`: its scheme is `https`, and it names a host, with a port of at most 65535 when it gives one. A `footer` has text, links or both, and a `page` a title, a description or both. `page`, `title` and `description` are spelled as listed, case included, each given once and never `null`. A title or description is one line, with no control character and no U+2028 or U+2029 separator. An empty list is the same as none.
 
-Varve reads the file once, when it starts. A mistake in it is a usage error, exit 2: a file that cannot be read, is too long or is not one JSON object, a member not listed here, a member of the wrong type, blank text, a label that is too long, a `url` that breaks a rule, a fourth notice link, or another value of `controls`. The message names the file and, for a member at fault, the member. A `read_only` member on a server started without --read-only is the same mistake, and its message names the member and the flag. No record is opened and no address is bound.
+Varve reads the file once, when it starts. A mistake in it is a usage error, exit 2: a file that cannot be read, is too long or is not one JSON object, a member not listed here, a member of the wrong type, a `page` member that breaks its rules, blank text, a label, title or description that is too long, a title or description of more than one line, a `url` that breaks a rule, a fourth notice link, or another value of `controls`. The message names the file and, for a member at fault, the member. A `read_only` member on a server started without --read-only is the same mistake, and its message names the member and the flag. No record is opened and no address is bound.
 
 The browser reads the content as the `site` member of `GET /ui/config`, which needs no session: the file must hold nothing private. It shows text as text and a link as a link, never as markup.
+
+Varve writes `page` into the HTML document it serves for every page, as text: `title` in its `<title>` and `og:title` meta element, `description` in its `description` and `og:description` meta elements. A link preview reads them there, since it runs no script. Where `page` gives no title or no description, the document keeps Varve's own, and `og:site_name` stays `Varve`. Once the page's script runs, the browser names each page itself.
 
 `read_only` says what the browser of a read-only server offers. Such a server refuses every write, whatever the file says:
 

@@ -71,7 +71,7 @@ func (a *app) newUICommand(run func(context.Context, io.Writer, ui.Options, bool
 	command.Flags().StringVar(&uiOptions.BasePath, "base-path", "", "serve the UI under this /PREFIX, for a proxy that passes the path through")
 	command.Flags().BoolVar(&uiOptions.NoOpen, "no-open", false, "print the launch URL without opening a browser")
 	command.Flags().BoolVar(&uiOptions.ReadOnly, "read-only", false, "serve the local record read-only")
-	stringFlag(command, &siteFile, "site", "", "FILE", "read the notice, the footer and the read-only presentation from this JSON file")
+	stringFlag(command, &siteFile, "site", "", "FILE", "read the notice, the footer, the page title and description, and the read-only presentation from this JSON file")
 	command.Flags().BoolVar(&uiOptions.NoAuth, "insecure-no-auth", false, "disable UI launch and session authentication")
 
 	return command

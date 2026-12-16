@@ -11,6 +11,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"mime"
@@ -992,6 +994,14 @@ func (handler *handler) serveIndex(response http.ResponseWriter, request *http.R
 		http.Error(response, "internal server error", http.StatusInternalServerError)
 		return
 	}
+	if handler.site != nil {
+		// Last, so that no text of the site file is read as a placeholder.
+		rendered, err = injectPage(rendered, handler.site.Page)
+		if err != nil {
+			http.Error(response, "internal server error", http.StatusInternalServerError)
+			return
+		}
+	}
 
 	setSecurityHeaders(response.Header(), nonce)
 	response.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -1031,6 +1041,54 @@ func injectBasePath(document []byte, basePath string) ([]byte, error) {
 	document = bytes.Replace(document, placeholder, []byte(basePath), 1)
 
 	return bytes.ReplaceAll(document, []byte(relativeReference), []byte(`="`+basePath+"/")), nil
+}
+
+// pageElements are the elements of the built document (ui/index.html) that
+// say what the page is, each opened as the document spells it and closed at
+// the end of its text. injectPage rewrites that text.
+var pageElements = []struct {
+	open, close string
+	description bool
+}{
+	{open: "<title>", close: "</title>"},
+	{open: `<meta property="og:title" content="`, close: `"`},
+	{open: `<meta name="description" content="`, close: `"`, description: true},
+	{open: `<meta property="og:description" content="`, close: `"`, description: true},
+}
+
+// injectPage writes the site file's page title into the document's title
+// and og:title, and its description into its description and
+// og:description, escaped as text. Without a page, or for a text the page
+// does not give, the document keeps its own. An element the document lacks,
+// as the stand-in for an unbuilt bundle lacks og:title, is left out; one it
+// has twice is an error.
+func injectPage(document []byte, page *SitePage) ([]byte, error) {
+	if page == nil {
+		return document, nil
+	}
+
+	for _, element := range pageElements {
+		text := page.Title
+		if element.description {
+			text = page.Description
+		}
+		open := []byte(element.open)
+		if text == nil || !bytes.Contains(document, open) {
+			continue
+		}
+		if bytes.Count(document, open) != 1 {
+			return nil, fmt.Errorf("HTML document has more than one %s", element.open)
+		}
+
+		start := bytes.Index(document, open) + len(open)
+		length := bytes.Index(document[start:], []byte(element.close))
+		if length < 0 {
+			return nil, fmt.Errorf("HTML document does not close %s", element.open)
+		}
+		document = slices.Concat(document[:start], []byte(html.EscapeString(*text)), document[start+length:])
+	}
+
+	return document, nil
 }
 
 // The first segments of the app's own addresses, each named here only.

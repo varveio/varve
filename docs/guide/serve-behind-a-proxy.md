@@ -36,13 +36,18 @@ cat > site.json <<'JSON'
     "text": "Hosted by Example Lab.",
     "links": [ { "label": "Terms", "url": "https://example.org/terms" } ]
   },
+  "page": {
+    "title": "Example archive · Varve",
+    "description": "A public, read-only copy of the example archive."
+  },
   "read_only": { "controls": "show" }
 }
 JSON
 )
 ```
 
-You can leave out `notice`, `footer` or `read_only`.
+You can leave out `notice`, `footer`, `page` or `read_only`.
+`page` gives the title and description a shared link's preview shows.
 `read_only.save_message` gives your own sentence for an edit that was refused.
 Visitors read the file's content before they sign in, so put nothing private in it.
 With `"controls": "show"`, visitors see the controls that edit the record:

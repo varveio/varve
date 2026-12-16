@@ -87,10 +87,11 @@ site file's own text and links.
 ### The site file
 
 `varve ui --site FILE` reads a small JSON file from whoever hosts the
-instance. It holds a notice for the top of every page and a footer for
-the bottom, as plain text and `https://` links. Varve never treats
-them as markup. The page reads the file's content before anyone signs
-in, so put nothing private in it.
+instance. It holds a notice for the top of every page, a footer for
+the bottom, and a title and description for link previews, as plain
+text and `https://` links. Varve never treats them as markup. The page
+reads the file's content before anyone signs in, so put nothing
+private in it.
 
 On a read-only server the file can set `read_only.controls` to `show`.
 The browser then shows the edits of the record as an install of your

@@ -13,8 +13,10 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -28,6 +30,10 @@ const (
 	siteFooterLabel  = 40
 	siteControlsHide = "hide"
 	siteControlsShow = "show"
+
+	// A link preview shows about this much of a title and a description.
+	sitePageTitle       = 70
+	sitePageDescription = 200
 )
 
 // Site is what the host of one instance says to its visitors: the content
@@ -36,6 +42,7 @@ const (
 type Site struct {
 	Notice *SiteNotice `json:"notice,omitempty"`
 	Footer *SiteFooter `json:"footer,omitempty"`
+	Page   *SitePage   `json:"page,omitempty"`
 	// ReadOnly is accepted only on a read-only server (Options.Validate).
 	ReadOnly *SiteReadOnly `json:"read_only,omitempty"`
 }
@@ -52,6 +59,14 @@ type SiteNotice struct {
 type SiteFooter struct {
 	Text  *string    `json:"text,omitempty"`
 	Links []SiteLink `json:"links,omitempty"`
+}
+
+// SitePage is what the document of every page says about the instance
+// (injectPage): the title and description a link preview shows. The
+// preview runs no script, so the server writes them.
+type SitePage struct {
+	Title       *string `json:"title,omitempty"`
+	Description *string `json:"description,omitempty"`
 }
 
 // SiteLink is a labeled https URL.
@@ -97,7 +112,11 @@ func LoadSite(path string) (*Site, error) {
 // checks it.
 func parseSite(data []byte) (*Site, error) {
 	// Editors on Windows begin a file with a byte order mark.
-	decoder := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))))
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	if err := checkPage(data); err != nil {
+		return nil, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 
 	var site *Site
@@ -109,6 +128,72 @@ func parseSite(data []byte) (*Site, error) {
 	}
 
 	return site, site.validate()
+}
+
+// checkPage holds the page member to rules the decoder into Site does not
+// keep: it matches a member's name in any case, reads null as absent, and
+// takes the last of a repeated member. Each of page, page.title and
+// page.description is spelled exactly, given once and not null. checkPage
+// judges no other member, and leaves a file that is not a JSON object, and
+// a member of the wrong type, to the decoder.
+func checkPage(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	seen := false
+	return eachMember(decoder, func(name string, value json.RawMessage) error {
+		if !strings.EqualFold(name, "page") {
+			return nil
+		}
+		if err := checkMember("", name, value, []string{"page"}, &seen); err != nil {
+			return err
+		}
+
+		var title, description bool
+		return eachMember(json.NewDecoder(bytes.NewReader(value)), func(name string, value json.RawMessage) error {
+			member := &title
+			if strings.EqualFold(name, "description") {
+				member = &description
+			}
+
+			return checkMember("page.", name, value, []string{"title", "description"}, member)
+		})
+	})
+}
+
+// checkMember refuses a member that is not one of names as spelled, that
+// seen says was given before, or that is null.
+func checkMember(where, name string, value json.RawMessage, names []string, seen *bool) error {
+	switch {
+	case !slices.Contains(names, name):
+		return fmt.Errorf("unknown member %q", where+name)
+	case *seen:
+		return fmt.Errorf("%s%s is given twice", where, name)
+	case string(value) == "null":
+		return fmt.Errorf("%s%s must not be null", where, name)
+	}
+	*seen = true
+
+	return nil
+}
+
+// eachMember calls visit with each member of the JSON object decoder reads,
+// in order. It stops without an error where the input is not an object.
+func eachMember(decoder *json.Decoder, visit func(name string, value json.RawMessage) error) error {
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return nil
+	}
+	for decoder.More() {
+		token, err := decoder.Token()
+		name, isName := token.(string)
+		var value json.RawMessage
+		if err != nil || !isName || decoder.Decode(&value) != nil {
+			return nil
+		}
+		if err := visit(name, value); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // siteDecodeError says a decoding error in the words of the file, without
@@ -164,6 +249,17 @@ func (site *Site) validate() error {
 			return err
 		}
 	}
+	if page := site.Page; page != nil {
+		if page.Title == nil && page.Description == nil {
+			return errors.New("page must have a title or a description")
+		}
+		if err := validateText("page.title", page.Title, sitePageTitle); err != nil {
+			return err
+		}
+		if err := validateText("page.description", page.Description, sitePageDescription); err != nil {
+			return err
+		}
+	}
 	if readOnly := site.ReadOnly; readOnly != nil {
 		if controls := readOnly.Controls; controls != nil && *controls != siteControlsHide && *controls != siteControlsShow {
 			return fmt.Errorf("read_only.controls must be %q or %q", siteControlsHide, siteControlsShow)
@@ -174,6 +270,33 @@ func (site *Site) validate() error {
 	}
 
 	return nil
+}
+
+// validateText checks an optional text of the page: given, it is not
+// blank, is one line without control characters (breaksLine), and has at
+// most length characters.
+func validateText(where string, text *string, length int) error {
+	if text == nil {
+		return nil
+	}
+	if blank(text) {
+		return fmt.Errorf("%s must not be empty", where)
+	}
+	if strings.ContainsFunc(*text, breaksLine) {
+		return fmt.Errorf("%s must be one line without control characters", where)
+	}
+	if count := utf8.RuneCountInString(*text); count > length {
+		return fmt.Errorf("%s has %d characters, at most %d", where, count, length)
+	}
+
+	return nil
+}
+
+// breaksLine reports a character a page's title or description must not
+// hold: a control character, which the HTML document cannot carry (NUL) or
+// a title does not show (a line feed), or a line or paragraph separator.
+func breaksLine(character rune) bool {
+	return unicode.IsControl(character) || character == '\u2028' || character == '\u2029'
 }
 
 func validateLinks(where string, links []SiteLink, labelLength int) error {

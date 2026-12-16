@@ -134,3 +134,30 @@ func TestEmbeddedBundleIsServedUnderABasePath(t *testing.T) {
 		}
 	}
 }
+
+// TestEmbeddedBundleCarriesTheSitePage serves the built bundle with and
+// without a site file's page: the served document, parsed as a link preview
+// parses it, has one title and one of each metadata element, and they hold
+// the page's text or Varve's own.
+func TestEmbeddedBundleCarriesTheSitePage(t *testing.T) {
+	assets, err := embeddedAssets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve := func(site *Site) string {
+		t.Helper()
+		handler := newHandler(assets, http.NotFoundHandler(), testHosts(), "", "", "", time.Now(), time.Now, false)
+		handler.site = site
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, newOriginRequest(http.MethodGet, testHost, "/s/archive", nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d", response.Code)
+		}
+
+		return response.Body.String()
+	}
+
+	assertPageMetadata(t, serve(nil), "Varve", varveDescription)
+	page := &SitePage{Title: new("Harbor lab archive · Varve"), Description: new("A snapshot of the harbor lab's archive bucket.")}
+	assertPageMetadata(t, serve(&Site{Page: page}), *page.Title, *page.Description)
+}
