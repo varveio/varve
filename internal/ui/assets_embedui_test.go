@@ -158,6 +158,6 @@ func TestEmbeddedBundleCarriesTheSitePage(t *testing.T) {
 	}
 
 	assertPageMetadata(t, serve(nil), "Varve", varveDescription)
-	page := &SitePage{Title: new("nf-core megatests · Varve"), Description: new("A snapshot of nf-core's test bucket.")}
+	page := &SitePage{Title: new("Harbor lab archive · Varve"), Description: new("A snapshot of the harbor lab's archive bucket.")}
 	assertPageMetadata(t, serve(&Site{Page: page}), *page.Title, *page.Description)
 }

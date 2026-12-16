@@ -251,9 +251,9 @@ func TestIndexCarriesTheSitePage(t *testing.T) {
 	}
 
 	const (
-		title       = "nf-core megatests · Varve"
-		description = "Read-only snapshot of nf-core's public test bucket: follow results folders to recorded Nextflow runs, work directories and failing tasks."
-		escaped     = "Read-only snapshot of nf-core&#39;s public test bucket: follow results folders to recorded Nextflow runs, work directories and failing tasks."
+		title       = "Harbor lab archive · Varve"
+		description = "Read-only snapshot of the harbor lab's archive bucket: follow results folders to recorded runs, work directories and failing tasks."
+		escaped     = "Read-only snapshot of the harbor lab&#39;s archive bucket: follow results folders to recorded runs, work directories and failing tasks."
 	)
 	document := serve(&Site{Page: &SitePage{Title: new(title), Description: new(description)}})
 	assertPageMetadata(t, document, title, description)
