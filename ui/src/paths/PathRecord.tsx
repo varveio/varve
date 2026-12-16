@@ -2,7 +2,7 @@ import { vocabulary } from "../api/vocabulary.gen";
 import { Check, Copy, CornerLeftUp } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { pathKeys } from "../api/v1/paths";
-import { useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import { absoluteAddress } from "../basePath";
 import { ValueLink } from "../attributes/AttributeValue";
 import { formatAttribute, middle, useLinkResolver } from "../attributes/format";
@@ -16,6 +16,7 @@ import type { RecordSearch } from "../navigation";
 import { isReservedKey } from "../record/keyOrder";
 import { tagField, valuesTerm } from "../record/query";
 import type { BucketProvider, Filesystem } from "../storage/machines";
+import { FactsLine } from "../location/FactsLine";
 import { FilesystemsBelowLine } from "../storage/NestedFilesystems";
 import { retentionCommand, RetentionValue } from "../storage/InventoryRetentionNote";
 import { storageLabel } from "../storage/storageLabels";
@@ -27,7 +28,7 @@ import { type EditSwitch, useEditSwitch } from "./MetadataForm";
 import { lengthLabel, ON_DISK } from "./metrics";
 import { Detail, observationFacts, RefreshDetails } from "./Observation";
 import { useOfferAddTag } from "./addTag";
-import { attributeLead, GROUP_FOLD, GROUP_LEAD, isCategorical, isLong, namespace, prefixRows, recordRows, type RecordRows, tagLead } from "./recordRows";
+import { bylineKeys, foldLayout, isCategorical, isLong, keyPrefix, recordLayout, shortKey, tagLayout, type RecordLayout } from "./recordRows";
 import { ExactTime, RelativeTime } from "./RelativeTime";
 import { TagsEditor, tagsSave } from "./TagsField";
 
@@ -76,11 +77,11 @@ type RecordExtras = {
 /**
  * PathRecord draws a registered path's record, in a list's card and on the path's own page: its
  * description and its figures (in a card; a page says both under its title), when it was
- * registered, its tags, its attributes, and Refresh details. Values read as
- * text and links; each part the person may edit has one Edit control that swaps it for its
- * editor. On a page (`layout` "page") the tags are chips, the inherited ones dashed with their
- * source named under them, and the attributes are grouped by key prefix, a long group folded
- * behind "+ N more"; a card shows rows, and everything.
+ * registered, its tags, its attributes, and Refresh details. Tags and attributes follow one
+ * layout (recordLayout) in both: tags as chips, attributes as rows. Values read as text and
+ * links; each part the person may edit has one Edit control that swaps it for its editor. A card
+ * opens with the storage's chosen attributes as the page's header does (FactsLine) and shows
+ * everything; a page folds a long attribute section behind "Show N more".
  */
 export function PathRecord({ canEdit, detailsID, extras, filesystems, layout, offersAdd = false, path, row, storage }: {
   /** canEdit lets the person edit the description, the tags and the attributes (useCanEdit). */
@@ -102,15 +103,16 @@ export function PathRecord({ canEdit, detailsID, extras, filesystems, layout, of
   const recorded = Boolean(row.description) || [...Object.keys(tags), ...Object.keys(attributes)].some((key) => !isReservedKey(key));
 
   return <>
-    {/* A page says the path's description under its title and its figures in its header line. */}
-    {layout === "card" && (row.description || canEdit) && <DescriptionField canEdit={canEdit} description={row.description} heading path={path} storageID={storage.id} />}
+    {/* A page says the path's chosen attributes, its description and its figures in its header. */}
+    {layout === "card" && <FactsLine attributes={attributes} storageID={storage.id} />}
+    {layout === "card" && (row.description || canEdit) && <DescriptionField byline={<DescriptionByline attributes={attributes} />} canEdit={canEdit} description={row.description} heading path={path} storageID={storage.id} />}
     {/* A page's Registered card says when the path was registered in its head. */}
     {layout === "card" && <RecordFacts figures kind={storage.kind} row={row} />}
     {!recorded && !canEdit
       ? <p className="secondary">Nothing is recorded about this path beyond its figures.</p>
       : <>
-        <TagsPart canEdit={canEdit} entryNote={storage.kind === "filesystem" && <FilesystemsBelowLine filesystems={filesystems} path={path} storageID={storage.id} />} layout={layout} offersAdd={offersAdd} path={path} storage={storage} tags={tags} />
-        <AttributesPart attributes={attributes} canEdit={canEdit} layout={layout} path={path} storage={storage} />
+        <TagsPart canEdit={canEdit} entryNote={storage.kind === "filesystem" && <FilesystemsBelowLine filesystems={filesystems} path={path} storageID={storage.id} />} offersAdd={offersAdd} path={path} storage={storage} tags={tags} />
+        <AttributesPart attributes={attributes} canEdit={canEdit} described={Boolean(row.description)} layout={layout} path={path} storage={storage} />
       </>}
     <RefreshDetails id={detailsID} row={row}>
       <Detail label="Storage" value={<>{storage.name} <span className="secondary">· {storageLabel(storage.kind, storage.provider)}{storage.machine && ` on ${storage.machine}`}</span></>} />
@@ -122,6 +124,20 @@ export function PathRecord({ canEdit, detailsID, extras, filesystems, layout, of
       {extras?.stableHref && <Detail label="Stable link" value={<StableLink href={extras.stableHref} />} />}
     </RefreshDetails>
   </>;
+}
+
+/**
+ * DescriptionByline says where a path's description came from, by its `description.` attributes
+ * (bylineKeys): "Description from VALUE" for `description.source`, then each other one by its
+ * short key and value. Its hover names the whole keys. With none of them it is nothing.
+ */
+export function DescriptionByline({ attributes }: { attributes?: Record<string, unknown> | null }) {
+  const keys = bylineKeys(attributes ?? {}, true);
+  if (keys.length === 0) return null;
+
+  const value = (key: string) => formatAttribute(key, attributes![key]).text;
+  const parts = keys.map((key) => key === "description.source" ? `from ${value(key)}` : `${shortKey(key)} ${value(key)}`);
+  return <p className="description-byline" title={keys.map((key) => `${key}: ${value(key)}`).join("\n")}>Description {parts.join(" · ")}</p>;
 }
 
 /** RecordFacts are a path's figures from its last refresh, unless `figures` is false, and when it was registered. */
@@ -147,100 +163,89 @@ function RecordFacts({ figures, kind, row }: { figures: boolean; kind: PathStora
  * ShownRow is one row of a record section: its key, its value as the reader sees it (`content`),
  * that value's text, which says whether it is long, and what its copy button copies.
  */
-type ShownRow = { key: string; content: ReactNode; copy: string; mono?: boolean; note?: ReactNode; shortened?: boolean; text: string };
+type ShownRow = { key: string; content: ReactNode; copy: string; mono?: boolean; shortened?: boolean; text: string };
+
+/** TagRow is one of a path's effective tags, and the path it is inherited from, or null for its own. */
+type TagRow = { key: string; value: string; source: string | null };
 
 /**
- * TagsPart is a path's effective tags: each value a link to the paths with the same value across
- * the storage, an inherited one marked by an icon on its row and its source named once above.
- * The storage's featured keys lead. Without `canEdit` it is read only; with nothing to show it
- * offers "+ Add tag".
+ * TagsPart is a path's effective tags as chips, laid out by recordLayout: the path's own, then
+ * under one caption for each path they come from, the inherited ones, dashed. Each chip is a link
+ * to the storage's registered paths with the same value. Without `canEdit` it is read only; with
+ * nothing to show it offers "+ Add tag".
  */
-export function TagsPart({ canEdit, entryNote, layout, offersAdd = false, path, storage, tags }: {
+export function TagsPart({ canEdit, entryNote, offersAdd = false, path, storage, tags }: {
   canEdit: boolean;
   /** entryNote shows under the editor, and never at rest. */
   entryNote?: ReactNode;
-  layout: "card" | "page";
   offersAdd?: boolean;
   path: string;
   storage: PathStorage;
   tags: Tags;
 }) {
   const queryClient = useQueryClient();
+  const headingID = useId();
   const { featuredTags } = useStorageDisplay(storage.id);
   const edit = useEditSwitch(canEdit, [...pathKeys.path(storage.id, path), "tags"]);
   useOfferAddTag(offersAdd && canEdit ? edit.open : undefined);
-  const shown: (ShownRow & { source: string | null })[] = Object.entries(tags).filter(([key]) => !isReservedKey(key)).map(([key, tag]) => ({
-    key,
-    content: <LocationLink aria-label={valueFilter(storage, key, tag.value).hint} className="record-filter" href={valueFilter(storage, key, tag.value).href} title={valueFilter(storage, key, tag.value).hint}>{breakable(tag.value)}</LocationLink>,
-    copy: tag.value,
-    note: tag.inherited_from !== null && <InheritedMark source={tag.inherited_from} />,
-    source: tag.inherited_from,
-    text: tag.value,
-  }));
-
-  const editor = (close: () => void) => <>
-    <TagsEditor effective={tags} onClose={close} write={tagsSave(queryClient, storage.id, path)} />
-    {entryNote}
-  </>;
-  // A page's chips say where an inherited tag comes from in their own hover, so no legend stands under them.
-  if (layout === "page") return <TagChips edit={edit} editor={editor} featured={featuredTags} storage={storage} tags={tags} />;
-
-  return <RecordSection
-    edit={edit}
-    editor={editor}
-    layout={layout}
-    legend={<InheritedLegend rows={shown} storage={storage} />}
-    noun="tag"
-    rows={recordRows(shown, tagLead(featuredTags, tags))}
-    title="Tags"
-  />;
-}
-
-/**
- * TagChips is a page's tags as chips: the keys the storage features first, then the tags set on
- * the path, then the inherited ones, dashed and ending in the inherited mark, each a link to the
- * registered paths with the same value; its hover names where an inherited one comes from.
- */
-function TagChips({ edit, editor, featured, storage, tags }: {
-  edit: EditSwitch;
-  editor(close: () => void): ReactNode;
-  featured: string[];
-  storage: PathStorage;
-  tags: Tags;
-}) {
-  const headingID = useId();
-  const keys = Object.keys(tags).filter((key) => !isReservedKey(key));
-  const rank = (key: string) => tags[key].inherited_from !== null ? 2 : featured.includes(key) ? 0 : 1;
-  const ordered = [...keys].sort((left, right) => rank(left) - rank(right) || (rank(left) === 0 ? featured.indexOf(left) - featured.indexOf(right) : 0));
+  const shown = tagLayout(Object.entries(tags).map(([key, tag]): TagRow => ({ key, value: tag.value, source: tag.inherited_from })), featuredTags);
 
   return <section aria-labelledby={headingID} className="record-section" data-reveal data-section="tags">
     <div className="record-section-head">
-      <h3 id={headingID}>Tags{keys.length > 0 && <> <span className="record-tally">{keys.length.toLocaleString()}</span></>}</h3>
-      {keys.length > 0 && edit.edit("Edit tags")}
+      <h3 id={headingID}>Tags{shown.total > 0 && <> <span className="record-tally">{shown.total.toLocaleString()}</span></>}</h3>
+      {shown.total > 0 && edit.edit("Edit tags")}
     </div>
-    {edit.editing ? editor(edit.close) : keys.length === 0 ? edit.canEdit ? edit.add("+ Add tag") : <p className="secondary">No tags.</p> : <>
-      <ul aria-label="Tags" className="record-chips">
-        {ordered.map((key) => {
-          const tag = tags[key];
-          const inherited = tag.inherited_from !== null;
-          return <li key={key}>
-            <LocationLink aria-label={`${valueFilter(storage, key, tag.value).hint}${inherited ? `. ${inheritedWords(tag.inherited_from!)}` : ""}`} className={cn("tag-chip", inherited && "inherited")} href={valueFilter(storage, key, tag.value).href} title={`${valueFilter(storage, key, tag.value).hint}${inherited ? `. ${inheritedWords(tag.inherited_from!)}` : ""}`}>
-              <span className="tag-content"><span className="tag-key">{key}</span><span className="tag-value">{tag.value}</span>{inherited && <><CornerLeftUp aria-hidden className="record-chip-mark" /><span className="visually-hidden">{inheritedWords(tag.inherited_from!)}</span></>}</span>
-            </LocationLink>
-          </li>;
-        })}
-      </ul>
-    </>}
+    {edit.editing
+      ? <>
+        <TagsEditor effective={tags} onClose={edit.close} order={featuredTags} write={tagsSave(queryClient, storage.id, path)} />
+        {entryNote}
+      </>
+      : shown.total === 0 ? edit.canEdit ? edit.add("+ Add tag") : <p className="secondary">No tags.</p>
+      : <div className="record-tags">
+        {shown.blocks.map((block) => <Fragment key={block.source === null ? "own" : `from ${block.source}`}>
+          {block.source !== null && <InheritedCaption source={block.source} storage={storage} />}
+          {(shown.flat ? [{ prefix: undefined, rows: block.groups.flatMap((group) => group.rows) }] : block.groups).map((group) => <ul
+            aria-label={`${block.source === null ? "Tags" : inheritedWords(block.source)}${group.prefix === undefined ? "" : `: ${group.prefix}.`}`}
+            className="record-chips"
+            key={group.prefix ?? ""}
+          >
+            {group.prefix !== undefined && <li aria-hidden className="record-chip-prefix"><code>{group.prefix}.</code></li>}
+            {group.rows.map((tag) => <li key={tag.key}><TagChip label={shown.flat ? <WholeKey value={tag.key} /> : shortKey(tag.key)} storage={storage} tag={tag} /></li>)}
+          </ul>)}
+        </Fragment>)}
+      </div>}
   </section>;
 }
 
+/** TagChip is one tag: its key as its group shows it, and its value, a link to the registered paths with the same value. */
+function TagChip({ label, storage, tag }: { label: ReactNode; storage: PathStorage; tag: TagRow }) {
+  const filter = valueFilter(storage, tag.key, tag.value);
+  const name = tag.source === null ? filter.hint : `${filter.hint}. ${inheritedWords(tag.source)}`;
+
+  return <LocationLink aria-label={name} className={cn("tag-chip", tag.source !== null && "inherited")} href={filter.href} title={name}>
+    <span className="tag-content"><span className="tag-key">{label}</span><span className="tag-value">{tag.value}</span>{tag.source !== null && <CornerLeftUp aria-hidden className="record-chip-mark" />}</span>
+  </LocationLink>;
+}
+
+/** InheritedCaption names the path a block of inherited tags comes from, with a link to it. */
+function InheritedCaption({ source, storage }: { source: string; storage: PathStorage }) {
+  return <p className="record-source">
+    <CornerLeftUp aria-hidden />
+    <span>Inherited from <LocationLink href={storage.href(source)} title={source || storage.name}>{source ? middle(locationName(source, storage.name), 32) : "the root"}</LocationLink></span>
+  </p>;
+}
+
 /**
- * AttributesPart is a path's own attributes, each shown by its key's unit, the storage's header
- * attributes leading; with none and no edit rights it is left out.
+ * AttributesPart is a path's own attributes, each shown by its key's unit and laid out by
+ * recordLayout, the storage's header attributes first in their group. Where the path has a
+ * description, its `description.` attributes are that description's byline and not rows here.
+ * With none and no edit rights it is left out.
  */
-function AttributesPart({ attributes, canEdit, layout, path, storage }: {
+function AttributesPart({ attributes, canEdit, described, layout, path, storage }: {
   attributes: Record<string, unknown>;
   canEdit: boolean;
+  /** described says the path has a description, which its byline goes under. */
+  described: boolean;
   layout: "card" | "page";
   path: string;
   storage: PathStorage;
@@ -248,7 +253,8 @@ function AttributesPart({ attributes, canEdit, layout, path, storage }: {
   const { headerAttributes } = useStorageDisplay(storage.id);
   const edit = useEditSwitch(canEdit, [...pathKeys.path(storage.id, path), "attributes"]);
   const links = useLinkResolver(storage.id);
-  const shown: ShownRow[] = Object.entries(attributes).map(([key, value]) => {
+  const byline = new Set(bylineKeys(attributes, described));
+  const shown: ShownRow[] = Object.entries(attributes).filter(([key]) => !byline.has(key)).map(([key, value]) => {
     const formatted = formatAttribute(key, value, links);
     // A link shortened in its middle is shortened again to fit a page's column on one line.
     const shortened = formatted.text.includes("…") && Boolean(formatted.href);
@@ -259,7 +265,7 @@ function AttributesPart({ attributes, canEdit, layout, path, storage }: {
     const filter = categorical ? valueFilter(storage, `@${key}`, value) : undefined;
     return {
       key,
-      content: formatted.href ? <ValueLink value={{ ...formatted, text, title: `Open ${formatted.title ?? formatted.text}${formatted.external ? " in a new tab" : ""}` }} />
+      content: formatted.href ? <ValueLink value={{ ...formatted, text, title: `Open ${formatted.title ?? formatted.text}${formatted.external ? " in a new tab" : ""}` }}>{breakable(text)}</ValueLink>
         : filter ? <LocationLink aria-label={filter.hint} className="record-filter" href={filter.href} title={filter.hint}>{breakable(formatted.text)}</LocationLink>
         : <span title={formatted.title}>{breakable(formatted.text)}</span>,
       shortened,
@@ -268,8 +274,7 @@ function AttributesPart({ attributes, canEdit, layout, path, storage }: {
       text: formatted.text,
     };
   });
-  const lead = attributeLead(headerAttributes, attributes);
-  const rows = layout === "page" ? prefixRows(shown, lead) : recordRows(shown, lead);
+  const rows = recordLayout(shown, headerAttributes ?? []);
   if (rows.total === 0 && !canEdit) return null;
 
   return <RecordSection
@@ -283,88 +288,84 @@ function AttributesPart({ attributes, canEdit, layout, path, storage }: {
 }
 
 /**
- * RecordSection is one titled section of a record: one `dl` of the lead rows and the loose rows,
- * then each namespace's group, its own `dl` under its heading. On a page a section of more than
- * FLAT_ROWS rows shows its lead rows and a button that opens the rest in place. Where the person
- * may edit it, one Edit (or, while empty, "+ Add") swaps the rows for `editor`.
+ * RecordSection is one titled section of a record, laid out by recordLayout: a flat section is one
+ * `dl` of whole keys; otherwise the keys with no dot are one `dl` and each prefix's group its own,
+ * under its heading. A row sits beside its key, in one key column for its group as wide as its
+ * longest key; a row whose value or key is long (isLong) stacks alone, key over value, in the
+ * group's order. On a page a section of
+ * more than FOLD_ABOVE rows shows its first FOLD_SHOWS and a button that says how many more and
+ * of which prefixes, which opens the rest in place. Where the person may edit it, one Edit (or,
+ * while empty, "+ Add") swaps the rows for `editor`.
  */
-function RecordSection({ edit, editor, layout, legend, noun, rows, title }: {
+function RecordSection({ edit, editor, layout, noun, rows, title }: {
   edit: EditSwitch;
   editor(close: () => void): ReactNode;
   layout: "card" | "page";
-  legend?: ReactNode;
-  noun: "attribute" | "tag";
-  rows: RecordRows<ShownRow>;
+  noun: "attribute";
+  rows: RecordLayout<ShownRow>;
   title: string;
 }) {
   const headingID = useId();
-  const row = (item: ShownRow, label: ReactNode, labelText: string) => <RecordRow key={item.key} label={label} long={isLong(item.text, labelText, layout)} noun={noun} row={item} />;
+  const listID = useId();
+  const [all, setAll] = useState(false);
+  const fold = foldLayout(rows);
+  const folds = layout === "page" && fold.hidden > 0;
+  const groups = folds && !all ? fold.groups : rows.groups;
+
+  const label = (item: ShownRow, prefix?: string) => rows.flat || prefix === undefined ? item.key : shortKey(item.key);
+  const row = (item: ShownRow, prefix?: string) => {
+    const text = label(item, prefix);
+    return <RecordRow key={item.key} label={rows.flat || prefix === undefined ? <WholeKey value={item.key} /> : text} long={isLong(item.text, text, layout)} noun={noun} row={item} />;
+  };
 
   return <section aria-labelledby={headingID} className="record-section" data-reveal data-section={`${noun}s`}>
     <div className="record-section-head">
       <h3 id={headingID}>{title}{rows.total > 0 && <> <span className="record-tally">{rows.total.toLocaleString()}</span></>}</h3>
       {rows.total > 0 && edit.edit(`Edit ${noun}s`)}
     </div>
-    {edit.editing ? editor(edit.close) : <>
-      {legend}
-      {rows.total === 0 ? edit.canEdit ? edit.add(`+ Add ${noun}`) : <p className="secondary">No {noun}s.</p> : <div className="record-list">
-        <dl className="record-rows">
-          {rows.lead.map((item) => row(item, <WholeKey value={item.key} />, item.key))}
-          {rows.loose.map((item) => row(item, <WholeKey value={item.key} />, item.key))}
-        </dl>
-        {rows.groups.map((group) => <RecordGroup folds={layout === "page"} headingID={`${headingID}-${group.namespace}`} key={group.namespace} namespace={group.namespace} noun={noun} rows={group.rows}>
-          {/* A group's key is indented about two characters. */}
-          {/* A unit suffix the value already shows is dropped from the label, as a column heading drops it (factLabel). */}
-          {(item) => { const label = item.key.slice(group.namespace.length + 1).replace(/-(?:s|ms|bytes)$/, ""); return row(item, label, `  ${label}`); }}
-        </RecordGroup>)}
-      </div>}
+    {edit.editing ? editor(edit.close) : rows.total === 0 ? edit.canEdit ? edit.add(`+ Add ${noun}`) : <p className="secondary">No {noun}s.</p> : <>
+      <div className="record-list" id={listID}>
+        {rows.flat
+          ? <dl className="record-rows">{groups.flatMap((group) => group.rows.map((item) => row(item)))}</dl>
+          : groups.map((group) => group.prefix === undefined
+            ? <dl className="record-rows" key="">{group.rows.map((item) => row(item))}</dl>
+            : <RecordGroup headingID={`${headingID}-${group.prefix}`} key={group.prefix} prefix={group.prefix}>{group.rows.map((item) => row(item, group.prefix))}</RecordGroup>)}
+      </div>
+      {folds && <button
+        aria-controls={listID}
+        aria-expanded={all}
+        aria-label={all ? `Show fewer ${noun}s` : `Show ${fold.hidden} more ${noun}s${fold.prefixes.length ? `, of ${fold.prefixes.join(", ")}` : ""}`}
+        className="record-group-more"
+        onClick={() => setAll(!all)}
+        type="button"
+      >{all ? "Show fewer" : `Show ${fold.hidden} more${fold.prefixes.length ? ` (${fold.prefixes.join(", ")})` : ""}`}</button>}
     </>}
   </section>;
 }
 
-/**
- * RecordGroup is one prefix's rows under its heading, `nextflow.` on a page. Where it `folds`, a
- * group of more than GROUP_FOLD rows shows its first GROUP_LEAD and "+ N more", which opens the
- * rest in place.
- */
-function RecordGroup({ children, folds, headingID, namespace: space, noun, rows }: {
-  children(row: ShownRow): ReactNode;
-  folds: boolean;
-  headingID: string;
-  namespace: string;
-  noun: string;
-  rows: ShownRow[];
-}) {
-  const [all, setAll] = useState(false);
-  const rowsID = useId();
-  const long = folds && rows.length > GROUP_FOLD;
-  const shown = long && !all ? rows.slice(0, GROUP_LEAD) : rows;
-
+/** RecordGroup is one prefix's rows under its heading, the prefix written once as it is typed: `nextflow.`. */
+function RecordGroup({ children, headingID, prefix }: { children: ReactNode; headingID: string; prefix: string }) {
   return <div aria-labelledby={headingID} className="record-group" role="group">
-    <h4 className="record-group-head" id={headingID}>{folds ? <code>{space}.</code> : space} <span className="record-tally">{rows.length}</span></h4>
-    <dl className="record-rows" id={rowsID}>{shown.map(children)}</dl>
-    {long && <button aria-controls={rowsID} aria-expanded={all} aria-label={all ? `Show fewer ${space} ${noun}s` : `Show ${rows.length - GROUP_LEAD} more ${space} ${noun}s`} className="record-group-more" onClick={() => setAll(!all)} type="button">{all ? "Show fewer" : `+ ${rows.length - GROUP_LEAD} more`}</button>}
+    <h4 className="record-group-head" id={headingID}><code>{prefix}.</code></h4>
+    <dl className="record-rows">{children}</dl>
   </div>;
 }
 
-/** WholeKey is a key as it is typed in the query bar, its namespace dim. */
+/** WholeKey is a key as it is typed in the query bar, its prefix dim. */
 function WholeKey({ value }: { value: string }) {
-  const space = namespace(value);
-  return space === undefined ? value : <><span className="dim">{space}.</span>{value.slice(space.length + 1)}</>;
+  const prefix = keyPrefix(value);
+  return prefix === undefined ? value : <><span className="dim">{prefix}.</span>{value.slice(prefix.length + 1)}</>;
 }
 
 /**
- * RecordRow is one key and its value. The key keeps one line, whole in its title; a long row
- * (isLong) puts its whole key on its own line and its value under it, clamped to three lines, with
- * a copy button.
+ * RecordRow is one key and its value. The key keeps one line where it shares the row with its
+ * value; its hover and a copy button give the whole key. A `long` row puts the key on its own
+ * line and the value under it; a `long` value is clamped to three lines, with a copy button.
  */
 function RecordRow({ label, long, noun, row }: { label: ReactNode; long: boolean; noun: string; row: ShownRow }) {
   return <div className="record-row" data-long={long || undefined} data-reveal>
-    <dt title={row.key}>{label}</dt>
-    <dd>
-      {long ? <LongValue name={`${noun} ${row.key}`} row={row} /> : row.mono ? <span className="font-mono">{row.content}</span> : row.content}
-      {row.note}
-    </dd>
+    <dt title={row.key}><span className="record-key">{label}</span><CopySelector label={`Copy key ${row.key}`} value={row.key} /></dt>
+    <dd>{long ? <LongValue name={`${noun} ${row.key}`} row={row} /> : row.mono ? <span className="font-mono">{row.content}</span> : row.content}</dd>
   </div>;
 }
 
@@ -375,13 +376,16 @@ function LongValue({ name, row }: { name: string; row: ShownRow }) {
   return <>
     <span className={cn(clamp.className, "record-long", row.mono && "font-mono", row.shortened && "record-shortened")} id={clamp.id} ref={clamp.ref}>{row.content}</span>
     {clamp.toggle}
-    <CopySelector label={`Copy ${row.key}`} value={row.copy} />
+    <CopySelector label={`Copy value of ${row.key}`} value={row.copy} />
   </>;
 }
 
-/** breakable lets a value wrap after its separators (`/ : , _ .`) rather than inside a word. */
+/**
+ * breakable lets a value wrap after its separators (`/ : , _ .`) rather than inside a word; a dot
+ * before a digit is a decimal point, which keeps its number whole.
+ */
 function breakable(text: string) {
-  return text.split(/(?<=[/:,_.])/).flatMap((part, index) => index ? [<wbr key={index} />, part] : [part]);
+  return text.split(/(?<=[/:,_]|\.(?!\d))/).flatMap((part, index) => index ? [<wbr key={index} />, part] : [part]);
 }
 
 /** inheritedWords name where an inherited tag comes from. */
@@ -389,24 +393,6 @@ function inheritedWords(source: string) {
   return `Inherited from ${source || "the root"}`;
 }
 
-/** InheritedMark ends an inherited tag's row: a small icon, its source in its title and to a screen reader. */
-function InheritedMark({ source }: { source: string }) {
-  return <span className="record-inherited" title={inheritedWords(source)}><CornerLeftUp aria-hidden /><span className="visually-hidden">{inheritedWords(source)}</span></span>;
-}
-
-/** InheritedLegend names each source of the inherited tags once, with how many it gives and a link to it. */
-function InheritedLegend({ rows, storage }: { rows: { key: string; source: string | null }[]; storage: PathStorage }) {
-  const sources = new Map<string, number>();
-  for (const row of rows) if (row.source !== null) sources.set(row.source, (sources.get(row.source) ?? 0) + 1);
-  if (sources.size === 0) return null;
-
-  return <ul aria-label="Where inherited tags come from" className="record-legend">
-    {[...sources].map(([source, count]) => <li key={source}>
-      <CornerLeftUp aria-hidden className="record-legend-icon" />
-      <span>{count}<span className="visually-hidden"> inherited</span> from <LocationLink href={storage.href(source)} title={source || storage.name}>{source ? middle(locationName(source, storage.name), 24) : "the root"}</LocationLink></span>
-    </li>)}
-  </ul>;
-}
 
 /**
  * StableLink is the same place by its storage's ID, which keeps naming it after a machine or a

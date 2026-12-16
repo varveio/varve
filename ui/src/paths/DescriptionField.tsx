@@ -1,7 +1,7 @@
 import { Notice } from "../components/ui/region";
 import { Textarea } from "../components/ui/textarea";
 import { type QueryClient, useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { pathKeys, updatePath } from "../api/v1/paths";
 import { ownError } from "../api/v1/request";
 import { EditorActions, type Save, useEditSwitch } from "./MetadataForm";
@@ -31,9 +31,11 @@ function descriptionSave(queryClient: QueryClient, storageID: string, path: stri
  * with Cancel and Save beneath it. With `heading` it is a record section, titled, its pencil at
  * the head's end; without, its pencil follows the text. With `save` it edits the caller's
  * description instead of a path's. With `clamp` a long description shows its first four lines,
- * and "more" shows the rest.
+ * and "more" shows the rest. `byline`, where the description shows, stands under it and says
+ * where it came from (DescriptionByline).
  */
 export function DescriptionField(props: {
+  byline?: ReactNode;
   canEdit: boolean;
   /** clamp shows a long description's first lines, four or the number given, until "more". */
   clamp?: boolean | 3;
@@ -41,7 +43,7 @@ export function DescriptionField(props: {
   heading?: boolean;
   placeholder?: string;
 } & SaveTarget<string | null>) {
-  const { canEdit, clamp, description, heading, placeholder = "What is this path for?" } = props;
+  const { byline, canEdit, clamp, description, heading, placeholder = "What is this path for?" } = props;
   const clamped = useClamp(Boolean(clamp && description), { lines: clamp === 3 ? 3 : 4, name: "the description" });
   const queryClient = useQueryClient();
   const write = props.save !== undefined ? props.save : descriptionSave(queryClient, props.storageID, props.path);
@@ -60,6 +62,7 @@ export function DescriptionField(props: {
       ? <>
         {heading ? text : <div className="description-line">{text}{edit.edit("Edit description")}</div>}
         {clamped.toggle}
+        {byline}
       </>
       : canEdit ? edit.add("+ Add description") : <p className="secondary">No description.</p>}
   </section>;

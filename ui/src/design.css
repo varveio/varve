@@ -728,23 +728,19 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .record-chips a.tag-chip:hover { background: var(--selected); }
 .record-chips a.tag-chip.inherited:hover { background: var(--hover); }
 .record-chip-mark { flex: none; width: 12px; height: 12px; color: var(--dim); }
-.registered-card .record-legend { font-size: 12px; line-height: 18px; color: var(--dim); }
-.registered-card .record-legend > li { white-space: normal; }
-.registered-card .record-legend a { text-decoration: underline; text-underline-offset: 3px; }
 /* Attributes by key prefix: each group under its prefix, a rule between groups. */
-.registered-card .record-rows { grid-template-columns: min(42%, 124px) minmax(0, 1fr); column-gap: 12px; }
+.registered-card .record-rows { grid-template-columns: fit-content(50%) minmax(0, 1fr); column-gap: 12px; }
 .registered-card .record-row dt, .registered-card .record-row dd { padding: 3px 0; font-size: 13px; line-height: 18px; }
-/* A value never runs past the panel's edge: a long link wraps. */
-.registered-card .record-row dd { min-width: 0; overflow-wrap: anywhere; }
-.registered-card .record-row dd a { white-space: normal; overflow-wrap: anywhere; }
+/* A value never runs past the panel's edge: a long link wraps after a separator, and inside a word only where one part is wider than the panel. */
+.registered-card .record-row dd { min-width: 0; overflow-wrap: break-word; }
+.registered-card .record-row dd a { white-space: normal; overflow-wrap: break-word; }
 .registered-card .record-row[data-long] dt { padding-bottom: 0; }
 .registered-card .record-row[data-long] dd { padding-top: 0; }
 .registered-card .record-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--row-divider); }
-.registered-card .record-list > .record-rows:empty + .record-group { margin-top: 0; padding-top: 0; border-top: 0; }
+.registered-card .record-list > .record-group:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .registered-card .record-group-head { display: flex; align-items: baseline; gap: 6px; padding: 0 0 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--dim); }
-.registered-card .record-group-head code { font-size: 12px; color: var(--secondary-text); }
 .registered-card .record-group .record-row dt, .registered-card .record-group .record-row[data-long] dd { padding-left: 0; }
-.record-group-more { min-height: 0; margin-top: 2px; padding: 2px 0; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--foreground); }
+.record-group-more { align-self: flex-start; min-height: 0; margin-top: 2px; padding: 2px 0; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--foreground); }
 .record-group-more:hover { text-decoration: underline; text-underline-offset: 3px; }
 .registered-card .inspector-disclosure { padding-top: 8px; border-top: 1px solid var(--divider); }
 .registered-card .facts-grid { grid-template-columns: min(42%, 124px) minmax(0, 1fr); column-gap: 12px; font-size: 13px; }
@@ -760,7 +756,6 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
   .registered-card:not([data-alone], [data-expanded]) > .registered-body > :is(.related, [data-section="attributes"], .inspector-disclosure, .secondary) { display: none; }
   .registered-card:not([data-alone], [data-expanded]) .description-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
   .registered-card:not([data-alone], [data-expanded]) .description-more { display: none; }
-  .registered-card:not([data-alone], [data-expanded]) .record-legend { display: none; }
   .registered-card:not([data-alone], [data-expanded]) > .registered-body { gap: 12px; padding-bottom: 12px; }
 }
 /* From 1040 px the card is a panel docked to the window's right edge: flush right, from under
@@ -823,6 +818,7 @@ details[open] > .disclosure svg { transform: rotate(90deg); }
 .description-clamped.clamp-4 { -webkit-line-clamp: 4; }
 .description-more { align-self: flex-start; flex: none; padding: 0 2px; font-size: 13px; line-height: 20px; color: var(--secondary-text); text-decoration: underline; text-underline-offset: 2px; }
 .description-more:hover { color: var(--foreground); }
+.description-byline { font-size: 12.5px; line-height: 18px; color: var(--secondary-text); overflow-wrap: anywhere; }
 /* The textarea's text starts where the description's did. */
 .description-field .description-input { width: calc(100% + 16px); min-height: 28px; margin: -4px -8px; padding: 3px 7px; font-size: 14px; line-height: 20px; }
 .description-field .editor-actions { margin-right: -8px; }
@@ -857,27 +853,38 @@ button.metadata-value:hover { background: var(--hover); }
 .metadata-source { font-size: 13px; color: var(--dim); }
 .metadata-remove { margin-left: auto; color: var(--secondary-text); }
 
-/* A path's record, the same in its card and on its page: titled sections of dl rows. A key keeps one
-   line, whole in its title. A long value takes its own line under its key. */
+/* A path's record, the same in its card and on its page: titled sections, laid out by key prefix
+   (recordLayout). Tags are chips, attributes dl rows. A key beside its value keeps one line; its
+   title and its copy button give it whole. Each dl has one key column, as wide as its longest key
+   up to a cap; a row whose value is long stacks alone, key over value. */
 .record-section { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .record-section-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .record-section-head h3 { font-size: 14px; line-height: 20px; font-weight: 500; }
 .record-tally { font-weight: 400; color: var(--secondary-text); font-variant-numeric: tabular-nums; }
 .record-edit { margin-left: auto; color: var(--secondary-text); }
-/* The inherited tags' sources, one item each, an item never broken across lines. */
-.record-legend { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
-.record-legend > li { display: inline-flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
-.record-legend-icon, .record-inherited svg { width: 14px; height: 14px; flex: none; color: var(--dim); }
-/* Every dl of a record has one key column, so values line up across its sections and groups. */
-.record-rows { display: grid; grid-template-columns: min(45%, 200px) minmax(0, 1fr); column-gap: 16px; margin: 0; min-width: 0; }
+/* Tags: a line of chips for each prefix, the prefix written once at its start; inherited tags under a caption naming where they come from. */
+.record-tags { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.record-chips > .record-chip-prefix { align-items: center; min-height: 22px; padding-right: 2px; }
+.record-chip-prefix code { font-size: 12px; line-height: 16px; color: var(--secondary-text); }
+.record-chips .tag-key { max-width: 20em; }
+.record-source { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; line-height: 18px; color: var(--secondary-text); }
+.record-source > svg { width: 13px; height: 13px; flex: none; color: var(--dim); }
+.record-source a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+/* Every dl of a record, a group's or a flat section's, has one key column as wide as its longest key, up to a cap. */
+.record-rows { display: grid; grid-template-columns: fit-content(min(45%, 200px)) minmax(0, 1fr); column-gap: 16px; margin: 0; min-width: 0; }
 .record-row { display: contents; }
-.record-row dt { min-width: 0; padding: 4px 0; font-size: 13px; line-height: 20px; color: var(--secondary-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.record-row dt { display: flex; align-items: flex-start; gap: 2px; min-width: 0; padding: 4px 0; font-size: 13px; line-height: 20px; color: var(--secondary-text); }
+.record-key { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.record-row dt > .copy-selector { width: 20px; height: 20px; }
+/* Touch keeps a copy button's 44 px hit area without growing its row. */
+@media (max-width: 768px), (pointer: coarse) { .record-row :is(dt, dd) > .copy-selector { margin: -12px -12px -12px -10px; } }
 .record-row dd { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 0 6px; min-width: 0; margin: 0; padding: 4px 0; font-size: 14px; line-height: 20px; overflow-wrap: break-word; }
 .record-row[data-long] > * { grid-column: 1 / -1; }
-.record-row[data-long] dt { padding-bottom: 0; white-space: normal; overflow-wrap: anywhere; }
+.record-row[data-long] dt { padding-bottom: 0; }
+.record-row[data-long] .record-key { white-space: normal; overflow-wrap: anywhere; }
+.record-row[data-long] dd { padding-top: 0; }
 .record-row[data-long] dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; padding-top: 0; }
 .record-row[data-long] dd > * { grid-column: 2; grid-row: 1; }
-.record-row[data-long] dd > .record-inherited { grid-row: 2; }
 .record-row[data-long] dd > :is(.record-long, .description-more) { grid-column: 1; justify-self: start; }
 .record-row[data-long] dd > .description-more { grid-row: 2; }
 /* A tag's value finds the paths with the same value: ink, underlined quietly. */
@@ -887,8 +894,8 @@ button.metadata-value:hover { background: var(--hover); }
 .record-long.font-mono { white-space: pre-wrap; }
 .record-long.record-shortened { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .record-group-head { padding-top: 8px; font-size: 13px; line-height: 20px; font-weight: 500; }
+.record-group-head code { font-size: 12px; color: var(--secondary-text); }
 .record-group .record-row dt, .record-group .record-row[data-long] dd { padding-left: 12px; }
-.record-inherited { display: inline-flex; align-items: center; height: 20px; }
 .record-section > .add-entry { align-self: flex-start; }
 
 [data-slot="sheet-content"][data-side="inspector"] { inset: auto 0 0 0; max-height: 92dvh; gap: 0; border-radius: 12px 12px 0 0; box-shadow: 0 0 0 1px var(--divider), var(--popup-shadow); overflow: hidden; }
@@ -1395,6 +1402,8 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .fact dt { margin: 0; padding: 0; font-size: 11.5px; line-height: 16px; color: var(--secondary-text); white-space: nowrap; }
 .fact dd { margin: 0; padding: 0; max-width: 60ch; font-size: 14.5px; font-weight: 550; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fact[data-kind="error"] dd { color: var(--error); }
+/* A list's card opens with the same line, which its scrolling column never shrinks away. */
+.inspector-body > .key-facts { flex: none; margin-top: 0; }
 .saved-path .key-facts { margin: 2px 0; gap: 4px 24px; max-height: 36px; }
 .saved-path .fact dd { font-size: 13.5px; line-height: 20px; }
 @media (max-width: 599px) {

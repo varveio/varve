@@ -110,6 +110,23 @@ lee        1
 In this example Lee owns one registered path. For what each list counts,
 see the [tag reference](../reference/cli/tag.md).
 
+## How the browser shows keys
+
+The browser groups a path's tags and attributes by the part of each key
+before its first dot. Past eight, each prefix gets one heading, such as
+`run.`, and its keys show without it. A key keeps its unit suffix,
+and its hover names it whole.
+
+The storage's header attributes lead the line under a path's title and
+set the order of prefixes and keys. Set them as the root's attribute
+`ui.header-attributes`. Attributes named `description.*`, such as
+`description.source`, show as a line under the path's description.
+
+Use a tag for what is true of everything below a path, such as its owner.
+Use an attribute for what describes the path itself, such as a run's
+duration. Children never inherit an attribute, and Varve cannot group
+paths by one. See the [glossary](../glossary.md) for header attributes.
+
 ## Next
 
 [Find registered paths](find-paths.md)

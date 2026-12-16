@@ -113,7 +113,7 @@ export function RegisteredCard({ alone = false, contentsID, detailsID, id, inven
         </p>
         {above.pending
           ? <Skeleton className="registered-skeleton-row" style={{ width: "70%" }} />
-          : above.row && Object.keys(tags).length > 0 && <TagsPart canEdit={false} layout="page" path={relativePath} storage={storage} tags={tags} />}
+          : above.row && Object.keys(tags).length > 0 && <TagsPart canEdit={false} path={relativePath} storage={storage} tags={tags} />}
       </div>
       {!alone && Object.keys(tags).length > 0 && <button aria-controls={bodyID} aria-expanded={shown} className="registered-more" onClick={() => setShown(!shown)} type="button">{shown ? "Show fewer tags" : "Show all tags"}</button>}
     </aside>;
