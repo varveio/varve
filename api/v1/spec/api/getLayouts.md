@@ -279,6 +279,7 @@ A read-only server counts a request among its reads of inventories from when it 
 
 The operation bounds a read of the inventory in use at 30 seconds, whoever calls it, from when it first reads the listing.
 On a read-only server, the 30 seconds start when the request has its turn among the reads of inventories, so that a wait for it spends none of them; a wait that fails answers `UNAVAILABLE`.
+Deciding which path a Bucket path given without its final slash names, and checking after the read that it still names it ([*A Bucket path without its final slash*](wire-rules.md#a-bucket-path-without-its-final-slash)), read the inventory before and after the 30 seconds and spend none of them.
 Without `max_duration_seconds`, a live listing has no fixed time limit.
 If a positive `max_duration_seconds` stops a live listing, return the counted figures with `coverage=truncated` and no `unread_entries_only`.
 If the 30-second inventory deadline expires before the answer is ready, return `LAYOUTS_TIME_LIMIT` with no layouts.
