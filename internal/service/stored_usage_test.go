@@ -424,6 +424,25 @@ func TestRegisteringAboveTheLimitLeavesThePathUnmeasured(t *testing.T) {
 	}
 }
 
+// A request that says refresh: true for a path registered already reads
+// it from the inventory in use, however many files the record counts
+// under it: only a new path is left unmeasured.
+func TestRefreshingARegisteredPathAboveTheLimitReadsIt(t *testing.T) {
+	record, _ := storedRecord(t)
+	withScanLimit(t, 1)
+
+	if status, answer := record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"a/y/","refresh":false}`); status != http.StatusCreated {
+		t.Fatalf("register a/y/: %d %v", status, answer)
+	}
+	status, answer := record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"a/y/","refresh":true}`)
+	refresh, _ := answer["refresh"].(map[string]any)
+	observation, _ := answer["registration"].(map[string]any)["observation"].(map[string]any)
+	subtree, _ := observation["subtree"].(map[string]any)
+	if status != http.StatusOK || refresh["outcome"] != "succeeded" || refresh["source"] != "inventory" || refresh["reason"] != nil || subtree["file_count"] != float64(2) {
+		t.Errorf("a/y/ refreshed = %d %v, want its two objects read from the inventory", status, answer)
+	}
+}
+
 // Registering a path of a Bucket whose figures are not counted reads it
 // from the inventory in use, however many files the inventory lists: only
 // stored figures of the path, or of a registered path above it, leave a

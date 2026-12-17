@@ -18,7 +18,7 @@ properties:
       `refresh: true`, the path is the storage's root, the inventory
       in use has something at the already registered path and its
       stored `observed_at` is later than that listing's end, the
-      path is in a Bucket that the record counts more than
+      path is new, in a Bucket that the record counts more than
       1,000,000 files under (`registerPath`), or the inventory
       supplied no observation and a live read was not allowed. `failed`: a read was
       tried and gave no observation, so `registration.observation`
@@ -35,7 +35,7 @@ properties:
     enum: [file_limit]
     description: >-
       Given only with `skipped`, and only for this case: `file_limit`,
-      the path is in a Bucket whose listing in use is of the whole
+      the path is new, in a Bucket whose listing in use is of the whole
       Bucket, and the stored figures of the path or of a registered
       path above it count more than 1,000,000 files under it, so no
       read measured it; an inventory count (`buildFigures`) does.
