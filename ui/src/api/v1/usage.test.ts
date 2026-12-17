@@ -56,7 +56,7 @@ describe("notSized", () => {
 
   it("says a folder that is not registered is not sized, with the limit", () => {
     expect(notSized(refusal("not_registered"))).toEqual({ limit: 1_000_000 });
-    expect(notSizedText({ limit: 1_000_000 }, true)).toBe("Not sized: more than 1,000,000 objects. Register it to size it.");
+    expect(notSizedText({ limit: 1_000_000 }, true)).toBe("Not sized: more than 1,000,000 objects. Register it to size it. If it is still not sized, run an inventory count.");
     // A read-only server counts nothing: it is not offered.
     expect(notSizedText({ limit: 1_000_000 }, false)).toBe("Not sized: more than 1,000,000 objects.");
   });

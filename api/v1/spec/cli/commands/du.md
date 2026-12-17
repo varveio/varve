@@ -211,7 +211,7 @@ Where it still leaves N out, print the rows it lists, then exit 1 with `error: T
 
 ## Report a path counted whole
 
-When the answer has [`totals_only`](../../../openapi/components/schemas/PathUsage.yaml), print with `table` and `wide` the note `note: slug:path is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed`, with the steps `to list them: varve register slug:path` and `then: varve inventory count slug`, which stores its figures, but on a read-only server.
+When the answer has [`totals_only`](../../../openapi/components/schemas/PathUsage.yaml), print with `table` and `wide` the note `note: slug:path is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed`, with the steps `to list them: varve register slug:path` and `if they are still not listed: varve inventory count slug`, but on a read-only server: the registration stores its figures, or else the next count does.
 `tsv` and JSON print no such note.
 
 ## Report unpriced Bucket objects
