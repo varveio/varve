@@ -300,6 +300,39 @@ IncludeVarveParam:
     type: boolean
     default: false
   example: false
+IncludeAutomaticParam:
+  name: include_automatic
+  in: query
+  description: >-
+    Match the automatic registrations as well, as
+    `PathFilter.include_automatic` does.
+  schema:
+    type: boolean
+    default: false
+  example: false
+ListIncludeAutomaticParam:
+  name: include_automatic
+  in: query
+  description: >-
+    List the automatic registrations too, each as the registered path
+    it is. Without it they are left out before `nearest_descendants`
+    chooses, so that it goes on below one to the paths under it.
+  schema:
+    type: boolean
+    default: false
+  example: false
+ReadIncludeAutomaticParam:
+  name: include_automatic
+  in: query
+  description: >-
+    Answer an automatic registration (`Path.registration_method`) as the
+    registered path it is. Without it, Varve answers it as a folder that
+    is not registered (*Automatic registrations* in
+    spec/api/wire-rules.md).
+  schema:
+    type: boolean
+    default: false
+  example: false
 TagKeyParam:
   name: tag_key
   in: path

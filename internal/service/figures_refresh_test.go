@@ -54,12 +54,12 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "own " + path, fmt.Sprintf("%d %d %d %s %d", files, size, unsized, newest, at)
 	})
-	read(`SELECT p.path FROM paths AS p JOIN storage_resources AS s USING (storage_pk) WHERE s.slug = 'lake'`, func(r *sql.Rows) (string, string) {
-		var path string
-		if err := r.Scan(&path); err != nil {
+	read(`SELECT p.path, p.registration_method FROM paths AS p JOIN storage_resources AS s USING (storage_pk) WHERE s.slug = 'lake'`, func(r *sql.Rows) (string, string) {
+		var path, method string
+		if err := r.Scan(&path, &method); err != nil {
 			t.Fatal(err)
 		}
-		return "path " + path, "registered"
+		return "path " + path, method
 	})
 	read(`SELECT path, storage_class, object_count, size_bytes, unsized_objects, billable_bytes, objects_at_minimum, minimum_bytes FROM path_own_classes`, func(r *sql.Rows) (string, string) {
 		var path, class string
@@ -102,12 +102,10 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 	return rows
 }
 
-// count counts lake's inventory.
+// count counts lake's inventory with no rule of automatic registration.
 func (record bucketRecord) count(t *testing.T) {
 	t.Helper()
-	if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/figures", ""); status != http.StatusOK {
-		t.Fatalf("buildFigures = %d %v", status, answer)
-	}
+	record.build(t, `{"register_parents": false, "register_min_objects": null}`)
 }
 
 // wantRefreshKept checks got, the figures a refresh of prefix kept,

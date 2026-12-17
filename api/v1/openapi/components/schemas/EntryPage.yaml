@@ -1,6 +1,6 @@
 type: object
 description: One page of the entries directly inside a folder or under a key prefix.
-required: [path, items, total, next_cursor, listing, warnings]
+required: [path, items, total, next_cursor, listing, warnings, omitted_automatic_count]
 properties:
   path:
     type: string
@@ -30,6 +30,15 @@ properties:
     type: string
     nullable: true
     description: A cursor continues with the source that issued it.
+  omitted_automatic_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many entries of the page are automatic registrations
+      (`Path.registration_method`) whose `registration` the page leaves
+      null, as it does unless `include_automatic` is true; 0 when it
+      gives them. Each is the folder it is, with its figures.
   listing:
     $ref: 'EntryListing.yaml'
   warnings:
@@ -61,6 +70,7 @@ example:
   items: []
   total: 0
   next_cursor: null
+  omitted_automatic_count: 0
   listing:
     source: live
     inventory_id: null

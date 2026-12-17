@@ -22,6 +22,7 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -136,7 +137,7 @@ func openFigureFixture(t *testing.T, f figureFixture) *figureProbe {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.backend.Service.BuildFigures(t.Context(), extid.StorageID{ID: id}); err != nil {
+		if _, err := p.backend.Service.BuildFigures(t.Context(), extid.StorageID{ID: id}, storage.FiguresOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}

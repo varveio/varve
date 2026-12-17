@@ -92,11 +92,11 @@ func (ops *operations) ListTagValues(ctx context.Context, request apiv1.ListTagV
 
 // effectiveTagValues reads every registered path with its effective value
 // of the key, in one snapshot, as grouping by the key reads them, and
-// counts the paths under each value. It counts paths alone, so it reads
-// no figures.
+// counts the paths under each value, the automatic registrations left out
+// as in every query. It counts paths alone, so it reads no figures.
 func (ops *operations) effectiveTagValues(ctx context.Context, key string, query storage.TagListQuery) (storage.TagValuePage, error) {
 	result, err := ops.backend.Store.QueryPaths(ctx, storage.PathQuery{
-		Filter:          storage.PathFilter{LeaveOutOwn: query.LeaveOutOwn},
+		Filter:          storage.PathFilter{LeaveOutOwn: query.LeaveOutOwn, LeaveOutAutomatic: true},
 		SkipItems:       true,
 		GroupKeys:       []string{key},
 		GroupRecordOnly: true,
@@ -154,7 +154,7 @@ func (ops *operations) QueryPaths(ctx context.Context, request apiv1.QueryPathsR
 
 // answer is the contract's result for what the record returned.
 func (query pathQuery) answer(result storage.PathQueryResult) (apiv1.PathQueryResult, error) {
-	answer := apiv1.PathQueryResult{Items: []apiv1.PathQueryItem{}, Total: result.Total, Groups: map[string]apiv1.PathGroup{}}
+	answer := apiv1.PathQueryResult{Items: []apiv1.PathQueryItem{}, Total: result.Total, OmittedAutomaticCount: result.OmittedAutomatic, Groups: map[string]apiv1.PathGroup{}}
 	if !query.items && (len(query.groupKeys) > 0 || query.request.Summary) {
 		answer.Total = 0
 		for index, member := range result.GroupMembers {

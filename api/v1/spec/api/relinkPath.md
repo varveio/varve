@@ -11,7 +11,8 @@ In order, the request is refused for:
 1. the form of the body;
 2. the storage (`STORAGE_NOT_FOUND`);
 3. the path: `INVALID_PATH`, then `PATH_IS_ROOT`, then
-   `PATH_NOT_REGISTERED`;
+   `PATH_NOT_REGISTERED`, an automatic registration
+   (`Path.registration_method`) being a folder that is not registered;
 4. `to_path`: `INVALID_PATH`, by the storage's kind; then
    `INVALID_REQUEST` with the field `to_path` when it is the path
    itself, is above it or is under it, or, in a Bucket, when only
@@ -25,4 +26,8 @@ In order, the request is refused for:
    then made again on that spelling, and every later check and
    the write use it;
 7. `PATH_ALREADY_REGISTERED` when `to_path`, or a path under it,
-   is registered. Nothing is merged.
+   is registered, an automatic registration aside. Nothing is merged.
+
+The relink drops the automatic registrations under the path and at or
+under `to_path`, which the next `buildFigures` with its rules registers
+again where they apply.

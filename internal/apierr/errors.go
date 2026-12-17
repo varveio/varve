@@ -50,6 +50,7 @@ const (
 	CodeLayoutsRowLimit       Code = "LAYOUTS_ROW_LIMIT"
 	CodeUsageFileLimit        Code = "USAGE_FILE_LIMIT"
 	CodeSortRowLimit          Code = "SORT_ROW_LIMIT"
+	CodeRegistrationLimit     Code = "REGISTRATION_LIMIT"
 	CodeListingFailed         Code = "LISTING_FAILED"
 	CodeCanceled              Code = "CANCELED"
 	CodeInternal              Code = "INTERNAL"
@@ -98,6 +99,7 @@ var statusByCode = map[Code]int{
 	CodeLayoutsRowLimit:       422,
 	CodeUsageFileLimit:        422,
 	CodeSortRowLimit:          422,
+	CodeRegistrationLimit:     422,
 	CodeListingFailed:         0,
 	CodeCanceled:              499,
 	CodeInternal:              500,

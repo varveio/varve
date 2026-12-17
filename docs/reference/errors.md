@@ -424,7 +424,7 @@ Steps:
 
 - For `figures_not_counted`: `to count them: varve inventory count STORAGE`, STORAGE the storage slug
 - For `needs_files`: `to see what its stored figures hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory count STORAGE` instead
-- For `not_registered`: `to size it: varve register TARGET`, TARGET the path the refusal names (`details.path`): its registration stores its figures
+- For `not_registered`: `to size it: varve inventory count STORAGE`, STORAGE the storage slug: a count registers every folder this large
 - For `many_folders`, the steps that answer, in this order: one level, `varve du TARGET --depth 1`, where `du` asked for more than its table of one level and that table answers; the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and else the totals alone, `varve du TARGET --depth 0`. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-folder-limit-sentence)
 - On a read-only server, which counts nothing, no step that runs varve inventory count
 - For a `reason` the command does not know, the server's message and no step
@@ -439,6 +439,17 @@ Steps:
 
 - `to list it by name: varve ls TARGET`, TARGET as it was typed
 - For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to count its stored figures: varve inventory count STORAGE` where its stored figures are not counted and the server writes
+
+## [REGISTRATION_LIMIT](../../api/v1/cli/errors/REGISTRATION_LIMIT.yaml)
+
+Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
+
+Sentence: the message
+
+Steps:
+
+- when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory count STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, STORAGE as it was typed and N twice `register_min_objects`
+- then always: `to allow more automatic registrations: varve inventory count STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, and L twice `register_limit`
 
 ## [CANCELED](../../api/v1/cli/errors/CANCELED.yaml)
 

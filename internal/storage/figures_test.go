@@ -28,8 +28,8 @@ func (repository *figuresRepository) FiguresSource(context.Context, extid.Storag
 	return repository.source, nil
 }
 
-func (repository *figuresRepository) PublishFigures(context.Context, FiguresPublication) error {
-	return repository.published
+func (repository *figuresRepository) PublishFigures(context.Context, FiguresPublication) (int, error) {
+	return len(repository.source.Automatic), repository.published
 }
 
 // GetInventoryRecord is the record of a listing that began and ended,
@@ -86,7 +86,7 @@ func TestBuildFiguresChecksInOrder(t *testing.T) {
 			listing := &figuresListing{failed: test.read}
 			service := New(repository, Machine{}, Readers{Buckets: listing}, nil, nil)
 
-			_, err := service.BuildFigures(t.Context(), test.id)
+			_, err := service.BuildFigures(t.Context(), test.id, FiguresOptions{})
 			var refusal *apierr.Error
 			if !errors.As(err, &refusal) || refusal.Code() != test.code {
 				t.Fatalf("BuildFigures = %v, want %s", err, test.code)

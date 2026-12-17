@@ -29,9 +29,10 @@ properties:
     format: int64
     minimum: 0
     description: >-
-      The matching paths with this value. On `partition`, its figures
-      also count the registered paths with it inside a matching path
-      that the filter does not match.
+      The matching paths with this value that the list shows. Its
+      figures also count the automatic registrations with it that the
+      list leaves out, and on `partition` the registered paths with it
+      inside a matching path that the filter does not match.
   file_count:
     type: integer
     format: int64
@@ -95,9 +96,9 @@ properties:
       sum of what could be priced, with what could not counted in
       it as unpriced (`PathGroup`, *Cost* in
       spec/api/schemas/PathGroup.md). Null only when no
-      path with this value that adds, matched or not, has a known
-      cost (`PathGroup`, *Count everything inside a match once* in
-      spec/api/schemas/PathGroup.md). Its amount is a
+      path with this value has a known cost: when no path that
+      adds, listed or not, has one (*Automatic registrations* in
+      spec/api/wire-rules.md). Its amount is a
       lower bound when `unpriced_objects`, `cost_unknown_count`
       or `truncated_count` is above 0.
   cost_unknown_count:

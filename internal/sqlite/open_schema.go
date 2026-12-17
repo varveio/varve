@@ -20,7 +20,7 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const latestSchemaVersion = 3
+const latestSchemaVersion = 4
 
 // versionTable is the table in which goose records the applied schema
 // versions.

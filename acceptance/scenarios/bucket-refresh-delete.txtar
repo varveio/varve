@@ -48,7 +48,7 @@ capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0
 varve inventory create lake
 stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1,058 files, 45 B\), in use\n\z'
 capture INV stdout '\A(inv_[0-9a-v]{19}[0g]) '
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 
 # b.txt is the one GLACIER object.
 exec python3 lake.py delete reg/mid/f/b.txt
@@ -125,7 +125,7 @@ varve du lake: -d 9 -o json
 cp stdout o/bucket-du.json
 varve find lake: -o json
 cp stdout o/bucket-find.json
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 varve find lake:reg/mid/f/ --group-by owner -o json
 cp stdout o/folder-group.json
 varve find lake:reg/ --group-by owner -o json

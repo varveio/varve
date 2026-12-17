@@ -62,14 +62,14 @@ it("pages a long level with Load more, each page read once after the one before 
   expect(result.current.pending).toBe(true);
   await waitFor(() => expect(result.current.items.map((item) => item.kind === "row" ? item.row.path : item.kind)).toEqual(["a/", "b/", "more"]));
   expect(result.current.items[2]).toMatchObject({ kind: "more", depth: 0, path: "", shown: 2, total: 3, loading: false });
-  expect(levelReads()).toEqual([`/api/v1/storage/${archive.id}/paths?under_path=&nearest_descendants=true&limit=1000`]);
+  expect(levelReads()).toEqual([`/api/v1/storage/${archive.id}/paths?under_path=&nearest_descendants=true&include_automatic=true&limit=1000`]);
 
   act(() => result.current.loadMore(""));
   await waitFor(() => expect(result.current.rows.map((row) => row.path)).toEqual(keys));
   expect(result.current.items.some((item) => item.kind === "more")).toBe(false);
   expect(levelReads()).toEqual([
-    `/api/v1/storage/${archive.id}/paths?under_path=&nearest_descendants=true&limit=1000`,
-    `/api/v1/storage/${archive.id}/paths?under_path=&nearest_descendants=true&limit=1000&cursor=2`,
+    `/api/v1/storage/${archive.id}/paths?under_path=&nearest_descendants=true&include_automatic=true&limit=1000`,
+    `/api/v1/storage/${archive.id}/paths?under_path=&nearest_descendants=true&include_automatic=true&limit=1000&cursor=2`,
   ]);
 });
 
@@ -159,7 +159,7 @@ it("reads a later page again from where its page before now ends, after a write,
   keys.splice(1, 0, "a1/");
   await act(() => client.invalidateQueries({ queryKey: ["children", archive.id] }));
   await waitFor(() => expect(result.current.rows.map((row) => row.path)).toEqual(["a/", "a1/", "b/", "c/"]));
-  expect(levelReads()).toContain(`/api/v1/storage/${archive.id}/paths?under_path=&nearest_descendants=true&limit=1000&cursor=a1%2F`);
+  expect(levelReads()).toContain(`/api/v1/storage/${archive.id}/paths?under_path=&nearest_descendants=true&include_automatic=true&limit=1000&cursor=a1%2F`);
 });
 
 it("reads again only the pages that failed when Retry is pressed", async () => {
@@ -180,9 +180,9 @@ it("reads again only the pages that failed when Retry is pressed", async () => {
   await waitFor(() => expect(result.current.rows.map((row) => row.path)).toEqual(["a/", "a/a/"]));
   // One read more, of the failed level; the root's, read fine, is not read again.
   expect(levelReads()).toEqual([
-    `/api/v1/storage/${archive.id}/paths?under_path=&nearest_descendants=true&limit=1000`,
-    `/api/v1/storage/${archive.id}/paths?under_path=a%2F&nearest_descendants=true&limit=1000`,
-    `/api/v1/storage/${archive.id}/paths?under_path=a%2F&nearest_descendants=true&limit=1000`,
+    `/api/v1/storage/${archive.id}/paths?under_path=&nearest_descendants=true&include_automatic=true&limit=1000`,
+    `/api/v1/storage/${archive.id}/paths?under_path=a%2F&nearest_descendants=true&include_automatic=true&limit=1000`,
+    `/api/v1/storage/${archive.id}/paths?under_path=a%2F&nearest_descendants=true&include_automatic=true&limit=1000`,
   ]);
 });
 

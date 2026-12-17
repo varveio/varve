@@ -131,7 +131,7 @@ it("shows a row's facts and metadata, steps between rows, and returns focus to t
 
 it("shows the server's read of the path once it arrives", async () => {
   const user = userEvent.setup();
-  const read = { storage_id: storageID, path: "runs/a", registered_at: "2026-08-24T07:00:00Z", updated_at: "2026-08-24T07:00:00Z", description: "From the record", tags: {}, effective_tags: {}, attributes: {}, observation: null } satisfies Path;
+  const read = { storage_id: storageID, path: "runs/a", registered_at: "2026-08-24T07:00:00Z", updated_at: "2026-08-24T07:00:00Z", description: "From the record", tags: {}, effective_tags: {}, attributes: {}, registration_method: "manual", observation: null } satisfies Path;
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(read)));
   renderList({ readable: false });
 

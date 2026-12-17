@@ -9,17 +9,20 @@ registered paths from them (*Stored figures* in getUsage.md), and
 
 The checks come in this order, and the first that fails decides the answer:
 
-1. No storage by that ID or slug: `STORAGE_NOT_FOUND`.
-2. A Filesystem: `NOT_IMPLEMENTED`, with `storage_id` and `kind`
+1. A body that is not a `BuildFiguresRequest`, a member below its
+   minimum, or `register_limit` with `register_parents` false and
+   `register_min_objects` null: `INVALID_REQUEST` with the `field`.
+2. No storage by that ID or slug: `STORAGE_NOT_FOUND`.
+3. A Filesystem: `NOT_IMPLEMENTED`, with `storage_id` and `kind`
    (`filesystem`). A file with several names can belong to registered
    paths in different folders, which a count by name does not follow, so
    a Filesystem's paths have no stored figures.
-3. No inventory in use: `INVENTORY_REQUIRED` with the reason
+4. No inventory in use: `INVENTORY_REQUIRED` with the reason
    `no_inventory`.
-4. An imported listing of one prefix in use: `INVENTORY_NOT_USABLE` with
+5. An imported listing of one prefix in use: `INVENTORY_NOT_USABLE` with
    the reason `outside_prefix`, `scope_prefix`, and `path` `""`. The root
    and the paths above the prefix cannot be counted from it.
-5. A listing that cannot be read as recorded, or that names more than 256
+6. A listing that cannot be read as recorded, or that names more than 256
    storage classes: `INVENTORY_NOT_USABLE` with the reason `unreadable`.
 
 ## What it stores
@@ -69,6 +72,99 @@ build, its `size_bytes` is null only where no object has a length. A
 count of objects that differs from the inventory's own leaves the
 inventory as it is.
 
+## Registering by object count
+
+Each of `register_min_objects` and `register_parents` names a rule of
+automatic registration, and a build applies those it is given.
+`register_parents` is true unless the request says false, so a build
+applies it by default. Each folder on the way down to a manual
+registration then has stored figures, which answer a usage report of it
+however many files it holds.
+
+`register_min_objects` is 1,000,000 unless the request gives another
+number, or null, which turns the rule off. 1,000,000 is the most files
+a summary reads one by one. So every folder too large to read on request
+gets stored figures, which answer a usage report however large it is
+(`getUsage`).
+
+With `register_parents` false and `register_min_objects` null, a build
+registers and unregisters nothing. A registration a rule makes is there
+so that the folder has stored figures, and means nothing. Its
+`registration_method` names the rule: `object_count` for
+`register_min_objects`, `parent` for `register_parents`. Every other
+registration is `manual`.
+
+- With `register_min_objects`, every folder of the Bucket, a key prefix ending
+  in `/`, that holds at least `register_min_objects` objects: the keys that
+  begin with it, the key of the folder itself included. Every level is
+  registered, a folder inside a registered one too, so every folder left
+  unregistered holds fewer.
+- With `register_parents`, every folder above a manual registration:
+  each key prefix ending in `/` above its path, the root aside, which is
+  always registered. A manual registration at an object's key has the
+  folders of that key above it. The folders above an automatic
+  registration are not named by this rule; with `register_min_objects` they
+  hold at least as many objects, and that rule names them.
+
+The build applies the rules anew each time:
+
+- A folder a rule names that is not registered is registered, unless
+  no path can name its key prefix, which is not UTF-8 or holds a NUL
+  byte; the answer counts those in `invalid_name_count`.
+- An automatic registration is kept when a rule the build applies keeps
+  it. `register_parents` keeps it while it lies above a manual
+  registration. `register_min_objects` keeps it while it holds at least
+  half of `register_min_objects` objects, so that a folder near the
+  threshold does not come and go from one build to the next. Its
+  `registration_method` becomes that rule's, `object_count` when both
+  keep it.
+- An automatic registration that a rule the build applies made, and
+  that none keeps, is unregistered: when it holds fewer than half, none
+  when the folder is gone, or when the last manual registration under it
+  is gone. One that a rule the build does not apply made is left as it
+  is: a build with `register_min_objects` alone leaves the `parent`
+  registrations, and one with `register_parents` alone the
+  `object_count` ones. So is one of a method this release does not
+  make.
+- A manual registration is never unregistered, whatever it holds.
+
+A request that registers the path, or writes a description, a tag or an
+attribute on it, makes an automatic registration a manual one, which no
+build unregisters. It answers it as a path it registered: created, with
+`registered_at` and `updated_at` at the time of the request, and with
+the first observation a new path gets; the stored figures stay.
+Removing the description, tags or attributes again does not undo it. A
+relink (`relinkPath`) drops the automatic registrations under the path
+it moves and at or under its target; it refuses an automatic
+registration as its path, as a folder that is not registered.
+
+On a truncated listing, a count is a lower bound, which shows no folder
+smaller than it was, nor gone. The rule by object count then registers
+and unregisters nothing, and takes no registration from the rule of
+parents, and the answer says `truncated`. The rule of parents needs no
+count and applies.
+
+The folders the rule by object count finds do not depend on how the
+listing is read, and any `register_min_objects` of at least 1 is taken.
+The folders of `register_parents` come from the registered paths in the
+record. A path that the rules leave unregistered gives its own objects
+to the nearest registered path above it, with no second read of the
+listing. A build that would leave the Bucket with more automatic
+registrations than `register_limit`, 10,000 unless the request says,
+stores nothing and answers `REGISTRATION_LIMIT` after its read.
+
+The registrations, and the removals, are written in the one write of
+the figures. A build that fails, is canceled, or stores nothing,
+registers and unregisters nothing. When a path it would unregister was
+made a manual one while it read, it stores nothing and answers
+`INVENTORY_CONFLICT` with the reason `registrations`.
+
+Registering a folder automatically changes no figure of a request that
+leaves automatic registrations out, which takes it as a folder that is
+not registered ([wire-rules](wire-rules.md#automatic-registrations)). A
+request that registers an automatic registration changes no stored
+figure.
+
 ## When nothing is stored
 
 Nothing is stored until every object is read, and the read locks nothing:
@@ -93,8 +189,9 @@ complete unless this section says otherwise.
 | Putting another inventory in use, or none (`StoragePatch.inventory_id`) | Cleared | Cleared | Cleared. An inventory count stores them again. |
 | A new listing of the whole storage, from `createInventory` or a refresh of the root, put in use | Cleared | Cleared | Cleared. An inventory count stores them again. |
 | Registering a path (`registerPath`, and every operation that registers one) | Stored, as a count of the same listing with the same registered paths would store them. At worst none: see below. | The nearest one with own figures gives up the path's objects from its own figures. Nothing else changes. | Unchanged. A registered path under it with no figures keeps none, and its objects become the new path's own. |
+| Registering an automatic registration, or writing metadata on it | Unchanged | Unchanged | Unchanged |
 | Unregistering a path (`unregisterPath`) | Removed | The nearest one with own figures takes the path's own objects into its own figures. | Unchanged |
-| Relinking a path (`relinkPath`) | Each path it moves is unregistered as above. Each target is registered with no figures. | As for unregistering, for each path unregistered | Unchanged |
+| Relinking a path (`relinkPath`) | Each path it moves, and each automatic registration it drops, is unregistered as above. Each target is registered with no figures. | As for unregistering, for each path unregistered | Unchanged |
 | A refresh that writes a new version of the inventory in use, of the keys under one folder (`refreshPath`) | Each registered path at or under the folder gets its figures as a count of the new version would store them, one with no figures too, but see below. | The nearest one with own figures counts, in its own figures, the new version's objects under the folder that no registered path there owns, in place of the old. Every one loses its figures of every object under it, until a count. | Unchanged, carried to the new version |
 
 A path above a refreshed folder that lost its figures of every object

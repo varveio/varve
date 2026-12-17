@@ -107,7 +107,7 @@ func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.Sto
 		t.Fatal(err)
 	}
 	if selected.Type == extid.Bucket {
-		if _, err := backend.Service.BuildFigures(ctx, selected); err != nil {
+		if _, err := backend.Service.BuildFigures(ctx, selected, storage.FiguresOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}

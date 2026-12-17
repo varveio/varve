@@ -42,7 +42,8 @@ SELECT
   observation_inventory_id,
   observation_run,
   version_inventory_id,
-  version_manifest_sha256
+  version_manifest_sha256,
+  registration_method
 FROM paths
 WHERE storage_pk = ?
   AND path = ?;
@@ -120,7 +121,8 @@ ORDER BY tags.key;
 -- name: ListUsagePaths :many
 SELECT
   path,
-  description
+  description,
+  registration_method
 FROM paths
 WHERE storage_pk = ?
 ORDER BY path;
@@ -128,7 +130,8 @@ ORDER BY path;
 -- name: ListUsagePathsInRange :many
 SELECT
   path,
-  description
+  description,
+  registration_method
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path >= sqlc.arg(lower_path)
@@ -168,6 +171,42 @@ INSERT INTO paths (
   ?
 )
 ON CONFLICT(storage_pk, path) DO NOTHING;
+
+-- name: ChooseRegistration :execrows
+-- Makes an automatic registration a manual one, registered at now and with
+-- no observation, as a new row is. Its stored figures stay.
+UPDATE paths
+SET
+  registration_method = 'manual',
+  registered_at = sqlc.arg(now),
+  updated_at = sqlc.arg(now),
+  refresh_generation = refresh_generation + 1,
+  kind = NULL,
+  coverage = NULL,
+  entry_allocated_bytes = NULL,
+  entry_size_bytes = NULL,
+  entry_last_modified_at = NULL,
+  subtree_file_count = NULL,
+  subtree_allocated_bytes = NULL,
+  subtree_size_bytes = NULL,
+  subtree_last_modified_at = NULL,
+  subtree_unsized_files = 0,
+  subtree_unmeasured_entries = 0,
+  observed_at = NULL,
+  permission_denied_count = NULL,
+  nested_mount_count = NULL,
+  symlink_count = NULL,
+  over_budget_count = NULL,
+  io_error_count = NULL,
+  unread_entries_only = NULL,
+  observation_inventory_id = NULL,
+  observation_source = NULL,
+  observation_run = NULL,
+  version_inventory_id = NULL,
+  version_manifest_sha256 = NULL
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path)
+  AND registration_method <> 'manual';
 
 -- name: SetDescription :execresult
 UPDATE paths
@@ -290,6 +329,20 @@ FROM (
     AND attribute.path = sqlc.arg(path)
     AND attribute.key GLOB CAST(sqlc.arg(reserved_glob) AS TEXT)
 );
+
+-- name: DeleteAutomaticAtOrUnder :many
+-- Unregisters the automatic registrations of a Bucket at path, or under it
+-- when it ends in '/', but keep.
+DELETE FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND registration_method <> 'manual'
+  AND path <> sqlc.arg(keep)
+  AND (
+    path = sqlc.arg(path)
+    OR substr(sqlc.arg(path), -1) = '/'
+    AND substr(path, 1, length(sqlc.arg(path))) = sqlc.arg(path)
+  )
+RETURNING path;
 
 -- name: CopyRegisteredPath :execrows
 -- A new row at to_path with the description of the row at from_path, made

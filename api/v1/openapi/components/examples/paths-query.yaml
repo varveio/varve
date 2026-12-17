@@ -39,6 +39,7 @@ PathQueryResultByTag:
             inherited: true
             inherited_from: ''
         attributes: {}
+        registration_method: manual
         observation:
           observed_at: '2026-11-25T16:48:41.192735911Z'
           source: live
@@ -84,6 +85,7 @@ PathQueryResultByTag:
           git.commit: a1b2c3d
           seed: 7
           complete: true
+        registration_method: manual
         observation:
           observed_at: '2026-11-25T16:48:43.007311250Z'
           source: live
@@ -118,6 +120,7 @@ PathQueryResultByTag:
             inherited: false
             inherited_from: null
         attributes: {}
+        registration_method: manual
         observation:
           observed_at: '2026-11-24T03:10:00.000000000Z'
           source: inventory
@@ -140,6 +143,7 @@ PathQueryResultByTag:
             io_error: 0
         match: null
     total: 3
+    omitted_automatic_count: 0
     next_cursor: null
     groups:
       retention:
@@ -243,6 +247,7 @@ PathQueryResultSearch:
             inherited: false
             inherited_from: null
         attributes: {}
+        registration_method: manual
         observation:
           observed_at: '2026-11-24T03:10:00.000000000Z'
           source: inventory
@@ -267,5 +272,6 @@ PathQueryResultSearch:
           fields: [path, description, tags]
           keys: []
     total: 1
+    omitted_automatic_count: 0
     next_cursor: null
     groups: {}

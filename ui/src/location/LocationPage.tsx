@@ -11,7 +11,7 @@ import { useTitleLead } from "../app/pageTitle";
 import { buttonVariants } from "../components/ui/button";
 import { LoadingRegion } from "../components/ui/region";
 import { Skeleton } from "../components/ui/skeleton";
-import { pathRecordQuery } from "../explorer/legacyRows";
+import { pathRecordQuery, registeredAutomatically } from "../explorer/legacyRows";
 import { FilesView, LocationDetails, locationSegments, type StorageResource } from "../explorer/StorageExplorer";
 import { filesState, inventoriesHref, overviewState, pathsState, recordHref, resourceHref, tagsToOverview, tagsToPaths, type LocationView, type RecordSearch } from "../navigation";
 import { AddTagProvider } from "../paths/addTag";
@@ -368,7 +368,7 @@ export function LocationPage({ location, now, search }: {
         {aboutRow && <FactsLine attributes={aboutRow.attributes} storageID={location.resource.id} />}
         {aboutRow && <RecordLead kind={location.kind} listed={hasRun} relativePath={location.relativePath} resource={location.resource} row={aboutRow} />}
       </div>
-      {!file && !absent && <PanelToggle controls={panelID} onToggle={panel.toggle} open={panel.open} registered={Boolean(aboutRow)} />}
+      {!file && !absent && <PanelToggle automatic={aboutRow ? registeredAutomatically(aboutRow) : false} controls={panelID} onToggle={panel.toggle} open={panel.open} registered={Boolean(aboutRow)} />}
       {absent && <AbsentPath inventoryDate={usage.data?.observed_at} kind={location.kind} relativePath={location.relativePath} resource={location.resource} />}
       {!current.error && !absent && <RegisteredCard
         alone={file}

@@ -21,12 +21,12 @@ waitfor tcp 127.0.0.1:$S3
 varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --no-live-listing
 varve register lake:reg/mid/f-1/ --tag owner=nina
 varve inventory create lake
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 
 exec python3 lake.py delete reg/mid/f-1/c.txt
 exec python3 lake.py put moved/c.txt 5 STANDARD
 varve relink lake:reg/mid/f-1/ lake:moved/
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 
 varve find lake: --group-by owner
 stdout '^owner +nina +1 +— +— +— *$'
@@ -46,7 +46,7 @@ varve inventory create lake
 varve find lake: --group-by owner
 stderr '^note: owner: 2 paths have no figures yet and are not in FILES or SIZE; an inventory count stores figures \(varve inventory count --help\)\n'
 ! stderr '  to '
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 varve find lake: --group-by owner -o json
 cp stdout groups.json
 exec jq -c '[.groups.owner.values[] | select(.value == "nina") | [.file_count, .size_bytes]]' groups.json

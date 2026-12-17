@@ -108,6 +108,7 @@ Notes.
       },
       "path": "@LAB@",
       "registered_at": "TIME",
+      "registration_method": "manual",
       "storage_id": "@FS@",
       "tags": {},
       "updated_at": "TIME"
@@ -161,6 +162,7 @@ Notes.
       },
       "path": "@OTHER@",
       "registered_at": "TIME",
+      "registration_method": "manual",
       "storage_id": "@FS@",
       "tags": {},
       "updated_at": "TIME"

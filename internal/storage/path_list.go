@@ -29,15 +29,18 @@ const (
 )
 
 // PathList is a page of the registered paths of one storage at or under
-// Ancestor. Nearest selects the first registered path on each branch.
+// Ancestor. Nearest selects the first registered path on each branch,
+// after the automatic registrations are left out, unless
+// IncludeAutomatic lists them.
 type PathList struct {
-	Storage    extid.StorageID
-	Ancestor   string
-	Nearest    bool
-	Sort       PathSort
-	Descending bool
-	After      *PathPosition
-	Limit      int
+	Storage          extid.StorageID
+	Ancestor         string
+	Nearest          bool
+	IncludeAutomatic bool
+	Sort             PathSort
+	Descending       bool
+	After            *PathPosition
+	Limit            int
 }
 
 // PathPosition is a place in the requested order. Time values use the

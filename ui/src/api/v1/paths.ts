@@ -11,9 +11,13 @@ export const pathKeys = {
   path: (storage: string, path: string) => ["v1", "path", storage, path] as const,
 };
 
-/** getPath reads one registered path; the root of a storage is the empty path. */
+/**
+ * getPath reads one registered path; the root of a storage is the empty path. An automatic
+ * registration is read as the registered path it is, which the pages mark as automatic
+ * (`include_automatic`); the root is never one.
+ */
 export async function getPath(storage: string, path: string, signal?: AbortSignal) {
-  return get<Path>(route`/storage/${storage}/path`, { path }, signal);
+  return get<Path>(route`/storage/${storage}/path`, path === "" ? { path } : { path, include_automatic: true }, signal);
 }
 
 /**
@@ -48,8 +52,11 @@ export function nearestPathQuery(storage: string, path: string) {
   });
 }
 
-/** PathSelection is what `listPaths` selects by: `under_path`, and with it `nearest_descendants`. */
-export type PathSelection = Pick<NonNullable<operations["listPaths"]["parameters"]["query"]>, "under_path" | "nearest_descendants">;
+/**
+ * PathSelection is what `listPaths` selects by: `under_path`, and with it `nearest_descendants`,
+ * and `include_automatic`, which lists the automatic registrations too.
+ */
+export type PathSelection = Pick<NonNullable<operations["listPaths"]["parameters"]["query"]>, "under_path" | "nearest_descendants" | "include_automatic">;
 
 /** listPaths reads every registered path of one storage, in path order, comparing bytes. */
 export async function listPaths(storage: string, selection: PathSelection = {}, signal?: AbortSignal) {

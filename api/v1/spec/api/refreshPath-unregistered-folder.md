@@ -4,6 +4,7 @@ A live read can update the inventory and registered paths under an unregistered 
 
 ## A folder that is not registered.
 
+An automatic registration (`Path.registration_method`) is a folder that is not registered here ([*Automatic registrations*](wire-rules.md#automatic-registrations)).
 For an unregistered non-root path, the storage must have a managed inventory in use that [can take the live read](refreshPath-publication.md#update-a-managed-inventory-in-use).
 With that inventory, refresh a Filesystem folder or a Bucket key prefix (a path that ends in `/`).
 This applies even to a folder made after the inventory was listed or one with no registered path under it.

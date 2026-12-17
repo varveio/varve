@@ -26,7 +26,7 @@ varve register lake:reg/ --tag owner=dana
 varve register lake:reg/mid/f/ --tag owner=bob
 varve register lake:reg/mid/f-1/ --tag owner=gil
 varve inventory create lake
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 varve find lake: --group-by owner -o json
 cp stdout groups.json
 exec jq -c -f totals.jq groups.json

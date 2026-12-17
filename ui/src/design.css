@@ -455,6 +455,9 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .select-popup[data-fixed] { height: min(420px, var(--available-height)); }
 .record-qualification { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 0; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
 .record-count { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.record-automatic { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding: 4px 12px 8px; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.path-automatic { flex: none; margin-left: 6px; font-family: var(--font-sans); font-size: 12px; color: var(--dim); white-space: nowrap; }
+.path-list-row[data-structure] .path-link { color: var(--secondary-text); font-weight: 400; }
 @media (min-width: 769px) and (pointer: fine) { .path-list-row .copy-selector { min-height: 24px; width: 24px; } }
 @media (max-width: 1199px) {
   .path-list-grid { grid-template-columns: var(--path-tracks-narrow); }

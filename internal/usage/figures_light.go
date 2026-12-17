@@ -6,14 +6,16 @@ package usage
 import "bytes"
 
 // A range counts most folders light. Only a folder kept as a path needs a
-// profile, and a folder is kept only when registered, so a folder opens
-// light unless it is registered or open at the range's first key: it
-// counts only what its parent lists of it (childCounts), and its objects
-// and the child folders it closed wait in its range's log. When it closes,
-// the log is its parent's if the parent is light too; otherwise the parent
-// counts it in full, once (closeLight). When the log reaches lightObjects,
-// the first light folder and every folder below it on the stack become
-// heavy, each counting the part of the log that is its own (promote). Every object is so counted in full once, in the nearest
+// profile, and one of fewer objects than the folder minimum is kept only
+// when registered, so a folder opens light unless it is
+// registered or open at the range's first key: it counts only what its
+// parent lists of it (childCounts), and its objects and the child folders
+// it closed wait in its range's log. When it closes, the log is its
+// parent's if the parent is light too; otherwise the parent counts it in
+// full, once (closeLight). A light folder that reaches lightObjects, or
+// FolderMinimum when lower, could be kept: it and every folder below it on
+// the stack become heavy, each counting the part of the log that is its
+// own (promote). Every object is so counted in full once, in the nearest
 // heavy folder, and only the few folders of many objects are merged into
 // their parents as the keys leave them.
 //
@@ -82,7 +84,11 @@ func (worker *rangeWorker) logObject(key []byte, object figureObject, self, owne
 	log.keys = append(log.keys, key...)
 	log.objects = append(log.objects, loggedObject{object: object, start: start, end: len(log.keys), depth: top, self: self, owned: owned})
 
-	for worker.heavy < len(worker.stack) && len(log.objects) >= lightObjects {
+	limit := lightObjects
+	if minimum := worker.request.FolderMinimum; minimum > 0 && minimum < int64(limit) {
+		limit = int(minimum)
+	}
+	for worker.heavy < len(worker.stack) && len(log.objects) >= limit {
 		worker.promote()
 	}
 }

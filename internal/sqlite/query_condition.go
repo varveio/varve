@@ -260,7 +260,8 @@ func appendConditionFacts(statement *strings.Builder) {
   observed_at,
   registered_at,
   kind,
-  coverage`)
+  coverage,
+  registration_method`)
 }
 
 // factColumns are the columns appendConditionFacts writes, as scanned.
@@ -269,6 +270,7 @@ type factColumns struct {
 	modifiedAt, observedAt                           sql.NullString
 	registeredAt                                     string
 	kind, coverage                                   sql.NullString
+	registrationMethod                               string
 }
 
 func (columns *factColumns) destinations() []any {
@@ -282,6 +284,7 @@ func (columns *factColumns) destinations() []any {
 		&columns.registeredAt,
 		&columns.kind,
 		&columns.coverage,
+		&columns.registrationMethod,
 	}
 }
 
@@ -289,10 +292,11 @@ func (columns *factColumns) destinations() []any {
 // kind and coverage as observedStateConditions tells the four apart.
 func (columns *factColumns) pathFacts() (*storage.PathFacts, error) {
 	facts := &storage.PathFacts{
-		ShownBytes:     int64Pointer(columns.shownBytes),
-		SizeBytes:      int64Pointer(columns.sizeBytes),
-		AllocatedBytes: int64Pointer(columns.allocatedBytes),
-		FileCount:      int64Pointer(columns.fileCount),
+		ShownBytes:         int64Pointer(columns.shownBytes),
+		SizeBytes:          int64Pointer(columns.sizeBytes),
+		AllocatedBytes:     int64Pointer(columns.allocatedBytes),
+		FileCount:          int64Pointer(columns.fileCount),
+		RegistrationMethod: storage.RegistrationMethod(columns.registrationMethod),
 	}
 	var err error
 	if facts.ModifiedAt, err = parseStoredTime(nullStringValue(columns.modifiedAt)); err != nil {

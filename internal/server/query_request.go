@@ -65,6 +65,7 @@ func pathQueryFromWire(body apiv1.PathQuery, now time.Time) (pathQuery, error) {
 	cursor, now, cursorErr := decodePathCursor(body.Cursor, now)
 	query := pathQuery{request: storage.PathQuery{IncludeTags: true}, now: now}
 	query.request.Filter.LeaveOutOwn = true
+	query.request.Filter.LeaveOutAutomatic = true
 	var filter pathFilter
 	if body.Filter != nil {
 		var err error
@@ -287,8 +288,10 @@ func filterFromWire(wire apiv1.PathFilter, now time.Time) (pathFilter, error) {
 }
 
 // readPlace reads which storages and which paths in them match, and
-// whether Varve's own paths are left out: they are, unless the filter
-// names storages or a machine's path, or asks for them.
+// whether Varve's own paths and the automatic registrations are left
+// out: they are, unless the filter names storages or a machine's path,
+// or asks for them (include_varve, and a query that reads automatic,
+// readQuery).
 func (result *pathFilter) readPlace(wire apiv1.PathFilter) error {
 	if wire.StorageIds != nil {
 		ids, err := storageIDs(*wire.StorageIds)
@@ -326,6 +329,7 @@ func (result *pathFilter) readPlace(wire apiv1.PathFilter) error {
 
 	namesPlace := wire.StorageIds != nil || (wire.Machine != nil && wire.Machine.Path != nil)
 	result.filter.LeaveOutOwn = !namesPlace && (wire.IncludeVarve == nil || !*wire.IncludeVarve)
+	result.filter.LeaveOutAutomatic = wire.IncludeAutomatic == nil || !*wire.IncludeAutomatic
 	return nil
 }
 
@@ -416,6 +420,9 @@ func queryFingerprint(wire *apiv1.PathFilter, query pathQuery) string {
 	}
 	if filter.IncludeVarve == nil {
 		filter.IncludeVarve = new(bool)
+	}
+	if filter.IncludeAutomatic == nil {
+		filter.IncludeAutomatic = new(bool)
 	}
 	if filter.StrictlyUnder == nil {
 		filter.StrictlyUnder = new(bool)

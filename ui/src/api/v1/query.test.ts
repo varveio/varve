@@ -24,6 +24,7 @@ const query = {
 const firstPage = {
   items: [{ ...archiveRoot, match: { fields: ["path"], keys: [] } }],
   total: 2,
+  omitted_automatic_count: 0,
   next_cursor: "eyJhZnRlciI6IiJ9",
   groups: {},
 } satisfies PathQueryResult;

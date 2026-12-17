@@ -128,6 +128,46 @@ Whole-record operations leave out paths at or under the record folder unless `in
 These operations are `queryPaths` and `queryPathsGet` without a storage or a machine path in its filter, `listTagKeys` and `listTagValues`.
 Every operation that names a storage shows them as it shows any path.
 
+## Automatic registrations
+
+`buildFigures`, by its rules of automatic registration (`register_min_objects`, `register_parents`), registers folders of a Bucket so that each has stored figures (`Path.registration_method` `object_count` or `parent`).
+An automatic registration exists for those figures alone: no one registered the folder.
+
+Every operation takes an automatic registration as a folder that is not registered, and answers as it would if the folder had no row at all.
+It takes one as the registered path it is only where the request asks for automatic registrations: with `include_automatic`, or a `query` that reads `registration_method` or `automatic`.
+Then it answers it with its `registration_method`, so that a client tells it apart and shows it as a folder that is not registered.
+
+So, by default:
+
+- the lists of registered paths leave them out: `queryPaths`, `queryPathsGet`, `listPaths` (also where `nearest_descendants` chooses the first registered path on a branch, which is then the first manual one), `listTagValues` with the effective basis, and the counts, examples and nearest registration of `getRecord`'s status;
+- `PATH_NOT_REGISTERED` names the nearest manual registration in `nearest_registered_path`;
+- `getPath`, `unregisterPath` and `relinkPath` refuse one with `PATH_NOT_REGISTERED`, as for a folder that is not registered, and change nothing;
+- `listEntries` gives its entry a null `registration`, and orders and continues a page sorted by `registered` as for a folder that is not registered;
+- `refreshPath` reads it as a folder that is not registered, and leaves it out of `updated_count`, `unchanged_count` and `unchanged` where it lies under the path refreshed;
+- `updatePath` with a patch that only removes writes nothing to it and answers a null `registration`;
+- `registerPath`, `applyPathBatch`, and `updatePath` with a patch that sets something register it as a new path: the answer is a registration created, at the time of the request, with its first observation, and the stored figures stay (`buildFigures`).
+
+An answer gives one trace of the automatic registrations it leaves out: how many it left out, in `omitted_automatic_count` of `queryPaths`, `queryPathsGet` and `listEntries`, so that a client can ask for them.
+
+An automatic registration's stored figures, which are what it is for, answer a usage report of the folder itself (`getUsage`), as for any registered path.
+A usage report still counts its registered paths, its unregistered and described objects and its tags by the manual registrations alone: an automatic registration's objects are those of the nearest manual registration above it.
+
+`removeStorage` removes every registration of the storage, automatic or not.
+A relink of a manual registration drops the automatic registrations under it and at or under its target, and a later `buildFigures` registers again those its rules keep.
+No request removes an automatic registration on its own: `buildFigures` removes those its rules no longer keep, and leaves the others while a rule is off (`register_min_objects` null, `register_parents` false).
+
+The summary and the groups of `queryPaths` count the registrations the filter matches.
+A registered path the filter does not match, manual or automatic, adds its own objects to the nearest path above it that the filter matches, unless one of the filter's tag conditions fails on it, and nothing when no path above it matches ([*Count everything inside a match once*](schemas/PathGroup.md#count-everything-inside-a-match-once)).
+An automatic registration carries no tag of its own and no attribute, and adds its objects under the tags it inherits.
+A filter that leaves automatic registrations out takes each as a folder that is not registered: its objects count as they did before it was registered, where the nearest manual registration above it in the scope counts them, and nowhere when none above it is in the scope.
+So registering a folder automatically changes no figure of such a filter.
+A filter that lists them takes each as a registered path: it adds its own objects, unless a manual registration above it is in the scope, where it adds them as that one does, and the filter matches it as a path that is not matched, but for how it was registered.
+Each group counts by its own members: with `group_unfiltered_keys`, a group that holds an automatic registration the summary does not gives it its objects, and the summary gives them to the path above it.
+`total`, and the `path_count` of the summary and of each group value, count the listed paths alone.
+The counts of paths whose figures are unknown, truncated or not priced count a path that adds and is not listed only where its own figures are such: a path of a Bucket that adds whole figures counts in no count of the paths of a value it is not listed in.
+An automatic registration that a filter leaves out counts in none of these counts, nor in `unobserved_count`, `uncounted_count` or `counted_above_count`: it adds the own objects the stored figures give it, and nothing where they give none.
+No automatic registration counts in `unobserved_count`: the count that made it read what the inventory holds there.
+
 ## Sizes
 
 Wherever a size appears, there are two figures.

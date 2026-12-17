@@ -52,6 +52,7 @@ EntryPageRuns:
             git.commit: a1b2c3d
             seed: 7
             complete: true
+          registration_method: manual
           observation:
             observed_at: '2026-11-25T16:48:43.007311250Z'
             source: live
@@ -133,6 +134,7 @@ EntryPageRuns:
         registration: null
     total: 4
     next_cursor: null
+    omitted_automatic_count: 0
     listing:
       source: live
       inventory_id: null
@@ -204,6 +206,7 @@ EntryPageNamesOnly:
         registration: null
     total: 2
     next_cursor: null
+    omitted_automatic_count: 0
     listing:
       source: inventory
       inventory_id: inv_d6jh7c0fctc5g3p2m7n0

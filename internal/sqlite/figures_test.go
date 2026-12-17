@@ -85,7 +85,7 @@ func (record figuresRecord) source(t *testing.T) storage.FiguresSource {
 // publish counts the record as it is now and publishes the count.
 func (record figuresRecord) publish(t *testing.T) {
 	t.Helper()
-	if err := record.store.PublishFigures(t.Context(), record.publication(record.source(t))); err != nil {
+	if _, err := record.store.PublishFigures(t.Context(), record.publication(record.source(t))); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -161,7 +161,7 @@ func TestPublishFiguresRefusesAChangedCount(t *testing.T) {
 			source := record.source(t)
 			test.change(t, record)
 
-			err := record.store.PublishFigures(t.Context(), record.publication(source))
+			_, err := record.store.PublishFigures(t.Context(), record.publication(source))
 			var changed *storage.FiguresChangedError
 			if !errors.As(err, &changed) || changed.Change != test.want || (changed.Current == nil) != (test.current == nil) || changed.Current != nil && *changed.Current != *test.current {
 				t.Fatalf("publication = %v, want %s changed with %v in use", err, test.want, test.current)
@@ -290,7 +290,7 @@ func TestPublishFiguresRefusesAnIncompletePublication(t *testing.T) {
 	record := newFiguresRecord(t)
 	publication := record.publication(record.source(t))
 	delete(publication.Figures.Paths, "x/")
-	if err := record.store.PublishFigures(t.Context(), publication); err == nil {
+	if _, err := record.store.PublishFigures(t.Context(), publication); err == nil {
 		t.Error("a publication without x/ was written")
 	}
 	wantStored(t, record, nil, nil, nil, false)
@@ -298,7 +298,7 @@ func TestPublishFiguresRefusesAnIncompletePublication(t *testing.T) {
 	version := newVersionRecord(t)
 	filesystem := figuresRecord{store: version.store, id: version.id, listed: version.listed}
 	source := storage.FiguresSource{Handle: storage.InventoryHandleRecord{InventoryID: &version.inventory, ManifestSHA256: firstManifest}, Paths: []string{"", "a", "a/b", "a/b/c"}}
-	if err := version.store.PublishFigures(t.Context(), filesystem.publication(source)); err == nil {
+	if _, err := version.store.PublishFigures(t.Context(), filesystem.publication(source)); err == nil {
 		t.Error("a Filesystem's figures were written")
 	}
 	wantStored(t, filesystem, nil, nil, nil, false)
@@ -313,7 +313,7 @@ func TestPublishFiguresFillsTotalsOnlyKnown(t *testing.T) {
 	root := publication.Figures.Paths[""]
 	root.Profile.Total.ProfileCount = usage.ProfileCount{Files: 4, UnsizedFiles: 4}
 	publication.Figures.Paths[""] = root
-	if err := record.store.PublishFigures(t.Context(), publication); err != nil {
+	if _, err := record.store.PublishFigures(t.Context(), publication); err != nil {
 		t.Fatal(err)
 	}
 	if got := queryLines(t, record.store.db, "SELECT object_count || ' ' || coalesce(total_bytes, 'null') || ' ' || unsized_files FROM inventories"); !slices.Equal(got, []string{"4 null 4"}) {
@@ -322,10 +322,11 @@ func TestPublishFiguresFillsTotalsOnlyKnown(t *testing.T) {
 }
 
 // A record at schema version 2 with registered paths and an inventory in
-// use upgrades to one whose paths have no stored figures, at registration
-// generation 0, whose handle names none, and whose figures can be counted
-// and published, and are then complete, the profiles in BLOB columns read
-// back.
+// use upgrades to one whose paths are manual registrations with no stored
+// figures, at registration generation 0, whose handle names none, and
+// whose figures can be counted and published, with a folder registered
+// automatically, and are then complete, the profiles in BLOB columns read
+// back; a tag on that folder promotes it.
 func TestUpgradeFromSchemaTwoAddsFigures(t *testing.T) {
 	path, db := versionOneRecord(t)
 	migrateTo(t, db, 2)
@@ -351,8 +352,8 @@ func TestUpgradeFromSchemaTwoAddsFigures(t *testing.T) {
 	if from, to, ok := store.Upgraded(); !ok || from != 2 || to != latestSchemaVersion {
 		t.Fatalf("Upgraded() = (%d, %d, %t), want (2, %d, true)", from, to, ok, latestSchemaVersion)
 	}
-	got := queryLines(t, store.db, "SELECT path || ' ' || coalesce(own_file_count, 'null') || ' ' || s.registration_generation FROM paths JOIN storage_resources AS s USING (storage_pk) ORDER BY path")
-	if want := []string{" null 0", "a/ null 0"}; !slices.Equal(got, want) {
+	got := queryLines(t, store.db, "SELECT path || ' ' || coalesce(own_file_count, 'null') || ' ' || s.registration_generation || ' ' || registration_method FROM paths JOIN storage_resources AS s USING (storage_pk) ORDER BY path")
+	if want := []string{" null 0 manual", "a/ null 0 manual"}; !slices.Equal(got, want) {
 		t.Errorf("upgraded paths = %q, want %q", got, want)
 	}
 	if got := queryLines(t, store.db, "SELECT coalesce(figures_manifest_sha256, 'null') || ' ' || coalesce(figures_registration_generation, 'null') FROM inventory_handles"); !slices.Equal(got, []string{"null null"}) {
@@ -364,14 +365,22 @@ func TestUpgradeFromSchemaTwoAddsFigures(t *testing.T) {
 	if source.Handle.InventoryID == nil || *source.Handle.InventoryID != record.inventory || source.Generation != 0 {
 		t.Fatalf("source = %+v, want the inventory in use at generation 0", source)
 	}
-	record.publish(t)
-	wantStored(t, record, []string{"", "a/"}, []string{"", "a/"}, []string{"", "a/"}, true)
+	if _, err := store.PublishFigures(t.Context(), record.automaticPublication(t, []string{"a/b/"}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	wantStored(t, record, []string{"", "a/", "a/b/"}, []string{"", "a/", "a/b/"}, []string{"", "a/", "a/b/"}, true)
 	wantStoredJSONColumns(t, store.db)
 	if got := queryLines(t, store.db, "SELECT DISTINCT typeof(profile) FROM path_profiles"); !slices.Equal(got, []string{"blob"}) {
 		t.Errorf("upgraded profiles are stored as %q, want blob", got)
 	}
-	if figures, err := store.StoredFigures(t.Context(), record.id, "", false); err != nil || figures.Profiles[""].Total.Files != 2 {
-		t.Errorf("upgraded root profile = %+v, %v; want 2 files", figures.Profiles[""], err)
+	if figures, err := store.StoredFigures(t.Context(), record.id, "", false); err != nil || figures.Profiles[""].Total.Files != 3 {
+		t.Errorf("upgraded root profile = %+v, %v; want 3 files", figures.Profiles[""], err)
+	}
+	if _, err := store.RegisterPath(t.Context(), record.id, "a/b/", map[string]string{"team": "keep"}, record.listed); err != nil {
+		t.Fatal(err)
+	}
+	if got := queryLines(t, store.db, "SELECT path FROM paths WHERE registration_method <> 'manual'"); len(got) != 0 {
+		t.Errorf("automatic after a tag = %q", got)
 	}
 }
 
@@ -387,6 +396,7 @@ func TestFigureColumnsAreKnownOrNull(t *testing.T) {
 		"INSERT INTO path_own_classes VALUES (1, 'nowhere/', 'STANDARD', 1, 10, 0, 10, 0, 0)",
 		"INSERT INTO path_profiles VALUES (1, 'a/', X'A10000000000000000000000', '" + firstManifest + "', 'full', 1, 'varve', '[]')",
 		"UPDATE inventory_handles SET figures_manifest_sha256 = '" + firstManifest + "'",
+		"UPDATE paths SET registration_method = 'chosen' WHERE path = 'a/'",
 	} {
 		if _, err := record.store.db.Exec(statement); err == nil {
 			t.Errorf("%s: accepted", strings.SplitN(statement, " WHERE", 2)[0])
@@ -429,7 +439,7 @@ func TestStoredFiguresKeepAChildNameThatIsNotUTF8(t *testing.T) {
 	root.Profile.Children.Top = []usage.ProfileChild{{Name: name, NameBytes: []byte(name), ProfileMeasure: usage.ProfileMeasure{ProfileCount: usage.ProfileCount{Files: 1, Bytes: 10}}}}
 	root.Profile.Children.Folders = 1
 	publication.Figures.Paths[""] = root
-	if err := record.store.PublishFigures(t.Context(), publication); err != nil {
+	if _, err := record.store.PublishFigures(t.Context(), publication); err != nil {
 		t.Fatal(err)
 	}
 

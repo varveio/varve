@@ -286,6 +286,7 @@ errors:
   - {$ref: errors/LAYOUTS_ROW_LIMIT.yaml}
   - {$ref: errors/USAGE_FILE_LIMIT.yaml}
   - {$ref: errors/SORT_ROW_LIMIT.yaml}
+  - {$ref: errors/REGISTRATION_LIMIT.yaml}
   - {$ref: errors/CANCELED.yaml}
   - {$ref: errors/INTERNAL.yaml}
   - {$ref: errors/NOT_IMPLEMENTED.yaml}

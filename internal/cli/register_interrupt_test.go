@@ -42,7 +42,7 @@ func TestRegisterInterruptedAfterTheWrite(t *testing.T) {
 					_, _ = io.WriteString(w, `{"error": {"code": "PATH_NOT_REGISTERED", "message": "new/ is not registered", "details": {"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "new/", "nearest_registered_path": ""}, "request_id": null}}`)
 					return
 				}
-				_, _ = io.WriteString(w, `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "new/", "registered_at": "2026-11-24T03:10:00Z"}`)
+				_, _ = io.WriteString(w, `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "new/", "registered_at": "2026-11-24T03:10:00Z", "registration_method": "manual"}`)
 			default:
 				w.WriteHeader(http.StatusNotFound)
 				_, _ = io.WriteString(w, `{"error": {"code": "NOT_FOUND", "message": "no route", "details": {}, "request_id": null}}`)

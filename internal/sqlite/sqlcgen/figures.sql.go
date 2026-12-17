@@ -106,6 +106,30 @@ func (q *Queries) ClearStorageOwnFigures(ctx context.Context, storagePk int64) e
 	return err
 }
 
+const deleteAutomaticPath = `-- name: DeleteAutomaticPath :execrows
+DELETE FROM paths
+WHERE storage_pk = ?1
+  AND path = ?2
+  AND registration_method = ?3
+  AND registration_method <> 'manual'
+`
+
+type DeleteAutomaticPathParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Path      string `db:"path"`
+	Planned   string `db:"planned"`
+}
+
+// Unregisters an automatic registration, unless it is no longer
+// registered by the method the build planned against.
+func (q *Queries) DeleteAutomaticPath(ctx context.Context, arg DeleteAutomaticPathParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAutomaticPath, arg.StoragePk, arg.Path, arg.Planned)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteOwnClassesAround = `-- name: DeleteOwnClassesAround :exec
 DELETE FROM path_own_classes
 WHERE storage_pk = ?1
@@ -360,6 +384,65 @@ func (q *Queries) GetPathOwnFigures(ctx context.Context, arg GetPathOwnFiguresPa
 	return i, err
 }
 
+const getRegistrationMethod = `-- name: GetRegistrationMethod :one
+SELECT registration_method
+FROM paths
+WHERE storage_pk = ?1
+  AND path = ?2
+`
+
+type GetRegistrationMethodParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Path      string `db:"path"`
+}
+
+// How a registered path came to be registered.
+func (q *Queries) GetRegistrationMethod(ctx context.Context, arg GetRegistrationMethodParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getRegistrationMethod, arg.StoragePk, arg.Path)
+	var registration_method string
+	err := row.Scan(&registration_method)
+	return registration_method, err
+}
+
+const insertAutomaticPath = `-- name: InsertAutomaticPath :execrows
+INSERT INTO paths (
+  storage_pk,
+  path,
+  registered_at,
+  updated_at,
+  registration_method
+) VALUES (
+  ?1,
+  ?2,
+  ?3,
+  ?3,
+  ?4
+)
+ON CONFLICT(storage_pk, path) DO NOTHING
+`
+
+type InsertAutomaticPathParams struct {
+	StoragePk          int64  `db:"storage_pk"`
+	Path               string `db:"path"`
+	RegisteredAt       string `db:"registered_at"`
+	RegistrationMethod string `db:"registration_method"`
+}
+
+// Registers a folder automatically, by registration_method, unless it is
+// registered.
+func (q *Queries) InsertAutomaticPath(ctx context.Context, arg InsertAutomaticPathParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertAutomaticPath,
+		arg.StoragePk,
+		arg.Path,
+		arg.RegisteredAt,
+		arg.RegistrationMethod,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertPathOwnClass = `-- name: InsertPathOwnClass :exec
 INSERT INTO path_own_classes (
   storage_pk,
@@ -456,6 +539,47 @@ func (q *Queries) InsertPathProfile(ctx context.Context, arg InsertPathProfilePa
 		arg.Profile,
 	)
 	return err
+}
+
+const listAutomaticPaths = `-- name: ListAutomaticPaths :many
+SELECT
+  path,
+  registration_method
+FROM paths
+WHERE storage_pk = ?1
+  AND registration_method <> 'manual'
+ORDER BY path
+`
+
+type ListAutomaticPathsRow struct {
+	Path               string `db:"path"`
+	RegistrationMethod string `db:"registration_method"`
+}
+
+// The automatic registrations, those a build registered
+// (paths.registration_method other than 'manual'), with how, in path
+// order.
+func (q *Queries) ListAutomaticPaths(ctx context.Context, storagePk int64) ([]ListAutomaticPathsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAutomaticPaths, storagePk)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAutomaticPathsRow{}
+	for rows.Next() {
+		var i ListAutomaticPathsRow
+		if err := rows.Scan(&i.Path, &i.RegistrationMethod); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listOwnClassesUnder = `-- name: ListOwnClassesUnder :many
@@ -712,6 +836,37 @@ func (q *Queries) ListPathProfilesAt(ctx context.Context, arg ListPathProfilesAt
 		return nil, err
 	}
 	return items, nil
+}
+
+const setAutomaticMethod = `-- name: SetAutomaticMethod :execrows
+UPDATE paths
+SET
+  registration_method = ?1
+WHERE storage_pk = ?2
+  AND path = ?3
+  AND registration_method = ?4
+`
+
+type SetAutomaticMethodParams struct {
+	RegistrationMethod string `db:"registration_method"`
+	StoragePk          int64  `db:"storage_pk"`
+	Path               string `db:"path"`
+	Planned            string `db:"planned"`
+}
+
+// Moves an automatic registration to another automatic method, unless it
+// is no longer registered by the method the build planned against.
+func (q *Queries) SetAutomaticMethod(ctx context.Context, arg SetAutomaticMethodParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAutomaticMethod,
+		arg.RegistrationMethod,
+		arg.StoragePk,
+		arg.Path,
+		arg.Planned,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setHandleFigures = `-- name: SetHandleFigures :execrows

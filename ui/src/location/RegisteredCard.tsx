@@ -7,7 +7,8 @@ import { LocationLink } from "../components/LocationLink";
 import { locationName } from "../components/PathRowParts";
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
-import { pathRowFromRegistration, type PathRow, type Tags } from "../explorer/legacyRows";
+import { pathRowFromRegistration, registeredAutomatically, type PathRow, type Tags } from "../explorer/legacyRows";
+import { AUTOMATIC_TITLE } from "../components/PathList";
 import { pathStorage, type StorageResource } from "../explorer/StorageExplorer";
 import { middle } from "../attributes/format";
 import type { AttachedRun } from "../paths/Observation";
@@ -126,16 +127,21 @@ export function RegisteredCard({ alone = false, contentsID, detailsID, id, inven
     stableHref,
   };
 
-  return <aside aria-label={`Registered: ${name}`} className="registered-card panel" id={id} data-alone={alone || undefined} data-expanded={shown || undefined}>
+  // An inventory count's own registration is no registration a person made: the card says the
+  // folder is not registered, with the outline of the mark, and what the count keeps for it.
+  const automatic = registeredAutomatically(row);
+  const heading = automatic ? "Not registered" : "Registered";
+  return <aside aria-label={`${heading}: ${name}`} className="registered-card panel" id={id} data-alone={alone || undefined} data-expanded={shown || undefined} data-automatic={automatic || undefined}>
     <div className="registered-head">
-      <Bookmark aria-hidden fill="currentColor" />
-      <h2>Registered</h2>
-      {row.registered_at && <span className="registered-when">registered <ExactTime value={row.registered_at} /></span>}
+      <Bookmark aria-hidden fill={automatic ? "none" : "currentColor"} />
+      <h2 title={automatic ? AUTOMATIC_TITLE : undefined}>{heading}</h2>
+      {row.registered_at && !automatic && <span className="registered-when">registered <ExactTime value={row.registered_at} /></span>}
     </div>
     {contentsID && <Button className="registered-skip" onClick={() => document.getElementById(contentsID)?.querySelector<HTMLElement>("a, button")?.focus()} size="xs" variant="ghost">Skip to contents</Button>}
     {/* varve show prints what this panel holds, so its strip is the panel's own, over the tags. */}
     <ShowCommand className="record-show-panel" kind={kind} relativePath={relativePath} resource={resource} />
     <div className="registered-body" id={bodyID}>
+      {automatic && <p className="registered-plain">An inventory count keeps figures for this folder. A description, tag or attribute registers it.</p>}
       <PathRecord canEdit={canEdit} detailsID={detailsID} extras={extras} filesystems={resource.filesystems} key={JSON.stringify([resource.id, relativePath])} layout="page" offersAdd path={relativePath} row={row} storage={storage} />
     </div>
     {!alone && <button aria-controls={bodyID} aria-expanded={shown} className="registered-more" onClick={() => setShown(!shown)} type="button">{shown ? "Show less of the record" : "Show record"}</button>}
@@ -154,11 +160,13 @@ function bootPlacement(resource: StorageResource) {
 /**
  * PanelToggle is the one control of a docked Registered panel: it stands at the right end of the
  * page's top, over the panel's column, in the same place whether the panel shows or not, pressed
- * while it shows. It reads "Registered", or "Not registered" for a path that is not. It shows
- * only where the panel is docked.
+ * while it shows. It reads "Registered", or "Not registered" for a path that is not and for a folder
+ * an inventory count registered for its figures alone, which the panel itself says. It shows only
+ * where the panel is docked.
  */
-export function PanelToggle({ controls, onToggle, open, registered }: { controls: string; onToggle(): void; open: boolean; registered: boolean }) {
+export function PanelToggle({ automatic = false, controls, onToggle, open, registered }: { automatic?: boolean; controls: string; onToggle(): void; open: boolean; registered: boolean }) {
   return <Button aria-controls={controls} aria-expanded={open} aria-pressed={open} className="registered-toggle" onClick={onToggle} title={`${open ? "Hide" : "Show"} what the record says of this path`} variant="outline">
-    <Bookmark aria-hidden fill={registered ? "currentColor" : "none"} />{registered ? "Registered" : "Not registered"}
+    {/* The word stays short so the docked panel's head keeps its room; the panel says how. */}
+    <Bookmark aria-hidden fill={registered && !automatic ? "currentColor" : "none"} />{registered && !automatic ? "Registered" : "Not registered"}
   </Button>;
 }

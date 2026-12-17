@@ -42,7 +42,7 @@ properties:
     type: integer
     format: int64
     minimum: 0
-    description: The matching paths, `total`.
+    description: The matching paths the list shows, `total`; its figures also count the automatic registrations it leaves out (`omitted_automatic_count`).
   file_count:
     type: integer
     format: int64
@@ -81,9 +81,9 @@ properties:
     nullable: true
     x-go-type: EstimatedStorageCost
     description: >-
-      Null only when no path that adds, matched or not, has a known
-      cost (`PathGroup`, *Count everything inside a match once* in
-      spec/api/schemas/PathGroup.md); `storages` gives the prices.
+      Null only when no matching path has a known cost: when no path
+      that adds, listed or not, has one (*Automatic registrations* in
+      spec/api/wire-rules.md); `storages` gives the prices.
   cost_unknown_count:
     type: integer
     format: int64

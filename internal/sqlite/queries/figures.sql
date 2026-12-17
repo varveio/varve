@@ -285,3 +285,58 @@ SELECT
 FROM path_own_classes
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND substr(path, 1, length(sqlc.arg(prefix))) = sqlc.arg(prefix);
+-- name: ListAutomaticPaths :many
+-- The automatic registrations, those a build registered
+-- (paths.registration_method other than 'manual'), with how, in path
+-- order.
+SELECT
+  path,
+  registration_method
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND registration_method <> 'manual'
+ORDER BY path;
+
+-- name: InsertAutomaticPath :execrows
+-- Registers a folder automatically, by registration_method, unless it is
+-- registered.
+INSERT INTO paths (
+  storage_pk,
+  path,
+  registered_at,
+  updated_at,
+  registration_method
+) VALUES (
+  sqlc.arg(storage_pk),
+  sqlc.arg(path),
+  sqlc.arg(registered_at),
+  sqlc.arg(registered_at),
+  sqlc.arg(registration_method)
+)
+ON CONFLICT(storage_pk, path) DO NOTHING;
+
+-- name: SetAutomaticMethod :execrows
+-- Moves an automatic registration to another automatic method, unless it
+-- is no longer registered by the method the build planned against.
+UPDATE paths
+SET
+  registration_method = sqlc.arg(registration_method)
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path)
+  AND registration_method = sqlc.arg(planned);
+
+-- name: GetRegistrationMethod :one
+-- How a registered path came to be registered.
+SELECT registration_method
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path);
+
+-- name: DeleteAutomaticPath :execrows
+-- Unregisters an automatic registration, unless it is no longer
+-- registered by the method the build planned against.
+DELETE FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path)
+  AND registration_method = sqlc.arg(planned)
+  AND registration_method <> 'manual';

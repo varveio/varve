@@ -30,6 +30,7 @@ type lsFlags struct {
 	maxDuration string
 	region      string
 	anonymous   bool
+	automatic   bool
 	fields      fieldFlags
 	paging      pageFlags
 }
@@ -50,6 +51,7 @@ func (a *app) newLs() *cobra.Command {
 	stringFlag(command, &flags.maxDuration, "max-duration", "", formDuration, "Set a time limit for the listing with --live or --anonymous")
 	stringFlag(command, &flags.region, "s3-region", "", "REGION", publicRegionHelp)
 	command.Flags().BoolVar(&flags.anonymous, "anonymous", false, anonymousReadHelp)
+	command.Flags().BoolVar(&flags.automatic, "include-automatic", false, "Also mark REGISTERED the folders an inventory count registered automatically")
 	flags.fields.add(command)
 	flags.paging.add(command)
 
@@ -80,6 +82,7 @@ func (a *app) newLs() *cobra.Command {
 		// inventory can take long, and --max-duration and the operation
 		// bound a live read.
 		return a.run(command, refreshReadAccess(flags.refresh), 0, func(ctx context.Context, s *session) error {
+			s.markAutomatic = flags.automatic
 			at, err := s.resolveBucketRead(ctx, typed, flags.anonymous, flags.region)
 			if err != nil {
 				return err
@@ -96,11 +99,25 @@ func (a *app) newLs() *cobra.Command {
 	return command
 }
 
+// marked reports whether ls marks an entry with registration REGISTERED:
+// a manual registration, and with --include-automatic an automatic one,
+// which is otherwise taken as a folder that is not registered.
+func (s *session) marked(registration *apiv1.Path) bool {
+	if registration == nil {
+		return false
+	}
+	method := registration.RegistrationMethod
+	return s.markAutomatic || method == "" || method == string(storage.RegisteredManually)
+}
+
 // listEntries is ls: one level of what the storage holds, at the target
 // word typed.
 func (s *session) listEntries(ctx context.Context, at resolved, word string, flags lsFlags, projection lsProjection) error {
 	path := at.path
 	params := apiv1.ListEntriesParams{Path: &path, Limit: flags.paging.limitValue()}
+	if flags.automatic {
+		params.IncludeAutomatic = new(true)
+	}
 	if flags.live || flags.anonymous || s.noInventoryLive(ctx, at) {
 		source := apiv1.SourceLive
 		params.Source = &source
@@ -310,15 +327,16 @@ func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err
 
 // sortedFoldersStep is the step that gives the folders of a level too
 // large to size for a sort, in the order field names: du's, where
-// getUsage answers it with the level's folders, as the level's stored
-// figures do; an inventory count, where they are not counted and the
-// server writes; none otherwise.
+// getUsage answers it, as the level's stored figures do; an inventory
+// count, where they are not counted and the server writes; none
+// otherwise.
 func (s *session) sortedFoldersStep(ctx context.Context, at resolved, word, dash, field string) (step, bool) {
 	response, err := s.client.GetUsageWithResponse(ctx, string(at.storage.ID), &apiv1.GetUsageParams{Path: &at.path, Depth: new(1), Sort: new(apiv1.UsageSort(field))})
-	if err == nil && response.JSON200 != nil && !response.JSON200.TotalsOnly {
+	if err == nil && response.JSON200 != nil {
 		return step{"to see its folders in that order", commandLine(programName+" du --sort "+field+dash, word)}, true
 	}
-	if _, uncounted := usageLimit(err, "figures_not_counted"); uncounted && !s.serverReadOnly(ctx) {
+	_, uncounted := usageLimit(err, "figures_not_counted")
+	if _, unregistered := usageLimit(err, "not_registered"); (uncounted || unregistered) && !s.serverReadOnly(ctx) {
 		return step{"to count its stored figures", commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))}, true
 	}
 	return step{}, false
@@ -578,13 +596,13 @@ func (s *session) entryColumns(list listFigures, lowerBounds bool) []column[apiv
 			header:   "REGISTERED",
 			tsvNames: []string{"registered_at"},
 			text: func(e apiv1.Entry) string {
-				if e.Registration == nil {
+				if !s.marked(e.Registration) {
 					return ""
 				}
 				return age(now, e.Registration.RegisteredAt)
 			},
 			tsv: func(e apiv1.Entry) []string {
-				if e.Registration == nil {
+				if !s.marked(e.Registration) {
 					return []string{tsvNull}
 				}
 				return []string{wireTime(e.Registration.RegisteredAt)}

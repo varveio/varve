@@ -150,6 +150,9 @@ components:
     LimitParam: {$ref: components/parameters.yaml#/LimitParam}
     CursorParam: {$ref: components/parameters.yaml#/CursorParam}
     IncludeVarveParam: {$ref: components/parameters.yaml#/IncludeVarveParam}
+    IncludeAutomaticParam: {$ref: components/parameters.yaml#/IncludeAutomaticParam}
+    ListIncludeAutomaticParam: {$ref: components/parameters.yaml#/ListIncludeAutomaticParam}
+    ReadIncludeAutomaticParam: {$ref: components/parameters.yaml#/ReadIncludeAutomaticParam}
     TagKeyParam: {$ref: components/parameters.yaml#/TagKeyParam}
     MachineParam: {$ref: components/parameters.yaml#/MachineParam}
     MachineOrOwnParam: {$ref: components/parameters.yaml#/MachineOrOwnParam}
@@ -394,7 +397,9 @@ components:
     CreateInventoryResult: {$ref: components/schemas/CreateInventoryResult.yaml}
     InventoryChangeResult: {$ref: components/schemas/InventoryChangeResult.yaml}
     ImportInventoryRequest: {$ref: components/schemas/ImportInventoryRequest.yaml}
+    BuildFiguresRequest: {$ref: components/schemas/BuildFiguresRequest.yaml}
     FiguresBuild: {$ref: components/schemas/FiguresBuild.yaml}
+    AutomaticRegistrations: {$ref: components/schemas/AutomaticRegistrations.yaml}
     RefreshRequest: {$ref: components/schemas/RefreshRequest.yaml}
     RelinkRequest: {$ref: components/schemas/RelinkRequest.yaml}
     RelinkResult: {$ref: components/schemas/RelinkResult.yaml}

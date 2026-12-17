@@ -10,40 +10,106 @@ import (
 	"testing"
 )
 
-// inventory count sends no body and prints what it stored.
-func TestInventoryCountPrintsWhatItStored(t *testing.T) {
+// inventory count sends the rules it is given and prints what they did,
+// only what it kept when it changed nothing; past the limit of
+// --register-min-objects it names a larger N; and --register-limit with
+// --no-register-parents alone is a mistake, as are both parents flags.
+func TestInventoryCountRegistersAutomatically(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
-	built := `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "manifest_digest": "sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2", "path_count": 2, "object_count": 20, "total_bytes": 2048, "unsized_files": 0, "coverage": "full", "capped_path_count": 0, "elapsed_seconds": 0.5}`
+	built := `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "manifest_digest": "sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2", "path_count": 9, "automatic_path_count": 7, "object_count": 2000, "total_bytes": 2048, "unsized_files": 0, "coverage": "full", "capped_path_count": 0, "elapsed_seconds": 1.5,
+		"automatic": {"register_min_objects": 1000, "register_parents": true, "registered_count": 7, "removed_count": 1, "kept_count": 2, "invalid_name_count": 0, "truncated": false}}`
+	plain := strings.Replace(built, `"automatic": {"register_min_objects": 1000, "register_parents": true, "registered_count": 7, "removed_count": 1, "kept_count": 2, "invalid_name_count": 0,`, `"automatic": {"register_min_objects": null, "register_parents": true, "registered_count": 0, "removed_count": 0, "kept_count": 1, "invalid_name_count": 0,`, 1)
+	plain = strings.Replace(plain, `"automatic_path_count": 7`, `"automatic_path_count": 1`, 1)
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
-		"POST /api/v1/storage/archive/figures": {ok(built)},
+		"POST /api/v1/storage/archive/figures": {ok(built), refusal(http.StatusUnprocessableEntity, "REGISTRATION_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "register_min_objects": 1000, "register_parents": true, "register_limit": 2, "automatic_path_count": 3}`), ok(plain)},
+	})
+
+	runAgainst(t, server, "inventory", "count", "archive", "--register-min-objects", "1000", "--register-parents").check(t, commandRun{
+		stdout: "Counted 2,000 objects into 2 registered paths and 7 automatic folders of archive from inv_d6jd41gfctc5g3p2m7j0 in 1.5 s\n" +
+			"Bytes: 2.0 KiB\n" +
+			"Folders of at least 1,000 objects or above registered paths: 7 registered, 1 unregistered, 2 kept\n",
+	})
+	if body := stand.sent[len(stand.sent)-1].body; body != `{"register_min_objects":1000,"register_parents":true}` {
+		t.Errorf("body = %s", body)
+	}
+
+	runAgainst(t, server, "inventory", "count", "archive", "--register-min-objects", "1000", "--register-limit", "2").check(t, commandRun{
+		stderr: "error: the server's own words\n  to register fewer folders: varve inventory count archive --register-min-objects 2000\n  to allow more automatic registrations: varve inventory count archive --register-min-objects 1000 --register-limit 4\n",
+		exit:   1,
 	})
 
 	runAgainst(t, server, "inventory", "count", "archive").check(t, commandRun{
-		stdout: "Counted 20 objects into 2 registered paths of archive from inv_d6jd41gfctc5g3p2m7j0 in 0.5 s\n" +
-			"Bytes: 2.0 KiB\n",
+		stdout: "Counted 2,000 objects into 8 registered paths and 1 automatic folder of archive from inv_d6jd41gfctc5g3p2m7j0 in 1.5 s\n" +
+			"Bytes: 2.0 KiB\n" +
+			"Folders above registered paths: 1 kept\n",
 	})
-	if body := stand.sent[len(stand.sent)-1].body; body != "" {
-		t.Errorf("body = %s", body)
+	if body := stand.sent[len(stand.sent)-1].body; body != `{}` {
+		t.Errorf("plain body = %s", body)
+	}
+
+	for _, args := range [][]string{{"--no-register-parents", "--no-register-min-objects", "--register-limit", "2"}, {"--register-parents", "--no-register-parents"}, {"--register-min-objects", "5", "--no-register-min-objects"}} {
+		if run := runAgainst(t, server, append([]string{"inventory", "count", "archive"}, args...)...); run.exit != 2 {
+			t.Errorf("%v: exit %d, %q", args, run.exit, run.stderr)
+		}
 	}
 }
 
-// A count of one is singular in each line of the receipt.
-func TestInventoryCountOnes(t *testing.T) {
+// --no-register-min-objects sends the rule as null; a count that found,
+// kept and left out no folder prints no line of them; and a refusal at
+// the limit with the rule by object count off gives the step of a larger
+// limit alone.
+func TestInventoryCountWithoutTheRuleByObjectCount(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
-	one := `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "manifest_digest": "sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2", "path_count": 1, "object_count": 1, "total_bytes": 1, "unsized_files": 0, "coverage": "full", "capped_path_count": 1, "elapsed_seconds": 0.5}`
-	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"POST /api/v1/storage/archive/figures": {ok(one)},
+	quiet := `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "manifest_digest": "sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2", "path_count": 2, "automatic_path_count": 0, "object_count": 20, "total_bytes": 2048, "unsized_files": 0, "coverage": "full", "capped_path_count": 0, "elapsed_seconds": 0.5,
+		"automatic": {"register_min_objects": null, "register_parents": true, "registered_count": 0, "removed_count": 0, "kept_count": 0, "invalid_name_count": 0, "truncated": false}}`
+	server, stand := serveRoutes(t, map[string][]standInAnswer{
+		"POST /api/v1/storage/archive/figures": {ok(quiet), refusal(http.StatusUnprocessableEntity, "REGISTRATION_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "register_min_objects": null, "register_parents": true, "register_limit": 10000, "automatic_path_count": 10001}`)},
 	})
 
-	runAgainst(t, server, "inventory", "count", "archive").check(t, commandRun{
-		stdout: "Counted 1 object into 1 registered path of archive from inv_d6jd41gfctc5g3p2m7j0 in 0.5 s\n" +
-			"Bytes: 1 B\n" +
-			"Capped lists: 1 path\n",
+	runAgainst(t, server, "inventory", "count", "archive", "--no-register-min-objects").check(t, commandRun{
+		stdout: "Counted 20 objects into 2 registered paths of archive from inv_d6jd41gfctc5g3p2m7j0 in 0.5 s\n" +
+			"Bytes: 2.0 KiB\n",
+	})
+	if body := stand.sent[len(stand.sent)-1].body; body != `{"register_min_objects":null}` {
+		t.Errorf("body = %s", body)
+	}
+
+	runAgainst(t, server, "inventory", "count", "archive", "--no-register-min-objects").check(t, commandRun{
+		stderr: "error: the server's own words\n  to allow more automatic registrations: varve inventory count archive --no-register-min-objects --register-limit 20000\n",
+		exit:   1,
 	})
 }
 
-// A path too large to size names the registration that sizes it, but not
-// on a read-only server, which registers nothing.
+// A count of one is singular in each line of the receipt, and a number
+// below 1 for either limit is a command-line mistake that sends nothing.
+func TestInventoryCountOnes(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	one := `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "manifest_digest": "sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2", "path_count": 2, "automatic_path_count": 1, "object_count": 1, "total_bytes": 1, "unsized_files": 0, "coverage": "full", "capped_path_count": 1, "elapsed_seconds": 0.5,
+		"automatic": {"register_min_objects": 1, "register_parents": false, "registered_count": 1, "removed_count": 0, "kept_count": 0, "invalid_name_count": 0, "truncated": false}}`
+	server, stand := serveRoutes(t, map[string][]standInAnswer{
+		"POST /api/v1/storage/archive/figures": {ok(one)},
+	})
+
+	runAgainst(t, server, "inventory", "count", "archive", "--register-min-objects", "1", "--no-register-parents").check(t, commandRun{
+		stdout: "Counted 1 object into 1 registered path and 1 automatic folder of archive from inv_d6jd41gfctc5g3p2m7j0 in 0.5 s\n" +
+			"Bytes: 1 B\n" +
+			"Capped lists: 1 path\n" +
+			"Folders of at least 1 object: 1 registered, 0 unregistered, 0 kept\n",
+	})
+	sent := len(stand.sent)
+	for _, args := range [][]string{{"--register-min-objects", "0"}, {"--register-limit", "0"}} {
+		if got := runAgainst(t, server, append([]string{"inventory", "count", "archive"}, args...)...); got.exit != 2 || !strings.Contains(got.stderr, "must be at least 1") {
+			t.Errorf("%v = %+v, want a command-line mistake", args, got)
+		}
+	}
+	if len(stand.sent) != sent {
+		t.Errorf("a mistake sent %d requests", len(stand.sent)-sent)
+	}
+}
+
+// A path too large to size names the count that sizes it, with the
+// connection flags given, but not on a read-only server, which counts
+// nothing.
 func TestNotSizedStepOnAReadOnlyServer(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	notSized := refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "not_registered", "file_count": 2000000, "exact": true, "limit_files": 1000000}`)
@@ -55,7 +121,7 @@ func TestNotSizedStepOnAReadOnlyServer(t *testing.T) {
 			"GET /api/v1/record":                   {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, readOnly))},
 		})
 		got := runAgainst(t, server, "du", "archive:big/")
-		step := "  to size it: varve register archive:big/\n"
+		step := "  to size it: varve inventory count archive\n"
 		if got.exit != 1 || !strings.Contains(got.stderr, "error: archive:big/ is not sized: it holds more than 1,000,000 objects, and it is not registered\n") || readOnly == strings.Contains(got.stderr, step) {
 			t.Errorf("read-only %t: %+v, want the step %q only on a server that writes", readOnly, got, step)
 		}

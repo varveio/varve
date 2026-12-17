@@ -122,11 +122,32 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 		}
 	}
 
+	if request.Filter.LeaveOutAutomatic {
+		result.OmittedAutomatic, err = countOmittedAutomatic(ctx, tx, resources, request)
+		if err != nil {
+			return storage.PathQueryResult{}, err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return storage.PathQueryResult{}, classify(err)
 	}
 
 	return result, nil
+}
+
+// countOmittedAutomatic counts the automatic registrations the request's
+// filter would match if it did not leave them out.
+func countOmittedAutomatic(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (int64, error) {
+	automatic := true
+	request.Filter.LeaveOutAutomatic = false
+	request.Filter.Automatic = &automatic
+	var count int64
+	err := forEachMatch(ctx, tx, resources, request, nil, func(selectedStorage, string, *storageTags) error {
+		count++
+		return nil
+	})
+	return count, err
 }
 
 // selectedStorage is one storage resource a query reads. Scope, when set,

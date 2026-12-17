@@ -46,7 +46,7 @@ varve register lake:reg/ --tag owner=dana
 varve register lake:reg/mid/f/ --tag owner=lee
 varve inventory create lake
 stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1,058 files, 45 B\), in use\n\z'
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 
 # No key began with reg/mid/g/ when the inventory was made. `register`
 # reads the new prefix live and writes nothing into the inventory;
@@ -127,7 +127,7 @@ varve du lake: -d 9 -o json
 cp stdout o/bucket-du.json
 varve find lake: -o json
 cp stdout o/bucket-find.json
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 varve find lake:reg/mid/g/ --group-by owner -o json
 cp stdout o/folder-group.json
 varve find lake:reg/ --group-by owner -o json

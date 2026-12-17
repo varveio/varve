@@ -9,7 +9,8 @@ post:
     Use this after moving data with another tool. Varve moves the
     registration and those below it to `to_path` in one transaction, keeping
     their relative paths and direct metadata. It refuses destinations with
-    existing registrations at or below them.
+    existing registrations at or below them, an automatic registration
+    aside, which it drops.
 
     Varve checks path metadata on locally readable Filesystems and leaves
     the data in place. The new registrations have no observations and

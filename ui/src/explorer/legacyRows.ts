@@ -49,6 +49,8 @@ export type PathRow = {
   path: string;
   registered: boolean;
   registered_at: string | null;
+  /** How the path came to be registered (`Path.registration_method`); absent where it is not registered. */
+  registration_method?: string;
   description: string | null;
   attributes: Attributes;
   tags?: Tags;
@@ -94,6 +96,14 @@ export const rowKeys = {
   level: (storageID: string, path: string) => ["children", storageID, path] as const,
 };
 
+/**
+ * registeredAutomatically says whether an inventory count registered the row on its own, for its
+ * stored figures: any method but manual, one this release does not know included.
+ */
+export function registeredAutomatically(row: Pick<PathRow, "registered" | "registration_method">) {
+  return row.registered && row.registration_method !== undefined && row.registration_method !== "manual";
+}
+
 /** pathRowFromRegistration is a registered path in the legacy PathRow shape. */
 export function pathRowFromRegistration(path: Path): PathRow {
   const observation = observationOf(path);
@@ -106,6 +116,7 @@ export function pathRowFromRegistration(path: Path): PathRow {
     path: path.path,
     registered: true,
     registered_at: path.registered_at,
+    registration_method: path.registration_method,
     description: path.description,
     attributes: path.attributes,
     tags: legacyTags(path.effective_tags),
@@ -208,14 +219,15 @@ export const REGISTERED_LAYER_LIMIT = 1000;
 
 /**
  * registeredLayerQuery reads the nearest registered paths under a path (`listPaths` with
- * `under_path` and `nearest_descendants`), which leaves the path itself out; the root's is the
+ * `under_path` and `nearest_descendants`, the automatic registrations included, which a row
+ * marks as automatic), which leaves the path itself out; the root's is the
  * empty path. It is one page, so a folder's page never reads a whole record: `partial` says more
  * registered paths lie under the path than the page holds.
  */
 export const registeredLayerQuery = (storageID: string, path: string) => queryOptions({
   queryKey: [...rowKeys.level(storageID, path), "registered"] as const,
   queryFn: async ({ signal }) => {
-    const page = await listPathsPage(storageID, { under_path: path, nearest_descendants: true }, { limit: REGISTERED_LAYER_LIMIT }, signal);
+    const page = await listPathsPage(storageID, { under_path: path, nearest_descendants: true, include_automatic: true }, { limit: REGISTERED_LAYER_LIMIT }, signal);
     return { items: page.items.map(registeredChild), partial: page.next_cursor !== null };
   },
 });
@@ -228,7 +240,7 @@ export type ContentsOrder = Pick<EntryRequest, "sort" | "direction">;
 
 /** readContentsPage reads one level in the requested order and source. */
 export async function readContentsPage(storageID: string, path: string, order: ContentsOrder, source: "inventory" | "live", cursor?: string, signal?: AbortSignal): Promise<ContentsPage> {
-  const page = await listEntries(storageID, { path: path || undefined, source, ...order, limit: CONTENTS_PAGE, cursor }, signal);
+  const page = await listEntries(storageID, { path: path || undefined, source, ...order, limit: CONTENTS_PAGE, cursor, include_automatic: true }, signal);
   // The page's warning counts its key prefixes with no subtree: on a page that has it, those are the ones left unsized.
   const unsized = page.listing.source === "inventory" && page.warnings.some((warning) => warning.code === "not_sized");
   return { ...page, items: page.items.map((entry) => {

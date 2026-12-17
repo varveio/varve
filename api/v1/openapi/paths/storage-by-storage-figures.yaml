@@ -13,10 +13,22 @@ post:
     read, and nothing is stored when the inventory in use or the
     registered paths change while it is read.
 
+    By default it also registers every folder above a registered path
+    (`register_parents`) and every folder of at least 1,000,000 objects
+    (`register_min_objects`), so that each has stored figures, and
+    unregisters the automatic registrations no rule keeps, in the same
+    write and the same one read of the listing.
+
     The read can take minutes for a large Bucket. Reading a remote
     listing can bill the account that hosts it.
 
     The full rules are in spec/api/buildFigures.md, beside this file.
+  requestBody:
+    required: false
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/BuildFiguresRequest.yaml'
   responses:
     '200':
       description: What was counted and stored.

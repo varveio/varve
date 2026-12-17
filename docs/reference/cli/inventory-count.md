@@ -16,6 +16,25 @@ reads its part of the inventory and stores its figures, and
 unregistering one gives its files to the path above, so the
 figures stay counted; putting another inventory in use clears them.
 
+Varve also registers every folder above a registered path, so that
+du and summary answer each folder on the way down to it from stored
+figures, however many files it holds, and unregisters those it
+registered that no longer lie above one. This takes no extra read.
+--no-register-parents leaves them as they are. These automatic
+registrations are hidden from find and the browser's lists unless
+asked for.
+
+Varve also registers every folder of at least 1,000,000 objects, the
+most files a summary reads one by one on request, so that every
+folder too large for it to read on request has stored figures, and
+unregisters those it registered that now hold fewer than half as
+many.
+--register-min-objects N takes another number, and
+--no-register-min-objects leaves them as they are. Varve finds
+those folders as it reads the inventory, once. Setting a
+description, a tag or an attribute on an automatic registration
+keeps it.
+
 ## Usage
 
 ```text
@@ -27,6 +46,16 @@ varve inventory count STORAGE
 | Argument | What it is |
 |---|---|
 | `STORAGE` | A Bucket's slug or ID |
+
+## Flags
+
+| Flag | What it does |
+|---|---|
+| `--no-register-min-objects` | Register no folder by its count of objects. |
+| `--no-register-parents` | Leave the folders above registered paths as they are. |
+| `--register-limit N` | Refuse to leave more than N automatic registrations (default 10,000). |
+| `--register-min-objects N` | Register every folder of at least N objects (default 1,000,000). |
+| `--register-parents` | Register every folder above a registered path, as by default. |
 
 ## Global flags
 
@@ -48,15 +77,18 @@ It calls [`buildFigures`](../api.md#buildfigures).
 
 Formats: `table` and `json` ([output formats](../output-formats.md)).
 
-- `Counted N objects into P registered paths of STORAGE from INVENTORY in S s`, P being `path_count`, the root included; `object` and `registered path` for one; STORAGE as it was typed, N and P with thousands separators, S with one decimal
+- `Counted N objects into P registered paths and A automatic folders of STORAGE from INVENTORY in S s`, A being `automatic_path_count` and P the rest of `path_count`, the manual registrations and the root, as status counts them; `object`, `registered path` and `automatic folder` for one, and nothing after P for no automatic folder; STORAGE as it was typed, N, P and A with thousands separators, S with one decimal
 - then `Bytes: ` and `total_bytes` as a size, with `, U without a length` when `unsized_files` is above 0
 - then `Coverage: truncated` when `coverage` is `truncated`
 - then `Capped lists: N paths` when `capped_path_count` is above 0, `1 path` for one
+- then, with `automatic`, unless every count of it is 0 and `truncated` is false, `Folders RULES: R registered, D unregistered, K kept`, or `Folders RULES: K kept` when R and D are 0, each number with thousands separators, RULES `of at least N objects` with `register_min_objects`, `1 object` for one, `above registered paths` with `register_parents`, both joined by ` or `; then `, U with names no path can take, left unregistered` when `invalid_name_count` is above 0, and `; the inventory is truncated, so none was registered or unregistered by its objects` when `truncated`
 
 ## Examples
 
 ```text
 varve inventory count archive
+varve inventory count archive --register-min-objects 5000000
+varve inventory count archive --no-register-parents
 ```
 
 ---

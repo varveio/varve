@@ -51,6 +51,8 @@ export function applyPathWrite(queryClient: QueryClient, storageID: string, resu
       description: written.description,
       registered: true,
       registered_at: written.registered_at,
+      // A write that sets something on an automatic registration makes it manual.
+      registration_method: written.registration_method,
       tags: written.tags,
     }));
   }

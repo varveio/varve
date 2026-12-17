@@ -36,7 +36,7 @@ func TestBuildFiguresStoresEveryPath(t *testing.T) {
 	}
 
 	// deep/, above deep/one/, stays unregistered: the paths are those registered.
-	status, build := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/figures", "")
+	status, build := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/figures", `{"register_parents": false}`)
 	if status != http.StatusOK {
 		t.Fatalf("buildFigures = %d %v", status, build)
 	}

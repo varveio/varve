@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -27,6 +28,11 @@ var ScanFileLimit int64 = DefaultScanFileLimit
 
 // DefaultScanFileLimit is ScanFileLimit as a server has it.
 const DefaultScanFileLimit = 1_000_000
+
+// DefaultRegisterMinObjects is FiguresOptions.RegisterMinObjects of a build
+// that names none: the server's ScanFileLimit, so that every folder too
+// large for a summary to read on request gets stored figures.
+const DefaultRegisterMinObjects = DefaultScanFileLimit
 
 // UsageReadLimit is the most rows of the inventory in use under a path of a
 // Bucket that a usage report reads on a server that is not read-only (a
@@ -238,6 +244,51 @@ func (figures StoredFigures) files(id extid.StorageID, path string) (*int64, boo
 	return figures.InventoryFiles, path == "" && figures.InventoryFiles != nil
 }
 
+// manualRegistrations are the registrations a usage report counts by:
+// the manual ones, an automatic registration being there for its stored
+// figures alone. Its own figures go to the nearest manual registration
+// above it among own, so that no share of the manual registrations (the
+// registered paths, the unregistered and described objects, the tags)
+// changes when a build registers folders; one whose nearest chosen
+// registration is above them all is left to the report, which gives what
+// no registered path in its scope owns to the path above it.
+func manualRegistrations(id extid.StorageID, registrations []Registration, own map[string]usage.OwnFigures) ([]Registration, map[string]usage.OwnFigures) {
+	chosen := make(map[string]bool, len(registrations))
+	automatic := false
+	for _, registration := range registrations {
+		chosen[registration.Path] = !registration.Automatic
+		automatic = automatic || registration.Automatic
+	}
+	if !automatic {
+		return registrations, own
+	}
+
+	kept := make([]Registration, 0, len(registrations))
+	folded := maps.Clone(own)
+	for _, registration := range registrations {
+		if !registration.Automatic {
+			kept = append(kept, registration)
+			continue
+		}
+		figures, ok := folded[registration.Path]
+		delete(folded, registration.Path)
+		if !ok {
+			continue
+		}
+		ancestors := AncestorsFor(id.Type, registration.Path)
+		ancestors.Next() // the path itself
+		for above, more := ancestors.Next(); more; above, more = ancestors.Next() {
+			if chosen[above] {
+				if into, held := folded[above]; held {
+					folded[above] = usage.AddOwn(into, figures)
+				}
+				break
+			}
+		}
+	}
+	return kept, folded
+}
+
 // storedAnswer is a usage report counted from stored figures: the result
 // a scan would give, the parts asked for that it leaves out, whether it
 // leaves out the panel path, and the entries the listing could not read.
@@ -283,6 +334,7 @@ func (s *Service) storedUsage(ctx context.Context, id extid.StorageID, bucket Bu
 	if !figures.of(handle) {
 		return nil, 0, errInventoryMoved
 	}
+	figures.Registrations, figures.Own = manualRegistrations(id, figures.Registrations, figures.Own)
 
 	// The answer is counted by the registered paths of the snapshot its
 	// figures are of, not by those read before it.
@@ -420,7 +472,7 @@ func usageFileLimit(id extid.StorageID, path string, rows, limit int64, reason s
 	case UsageLimitFiguresNotCounted:
 		message = "the path " + held + ", and its stored figures are not counted for the inventory in use and the paths registered now; run an inventory count"
 	case UsageLimitNotRegistered:
-		message = "the path is not sized: it " + held + ", and it is not registered; register it to size it"
+		message = "the path is not sized: it " + held + ", and it is not registered; run an inventory count, which registers every folder this large"
 	case UsageLimitPrefixListing:
 		message = "the path " + held + ", and the inventory in use is an imported listing of one prefix, of which no inventory count stores figures"
 	default:

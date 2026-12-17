@@ -174,8 +174,8 @@ In text output print, TARGET as it was typed and N the count from `limit_rows`:
 
 Give the step `to list it by name: varve ls TARGET`.
 For `objects` with `--sort` `size`, `file_size` or `files`, FIELD the word given, ask `getUsage` of TARGET at depth 1 in that order.
-Where it answers with the level's folders, not `totals_only`, as the level's stored figures do where they are counted, give the step `to see its folders in that order: varve du --sort FIELD TARGET` after it.
-Where it is refused with `USAGE_FILE_LIMIT` and the reason `figures_not_counted`, give `to count its stored figures: varve inventory count STORAGE` instead, but on a read-only server.
+Where it answers, as the level's stored figures do where they are counted, give the step `to see its folders in that order: varve du --sort FIELD TARGET` after it.
+Where it is refused with `USAGE_FILE_LIMIT` and the reason `figures_not_counted` or `not_registered`, give `to count its stored figures: varve inventory count STORAGE` instead, but on a read-only server.
 
 ## Report key prefixes not sized
 
@@ -225,6 +225,7 @@ Read entry.last_modified_at or subtree.last_modified_at using the [SIZE selectio
 ## The REGISTERED column
 
 Read registration.registered_at from the record for a registered entry. Leave the cell empty for any other entry. This time is independent of storage measurements.
+An automatic registration (`registration.registration_method` other than `manual`) is taken as a folder that is not registered ([*Automatic registrations*](../../api/wire-rules.md#automatic-registrations)): `listEntries` gives it a null `registration`, and its cell is empty, `\N` in `tsv`, unless `--include-automatic` is given, which sends `include_automatic`. JSON prints the answer as it is.
 
 ## The ON DISK column
 

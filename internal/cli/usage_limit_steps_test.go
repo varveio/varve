@@ -52,7 +52,7 @@ func TestPrefixListingRefusalAdvisesNoCount(t *testing.T) {
 		"GET /api/v1/storage/archive":          {ok(bucket)},
 		"GET /api/v1/storage/" + id:            {ok(bucket)},
 		"GET /api/v1/storage/" + id + "/usage": {limited},
-		"GET /api/v1/storage/" + id + "/path":  {ok(`{"storage_id": "` + id + `", "path": "big/", "registered_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-01T00:00:00Z", "tags": {}, "effective_tags": {}, "attributes": {}, "description": null, "observation": null}`)},
+		"GET /api/v1/storage/" + id + "/path":  {ok(`{"storage_id": "` + id + `", "path": "big/", "registered_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-01T00:00:00Z", "registration_method": "manual", "tags": {}, "effective_tags": {}, "attributes": {}, "description": null, "observation": null}`)},
 		"GET /api/v1/record":                   {ok(`{"server": {"read_only": false, "features": []}}`)},
 	})
 	runAgainst(t, server, "du", "archive:big/").check(t, commandRun{stderr: "error: the server's own words\n", exit: 1})

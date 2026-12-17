@@ -73,11 +73,14 @@ const (
 // at least 1. MaxDuration bounds a live read of the level or a Bucket key
 // lookup for an invalid level. Zero is no bound. Anonymous reads a Bucket live
 // without credentials, for this request alone. A nil Source chooses as
-// ListEntries says.
+// ListEntries says. An automatic registration is an entry that is not
+// registered, in its answer and in every order, unless IncludeAutomatic.
 type EntriesRequest struct {
 	publicCursorKey []byte
 	entryCursorKey  []byte
 	cursorURI       string
+
+	IncludeAutomatic bool
 
 	Source      *EntrySource
 	Sort        EntrySort
@@ -132,6 +135,10 @@ type Entry struct {
 	// tags set on it and on the paths above it, in the same storage.
 	Registration *PathRecord
 	Tags         []TagRecord
+
+	// omittedAutomatic marks an entry whose path is an automatic
+	// registration the request leaves out: Registration is nil.
+	omittedAutomatic bool
 }
 
 // EntryExact is the file or object at one address. A figure the listing
@@ -186,6 +193,18 @@ type EntryPage struct {
 	// inventory that may lack entries it does not count. The rows are
 	// kept.
 	ExcludedBelow bool
+}
+
+// OmittedAutomatic counts the page items whose automatic registration the
+// request left out (EntriesRequest.IncludeAutomatic).
+func (p EntryPage) OmittedAutomatic() int64 {
+	var count int64
+	for _, item := range p.Items {
+		if item.omittedAutomatic {
+			count++
+		}
+	}
+	return count
 }
 
 // UnknownLengths counts page items with an unknown exact or subtree length.
@@ -372,7 +391,7 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 	var sortTags TagSortIndex
 	joinBeforeSort := request.Sort == EntrySortRegistered || request.Sort == EntrySortTags
 	if joinBeforeSort {
-		tags, err := s.joinRegistrations(ctx, id, read.entries)
+		tags, err := s.joinRegistrations(ctx, id, read.entries, request.IncludeAutomatic)
 		if err != nil {
 			return EntryPage{}, err
 		}
@@ -392,7 +411,7 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 		}
 	}
 	if !joinBeforeSort {
-		if _, err := s.joinRegistrations(ctx, id, items); err != nil {
+		if _, err := s.joinRegistrations(ctx, id, items, request.IncludeAutomatic); err != nil {
 			return EntryPage{}, err
 		}
 	}
@@ -980,7 +999,7 @@ func bucketEntry(id extid.StorageID, scope string, child BucketChild) (Entry, er
 // addressable entries and returns the direct tags used for sorting. Bucket
 // ancestor paths follow the registered tag inheritance rule, even for a
 // listing of a partial key prefix.
-func (s *Service) joinRegistrations(ctx context.Context, id extid.StorageID, items []Entry) ([]TagRecord, error) {
+func (s *Service) joinRegistrations(ctx context.Context, id extid.StorageID, items []Entry, includeAutomatic bool) ([]TagRecord, error) {
 	paths := make([]string, 0, len(items))
 	tagPaths := make(map[string]bool)
 	for _, item := range items {
@@ -1021,6 +1040,9 @@ func (s *Service) joinRegistrations(ctx context.Context, id extid.StorageID, ite
 			continue
 		}
 		item.Registration = registered[*item.Path]
+		if item.Registration != nil && item.Registration.RegistrationMethod.Automatic() && !includeAutomatic {
+			item.Registration, item.omittedAutomatic = nil, true
+		}
 		for _, path := range PathAndAbove(id, *item.Path) {
 			item.Tags = append(item.Tags, direct[path]...)
 		}

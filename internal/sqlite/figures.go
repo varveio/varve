@@ -42,8 +42,17 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 	if err != nil {
 		return storage.FiguresSource{}, classify(err)
 	}
+	rows, err := queries.ListAutomaticPaths(ctx, storagePK)
+	if err != nil {
+		return storage.FiguresSource{}, classify(err)
+	}
+	automatic := make(map[string]storage.RegistrationMethod, len(rows))
+	for _, row := range rows {
+		automatic[row.Path] = storage.RegistrationMethod(row.RegistrationMethod)
+	}
 	source := storage.FiguresSource{
 		Paths:      paths,
+		Automatic:  automatic,
 		Generation: stamp.RegistrationGeneration,
 		Coverage:   storage.InventoryCoverage(stamp.Coverage.String),
 		Complete:   figuresComplete(stamp),
@@ -93,70 +102,82 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 // storage.FiguresRecord says: when the storage's inventory in use is still
 // the publication's, at its manifest on the inventory's row and on its
 // handle, and its registration generation is still the publication's, it
-// replaces every path's own figures, class rows and profile, stamps the
-// handle with the manifest and the generation, gives the inventory the
-// root's totals when it has no sum of lengths and no other count of
-// objects, and writes the observations of the publication's read as a
-// refresh's publication settles them. Otherwise it writes nothing and
-// returns a storage.FiguresChangedError. It refuses, writing nothing,
-// figures of a storage that is not a Bucket, or that are not of every
-// registered path of it, the root included.
-func (store *Store) PublishFigures(ctx context.Context, publication storage.FiguresPublication) error {
+// unregisters the automatic registrations the publication removes and
+// registers the folders it adds, replaces every path's own figures, class
+// rows and profile, stamps the handle with the manifest and the
+// generation those registrations leave, gives the inventory the root's
+// totals when it has no sum of lengths and no other count of objects, and
+// writes the observations of the publication's read as a refresh's
+// publication settles them, and returns how many automatic registrations
+// the storage has then. Otherwise, or when a path it removes is no
+// longer an automatic registration, it writes nothing and returns a
+// storage.FiguresChangedError. It refuses, writing nothing, figures of a
+// storage that is not a Bucket, or that are not of every registered path
+// of it, the root included.
+func (store *Store) PublishFigures(ctx context.Context, publication storage.FiguresPublication) (int, error) {
 	if publication.StorageID.Type != extid.Bucket {
-		return errors.New("sqlite: stored figures are a Bucket's")
+		return 0, errors.New("sqlite: stored figures are a Bucket's")
 	}
 	// Encoding and compressing happen before the write transaction
 	// opens, which then only checks, binds and inserts.
 	profiles, err := encodeProfiles(publication)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
-		return classify(err)
+		return 0, classify(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	queries := sqlcgen.New(tx)
 	storagePK, err := getStoragePK(ctx, queries, publication.StorageID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
 	if err != nil {
-		return classify(err)
+		return 0, classify(err)
 	}
 	if err := checkFiguresStamp(stamp, publication); err != nil {
-		return err
+		return 0, err
+	}
+	generation, err := applyAutomatic(ctx, queries, storagePK, publication)
+	if err != nil {
+		return 0, err
 	}
 	paths, err := queries.ListStoragePaths(ctx, storagePK)
 	if err != nil {
-		return classify(err)
+		return 0, classify(err)
 	}
 	for _, path := range paths {
 		if _, ok := publication.Figures.Paths[path]; !ok || len(paths) != len(publication.Figures.Paths) {
-			return fmt.Errorf("sqlite: stored figures of %d paths, and the storage has %d", len(publication.Figures.Paths), len(paths))
+			return 0, fmt.Errorf("sqlite: stored figures of %d paths, and the storage has %d", len(publication.Figures.Paths), len(paths))
 		}
+	}
+	automatic, err := queries.ListAutomaticPaths(ctx, storagePK)
+	if err != nil {
+		return 0, classify(err)
 	}
 
 	if err := clearStorageFigures(ctx, queries, storagePK); err != nil {
-		return err
+		return 0, err
 	}
 	for _, path := range slices.Sorted(maps.Keys(publication.Figures.Paths)) {
 		if err := writePathFigures(ctx, queries, storagePK, path, publication, profiles[path]); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	stamped, err := queries.SetHandleFigures(ctx, sqlcgen.SetHandleFiguresParams{
 		FiguresManifestSha256:         nullString(publication.ManifestSHA256),
-		FiguresRegistrationGeneration: sql.NullInt64{Int64: publication.Generation, Valid: true},
+		FiguresRegistrationGeneration: sql.NullInt64{Int64: generation, Valid: true},
 		StoragePk:                     storagePK,
 	})
 	if err != nil {
-		return classify(err)
+		return 0, classify(err)
 	}
 	if stamped != 1 {
-		return fmt.Errorf("sqlite: stamping stored figures changed %d handles", stamped)
+		return 0, fmt.Errorf("sqlite: stamping stored figures changed %d handles", stamped)
 	}
 
 	root := publication.Figures.Paths[""].Profile.Total
@@ -169,13 +190,16 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 		ManifestSha256: nullString(publication.ManifestSHA256),
 	})
 	if err != nil {
-		return classify(err)
+		return 0, classify(err)
 	}
 	if _, err := writePathRead(ctx, queries, publication.StorageID, publication.Read, true); err != nil {
-		return err
+		return 0, err
 	}
 
-	return classify(tx.Commit())
+	if err := tx.Commit(); err != nil {
+		return 0, classify(err)
+	}
+	return len(automatic), nil
 }
 
 // checkFiguresStamp refuses a publication whose inventory, manifest or
@@ -195,6 +219,69 @@ func checkFiguresStamp(stamp sqlcgen.GetFiguresStampRow, publication storage.Fig
 		return &storage.FiguresChangedError{Change: storage.FiguresRegistrationsChanged, Current: current}
 	}
 	return nil
+}
+
+// applyAutomatic unregisters the automatic registrations a publication
+// removes, moves those it keeps by another rule to that rule's method,
+// and registers the folders it adds, each by its method, and returns the
+// registration
+// generation they leave. A path to remove that is no longer an automatic
+// registration, which a write of metadata made a manual one since the
+// read, is a storage.FiguresChangedError: the figures were counted
+// without it. Every other change since the read moved the generation,
+// which the caller checked first.
+func applyAutomatic(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, publication storage.FiguresPublication) (int64, error) {
+	// A registration moved to another rule is moved only while it has the
+	// method the build planned against. One made manual since the read
+	// stays manual, with the same objects, so the figures stand; one
+	// another build moved to its own rule, which moves no generation, or
+	// removed, refuses the publication: the build planned for a row that
+	// is no longer there.
+	changed := &storage.FiguresChangedError{Change: storage.FiguresRegistrationsChanged, Current: &publication.InventoryID}
+	for _, path := range slices.Sorted(maps.Keys(publication.Remethod)) {
+		moved, err := queries.SetAutomaticMethod(ctx, sqlcgen.SetAutomaticMethodParams{RegistrationMethod: string(publication.Remethod[path]), StoragePk: storagePK, Path: path, Planned: string(publication.Planned[path])})
+		if err != nil {
+			return 0, classify(err)
+		}
+		if moved == 1 {
+			continue
+		}
+		method, err := queries.GetRegistrationMethod(ctx, sqlcgen.GetRegistrationMethodParams{StoragePk: storagePK, Path: path})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, classify(err)
+		}
+		if err != nil || storage.RegistrationMethod(method).Automatic() {
+			return 0, changed
+		}
+	}
+	if len(publication.Unregister) == 0 && len(publication.Register) == 0 {
+		return publication.Generation, nil
+	}
+	for _, path := range publication.Unregister {
+		removed, err := queries.DeleteAutomaticPath(ctx, sqlcgen.DeleteAutomaticPathParams{StoragePk: storagePK, Path: path, Planned: string(publication.Planned[path])})
+		if err != nil {
+			return 0, classify(err)
+		}
+		if removed != 1 {
+			return 0, changed
+		}
+	}
+	registeredAt := formatTime(publication.RegisteredAt)
+	for _, path := range slices.Sorted(maps.Keys(publication.Register)) {
+		added, err := queries.InsertAutomaticPath(ctx, sqlcgen.InsertAutomaticPathParams{StoragePk: storagePK, Path: path, RegisteredAt: registeredAt, RegistrationMethod: string(publication.Register[path])})
+		if err != nil {
+			return 0, classify(err)
+		}
+		if added != 1 {
+			return 0, fmt.Errorf("sqlite: registering %q changed %d rows", path, added)
+		}
+	}
+
+	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
+	if err != nil {
+		return 0, classify(err)
+	}
+	return stamp.RegistrationGeneration, nil
 }
 
 // encodeProfiles is the stored form of a publication's profiles, by path

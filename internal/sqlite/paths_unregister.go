@@ -23,7 +23,8 @@ import (
 // and they stay complete (unregisterFigures). No other row is touched but
 // for that path's own figures. A storage that is not recorded, or whose
 // slug no longer is the one named, is storage.ErrStorageNotFound; the
-// root is storage.ErrPathIsRoot; a path with no row is
+// root is storage.ErrPathIsRoot; a path with no row, or an automatic
+// registration, which is taken as a folder that is not registered, is
 // storage.ErrPathRecordNotFound;
 // a path with a description, tags or attributes, unless force, is
 // storage.ErrPathHasMetadata, returned with the path's state. answer is
@@ -49,7 +50,7 @@ func (store *Store) UnregisterPath(ctx context.Context, named storage.NamedStora
 	if err != nil {
 		return storage.MetadataState{}, err
 	}
-	if state.Registration == nil {
+	if state.Registration == nil || state.Registration.RegistrationMethod.Automatic() {
 		return storage.MetadataState{}, storage.ErrPathRecordNotFound
 	}
 	if !force && hasMetadata(state, path) {

@@ -51,7 +51,11 @@ Start with [docs/README.md](docs/README.md).
   client, with the exceptions in the CLI contract. Keep the entry point
   and Cobra parsing thin. The CLI never accesses SQLite directly.
 - Users register paths manually. The HTTP contract covers Varve's own
-  registrations. Keep discovery and templates out of scope.
+  registrations, and the automatic registration of a Bucket's folders
+  by object count and above manual registrations (`buildFigures` with
+  `register_min_objects` and `register_parents`), which exists so that those
+  folders have stored figures and carries no meaning.
+  Keep other discovery and templates out of scope.
 - The record owns the inventory lifecycle. V1 excludes derived trees,
   event logs, observation history and Task or Execution entities. Keep
   tag materialization, cleanup, destructive storage commands, a daemon,

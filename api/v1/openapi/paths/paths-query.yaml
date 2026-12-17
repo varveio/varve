@@ -13,6 +13,9 @@ post:
 
     Without a storage or machine path filter, Varve excludes its own paths
     from results, totals and groups unless you set `filter.include_varve`.
+    Every filter excludes the automatic registrations unless you set
+    `filter.include_automatic` or its `query` reads `registration_method`
+    or `automatic`.
   requestBody:
     required: true
     content:

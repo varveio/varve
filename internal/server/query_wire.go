@@ -27,15 +27,16 @@ func queryItem(record storage.PathRecord, tags []storage.TagRecord, terms []stri
 	}
 
 	item := apiv1.PathQueryItem{
-		StorageID:     path.StorageID,
-		Path:          path.Path,
-		RegisteredAt:  path.RegisteredAt,
-		UpdatedAt:     path.UpdatedAt,
-		Description:   path.Description,
-		Tags:          path.Tags,
-		EffectiveTags: path.EffectiveTags,
-		Attributes:    path.Attributes,
-		Observation:   path.Observation,
+		StorageID:          path.StorageID,
+		Path:               path.Path,
+		RegisteredAt:       path.RegisteredAt,
+		UpdatedAt:          path.UpdatedAt,
+		Description:        path.Description,
+		Tags:               path.Tags,
+		EffectiveTags:      path.EffectiveTags,
+		Attributes:         path.Attributes,
+		RegistrationMethod: string(path.RegistrationMethod),
+		Observation:        path.Observation,
 	}
 	if len(terms) > 0 {
 		match := pathMatch(record, path.Tags, terms)

@@ -18,6 +18,7 @@ settings, [`api/v1/providers/`](../../api/v1/providers/).
 | `storage` | path | yes |
 | `path` | query | yes |
 | `exact` | query | no |
+| `include_automatic` | query | no |
 
 | Status | Answer |
 |---|---|
@@ -99,6 +100,7 @@ Body: `RelinkRequest`
 | `storage` | path | yes |
 | `under_path` | query | no |
 | `nearest_descendants` | query | no |
+| `include_automatic` | query | no |
 | `sort` | query | no |
 | `direction` | query | no |
 | `limit` | query | no |
@@ -152,6 +154,7 @@ Body: `PathBatchRequest`
 | `machine` | query | no |
 | `machine_path` | query | no |
 | `include_varve` | query | no |
+| `include_automatic` | query | no |
 | `query` | query | no |
 | `include` | query | no |
 | `sort` | query | no |
@@ -283,6 +286,7 @@ Body: `PathQuery`
 | `anonymous` | query | no |
 | `limit` | query | no |
 | `cursor` | query | no |
+| `include_automatic` | query | no |
 
 | Status | Answer |
 |---|---|
@@ -641,6 +645,8 @@ Body: `ImportInventoryRequest`
 |---|---|---|
 | `storage` | path | yes |
 
+Body: `BuildFiguresRequest`
+
 | Status | Answer |
 |---|---|
 | 200 | `FiguresBuild` |
@@ -773,6 +779,7 @@ The [HTTP error table](../../api/v1/openapi/components/schemas/ErrorCode.yaml) g
 | `LAYOUTS_ROW_LIMIT` | 422 |
 | `USAGE_FILE_LIMIT` | 422 |
 | `SORT_ROW_LIMIT` | 422 |
+| `REGISTRATION_LIMIT` | 422 |
 | `LISTING_FAILED` | none |
 | `CANCELED` | 499 |
 | `INTERNAL` | 500 |

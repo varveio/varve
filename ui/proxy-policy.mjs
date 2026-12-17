@@ -74,9 +74,9 @@ export const maxShapedBody = 1048576;
 export const v1Routes = [
   { method: "GET", pattern: "/storage", optional: ["kind", "limit", "cursor"] },
   { method: "GET", pattern: "/storage/{storage}" },
-  { method: "GET", pattern: "/storage/{storage}/path", required: ["path"] },
-  { method: "GET", pattern: "/storage/{storage}/paths", optional: ["under_path", "nearest_descendants", "limit", "cursor"] },
-  { method: "GET", pattern: "/storage/{storage}/entries", optional: ["path", "source", "sort", "direction", "max_duration_seconds", "limit", "cursor"] },
+  { method: "GET", pattern: "/storage/{storage}/path", required: ["path"], optional: ["include_automatic"] },
+  { method: "GET", pattern: "/storage/{storage}/paths", optional: ["under_path", "nearest_descendants", "include_automatic", "limit", "cursor"] },
+  { method: "GET", pattern: "/storage/{storage}/entries", optional: ["path", "source", "sort", "direction", "max_duration_seconds", "limit", "cursor", "include_automatic"] },
   {
     method: "GET",
     pattern: "/storage/{storage}/usage",
@@ -102,7 +102,7 @@ export const v1Routes = [
   {
     method: "GET",
     pattern: "/paths",
-    optional: ["storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"],
+    optional: ["storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "include_automatic", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"],
     repeated: ["storage_ids", "include", "item_attributes", "group_by", "group_attributes"],
     emptyBody: true,
   },

@@ -117,6 +117,7 @@ error: work:@LAB@/atlas is not registered
   },
   "path": "@LAB@/atlas/runs/42",
   "registered_at": "TIME",
+  "registration_method": "manual",
   "storage_id": "@FS@",
   "tags": {
     "retention": "scratch"

@@ -61,7 +61,7 @@ func readStatusRequest(params apiv1.GetRecordParams) (statusRequest, error) {
 	}
 
 	request.conventions = true
-	filter := storage.PathFilter{LeaveOutOwn: true}
+	filter := storage.PathFilter{LeaveOutOwn: true, LeaveOutAutomatic: true}
 	if params.Under != nil {
 		place, err := statusScope("under", params.Under)
 		if err != nil {

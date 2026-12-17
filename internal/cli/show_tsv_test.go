@@ -129,10 +129,32 @@ func TestShowLines(t *testing.T) {
 	runAgainst(t, server, "show", "archive:answered").check(t, commandRun{stdout: before + after})
 }
 
+// The Registered line of an automatic registration, of any method, a
+// method it does not know included, says the path is not registered and
+// that an inventory count keeps its figures.
+func TestShowRegistrationMethod(t *testing.T) {
+	const automatic = "no; an inventory count keeps figures for this folder"
+	for method, words := range map[string]string{
+		"manual":       "2026-11-24 03:10 UTC",
+		"object_count": automatic,
+		"parent":       automatic,
+		"discovery":    automatic,
+	} {
+		answer := strings.TrimSuffix(answeredPath("answered"), "}") + `,"registration_method":"` + method + `"}`
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive":  {ok(standInArchive)},
+			"GET " + tsvPathBase + "/path": {ok(answer)},
+		})
+		want := "Path:           archive:answered\nDescription:    a\\u{9}b\\u{A}c\nRegistered:     " + words + "\nAttributes:     run=7\nPath measured:  never\n"
+		runAgainst(t, server, "show", "archive:answered").check(t, commandRun{stdout: want})
+	}
+}
+
 // show of a path that is not registered prints the tags it would inherit
 // from the nearest registration; for a Bucket path typed without its
-// final slash whose folder is a registered path, as where an object
-// shares the folder's name, its first step shows that folder.
+// final slash whose folder is a manual registration, as where an object
+// shares the folder's name, its first step shows that folder. An
+// automatic registration there is no registered folder.
 func TestShowUnregisteredPathInheritedTags(t *testing.T) {
 	const route = "GET " + tsvPathBase + "/path"
 	const details = `{"storage_id":"` + tsvPathID + `","path":"parent/child","nearest_registered_path":`
@@ -143,7 +165,8 @@ func TestShowUnregisteredPathInheritedTags(t *testing.T) {
 	const tags = "  Tags: project=atlas  (from archive:parent)\n        site=west  (from archive:)\n"
 	parent := ok(`{"effective_tags":{"site":{"value":"west","inherited":true,"inherited_from":""},"project":{"value":"atlas","inherited":false}}}`)
 	none := refusal(http.StatusNotFound, "PATH_NOT_REGISTERED", details+`"parent"}`)
-	registered := ok(`{"path":"parent/child/"}`)
+	manual := ok(`{"path":"parent/child/","registration_method":"manual"}`)
+	automatic := ok(`{"path":"parent/child/","registration_method":"parent"}`)
 	for _, tc := range []struct {
 		name    string
 		path    string
@@ -154,7 +177,8 @@ func TestShowUnregisteredPathInheritedTags(t *testing.T) {
 		queries []string
 	}{
 		{"inherits", `"parent"`, none, parent, nil, steps + nearest + register + tags, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
-		{"folder", `"parent"`, registered, parent, nil, steps + folder + nearest + register + tags, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
+		{"folder", `"parent"`, manual, parent, nil, steps + folder + nearest + register + tags, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
+		{"automatic-folder", `"parent"`, automatic, parent, nil, steps + nearest + register + tags, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
 		{"no-nearest", "null", none, parent, nil, steps + register, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F"}},
 		{"read-failed", `"parent"`, none, refusal(http.StatusNotFound, "NOT_FOUND", `{}`), nil, steps + nearest + register, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
 		{"json", `"parent"`, none, parent, []string{"-o", "json"}, "", []string{"path=parent%2Fchild"}},

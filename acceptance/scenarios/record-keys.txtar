@@ -86,6 +86,7 @@ error: "Owner" is not a valid key
   },
   "path": "@LAB@/atlas",
   "registered_at": "TIME",
+  "registration_method": "manual",
   "storage_id": "@FS@",
   "tags": {
     "owner": "ml//dana-okafor",

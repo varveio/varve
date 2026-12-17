@@ -668,7 +668,7 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 		// The stored figures above the path count it whole.
 		var steps []step
 		if !s.serverReadOnly(ctx) {
-			steps = append(steps, step{"to list them", commandLine(programName+" register", at.at(usage.Path))})
+			steps = append(steps, step{"to list them", commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))})
 		}
 		s.app.note(s.command, printableTarget(at.at(usage.Path))+" is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed", steps...)
 	}

@@ -19,7 +19,8 @@ import (
 
 // GetPath answers one registered path, read from the record, and from the
 // inventory in use for a Bucket key that may name its key prefix
-// (readResolved).
+// (readResolved). An automatic registration is answered as a folder that
+// is not registered unless the request includes them.
 func (ops *operations) GetPath(ctx context.Context, request apiv1.GetPathRequestObject) (apiv1.GetPathResponseObject, error) {
 	if !ops.servesPaths() {
 		return nil, errNotImplemented
@@ -33,9 +34,10 @@ func (ops *operations) GetPath(ctx context.Context, request apiv1.GetPathRequest
 		return nil, invalidPath(path)
 	}
 	exact := request.Params.Exact != nil && *request.Params.Exact
+	includeAutomatic := request.Params.IncludeAutomatic != nil && *request.Params.IncludeAutomatic
 
 	var registered *apiv1.Path
-	err = ops.readResolved(ctx, id, path, exact, func(resolved string) (_ *extid.Payload, err error) {
+	err = ops.readResolved(ctx, id, path, exact, includeAutomatic, func(resolved string) (_ *extid.Payload, err error) {
 		path = resolved
 		registered, err = ops.readPath(ctx, request.Storage, id, path)
 		return nil, err
@@ -43,7 +45,7 @@ func (ops *operations) GetPath(ctx context.Context, request apiv1.GetPathRequest
 	if err != nil {
 		return nil, domainErrorWithContext(ctx, err, request.Storage)
 	}
-	if registered == nil {
+	if registered == nil || !includeAutomatic && automaticRegistration(registered) {
 		return nil, ops.pathNotRegistered(ctx, request.Storage, id, path, fmt.Sprintf("%s is not registered in %s", path, request.Storage), false)
 	}
 
@@ -137,6 +139,7 @@ const readAttempts = 3
 // readResolved runs read, a read operation, for the path it answers for
 // when it is given path (storage.Service.ResolvePath), or for path as given
 // with exact; read returns the inventory its answer names, nil for none.
+// An automatic registration decides the path only with includeAutomatic.
 // Where the inventory in use decided the path, it then checks that the
 // path still means what it did (storage.Service.Holds), which costs a read
 // of the record where nothing else was put in use, and a lookup where
@@ -146,14 +149,14 @@ const readAttempts = 3
 // path's meaning as it was costs that lookup and no second read. A
 // resolution that is not conclusive keeps the answer out of the answer
 // cache. Errors are returned as the domain has them.
-func (ops *operations) readResolved(ctx context.Context, id extid.StorageID, path string, exact bool, read func(path string) (*extid.Payload, error)) error {
+func (ops *operations) readResolved(ctx context.Context, id extid.StorageID, path string, exact, includeAutomatic bool, read func(path string) (*extid.Payload, error)) error {
 	if exact {
 		_, err := read(path)
 		return err
 	}
 	admit := admitOf(ctx)
 	for attempt := 1; ; attempt++ {
-		resolution, err := ops.backend.Service.ResolvePath(ctx, id, path, admit)
+		resolution, err := ops.backend.Service.ResolvePath(ctx, id, path, includeAutomatic, admit)
 		if err != nil {
 			return err
 		}
@@ -261,7 +264,7 @@ func (ops *operations) pathNotRegistered(ctx context.Context, storageParam strin
 		"nearest_registered_path": nearest,
 	}
 	if folder {
-		resolution, err := ops.backend.Service.ResolvePath(ctx, id, path, admitOf(ctx))
+		resolution, err := ops.backend.Service.ResolvePath(ctx, id, path, false, admitOf(ctx))
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return domainError(ctxErr, storageParam)
 		}
@@ -274,6 +277,12 @@ func (ops *operations) pathNotRegistered(ctx context.Context, storageParam strin
 	}
 
 	return apierr.New(apierr.CodePathNotRegistered, message, details)
+}
+
+// automaticRegistration reports whether path was registered by an
+// inventory count's rules, not by a request (Path.registration_method).
+func automaticRegistration(path *apiv1.Path) bool {
+	return path.RegistrationMethod != "" && path.RegistrationMethod != string(storage.RegisteredManually)
 }
 
 // pathPatch is the domain's patch for the members a createPath or
@@ -331,17 +340,22 @@ func (ops *operations) pathWriteResult(ctx context.Context, storageParam string,
 
 // writtenPath is the registration a write left, as its transaction read
 // it; a write that did not read it, such as add_mount's folder, is read as
-// stored now.
+// stored now. An automatic registration, which only a write that removes
+// leaves so, is a folder that is not registered: nil.
 func (ops *operations) writtenPath(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite) (*apiv1.Path, error) {
+	var registered *apiv1.Path
+	var err error
 	if write.State.Registration == nil {
-		return ops.readPath(ctx, storageParam, id, write.Path)
+		registered, err = ops.readPath(ctx, storageParam, id, write.Path)
+	} else {
+		var written apiv1.Path
+		written, err = pathFromRecord(*write.State.Registration, write.State.Tags)
+		registered = &written
 	}
-
-	registered, err := pathFromRecord(*write.State.Registration, write.State.Tags)
-	if err != nil {
+	if err != nil || registered == nil || automaticRegistration(registered) {
 		return nil, err
 	}
-	return &registered, nil
+	return registered, nil
 }
 
 // observeRegistration reads a path after its registration write commits and

@@ -17,6 +17,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // readLimit bounds one command that reads the record.
@@ -30,6 +31,8 @@ func (a *app) newShow() *cobra.Command {
 	}
 	operationCommand(command)
 	setSingleRecordTSV(command)
+	var includeAutomatic bool
+	command.Flags().BoolVar(&includeAutomatic, "include-automatic", false, "Also show a folder an inventory count registered automatically")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
 		typed, err := a.readTarget(args[0])
@@ -43,7 +46,11 @@ func (a *app) newShow() *cobra.Command {
 				return err
 			}
 
-			response, err := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path})
+			params := apiv1.GetPathParams{Path: at.path}
+			if includeAutomatic {
+				params.IncludeAutomatic = new(true)
+			}
+			response, err := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &params)
 			if err != nil {
 				at, _ = s.refusedFor(at, "", err)
 				return s.explainUnregisteredShow(ctx, at, err)
@@ -68,8 +75,10 @@ func (a *app) newShow() *cobra.Command {
 	return command
 }
 
-// explainUnregisteredShow adds the tags that would apply to the requested
-// path, using the nearest registration named by the refusal; and, for a
+// explainUnregisteredShow adds, for an automatic registration, that an
+// inventory count keeps its figures and how to show them; the tags that
+// would apply to the requested path, using the nearest registration named
+// by the refusal; and, for a
 // Bucket path typed without its final slash whose folder is a registered
 // path, as where an object and a folder share the name, a first step
 // that shows the folder.
@@ -82,9 +91,21 @@ func (s *session) explainUnregisteredShow(ctx context.Context, at resolved, err 
 	text := s.describeWithDetails(ctx, failure, details)
 	explainedMore := false
 
+	// An automatic registration, which an inventory count of a Bucket
+	// makes, is a folder that is not registered, whose figures the count
+	// keeps.
+	if at.storage.Kind == apiv1.StorageKindBucket && at.storage.InventoryID != nil {
+		automatic, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path, IncludeAutomatic: new(true)})
+		if readErr == nil && automatic.JSON200 != nil && automatic.JSON200.RegistrationMethod != "" && automatic.JSON200.RegistrationMethod != string(storage.RegisteredManually) {
+			text.steps = append([]step{{text: "an inventory count keeps figures for this folder"},
+				{"to show them", commandLine(programName+" show --include-automatic", at.address())}}, text.steps...)
+			explainedMore = true
+		}
+	}
+
 	if folder := at.path + "/"; at.storage.Kind == apiv1.StorageKindBucket && at.path != "" && !strings.HasSuffix(at.path, "/") && details.text("folder_path") == "" {
 		response, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: folder})
-		if readErr == nil && response.JSON200 != nil {
+		if readErr == nil && response.JSON200 != nil && s.marked(response.JSON200) {
 			shown := []step{{"to show the registered folder", commandLine(programName+" show", at.at(folder))}}
 			text.steps = append(shown, text.steps...)
 			explainedMore = true
@@ -154,7 +175,13 @@ func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field 
 	if path.Description != nil {
 		lines = append(lines, field{"Description", printable(*path.Description)})
 	}
-	lines = append(lines, field{"Registered", lineTime(path.RegisteredAt)})
+	// An inventory count registers a folder automatically only so that it
+	// has stored figures: it is not a path anyone registered.
+	registered := lineTime(path.RegisteredAt)
+	if path.RegistrationMethod != "" && path.RegistrationMethod != "manual" {
+		registered = automaticRegistration
+	}
+	lines = append(lines, field{"Registered", registered})
 	if len(path.EffectiveTags) > 0 {
 		lines = append(lines, field{"Tags", strings.Join(s.app.effectiveTagLines(at, path.EffectiveTags, nil), "\n")})
 	}
@@ -168,6 +195,10 @@ func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field 
 
 	return lines
 }
+
+// automaticRegistration is show's Registered line for an automatic
+// registration, whatever its method.
+const automaticRegistration = "no; an inventory count keeps figures for this folder"
 
 // readPathCost is show's Cost line for the registered path at, path.
 func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path) pathCost {

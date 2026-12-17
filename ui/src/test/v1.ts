@@ -99,6 +99,7 @@ export const archiveRoot = {
   tags: {},
   effective_tags: {},
   attributes: {},
+  registration_method: "manual",
   registered_at: "2026-11-19T11:41:20.118204530Z",
   updated_at: "2026-11-19T11:41:20.118204530Z",
   observation: {

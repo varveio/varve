@@ -114,6 +114,11 @@ type RegisteredPathState struct {
 	ObservedAt   *time.Time
 	Coverage     observation.Coverage
 	RegisteredAt time.Time
+
+	// Automatic is an automatic registration: the read writes its
+	// observation, and answers for it as for a folder that is not
+	// registered, counting it nowhere.
+	Automatic bool
 }
 
 // PathRead is what one read of storage found, waiting to be settled against
@@ -219,6 +224,12 @@ func (read PathRead) Settle(rows []RegisteredPathState) (SettledRead, error) {
 				return SettledRead{}, errPathRegisteredDuringRead
 			}
 			reason = UnchangedNotReached
+		}
+		if row.Automatic {
+			if reason == "" {
+				settled.Publications = append(settled.Publications, PathPublication{Path: row.Path, Record: record})
+			}
+			continue
 		}
 		if reason != "" {
 			settled.Result.UnchangedCount++
