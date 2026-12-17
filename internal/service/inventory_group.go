@@ -26,8 +26,14 @@ import (
 // listing. Every matching figure is truncated when the inventory left
 // something out, as a usage report of a path from it is
 // (storage.Service.Summarize). A local listing is opened afresh, which
-// checks every part.
+// checks every part. A failure for the index limit is marked so
+// (markIndexLimit).
 func (source *listingSource) ReadGroupOwn(ctx context.Context, id extid.StorageID, selection storage.GroupInventory) (map[string]*storage.GroupOwn, error) {
+	own, err := source.readGroupOwn(ctx, id, selection)
+	return own, markIndexLimit(err)
+}
+
+func (source *listingSource) readGroupOwn(ctx context.Context, id extid.StorageID, selection storage.GroupInventory) (map[string]*storage.GroupOwn, error) {
 	if id.Type != extid.Filesystem {
 		return nil, apierr.New(apierr.CodeInternal, "a grouped query reads the inventory of a Filesystem alone", nil)
 	}

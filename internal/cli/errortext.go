@@ -182,7 +182,8 @@ func (s *session) describeUsageFileLimit(ctx context.Context, details failureDet
 	if details.text("reason") == "not_registered" {
 		text := failureText{sentence: target + " is not sized: it holds more than " + limit + " objects, and it is not registered"}
 		if writes {
-			text.steps = []step{{"to size it", commandLine(programName+" register", s.pathTarget(ctx, details))}}
+			// A registration leaves its figures to a count.
+			text.steps = []step{{"to size it", commandLine(programName+" register", s.pathTarget(ctx, details))}, {"then", count}}
 		}
 		return text
 	}
@@ -405,7 +406,7 @@ func (s *session) noInventorySteps(ctx context.Context, storage apiv1.Storage, l
 
 	var steps []step
 	if target != "" && storage.LiveListing {
-		steps = append(steps, step{listFolderLiveLabel, commandLine(programName+" ls", target, "--live")})
+		steps = append(steps, step{listFolderLiveLabel, targetLine(programName+" ls", target, "--live")})
 	}
 	return append(steps, step{"to take an inventory", commandLine(programName+" inventory create", label)})
 }

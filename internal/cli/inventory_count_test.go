@@ -42,8 +42,8 @@ func TestInventoryCountOnes(t *testing.T) {
 	})
 }
 
-// A path too large to size names the registration that sizes it, but not
-// on a read-only server, which registers nothing.
+// A path too large to size names the registration and the count that
+// size it, but not on a read-only server, which registers nothing.
 func TestNotSizedStepOnAReadOnlyServer(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	notSized := refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "not_registered", "file_count": 2000000, "exact": true, "limit_files": 1000000}`)
@@ -55,7 +55,7 @@ func TestNotSizedStepOnAReadOnlyServer(t *testing.T) {
 			"GET /api/v1/record":                   {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, readOnly))},
 		})
 		got := runAgainst(t, server, "du", "archive:big/")
-		step := "  to size it: varve register archive:big/\n"
+		step := "  to size it: varve register archive:big/\n  then: varve inventory count archive\n"
 		if got.exit != 1 || !strings.Contains(got.stderr, "error: archive:big/ is not sized: it holds more than 1,000,000 objects, and it is not registered\n") || readOnly == strings.Contains(got.stderr, step) {
 			t.Errorf("read-only %t: %+v, want the step %q only on a server that writes", readOnly, got, step)
 		}

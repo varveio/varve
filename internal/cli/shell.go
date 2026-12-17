@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -37,6 +38,18 @@ func commandLine(fixed string, words ...string) string {
 	}
 
 	return line.String()
+}
+
+// targetLine is commandLine of a command that names target, an operand
+// as the user typed it, and then flags. Where target begins with "-", the
+// flags come first and "--" before target, so that a shell's words are
+// read as the same flags and operand.
+func targetLine(fixed, target string, flags ...string) string {
+	if strings.HasPrefix(target, "-") {
+		return commandLine(fixed, slices.Concat(flags, []string{"--", target})...)
+	}
+
+	return commandLine(fixed, slices.Concat([]string{target}, flags)...)
 }
 
 // shellWord is typedWord of a word that holds no character printable

@@ -278,10 +278,6 @@ func (s *session) folderLimitRefusal(ctx context.Context, at resolved, word stri
 		return explained(failure, text)
 	}
 
-	dash := ""
-	if strings.HasPrefix(word, "-") {
-		dash = " --"
-	}
 	var source []string
 	flags := s.command.Flags()
 	for _, name := range []string{"live", "anonymous"} {
@@ -293,7 +289,7 @@ func (s *session) folderLimitRefusal(ctx context.Context, at resolved, word stri
 		source = append(source, "--s3-region", region)
 	}
 	du := func(levels string) string {
-		return commandLine(programName+" du"+dash, append([]string{word, "--depth", levels}, source...)...)
+		return targetLine(programName+" du", word, append([]string{"--depth", levels}, source...)...)
 	}
 
 	ordered := params.Sort != nil && *params.Sort != apiv1.UsageSortSize && *params.Sort != apiv1.UsageSortFileSize
@@ -321,9 +317,9 @@ func (s *session) folderLimitRefusal(ctx context.Context, at resolved, word stri
 		}
 	}
 	if tsv {
-		text.steps = append(text.steps, step{"to list every folder by name", commandLine(programName+" ls --all -o tsv"+dash, append([]string{word}, source...)...)})
+		text.steps = append(text.steps, step{"to list every folder by name", targetLine(programName+" ls --all -o tsv", word, source...)})
 	} else {
-		text.steps = append(text.steps, step{"to list its folders by name", commandLine(programName+" ls"+dash, append([]string{word}, source...)...)})
+		text.steps = append(text.steps, step{"to list its folders by name", targetLine(programName+" ls", word, source...)})
 	}
 	if len(text.steps) == 1 && !tsv && params.Query == nil && depth > 0 {
 		text.steps = append(text.steps, step{"to see its totals alone", du("0")})
@@ -665,10 +661,12 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 		s.app.note(s.command, FormatCount(left.FolderCount)+folders+atLeast+FormatCount(files)+unit+sizeOrUnknown(left.Subtree.SizeBytes))
 	}
 	if usage.TotalsOnly {
-		// The stored figures above the path count it whole.
+		// The stored figures above the path count it whole. A
+		// registration leaves its figures to a count.
 		var steps []step
 		if !s.serverReadOnly(ctx) {
-			steps = append(steps, step{"to list them", commandLine(programName+" register", at.at(usage.Path))})
+			steps = append(steps, step{"to list them", commandLine(programName+" register", at.at(usage.Path))},
+				step{"then", commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))})
 		}
 		s.app.note(s.command, printableTarget(at.at(usage.Path))+" is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed", steps...)
 	}

@@ -4,6 +4,8 @@
 package storage
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"math/rand/v2"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/objprice"
 	"github.com/varveio/varve/internal/observation"
@@ -494,4 +497,60 @@ func TestGroupCountsEachPathWithNoFiguresOnce(t *testing.T) {
 		}
 	}
 	t.Logf("paths with no figures of their own: %v", tally)
+}
+
+// groupReader reads a Filesystem's grouped figures as read says.
+type groupReader struct {
+	read func(context.Context) error
+}
+
+func (groupReader) ListBucketChildren(context.Context, BucketRecord, BucketChildrenRequest) (BucketChildrenResult, error) {
+	return BucketChildrenResult{}, errors.New("no Bucket")
+}
+
+func (reader groupReader) ReadGroupOwn(ctx context.Context, _ extid.StorageID, _ GroupInventory) (map[string]*GroupOwn, error) {
+	return nil, reader.read(ctx)
+}
+
+// TestReadGroupInventoriesRefusals reads the inventory in use of a
+// Filesystem for a grouped query: a read that the admitted context ends,
+// at a server's limit of a read, answers that context's cause; a listing
+// too large for the memory a read keeps is INVENTORY_NOT_USABLE with the
+// reason index_limit; any other failure to read it, with unreadable.
+func TestReadGroupInventoriesRefusals(t *testing.T) {
+	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	inventory := extid.Payload{}
+	result := func() PathQueryResult {
+		return PathQueryResult{InventoryInUse: map[extid.StorageID]GroupInventory{
+			id: {Handle: InventoryHandleRecord{InventoryID: &inventory, Location: "listing"}},
+		}}
+	}
+	errLimit := errors.New("the server's limit")
+	limited := func(ctx context.Context) (context.Context, func(), error) {
+		admitted, cancel := context.WithTimeoutCause(ctx, time.Millisecond, errLimit)
+		return admitted, cancel, nil
+	}
+
+	stalled := &Service{bucketSource: groupReader{read: func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}}}
+	if err := stalled.ReadGroupInventories(t.Context(), result(), limited); !errors.Is(err, errLimit) {
+		t.Errorf("a read ended at the limit = %v, want the limit's cause", err)
+	}
+
+	for _, tc := range []struct {
+		err    error
+		reason string
+	}{
+		{fmt.Errorf("%w: too large", ErrIndexLimit), string(UseRefusedIndexLimit)},
+		{errors.New("a part is gone"), "unreadable"},
+	} {
+		failing := &Service{bucketSource: groupReader{read: func(context.Context) error { return tc.err }}}
+		err := failing.ReadGroupInventories(t.Context(), result(), nil)
+		var refusal *apierr.Error
+		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable || refusal.Details()["reason"] != tc.reason {
+			t.Errorf("a read failing with %v = %v, want INVENTORY_NOT_USABLE with the reason %s", tc.err, err, tc.reason)
+		}
+	}
 }
