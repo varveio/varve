@@ -235,8 +235,8 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   AND path IN (sqlc.slice(paths));
 
 -- name: ListOwnFiguresUnder :many
--- The own figures of every registered path whose bytes begin with prefix,
--- null where none are stored.
+-- The own figures of every registered path from lower_path up to before
+-- upper_path, null where none are stored.
 SELECT
   path,
   own_file_count,
@@ -247,10 +247,12 @@ SELECT
   own_coverage
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
-  AND substr(path, 1, length(sqlc.arg(prefix))) = sqlc.arg(prefix);
+  AND path >= sqlc.arg(lower_path)
+  AND path < sqlc.arg(upper_path);
 
 -- name: ListOwnClassesUnder :many
--- The class rows of every registered path whose bytes begin with prefix.
+-- The class rows of every registered path from lower_path up to before
+-- upper_path.
 SELECT
   path,
   storage_class,
@@ -262,4 +264,5 @@ SELECT
   minimum_bytes
 FROM path_own_classes
 WHERE storage_pk = sqlc.arg(storage_pk)
-  AND substr(path, 1, length(sqlc.arg(prefix))) = sqlc.arg(prefix);
+  AND path >= sqlc.arg(lower_path)
+  AND path < sqlc.arg(upper_path);
