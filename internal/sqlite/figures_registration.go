@@ -377,7 +377,8 @@ func (store *Store) HolderFigures(ctx context.Context, id extid.StorageID, path 
 	if err != nil || holder == nil {
 		return "", usage.OwnFigures{}, 0, false, err
 	}
-	files, err := queries.SumOwnFilesUnder(ctx, sqlcgen.SumOwnFilesUnderParams{StoragePk: storagePK, Prefix: *holder})
+	lower, upper := prefixRange(*holder)
+	files, err := queries.SumOwnFilesUnder(ctx, sqlcgen.SumOwnFilesUnderParams{StoragePk: storagePK, LowerPath: lower, UpperPath: upper})
 	if err != nil {
 		return "", usage.OwnFigures{}, 0, false, classify(err)
 	}

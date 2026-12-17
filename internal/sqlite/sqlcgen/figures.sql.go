@@ -788,18 +788,20 @@ SELECT
 FROM paths
 WHERE storage_pk = ?1
   AND own_coverage IS NOT NULL
-  AND substr(path, 1, length(?2)) = ?2
+  AND path >= ?2
+  AND path < ?3
 `
 
 type SumOwnFilesUnderParams struct {
-	StoragePk int64       `db:"storage_pk"`
-	Prefix    interface{} `db:"prefix"`
+	StoragePk int64  `db:"storage_pk"`
+	LowerPath string `db:"lower_path"`
+	UpperPath string `db:"upper_path"`
 }
 
-// The objects that the own figures of the registered paths whose bytes
-// begin with prefix count.
+// The objects that the own figures of the registered paths from
+// lower_path up to before upper_path count.
 func (q *Queries) SumOwnFilesUnder(ctx context.Context, arg SumOwnFilesUnderParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, sumOwnFilesUnder, arg.StoragePk, arg.Prefix)
+	row := q.db.QueryRowContext(ctx, sumOwnFilesUnder, arg.StoragePk, arg.LowerPath, arg.UpperPath)
 	var files int64
 	err := row.Scan(&files)
 	return files, err

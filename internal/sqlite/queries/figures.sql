@@ -263,14 +263,15 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   AND path < sqlc.arg(upper_path);
 
 -- name: SumOwnFilesUnder :one
--- The objects that the own figures of the registered paths whose bytes
--- begin with prefix count.
+-- The objects that the own figures of the registered paths from
+-- lower_path up to before upper_path count.
 SELECT
   CAST(coalesce(sum(own_file_count), 0) AS INTEGER) AS files
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND own_coverage IS NOT NULL
-  AND substr(path, 1, length(sqlc.arg(prefix))) = sqlc.arg(prefix);
+  AND path >= sqlc.arg(lower_path)
+  AND path < sqlc.arg(upper_path);
 
 -- name: ListOwnClassesUnder :many
 -- The class rows of every registered path from lower_path up to before
