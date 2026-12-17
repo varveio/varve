@@ -259,7 +259,7 @@ Its `details` has `path`, the path read, `entries_read` 0, `limit_rows` 1000000,
 
 | `reason` | The path | What stores its layouts |
 |---|---|---|
-| `not_registered` | A folder that is not registered | An inventory count (`buildFigures`), which registers it as it registers every folder of at least `register_min_objects` objects; registering it first where a count turns that rule off or sets it above the folder's count |
+| `not_registered` | A folder that is not registered | An inventory count (`buildFigures`), which registers it as it registers every folder of at least `register_min_objects` objects; registering it first where a count turns that rule off or sets it above the folder's count, or reads a truncated inventory, from which it registers no folder by its objects |
 | `figures_not_counted` | The root, or a registered folder, whose stored layouts are not those of the inventory in use and the paths registered now | An inventory count |
 | `prefix_listing` | Any path while an imported listing of one prefix is in use | Nothing: `buildFigures` stores none |
 

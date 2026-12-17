@@ -313,7 +313,8 @@ func TestSummaryLargePath(t *testing.T) {
 	}{
 		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "not_registered"}`,
 			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
-			"  to store its layouts: varve inventory count archive\n"},
+			"  to store its layouts: varve inventory count archive\n" +
+				"  if they are still not stored: varve register archive:lake/\n"},
 		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "figures_not_counted"}`,
 			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
 			"  to store its layouts: varve inventory count archive\n"},
@@ -373,6 +374,16 @@ func TestSummaryLargePathSteps(t *testing.T) {
 	secret := summaryLargeText(details, "s3://[redacted]@bucket/lake/", "s3://key:secret@bucket/lake/", "archive", false)
 	if len(secret.steps) != 0 || strings.Contains(secret.sentence, "secret") {
 		t.Errorf("secret target = %+v", secret)
+	}
+
+	// A target that begins with a dash follows every flag, after "--".
+	dash := summaryLargeText(details, "-lake/", "-lake/", "archive", false)
+	var lines []string
+	for _, step := range dash.steps {
+		lines = append(lines, step.text)
+	}
+	if want := []string{"varve summary --read-large -- -lake/", "varve inventory count archive", "varve register -- -lake/"}; !slices.Equal(lines, want) {
+		t.Errorf("steps of a dash target = %q, want %q", lines, want)
 	}
 }
 

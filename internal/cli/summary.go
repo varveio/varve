@@ -168,13 +168,17 @@ func summaryLargeText(details failureDetails, address, typed, storage string, re
 		return failureText{sentence: sentence}
 	}
 
-	steps := []step{{"to read it anyway, within 30 seconds", commandLine(programName+" summary", typed, "--read-large")}}
+	steps := []step{{"to read it anyway, within 30 seconds", targetLine(programName+" summary", typed, "--read-large")}}
 	count := commandLine(programName+" inventory count", storage)
 	switch reason := details.text("reason"); {
-	case (reason == "not_registered" || reason == "figures_not_counted") && !readOnly:
+	case reason == "not_registered" && !readOnly:
+		// A count registers every folder this large, but not from a
+		// truncated inventory: registering the path is the step there.
+		steps = append(steps, step{"to store its layouts", count}, step{"if they are still not stored", targetLine(programName+" register", typed)})
+	case reason == "figures_not_counted" && !readOnly:
 		steps = append(steps, step{"to store its layouts", count})
 	case reason == "prefix_listing":
-		steps = append(steps, step{"to list what it holds, a page at a time", commandLine(programName+" ls", typed)})
+		steps = append(steps, step{"to list what it holds, a page at a time", targetLine(programName+" ls", typed)})
 	}
 	return failureText{sentence: sentence, steps: steps}
 }

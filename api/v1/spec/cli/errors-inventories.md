@@ -89,6 +89,7 @@ prints these steps, in this order, and no other:
 |---|---|
 | `to read it anyway, within 30 seconds: varve summary TARGET --read-large`, TARGET as typed | Always. |
 | `to store its layouts: varve inventory count STORAGE`, STORAGE the storage slug | `not_registered` or `figures_not_counted`, on a server that is not read-only |
+| `if they are still not stored: varve register TARGET`, TARGET as typed | `not_registered`, on a server that is not read-only: a count of a truncated inventory registers no folder by its objects |
 | `to list what it holds, a page at a time: varve ls TARGET` | `prefix_listing` |
 
 A `reason` the command does not know gives the first step alone.
