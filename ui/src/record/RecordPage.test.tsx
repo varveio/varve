@@ -312,6 +312,22 @@ it("counts the automatic registrations in the strip's whole where the list shows
   expect(await screen.findByText("2 of 3 registered paths")).toBeTruthy();
 });
 
+it("reads Nested's count and the automatic registrations it hides in one request", async () => {
+  const scope: RecordScope = { base: "/", path: "", selfRegistered: true, storageID: archive.id };
+  const paths = [
+    registered(archive, ""),
+    registered(archive, "runs/"),
+    registered(archive, "runs/a/", { registration_method: "parent" }),
+    registered(archive, "big/", { registration_method: "object_count" }),
+  ];
+  const { queries } = renderRecord({ scope, paths, search: { nest: "1" } });
+
+  expect(await screen.findByText("2 automatic registrations hidden")).toBeTruthy();
+  // The rows count the paths under each of them on their own.
+  const counts = queries.filter((query) => query.limit === 1 && query.sort === undefined && query.filter?.under_path === "");
+  expect(counts).toHaveLength(1);
+});
+
 it("offers the automatic registrations of a folder that holds no manual one", async () => {
   const scope: RecordScope = { base: "/", path: "big", selfRegistered: true, storageID: work.id };
   renderRecord({ scope, paths: [registered(work, "big"), registered(work, "big/x", { registration_method: "object_count" })] });

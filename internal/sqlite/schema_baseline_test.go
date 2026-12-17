@@ -303,8 +303,9 @@ func bucketInsert(id, slug string) string {
 }
 
 // TestTagAndInventoryFolderLookupsSeekTheirIndexes asks SQLite how it runs
-// the own-contents tag lookup and the inventory folder status write, and
-// finds each seeking the index built for the field it filters by.
+// the own-contents tag lookup, the inventory folder status write and the
+// reads of the own figures under a path, and finds each seeking the index
+// built for the fields it filters by.
 func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 	store, err := Open(context.Background(), filepath.Join(t.TempDir(), "varve.db"))
 	if err != nil {
@@ -319,6 +320,9 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 	}{
 		{"query_tags.sql", "ListOwnContentsRows", "USING COVERING INDEX path_tags_key_storage_path_idx (key=?)"},
 		{"inventory_attempt.sql", "SetInventoryFolderStatus", "USING COVERING INDEX path_attributes_inventory_idx (value_json=?)"},
+		{"figures.sql", "ListOwnFiguresUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "SumOwnFilesUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "ListOwnClassesUnder", "SEARCH path_own_classes USING INDEX sqlite_autoindex_path_own_classes_1 (storage_pk=? AND path>? AND path<?)"},
 	}
 	for _, lookup := range lookups {
 		t.Run(lookup.query, func(t *testing.T) {

@@ -23,11 +23,11 @@ import (
 // read from the record in one snapshot: the inventory in use, by its handle
 // and the binding its listing is read through, with its coverage and the
 // prefix it lists, nil for the whole storage; the Bucket, whose settings
-// give the class minimums; every registered path, the root included, and
-// those of them that are automatic registrations, by their method
-// (PathRecord.RegistrationMethod); and the registration generation those
-// paths are at; and the objects the inventory records, nil where it
-// records none.
+// give the class minimums; every registered path, the root included, in
+// byte order, and those of them that are automatic registrations, by
+// their method (PathRecord.RegistrationMethod); and the registration
+// generation those paths are at; and the objects the inventory records,
+// nil where it records none.
 //
 // Complete says the storage's figures are counted for that inventory at
 // its handle's manifest and for those paths (StoredFigures.Complete), and

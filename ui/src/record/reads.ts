@@ -68,27 +68,20 @@ export const tagGroupsQuery = (scope: RecordFilters, keys: string[], sort: "size
 
 /**
  * scopeCountQuery counts the registered paths of a scope, with no query: inside a location, never
- * the location itself, as its list shows them. The total of a one-path page is the count. It is
- * keyed under the record's reads, which every registration marks stale.
+ * the location itself, as its list shows them. The total of a one-path page is the count. The same
+ * read keeps the automatic registrations it leaves out (`PathQueryResult.omitted_automatic_count`),
+ * which `select: (counts) => counts.omitted` gives where no page shows them. It is keyed under the
+ * record's reads, which every registration marks stale.
  */
 export const scopeCountQuery = (scope: RecordFilters) => queryOptions({
   queryKey: [...recordKeys.all, "scope-count", insideFilter(scope)] as const,
   queryFn: async ({ signal }) => {
     const filter = insideFilter(scope);
-    return filter ? (await queryPaths({ filter, limit: 1 }, signal)).total : 0;
+    if (!filter) return { total: 0, omitted: 0 };
+    const answer = await queryPaths({ filter, limit: 1 }, signal);
+    return { total: answer.total, omitted: answer.omitted_automatic_count };
   },
-});
-
-/**
- * scopeOmittedQuery counts the automatic registrations of a scope, with no query, that its list
- * leaves out (`PathQueryResult.omitted_automatic_count`), as Nested shows no page to read it from.
- */
-export const scopeOmittedQuery = (scope: RecordFilters) => queryOptions({
-  queryKey: [...recordKeys.all, "scope-omitted", insideFilter(scope)] as const,
-  queryFn: async ({ signal }) => {
-    const filter = insideFilter(scope);
-    return filter ? (await queryPaths({ filter, limit: 1 }, signal)).omitted_automatic_count : 0;
-  },
+  select: (counts) => counts.total,
 });
 
 /** tagKeysQuery reads every tag key set on a registered path (`listTagKeys`). */

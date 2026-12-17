@@ -111,7 +111,7 @@ it("reads at most COUNTS_AT_ONCE row counts at a time, the rest in the order ask
   for (const read of held) read.answer();
   await waitFor(() => expect(held).toHaveLength(6));
   held[5].answer();
-  expect(await counts).toEqual([2, 2, 2, 2, 2, 2]);
+  expect((await counts).map((count) => count.total)).toEqual([2, 2, 2, 2, 2, 2]);
 });
 
 it("keeps the rows open and the pages shown per storage and location, so another starts closed and Back finds them", async () => {

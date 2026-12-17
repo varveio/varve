@@ -102,7 +102,10 @@ func (s *Service) registrationSource(ctx context.Context, id extid.StorageID) (*
 // here: a remote one this server does not read, one replaced since the
 // snapshot, or one that does not read as recorded.
 func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, source *FiguresSource, path string, earlier []string) (*RegistrationFigures, error) {
-	if source == nil || path == "" || slices.Contains(source.Paths, path) {
+	if source == nil || path == "" {
+		return nil, nil
+	}
+	if _, registered := slices.BinarySearch(source.Paths, path); registered {
 		return nil, nil
 	}
 	request, err := figuresRequest(source)
@@ -194,9 +197,11 @@ func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *Fi
 // where it ended.
 func (s *Service) readRegistration(ctx context.Context, id extid.StorageID, source *FiguresSource, scope, path string, earlier []string, request usage.FiguresRequest) (*usage.Figures, error) {
 	request.Paths = []string{scope, path}
-	for _, registered := range slices.Concat(source.Paths, earlier) {
-		if (scope == "" || strings.HasSuffix(scope, "/")) && registered != scope && strings.HasPrefix(registered, scope) && !source.Uncounted[registered] {
-			request.Paths = append(request.Paths, registered)
+	if scope == "" || strings.HasSuffix(scope, "/") {
+		for _, registered := range slices.Concat(pathsUnder(source.Paths, scope), earlier) {
+			if registered != scope && strings.HasPrefix(registered, scope) && !source.Uncounted[registered] {
+				request.Paths = append(request.Paths, registered)
+			}
 		}
 	}
 	request.Paths = slices.Compact(request.Paths)
@@ -233,6 +238,17 @@ func (read *layoutRead) pathLayouts(ctx context.Context, figures usage.Figures, 
 		}
 	}
 	return layouts, rules, nil
+}
+
+// pathsUnder is the paths of sorted, in byte order, whose bytes begin
+// with prefix.
+func pathsUnder(sorted []string, prefix string) []string {
+	start, _ := slices.BinarySearch(sorted, prefix)
+	end := start
+	for end < len(sorted) && strings.HasPrefix(sorted[end], prefix) {
+		end++
+	}
+	return sorted[start:end]
 }
 
 // HolderFiguresReader reads the nearest registered path above path of a

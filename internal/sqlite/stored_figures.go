@@ -93,7 +93,8 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 		figures.Profiles[row.Path] = profile
 	}
 
-	owns, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, Prefix: path})
+	lower, upper := prefixRange(path)
+	owns, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, LowerPath: lower, UpperPath: upper})
 	if err != nil {
 		return storage.StoredFigures{}, classify(err)
 	}
@@ -143,7 +144,8 @@ func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 		owns[row.Path] = own
 	}
 
-	classes, err := queries.ListOwnClassesUnder(ctx, sqlcgen.ListOwnClassesUnderParams{StoragePk: storagePK, Prefix: prefix})
+	lower, upper := prefixRange(prefix)
+	classes, err := queries.ListOwnClassesUnder(ctx, sqlcgen.ListOwnClassesUnderParams{StoragePk: storagePK, LowerPath: lower, UpperPath: upper})
 	if err != nil {
 		return nil, classify(err)
 	}
