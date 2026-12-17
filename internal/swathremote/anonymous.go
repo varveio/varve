@@ -55,7 +55,7 @@ func OpenAnonymousObjects(ctx context.Context, location string, recorded []byte,
 			if err != nil {
 				return nil, err
 			}
-			return openPinned(sdk, sdk.Scope(), sdk.Close, recorded, cache, 0)
+			return openPinned(sdk, sdk.Scope(), sdk.Close, recorded, cache)
 		}
 		sdk, err := gcs.NewClient(gcs.ClientOptions{HTTPClient: client})
 		if err != nil {
@@ -71,5 +71,5 @@ func OpenAnonymousObjects(ctx context.Context, location string, recorded []byte,
 	default:
 		return nil, errors.New("unsupported remote inventory location")
 	}
-	return openPinned(objfile.Root(store, loc.Prefix), scope, closeStore, recorded, cache, 0)
+	return openPinned(objfile.Root(store, loc.Prefix), scope, closeStore, recorded, cache)
 }

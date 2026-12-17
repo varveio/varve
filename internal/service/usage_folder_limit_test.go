@@ -145,3 +145,25 @@ func TestAReadOnlyServerSortsAtMostTheFolderLimit(t *testing.T) {
 	wantError(t, "a level of 40 entries by size past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "SORT_ROW_LIMIT",
 		map[string]any{"field": "sort", "reason": "entries", "limit_rows": float64(20)})
 }
+
+// A sort refused of a key prefix named without its final slash names in
+// details.path the key prefix the read answered for.
+func TestASortRefusalNamesThePathItAnsweredFor(t *testing.T) {
+	store := newObjectStore(t, "example-lake")
+	for child := range 40 {
+		store.put(fmt.Sprintf("wide/c%04d/x.dat", child), int64(1+child), "STANDARD")
+	}
+	record := newBucketRecordOn(t, store)
+	previous := readOnlyUsage
+	readOnlyUsage = storage.UsageLimits{Rows: 100, Folders: 20}
+	t.Cleanup(func() { readOnlyUsage = previous })
+	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = readOnly.Close() })
+
+	status, answer := wiredServer(t, readOnly.backend)(http.MethodGet, "/api/v1/storage/lake/entries?path=wide&sort=size", "")
+	wantError(t, "a level of 40 entries under wide/ by size past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "SORT_ROW_LIMIT",
+		map[string]any{"field": "sort", "reason": "entries", "limit_rows": float64(20), "path": "wide/"})
+}
