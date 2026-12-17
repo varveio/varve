@@ -60,6 +60,11 @@ func (source *listingSource) readFigures(ctx context.Context, id extid.StorageID
 	if err != nil {
 		return usage.Figures{}, err
 	}
+	if request.ObserveOnly {
+		// A read that only observes its objects takes their lengths alone.
+		shape := listing.shape
+		listing.shape = bucketShape{columns: shape.columns[:1], modified: -1, class: -1, sizeRequired: shape.sizeRequired}
+	}
 	listing.span = keySpan(path)
 	request.UnreadEntries = unreadEntries(opened.dataset.Metadata())
 	return usage.BuildFigures(ctx, listing, request)
