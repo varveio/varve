@@ -159,11 +159,19 @@ it("says a folder counted whole from the stored figures above it lists no folder
   const { fetcher } = renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: whole, [`/api/v1/storage/${archive.id}/path`]: archiveRoot }, { relativePath: "atlas/" });
 
   const note = await within(await screen.findByRole("region", { name: "Folders" })).findByText(/counted whole, from the stored figures of the registered path above it/);
-  // Registering the folder stores its figures, which list them.
-  expect(note.textContent).toBe("The folders and files in this folder are not listed: it is counted whole, from the stored figures of the registered path above it. Register this folder to list them.");
+  // A count registers a folder this large, which lists them.
+  expect(note.textContent).toBe("The folders and files in this folder are not listed: it is counted whole, from the stored figures of the registered path above it. Run an inventory count to list them.");
   expect(screen.getByRole("region", { name: "Totals" }).textContent).toBe("7.7 GiBsize322files");
   expect(within(screen.getByRole("region", { name: "Folders" })).queryByRole("table")).toBeNull();
   expect(fetcher.mock.calls.map((call) => String(call[0])).filter((url) => url.includes("/entries?"))).toEqual([]);
+});
+
+it("says to register a folder counted whole from a truncated inventory, of which a count registers no folder by its objects", async () => {
+  const whole = { ...atlasUsage, coverage: "truncated", direct: { ...directFiles(measure(0, 0)), file_count: null, size_bytes: null, allocated_bytes: null, estimated_storage_cost: null }, children: [], totals_only: true } satisfies PathUsage;
+  renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: whole, [`/api/v1/storage/${archive.id}/path`]: archiveRoot }, { relativePath: "atlas/" });
+
+  const note = await within(await screen.findByRole("region", { name: "Folders" })).findByText(/counted whole, from the stored figures of the registered path above it/);
+  expect(note.textContent).toBe("The folders and files in this folder are not listed: it is counted whole, from the stored figures of the registered path above it. Register this folder to list them.");
 });
 
 it("says on a folder counted whole that it has no ages, sizes, types or timeline, in words, and each opened panel says so", async () => {

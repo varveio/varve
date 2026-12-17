@@ -17,16 +17,16 @@
       figures stay counted; putting another inventory in use clears them.
 
       Varve also registers every folder above a registered path, so that
-      du and summary answer each folder on the way down to it from stored
-      figures, however many files it holds, and unregisters those it
+      du answers each folder on the way down to it from stored figures,
+      however many files it holds, and unregisters those it
       registered that no longer lie above one. This takes no extra read.
       --no-register-parents leaves them as they are. These automatic
       registrations are hidden from find and the browser's lists unless
       asked for.
 
       Varve also registers every folder of at least 1,000,000 objects, the
-      most files a summary reads one by one on request, so that every
-      folder too large for it to read on request has stored figures, and
+      most files du reads one by one on request, so that every folder
+      too large for it to read on request has stored figures, and
       unregisters those it registered that now hold fewer than half as
       many.
       --register-min-objects N takes another number, and

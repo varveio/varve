@@ -2209,16 +2209,16 @@ commands:
       figures stay counted; putting another inventory in use clears them.
 
       Varve also registers every folder above a registered path, so that
-      du and summary answer each folder on the way down to it from stored
-      figures, however many files it holds, and unregisters those it
+      du answers each folder on the way down to it from stored figures,
+      however many files it holds, and unregisters those it
       registered that no longer lie above one. This takes no extra read.
       --no-register-parents leaves them as they are. These automatic
       registrations are hidden from find and the browser's lists unless
       asked for.
 
       Varve also registers every folder of at least 1,000,000 objects, the
-      most files a summary reads one by one on request, so that every
-      folder too large for it to read on request has stored figures, and
+      most files du reads one by one on request, so that every folder
+      too large for it to read on request has stored figures, and
       unregisters those it registered that now hold fewer than half as
       many.
       --register-min-objects N takes another number, and
@@ -3164,7 +3164,7 @@ errors:
     sentence: '`PATH is not registered`'
     steps:
       - 'With `details.folder_path`, for a Bucket path typed without its final slash, `to name the folder: ` and the command as typed with that slash, and no other step. [Rules](spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).'
-      - 'For `show` alone, of a Bucket path typed without its final slash and no `details.folder_path`, as where an object has the folder''s name, when the path with that slash is registered (`getPath`), first `to show the registered folder: varve show TARGET`, TARGET that path'
+      - 'For `show` alone, of a Bucket path typed without its final slash and no `details.folder_path`, as where an object has the folder''s name, when the path with that slash is a manual registration (`getPath`), first `to show the registered folder: varve show TARGET`, TARGET that path'
       - 'Otherwise, with a nearest registration, print `nearest registered path: ` and `details.nearest_registered_path` as a TARGET.'
       - 'Otherwise `to register it: varve register PATH`, but on a read-only server, which registers nothing'
       - 'For `show` alone, when the nearest registration has effective tags, show the inherited tags after the steps. [Rules](spec/cli/errors-paths.md#inherited-tags-after-an-unregistered-path).'
