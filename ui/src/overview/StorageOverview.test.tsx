@@ -158,7 +158,9 @@ it("says a folder counted whole from the stored figures above it lists no folder
   const whole = { ...atlasUsage, direct: { ...directFiles(measure(0, 0)), file_count: null, size_bytes: null, allocated_bytes: null, estimated_storage_cost: null }, children: [], totals_only: true } satisfies PathUsage;
   const { fetcher } = renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: whole, [`/api/v1/storage/${archive.id}/path`]: archiveRoot }, { relativePath: "atlas/" });
 
-  expect(await within(await screen.findByRole("region", { name: "Folders" })).findByText(/counted whole, from the stored figures of the registered path above it/)).toBeTruthy();
+  const note = await within(await screen.findByRole("region", { name: "Folders" })).findByText(/counted whole, from the stored figures of the registered path above it/);
+  // Registering the folder stores its figures, which list them.
+  expect(note.textContent).toBe("The folders and files in this folder are not listed: it is counted whole, from the stored figures of the registered path above it. Register this folder to list them.");
   expect(screen.getByRole("region", { name: "Totals" }).textContent).toBe("7.7 GiBsize322files");
   expect(within(screen.getByRole("region", { name: "Folders" })).queryByRole("table")).toBeNull();
   expect(fetcher.mock.calls.map((call) => String(call[0])).filter((url) => url.includes("/entries?"))).toEqual([]);
