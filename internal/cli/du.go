@@ -661,10 +661,12 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 		s.app.note(s.command, FormatCount(left.FolderCount)+folders+atLeast+FormatCount(files)+unit+sizeOrUnknown(left.Subtree.SizeBytes))
 	}
 	if usage.TotalsOnly {
-		// The stored figures above the path count it whole.
+		// The stored figures above the path count it whole. A
+		// registration leaves its figures to a count.
 		var steps []step
 		if !s.serverReadOnly(ctx) {
-			steps = append(steps, step{"to list them", commandLine(programName+" register", at.at(usage.Path))})
+			steps = append(steps, step{"to list them", commandLine(programName+" register", at.at(usage.Path))},
+				step{"then", commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))})
 		}
 		s.app.note(s.command, printableTarget(at.at(usage.Path))+" is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed", steps...)
 	}

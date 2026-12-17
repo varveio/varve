@@ -42,3 +42,27 @@ func TestDuTSVNeverLosesRowsSilently(t *testing.T) {
 	}
 
 }
+
+// du of a path that the stored figures above it count whole notes it in
+// table output, with what lists its folders: registering it, then a count.
+func TestDuNotesAPathCountedWhole(t *testing.T) {
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+	bucket := strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
+	usage := `{"storage_id":"` + id + `","path":"big/","inventory_id":"` + standInInventoryID + `","observed_at":"2026-11-29T09:06:00.000000000Z","kind":"prefix","coverage":"full","totals_only":true,` +
+		`"subtree":{"file_count":10,"size_bytes":100},"direct":null,"unregistered":{"file_count":10,"size_bytes":100},"registered":[],"classes":[],"folder_markers":0,"unread_entries":0,"children":[]}`
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":          {ok(bucket)},
+		"GET /api/v1/storage/" + id:            {ok(bucket)},
+		"GET /api/v1/storage/" + id + "/usage": {ok(usage)},
+		"GET /api/v1/record":                   {ok(`{"server": {"read_only": false, "features": []}}`)},
+		"POST /api/v1/paths/query":             {ok(`{"items":[]}`)},
+	})
+
+	got := runAgainst(t, server, "du", "archive:big/")
+	want := "note: archive:big/ is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed\n" +
+		"  to list them: varve register archive:big/\n" +
+		"  then: varve inventory count archive\n"
+	if got.exit != 0 || !strings.Contains(got.stderr, want) {
+		t.Errorf("du = %+v, want the note %q", got, want)
+	}
+}
