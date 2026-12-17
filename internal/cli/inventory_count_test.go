@@ -182,3 +182,30 @@ func TestInventoryCountConflictStep(t *testing.T) {
 		}
 	}
 }
+
+// A path counted whole from the stored figures above it is listed by the
+// count, which registers every folder that large, where the inventory
+// lists the whole Bucket; under a truncated inventory, which a count
+// registers no folder of by its objects, by registering the path.
+func TestCountedWholeStep(t *testing.T) {
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+	bucket := strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
+	for coverage, step := range map[string]string{
+		"full":      "  to list them: varve inventory count archive\n",
+		"truncated": "  to list them: varve register archive:big/\n",
+	} {
+		whole := `{"storage_id": "` + id + `", "path": "big/", "kind": "prefix", "inventory_id": "` + standInInventoryID + `", "observed_at": "2026-11-27T17:17:00Z", "coverage": "` + coverage + `", "totals_only": true, ` +
+			`"subtree": {"file_count": 2000000, "size_bytes": 2048}, "direct": {"file_count": null, "size_bytes": null}, "children": [], "classes": [], "registered": []}`
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive":          {ok(bucket)},
+			"GET /api/v1/storage/" + id:            {ok(bucket)},
+			"GET /api/v1/storage/" + id + "/usage": {ok(whole)},
+			"GET /api/v1/record":                   {ok(`{"server": {"read_only": false, "features": []}}`)},
+			"POST /api/v1/paths/query":             {ok(`{"items": [], "next_cursor": null}`)},
+		})
+		got := runAgainst(t, server, "du", "archive:big/")
+		if got.exit != 0 || !strings.Contains(got.stderr, "archive:big/ is counted whole, from the stored figures of the registered path above it") || !strings.Contains(got.stderr, step) {
+			t.Errorf("coverage %s: %+v, want the step %q", coverage, got, step)
+		}
+	}
+}

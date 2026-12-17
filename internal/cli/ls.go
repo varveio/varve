@@ -327,12 +327,12 @@ func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err
 
 // sortedFoldersStep is the step that gives the folders of a level too
 // large to size for a sort, in the order field names: du's, where
-// getUsage answers it, as the level's stored figures do; an inventory
-// count, where they are not counted and the server writes; none
-// otherwise.
+// getUsage answers it with the level's folders, as the level's stored
+// figures do; an inventory count, where they are not counted and the
+// server writes; none otherwise.
 func (s *session) sortedFoldersStep(ctx context.Context, at resolved, word, dash, field string) (step, bool) {
 	response, err := s.client.GetUsageWithResponse(ctx, string(at.storage.ID), &apiv1.GetUsageParams{Path: &at.path, Depth: new(1), Sort: new(apiv1.UsageSort(field))})
-	if err == nil && response.JSON200 != nil {
+	if err == nil && response.JSON200 != nil && !response.JSON200.TotalsOnly {
 		return step{"to see its folders in that order", commandLine(programName+" du --sort "+field+dash, word)}, true
 	}
 	_, uncounted := usageLimit(err, "figures_not_counted")

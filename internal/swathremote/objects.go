@@ -65,12 +65,6 @@ var _ seekparquet.Source = (*ObjectSource)(nil)
 // from it); a caller that reopens the same dataset passes the same cache to
 // keep its reads warm.
 func OpenObjects(ctx context.Context, location string, recorded []byte, cache *objfile.ByteCache) (*ObjectSource, error) {
-	return OpenObjectsWith(ctx, location, recorded, cache, maxConcurrentReads)
-}
-
-// OpenObjectsWith is OpenObjects with at most reads requests in flight;
-// reads of 0 or less is the default, maxConcurrentReads.
-func OpenObjectsWith(ctx context.Context, location string, recorded []byte, cache *objfile.ByteCache, reads int) (*ObjectSource, error) {
 	if err := ValidateLocation(location); err != nil {
 		return nil, err
 	}
@@ -79,16 +73,11 @@ func OpenObjectsWith(ctx context.Context, location string, recorded []byte, cach
 		return nil, err
 	}
 
-	return openPinned(store, store.Scope(), store.Close, recorded, cache, reads)
+	return openPinned(store, store.Scope(), store.Close, recorded, cache)
 }
 
-// openPinned is the source of store's objects, pinned, at most reads
-// requests in flight (maxConcurrentReads for 0 or less).
-func openPinned(store objfile.Opener, scope string, closeStore func() error, recorded []byte, cache *objfile.ByteCache, reads int) (*ObjectSource, error) {
-	if reads <= 0 {
-		reads = maxConcurrentReads
-	}
-	opener := objfile.Limit(objfile.Cache(store, scope, cache), reads)
+func openPinned(store objfile.Opener, scope string, closeStore func() error, recorded []byte, cache *objfile.ByteCache) (*ObjectSource, error) {
+	opener := objfile.Limit(objfile.Cache(store, scope, cache), maxConcurrentReads)
 	if recorded == nil {
 		pinned := objfile.Pin(opener, scope)
 		return &ObjectSource{pinned: pinned, files: spsource.New(pinned), closeStore: closeStore}, nil

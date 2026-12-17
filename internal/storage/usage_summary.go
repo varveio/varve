@@ -103,27 +103,6 @@ type SummaryMeasure struct {
 	UnmeasuredEntries int64
 }
 
-// Plus is measure and other added up: a space on disk where either has
-// one, the sum of what is known.
-func (measure SummaryMeasure) Plus(other SummaryMeasure) SummaryMeasure {
-	sum := SummaryMeasure{
-		Files:             measure.Files + other.Files,
-		SizeBytes:         measure.SizeBytes + other.SizeBytes,
-		UnsizedFiles:      measure.UnsizedFiles + other.UnsizedFiles,
-		UnmeasuredEntries: measure.UnmeasuredEntries + other.UnmeasuredEntries,
-	}
-	if measure.AllocatedBytes != nil || other.AllocatedBytes != nil {
-		var allocated int64
-		for _, known := range []*int64{measure.AllocatedBytes, other.AllocatedBytes} {
-			if known != nil {
-				allocated += *known
-			}
-		}
-		sum.AllocatedBytes = &allocated
-	}
-	return sum
-}
-
 // KnownSize is SizeBytes, nil where files were counted and the length of
 // none of them is known.
 func (measure SummaryMeasure) KnownSize() *int64 {

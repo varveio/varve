@@ -537,9 +537,10 @@ function WherePanel({ asked, control, note, ...props }: { asked: string; control
   return <Panel control={control} id="overview-where" span={8} title="Folders">
     {note}
     {props.overview.path !== asked && <p className="overview-note">Showing <code>{relativePath(props.kind, props.overview.path, asked)}</code>, the only folder at this level.</p>}
-    {/* The stored figures above an unregistered folder count it whole, without its folders. */}
+    {/* The stored figures above an unregistered folder count it whole, without its folders. A count
+        registers a folder this large, but none of a truncated inventory by its objects: registering it does. */}
     {props.overview.totals_only
-      ? <p className="overview-note">The folders and files in this folder are not listed: it is counted whole, from the stored figures of the registered path above it.{canWrite && " Run an inventory count to list them."}</p>
+      ? <p className="overview-note">The folders and files in this folder are not listed: it is counted whole, from the stored figures of the registered path above it.{canWrite && (props.overview.coverage === "full" ? " Run an inventory count to list them." : " Register this folder to list them.")}</p>
       : <FolderRows {...props} />}
   </Panel>;
 }

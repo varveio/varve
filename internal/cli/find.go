@@ -449,7 +449,7 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			if a.format == formatJSON {
 				return writeJSON(out, result.body)
 			}
-			if err := s.writeGroups(ctx, out, *query.Filter, *query.GroupBy, groups); err != nil {
+			if err := s.writeGroups(ctx, out, *query.GroupBy, groups); err != nil {
 				return err
 			}
 			if err := s.noteGroupsMeasuredAfter(ctx, *query.Filter, groups); err != nil {
@@ -568,7 +568,7 @@ type groupRow struct {
 }
 
 // writeGroups prints the groups in the order of group_by, and their notes.
-func (s *session) writeGroups(ctx context.Context, writer io.Writer, filter apiv1.PathFilter, keys []string, groups map[string]apiv1.PathGroup) error {
+func (s *session) writeGroups(ctx context.Context, writer io.Writer, keys []string, groups map[string]apiv1.PathGroup) error {
 	var hasCost bool
 	now := s.app.now()
 	var rows []groupRow
