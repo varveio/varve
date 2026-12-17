@@ -243,6 +243,7 @@ If the 30-second inventory deadline expires before the answer is ready, return `
 
 | Detail on the inventory time-limit refusal | Value |
 |---|---|
+| `path` | The path read: a Bucket path given without its final slash may be read with it. |
 | `limit_seconds` | 30 |
 | `entries_read` | Distinct entries read under the path by the deadline, a lower bound. Count each once across both passes. Include directories, links and additional file names on a Filesystem. |
 
@@ -251,7 +252,7 @@ A caller that gives up first is answered `CANCELED`, as for any operation.
 ## How much it reads
 
 The operation reads at most 1,000,000 distinct entries under the path, counted as `entries_read` is counted [above](#how-long-it-reads).
-At the entry after that, before it reads the entries a second time, it answers `LAYOUTS_ROW_LIMIT` and no layouts: `details` has `entries_read`, the entries it had read, a lower bound of the entries there; and `limit_rows`, 1000000.
+At the entry after that, before it reads the entries a second time, it answers `LAYOUTS_ROW_LIMIT` and no layouts: `details` has `path`, the path read; `entries_read`, the entries it had read, a lower bound of the entries there; and `limit_rows`, 1000000.
 
 If a live listing exceeds 1,000,000 distinct entries under the path, its `LAYOUTS_ROW_LIMIT` details also give the `file_count` and `allocated_bytes` counted before the limit.
 
