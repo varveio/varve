@@ -83,14 +83,12 @@ var readOnlyUsage = storage.UsageLimits{Rows: 5_000_000, Folders: 40_000}
 // with the reader's defaults, but for the two caches it keeps of each
 // dataset, which never refuse a read: past them a read loads again what it
 // needs. The key indexes keep the default, 1 GiB, past which an inventory
-// is refused. storeReads, at most 8 requests of a store in flight, not 64,
-// would bound a remote one, which its browser refuses (localOnly).
+// is refused. It opens no remote inventory (localOnly).
 var readOnlyReads = datasetReads{
 	limits: seekparquet.Limits{
 		OffsetIndexMemory:    32 << 20,
 		PageIndexCacheMemory: 16 << 20,
 	},
-	storeReads: 8,
 }
 
 // refuseLive opens no Bucket: a read-only server lists none live.

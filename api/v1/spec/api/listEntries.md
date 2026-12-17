@@ -69,7 +69,7 @@ A key prefix summed from the inventory has its `estimated_storage_cost`; one giv
 Ordered by any other field, or by `name` descending, the page needs every entry's figures, which sums every object of the level, as a usage report of the level reads them (`getUsage`).
 When the level holds more than 100,000,000 objects, 5,000,000 on a read-only server ([`Server`](schemas/Server.md#a-read-only-server)), as where its keys lie in the inventory shows without reading them, refuse the request with `SORT_ROW_LIMIT`, status 422, with `details` `{"field":"sort","limit_rows":100000000,"reason":"objects"}`, `limit_rows` that server's limit.
 When it has more than 1,000,000 entries directly in it, 40,000 on a read-only server, counted by reading its entries in name order up to that many, refuse it with `details` `{"field":"sort","limit_rows":1000000,"reason":"entries"}`, `limit_rows` that server's limit.
-A level whose keys the inventory does not place has its entries counted alone. Either refusal answers no page.
+A level whose keys the inventory does not place has its entries counted alone. Either refusal answers no page, and its `details` also name in `path` the level it answered for ([*A Bucket path without its final slash*](wire-rules.md#a-bucket-path-without-its-final-slash)).
 A smaller level is read whole, ordered and paged as any other, and each of its key prefixes is summed.
 
 A level above the prefix of an imported listing of one prefix holds one entry, which is sized by the same rules in any order.

@@ -212,11 +212,9 @@ func writtenVersion(handle storage.InventoryHandleRecord, metadata reader.Metada
 var recordedLimits = seekparquet.Limits{}
 
 // datasetReads say how a recorded dataset opened again is read: with the
-// reader's limits, and a remote one with at most storeReads requests of
-// its store in flight, 0 for swathremote's default.
+// reader's limits.
 type datasetReads struct {
-	limits     seekparquet.Limits
-	storeReads int
+	limits seekparquet.Limits
 }
 
 // recordedReads are the datasetReads of any server: recordedLimits.
@@ -240,7 +238,7 @@ func openDatasetWith(ctx context.Context, location string, snapshot []byte, cach
 		return openLocalDataset(ctx, location, reads.limits)
 	}
 
-	return openRemoteDatasetWith(ctx, location, snapshot, cache, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: reads.limits}, reads.storeReads)
+	return openRemoteDataset(ctx, location, snapshot, cache, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: reads.limits})
 }
 
 // openLocalDataset opens the dataset in the folder at location with the
@@ -266,13 +264,7 @@ func openLocalDataset(ctx context.Context, location string, limits seekparquet.L
 // restored from snapshot when one is given, keeping the bytes it reads in
 // cache, which may be nil.
 func openRemoteDataset(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache, options seekparquet.OpenOptions) (*swathListing, error) {
-	return openRemoteDatasetWith(ctx, location, snapshot, cache, options, 0)
-}
-
-// openRemoteDatasetWith is openRemoteDataset with at most storeReads
-// requests of the store in flight (openRemoteObjects).
-func openRemoteDatasetWith(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache, options seekparquet.OpenOptions, storeReads int) (*swathListing, error) {
-	objects, err := openRemoteObjects(ctx, location, snapshot, cache, storeReads)
+	objects, err := openRemoteObjects(ctx, location, snapshot, cache)
 	if err != nil {
 		return nil, err
 	}
@@ -284,20 +276,19 @@ func openRemoteDatasetWith(ctx context.Context, location string, snapshot []byte
 }
 
 // openRemoteObjects opens the objects of the remote dataset at location
-// through its recorded pins, signed or not as ctx says, a signed source
-// with at most storeReads requests in flight (0 for swathremote's
-// default).
-func openRemoteObjects(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache, storeReads int) (*swathremote.ObjectSource, error) {
+// through its recorded pins, signed or not as ctx says.
+func openRemoteObjects(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache) (*swathremote.ObjectSource, error) {
+	open := swathremote.OpenObjects
 	if storage.UnsignedInventoryRead(ctx) {
-		return swathremote.OpenAnonymousObjects(ctx, location, snapshot, cache)
+		open = swathremote.OpenAnonymousObjects
 	}
-	return swathremote.OpenObjectsWith(ctx, location, snapshot, cache, storeReads)
+	return open(ctx, location, snapshot, cache)
 }
 
 // recheckPinnedManifest proves the manifest of the remote dataset handle
 // names is still the pinned one, without reading it.
 func recheckPinnedManifest(ctx context.Context, handle storage.InventoryHandleRecord) error {
-	objects, err := openRemoteObjects(ctx, handle.Location, handle.Snapshot, nil, 0)
+	objects, err := openRemoteObjects(ctx, handle.Location, handle.Snapshot, nil)
 	if err != nil {
 		return err
 	}

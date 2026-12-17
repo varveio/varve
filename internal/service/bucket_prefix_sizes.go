@@ -208,7 +208,7 @@ const (
 // read, as a usage report of the level reads them; or one with more than
 // sortEntries entries directly in it, counted by paging the level up to
 // that many. A level whose rows the key index does not place has its
-// entries counted alone.
+// entries counted alone. A refusal names prefix in details.path.
 func (source *listingSource) CheckLevelSortable(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, prefix string) error {
 	var count, entries int64
 	rowLimit := source.UsageLimits().Rows
@@ -245,10 +245,10 @@ func (source *listingSource) CheckLevelSortable(ctx context.Context, bucket stor
 	switch {
 	case count > rowLimit:
 		message := fmt.Sprintf("the level holds %d objects, more than the %d a request reads to size its entries for a sort; sort by name", count, rowLimit)
-		return apierr.New(apierr.CodeSortRowLimit, message, map[string]any{"field": "sort", "limit_rows": rowLimit, "reason": sortLimitObjects})
+		return apierr.New(apierr.CodeSortRowLimit, message, map[string]any{"field": "sort", "path": prefix, "limit_rows": rowLimit, "reason": sortLimitObjects})
 	case entries > source.sortEntries:
 		message := fmt.Sprintf("the level has more than %d entries, more than a sort by anything but name orders; sort by name", source.sortEntries)
-		return apierr.New(apierr.CodeSortRowLimit, message, map[string]any{"field": "sort", "limit_rows": source.sortEntries, "reason": sortLimitEntries})
+		return apierr.New(apierr.CodeSortRowLimit, message, map[string]any{"field": "sort", "path": prefix, "limit_rows": source.sortEntries, "reason": sortLimitEntries})
 	}
 	return nil
 }
