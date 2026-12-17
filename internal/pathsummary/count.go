@@ -119,21 +119,21 @@ func (c *Count) Fold(l *CountLane) error {
 		return errors.New("a lane of another count, or folded already")
 	}
 	c.lanes = slices.Delete(c.lanes, i, i+1)
-	return c.fold(l)
+	c.fold(l)
+	return nil
 }
 
 // fold adds l to the merged lanes.
-func (c *Count) fold(l *CountLane) error {
+func (c *Count) fold(l *CountLane) {
 	l.state.directory.flush(c.models, l.state.models)
 	if l.state.baseline != nil {
 		l.state.baseline.directory.flush(c.baseline, l.state.baseline.models)
 	}
 	if c.merged == nil {
 		c.merged = l
-		return nil
+		return
 	}
 	c.merged.state.merge(l.state)
-	return nil
 }
 
 // Summary merges the lanes and gives the scope's summary, as Recount gives
@@ -150,9 +150,7 @@ func (c *Count) Summary(ctx context.Context, scope ScopeFigures) (Summary, error
 		return Summary{}, err
 	}
 	for _, l := range c.lanes {
-		if err := c.fold(l); err != nil {
-			return Summary{}, err
-		}
+		c.fold(l)
 	}
 	c.lanes = nil
 	if c.merged == nil {
