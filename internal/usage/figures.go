@@ -118,10 +118,6 @@ type PathFigures struct {
 	Own     OwnFigures
 	Profile Profile
 	Self    *SelfObject
-
-	// newest, atNewest, dated and undated are the own objects' times,
-	// which fold with another path's own objects (Figures.Fold).
-	newest, atNewest, dated, undated int64
 }
 
 // SelfObject is the object at exactly a registered path's key: its length,
@@ -390,7 +386,6 @@ func (build *figuresBuild) finalize(folder *folderState, classes *classIndex) Pa
 	figures := PathFigures{
 		Own:     OwnFigures{Measure: own.Measure, Newest: newest, NewestFiles: newestFiles(newest, own.atNewest)},
 		Profile: folder.subtree.profile(classes, build.request),
-		newest:  own.newest, atNewest: own.atNewest, dated: own.dated, undated: own.undated,
 	}
 	for _, class := range classes.groups(own.classes) {
 		figures.Own.Classes = append(figures.Own.Classes, OwnClass{ClassGroup: class, Minimum: classes.minimums[classes.byName[class.Label]]})
@@ -750,29 +745,11 @@ func (figures *Figures) Fold(remove []string) {
 	}
 }
 
-// foldOwn adds the own objects of other to those of figures.
+// foldOwn adds the own objects of other to those of figures (AddOwn), its
+// classes in the order of a build's.
 func (figures *PathFigures) foldOwn(other PathFigures) {
-	own := &figures.Own
-	own.Measure.merge(other.Own.Measure)
-	if other.dated > 0 {
-		figures.newest, figures.atNewest = newerCount(figures.newest, figures.atNewest, figures.dated, other.newest, other.atNewest)
-	}
-	figures.dated += other.dated
-	figures.undated += other.undated
-	own.Newest = figureNewest(figures.newest, figures.dated, figures.undated)
-	own.NewestFiles = newestFiles(own.Newest, figures.atNewest)
-	for _, class := range other.Own.Classes {
-		index := slices.IndexFunc(own.Classes, func(held OwnClass) bool { return held.Label == class.Label })
-		if index < 0 {
-			own.Classes = append(own.Classes, class)
-			continue
-		}
-		held := &own.Classes[index]
-		held.Measure.merge(class.Measure)
-		held.Billable += class.Billable
-		held.AtMinimum += class.AtMinimum
-	}
-	slices.SortFunc(own.Classes, func(left, right OwnClass) int { return compareGroups(left.Group, right.Group, RankByBytes) })
+	figures.Own = AddOwn(figures.Own, other.Own)
+	slices.SortFunc(figures.Own.Classes, func(left, right OwnClass) int { return compareGroups(left.Group, right.Group, RankByBytes) })
 }
 
 // addChecked adds a known size to sum, or refuses it with ErrSizeOverflow.
