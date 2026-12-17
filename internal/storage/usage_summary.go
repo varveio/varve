@@ -258,9 +258,18 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 
 	input := usage.Request{Scope: path}
 	if selected.transient == nil && !object {
-		input, err = s.usageInput(ctx, id, path, query.panels())
+		input, err = s.usageInput(id, path)
 		if err != nil {
 			return Summary{}, err
+		}
+		// A Bucket's report from its inventory reads the registered paths
+		// with its stored figures (storedUsage), and these only where it
+		// reads the listing in their place.
+		if live || filesystem {
+			input.Registrations, err = s.usageRegistrations(ctx, id, path, query.panels())
+			if err != nil {
+				return Summary{}, err
+			}
 		}
 	}
 	query.apply(&input, path)
@@ -320,7 +329,16 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	if err == nil && stored != nil && !stored.unlessRead {
 		result, run.UnreadEntries = stored.result, stored.unread
 	} else if err == nil && !live && !filesystem && !object {
-		result, run, err = s.usages.BucketUsage(ctx, bucket, request)
+		if selected.transient == nil {
+			input.Registrations, err = s.usageRegistrations(ctx, id, path, query.panels())
+			if !query.panels() {
+				input.Registrations = registrationsAtOrUnder(input.Registrations, input.Scope, path)
+			}
+			request.Usage.Registrations = input.Registrations
+		}
+		if err == nil {
+			result, run, err = s.usages.BucketUsage(ctx, bucket, request)
+		}
 		if stored != nil && errors.Is(err, usage.ErrFolderLimit) {
 			result, run.UnreadEntries, err = stored.result, stored.unread, nil
 		} else {

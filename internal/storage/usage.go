@@ -51,10 +51,8 @@ func (s *Service) filesystemUsage(ctx context.Context, request StorageUsageReque
 }
 
 // usageInput is the engine request for a usage report of path, which
-// validateEntriesPath admits: its scope as a key prefix, and the storage's
-// registrations, every one when all is set and otherwise those whose bytes
-// begin with path, which hold every one at or under it.
-func (s *Service) usageInput(ctx context.Context, id extid.StorageID, path string, all bool) (usage.Request, error) {
+// validateEntriesPath admits, with its scope as a key prefix.
+func (s *Service) usageInput(id extid.StorageID, path string) (usage.Request, error) {
 	if s.usages == nil {
 		return usage.Request{}, apierr.New(apierr.CodeUnavailable, "storage usage report producer is unavailable", nil)
 	}
@@ -63,20 +61,23 @@ func (s *Service) usageInput(ctx context.Context, id extid.StorageID, path strin
 		input.Scope, input.Components = directoryPrefix(path), true
 	}
 
+	return input, nil
+}
+
+// usageRegistrations are the storage's registrations that a usage report
+// of path counts by: every one when all is set, and otherwise those whose
+// bytes begin with path, which hold every one at or under it.
+func (s *Service) usageRegistrations(ctx context.Context, id extid.StorageID, path string, all bool) ([]Registration, error) {
 	prefix := path
 	if all {
 		prefix = ""
 	}
 	registrations, err := s.repository.ListUsageRegistrations(ctx, id, prefix)
 	if errors.Is(err, ErrStorageNotFound) {
-		return usage.Request{}, mapStorageNotFound(id, err)
+		return nil, mapStorageNotFound(id, err)
 	}
-	if err != nil {
-		return usage.Request{}, err
-	}
-	input.Registrations = registrations
 
-	return input, nil
+	return registrations, err
 }
 
 // directoryPrefix is the key prefix of the entries under a Filesystem
