@@ -89,7 +89,6 @@ CREATE TABLE path_profiles (
   path TEXT NOT NULL COLLATE BINARY,
   inventory_id BLOB NOT NULL CHECK (length(inventory_id) = 12),
   manifest_sha256 TEXT NOT NULL CHECK (length(manifest_sha256) = 64),
-  coverage TEXT NOT NULL CHECK (coverage IN ('full', 'truncated')),
   profile_version INTEGER NOT NULL CHECK (profile_version >= 1),
   producer TEXT NOT NULL CHECK (length(producer) > 0),
   profile BLOB NOT NULL CHECK (
