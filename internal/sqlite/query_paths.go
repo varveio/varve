@@ -125,6 +125,17 @@ func keyPrefixUpper(prefix string) (string, bool) {
 	return string(upper), true
 }
 
+// prefixRange is the range of the paths whose bytes begin with prefix,
+// from lower up to before upper, which the index on a table's storage and
+// path serves. The root's holds every path: a path is UTF-8, so it sorts
+// before the byte 0xff.
+func prefixRange(prefix string) (lower, upper string) {
+	if upper, bounded := keyPrefixUpper(prefix); bounded {
+		return prefix, upper
+	}
+	return prefix, "\xff"
+}
+
 // ownFolders are, by storage, the folders that hold a row Varve tagged with
 // storage.OwnContentsTag: Varve's home, whose subtree is its own paths. A
 // home at the root of a Filesystem is "".
@@ -561,7 +572,8 @@ func storedGroupOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	if !figuresComplete(stamp) {
 		return nil, nil, nil, nil
 	}
-	rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, Prefix: ""})
+	lower, upper := prefixRange("")
+	rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, LowerPath: lower, UpperPath: upper})
 	if err != nil {
 		return nil, nil, nil, classify(err)
 	}

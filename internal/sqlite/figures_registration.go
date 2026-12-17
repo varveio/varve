@@ -116,7 +116,8 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 	}
 	under := map[string]usage.OwnFigures{}
 	if read == "" || read[len(read)-1] == '/' {
-		rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, Prefix: read})
+		lower, upper := prefixRange(read)
+		rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, LowerPath: lower, UpperPath: upper})
 		if err != nil {
 			return 0, classify(err)
 		}
@@ -222,7 +223,8 @@ func readRelinkFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 		return figures, nil
 	}
 	for _, prefix := range []string{from, to} {
-		rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, Prefix: prefix})
+		lower, upper := prefixRange(prefix)
+		rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, LowerPath: lower, UpperPath: upper})
 		if err != nil {
 			return nil, classify(err)
 		}
@@ -415,7 +417,8 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 	}
 
 	prefix := figures.Prefix
-	rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, Prefix: prefix})
+	lower, upper := prefixRange(prefix)
+	rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, LowerPath: lower, UpperPath: upper})
 	if err != nil {
 		return false, classify(err)
 	}
