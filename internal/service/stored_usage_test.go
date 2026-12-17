@@ -17,6 +17,7 @@ import (
 	"time"
 
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -439,6 +440,69 @@ func TestRegisteringAboveTheLimitMeasuresThePath(t *testing.T) {
 	status, usage := usageOf(t, record, "a/b/c/d/", storedQuery)
 	if status != http.StatusOK || usage["subtree"].(map[string]any)["file_count"] != float64(1) {
 		t.Errorf("usage of a/b/c/d/ = %d %v, want its object from its stored figures", status, usage)
+	}
+}
+
+// Registering a path of a Bucket whose figures are not counted reads it
+// from the inventory in use, however many files the inventory lists: only
+// stored figures of the path, or of a registered path above it, leave a
+// path unmeasured.
+func TestRegisteringBeforeACountReadsThePath(t *testing.T) {
+	record := newListerRecord(t)
+	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","kind":"bucket","protocol":"s3","settings":{"bucket":"example-kept","region":"us-east-1"}}`)
+	if status != http.StatusCreated {
+		t.Fatalf("add bucket: %d %v", status, answer)
+	}
+	typed, err := extid.Parse(answer["storage"].(map[string]any)["id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	useStoredListing(t, record.backend.Store, extid.StorageID{ID: typed}, storedListing(t, storedObjects), 1, int64(len(storedObjects)))
+	withScanLimit(t, 1)
+
+	status, answer = record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"q/"}`)
+	if refresh, _ := answer["refresh"].(map[string]any); status != http.StatusCreated || refresh["outcome"] != "succeeded" || refresh["reason"] != nil {
+		t.Errorf("q/ of a Bucket of %d objects with no count = %d %v, want it measured from the inventory", len(storedObjects), status, answer)
+	}
+}
+
+// Registering a path while a listing of one prefix is in use reads it from
+// that listing, however many files it lists: an inventory count, which
+// that listing refuses, cannot measure it.
+func TestRegisteringUnderAPrefixListingReadsThePath(t *testing.T) {
+	record := openV1Record(t)
+	bucket, err := record.addStorage(t.Context(), apiv1.CreateStorageRequest{
+		Slug: new("archive"), Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: newStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := bucket.Storage.ID
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/storage/v1/b/fixture-gcs" {
+			fmt.Fprint(w, `{"kind":"storage#bucket","name":"fixture-gcs"}`)
+			return
+		}
+		fmt.Fprint(w, `{"kind":"storage#objects","items":[`+
+			`{"name":"lab/a.dat","bucket":"fixture-gcs","size":"3","updated":"2026-11-20T00:00:00Z","storageClass":"STANDARD","generation":"1700000000000000","etag":"fixture"},`+
+			`{"name":"lab/b.dat","bucket":"fixture-gcs","size":"4","updated":"2026-11-20T00:00:00Z","storageClass":"STANDARD","generation":"1700000000000000","etag":"fixture"},`+
+			`{"name":"lab/small/c.dat","bucket":"fixture-gcs","size":"5","updated":"2026-11-20T00:00:00Z","storageClass":"STANDARD","generation":"1700000000000000","etag":"fixture"}]}`)
+	}))
+	defer provider.Close()
+	dataset := filepath.Join(t.TempDir(), "listing")
+	if _, err := swath.List(t.Context(), swath.ListOptions{Source: "gs://fixture-gcs/lab/", Output: dataset, EndpointURL: provider.URL, Anonymous: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := record.importInUse(t.Context(), id, dataset); err != nil {
+		t.Fatal(err)
+	}
+	withScanLimit(t, 1)
+
+	result, err := record.register(t.Context(), id, apiv1.CreatePathRequest{Path: "lab/small/"})
+	if err != nil || result.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded ||
+		result.Registration == nil || result.Registration.Observation == nil || result.Registration.Observation.Subtree.FileCount != 1 {
+		t.Errorf("lab/small/ under a listing of lab/ = %+v, %v, want it measured from that listing", result, err)
 	}
 }
 

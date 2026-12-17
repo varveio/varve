@@ -73,10 +73,10 @@ export function notSized(error: unknown): NotSized | undefined {
   return typeof limit === "number" ? { limit } : undefined;
 }
 
-/** notSizedText says a path is not sized and, where the server writes, how to size it. */
+/** notSizedText says a path is not sized and, where the server writes, how to size it: a count sizes only a registered path. */
 export function notSizedText({ limit }: NotSized, writes: boolean) {
   const why = `more than ${limit.toLocaleString()} objects`;
-  return writes ? `Not sized: ${why}. Run an inventory count to size it.` : `Not sized: ${why}.`;
+  return writes ? `Not sized: ${why}. Register it, then run an inventory count, to size it.` : `Not sized: ${why}.`;
 }
 
 /**

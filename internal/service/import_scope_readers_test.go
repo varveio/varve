@@ -512,6 +512,38 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 		}
 	})
 
+	t.Run("partition totals", func(t *testing.T) {
+		result, err := record.query(t.Context(), apiv1.PathQuery{
+			Filter:  &apiv1.PathFilter{StorageIds: new([]string{disk.ID})},
+			GroupBy: new([]apiv1.Key{"team"}), Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]int64{"scope": 1, "nested": 1}
+		rows := result.Groups["team"].Values
+		if len(rows) != 5 {
+			t.Fatalf("got %d groups, want 5 including the untagged root", len(rows))
+		}
+		for _, row := range rows {
+			if row.Value == nil {
+				continue
+			}
+			name := *row.Value
+			if name == "scope" && (row.AllocatedBytes == nil || row.UnmeasuredEntries != 1) {
+				t.Errorf("scope group: allocation (%v, %d left out), want the folder root alone left out", deref(row.AllocatedBytes), row.UnmeasuredEntries)
+			}
+			count := want[name]
+			if name == "outside" {
+				if row.FileCount != nil || row.TruncatedCount != 1 {
+					t.Errorf("group %q: want null count and truncated coverage", name)
+				}
+			} else if row.FileCount == nil || *row.FileCount != count || row.SizeBytes == nil || *row.SizeBytes != 4*count {
+				t.Errorf("group %q: want %d files of 4 bytes each, got size %v", name, count, row.SizeBytes)
+			}
+		}
+	})
+
 	t.Run("outside prefix", func(t *testing.T) {
 		path := "a/lab-old"
 		_, err := record.entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: &path})
