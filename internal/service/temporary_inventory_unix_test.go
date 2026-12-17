@@ -56,7 +56,9 @@ func TestTemporaryInventoryReadsWhatTheListingFinds(t *testing.T) {
 		}
 		target, err := openLiveFolder(t.Context(), root, facts.Device, path)
 		if err != nil {
-			t.Fatal(err)
+			// Where a folder of mode 000 cannot be opened even for
+			// search, a live summary answers the same refusal here.
+			return 0, liveReadError(t.Context(), err)
 		}
 		if target != root {
 			defer target.Close()

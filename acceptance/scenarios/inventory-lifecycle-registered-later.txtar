@@ -123,6 +123,7 @@ gamma!
     "observation": null,
     "path": "LAB/new",
     "registered_at": "TIME",
+    "registration_method": "manual",
     "storage_id": "FS",
     "tags": {},
     "updated_at": "TIME"
