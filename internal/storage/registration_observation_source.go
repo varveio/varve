@@ -178,7 +178,7 @@ func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObserva
 	if err := CheckInventoryScope(reader.id, *inUse.Handle, reader.path); err != nil {
 		return ObservationRecord{}, false, nil
 	}
-	if reader.unmeasured, err = reader.service.overScanLimit(ctx, reader.id, reader.path); reader.unmeasured || err != nil {
+	if reader.unmeasured, err = reader.service.overScanLimit(ctx, reader.id, *inUse.Handle, reader.path); reader.unmeasured || err != nil {
 		return ObservationRecord{}, false, err
 	}
 
@@ -198,15 +198,19 @@ func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObserva
 }
 
 // overScanLimit reports whether the record counts more than ScanFileLimit
-// files at or under path of a Bucket (StoredFigures.files). A Filesystem's
-// path, and one of a Bucket the record has no count for, are not over it.
-func (service *Refresher) overScanLimit(ctx context.Context, id extid.StorageID, path string) (bool, error) {
+// files at or under path of a Bucket, from the stored figures of the path
+// or of the registered path above it (StoredFigures.files), while handle,
+// the listing in use, is of the whole Bucket: an inventory count, which
+// measures such a path, counts only that listing. A Filesystem's path, one
+// under a listing of one prefix, and one of a Bucket the record has no
+// count for, whatever the inventory's own count of files, are not over it.
+func (service *Refresher) overScanLimit(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (bool, error) {
 	reader, ok := service.repository.(StoredFiguresReader)
-	if id.Type != extid.Bucket || !ok {
+	if id.Type != extid.Bucket || handle.ScopePrefix != "" || !ok {
 		return false, nil
 	}
 	figures, err := reader.StoredFigures(ctx, id, path, false)
-	if err != nil {
+	if err != nil || len(figures.Profiles) == 0 {
 		return false, err
 	}
 	files, _ := figures.files(id, path)

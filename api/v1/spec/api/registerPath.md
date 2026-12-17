@@ -19,9 +19,13 @@ here, get neither.
 A new path then gets a first observation of that path alone, unless
 `refresh` is false: from the inventory in use when it lists the
 path, otherwise from a live reading of at most five seconds where
-the storage can be read live. A path of a Bucket that the record
-counts more than 1,000,000 files under, by the count of *Stored
-figures* in spec/api/getUsage.md, gets none and is read in no way:
-the next inventory count (`buildFigures`) measures it. The write is
+the storage can be read live. A path of a Bucket whose listing in
+use is of the whole Bucket, and that the stored figures of the path,
+or of a registered path above it, count more than 1,000,000 files
+under (*Stored figures* in spec/api/getUsage.md), gets none and is
+read in no way: the next inventory count (`buildFigures`) measures it.
+A path with no such stored figures, as before the first count, or
+under an imported listing of one prefix, which no count reads, is
+read as any other. The write is
 committed first and does not depend on the reading; `refresh` in the
 answer says what happened.

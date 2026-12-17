@@ -1732,7 +1732,7 @@ export interface components {
              */
             outcome: "succeeded" | "skipped" | "failed";
             /**
-             * @description Given only with `skipped`, and only for this case: `file_limit`, the path is in a Bucket that the record counts more than 1,000,000 files under, so no read measured it; an inventory count (`buildFigures`) does.
+             * @description Given only with `skipped`, and only for this case: `file_limit`, the path is in a Bucket whose listing in use is of the whole Bucket, and the stored figures of the path or of a registered path above it count more than 1,000,000 files under it, so no read measured it; an inventory count (`buildFigures`) does.
              * @enum {string}
              */
             reason?: "file_limit";
