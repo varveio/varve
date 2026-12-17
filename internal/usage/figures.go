@@ -844,7 +844,7 @@ func (counts *ownCounts) profile(classes *classIndex, request FiguresRequest) Pr
 	direct := counts.direct
 	direct.merge(sole.Measure)
 	directClasses := slices.Clone(counts.directClasses)
-	directClasses.addChild(sole.classes, nil)
+	directClasses.addChild(sole.classes)
 
 	profile := Profile{
 		Reference: request.Reference.UTC(),

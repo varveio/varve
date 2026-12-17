@@ -95,7 +95,6 @@ type FiguresReader interface {
 // length, the listing's coverage, how many profiles have a list capped at
 // its limit, and how long the build took.
 type FiguresBuild struct {
-	StorageID      extid.StorageID
 	InventoryID    extid.Payload
 	ManifestSHA256 string
 	Paths          int
@@ -210,7 +209,6 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID) (Figures
 	root := figures.Paths[""].Profile.Total
 	return FiguresBuild{
 		CappedProfiles: capped,
-		StorageID:      id,
 		InventoryID:    *inventory,
 		ManifestSHA256: source.Handle.ManifestSHA256,
 		Paths:          len(figures.Paths),
