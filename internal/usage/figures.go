@@ -70,8 +70,7 @@ type OrderedRange interface {
 // are the Bucket's registered paths; the root, "", is counted whether it
 // is among them or not. ClassMinimums are the least bytes the provider
 // bills for one object of a storage class, as Request.ClassMinimums.
-// Workers is how many ranges the listing is read in at once. Truncated
-// says the listing left something out, which every profile then says.
+// Workers is how many ranges the listing is read in at once.
 //
 // Reference is the end of the listing, which a usage report counts ages
 // and months against (Request.Reference), and UnreadEntries the entries
@@ -80,7 +79,6 @@ type FiguresRequest struct {
 	Paths         []string
 	ClassMinimums map[string]int64
 	Workers       int
-	Truncated     bool
 	Reference     time.Time
 	UnreadEntries int64
 }
@@ -209,7 +207,6 @@ type figuresBuild struct {
 	registered map[string]bool
 	exact      map[string]bool
 	reference  int64
-	coverage   string
 }
 
 func newFiguresBuild(request FiguresRequest) *figuresBuild {
@@ -218,10 +215,6 @@ func newFiguresBuild(request FiguresRequest) *figuresBuild {
 		registered: map[string]bool{"": true},
 		exact:      map[string]bool{},
 		reference:  request.Reference.UnixMicro(),
-		coverage:   "full",
-	}
-	if request.Truncated {
-		build.coverage = "truncated"
 	}
 	for _, path := range request.Paths {
 		if path == "" || strings.HasSuffix(path, "/") {
@@ -337,7 +330,7 @@ func (build *figuresBuild) finalize(folder *folderState, classes *classIndex) Pa
 	newest := figureNewest(own.newest, own.dated, own.undated)
 	figures := PathFigures{
 		Own:     OwnFigures{Measure: own.Measure, Newest: newest, NewestFiles: newestFiles(newest, own.atNewest)},
-		Profile: folder.subtree.profile(classes, build.coverage, build.request),
+		Profile: folder.subtree.profile(classes, build.request),
 	}
 	for _, class := range classes.groups(own.classes) {
 		figures.Own.Classes = append(figures.Own.Classes, OwnClass{ClassGroup: class, Minimum: classes.minimums[classes.byName[class.Label]]})
@@ -846,7 +839,7 @@ func figureNewest(newest, dated, undated int64) *time.Time {
 	return new(time.UnixMicro(newest).UTC())
 }
 
-func (counts *ownCounts) profile(classes *classIndex, coverage string, request FiguresRequest) Profile {
+func (counts *ownCounts) profile(classes *classIndex, request FiguresRequest) Profile {
 	children, sole := counts.children.profile(classes)
 	direct := counts.direct
 	direct.merge(sole.Measure)
@@ -866,12 +859,7 @@ func (counts *ownCounts) profile(classes *classIndex, coverage string, request F
 		Months:        make([]ProfileGroup, 0, len(counts.months)),
 		Classes:       profileClasses(classes, counts.classes),
 		Children:      children,
-		Coverage: ProfileCoverage{
-			State:         coverage,
-			UnsizedFiles:  counts.total.Unsized,
-			UndatedFiles:  counts.undated,
-			UnreadEntries: request.UnreadEntries,
-		},
+		Coverage:      ProfileCoverage{UnreadEntries: request.UnreadEntries},
 	}
 	for band, label := range sizeLabels {
 		profile.Sizes[band] = profileGroup(label, counts.sizes[band])

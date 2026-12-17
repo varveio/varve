@@ -229,7 +229,6 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID) (Figures
 func figuresRequest(source *FiguresSource) (usage.FiguresRequest, error) {
 	request := usage.FiguresRequest{
 		Workers:   runtime.GOMAXPROCS(0),
-		Truncated: source.Coverage != InventoryCoverageFull,
 		Reference: listingFinishedAt(&source.Handle),
 	}
 	if source.Bucket != nil {
