@@ -162,7 +162,6 @@ type FiguresReader interface {
 // registered automatically, nil when it applied no rule, and how long the
 // build took.
 type FiguresBuild struct {
-	StorageID      extid.StorageID
 	InventoryID    extid.Payload
 	ManifestSHA256 string
 	Paths          int
@@ -255,7 +254,7 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		return FiguresBuild{}, apierr.Wrap(apierr.CodeUnavailable, "could not read the rate card for stored figures", nil, err)
 	}
 	request.Paths = first
-	if !request.Truncated {
+	if source.Coverage == InventoryCoverageFull {
 		// More folders found than the limit fail the build: it keeps the
 		// figures of no more, and of none it cannot register.
 		request.FolderMinimum, request.FoundLimit = options.RegisterMinObjects, options.limit()
@@ -386,7 +385,6 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 	return FiguresBuild{
 		AutomaticPaths: automaticPaths,
 		CappedProfiles: capped,
-		StorageID:      id,
 		InventoryID:    *inventory,
 		ManifestSHA256: source.Handle.ManifestSHA256,
 		Paths:          len(figures.Paths),
@@ -415,7 +413,6 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 func figuresRequest(source *FiguresSource) (usage.FiguresRequest, error) {
 	request := usage.FiguresRequest{
 		Workers:   runtime.GOMAXPROCS(0),
-		Truncated: source.Coverage != InventoryCoverageFull,
 		Reference: listingFinishedAt(&source.Handle),
 	}
 	if source.Bucket != nil {

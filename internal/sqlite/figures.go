@@ -346,18 +346,17 @@ func writePathFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK i
 	if err := writeOwnFigures(ctx, queries, storagePK, path, publication.Figures.Paths[path].Own, publication.Coverage); err != nil {
 		return err
 	}
-	return insertEncodedProfile(ctx, queries, storagePK, path, publication.InventoryID, publication.ManifestSHA256, publication.Coverage, encoded.profiles[path], encoded.layouts[path])
+	return insertEncodedProfile(ctx, queries, storagePK, path, publication.InventoryID, publication.ManifestSHA256, encoded.profiles[path], encoded.layouts[path])
 }
 
 // insertEncodedProfile stores a path's profile and its layouts, nil for
 // none, both encoded, of the inventory at manifest.
-func insertEncodedProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, coverage storage.InventoryCoverage, profile, layouts []byte) error {
+func insertEncodedProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, profile, layouts []byte) error {
 	err := queries.InsertPathProfile(ctx, sqlcgen.InsertPathProfileParams{
 		StoragePk:      storagePK,
 		Path:           path,
 		InventoryID:    inventory[:],
 		ManifestSha256: manifest,
-		Coverage:       string(coverage),
 		ProfileVersion: usage.ProfileVersion,
 		Producer:       usage.ProfileProducer,
 		Profile:        profile,

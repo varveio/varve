@@ -156,7 +156,7 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err := writeOwnFigures(ctx, queries, storagePK, path, own, coverage); err != nil {
 		return 0, err
 	}
-	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, coverage, prepared.Profile, prepared.Layouts); err != nil {
+	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, prepared.Profile, prepared.Layouts); err != nil {
 		return 0, err
 	}
 	if err := insertRules(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, prepared.RulesFormat, prepared.Rules); err != nil {
@@ -472,7 +472,7 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		if err := replaceOwnFigures(ctx, queries, storagePK, path, gains[path], coverage); err != nil {
 			return false, err
 		}
-		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.ManifestSHA256, coverage, figures.Profiles[path], figures.Layouts[path]); err != nil {
+		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.ManifestSHA256, figures.Profiles[path], figures.Layouts[path]); err != nil {
 			return false, err
 		}
 		if _, folder := figures.Layouts[path]; !folder {
@@ -528,12 +528,12 @@ func withheldGains(figures *storage.VersionFigures, gains map[string]usage.OwnFi
 
 // insertProfile encodes a path's profile with its layouts, nil for none,
 // and stores them (insertEncodedProfile).
-func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, coverage storage.InventoryCoverage, profile usage.Profile, layouts []byte) error {
+func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, profile usage.Profile, layouts []byte) error {
 	encodedProfile, encodedLayouts, err := encodeProfile(profile, layouts)
 	if err != nil {
 		return err
 	}
-	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, manifest, coverage, encodedProfile, encodedLayouts)
+	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, manifest, encodedProfile, encodedLayouts)
 }
 
 // insertRules encodes a path's rules, nil for none, and stores them

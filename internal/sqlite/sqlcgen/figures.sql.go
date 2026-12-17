@@ -595,13 +595,11 @@ INSERT INTO path_profiles (
   path,
   inventory_id,
   manifest_sha256,
-  coverage,
   profile_version,
   producer,
   profile,
   layouts
 ) VALUES (
-  ?,
   ?,
   ?,
   ?,
@@ -618,7 +616,6 @@ type InsertPathProfileParams struct {
 	Path           string `db:"path"`
 	InventoryID    []byte `db:"inventory_id"`
 	ManifestSha256 string `db:"manifest_sha256"`
-	Coverage       string `db:"coverage"`
 	ProfileVersion int64  `db:"profile_version"`
 	Producer       string `db:"producer"`
 	Profile        []byte `db:"profile"`
@@ -631,7 +628,6 @@ func (q *Queries) InsertPathProfile(ctx context.Context, arg InsertPathProfilePa
 		arg.Path,
 		arg.InventoryID,
 		arg.ManifestSha256,
-		arg.Coverage,
 		arg.ProfileVersion,
 		arg.Producer,
 		arg.Profile,

@@ -79,7 +79,7 @@ func TestBuildFiguresStoresEveryPath(t *testing.T) {
 	}
 
 	profiles := map[string]usage.Profile{}
-	rows, err = db.Query("SELECT path, profile FROM path_profiles WHERE profile_version = " + fmt.Sprint(usage.ProfileVersion) + " AND producer = 'varve' AND coverage = 'full'")
+	rows, err = db.Query("SELECT path, profile FROM path_profiles WHERE profile_version = " + fmt.Sprint(usage.ProfileVersion) + " AND producer = 'varve'")
 	if err != nil {
 		t.Fatal(err)
 	}

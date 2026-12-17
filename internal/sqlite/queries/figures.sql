@@ -192,13 +192,11 @@ INSERT INTO path_profiles (
   path,
   inventory_id,
   manifest_sha256,
-  coverage,
   profile_version,
   producer,
   profile,
   layouts
 ) VALUES (
-  ?,
   ?,
   ?,
   ?,

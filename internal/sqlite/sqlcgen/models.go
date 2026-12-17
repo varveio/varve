@@ -185,7 +185,6 @@ type PathProfile struct {
 	Path           string `db:"path"`
 	InventoryID    []byte `db:"inventory_id"`
 	ManifestSha256 string `db:"manifest_sha256"`
-	Coverage       string `db:"coverage"`
 	ProfileVersion int64  `db:"profile_version"`
 	Producer       string `db:"producer"`
 	Profile        []byte `db:"profile"`
