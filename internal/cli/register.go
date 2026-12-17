@@ -216,16 +216,18 @@ const interruptedRegistrationRead = 2 * time.Second
 // interruptedRegistration is err, the end of a registration of at, unless
 // the command was interrupted and the path is registered all the same: a
 // registration is committed before the first measurement it waits for,
-// so the interrupt may come after it. The failure then says the path is
-// registered, and how to see it. The command's own time limit is not an
-// interrupt: its failure says what it wrote (timeLimitText).
+// so the interrupt may come after it. It reads at's path exactly as
+// written, so a Bucket key is never read as its folder. The failure then
+// says the path is registered, and how to see it. The command's own time
+// limit is not an interrupt: its failure says what it wrote
+// (timeLimitText).
 func (s *session) interruptedRegistration(ctx context.Context, at resolved, err error) error {
 	if ctx.Err() == nil || s.limit > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return err
 	}
 	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), interruptedRegistrationRead)
 	defer cancel()
-	response, readErr := s.client.GetPathWithResponse(read, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path})
+	response, readErr := s.client.GetPathWithResponse(read, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path, Exact: new(true)})
 	if readErr != nil || response.JSON200 == nil {
 		return err
 	}
