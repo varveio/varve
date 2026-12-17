@@ -160,12 +160,10 @@ type PathAttribute struct {
 }
 
 type PathLayoutRule struct {
-	StoragePk      int64  `db:"storage_pk"`
-	Path           string `db:"path"`
-	RulesFormat    int64  `db:"rules_format"`
-	Rules          []byte `db:"rules"`
-	InventoryID    []byte `db:"inventory_id"`
-	ManifestSha256 string `db:"manifest_sha256"`
+	StoragePk   int64  `db:"storage_pk"`
+	Path        string `db:"path"`
+	RulesFormat int64  `db:"rules_format"`
+	Rules       []byte `db:"rules"`
 }
 
 type PathOwnClass struct {

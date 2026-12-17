@@ -240,12 +240,8 @@ INSERT INTO path_layout_rules (
   storage_pk,
   path,
   rules_format,
-  rules,
-  inventory_id,
-  manifest_sha256
+  rules
 ) VALUES (
-  ?,
-  ?,
   ?,
   ?,
   ?,

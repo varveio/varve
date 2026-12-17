@@ -159,7 +159,7 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, prepared.Profile, prepared.Layouts); err != nil {
 		return 0, err
 	}
-	if err := insertRules(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, prepared.RulesFormat, prepared.Rules); err != nil {
+	if err := insertRules(ctx, queries, storagePK, path, prepared.RulesFormat, prepared.Rules); err != nil {
 		return 0, err
 	}
 	return usage.OwnExact, nil
@@ -481,7 +481,7 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		if err := queries.DeletePathLayoutRules(ctx, sqlcgen.DeletePathLayoutRulesParams{StoragePk: storagePK, Path: path}); err != nil {
 			return false, classify(err)
 		}
-		if err := insertRules(ctx, queries, storagePK, path, figures.InventoryID, figures.ManifestSHA256, figures.RulesFormat, figures.Rules[path]); err != nil {
+		if err := insertRules(ctx, queries, storagePK, path, figures.RulesFormat, figures.Rules[path]); err != nil {
 			return false, err
 		}
 	}
@@ -538,7 +538,7 @@ func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int6
 
 // insertRules encodes a path's rules, nil for none, and stores them
 // (insertEncodedRules).
-func insertRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, format int, rules []byte) error {
+func insertRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, format int, rules []byte) error {
 	if rules == nil {
 		return nil
 	}
@@ -546,5 +546,5 @@ func insertRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64,
 	if err != nil {
 		return err
 	}
-	return insertEncodedRules(ctx, queries, storagePK, path, inventory, manifest, format, encoded)
+	return insertEncodedRules(ctx, queries, storagePK, path, format, encoded)
 }

@@ -504,12 +504,8 @@ INSERT INTO path_layout_rules (
   storage_pk,
   path,
   rules_format,
-  rules,
-  inventory_id,
-  manifest_sha256
+  rules
 ) VALUES (
-  ?,
-  ?,
   ?,
   ?,
   ?,
@@ -518,12 +514,10 @@ INSERT INTO path_layout_rules (
 `
 
 type InsertLayoutRulesParams struct {
-	StoragePk      int64  `db:"storage_pk"`
-	Path           string `db:"path"`
-	RulesFormat    int64  `db:"rules_format"`
-	Rules          []byte `db:"rules"`
-	InventoryID    []byte `db:"inventory_id"`
-	ManifestSha256 string `db:"manifest_sha256"`
+	StoragePk   int64  `db:"storage_pk"`
+	Path        string `db:"path"`
+	RulesFormat int64  `db:"rules_format"`
+	Rules       []byte `db:"rules"`
 }
 
 func (q *Queries) InsertLayoutRules(ctx context.Context, arg InsertLayoutRulesParams) error {
@@ -532,8 +526,6 @@ func (q *Queries) InsertLayoutRules(ctx context.Context, arg InsertLayoutRulesPa
 		arg.Path,
 		arg.RulesFormat,
 		arg.Rules,
-		arg.InventoryID,
-		arg.ManifestSha256,
 	)
 	return err
 }

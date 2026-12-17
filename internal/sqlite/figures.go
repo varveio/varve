@@ -417,7 +417,7 @@ func writeLayoutRules(ctx context.Context, queries *sqlcgen.Queries, storagePK i
 		if _, ok := publication.Figures.Paths[path]; !ok {
 			return fmt.Errorf("sqlite: rules of %q, which has no figures", path)
 		}
-		if err := insertEncodedRules(ctx, queries, storagePK, path, publication.InventoryID, publication.ManifestSHA256, publication.RulesFormat, rules[path]); err != nil {
+		if err := insertEncodedRules(ctx, queries, storagePK, path, publication.RulesFormat, rules[path]); err != nil {
 			return err
 		}
 	}
@@ -425,14 +425,12 @@ func writeLayoutRules(ctx context.Context, queries *sqlcgen.Queries, storagePK i
 }
 
 // insertEncodedRules stores a path's rules, encoded, in format.
-func insertEncodedRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, format int, rules []byte) error {
+func insertEncodedRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, format int, rules []byte) error {
 	err := queries.InsertLayoutRules(ctx, sqlcgen.InsertLayoutRulesParams{
-		StoragePk:      storagePK,
-		Path:           path,
-		RulesFormat:    int64(format),
-		Rules:          rules,
-		InventoryID:    inventory[:],
-		ManifestSha256: manifest,
+		StoragePk:   storagePK,
+		Path:        path,
+		RulesFormat: int64(format),
+		Rules:       rules,
 	})
 	return classify(err)
 }

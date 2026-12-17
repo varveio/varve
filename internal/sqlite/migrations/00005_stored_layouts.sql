@@ -33,8 +33,6 @@ CREATE TABLE path_layout_rules (
     length(rules) >= 2
     AND substr(rules, 1, 1) IN (X'00', X'01')
   ),
-  inventory_id BLOB NOT NULL CHECK (length(inventory_id) = 12),
-  manifest_sha256 TEXT NOT NULL CHECK (length(manifest_sha256) = 64),
   PRIMARY KEY (storage_pk, path),
   FOREIGN KEY (storage_pk, path)
     REFERENCES paths(storage_pk, path) ON DELETE CASCADE
