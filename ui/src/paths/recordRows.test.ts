@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bylineKeys, foldLayout, isCategorical, isLong, orderedKeys, recordLayout, tagLayout, type RecordLayout } from "./recordRows";
+import { bylineKeys, foldLayout, isCategorical, isLong, orderedKeys, recordLayout, shortKey, tagLayout, type RecordLayout } from "./recordRows";
 
 const entries = (...keys: string[]) => keys.map((key) => ({ key }));
 /** shape is a layout as [prefix, keys] pairs, "" for the keys with no dot. */
@@ -60,6 +60,12 @@ describe("recordLayout", () => {
     expect(shape(layout)[0]).toEqual(["error", ["error.message"]]);
   });
 
+  it("shows a key that starts or ends with its first dot whole, with the keys with no dot", () => {
+    const layout = recordLayout(entries("owner", ".hidden", "run.", ".", "run.status", ...survey(5)), []);
+    expect(shape(layout)).toEqual([["", [".", ".hidden", "owner", "run."]], ["run", ["run.status"]], ["survey", survey(5)]]);
+    expect([".hidden", "run.", ".", "run.status", "owner"].map(shortKey)).toEqual([".hidden", "run.", ".", "status", "owner"]);
+  });
+
   it("drops the UI's own keys", () => {
     expect(recordLayout(entries("ui.featured-tags", "owner", "ui.view.big"), ["ui.featured-tags"]).total).toBe(1);
   });
@@ -99,12 +105,16 @@ describe("foldLayout", () => {
     const forty = foldLayout(recordLayout(entries(...survey(40)), []));
     expect([forty.hidden, forty.prefixes, forty.groups[0].rows.length]).toEqual([30, ["survey"], 10]);
   });
+
+  it("names no prefix where it hides a key with no dot, which is in no group", () => {
+    const loose = foldLayout(recordLayout(entries(...[...Array(11).keys()].map((index) => `k${String(index + 1).padStart(2, "0")}`), "git.a", "git.b"), []));
+    expect([loose.hidden, loose.prefixes]).toEqual([3, []]);
+  });
 });
 
-it("names a path's description.* keys as its byline only where it has a description, the source first", () => {
+it("names a path's description.* keys for its byline, the source first", () => {
   const attributes = { "description.updated": "2026-12-01", "description.source": "catalog", "survey.kind": "product" };
-  expect(bylineKeys(attributes, true)).toEqual(["description.source", "description.updated"]);
-  expect(bylineKeys(attributes, false)).toEqual([]);
+  expect(bylineKeys(attributes)).toEqual(["description.source", "description.updated"]);
 });
 
 it("reads a row as long by its value, its line breaks and its key, each by where it shows", () => {

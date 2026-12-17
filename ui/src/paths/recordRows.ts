@@ -4,7 +4,7 @@ import { byKey, isReservedKey } from "../record/keyOrder";
  * One rule lays out a path's tags and its attributes, in a list's card and on the path's page.
  * A key's prefix is the part before its first dot. A section of FLAT_ROWS or fewer is one flat
  * list of whole keys. A longer one gives each prefix one heading, shown once, and its rows show
- * the key without the prefix; the keys with no dot come first, under no heading. Groups go by
+ * the key without the prefix; the keys with no prefix come first, under no heading. Groups go by
  * `error` first, then the order in which the storage's chosen keys name their prefixes, then A to
  * Z, and what records where a value came from (`derived`, `description`) last. Inside a group the
  * chosen keys come first, in that order, then A to Z. The order never depends on how many keys a
@@ -15,27 +15,31 @@ import { byKey, isReservedKey } from "../record/keyOrder";
 export const FLAT_ROWS = 8;
 
 /** FOLD_ABOVE is the most rows a page shows of a section whole; a longer one shows its first FOLD_SHOWS. */
-export const FOLD_ABOVE = 12;
+const FOLD_ABOVE = 12;
 
 /** FOLD_SHOWS is how many rows a folded section shows. */
-export const FOLD_SHOWS = 10;
+const FOLD_SHOWS = 10;
 
 /** PROVENANCE are the prefixes whose keys say where a value came from; their groups close a section. */
 const PROVENANCE = new Set(["derived", "description"]);
 
-/** keyPrefix is a key up to its first dot, or nothing for a key with no dot. */
+/**
+ * keyPrefix is a key up to its first dot, or nothing for a key with no dot or whose first dot
+ * starts or ends it (`.hidden`, `run.`): such a key shows whole, with the keys with no dot.
+ */
 export function keyPrefix(key: string) {
   const dot = key.indexOf(".");
-  return dot < 0 ? undefined : key.slice(0, dot);
+  return dot <= 0 || dot === key.length - 1 ? undefined : key.slice(0, dot);
 }
 
-/** shortKey is a key as its group shows it: without its prefix and the dot after it. */
+/** shortKey is a key as its group shows it: without its prefix and the dot after it, or whole where it has no prefix. */
 export function shortKey(key: string) {
-  return key.slice(key.indexOf(".") + 1);
+  const prefix = keyPrefix(key);
+  return prefix === undefined ? key : key.slice(prefix.length + 1);
 }
 
-/** RecordGroup is one prefix's rows, or, with no prefix, the keys with no dot. */
-export type RecordGroup<Row> = { prefix?: string; rows: Row[] };
+/** RecordGroup is one prefix's rows, or, with no prefix, the keys that have none. */
+type RecordGroup<Row> = { prefix?: string; rows: Row[] };
 
 /**
  * RecordLayout is one section of a path's record in reading order. `flat` says it shows as one
@@ -82,7 +86,7 @@ export function orderedKeys(keys: string[], chosen: string[]): string[] {
 }
 
 /** TagBlock is the tags of one source: the path's own (`source` null), or those it inherits from one path. */
-export type TagBlock<Row> = { source: string | null; groups: RecordGroup<Row>[] };
+type TagBlock<Row> = { source: string | null; groups: RecordGroup<Row>[] };
 
 /**
  * tagLayout orders a path's tags: its own first, then those of each path it inherits from, the
@@ -99,9 +103,10 @@ export function tagLayout<Row extends { key: string; source: string | null }>(en
 
 /**
  * Fold is what a page shows of a long section: its groups cut to their first FOLD_SHOWS rows, how
- * many rows the cut hides, and the prefixes of those rows, in order.
+ * many rows the cut hides, and the prefixes of those rows, in order, or none where it hides a key
+ * with no prefix.
  */
-export type Fold<Row> = { groups: RecordGroup<Row>[]; hidden: number; prefixes: string[] };
+type Fold<Row> = { groups: RecordGroup<Row>[]; hidden: number; prefixes: string[] };
 
 /** foldLayout cuts a section of more than FOLD_ABOVE rows to its first FOLD_SHOWS, in reading order. */
 export function foldLayout<Row extends { key: string }>(layout: RecordLayout<Row>): Fold<Row> {
@@ -110,21 +115,23 @@ export function foldLayout<Row extends { key: string }>(layout: RecordLayout<Row
   let room = FOLD_SHOWS;
   const groups: RecordGroup<Row>[] = [];
   const prefixes: string[] = [];
+  let named = true;
   for (const group of layout.groups) {
     if (room > 0) groups.push({ ...group, rows: group.rows.slice(0, room) });
-    if (group.rows.length > room && group.prefix !== undefined) prefixes.push(group.prefix);
+    if (group.rows.length > room) {
+      if (group.prefix === undefined) named = false;
+      else prefixes.push(group.prefix);
+    }
     room = Math.max(0, room - group.rows.length);
   }
-  return { groups, hidden: layout.total - FOLD_SHOWS, prefixes };
+  return { groups, hidden: layout.total - FOLD_SHOWS, prefixes: named ? prefixes : [] };
 }
 
 /**
- * bylineKeys are the `description.` attributes a path's description names as its byline, where
- * it has a description: `description.source` first, then the rest by key. Without a description
- * they are ordinary attributes, and there is no byline.
+ * bylineKeys are the `description.` attributes a path's description sums up in its byline:
+ * `description.source` first, then the rest by key. They stay rows of the attributes too.
  */
-export function bylineKeys(attributes: Record<string, unknown>, described: boolean): string[] {
-  if (!described) return [];
+export function bylineKeys(attributes: Record<string, unknown>): string[] {
   return Object.keys(attributes).filter((key) => keyPrefix(key) === "description")
     .sort((left, right) => Number(left !== "description.source") - Number(right !== "description.source") || byKey(left, right));
 }

@@ -732,8 +732,8 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .registered-card .record-rows { grid-template-columns: fit-content(50%) minmax(0, 1fr); column-gap: 12px; }
 .registered-card .record-row dt, .registered-card .record-row dd { padding: 3px 0; font-size: 13px; line-height: 18px; }
 /* A value never runs past the panel's edge: a long link wraps after a separator, and inside a word only where one part is wider than the panel. */
-.registered-card .record-row dd { min-width: 0; overflow-wrap: break-word; }
-.registered-card .record-row dd a { white-space: normal; overflow-wrap: break-word; }
+.registered-card .record-row dd { min-width: 0; overflow-wrap: anywhere; }
+.registered-card .record-row dd a { white-space: normal; overflow-wrap: anywhere; }
 .registered-card .record-row[data-long] dt { padding-bottom: 0; }
 .registered-card .record-row[data-long] dd { padding-top: 0; }
 .registered-card .record-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--row-divider); }
@@ -882,7 +882,6 @@ button.metadata-value:hover { background: var(--hover); }
 .record-row[data-long] > * { grid-column: 1 / -1; }
 .record-row[data-long] dt { padding-bottom: 0; }
 .record-row[data-long] .record-key { white-space: normal; overflow-wrap: anywhere; }
-.record-row[data-long] dd { padding-top: 0; }
 .record-row[data-long] dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; padding-top: 0; }
 .record-row[data-long] dd > * { grid-column: 2; grid-row: 1; }
 .record-row[data-long] dd > :is(.record-long, .description-more) { grid-column: 1; justify-self: start; }

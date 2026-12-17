@@ -216,18 +216,42 @@ it("gives a prefix with one key its heading too, and never drops a unit from a k
   expect(screen.queryByText("Registered")).toBeNull();
 });
 
-it("writes a path's description.* attributes as the description's byline, and as rows where it has none", async () => {
+it("sums up a path's description.* attributes under its description and keeps each one a row", async () => {
   const attributes = { "description.source": "survey-office", "description.updated": "2026-12-01", "survey.kind": "product" };
   renderRecord({ row: { ...busy, attributes } });
 
   expect((await screen.findByText(/^Description from/)).textContent).toBe("Description from survey-office · updated 1 Dec 2026");
   expect(screen.getByText(/^Description from/).getAttribute("title")).toBe("description.source: survey-office\ndescription.updated: 1 Dec 2026");
-  expect(keys(section(/^Attributes/))).toEqual(["survey.kind"]);
+  expect(keys(section(/^Attributes/))).toEqual(["survey.kind", "description.source", "description.updated"]);
   cleanup();
 
   renderRecord({ row: { ...busy, attributes, description: null } });
   expect(keys(await screen.findByRole("region", { name: /^Attributes/ }))).toEqual(["survey.kind", "description.source", "description.updated"]);
   expect(screen.queryByText(/^Description from/)).toBeNull();
+});
+
+it("keeps a description.* link whole and the attributes editable where they are the only attributes", async () => {
+  const url = "https://example.org/source#section-2";
+  renderRecord({ canEdit: false, row: { ...busy, description: "Catalog", attributes: { "description.source": url } } });
+  expect(within(await screen.findByRole("region", { name: /^Attributes/ })).getByRole("link").getAttribute("href")).toBe(url);
+  cleanup();
+
+  renderRecord({ row: { ...busy, description: "Catalog", attributes: { "description.source": "office" } } });
+  const attributes = await screen.findByRole("region", { name: /^Attributes/ });
+  expect(within(attributes).getByRole("heading", { level: 3 }).textContent).toBe("Attributes 1");
+  expect(within(attributes).getByRole("button", { name: "Edit attributes" })).toBeTruthy();
+  cleanup();
+
+  // An empty source says nothing, rather than "Description from".
+  renderRecord({ row: { ...busy, description: "Catalog", attributes: { "description.source": "" } } });
+  await screen.findByRole("region", { name: /^Attributes/ });
+  expect(document.querySelector(".description-byline")).toBeNull();
+});
+
+it("names a group by its heading whatever its prefix holds, a space included", async () => {
+  renderRecord({ layout: "page", row: { ...busy, attributes: { ...busy.attributes, "my group.a": "x" } } });
+  const attributes = await screen.findByRole("region", { name: /^Attributes/ });
+  expect(within(attributes).getByRole("group", { name: "my group." })).toBeTruthy();
 });
 
 it("opens a card with the storage's chosen attributes, as a page's header does", async () => {
