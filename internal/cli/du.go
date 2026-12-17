@@ -116,7 +116,7 @@ func (a *app) newDu() *cobra.Command {
 				return ctx.Err()
 			}
 			if err != nil {
-				if refused := s.folderLimitRefusal(ctx, at, word, params, err); refused != nil {
+				if refused := s.folderLimitRefusal(ctx, word, params, err); refused != nil {
 					return refused
 				}
 				return s.liveReadRefusal(at, word, err)
@@ -239,14 +239,12 @@ func usageFolderLimit(err error) (int64, bool) {
 
 // folderLimitRefusal is USAGE_FILE_LIMIT for a read that would hold more
 // folders than a read holds (many_folders), for people, in text output:
-// the sentence, and only the steps that answer (api/v1/spec/cli/errors-inventories.md,
-// *The folder limit sentence*): one level, where params asked for more
-// than du's plain table of one level and that table answers, which one
-// more getUsage says, read as the step would read it; its folders by
-// name, which a listing gives a page at a time whatever their number;
-// and else its totals alone, which hold no folder. nil for any other
-// failure.
-func (s *session) folderLimitRefusal(ctx context.Context, at resolved, word string, params apiv1.GetUsageParams, err error) error {
+// the sentence, and the steps that answer whatever the folders hold
+// (api/v1/spec/cli/errors-inventories.md, *The folder limit sentence*):
+// its folders by name, which a listing gives a page at a time whatever
+// their number, and, with no filter, its totals alone, which hold no
+// folder. nil for any other failure.
+func (s *session) folderLimitRefusal(ctx context.Context, word string, params apiv1.GetUsageParams, err error) error {
 	var failure *apierr.Error
 	limit, many := usageFolderLimit(err)
 	if s.app.format == formatJSON || !many || !errors.As(err, &failure) {
@@ -278,25 +276,13 @@ func (s *session) folderLimitRefusal(ctx context.Context, at resolved, word stri
 	if region, _ := flags.GetString("s3-region"); region != "" {
 		source = append(source, "--s3-region", region)
 	}
-	du := func(levels string) string {
-		return targetLine(programName+" du", word, append([]string{"--depth", levels}, source...)...)
-	}
-
-	ordered := params.Sort != nil && *params.Sort != apiv1.UsageSortSize && *params.Sort != apiv1.UsageSortFileSize
-	tsv := s.app.format == formatTSV
-	if (depth > 1 || ordered || params.Query != nil) && !tsv {
-		plain := apiv1.GetUsageParams{Path: params.Path, Depth: new(1), Source: params.Source, Anonymous: params.Anonymous, MaxDurationSeconds: params.MaxDurationSeconds}
-		if response, err := s.duUsage(ctx, at, plain); err == nil && duRefusal(at, *response.JSON200, false) == nil {
-			text.steps = append(text.steps, step{"to see one level", du("1")})
-		}
-	}
-	if tsv {
+	if s.app.format == formatTSV {
 		text.steps = append(text.steps, step{"to list every folder by name", targetLine(programName+" ls --all -o tsv", word, source...)})
-	} else {
-		text.steps = append(text.steps, step{"to list its folders by name", targetLine(programName+" ls", word, source...)})
+		return explained(failure, text)
 	}
-	if len(text.steps) == 1 && !tsv && params.Query == nil && depth > 0 {
-		text.steps = append(text.steps, step{"to see its totals alone", du("0")})
+	text.steps = append(text.steps, step{"to list its folders by name", targetLine(programName+" ls", word, source...)})
+	if params.Query == nil && depth > 0 {
+		text.steps = append(text.steps, step{"to see its totals alone", targetLine(programName+" du", word, append([]string{"--depth", "0"}, source...)...)})
 	}
 	return explained(failure, text)
 }

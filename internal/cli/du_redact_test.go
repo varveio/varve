@@ -200,3 +200,30 @@ func TestDuFolderLimitStepsOfADashTarget(t *testing.T) {
 		exit: 1,
 	})
 }
+
+// TestDuFolderLimitStepsOfADeeperRequest: the folder limit of a request
+// of more than one level prints the same steps, from the refusal alone,
+// with no second usage request.
+func TestDuFolderLimitStepsOfADeeperRequest(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	usage := "GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/usage"
+	server, stand := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive": {ok(standInArchive)},
+		usage:                         {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "data/", "limit_folders": 300000, "reason": "many_folders"}`)},
+	})
+	runAgainst(t, server, "du", "--depth", "2", "archive:data/").check(t, commandRun{
+		stderr: "error: archive:data/ has more folders within 2 levels than a read holds, 300,000 at once\n" +
+			"  to list its folders by name: varve ls archive:data/\n" +
+			"  to see its totals alone: varve du archive:data/ --depth 0\n",
+		exit: 1,
+	})
+	asked := 0
+	for _, sent := range stand.sent {
+		if sent.route == usage {
+			asked++
+		}
+	}
+	if asked != 1 {
+		t.Fatalf("du asked for usage %d times, want once", asked)
+	}
+}

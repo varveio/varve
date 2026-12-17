@@ -417,7 +417,7 @@ Sentence: For `many_folders`, say that the target has more folders than a read h
 
 Steps:
 
-- For `many_folders`, the steps that answer, in this order: one level, `varve du TARGET --depth 1`, where `du` asked for more than its table of one level and that table answers; the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and else the totals alone, `varve du TARGET --depth 0`. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-folder-limit-sentence)
+- For `many_folders`, in this order: the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and, without `-o tsv` and with no filter, the totals alone, `varve du TARGET --depth 0`. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-folder-limit-sentence)
 - For a `reason` the command does not know, the server's message and no step
 
 ## [SORT_ROW_LIMIT](../../api/v1/cli/errors/SORT_ROW_LIMIT.yaml)
