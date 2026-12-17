@@ -113,8 +113,13 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 		return nil, nil
 	}
 	// A count samples each path's names with the limit its paths set
-	// (layoutRead.adopt): those registered now, this one, and the root.
-	limit := layoutLimit(len(layoutScopes(slices.Concat(source.Paths, earlier, []string{path}))))
+	// (layoutRead.adopt): those registered now, the root among them, and
+	// this one and earlier, none of them registered or repeated.
+	scopes := len(source.Paths) + len(earlier) + 1
+	if _, rooted := slices.BinarySearch(source.Paths, ""); !rooted {
+		scopes++
+	}
+	limit := layoutLimit(scopes)
 	read := newLayoutRead(limit, true, nil, math.MaxInt64)
 	read.request(&request)
 	figures, err := s.readRegistration(ctx, id, source, path, path, earlier, request)
