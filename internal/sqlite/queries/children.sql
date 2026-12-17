@@ -27,7 +27,8 @@ SELECT
   observation_inventory_id,
   observation_run,
   version_inventory_id,
-  version_manifest_sha256
+  version_manifest_sha256,
+  registration_method
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path IN (SELECT value FROM json_each(sqlc.arg(paths_json)))

@@ -18,7 +18,7 @@ For a disk on another machine, direct the live read to that machine.
 ## Choose the source
 
 With an inventory in use and without `--live`, the CLI sends no `source`.
-For storage without an inventory in use, or for either storage with `--live`, the CLI sends `source: live`.
+For storage without an inventory in use, the CLI sends `source: live`, except through a read-only server, where it sends no `source`. With `--live`, it sends `source: live` for either storage.
 The [live source requirements](../the-inventory-first-and-live-by-name.md#choose-the-source) apply to both automatic and explicit live reads.
 
 Without `--live`, an unreadable inventory in use gives `INVENTORY_NOT_USABLE` without a live retry.
@@ -160,6 +160,29 @@ Order rows with the same tags by their names.
 
 Follow the [sort rules](#sort-the-contents) and send the word as `sort`: [`EntrySort`](../../api/schemas/EntrySort.md) takes the words `--sort` takes.
 
+## Sort a large Bucket level
+
+A Bucket's level read from the inventory in use is ordered by anything but name, or by name with `--reverse`, only when it holds at most 100,000,000 objects, 5,000,000 on a read-only server, and has at most 1,000,000 entries, 40,000 on a read-only server ([`listEntries`](../../api/listEntries.md#how-a-page-of-a-buckets-inventory-is-sized)).
+For a larger level the operation answers `SORT_ROW_LIMIT`: print nothing on standard output and exit 1.
+In text output print, TARGET as it was typed and N the count from `limit_rows`:
+
+| `reason` | Sentence |
+|---|---|
+| `entries` | `error: TARGET has more than N entries, too many to sort by anything but name` |
+| `objects` | `error: TARGET holds more than N objects, too many to size its entries for a sort` |
+| Any other, or none | `error: TARGET holds more than N objects, too many to sort by anything but name` |
+
+Give the step `to list it by name: varve ls TARGET`.
+For `objects` with `--sort` `size`, `file_size` or `files`, FIELD the word given, ask `getUsage` of TARGET at depth 1 in that order.
+Where it answers, as the level's stored figures do where they are counted, give the step `to see its folders in that order: varve du --sort FIELD TARGET` after it.
+Where it is refused with `USAGE_FILE_LIMIT` and the reason `figures_not_counted` or `not_registered`, give `to count its stored figures: varve inventory count STORAGE` instead, but on a read-only server.
+
+## Report key prefixes not sized
+
+A key prefix whose `subtree` is null on a page of a Bucket's inventory shows `—` in FILES, SIZE and MODIFIED.
+For the page's warning `not_sized`, print in `table` and `wide` `note: N key prefixes here are not sized: too large to sum for a listing`, for one `1 key prefix here is not sized`, with the step `to size one: varve du TARGET`, TARGET the first such key prefix of the rows.
+Print it in place of the warning; `tsv` and JSON print no such note.
+
 ## The KIND column
 
 Print `kind` as the answer has it, but for a folder marker of kind `object`, whose KIND is `marker` in `table` and `wide`.
@@ -173,7 +196,7 @@ With `table` and `wide`, count the rows whose own key is a folder marker: one of
 When FILES is shown and the count N is above 0, print `note: N folder markers listed here are counted in FILES`. For one, use `1 folder marker` and `is`.
 A row's FILES can count folder markers below it, which the page does not show: [`du`](du.md#report-folder-markers-counted-as-files) counts them.
 
-The inventory in use lists no row under a Bucket key prefix other than the root only when an object has that key and no key is under it ([`listEntries`](../../api/listEntries.md#a-path-the-inventory-does-not-have)).
+The inventory in use lists no row under a Bucket key prefix other than the root only when an object has that key and no key is under it: `listEntries` answers an empty page for it, where it refuses a key prefix with no key at all as `not_in_inventory` and a path that names only an object as `not_a_folder` ([`listEntries`](../../api/listEntries.md#a-path-that-is-a-file-or-an-object)).
 For such an answer with `coverage` `full`, print `note: slug:path is an object with no key under it`.
 Give the step `to see it in its folder: varve ls ` and the key prefix above as a TARGET.
 `tsv` and JSON print neither note.
@@ -202,6 +225,7 @@ Read entry.last_modified_at or subtree.last_modified_at using the [SIZE selectio
 ## The REGISTERED column
 
 Read registration.registered_at from the record for a registered entry. Leave the cell empty for any other entry. This time is independent of storage measurements.
+An automatic registration (`registration.registration_method` other than `manual`) is taken as a folder that is not registered ([*Automatic registrations*](../../api/wire-rules.md#automatic-registrations)): `listEntries` gives it a null `registration`, and its cell is empty, `\N` in `tsv`, unless `--include-automatic` is given, which sends `include_automatic`. JSON prints the answer as it is.
 
 ## The ON DISK column
 

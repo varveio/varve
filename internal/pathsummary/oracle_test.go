@@ -952,6 +952,10 @@ func referenceStats(values []string, f Evidence) *FieldStatistics {
 		if span.Cmp(big.NewInt(int64(len(ints)-1))) == 0 {
 			r.Range = "complete"
 		}
+		// Every number of the range that no value is, a number spelled
+		// two ways being one.
+		missing := new(big.Int).Sub(span, big.NewInt(int64(len(ints)-1))).Int64()
+		r.Missing = &missing
 	}
 	return r
 }

@@ -266,7 +266,7 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 						}
 					}
 				}
-				addM(&g.m, it.measure)
+				addM(&g.m, it.measure())
 				observeFields(&g, ps, 0)
 			}
 			row := renderRow(rules, &g)

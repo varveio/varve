@@ -1,0 +1,30 @@
+FiguresBuildArchive:
+  summary: 'The Bucket `archive` counted: its root, `atlas/2026/`, and `atlas/` above it, registered automatically'
+  value:
+    storage_id: bk_d6jc2u0fctc5g3p2m7hg
+    inventory_id: inv_d6jd41gfctc5g3p2m7j0
+    manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
+    path_count: 3
+    automatic_path_count: 1
+    object_count: 48210
+    total_bytes: 1318554959872
+    unsized_files: 0
+    coverage: full
+    capped_path_count: 0
+    automatic:
+      register_min_objects: 1000000
+      register_parents: true
+      registered_count: 1
+      removed_count: 0
+      kept_count: 0
+      invalid_name_count: 0
+      truncated: false
+    layouts:
+      whole_sample_count: 2
+      rule_counted_count: 0
+      estimated_count: 1
+      missing_rules_count: 0
+      sample_limit: 4096
+      layout_counts: off
+    read_count: 1
+    elapsed_seconds: 1.37

@@ -31,10 +31,13 @@ type inventoryHandleReader interface {
 // Bucket, keyed by the handle's location, manifest hash, and sealed snapshot,
 // and replaces it when the handle changes. Callers hold a lease while they
 // read: replacement, eviction, and Close retire an entry, and the last lease
-// release closes it, so a reader finishes on the run it acquired. It copies no
-// listing rows; each read uses the inventory's parts. A remote inventory's
-// validated bytes stay in its Bucket's byte cache, which outlives the opened
-// entry, so a reopen of the same run reads warm. Close prevents new admissions.
+// release closes it, so a reader finishes on the run it acquired. At most
+// maxOpenInventories entries stay open: past it the least recently leased
+// one that no lease holds is retired. It copies no listing rows; each read
+// uses the inventory's parts. Remote inventories' validated bytes stay in
+// one byte cache the browser shares among its storages, which outlives the
+// opened entries, so a reopen of the same run reads warm. Close prevents
+// new admissions.
 type inventoryBrowser struct {
 	handles inventoryHandleReader
 
@@ -42,22 +45,35 @@ type inventoryBrowser struct {
 	// nil is silent.
 	logger *slog.Logger
 
+	// reads, set before the browser serves, say how it reads the
+	// inventories it opens; zero is recordedReads.
+	reads datasetReads
+
 	// localOnly, set before the browser serves, refuses an inventory kept
 	// in an object store before anything of it is read (refusal).
 	localOnly bool
 
 	mu        sync.Mutex
 	open      map[string]*inventoryEntry
-	caches    map[string]*objfile.ByteCache
+	cache     *objfile.ByteCache
 	instances uint64
+	leases    uint64
 	closed    bool
 }
 
-// inventoryCacheBytes bounds each Bucket's byte cache of remote inventory
-// reads, the size varveio/swath#483 measured. A revisited contents page then
-// reads nothing from the store, and a reopened run only what proves each
-// part's pinned version; cold reads are unchanged.
+// inventoryCacheBytes bounds the byte cache of remote inventory reads that
+// every storage shares, the size varveio/swath#483 measured for one. A
+// revisited contents page then reads nothing from the store, and a reopened
+// run only what proves each part's pinned version; cold reads are
+// unchanged.
 const inventoryCacheBytes = 64 << 20
+
+// maxOpenInventories is the most inventories the browser keeps open with no
+// lease on them. Each holds what its reader keeps of the dataset (its
+// footers, and the key indexes, page locations and page index bytes its
+// limits bound), so a server that reads many storages holds that many at
+// most, and more only while reads lease them.
+const maxOpenInventories = 4
 
 // openInventory is one admitted inventory and the handle identity it was
 // opened for. The listing owns the opened dataset and its source. instance
@@ -78,10 +94,15 @@ type openInventory struct {
 type inventoryEntry struct {
 	openInventory
 	refs    int
+	used    uint64
 	retired bool
 	cache   *objfile.ByteCache
-	groups  inventoryGroupCache
 	root    inventoryRootDeviceCache
+}
+
+// inventoryRecordReader reads the record of an inventory in use.
+type inventoryRecordReader interface {
+	GetInventoryRecord(context.Context, extid.Payload) (storage.InventoryRecord, error)
 }
 
 // inventoryRootDeviceCache stores a successful lookup for the inventory ID
@@ -160,13 +181,14 @@ func (browser *inventoryBrowser) handle(ctx context.Context, id extid.StorageID)
 
 // acquire leases the open inventory for handle, reopening it when the Bucket
 // has none current or its handle identity changed; a replaced entry is
-// retired. Open failures return their cause; see reopenSwathListing. An
-// inventory already open is leased only after its manifest is proven again
-// at the handle's location (recheckManifest), so each read refuses a listing
-// whose manifest is gone or replaced as a reopen would. A remote part
-// replaced under an unchanged manifest is refused by a read that fetches it;
-// a read answered from what the entry already holds of the pinned version
-// answers.
+// retired. An inventory the browser does not read is refused before
+// anything of it is read (refusal). Open failures return their cause; see
+// reopenSwathListing. An inventory already open is leased only after its
+// manifest is proven again at the handle's location (recheckManifest), so
+// each read refuses a listing whose manifest is gone or replaced as a
+// reopen would. A remote part replaced under an unchanged manifest is
+// refused by a read that fetches it; a read answered from what the entry
+// already holds of the pinned version answers.
 //
 // A request reads the handle once and reads the version it names
 // throughout. When that version's manifest is gone (errManifestMissing),
@@ -175,17 +197,14 @@ func (browser *inventoryBrowser) handle(ctx context.Context, id extid.StorageID)
 // again, once, and the inventory leased at the version it names now. The
 // lease's handle is the one it was acquired for.
 func (browser *inventoryBrowser) acquire(ctx context.Context, source inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord) (*inventoryLease, error) {
-	if err := browser.refusal(id, handle); err != nil {
-		return nil, err
-	}
-	lease, err := browser.acquireWith(ctx, source, id, handle, reopenSwathListing)
+	lease, err := browser.acquireWith(ctx, source, id, handle, browser.reopen)
 	if errors.Is(err, errManifestMissing) {
 		current, attached, readErr := browser.handle(ctx, id)
 		if readErr != nil || !attached || !laterVersion(handle, current) {
 			return nil, err
 		}
 		handle = current
-		lease, err = browser.acquireWith(ctx, source, id, handle, reopenSwathListing)
+		lease, err = browser.acquireWith(ctx, source, id, handle, browser.reopen)
 	}
 	if err != nil {
 		return nil, err
@@ -194,10 +213,22 @@ func (browser *inventoryBrowser) acquire(ctx context.Context, source inventorySo
 	return lease, nil
 }
 
-// refusal is why the browser does not read the inventory handle names, the
-// one storage id has in use, or nil: a browser that reads only local
-// inventories refuses, with READ_ONLY, one kept in an object store, since
-// reading it bills the account that hosts it.
+// reopen opens the inventory handle names again, as reopenSwathListing
+// does, read as the browser's reads say.
+func (browser *inventoryBrowser) reopen(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
+	reads := browser.reads
+	if reads == (datasetReads{}) {
+		reads = recordedReads()
+	}
+	return reopenSwathListingWith(ctx, handle, source, cache, reads)
+}
+
+// refusal is why the browser reads nothing of the inventory handle names,
+// the one id has in use, or nil: a browser that reads only local
+// inventories (localOnly) refuses one kept in an object store with
+// READ_ONLY, since each read of it can bill the account that hosts it.
+// Every acquisition and recheck asks it before the store is asked
+// anything (acquireWith, recheck), a retry at a later version included.
 func (browser *inventoryBrowser) refusal(id extid.StorageID, handle storage.InventoryHandleRecord) error {
 	if browser == nil || !browser.localOnly || !remoteLocation(handle.Location) {
 		return nil
@@ -218,6 +249,9 @@ func laterVersion(read, current storage.InventoryHandleRecord) bool {
 }
 
 func (browser *inventoryBrowser) acquireWith(ctx context.Context, source inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord, reopen func(context.Context, storage.InventoryHandleRecord, inventorySource, *objfile.ByteCache) (*swathListing, error)) (*inventoryLease, error) {
+	if err := browser.refusal(id, handle); err != nil {
+		return nil, err
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -228,17 +262,22 @@ func (browser *inventoryBrowser) acquireWith(ctx context.Context, source invento
 		browser.mu.Unlock()
 		return nil, errBrowserClosed
 	}
+	var replaced *swathListing
 	if current := browser.open[key]; current != nil {
 		if current.matches(handle) {
 			lease := browser.leaseLocked(current)
 			browser.mu.Unlock()
 			return lease.rechecked(ctx, handle)
 		}
-		retired := browser.retireLocked(key, current)
-		defer retired.Close()
+		replaced = browser.retireLocked(key, current)
 	}
-	cache, err := browser.cacheLocked(key)
+	cache, err := browser.cacheLocked()
 	browser.mu.Unlock()
+	// The inventory replaced is closed as the new one is read, not held
+	// until the store answers, nor in the read's way.
+	if replaced != nil {
+		go func() { _ = replaced.Close() }()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -279,8 +318,36 @@ func (browser *inventoryBrowser) acquireWith(ctx context.Context, source invento
 	}}
 	browser.open[key] = entry
 	lease := browser.leaseLocked(entry)
+	idle := browser.trimLocked()
 	browser.mu.Unlock()
+	closeAll(idle)
 	return lease, nil
+}
+
+// trimLocked retires, least recently leased first, the open inventories no
+// lease holds while more than maxOpenInventories are open, and returns them
+// for the caller to close after unlocking; the caller holds the mutex.
+func (browser *inventoryBrowser) trimLocked() []*swathListing {
+	var idle []*swathListing
+	for len(browser.open) > maxOpenInventories {
+		var oldest string
+		for key, entry := range browser.open {
+			if entry.refs == 0 && (oldest == "" || entry.used < browser.open[oldest].used) {
+				oldest = key
+			}
+		}
+		if oldest == "" {
+			break
+		}
+		idle = append(idle, browser.retireLocked(oldest, browser.open[oldest]))
+	}
+	return idle
+}
+
+func closeAll(listings []*swathListing) {
+	for _, listing := range listings {
+		_ = listing.Close()
+	}
 }
 
 // admissionError recognizes a missing local listing retired while it was
@@ -309,27 +376,27 @@ func (entry *inventoryEntry) matches(handle storage.InventoryHandleRecord) bool 
 		entry.scopePrefix == handle.ScopePrefix
 }
 
-// cacheLocked returns the Bucket's byte cache, creating it at its first
-// open; the caller holds the mutex. It is kept across reopens: its keys
-// include each file's pinned version, so a reopened run reuses what it holds
-// and a replaced file misses.
-func (browser *inventoryBrowser) cacheLocked(key string) (*objfile.ByteCache, error) {
-	if cache, ok := browser.caches[key]; ok {
-		return cache, nil
+// cacheLocked returns the byte cache every storage shares, creating it at
+// the first open; the caller holds the mutex. It is kept across reopens:
+// its keys include each file's location and pinned version, so a reopened
+// run reuses what it holds, a replaced file misses, and two storages never
+// read each other's bytes.
+func (browser *inventoryBrowser) cacheLocked() (*objfile.ByteCache, error) {
+	if browser.cache != nil {
+		return browser.cache, nil
 	}
 	cache, err := objfile.NewByteCache(inventoryCacheBytes)
 	if err != nil {
 		return nil, err
 	}
-	if browser.caches == nil {
-		browser.caches = make(map[string]*objfile.ByteCache)
-	}
-	browser.caches[key] = cache
+	browser.cache = cache
 	return cache, nil
 }
 
 // leaseLocked takes one lease on entry; the caller holds the mutex.
 func (browser *inventoryBrowser) leaseLocked(entry *inventoryEntry) *inventoryLease {
+	browser.leases++
+	entry.used = browser.leases
 	entry.refs++
 	return &inventoryLease{openInventory: entry.openInventory, browser: browser, entry: entry}
 }
@@ -356,11 +423,13 @@ func (lease *inventoryLease) release() {
 		browser.mu.Lock()
 		lease.entry.refs--
 		closeNow := lease.entry.retired && lease.entry.refs == 0
+		idle := browser.trimLocked()
 		browser.mu.Unlock()
 
 		if closeNow {
 			_ = lease.entry.listing.Close()
 		}
+		closeAll(idle)
 	})
 }
 
@@ -368,11 +437,50 @@ func (lease *inventoryLease) release() {
 // still the one it records, or releases it and returns why not. The entry
 // stays current, so a read after the listing is back is served from it.
 func (lease *inventoryLease) rechecked(ctx context.Context, handle storage.InventoryHandleRecord) (*inventoryLease, error) {
-	if err := recheckManifest(ctx, handle); err != nil {
+	if err := lease.listing.recheck(ctx, handle); err != nil {
 		lease.release()
 		return nil, err
 	}
 	return lease, nil
+}
+
+// recheck proves the manifest at handle's location is still the one
+// listing, opened for handle, records, as recheckManifest does: a remote
+// one through listing's own source, its pins and its store's client, with
+// one metadata request.
+func (listing *swathListing) recheck(ctx context.Context, handle storage.InventoryHandleRecord) error {
+	if listing.objects == nil {
+		return recheckManifest(ctx, handle)
+	}
+	manifest, err := listing.objects.Open(ctx, seekparquet.ManifestName)
+	if err != nil {
+		return missingDataset(err)
+	}
+	return manifest.Close()
+}
+
+// recheck proves the manifest of the inventory handle names, the one id
+// has in use, is still the one it records: through the open inventory
+// when the browser holds it (swathListing.recheck), else as
+// recheckManifest does. An inventory the browser does not read (refusal)
+// is refused first.
+func (browser *inventoryBrowser) recheck(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error {
+	if err := browser.refusal(id, handle); err != nil {
+		return err
+	}
+	var lease *inventoryLease
+	if browser != nil {
+		browser.mu.Lock()
+		if current := browser.open[id.String()]; current != nil && current.matches(handle) {
+			lease = browser.leaseLocked(current)
+		}
+		browser.mu.Unlock()
+	}
+	if lease == nil {
+		return recheckManifest(ctx, handle)
+	}
+	defer lease.release()
+	return lease.listing.recheck(ctx, handle)
 }
 
 // evict retires the Bucket's open inventory if it is still listing, so the next

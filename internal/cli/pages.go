@@ -171,11 +171,11 @@ func (a *app) noteCut(command *cobra.Command, shown int, last pageInfo) {
 		return
 	}
 
-	total := "more"
+	sentence := FormatCount(int64(shown)) + " shown, and there are more; --all for every row"
 	if last.total != nil {
-		total = FormatCount(*last.total)
+		sentence = fmt.Sprintf("%s of %s shown; --all for every row", FormatCount(int64(shown)), FormatCount(*last.total))
 	}
-	writeMessage(command.ErrOrStderr(), "note", fmt.Sprintf("%s of %s shown; --all for every row", FormatCount(int64(shown)), total), nil)
+	writeMessage(command.ErrOrStderr(), "note", sentence, nil)
 }
 
 // pageOptions are listOptions for a list of pages whose last is last: a

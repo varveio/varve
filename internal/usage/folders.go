@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -161,6 +162,23 @@ type folderTally struct {
 	current *folderCounts
 	limit   int
 	capped  bool
+	// budget is what a new folder takes from, nil for none; over says one
+	// took it past its limit (Request.FolderLimit).
+	budget *folderBudget
+	over   bool
+}
+
+// folderBudget is the folders every worker of one scan may hold at once
+// (Request.FolderLimit): each worker's tally of a folder takes one.
+type folderBudget struct {
+	limit int64
+	held  atomic.Int64
+}
+
+// take takes one folder from the budget, and reports whether it was
+// within the limit; a nil budget has no limit.
+func (budget *folderBudget) take() bool {
+	return budget == nil || budget.held.Add(1) <= budget.limit
 }
 
 func newFolderTally(limit int) folderTally {
@@ -180,6 +198,7 @@ func (tally *folderTally) find(name []byte) *folderCounts {
 		}
 		counts = &folderCounts{}
 		tally.folders[string(name)] = counts
+		tally.over = tally.over || !tally.budget.take()
 	}
 
 	tally.last = append(tally.last[:0], name...)
@@ -366,4 +385,96 @@ func rankedFolders(folders []Folder, ranking Ranking, path func(string) string) 
 	})
 
 	return folders[:min(inspectionRows, len(folders))]
+}
+
+// soleMarkers finds, in a read of a Bucket that holds no folder
+// (Request.holdsFolders), the child folders that hold one object alone,
+// at the folder's own key (Folder.SoleObject), which getUsage counts as
+// direct objects, without holding a folder. It is given the objects a
+// read keeps, in the order of each batch. The keys of a batch ascend, and
+// the batches of a walk are runs of the listing's key order that do not
+// overlap (Batch), and every key under a folder follows the folder's own
+// key at once in that order. So the next key a batch keeps after a
+// folder's own key says whether the folder holds more; and where that key
+// ends its batch, the folder holds more where, and only where, a batch
+// begins, in the keys it keeps, under the folder. It holds one key of a
+// batch at a time, and two for each batch.
+type soleMarkers struct {
+	// open is the folder whose own key was the last key kept, whose next
+	// key has not been seen; nil for none.
+	open *soleMarker
+	// first says the batch has kept no key yet.
+	first bool
+	// tails are the folders whose own key was the last key a batch kept.
+	tails []soleMarker
+	// heads are the child folders that hold, and not at their own key,
+	// the first key a batch kept.
+	heads map[string]struct{}
+}
+
+// soleMarker is the object at a child folder's own key: the folder,
+// relative to the scope, and the object's measure, class and size.
+type soleMarker struct {
+	child   string
+	measure Measure
+	class   []byte
+	size    int64
+}
+
+// start begins a batch.
+func (markers *soleMarkers) start() {
+	markers.first = true
+}
+
+// keep is given the next key a batch keeps, the rest of it under the
+// scope and its child folder, if it is in one; and gives the folder found
+// to hold its own key alone, if any.
+func (markers *soleMarkers) keep(item object, rest, child []byte, isChild bool) *soleMarker {
+	var sole *soleMarker
+	if open := markers.open; open != nil {
+		markers.open = nil
+		if !isChild || string(child) != open.child {
+			sole = open
+		}
+	}
+	if markers.first {
+		markers.first = false
+		if isChild && len(rest) > len(child) {
+			markers.heads[string(child)] = struct{}{}
+		}
+	}
+	if isChild && len(rest) == len(child) {
+		markers.open = &soleMarker{child: string(child), measure: item.measure(1), class: bytes.Clone(item.class), size: item.size}
+	}
+	return sole
+}
+
+// end ends a batch: a folder whose own key ended it is decided once every
+// batch has begun (ending).
+func (markers *soleMarkers) end() {
+	if markers.open != nil {
+		markers.tails = append(markers.tails, *markers.open)
+		markers.open = nil
+	}
+}
+
+// merge takes in other's batches.
+func (markers *soleMarkers) merge(other *soleMarkers) {
+	markers.tails = append(markers.tails, other.tails...)
+	for child := range other.heads {
+		markers.heads[child] = struct{}{}
+	}
+}
+
+// ending gives, once every batch is counted and merged, the folders whose
+// own key ended a batch and that no batch begins under.
+func (markers *soleMarkers) ending() []soleMarker {
+	var sole []soleMarker
+	for _, marker := range markers.tails {
+		if _, held := markers.heads[marker.child]; !held {
+			sole = append(sole, marker)
+		}
+	}
+	markers.tails = nil
+	return sole
 }

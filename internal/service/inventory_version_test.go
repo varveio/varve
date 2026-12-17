@@ -19,8 +19,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apiclient"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/extid"
@@ -121,8 +123,6 @@ func (record versionedRecord) version(t *testing.T) string {
 type versionReads struct {
 	entries    []string
 	data, root storage.SummaryMeasure
-	groupFiles any
-	groupBytes any
 
 	// pageFiles and pageBytes are the total the root's page of names gives
 	// the folder data, and layoutFiles and layoutBytes what the file
@@ -134,7 +134,8 @@ type versionReads struct {
 // reads reads the inventory in use every way an inventory is read: the
 // entries of data in pages of one, the root's page of names with its
 // folders' totals, the summaries of data and of the root, the file
-// patterns of data, and the files grouped by tag.
+// patterns of data. A Filesystem's paths are grouped by their observations,
+// which read no inventory.
 func (record versionedRecord) reads(t *testing.T) versionReads {
 	t.Helper()
 	ctx := t.Context()
@@ -149,7 +150,8 @@ func (record versionedRecord) reads(t *testing.T) versionReads {
 			reads.pageFiles, reads.pageBytes = entry.Subtree.Files, *entry.Subtree.SizeBytes
 		}
 	}
-	layouts, _, err := service.PathLayouts(ctx, record.id, "data")
+	answer, err := service.PathLayouts(ctx, record.id, "data", storage.LayoutsRequest{})
+	layouts := answer.Summary
 	if err != nil {
 		t.Fatalf("file patterns of data: %v", err)
 	}
@@ -165,18 +167,6 @@ func (record versionedRecord) reads(t *testing.T) versionReads {
 	}
 	reads.data, reads.root = data.Subtree, root.Subtree
 	reads.data.AllocatedBytes, reads.root.AllocatedBytes = nil, nil
-
-	status, grouped := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]}}`)
-	if status != http.StatusOK {
-		t.Fatalf("grouped find = %d %v", status, grouped)
-	}
-	values, _ := at(grouped, "groups.team.values").([]any)
-	for _, value := range values {
-		if at(value, "value") == "keep" {
-			reads.groupFiles, reads.groupBytes = at(value, "file_count"), at(value, "size_bytes")
-		}
-	}
-
 	return reads
 }
 
@@ -189,7 +179,7 @@ func (record versionedRecord) reads(t *testing.T) versionReads {
 func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 	record := newVersionedRecord(t)
 	before := record.reads(t)
-	if !slices.Equal(before.entries, []string{"data/a.txt", "data/sub/"}) || before.data.Files != 2 || before.data.SizeBytes != 5006 || before.root.Files != 4 || before.root.SizeBytes != 5023 || before.groupFiles != 2.0 || before.groupBytes != 5006.0 {
+	if !slices.Equal(before.entries, []string{"data/a.txt", "data/sub/"}) || before.data.Files != 2 || before.data.SizeBytes != 5006 || before.root.Files != 4 || before.root.SizeBytes != 5023 {
 		t.Fatalf("first version reads %+v", before)
 	}
 	if before.pageFiles != 2 || before.pageBytes != 5006 || before.layoutFiles != 2 || before.layoutBytes != 5006 {
@@ -242,7 +232,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 	}
 
 	after := record.reads(t)
-	if !slices.Equal(after.entries, []string{"data/new.txt", "data/sub/"}) || after.data.Files != 2 || after.data.SizeBytes != 5100 || after.root.Files != 4 || after.root.SizeBytes != 5117 || after.groupFiles != 2.0 || after.groupBytes != 5100.0 {
+	if !slices.Equal(after.entries, []string{"data/new.txt", "data/sub/"}) || after.data.Files != 2 || after.data.SizeBytes != 5100 || after.root.Files != 4 || after.root.SizeBytes != 5117 {
 		t.Fatalf("latest version reads %+v", after)
 	}
 	if after.pageFiles != 2 || after.pageBytes != 5100 || after.layoutFiles != 2 || after.layoutBytes != 5100 {
@@ -675,7 +665,7 @@ func TestReadRefreshUsesNewInventoryFigures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(record.work, "data", "layout.txt"), []byte("layout"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var summary apiv1.FilePatternSummary
+	var summary apiv1.PathLayouts
 	output := run("summary", target, "--refresh", "-o", "json")
 	if err := json.Unmarshal([]byte(output), &summary); err != nil {
 		t.Fatal(err)
@@ -721,5 +711,45 @@ func TestReadRefreshRefusesIncompleteWalk(t *testing.T) {
 	}
 	if code, stdout, stderr := runVersionCLI(t, record, "show", target, "-o", "json"); code != 0 || stdout != observation {
 		t.Fatalf("observation changed after incomplete refresh: %d, %s\n%s", code, stderr, stdout)
+	}
+}
+
+// TestInventoryReadOfOneVersionRefusesALaterOne reads the handle at one
+// version, then the record moves to a later one and the read version's
+// manifest is removed: a read that must keep to the version it was given
+// refuses, as INVALID_CURSOR, and reads nothing, while any other read
+// reads the later version.
+func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
+	record := newVersionedRecord(t)
+	record.version(t)
+	older := record.handle(t)
+	record.version(t)
+	if err := os.Remove(versionFile(t, older.Location, older.ManifestSHA256)); err != nil {
+		t.Fatal(err)
+	}
+
+	store := record.lister.backend.Store
+	binding, err := store.InventoryAttachmentBinding(t.Context(), record.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := bindingInventorySource(binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := newListingSource(store)
+	t.Cleanup(func() { _ = source.Close() })
+	for _, exact := range []bool{true, false} {
+		called := false
+		read := func(context.Context, context.Context, swathsource.Inventory, reader.Metadata, rootDevice, prefixRows) (bool, error) {
+			called = true
+			return false, nil
+		}
+		_, err := source.readInventoryVersion(t.Context(), inventory, record.id, older, 0, exact, read)
+		var refusal *apierr.Error
+		refused := errors.As(err, &refusal) && refusal.Code() == apierr.CodeInvalidCursor && errors.Is(err, storage.ErrInventoryMoved)
+		if refused != exact || called == exact {
+			t.Errorf("a read keeping to its version (%t) = %v, read %t", exact, err, called)
+		}
 	}
 }

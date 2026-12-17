@@ -553,7 +553,7 @@ func (p *page) folderTable(s Summary, options TableOptions) []folder {
 		heading := "FOLDER"
 		switch {
 		case s.FoldersCapped && options.All:
-			heading = fmt.Sprintf("FOLDER (first %d names)", folderCap)
+			heading = fmt.Sprintf("FOLDER (%d of more than %d)", folderCap, folderCap)
 		case s.FoldersCapped:
 			heading = "FOLDER (each holds 5% of the bytes or more)"
 		}
@@ -568,6 +568,7 @@ func (p *page) folderTable(s Summary, options TableOptions) []folder {
 	}
 
 	if s.FoldersCapped {
+		p.cappedRest(s, shown, options.Incomplete || options.Truncated)
 		line := fmt.Sprintf("  More than %d folders here.", folderCap)
 		if options.FolderSizes != "" {
 			line += " To list them by size: " + options.FolderSizes
@@ -636,6 +637,30 @@ func (p *page) folderRest(s Summary, all, rest []folder, incomplete bool) {
 		p.put(fmt.Sprintf("  All %s %s directly in this folder, in no folder under it.", files(total.Count), verb))
 	case direct.Count > 0:
 		p.put(fmt.Sprintf("  %s directly in this folder · %s", p.bound+files(direct.Count), p.size(direct, p.bound)))
+	}
+}
+
+// cappedRest accounts, under a list of folders cut by the folder limit,
+// for what the scope holds beyond the folders printed: the other folders
+// together, the scope's total less the folders printed and the files
+// directly in it, and those files, so that the table adds up to the
+// scope. A listing that left something out has lower bounds, whose
+// difference is no figure, and prints neither.
+func (p *page) cappedRest(s Summary, shown []folder, incomplete bool) {
+	if incomplete || s.Total.Partial() || s.Direct.Partial() {
+		return
+	}
+	rest := s.Total
+	for _, f := range append(slices.Clone(shown), folder{measure: s.Direct}) {
+		rest.Count -= f.measure.Count
+		rest.Size -= f.measure.Size
+		rest.Unsized -= f.measure.Unsized
+	}
+	if rest.Count > 0 {
+		p.put(fmt.Sprintf("  + other folders · %s · %s", files(rest.Count), p.size(rest, "")))
+	}
+	if s.Direct.Count > 0 {
+		p.put(fmt.Sprintf("  %s directly in this folder · %s", files(s.Direct.Count), p.size(s.Direct, "")))
 	}
 }
 
@@ -752,7 +777,7 @@ func fieldKind(kind string) string {
 func fieldDetail(f Evidence, rowFiles int64) (string, []string) {
 	st := f.Statistics
 	if st == nil {
-		return "no profile", nil
+		return "no details", nil
 	}
 
 	detail := plural(st.Distinct, "value")
@@ -760,15 +785,7 @@ func fieldDetail(f Evidence, rowFiles int64) (string, []string) {
 		detail = fmt.Sprintf("more than %d values", st.MoreThan)
 	}
 	if f.Complete {
-		span := terminal(f.Min) + ".." + terminal(f.Max)
-		switch st.Range {
-		case "complete":
-			detail += ", every one of " + span
-		case "incomplete":
-			detail += ", " + span + ", not every one"
-		default:
-			detail += ", " + span
-		}
+		detail += ", " + terminal(f.Min) + ".." + terminal(f.Max) + missingWords(st)
 	}
 
 	distinct := int64(st.Distinct)
@@ -785,6 +802,24 @@ func fieldDetail(f Evidence, rowFiles int64) (string, []string) {
 		values = append(values, terminal(v.Value)+" ("+files(v.Paths)+")")
 	}
 	return detail, values
+}
+
+// missingWords is what a field line says of the whole numbers of its range
+// that no name has, by the range's status: none, how many where that is
+// known, some, or that the range was not checked for them.
+func missingWords(st *FieldStatistics) string {
+	switch st.Range {
+	case "complete":
+		return ", none missing"
+	case "incomplete":
+		if st.Missing != nil && *st.Missing > 0 {
+			return ", " + count(*st.Missing) + " missing"
+		}
+		return ", some missing"
+	case "unchecked":
+		return ", not checked for gaps"
+	}
+	return ""
 }
 
 // display is the group's template as a line shows it: at level 0 with

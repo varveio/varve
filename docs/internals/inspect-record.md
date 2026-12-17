@@ -76,3 +76,62 @@ They agree immediately after this import, but deleting or changing a selection c
 leave the observation naming an older source. For rejected writes, the
 [schema tests](../../internal/sqlite/schema_baseline_test.go) insert invalid counters
 and nonscalar attributes into a fresh database.
+
+## Read a stored profile
+
+Count the Bucket's inventory to store figures for the root and `mixed/`.
+The profile, layouts and rules columns hold a format byte and then JSON,
+usually zstd-compressed, so SQLite alone cannot show them.
+[Stored figures](record.md#stored-figures) describes the format.
+
+```sh
+"$scratch/varve" inventory count sample
+```
+
+Save a decoder in the scratch folder. Run it from the repository root so that Go finds
+the zstd package in this module.
+
+```sh
+cat > "$scratch/storedjson.go" <<'GO'
+// Command storedjson prints the JSON of a stored value read from stdin.
+package main
+
+import (
+	"io"
+	"log"
+	"os"
+
+	"github.com/klauspost/compress/zstd"
+)
+
+func main() {
+	stored, err := io.ReadAll(os.Stdin)
+	if err != nil || len(stored) < 2 {
+		log.Fatal("no stored value")
+	}
+	value := stored[1:]
+	if stored[0] == 0x01 {
+		decoder, _ := zstd.NewReader(nil)
+		value, err = decoder.DecodeAll(value, nil)
+	} else if stored[0] != 0x00 {
+		log.Fatalf("unknown format %#02x", stored[0])
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	os.Stdout.Write(value)
+}
+GO
+python3 - "$VARVE_HOME/db/varve.db" <<'PY' | go run "$scratch/storedjson.go"
+from pathlib import Path
+import sqlite3
+import sys
+
+db = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True)
+query = "SELECT profile FROM path_profiles WHERE path = 'mixed/'"
+sys.stdout.buffer.write(db.execute(query).fetchone()[0])
+PY
+```
+
+The output is the profile of `mixed/` as one JSON object. Its `total` holds 3 files
+and 1053 bytes. Select `layouts` in place of `profile` for the summary of its layouts.

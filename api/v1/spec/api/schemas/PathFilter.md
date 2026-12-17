@@ -55,6 +55,8 @@ or `FIELD:MATCH`:
 | `registered` | when it was registered | time | `registered_at` |
 | `refreshed` | when it was last refreshed | time | `observation.observed_at` |
 | `refresh` | the state of its last refresh: `never`, `absent`, `truncated` or `full` | one or more of those words | none of its own: `observation` null, else its `kind` and `coverage` |
+| `registration_method` | how it came to be registered: `manual`, or automatically by a build of stored figures, `object_count` or `parent` | one or more methods, a word of lower-case letters, digits and `_` each, known or not | `registration_method` |
+| `automatic` | whether a build of stored figures registered it: shorthand for any `registration_method` but `manual` | `true`, `false` or both | none of its own: `registration_method` |
 | `"key"`, `direct:"key"` | a tag whose key is a reserved word | text | as `key` and `direct:key` |
 
 A key is in the `Key` grammar. Keys are lower-case: an item that starts
@@ -64,7 +66,8 @@ quote it, as `"Env:prod"`, to search for the text. Values keep their
 letter case.
 
 The reserved words are `path`, `size`, `file_size`, `on_disk`, `files`,
-`modified`, `registered`, `refreshed`, `refresh`, `ext`, `direct`,
+`modified`, `registered`, `refreshed`, `refresh`, `registration_method`,
+`automatic`, `ext`, `direct`,
 `cost`, `is` and `has`. `cost`, `is` and `has` name nothing yet and are
 refused. `ext` is a file's extension, which a usage report's `query`
 reads ([UsageQueryParam](UsageQueryParam.md)), with the same syntax and
@@ -89,8 +92,9 @@ A match is:
 - `VALUE`, or `VALUE,VALUE,…`, one of which the field has. An unquoted
   `*` in a value matches any characters, `/` included; a value that is
   `*` alone means the field is present. `FIELD:*` is presence for every
-  field but `refresh`. Among the built-in fields, only `refresh` and
-  `path` take a list in a paths query, and `ext` in a usage report's
+  field but `refresh`, `registration_method` and `automatic`. Among the
+  built-in fields, only `refresh`, `registration_method`, `automatic`
+  and `path` take a list in a paths query, and `ext` in a usage report's
   query; sizes, counts and times take one value, a comparison or a
   range. `path` and `ext` take values and `*` patterns alone: a
   comparison or a range is refused, as `path takes text or a pattern,
@@ -137,6 +141,14 @@ Values:
 - **Refresh states** are `refresh:never`, `refresh:absent`,
   `refresh:truncated` and `refresh:full`. `refresh:` takes no time and
   `refreshed:` no state: each refusal names the other.
+- **Registration methods** are `registration_method:manual`, and for
+  the automatic registrations `registration_method:object_count` and
+  `registration_method:parent`; a method a later release adds is read
+  too. `automatic:true` is shorthand for any method but `manual`, and
+  `automatic:false` for `manual`. Every filter leaves out the
+  automatic registrations, unless `include_automatic` is true or its
+  query reads `registration_method` or `automatic` anywhere:
+  `automatic:true,false` matches every method.
 
 Characters the syntax reads:
 
@@ -219,6 +231,8 @@ not members of `PathFilter`.
 | `direct:owner:dana` | `direct_tags: {"owner": ["dana"]}` |
 | `-owner:*` | `missing_tags: ["owner"]` |
 | `refresh:never,absent` | `observation_status: ["never", "absent"]` |
+| `automatic:true` | `automatic: true` |
+| `registration_method:parent,object_count` | `registration_methods: ["parent", "object_count"]` |
 | `size:>10GiB` | `shown_bytes: {"gte": 10737418241}` |
 | `file_size:>=1GiB` | `size_bytes: {"gte": 1073741824}` |
 | `modified:<now-90d` | `last_modified_at: {"lt": …}` |

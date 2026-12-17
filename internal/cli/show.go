@@ -17,6 +17,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // readLimit bounds one command that reads the record.
@@ -30,6 +31,8 @@ func (a *app) newShow() *cobra.Command {
 	}
 	operationCommand(command)
 	setSingleRecordTSV(command)
+	var includeAutomatic bool
+	command.Flags().BoolVar(&includeAutomatic, "include-automatic", false, "Also show a folder an inventory count registered automatically")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
 		typed, err := a.readTarget(args[0])
@@ -43,18 +46,19 @@ func (a *app) newShow() *cobra.Command {
 				return err
 			}
 
-			response, err := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path})
-			if folder, ok := unregisteredFolder(at, err); ok {
-				if again, folderErr := s.client.GetPathWithResponse(ctx, string(folder.storage.ID), &apiv1.GetPathParams{Path: folder.path}); folderErr == nil {
-					at, response, err = s.useFolder(folder), again, nil
-				}
+			params := apiv1.GetPathParams{Path: at.path}
+			if includeAutomatic {
+				params.IncludeAutomatic = new(true)
 			}
+			response, err := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &params)
 			if err != nil {
+				at, _ = s.refusedFor(at, "", err)
 				return s.explainUnregisteredShow(ctx, at, err)
 			}
 			if response.JSON200 == nil {
 				return unexpected(response.Status())
 			}
+			at, _ = s.answeredFor(at, "", response.JSON200.Path)
 			if a.format == formatJSON {
 				return writeJSON(command.OutOrStdout(), response.Body)
 			}
@@ -63,7 +67,7 @@ func (a *app) newShow() *cobra.Command {
 				return s.writePathTSV(ctx, command.OutOrStdout(), response.JSON200)
 			}
 
-			cost := s.readPathCost(ctx, at, response.JSON200.Observation)
+			cost := s.readPathCost(ctx, at, *response.JSON200)
 			return s.writePath(command.OutOrStdout(), at, *response.JSON200, cost)
 		})
 	}
@@ -71,33 +75,59 @@ func (a *app) newShow() *cobra.Command {
 	return command
 }
 
-// explainUnregisteredShow adds the tags that would apply to the requested
-// path, using the nearest registration named by the refusal.
+// explainUnregisteredShow adds, for an automatic registration, that an
+// inventory count keeps its figures and how to show them; the tags that
+// would apply to the requested path, using the nearest registration named
+// by the refusal; and, for a
+// Bucket path typed without its final slash whose folder is a registered
+// path, as where an object and a folder share the name, a first step
+// that shows the folder.
 func (s *session) explainUnregisteredShow(ctx context.Context, at resolved, err error) error {
 	var failure *apierr.Error
 	if s.app.format == formatJSON || !errors.As(err, &failure) || failure.Code() != apierr.CodePathNotRegistered {
 		return err
 	}
-	nearest, ok := failure.Details()["nearest_registered_path"].(string)
-	if !ok {
-		return err
-	}
-
-	response, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: nearest})
-	if readErr != nil || response.JSON200 == nil || len(response.JSON200.EffectiveTags) == 0 {
-		return err
-	}
-
 	details := failureDetails(failure.Details())
 	text := s.describeWithDetails(ctx, failure, details)
-	for i, line := range s.app.effectiveTagLines(at, response.JSON200.EffectiveTags, &nearest) {
-		if i == 0 {
-			text.steps = append(text.steps, step{"Tags", line})
-		} else {
-			text.steps = append(text.steps, step{text: "      " + line})
+	explainedMore := false
+
+	// An automatic registration, which an inventory count of a Bucket
+	// makes, is a folder that is not registered, whose figures the count
+	// keeps.
+	if at.storage.Kind == apiv1.StorageKindBucket && at.storage.InventoryID != nil {
+		automatic, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path, IncludeAutomatic: new(true)})
+		if readErr == nil && automatic.JSON200 != nil && automatic.JSON200.RegistrationMethod != "" && automatic.JSON200.RegistrationMethod != string(storage.RegisteredManually) {
+			text.steps = append([]step{{text: "an inventory count keeps figures for this folder"},
+				{"to show them", commandLine(programName+" show --include-automatic", at.address())}}, text.steps...)
+			explainedMore = true
 		}
 	}
 
+	if folder := at.path + "/"; at.storage.Kind == apiv1.StorageKindBucket && at.path != "" && !strings.HasSuffix(at.path, "/") && details.text("folder_path") == "" {
+		response, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: folder})
+		if readErr == nil && response.JSON200 != nil && s.marked(response.JSON200) {
+			shown := []step{{"to show the registered folder", commandLine(programName+" show", at.at(folder))}}
+			text.steps = append(shown, text.steps...)
+			explainedMore = true
+		}
+	}
+
+	if nearest, ok := failure.Details()["nearest_registered_path"].(string); ok {
+		response, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: nearest})
+		if readErr == nil && response.JSON200 != nil && len(response.JSON200.EffectiveTags) > 0 {
+			for i, line := range s.app.effectiveTagLines(at, response.JSON200.EffectiveTags, &nearest) {
+				if i == 0 {
+					text.steps = append(text.steps, step{"Tags", line})
+				} else {
+					text.steps = append(text.steps, step{text: "      " + line})
+				}
+			}
+			explainedMore = true
+		}
+	}
+	if !explainedMore {
+		return err
+	}
 	return explained(failure, text)
 }
 
@@ -145,7 +175,13 @@ func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field 
 	if path.Description != nil {
 		lines = append(lines, field{"Description", printable(*path.Description)})
 	}
-	lines = append(lines, field{"Registered", lineTime(path.RegisteredAt)})
+	// An inventory count registers a folder automatically only so that it
+	// has stored figures: it is not a path anyone registered.
+	registered := lineTime(path.RegisteredAt)
+	if path.RegistrationMethod != "" && path.RegistrationMethod != "manual" {
+		registered = automaticRegistration
+	}
+	lines = append(lines, field{"Registered", registered})
 	if len(path.EffectiveTags) > 0 {
 		lines = append(lines, field{"Tags", strings.Join(s.app.effectiveTagLines(at, path.EffectiveTags, nil), "\n")})
 	}
@@ -160,9 +196,12 @@ func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field 
 	return lines
 }
 
-// readPathCost is show's Cost line for the path at, whose stored
-// observation is observation.
-func (s *session) readPathCost(ctx context.Context, at resolved, observation *apiv1.Observation) pathCost {
+// automaticRegistration is show's Registered line for an automatic
+// registration, whatever its method.
+const automaticRegistration = "no; an inventory count keeps figures for this folder"
+
+// readPathCost is show's Cost line for the registered path at, path.
+func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path) pathCost {
 	if at.storage.Kind != apiv1.StorageKindBucket || at.storage.InventoryID == nil {
 		return pathCost{}
 	}
@@ -178,14 +217,30 @@ func (s *session) readPathCost(ctx context.Context, at resolved, observation *ap
 		// cover the path, so it has no cost for it.
 		return pathCost{}
 	}
+	if limit, notSized := usageLimit(err, "not_registered"); notSized {
+		return pathCost{line: "not known: not sized, it holds more than " + FormatCount(limit) + " objects"}
+	}
+	if _, limited := usageLimit(err, "needs_files"); limited {
+		// Depth 0 needs no file: the path's stored list of child folders
+		// was cut short, which leaves its direct objects unknown.
+		return pathCost{line: "not known: its stored figures leave some of its folders unnamed"}
+	}
+	if _, limited := usageLimit(err, "figures_not_counted"); limited {
+		// The path holds more than a read counts one by one, and its
+		// stored figures are not counted (getUsage, *Stored figures*).
+		return pathCost{line: s.withFiguresStep(ctx, at, "not known: its stored figures are not counted for the inventory in use and the paths registered now", true)}
+	}
 	if err != nil {
 		s.app.warn(s.command, "the cost of "+printableTarget(at.address())+" could not be read: "+err.Error())
 		return pathCost{}
 	}
 
 	usage := response.JSON200
-	if measuredAfterUnlisted(usage, observation) {
+	if measuredAfterUnlisted(usage, path.Observation) {
 		return pathCost{line: "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was measured after it"}
+	}
+	if registeredAfterUnlisted(usage, path) {
+		return pathCost{line: s.withFiguresStep(ctx, at, "not known: the inventory as of "+lineTime(usage.ObservedAt)+" lists nothing here, and the path was registered after it", false)}
 	}
 	cost := usage.EstimatedStorageCost
 	if !hasAmount(cost) {
@@ -209,6 +264,39 @@ func (s *session) readPathCost(ctx context.Context, at resolved, observation *ap
 	return result
 }
 
+// withFiguresStep is line, and "; run" with the command find prints for
+// the path at (figuresStep) where one command gives it figures, by what the
+// record says of the path and its Bucket. With notCounted, a path of more
+// files than a read counts whose stored figures are not counted: a count
+// gives it figures where it leaves out no path at or under it
+// (countLeavesOut). Otherwise a path the inventory in use lists nothing at,
+// registered after it and never refreshed: a refresh gives it figures
+// where the Bucket's stored figures are counted (bucketUncounted), and
+// one refresh counts none. A read-only server, and a record that cannot
+// be read, give no step.
+func (s *session) withFiguresStep(ctx context.Context, at resolved, line string, notCounted bool) string {
+	if s.serverReadOnly(ctx) {
+		return line
+	}
+	uncounted, unlisted := notCounted, !notCounted
+	var err error
+	if notCounted {
+		ids := []apiv1.StorageID{at.storage.ID}
+		unlisted, err = s.countLeavesOut(ctx, apiv1.PathFilter{StorageIds: &ids, UnderPath: &at.path}, at.storage)
+	} else {
+		uncounted, err = s.bucketUncounted(ctx, at.storage.ID, nil)
+	}
+	if err != nil {
+		return line
+	}
+
+	measure, ok := s.figuresStep(ctx, at.storage, at.address(), false, uncounted, unlisted)
+	if !ok {
+		return line
+	}
+	return line + "; run " + s.app.connected(s.command, []step{{text: measure.text}})[0].text
+}
+
 // costQualifiers are the lines under the first of show's Cost line: the
 // estimate with its price table's day, or what deleting saves where no
 // table is named, and where they apply Intelligent-Tiering's tier and
@@ -228,6 +316,15 @@ func costQualifiers(usage *apiv1.PathUsage) string {
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+// registeredAfterUnlisted reports that the inventory usage was read from
+// has nothing at the path or below it, and the path, never refreshed, was
+// registered, or relinked, after that inventory's listing ended: nothing
+// says what it holds, as for find --group-by (PathGroup). A refresh reads
+// it.
+func registeredAfterUnlisted(usage *apiv1.PathUsage, path apiv1.Path) bool {
+	return usage.Kind == nil && path.Observation == nil && path.RegisteredAt.After(usage.ObservedAt.Time)
 }
 
 // measuredAfterUnlisted reports that the inventory usage report was read from

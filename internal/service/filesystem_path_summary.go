@@ -118,7 +118,7 @@ func (source *listingSource) FilesystemLayouts(ctx context.Context, filesystem s
 // it counts the in-scope rows from ordered root pages and the first probe
 // with a child. The last root key, probe key and scope lookup let the walks
 // count each of those rows only once. Discovery refuses with
-// FILE_PATTERNS_ROW_LIMIT as soon as it has counted more than rows, before it asks
+// LAYOUTS_ROW_LIMIT as soon as it has counted more than rows, before it asks
 // for another page.
 type layoutDiscovery struct {
 	swathsource.Lister

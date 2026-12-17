@@ -90,6 +90,7 @@ $work | sub("^[A-Za-z]:[\\\\/]+"; "") | gsub("\\\\"; "/") | . + "/lab"
   },
   "path": "@LAB@/atlas",
   "registered_at": "TIME",
+  "registration_method": "manual",
   "storage_id": "@FS@",
   "tags": {
     "owner": "ml//dana-okafor",

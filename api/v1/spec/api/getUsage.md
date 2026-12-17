@@ -39,6 +39,82 @@ partial figures, and unrelated paths are refused with
 `INVENTORY_NOT_USABLE` and reason `outside_prefix`.
 [What is read while it is in use](importInventory-reads.md#what-is-read-while-it-is-in-use)
 
+## Stored figures
+
+An inventory count (`buildFigures`) stores, for a Bucket's root and
+each registered path, the figures of the whole subtree and of the
+path's own files. They are complete while the inventory in use, its
+manifest and the registered paths are those they were counted for, and
+the class minimums of the Bucket's price line those they were counted
+at. Registering and unregistering a path keep them complete
+(`buildFigures`, *When stored figures are cleared*). Figures that are
+not complete are not used, and neither are those of a path that holds a
+registered path whose registration could not store its figures: such a
+path is answered as one whose figures are not complete.
+
+An inventory read of the root or of a registered key prefix whose
+stored figures are complete, an automatic registration among them
+(*Automatic registrations* in wire-rules.md), is answered from them, without reading the
+listing, when they hold all it asks: no `query`, no `view`, a `depth`
+of 0 or 1, and no part but `unfiltered`, `ages`, `size_bands`, `types`,
+`described`, `tags`, `kinds`, `space`, `timeline` at `month`, `quarter`,
+`year` or `auto`, and `panel_path` where the path does not hold one
+folder alone. Its figures are those a read of the listing gives, but
+that:
+
+- `children` lists the 256 largest by size; where it leaves some out, a
+  `sort` other than `size` or `file_size` is not answered from them,
+  those 256 not being the first of that order;
+- past 8,192 extensions under a path, `types` keeps those first by a
+  fixed order (names with a letter before names of digits alone, then
+  shorter first, then in byte order) and says so in `capped`, where a
+  read of the listing keeps more; an extension it names has its whole
+  figures;
+- `timeline` at `auto` takes the finest of a month, a quarter and a
+  year that shows the window in at most 60 bins;
+- no row has `row_observed_at` or `observed_at`.
+
+A request that the stored figures do not answer whole reads the
+listing under the path, one by one or summed by key prefix, where that
+read takes at most 100,000,000 rows of the inventory: the path's stored
+count, or a count the record holds of a folder holding it where that is
+within the limit; else the count of the rows under the path from where
+their keys lie in the inventory, which reads none of them. A read whose
+rows neither counts is made, within the time a request reads for. The
+limit is of what the request reads: a small path of a large Bucket is
+read. A read-only server reads at most 5,000,000 rows
+([`Server`](schemas/Server.md#a-read-only-server)). Above that limit,
+where `file_count` is the path's own count and `exact` is true:
+
+| Request | Answer |
+|---|---|
+| Parts the stored figures do not hold: `median_bytes`, `largest_one_percent_size_bytes`, `largest_files`, `inspection`, `hints`, a `timeline` at `hour`, `day` or `week`, and `panel_path` where the path may hold one folder alone | The rest from the stored figures; `unavailable_parts` names those left out. |
+| A `query`, a `depth` above 1, `view=largest`, a `sort` other than `size` or `file_size` where the stored figures leave child folders out, or a path whose stored figures list fewer child folders than there are without adding up the rest (a folder left unnamed may also be an object directly in the path; an inventory count replaces such figures), of the root or a registered path whose stored figures are complete, or of a path the next row answers whole. The 256 folders a build names and the rest it adds up in `children_left_out` are no such list | `USAGE_FILE_LIMIT` with reason `needs_files`. |
+| Any other request of a path that is not registered, which the complete stored figures of the nearest registered path above it name as one of its child folders, in a list that is not capped | The path whole, from that entry, with `totals_only`: `subtree`, `folder_markers`, `classes`, the costs, `registered`, `unregistered`, and the parts `described`, `tags`, `kinds` and `unfiltered` as a read of the listing gives them; `direct` with a null file count, sizes and cost, and no `children`, whatever `depth`. `unavailable_parts` names every other part asked for, and `panel_path`. |
+| Any other request of a path that is not registered: it is not sized | `USAGE_FILE_LIMIT` with reason `not_registered`. An inventory count sizes it: it registers every folder this large (`buildFigures`, `register_min_objects`). Only a count with `register_min_objects` null or above the folder's count of objects, or of a truncated listing, leaves it to be registered by hand. |
+| Any request of the root or a registered path whose stored figures are not complete | `USAGE_FILE_LIMIT` with reason `figures_not_counted`. An inventory count answers it, or what of it the stored figures hold. |
+
+While an imported listing of one prefix is in use, which no inventory count reads (`buildFigures`, reason `outside_prefix`), the last two rows answer reason `prefix_listing` instead: no count stores figures that answer it.
+
+A read of the listing, of a Bucket or a Filesystem, from the inventory
+or live, holds the figures of at most 300,000 folders at once, 40,000
+on a read-only server: the child folders, and the folders under them
+that a `depth` above 1 or `view=largest` lists, a folder counting once
+for each of the read's workers that reads keys of it. A `depth` of 0
+holds none, unless it asks for `view=largest`, `inspection`, `hints`
+or `panel_path`, which read the child folders. A read that would hold more stops. Where the stored figures answer the request in part,
+or leave out child folders that `all_children=true` asks for, the
+answer is theirs, as above the limit of rows; otherwise the request is
+`USAGE_FILE_LIMIT` with reason `many_folders`, `limit_folders` and
+`limit_files` that server's limits, and no `file_count` or `exact`.
+
+An answer from stored figures takes them, the registered paths it counts
+by and the inventory in use from one snapshot of the record. Where that
+inventory, or its version, is no longer the one the request began with,
+the request is read again; after three such reads it is `UNAVAILABLE`.
+
+A Filesystem has no stored figures, and its usage reads the listing.
+
 ## Select the result
 
 The three parameters are apart: `depth` says how far down `children`
@@ -46,6 +122,16 @@ goes, `sort` orders `children` and `classes`, and `view` adds `largest`;
 none of them changes what another governs, and no two of them are
 refused together. A request without `view` is answered without
 `largest`, and with every other member as it is with it.
+
+An answer read from the listing lists every folder or key prefix in
+`children`. An answer from stored figures lists 256 at most: the first
+256 in the order `sort` gives, and `children_left_out` counts the rest,
+with every file under them. With `all_children=true`, where it would
+leave some out, the listing is read instead, as where the stored figures
+do not answer, and only above the limits of that read, of rows and of
+folders, is the answer from stored figures given with
+`children_left_out`. A child's own `children`,
+at a `depth` above 1, lists every one.
 
 `include` adds the parts the browser's overview page shows
 besides these, each the member of the answer that has the name

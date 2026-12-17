@@ -98,6 +98,10 @@ type versionObserver struct {
 	// armed is the capture of the read in flight; nil between reads.
 	armed *versionCapture
 
+	// count is the count the next prepared version is to make
+	// (storage.VersionCounter), nil for none.
+	count *storage.VersionCountRequest
+
 	// declined is why the last armed read was written into no version, nil
 	// when it was, or when none was armed since.
 	declined error
@@ -131,6 +135,10 @@ type versionCapture struct {
 	// from every row, for the record of how the version was settled
 	// (logVersion).
 	totalsSummed bool
+
+	// count is the count of the range replaced that the version is to
+	// make (versionFigures.counted), nil for none.
+	count *storage.VersionCountRequest
 }
 
 // CaptureRange arms the next read, of path, against the version of
@@ -267,12 +275,13 @@ func capturedOwnOutput(metadata reader.Metadata, root, location, path string) ([
 // version that cannot be read as recorded is
 // storage.ErrInventoryVersionChanged.
 func (observer *versionObserver) PrepareVersion(ctx context.Context, read storage.PathRead, ancestors []storage.SavedAncestor) (*storage.InventoryVersionUpdate, error) {
-	capture := observer.armed
-	observer.armed = nil
+	capture, count := observer.armed, observer.count
+	observer.armed, observer.count = nil, nil
 	if capture == nil {
 		return nil, nil
 	}
 	defer capture.release()
+	capture.count = count
 
 	start := time.Now()
 	prepared, err := capture.prepare(ctx, read, ancestors, observer.versionRanges)
@@ -329,7 +338,14 @@ func (capture *versionCapture) prepare(ctx context.Context, read storage.PathRea
 		Ancestors:         figures.ancestors,
 		ReplacedHolder:    capture.captured.Prefix() != ranges.key(read.Path),
 		KeepsOthers:       figures.keepsOthers,
+		Counted:           figures.counted,
 	}, nil
+}
+
+// CountVersion asks the next version prepared to count the range it
+// replaces (storage.VersionCounter).
+func (observer *versionObserver) CountVersion(request storage.VersionCountRequest) {
+	observer.count = &request
 }
 
 // release closes the capture's reader, gives back its lease, and lets go

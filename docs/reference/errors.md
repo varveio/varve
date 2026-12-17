@@ -23,7 +23,6 @@ Steps:
 - For `storage add` of a folder refused on `settings.path`, name the typed folder and explain which folders can be added. [Rules](../../api/v1/spec/cli/errors.md#the-folder-selection-step).
 - For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](../../api/v1/spec/cli/errors.md#the-cloud-account-selection-step).
 - For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](../../api/v1/spec/cli/errors.md#the-batch-size-step).
-- For `du` refused on `view`, as a read-only server refuses the largest view, give the depth view. [Rules](../../api/v1/spec/cli/errors.md#the-depth-view-step).
 
 Made by the command line: For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch. A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.
 
@@ -160,8 +159,10 @@ Sentence: `PATH is not registered`
 
 Steps:
 
-- With a nearest registration, print `nearest registered path: ` and `details.nearest_registered_path` as a TARGET.
-- `to register it: varve register PATH`
+- With `details.folder_path`, for a Bucket path typed without its final slash, `to name the folder: ` and the command as typed with that slash, and no other step. [Rules](../../api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).
+- For `show` alone, of a Bucket path typed without its final slash and no `details.folder_path`, as where an object has the folder's name, when the path with that slash is a manual registration (`getPath`), first `to show the registered folder: varve show TARGET`, TARGET that path
+- Otherwise, with a nearest registration, print `nearest registered path: ` and `details.nearest_registered_path` as a TARGET.
+- Otherwise `to register it: varve register PATH`, but on a read-only server, which registers nothing
 - For `show` alone, when the nearest registration has effective tags, show the inherited tags after the steps. [Rules](../../api/v1/spec/cli/errors-paths.md#inherited-tags-after-an-unregistered-path).
 
 ## [INVENTORY_NOT_FOUND](../../api/v1/cli/errors/INVENTORY_NOT_FOUND.yaml)
@@ -341,7 +342,8 @@ Steps:
 - For `ls`, `du` or `summary` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).
 - Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).
 - For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-named-inventory-step).
-- for `du`, `summary` or a grouped `find` with reason `multi_name_limit`, print no step: the listing is readable
+- for `du` or `summary` with reason `multi_name_limit`, print no step: the listing is readable
+- For the inventory in use with reason `index_limit`: `to use none: varve storage edit SLUG --no-inventory`
 - For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`
 - For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`
 - For an unreadable inventory in use: `to read it again: put its listing back where it was`. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).
@@ -361,6 +363,11 @@ Steps:
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
 Sentence: the message
+
+Steps:
+
+- For `inventory count` refused with the reason `registrations` or `inventory`, which stored nothing: `to count again: varve inventory count STORAGE`, STORAGE the storage slug
+- On a read-only server, which counts nothing, no step
 
 ## [STORAGE_NOT_LISTABLE](../../api/v1/cli/errors/STORAGE_NOT_LISTABLE.yaml)
 
@@ -384,7 +391,7 @@ Steps:
 
 - With --require-full, show how to keep the part of the path that Varve could read. [Rules](../../api/v1/spec/cli/errors.md#the-lower-bound-step).
 
-## [FILE_PATTERNS_TIME_LIMIT](../../api/v1/cli/errors/FILE_PATTERNS_TIME_LIMIT.yaml)
+## [LAYOUTS_TIME_LIMIT](../../api/v1/cli/errors/LAYOUTS_TIME_LIMIT.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
@@ -395,7 +402,7 @@ Steps:
 - `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
 - Show how to summarize one folder under the original target. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-smaller-summary-step).
 
-## [FILE_PATTERNS_ROW_LIMIT](../../api/v1/cli/errors/FILE_PATTERNS_ROW_LIMIT.yaml)
+## [LAYOUTS_ROW_LIMIT](../../api/v1/cli/errors/LAYOUTS_ROW_LIMIT.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
@@ -404,14 +411,52 @@ Sentence: Report the entry limit and, for a live summary, how much Varve counted
 Steps:
 
 - for a live summary, give only `to take an inventory: varve inventory create SLUG`
+- With a `reason`, a Bucket path not read on request, give the steps of [the large path steps](../../api/v1/spec/cli/errors-inventories.md#the-large-path-steps) alone
 - For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
-- For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `FILE_PATTERNS_TIME_LIMIT`.
+- For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `LAYOUTS_TIME_LIMIT`.
+
+## [USAGE_FILE_LIMIT](../../api/v1/cli/errors/USAGE_FILE_LIMIT.yaml)
+
+Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
+
+Sentence: Say that the target holds more files than a request reads, and why its stored figures do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-usage-file-limit-sentence).
+
+Steps:
+
+- For `figures_not_counted`: `to count them: varve inventory count STORAGE`, STORAGE the storage slug
+- For `needs_files`: `to see what its stored figures hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory count STORAGE` instead
+- For `not_registered`: `to size it: varve inventory count STORAGE`, STORAGE the storage slug: a count registers every folder this large
+- For `many_folders`, the steps that answer, in this order: one level, `varve du TARGET --depth 1`, where `du` asked for more than its table of one level and that table answers; the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and else the totals alone, `varve du TARGET --depth 0`. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-folder-limit-sentence)
+- On a read-only server, which counts nothing, no step that runs varve inventory count
+- For a `reason` the command does not know, the server's message and no step
+
+## [SORT_ROW_LIMIT](../../api/v1/cli/errors/SORT_ROW_LIMIT.yaml)
+
+Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
+
+Sentence: Say that TARGET has too many entries to sort by anything but name, or holds too many objects to size them for a sort. [Rules](../../api/v1/spec/cli/commands/ls.md#sort-a-large-bucket-level).
+
+Steps:
+
+- `to list it by name: varve ls TARGET`, TARGET as it was typed
+- For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to count its stored figures: varve inventory count STORAGE` where its stored figures are not counted and the server writes
+
+## [REGISTRATION_LIMIT](../../api/v1/cli/errors/REGISTRATION_LIMIT.yaml)
+
+Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
+
+Sentence: the message
+
+Steps:
+
+- when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory count STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, --layout-counts as it was given after it, STORAGE as it was typed and N twice `register_min_objects`
+- then always: `to allow more automatic registrations: varve inventory count STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, --layout-counts as it was given after it, and L twice `register_limit`
 
 ## [CANCELED](../../api/v1/cli/errors/CANCELED.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: `canceled`
+Sentence: `canceled`, or, where the command's own time limit ended the call, what stopped and at which limit. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-time-limit-sentence).
 
 ## [INTERNAL](../../api/v1/cli/errors/INTERNAL.yaml)
 

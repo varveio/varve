@@ -66,7 +66,7 @@ func TestFoldedFieldCardinalityIsPerSuffix(t *testing.T) {
 	for _, line := range []string{
 		"         24        24 B  per suffix: {name · 6 values}/part-{10,11}{.bam,.bam.bai}\n",
 		"\n                in the .bam files:\n",
-		"\n                {10,11}            number  2 values, every one of 10..11 · 6 files each\n",
+		"\n                {10,11}            number  2 values, 10..11, none missing · 6 files each\n",
 	} {
 		if !strings.Contains(out.String(), line) {
 			t.Fatalf("missing %q in %s", line, out.String())
@@ -109,7 +109,7 @@ func TestFieldProfile(t *testing.T) {
 	if err := WriteTable(&out, s, "chrom", "fixture", TableOptions{Fields: true}); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"  chrom{11,20}-run{01,02}.csv\n", "\n                {11,20}  number  2 values, 11..20, not every one · commonest 20 (2 files), 11 (1 file)\n"} {
+	for _, line := range []string{"  chrom{11,20}-run{01,02}.csv\n", "\n                {11,20}  number  2 values, 11..20, 8 missing · commonest 20 (2 files), 11 (1 file)\n"} {
 		if !strings.Contains(out.String(), line) {
 			t.Fatalf("missing %q in %s", line, out.String())
 		}
@@ -151,10 +151,10 @@ func TestFieldLinesOfARegularLayout(t *testing.T) {
 
 	at := slices.Index(lines, "     24,192    23.6 KiB  logs/{2024,2025,2026}/{01..12}/{01..28}/app-{00..23}.log.gz")
 	want := []string{
-		"                {2024,2025,2026}  year    3 values, every one of 2024..2026 · 8,064 files each",
-		"                {01..12}          number  12 values, every one of 01..12 · 2,016 files each",
-		"                {01..28}          number  28 values, every one of 01..28 · 864 files each",
-		"                {00..23}          number  24 values, every one of 00..23 · 1,008 files each",
+		"                {2024,2025,2026}  year    3 values, 2024..2026, none missing · 8,064 files each",
+		"                {01..12}          number  12 values, 01..12, none missing · 2,016 files each",
+		"                {01..28}          number  28 values, 01..28, none missing · 864 files each",
+		"                {00..23}          number  24 values, 00..23, none missing · 1,008 files each",
 	}
 	if at < 0 || len(lines) < at+5 || !slices.Equal(lines[at+1:at+5], want) {
 		t.Fatalf("want the row and under it:\n%s\nin:\n%s", strings.Join(want, "\n"), strings.Join(lines, "\n"))
@@ -691,5 +691,29 @@ func TestAbstainingLayoutsExplainSharedLetters(t *testing.T) {
 	const want = "  A shared letter means the two fields have the same spelling on every path in that row."
 	if !slices.Contains(strings.Split(out.String(), "\n"), want) {
 		t.Errorf("abstaining layout report lacks the shared-letter legend:\n%s", out.String())
+	}
+}
+
+// A field line says of the whole numbers its range misses none, how many
+// where that is known, some where it is not, or that they were not
+// checked; and nothing of a range of no status.
+func TestFieldLineSaysWhatIsMissing(t *testing.T) {
+	missing := func(n int64) *int64 { return &n }
+	for _, c := range []struct {
+		st   FieldStatistics
+		want string
+	}{
+		{FieldStatistics{Distinct: 40, Range: "complete", Missing: missing(0)}, "40 values, 0000..0039, none missing"},
+		{FieldStatistics{Distinct: 6, Range: "incomplete", Missing: missing(7)}, "6 values, 0000..0039, 7 missing"},
+		{FieldStatistics{MoreThan: 256, Range: "incomplete", Missing: missing(12_345)}, "more than 256 values, 0000..0039, 12,345 missing"},
+		{FieldStatistics{MoreThan: 256, Range: "incomplete"}, "more than 256 values, 0000..0039, some missing"},
+		{FieldStatistics{MoreThan: 256, Range: "unchecked"}, "more than 256 values, 0000..0039, not checked for gaps"},
+		{FieldStatistics{Distinct: 3}, "3 values, 0000..0039"},
+	} {
+		st := c.st
+		detail, _ := fieldDetail(Evidence{Statistics: &st, Complete: true, Min: "0000", Max: "0039"}, 0)
+		if detail != c.want {
+			t.Errorf("%+v: %q, want %q", c.st, detail, c.want)
+		}
 	}
 }

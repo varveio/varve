@@ -74,18 +74,18 @@ export const maxShapedBody = 1048576;
 export const v1Routes = [
   { method: "GET", pattern: "/storage", optional: ["kind", "limit", "cursor"] },
   { method: "GET", pattern: "/storage/{storage}" },
-  { method: "GET", pattern: "/storage/{storage}/path", required: ["path"] },
-  { method: "GET", pattern: "/storage/{storage}/paths", optional: ["under_path", "nearest_descendants", "limit", "cursor"] },
-  { method: "GET", pattern: "/storage/{storage}/entries", optional: ["path", "source", "sort", "direction", "max_duration_seconds", "limit", "cursor"] },
+  { method: "GET", pattern: "/storage/{storage}/path", required: ["path"], optional: ["include_automatic"] },
+  { method: "GET", pattern: "/storage/{storage}/paths", optional: ["under_path", "nearest_descendants", "include_automatic", "limit", "cursor"] },
+  { method: "GET", pattern: "/storage/{storage}/entries", optional: ["path", "source", "sort", "direction", "max_duration_seconds", "limit", "cursor", "include_automatic"] },
   {
     method: "GET",
     pattern: "/storage/{storage}/usage",
-    optional: ["path", "sort", "include", "query", "resolution"],
+    optional: ["path", "depth", "sort", "include", "query", "resolution"],
     repeated: ["include"],
     queryValue: usageQueryValueAdmitted,
     emptyBody: true,
   },
-  { method: "GET", pattern: "/storage/{storage}/file-patterns", optional: ["path"] },
+  { method: "GET", pattern: "/storage/{storage}/layouts", optional: ["path", "read_large"], queryValue: layoutsQueryValueAdmitted },
   { method: "GET", pattern: "/record" },
   { method: "GET", pattern: "/machines", optional: ["limit", "cursor"] },
   { method: "GET", pattern: "/machines/{machine}" },
@@ -102,7 +102,7 @@ export const v1Routes = [
   {
     method: "GET",
     pattern: "/paths",
-    optional: ["storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"],
+    optional: ["storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "include_automatic", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"],
     repeated: ["storage_ids", "include", "item_attributes", "group_by", "group_attributes"],
     emptyBody: true,
   },
@@ -304,6 +304,12 @@ const usageParts = [
   "panel_path", "unfiltered", "timeline", "ages", "size_bands", "types", "largest_files",
   "largest_one_percent_size_bytes", "median_bytes", "described", "inspection", "tags", "hints", "kinds", "space",
 ];
+
+/** layoutsQueryValueAdmitted admits read_large as the boolean it is. */
+function layoutsQueryValueAdmitted(key, escaped) {
+  const value = queryBytes(escaped).toString("utf8");
+  return key !== "read_large" || value === "true" || value === "false";
+}
 
 function usageQueryValueAdmitted(key, escaped) {
   const allowed = usageQueryEnums.get(key);

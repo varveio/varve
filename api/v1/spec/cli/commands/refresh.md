@@ -20,7 +20,7 @@ Without --require-full, a read that left something out publishes what it read: t
 With --require-full, such a read is `INCOMPLETE_COVERAGE`, exit 1, and nothing is written.
 A read that left out something the inventory cannot record is `INCOMPLETE_COVERAGE`, exit 1, with the flag or without it.
 
-With no inventory in use, with an imported one or one a live read cannot be written into, and for a file, a key that does not end in `/`, or a folder that is not there, the answer is `PATH_NOT_REGISTERED` with its steps, as for any path that is not registered.
+With no inventory in use, with an imported one or one a live read cannot be written into, and for a file, a key that does not end in `/` and is not [read as its key prefix](../targets-forms.md#a-bucket-path-without-its-final-slash), or a folder that is not there, the answer is `PATH_NOT_REGISTERED` with its steps, as for any path that is not registered.
 See [*A folder that is not registered* in `refreshPath`](../../api/refreshPath-unregistered-folder.md#a-folder-that-is-not-registered) for the operation’s checks.
 
 ## Refresh a registered path
@@ -156,4 +156,4 @@ Print `N registered path(s) under it kept what they had`. Use `unchanged_count` 
 ## The root receipt
 
 For a 202 answer, print the inventory line as [`inventory create`](inventory-create.md) does.
-If the inventory was put in use, print `Refreshed slug:` after it.
+If the inventory was put in use, print `Refreshed slug:` after it, and for a Bucket the [count note](inventory-create.md#count-note).

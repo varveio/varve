@@ -1,6 +1,6 @@
 type: object
 description: The answer to a `PathQuery`.
-required: [items, total, next_cursor]
+required: [items, total, omitted_automatic_count, next_cursor]
 properties:
   items:
     type: array
@@ -12,6 +12,19 @@ properties:
     format: int64
     minimum: 0
     description: How many paths match, on every page together.
+  omitted_automatic_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many automatic registrations (`Path.registration_method`)
+      the filter matches and leaves out, as every filter does unless
+      its `include_automatic` is true or its `query` reads
+      `registration_method` or `automatic`; 0 when it lists them. The same on every page. `total`, and the
+      `path_count` of `groups` and `summary`, count none of them; the
+      figures of `groups` and `summary` take each as a folder that is
+      not registered and count its objects as before it was registered
+      (*Automatic registrations* in spec/api/wire-rules.md).
   next_cursor:
     type: string
     nullable: true
@@ -39,6 +52,7 @@ properties:
 example:
   items: []
   total: 2
+  omitted_automatic_count: 0
   next_cursor: null
   groups:
     retention:
@@ -63,6 +77,8 @@ example:
           cost_unknown_count: 1
           last_modified_at: '2026-11-24T22:15:03.000000000Z'
           unobserved_count: 0
+          uncounted_count: 0
+          counted_above_count: 0
           truncated_count: 0
           oldest_observed_at: '2026-11-25T16:48:41.192735911Z'
           newest_observed_at: '2026-11-25T16:48:41.192735911Z'
@@ -79,6 +95,8 @@ example:
           cost_unknown_count: 1
           last_modified_at: '2026-11-20T09:12:44.000000000Z'
           unobserved_count: 0
+          uncounted_count: 0
+          counted_above_count: 0
           truncated_count: 0
           oldest_observed_at: '2026-11-25T16:48:43.007311250Z'
           newest_observed_at: '2026-11-25T16:48:43.007311250Z'

@@ -40,7 +40,7 @@ In JSON, a command that waited prints its operation's answer with each inventory
 With `--all`, the CLI joins the pages into one body of the page's shape.
 In `items` it puts every page's items in the order the pages answered.
 It sets `next_cursor` to null.
-It takes every other member from the last page, subject to the two members below.
+It takes every other member from the last page, subject to the members below.
 
 ### Join listing information and warnings
 
@@ -50,6 +50,8 @@ The CLI takes `listing` from the last page. If any page has `truncated` coverage
 It keeps the last page's `unread_entries_only` only if every truncated page supplied that member.
 The CLI omits the member if the last page has `full` coverage or any truncated page omitted it.
 When the joined listing has `truncated` coverage without that member, the CLI [marks aggregate figures as lower bounds](output-human.md#lower-bounds) in `table` and `wide` output.
+
+An `ls` walk of more than one page from an inventory whose last page has a null `total` sets the joined `total` to the count of its `items`: the pages together are the level of one inventory version, each entry once ([`listEntries`](../api/listEntries.md#how-a-page-of-a-buckets-inventory-is-sized)).
 
 The joined `warnings` has one entry for each `code` any page gave, in the order the codes first appeared.
 Its `count` sums that code's counts, except for `unread_entries`.

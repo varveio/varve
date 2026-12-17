@@ -31,6 +31,7 @@ varve paths [TARGET]
 | `--add-field NAMES` | Print these columns as well, after the others. Repeatable. |
 | `--all` | Print every row. |
 | `--fields NAMES` | Print these columns and no others, in this order. |
+| `--include-automatic` | Also the folders an inventory count registered automatically. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--nearest` | Only the first registered path on each branch below TARGET. |
 | `--reverse` | Reverse the sort order. |
@@ -55,7 +56,7 @@ varve paths [TARGET]
 ## Operation
 
 - without --nearest: [`queryPathsGet`](../api.md#querypathsget) or [`queryPaths`](../api.md#querypaths) as for `find`, as `find TARGET` with no filter
-- with --nearest: [`listPaths`](../api.md#listpaths) with `under_path` the target's path and `nearest_descendants=true`: the first registered path on each branch below the folder
+- with --nearest: [`listPaths`](../api.md#listpaths) with `under_path` the target's path and `nearest_descendants=true`: the first registered path on each branch below the folder, past the automatic registrations unless --include-automatic
 
 - `TARGET`: Limits the list to registered paths within the selected scope.
 - `--nearest`: Lists the first registered path on each branch below the target.

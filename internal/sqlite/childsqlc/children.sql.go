@@ -86,7 +86,8 @@ SELECT
   observation_inventory_id,
   observation_run,
   version_inventory_id,
-  version_manifest_sha256
+  version_manifest_sha256,
+  registration_method
 FROM paths
 WHERE storage_pk = ?1
   AND path IN (SELECT value FROM json_each(?2))
@@ -127,6 +128,7 @@ type ListRegistrationsForPathsRow struct {
 	ObservationRun           interface{}   `db:"observation_run"`
 	VersionInventoryID       interface{}   `db:"version_inventory_id"`
 	VersionManifestSha256    interface{}   `db:"version_manifest_sha256"`
+	RegistrationMethod       string        `db:"registration_method"`
 }
 
 func (q *Queries) ListRegistrationsForPaths(ctx context.Context, arg ListRegistrationsForPathsParams) ([]ListRegistrationsForPathsRow, error) {
@@ -167,6 +169,7 @@ func (q *Queries) ListRegistrationsForPaths(ctx context.Context, arg ListRegistr
 			&i.ObservationRun,
 			&i.VersionInventoryID,
 			&i.VersionManifestSha256,
+			&i.RegistrationMethod,
 		); err != nil {
 			return nil, err
 		}

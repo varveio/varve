@@ -142,10 +142,17 @@ func (counts *modifiedCounts) merge(other *modifiedCounts) {
 //	WHERE age_days >= 0
 //	GROUP BY label;
 func (counts *modifiedCounts) timeline(reference time.Time, filter Filter, requested Resolution) Timeline {
+	return counts.timelineFrom(reference, filter, requested, ResolutionHour)
+}
+
+// timelineFrom is timeline with an automatic resolution no finer than
+// finest: counts of whole months alone, placed on the first day of each,
+// give the bins of a month or coarser exactly and of nothing finer.
+func (counts *modifiedCounts) timelineFrom(reference time.Time, filter Filter, requested, finest Resolution) Timeline {
 	reference = reference.UTC()
 	result := Timeline{Resolution: requested}
 	if requested == ResolutionAuto {
-		result.Resolution = ResolutionDay
+		result.Resolution = max(ResolutionDay, finest)
 	}
 	if counts.dated.Objects == 0 {
 		return result
@@ -170,7 +177,7 @@ func (counts *modifiedCounts) timeline(reference time.Time, filter Filter, reque
 		first = last
 	}
 	if requested == ResolutionAuto {
-		result.Resolution, first = counts.autoWindow(reference, first, last, hourFloor, from == nil)
+		result.Resolution, first = counts.autoWindow(reference, first, last, hourFloor, from == nil, finest)
 	}
 
 	// Hours exist only for the last hourSlots; a window that ends before them
@@ -242,12 +249,12 @@ func tailOffset(measures []Measure, beyond, tail int64) int {
 // most autoBins bins, and where its bins start. With trim it measures without
 // the oldest one in tailDivisor objects, then takes back every object that still
 // fits those bins.
-func (counts *modifiedCounts) autoWindow(reference, first, last, hourFloor time.Time, trim bool) (Resolution, time.Time) {
+func (counts *modifiedCounts) autoWindow(reference, first, last, hourFloor time.Time, trim bool, finest Resolution) (Resolution, time.Time) {
 	if !trim {
-		return autoResolution(first, last, hourFloor), first
+		return autoResolution(first, last, hourFloor, finest), first
 	}
 
-	resolution := autoResolution(counts.oldest(reference, true), last, hourFloor)
+	resolution := autoResolution(counts.oldest(reference, true), last, hourFloor, finest)
 	limit := binStep(binStart(last, resolution), resolution, 1-autoBins)
 	if resolution == ResolutionHour && limit.Before(hourFloor) {
 		limit = hourFloor
@@ -278,10 +285,11 @@ func (counts *modifiedCounts) oldestSince(reference, since time.Time, hourly boo
 	return since
 }
 
-// autoResolution returns the finest resolution that shows first through last in
-// at most autoBins bins. Hours qualify only within the hourly counts.
-func autoResolution(first, last, hourFloor time.Time) Resolution {
-	for resolution := ResolutionHour; resolution < ResolutionYear; resolution++ {
+// autoResolution returns the finest resolution, no finer than finest, that
+// shows first through last in at most autoBins bins. Hours qualify only
+// within the hourly counts.
+func autoResolution(first, last, hourFloor time.Time, finest Resolution) Resolution {
+	for resolution := max(ResolutionHour, finest); resolution < ResolutionYear; resolution++ {
 		if resolution == ResolutionHour && first.Before(hourFloor) {
 			continue
 		}

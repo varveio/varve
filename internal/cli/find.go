@@ -18,6 +18,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/pathquery"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
@@ -41,13 +42,15 @@ type findFlags struct {
 	modifiedSince   string
 	modifiedUntil   string
 	includeVarve    bool
-	queryText       string
-	sort            string
-	reverse         bool
-	groupBy         []string
-	groupSort       string
-	groupLimit      string
-	paging          pageFlags
+	// includeAutomatic lists the automatic registrations too.
+	includeAutomatic bool
+	queryText        string
+	sort             string
+	reverse          bool
+	groupBy          []string
+	groupSort        string
+	groupLimit       string
+	paging           pageFlags
 }
 
 func (f *findFlags) add(command *cobra.Command, groups bool) {
@@ -66,6 +69,7 @@ func (f *findFlags) add(command *cobra.Command, groups bool) {
 	stringFlag(command, &f.modifiedSince, "modified-since", "", formTime, "Only paths with a file modified at or after TIME")
 	stringFlag(command, &f.modifiedUntil, "modified-before", "", formTime, "Only paths with no file modified at or after TIME")
 	command.Flags().BoolVar(&f.includeVarve, "include-varve", false, "Also the folders Varve registers for itself")
+	command.Flags().BoolVar(&f.includeAutomatic, "include-automatic", false, "Also the folders an inventory count registered automatically")
 	stringFlag(command, &f.queryText, "query", "q", "QUERY", "Only paths that meet a query: env:prod @exit-code:137,143 size:>1GiB")
 	stringFlag(command, &f.sort, "sort", "", "FIELD", "Order by: path, size, file_size, on_disk, files, modified, registered, refreshed, a tag KEY or @KEY")
 	command.Flags().BoolVar(&f.reverse, "reverse", false, "The other way round")
@@ -99,6 +103,9 @@ func (f *findFlags) query(now time.Time, words ...string) apiv1.PathQuery {
 	if f.includeVarve {
 		include := true
 		filter.IncludeVarve = &include
+	}
+	if f.includeAutomatic {
+		filter.IncludeAutomatic = new(true)
 	}
 
 	query := apiv1.PathQuery{Filter: &filter, Limit: f.paging.limitValue()}
@@ -414,6 +421,7 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 		}
 
 		var groups map[string]apiv1.PathGroup
+		var omitted int64
 		var rows []pathRow
 		result, err := readEachPage(all, func(cursor *string) ([]byte, error) {
 			query.Cursor = cursor
@@ -421,7 +429,7 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			if err != nil {
 				return nil, err
 			}
-			groups = answer.Groups
+			groups, omitted = answer.Groups, answer.OmittedAutomaticCount
 			return body, nil
 		}, func(items []apiv1.PathQueryItem, answered pageInfo) error {
 			pageRows := make([]pathRow, len(items))
@@ -441,18 +449,27 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			if a.format == formatJSON {
 				return writeJSON(out, result.body)
 			}
-			if err := s.writeGroups(ctx, out, *query.GroupBy, groups); err != nil {
+			if err := s.writeGroups(ctx, out, *query.Filter, *query.GroupBy, groups); err != nil {
 				return err
 			}
-			return s.noteGroupsMeasuredAfter(ctx, *query.Filter, groups)
+			if err := s.noteGroupsMeasuredAfter(ctx, *query.Filter, groups); err != nil {
+				return err
+			}
+			a.noteOmittedAutomatic(command, omitted)
+			return nil
 		}
 
 		if len(rows) == 0 && a.format != formatJSON && !stream.streaming {
 			if view.folder && a.format != formatTSV {
 				s.noteNoneUnder(ctx, *typed, s.target, "no registered paths at or under ")
+				a.noteOmittedAutomatic(command, omitted)
 				return nil
 			}
-			return writeNoRow(s, out, columns)
+			if err := writeNoRow(s, out, columns); err != nil {
+				return err
+			}
+			a.noteOmittedAutomatic(command, omitted)
+			return nil
 		}
 
 		list := figuresOfRows(rows, func(r pathRow) string { return r.storageID })
@@ -464,9 +481,22 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 		list.note(a, command)
 		s.notePathRows(list, stream.columns, rows)
 		noteUntyped(a, command, rows, target)
+		a.noteOmittedAutomatic(command, omitted)
 
 		return nil
 	})
+}
+
+// noteOmittedAutomatic says how many automatic registrations the answer
+// left out, and how to list them.
+func (a *app) noteOmittedAutomatic(command *cobra.Command, omitted int64) {
+	switch omitted {
+	case 0:
+	case 1:
+		a.note(command, "1 automatic registration is hidden; --include-automatic lists it")
+	default:
+		a.note(command, FormatCount(omitted)+" automatic registrations are hidden; --include-automatic lists them")
+	}
 }
 
 func matchFields(match *apiv1.PathMatch) string {
@@ -538,7 +568,7 @@ type groupRow struct {
 }
 
 // writeGroups prints the groups in the order of group_by, and their notes.
-func (s *session) writeGroups(ctx context.Context, writer io.Writer, keys []string, groups map[string]apiv1.PathGroup) error {
+func (s *session) writeGroups(ctx context.Context, writer io.Writer, filter apiv1.PathFilter, keys []string, groups map[string]apiv1.PathGroup) error {
 	var hasCost bool
 	now := s.app.now()
 	var rows []groupRow
@@ -680,7 +710,9 @@ func (s *session) writeGroups(ctx context.Context, writer io.Writer, keys []stri
 		if group.Overlaps {
 			s.app.note(s.command, "the values of "+key+" overlap: a file may be counted under two of them")
 		}
-		s.noteGroupUnobserved(key, group)
+		if err := s.noteGroupUnobserved(ctx, filter, key, group); err != nil {
+			return err
+		}
 		mixed = mixed || group.Basis == apiv1.PathGroupBasisMixed
 	}
 	if mixed {
@@ -769,23 +801,298 @@ func (s *session) noteGroupCut(key string, group apiv1.PathGroup) {
 	writeMessage(s.command.ErrOrStderr(), "note", sentence, nil)
 }
 
-// noteGroupUnobserved writes the note of the paths of a key's printed
-// values that were never refreshed: counted in PATHS, and not in FILES or
-// SIZE.
-func (s *session) noteGroupUnobserved(key string, group apiv1.PathGroup) {
-	var unobserved int64
+// noteGroupUnobserved writes the notes of the paths of a key's printed
+// values that add no figure of their own, counted in PATHS, each with the
+// step that gives them one where a step does (figuresStep), but on a
+// read-only server: those never refreshed (unobserved_count), not in
+// FILES or SIZE; those of a Bucket with no stored figures whose files no
+// path adds (uncounted_count), and those whose files the registered path
+// above them adds (counted_above_count).
+func (s *session) noteGroupUnobserved(ctx context.Context, filter apiv1.PathFilter, key string, group apiv1.PathGroup) error {
+	var unobserved, uncounted, above int64
 	for _, value := range group.Values {
 		unobserved += value.UnobservedCount
+		uncounted += value.UncountedCount
+		above += value.CountedAboveCount
+	}
+	if unobserved+uncounted+above == 0 || s.app.format == formatTSV || s.app.format == formatJSON {
+		return nil
 	}
 
-	switch unobserved {
-	case 0:
-		return
-	case 1:
-		s.app.note(s.command, key+": 1 path was never refreshed and is not in FILES or SIZE")
-	default:
-		s.app.note(s.command, key+": "+costGroupedDigits(unobserved)+" paths were never refreshed and are not in FILES or SIZE")
+	readOnly := s.serverReadOnly(ctx)
+	var buckets, partition []apiv1.StorageID
+	for _, storage := range group.Storages {
+		if !strings.HasPrefix(string(storage.StorageID), string(extid.Bucket)+"_") {
+			continue
+		}
+		buckets = append(buckets, storage.StorageID)
+		if storage.Basis == apiv1.PathGroupStorageBasisPartition {
+			partition = append(partition, storage.StorageID)
+		}
 	}
+
+	if unobserved > 0 {
+		var steps []step
+		listedNothing := false
+		if !readOnly {
+			found, err := s.unfiguredPath(ctx, filter, buckets)
+			if err != nil {
+				return err
+			}
+			if found != nil {
+				if measure, ok := s.figuresStep(ctx, found.storage, found.target, unobserved > 1, false, true); ok {
+					steps = append(steps, measure)
+				}
+				listedNothing = found.storage.InventoryID != nil && !found.storage.LiveListing
+			}
+		}
+		sentence := key + ": 1 path was never refreshed and is not in FILES or SIZE"
+		if unobserved > 1 {
+			sentence = key + ": " + costGroupedDigits(unobserved) + " paths were never refreshed and are not in FILES or SIZE"
+		}
+		if listedNothing {
+			sentence = key + ": 1 path was registered after the inventory in use, which lists nothing there, and is not in FILES or SIZE"
+			if unobserved > 1 {
+				sentence = key + ": " + costGroupedDigits(unobserved) + " paths were registered after the inventory in use, which lists nothing there, and are not in FILES or SIZE"
+			}
+		}
+		s.app.note(s.command, sentence, steps...)
+	}
+	if uncounted+above == 0 {
+		return nil
+	}
+
+	var steps []step
+	if !readOnly {
+		var err error
+		if steps, err = s.uncountedSteps(ctx, filter, partition, uncounted+above > 1); err != nil {
+			return err
+		}
+	}
+	if uncounted > 0 {
+		sentence := key + ": 1 path has no figures yet and is not in FILES or SIZE"
+		if uncounted > 1 {
+			sentence = key + ": " + costGroupedDigits(uncounted) + " paths have no figures yet and are not in FILES or SIZE"
+		}
+		s.app.note(s.command, sentence, steps...)
+	}
+	if above > 0 {
+		sentence := key + ": 1 path has no figures of its own yet; its files are in FILES and SIZE under the registered path above it"
+		if above > 1 {
+			sentence = key + ": " + costGroupedDigits(above) + " paths have no figures of their own yet; their files are in FILES and SIZE under the registered paths above them"
+		}
+		s.app.note(s.command, sentence, steps...)
+	}
+	return nil
+}
+
+// uncountedSteps are the steps of the notes of uncounted_count and
+// counted_above_count, one for each Bucket of buckets in turn where one
+// command gives its paths figures (figuresStep): the count of a Bucket
+// none of whose stored figures are counted, where no path the filter
+// matches may be one the count leaves with no figure (countLeavesOut). A
+// path with no stored figures of its own in a Bucket whose figures are
+// counted gets none: whether a count or a refresh gives it figures
+// depends on what the listing holds there, which no step reads.
+func (s *session) uncountedSteps(ctx context.Context, filter apiv1.PathFilter, buckets []apiv1.StorageID, several bool) ([]step, error) {
+	var steps []step
+	for _, id := range buckets {
+		uncounted, err := s.bucketUncounted(ctx, id, filter.IncludeAutomatic)
+		if err != nil {
+			return nil, err
+		}
+		if !uncounted {
+			continue
+		}
+		storage, err := s.getStorage(ctx, string(id))
+		if err != nil {
+			return nil, err
+		}
+		leftOut, err := s.countLeavesOut(ctx, filter, *storage)
+		if err != nil {
+			return nil, err
+		}
+		if measure, ok := s.figuresStep(ctx, *storage, "", several, true, leftOut); ok {
+			steps = append(steps, measure)
+		}
+	}
+	return steps, nil
+}
+
+// bucketUncounted reports whether none of the stored figures of the
+// Bucket id are counted for the inventory in use and the paths registered
+// now (storage.FiguresStepFor, uncounted): the summary of its paths, the
+// automatic registrations among them as includeAutomatic says, has no
+// file count and counts some in uncounted_count. It reads the record
+// alone.
+func (s *session) bucketUncounted(ctx context.Context, id apiv1.StorageID, includeAutomatic *bool) (bool, error) {
+	ids := []apiv1.StorageID{id}
+	include := []apiv1.PathQueryInclude{apiv1.PathQueryIncludeSummary}
+	whole, _, err := s.queryPaths(ctx, apiv1.PathQuery{Filter: &apiv1.PathFilter{StorageIds: &ids, IncludeAutomatic: includeAutomatic}, Include: &include})
+	if err != nil {
+		return false, err
+	}
+	return whole.Summary != nil && whole.Summary.FileCount == nil && whole.Summary.UncountedCount > 0, nil
+}
+
+// countLeavesOut reports whether a path of the Bucket of that filter matches
+// may have no figure after a count (storage.FiguresStepFor, unlisted):
+// one registered after the listing of the inventory in use ended and
+// never refreshed, of which the listing may hold nothing, and one
+// refreshed after the listing ended, whose newer observation the count
+// keeps. It reads one path of the record, and no listing; a listing whose
+// end is not known may leave out any path.
+func (s *session) countLeavesOut(ctx context.Context, filter apiv1.PathFilter, of apiv1.Storage) (bool, error) {
+	listed, ok, err := s.inventoryListedAt(ctx, of)
+	if err != nil || !ok {
+		return true, err
+	}
+	if filter.UnderPath != nil && filter.StorageIds != nil && !slices.Contains(*filter.StorageIds, of.ID) {
+		return false, nil
+	}
+
+	// A Timestamp has nanosecond precision, so the first instant after
+	// listed is a nanosecond later.
+	after := listed.Add(time.Nanosecond)
+	text := "(" + timeTerm("registered", ">=", after) + " refresh:never) OR " + timeTerm("refreshed", ">=", after)
+	if filter.Query != nil {
+		text = pathquery.And(*filter.Query, text)
+	}
+	ids := []apiv1.StorageID{of.ID}
+	candidates := filter
+	candidates.StorageIds = &ids
+	candidates.Query = &text
+	limit := 1
+	answer, _, err := s.queryPaths(ctx, apiv1.PathQuery{Filter: &candidates, Limit: &limit})
+	if err != nil {
+		return true, err
+	}
+	return len(answer.Items) > 0, nil
+}
+
+// unfiguredCandidates is how many paths never refreshed unfiguredPath
+// reads of each Bucket.
+const unfiguredCandidates = 10
+
+// unfigured is a registered path that a grouped answer gives no figure:
+// its storage, its path and its target.
+type unfigured struct {
+	storage apiv1.Storage
+	path    string
+	target  string
+}
+
+// unfiguredPath is the first path, in path order, of a Bucket of buckets
+// that filter matches and the summary of the paths at or under it counts
+// in unobserved_count: one never refreshed, and, where the Bucket has an
+// inventory in use, registered after its listing ended, which lists
+// nothing there. The root is passed over: no refresh measures it. It is
+// nil where none of the first few of each Bucket is one.
+func (s *session) unfiguredPath(ctx context.Context, filter apiv1.PathFilter, buckets []apiv1.StorageID) (*unfigured, error) {
+	for _, id := range buckets {
+		if filter.UnderPath != nil && filter.StorageIds != nil && !slices.Contains(*filter.StorageIds, id) {
+			continue
+		}
+		storage, err := s.getStorage(ctx, string(id))
+		if err != nil {
+			return nil, err
+		}
+		text := "refresh:never"
+		if storage.InventoryID != nil {
+			listed, ok, err := s.inventoryListedAt(ctx, *storage)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+			// A Timestamp has nanosecond precision, so the first instant
+			// after listed is a nanosecond later.
+			text = pathquery.And(timeTerm("registered", ">=", listed.Add(time.Nanosecond)), text)
+		}
+
+		candidates := filter
+		ids := []apiv1.StorageID{id}
+		candidates.StorageIds = &ids
+		if filter.Query != nil {
+			text = pathquery.And(*filter.Query, text)
+		}
+		candidates.Query = &text
+		limit, sort := unfiguredCandidates, "path"
+		answer, _, err := s.queryPaths(ctx, apiv1.PathQuery{Filter: &candidates, Limit: &limit, Sort: &sort})
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range answer.Items {
+			path := item.Path
+			if path == "" {
+				// A refresh of the root lists the Bucket anew: a new
+				// inventory, whose figures need a count.
+				continue
+			}
+			one := apiv1.PathFilter{StorageIds: &ids, UnderPath: &path, IncludeAutomatic: filter.IncludeAutomatic}
+			include := []apiv1.PathQueryInclude{apiv1.PathQueryIncludeSummary}
+			summary, _, err := s.queryPaths(ctx, apiv1.PathQuery{Filter: &one, Include: &include})
+			if err != nil {
+				return nil, err
+			}
+			if summary.Summary != nil && summary.Summary.UnobservedCount > 0 {
+				return &unfigured{storage: *storage, path: path, target: s.addressed(ctx, *storage, "").at(path)}, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
+// inventoryKind is what the inventory in use of a Bucket is, read from
+// the record (getInventory).
+func (s *session) inventoryKind(ctx context.Context, of apiv1.Storage) (storage.InventoryKind, error) {
+	if of.InventoryID == nil {
+		return storage.InventoryKindNone, nil
+	}
+	response, err := s.client.GetInventoryWithResponse(ctx, *of.InventoryID)
+	if err != nil {
+		return "", err
+	}
+	if response.JSON200 == nil {
+		return "", unexpected(response.Status())
+	}
+	switch inventory := response.JSON200; {
+	case inventory.Ownership == apiv1.InventoryOwnershipManaged:
+		return storage.InventoryKindManaged, nil
+	case inventory.ScopePrefix != nil:
+		return storage.InventoryKindImportedPrefix, nil
+	}
+	return storage.InventoryKindImportedWhole, nil
+}
+
+// figuresStep is the step that gives a registered path of the Bucket of,
+// with no figure, its figures, by the one operation that does
+// (storage.FiguresStepFor, with uncounted and unlisted): the refresh of
+// target, an unlisted path, or the inventory count of the Bucket. It is
+// false where no one command does, on a read-only server too. several
+// names target the first of the paths. An inventory that cannot be read
+// gives no step.
+func (s *session) figuresStep(ctx context.Context, of apiv1.Storage, target string, several, uncounted, unlisted bool) (step, bool) {
+	if s.serverReadOnly(ctx) {
+		return step{}, false
+	}
+	kind, err := s.inventoryKind(ctx, of)
+	if err != nil {
+		return step{}, false
+	}
+	label := s.storageLabel(ctx, string(of.ID))
+	switch storage.FiguresStepFor(kind, of.LiveListing, false, uncounted, unlisted) {
+	case storage.FiguresStepRefresh:
+		measure := "to measure it"
+		if several {
+			measure = "to measure the first"
+		}
+		return step{measure, commandLine(programName+" refresh", target)}, true
+	case storage.FiguresStepCount:
+		return step{"to count the figures of " + printable(label), commandLine(programName+" inventory count", label)}, true
+	}
+	return step{}, false
 }
 
 func groupCountColumn(header, name string, count func(groupRow) int64) column[groupRow] {

@@ -126,25 +126,33 @@ func TestInventoryNamePageBytes(t *testing.T) {
 			backend.Service = storage.New(backend.Store, storage.Machine{}, storage.Readers{Buckets: fullLevelReader{h.source, h.source}}, nil, nil)
 			full := NewAPIHandler(backend)
 			selected := NewAPIHandler(h.record.backend)
+			// Each service signs its own cursors, so each follows its own and
+			// the pages are compared without them.
 			for _, direction := range []string{"asc", "desc"} {
 				query := url.Values{"direction": {direction}, "sort": {"name"}, "limit": {"2"}}
+				fullQuery, selectedQuery := query, url.Values{"direction": {direction}, "sort": {"name"}, "limit": {"2"}}
 				for {
-					route := "/api/v1/storage/" + id.String() + "/entries?" + query.Encode()
-					before := httptest.NewRecorder()
-					full.ServeHTTP(before, httptest.NewRequest(http.MethodGet, route, nil))
-					after := httptest.NewRecorder()
-					selected.ServeHTTP(after, httptest.NewRequest(http.MethodGet, route, nil))
-					if before.Code != 200 || after.Code != 200 || !bytes.Equal(before.Body.Bytes(), after.Body.Bytes()) {
-						t.Fatalf("%s: full %d %s, selected %d %s", route, before.Code, before.Body, after.Code, after.Body)
+					read := func(handler http.Handler, query url.Values) (*httptest.ResponseRecorder, apiv1.EntryPage) {
+						recorder := httptest.NewRecorder()
+						handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/storage/"+id.String()+"/entries?"+query.Encode(), nil))
+						var page apiv1.EntryPage
+						if err := json.Unmarshal(recorder.Body.Bytes(), &page); err != nil {
+							t.Fatalf("%d %s: %v", recorder.Code, recorder.Body, err)
+						}
+						return recorder, page
 					}
-					var page apiv1.EntryPage
-					if err := json.Unmarshal(after.Body.Bytes(), &page); err != nil {
-						t.Fatal(err)
+					before, fullPage := read(full, fullQuery)
+					after, selectedPage := read(selected, selectedQuery)
+					beforeBody := bytes.Replace(before.Body.Bytes(), []byte(cursorText(fullPage.NextCursor)), nil, 1)
+					afterBody := bytes.Replace(after.Body.Bytes(), []byte(cursorText(selectedPage.NextCursor)), nil, 1)
+					if before.Code != 200 || after.Code != 200 || (fullPage.NextCursor == nil) != (selectedPage.NextCursor == nil) || !bytes.Equal(beforeBody, afterBody) {
+						t.Fatalf("%s: full %d %s, selected %d %s", query.Encode(), before.Code, before.Body, after.Code, after.Body)
 					}
-					if page.NextCursor == nil {
+					if selectedPage.NextCursor == nil {
 						break
 					}
-					query.Set("cursor", *page.NextCursor)
+					fullQuery.Set("cursor", *fullPage.NextCursor)
+					selectedQuery.Set("cursor", *selectedPage.NextCursor)
 				}
 			}
 		})
@@ -200,4 +208,12 @@ func TestInventoryContinuationReusesUnknownRootDevice(t *testing.T) {
 	if firstScans != 1 {
 		t.Errorf("first page performed %d root-device scans, want 1", firstScans)
 	}
+}
+
+// cursorText is a page's next cursor as its body has it, "" for none.
+func cursorText(cursor *string) string {
+	if cursor == nil {
+		return "\x00"
+	}
+	return `"` + *cursor + `"`
 }

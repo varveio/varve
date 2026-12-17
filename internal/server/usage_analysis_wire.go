@@ -32,6 +32,28 @@ type usageEstimates struct {
 	largest **int64
 }
 
+// available splits the parts asked for into those the summary answers and
+// those it leaves out (storage.Summary.Missing), in the order of
+// UsagePart.
+func (asked usageParts) available(summary storage.Summary) (usageParts, []apiv1.UsagePart) {
+	if summary.Missing == 0 && !summary.MissingPanelPath {
+		return asked, nil
+	}
+	answered := usageParts{}
+	var missing []apiv1.UsagePart
+	for _, part := range usagePartOrder {
+		if !asked[part] {
+			continue
+		}
+		if usageEngineParts[part]&summary.Missing != 0 || part == apiv1.UsagePartPanelPath && summary.MissingPanelPath {
+			missing = append(missing, part)
+			continue
+		}
+		answered[part] = true
+	}
+	return answered, missing
+}
+
 // fromDomain is the parts asked for of a usage report read. absolute maps a
 // key of a machine's tree to its absolute path, and is nil for a storage.
 func (asked usageParts) fromDomain(summary storage.Summary, filesystem bool, absolute func(string) string) (apiv1.UsageParts, usageEstimates) {

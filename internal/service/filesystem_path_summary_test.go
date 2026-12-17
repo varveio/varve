@@ -27,7 +27,7 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-func TestFilesystemFilePatternSummary(t *testing.T) {
+func TestFilesystemPathLayouts(t *testing.T) {
 	record := openV1Record(t)
 	disk := record.addFilesystem(t, t.TempDir())
 	dir := func(key string, device uint64) listing.Entry {
@@ -74,9 +74,9 @@ func TestFilesystemFilePatternSummary(t *testing.T) {
 	backend.Service = storage.New(backend.Store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 	client := v1Over(t, backend, record.home).client
 
-	describe := func(t *testing.T, scope string) *apiv1.FilePatternSummary {
+	describe := func(t *testing.T, scope string) *apiv1.PathLayouts {
 		t.Helper()
-		got, err := client.GetFilePatternsWithResponse(t.Context(), disk.ID, &apiv1.GetFilePatternsParams{Path: &scope})
+		got, err := client.GetLayoutsWithResponse(t.Context(), disk.ID, &apiv1.GetLayoutsParams{Path: &scope})
 		if err != nil {
 			t.Fatalf("summary %q: %v", scope, err)
 		}
@@ -114,7 +114,7 @@ func TestFilesystemFilePatternSummary(t *testing.T) {
 			parent.LargestFiles[0].AllocatedBytes == nil || *parent.LargestFiles[0].AllocatedBytes != 4096 || *parent.LargestFiles[0].SizeBytes != 7 ||
 			len(parent.Rows) != 1 || parent.Rows[0].Matched.FileCount == nil || *parent.Rows[0].Matched.FileCount != 6 || *parent.Rows[0].Matched.SizeBytes != 66 ||
 			parent.Covered.FileCount == nil || *parent.Covered.FileCount != 6 || *parent.Covered.SizeBytes != 66 || parent.Outside.FileCount == nil || *parent.Outside.FileCount != 2 || *parent.Outside.SizeBytes != 9 ||
-			!slices.ContainsFunc(parent.OutsideExamples, func(file apiv1.FilePatternSummaryFile) bool { return file.Path != nil && *file.Path == "README.md" }) {
+			!slices.ContainsFunc(parent.OutsideExamples, func(file apiv1.LayoutFile) bool { return file.Path != nil && *file.Path == "README.md" }) {
 			t.Fatalf("parent subtree = %+v, outside = %+v", parent.Subtree, parent.OutsideExamples)
 		}
 	})
@@ -142,7 +142,7 @@ func TestFilesystemFilePatternSummary(t *testing.T) {
 				allocated = *result.Subtree.AllocatedBytes
 			}
 			if result.Subtree.FileCount == nil || *result.Subtree.FileCount != tc.count || result.Subtree.SizeBytes == nil || *result.Subtree.SizeBytes != tc.length ||
-				result.Coverage != tc.coverage || allocated != tc.allocated || len(result.Rows) != 0 || result.Abstained != (tc.count < 2) {
+				result.Coverage != tc.coverage || allocated != tc.allocated || len(result.Rows) != 0 || *result.Abstained != (tc.count < 2) {
 				t.Fatalf("summary %q = %+v, coverage %s", tc.scope, result.Subtree, result.Coverage)
 			}
 			if tc.scope == "runs/unread" && (result.UnreadEntriesOnly == nil || *result.UnreadEntriesOnly != 1) {
@@ -171,7 +171,7 @@ func TestFilesystemFilePatternSummary(t *testing.T) {
 		maxLinkedFiles = 3
 		describe(t, "runs/raw")
 		maxLinkedFiles = 2
-		response, err := client.GetFilePatternsWithResponse(t.Context(), disk.ID, &apiv1.GetFilePatternsParams{Path: new("runs/raw")})
+		response, err := client.GetLayoutsWithResponse(t.Context(), disk.ID, &apiv1.GetLayoutsParams{Path: new("runs/raw")})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable ||
 			refusal.Details()["reason"] != "multi_name_limit" || refusal.Details()["storage_id"] != disk.ID ||
@@ -188,9 +188,9 @@ func TestFilesystemFilePatternSummary(t *testing.T) {
 		source.summaryRows = 10
 		describe(t, "runs/raw")
 		source.summaryRows = 9
-		response, err := client.GetFilePatternsWithResponse(t.Context(), disk.ID, &apiv1.GetFilePatternsParams{Path: new("runs/raw")})
+		response, err := client.GetLayoutsWithResponse(t.Context(), disk.ID, &apiv1.GetLayoutsParams{Path: new("runs/raw")})
 		var refusal *apierr.Error
-		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeFilePatternsRowLimit ||
+		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit ||
 			refusal.Details()["entries_read"] != float64(10) || refusal.Details()["limit_rows"] != float64(9) || response != nil {
 			t.Fatalf("above the row limit: response %v, error %v", response, err)
 		}
@@ -202,7 +202,7 @@ func TestFilesystemFilePatternSummary(t *testing.T) {
 			swathExtension(manifest)["coverage"].(map[string]any)["filters"] = []any{map[string]any{"filter": "one_file_system", "value": nil}}
 		})
 		attachSummaryFixture(t, record, disk, path)
-		_, err := client.GetFilePatternsWithResponse(t.Context(), disk.ID, nil)
+		_, err := client.GetLayoutsWithResponse(t.Context(), disk.ID, nil)
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeNotImplemented ||
 			refusal.Details()["kind"] != "filesystem" || refusal.Details()["storage_id"] != disk.ID ||
@@ -212,7 +212,7 @@ func TestFilesystemFilePatternSummary(t *testing.T) {
 	})
 }
 
-// TestFilePatternTotalsAreUsage reads one listing for getFilePatterns and
+// TestFilePatternTotalsAreUsage reads one listing for getLayouts and
 // getUsage. The summary's subtree, direct and folders are getUsage's: the
 // folders' own blocks are in them, and a file with a name in each of two
 // sibling folders counts once at the path and once in each folder. A
@@ -238,7 +238,7 @@ func TestFilePatternTotalsAreUsage(t *testing.T) {
 	figure := func(m apiv1.Measure) string {
 		return fmt.Sprintf("%d files, %d B, %d B on disk, %d unmeasured", *m.FileCount, *m.SizeBytes, *m.AllocatedBytes, m.UnmeasuredEntries)
 	}
-	patterns, err := client.GetFilePatternsWithResponse(t.Context(), disk.ID, &apiv1.GetFilePatternsParams{Path: new("top")})
+	patterns, err := client.GetLayoutsWithResponse(t.Context(), disk.ID, &apiv1.GetLayoutsParams{Path: new("top")})
 	if err != nil || patterns.JSON200 == nil {
 		t.Fatalf("file patterns: %v %s", err, patterns.Body)
 	}
@@ -264,7 +264,7 @@ func TestFilePatternTotalsAreUsage(t *testing.T) {
 		t.Fatalf("folders = %+v, du's children = %+v", summary.ImmediateFolders, du.Children)
 	}
 	for _, child := range du.Children {
-		at := slices.IndexFunc(summary.ImmediateFolders, func(folder apiv1.FilePatternSummaryFolder) bool { return "top/"+folder.Name == *child.Path })
+		at := slices.IndexFunc(summary.ImmediateFolders, func(folder apiv1.LayoutFolder) bool { return "top/"+folder.Name == *child.Path })
 		if at < 0 {
 			t.Fatalf("folder %s is not in the summary", *child.Path)
 		}
@@ -283,7 +283,7 @@ func TestFilePatternsLeaveOutUnidentifiedLink(t *testing.T) {
 		{Key: []byte("top/note.txt"), Kind: listing.KindFile, Size: new(int64(10)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1))},
 		{Key: []byte("top/ghost"), Kind: listing.KindSymlink, Size: new(int64(5))},
 	})
-	patterns, err := client.GetFilePatternsWithResponse(t.Context(), disk.ID, &apiv1.GetFilePatternsParams{Path: new("top")})
+	patterns, err := client.GetLayoutsWithResponse(t.Context(), disk.ID, &apiv1.GetLayoutsParams{Path: new("top")})
 	if err != nil || patterns.JSON200 == nil {
 		t.Fatalf("file patterns: %v %s", err, patterns.Body)
 	}
@@ -305,7 +305,7 @@ func TestFilePatternsTallyMultiNameLimit(t *testing.T) {
 		{Key: []byte("top/a-link"), Kind: listing.KindSymlink, Size: new(int64(5)), Links: new(uint32(2)), Device: new(uint64(1)), Inode: new(uint64(5))},
 		{Key: []byte("top/f"), Kind: listing.KindFile, Size: new(int64(10)), AllocatedBytes: new(int64(4096)), Links: new(uint32(2)), Device: new(uint64(1)), Inode: new(uint64(6))},
 	})
-	_, err := client.GetFilePatternsWithResponse(t.Context(), disk.ID, &apiv1.GetFilePatternsParams{Path: new("top")})
+	_, err := client.GetLayoutsWithResponse(t.Context(), disk.ID, &apiv1.GetLayoutsParams{Path: new("top")})
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable || refusal.Details()["reason"] != "multi_name_limit" {
 		t.Fatalf("file patterns = %v, want INVENTORY_NOT_USABLE for multi_name_limit", err)
@@ -391,7 +391,7 @@ func TestFilesystemSummaryDeadlineDiscoveryProgress(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
-			_, _, err := service.PathLayouts(ctx, id, "")
+			_, err := service.PathLayouts(ctx, id, "", storage.LayoutsRequest{})
 			select {
 			case <-held:
 			default:
@@ -430,22 +430,22 @@ func TestFilesystemSummaryRowLimitDuringDiscovery(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	_, _, err := service.PathLayouts(ctx, storageIDOf(t, disk), "")
+	_, err := service.PathLayouts(ctx, storageIDOf(t, disk), "", storage.LayoutsRequest{})
 	select {
 	case <-held:
 		t.Fatal("discovery asked for the second root page")
 	default:
 	}
 	var refusal *apierr.Error
-	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeFilePatternsRowLimit ||
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit ||
 		refusal.Details()["entries_read"] != int64(2) || refusal.Details()["limit_rows"] != int64(1) {
-		t.Fatalf("summary error = %v, want FILE_PATTERNS_ROW_LIMIT with entries_read 2, limit_rows 1", err)
+		t.Fatalf("summary error = %v, want LAYOUTS_ROW_LIMIT with entries_read 2, limit_rows 1", err)
 	}
 }
 
 // TestPathLayoutsRefusesARecordedCountUnread summarizes the root of a
 // listing, and a registered path read from it, with the row limit one below
-// the files the record counts there: each is FILE_PATTERNS_ROW_LIMIT with
+// the files the record counts there: each is LAYOUTS_ROW_LIMIT with
 // entries_read 0 and the count, answered before the listing is opened. The
 // listing's files are removed first and its reader counts every open.
 func TestPathLayoutsRefusesARecordedCountUnread(t *testing.T) {
@@ -486,11 +486,11 @@ func TestPathLayoutsRefusesARecordedCountUnread(t *testing.T) {
 	}{{"", inventory.Result.FileCount}, {"dir", 2}} {
 		path, files := recorded.path, recorded.files
 		source.summaryRows = files - 1
-		_, _, err := service.PathLayouts(ctx, id, path)
+		_, err := service.PathLayouts(ctx, id, path, storage.LayoutsRequest{})
 		var refusal *apierr.Error
-		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeFilePatternsRowLimit || refusal.Details()["entries_read"] != int64(0) ||
+		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit || refusal.Details()["entries_read"] != int64(0) ||
 			refusal.Details()["limit_rows"] != files-1 || refusal.Details()["file_count"] != files {
-			t.Fatalf("summary of %q = %v, want FILE_PATTERNS_ROW_LIMIT with entries_read 0, limit_rows %d, file_count %d", path, err, files-1, files)
+			t.Fatalf("summary of %q = %v, want LAYOUTS_ROW_LIMIT with entries_read 0, limit_rows %d, file_count %d", path, err, files-1, files)
 		}
 	}
 	if opened != 0 {
@@ -585,7 +585,7 @@ func TestFilesystemSummaryUsesFolderRelativeScope(t *testing.T) {
 	}
 
 	t.Run("folder", func(t *testing.T) {
-		report, err := record.client.GetFilePatternsWithResponse(t.Context(), disk.ID, &apiv1.GetFilePatternsParams{Path: new("lab")})
+		report, err := record.client.GetLayoutsWithResponse(t.Context(), disk.ID, &apiv1.GetLayoutsParams{Path: new("lab")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -594,7 +594,7 @@ func TestFilesystemSummaryUsesFolderRelativeScope(t *testing.T) {
 		}
 	})
 	t.Run("above", func(t *testing.T) {
-		_, err := record.client.GetFilePatternsWithResponse(t.Context(), disk.ID, &apiv1.GetFilePatternsParams{})
+		_, err := record.client.GetLayoutsWithResponse(t.Context(), disk.ID, &apiv1.GetLayoutsParams{})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.HTTPStatus() != 409 || refusal.Details()["reason"] != "outside_prefix" {
 			t.Fatalf("summary of root = %v, want outside_prefix", err)

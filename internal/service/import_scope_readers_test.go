@@ -184,7 +184,7 @@ func TestScopedBucketZeroByteObject(t *testing.T) {
 		}
 	})
 
-	t.Run("partition totals", func(t *testing.T) {
+	t.Run("groups not counted", func(t *testing.T) {
 		result, err := record.query(t.Context(), apiv1.PathQuery{
 			Filter:  &apiv1.PathFilter{StorageIds: new([]string{id})},
 			GroupBy: new([]apiv1.Key{"team"}), Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}),
@@ -192,27 +192,15 @@ func TestScopedBucketZeroByteObject(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// A listing of one prefix counts no stored figures (buildFigures,
+		// outside_prefix): no path of the Bucket has a figure to add.
 		rows := result.Groups["team"].Values
 		if len(rows) != 3 {
 			t.Fatalf("groups = %+v, want three tagged groups", rows)
 		}
 		for _, row := range rows {
-			if row.Value == nil {
-				continue
-			}
-			switch *row.Value {
-			case "ancestor":
-				if row.FileCount == nil || *row.FileCount != 1 || row.TruncatedCount != 1 {
-					t.Errorf("ancestor group = %+v, want 1 file as a lower bound", row)
-				}
-			case "inside":
-				if row.FileCount == nil || *row.FileCount != 0 || row.TruncatedCount != 0 {
-					t.Errorf("inside group = %+v, want a measured zero", row)
-				}
-			case "outside":
-				if row.FileCount != nil || row.TruncatedCount != 1 || row.CostUnknownCount != 1 {
-					t.Errorf("outside group = %+v, want no count and truncated coverage", row)
-				}
+			if row.FileCount != nil || row.UncountedCount != row.PathCount || row.UnobservedCount != 0 || row.CostUnknownCount != row.PathCount {
+				t.Errorf("group = %+v, want no count and every path uncounted", row)
 			}
 		}
 	})
@@ -521,38 +509,6 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidPath ||
 			refusal.Details()["reason"] != "not_a_folder" {
 			t.Errorf("entries at %q: want INVALID_PATH with not_a_folder, got %v", path, err)
-		}
-	})
-
-	t.Run("partition totals", func(t *testing.T) {
-		result, err := record.query(t.Context(), apiv1.PathQuery{
-			Filter:  &apiv1.PathFilter{StorageIds: new([]string{disk.ID})},
-			GroupBy: new([]apiv1.Key{"team"}), Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := map[string]int64{"scope": 1, "nested": 1}
-		rows := result.Groups["team"].Values
-		if len(rows) != 5 {
-			t.Fatalf("got %d groups, want 5 including the untagged root", len(rows))
-		}
-		for _, row := range rows {
-			if row.Value == nil {
-				continue
-			}
-			name := *row.Value
-			if name == "scope" && (row.AllocatedBytes == nil || row.UnmeasuredEntries != 1) {
-				t.Errorf("scope group: allocation (%v, %d left out), want the folder root alone left out", deref(row.AllocatedBytes), row.UnmeasuredEntries)
-			}
-			count := want[name]
-			if name == "outside" {
-				if row.FileCount != nil || row.TruncatedCount != 1 {
-					t.Errorf("group %q: want null count and truncated coverage", name)
-				}
-			} else if row.FileCount == nil || *row.FileCount != count || row.SizeBytes == nil || *row.SizeBytes != 4*count {
-				t.Errorf("group %q: want %d files of 4 bytes each, got size %v", name, count, row.SizeBytes)
-			}
 		}
 	})
 

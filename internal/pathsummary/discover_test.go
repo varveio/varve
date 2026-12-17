@@ -12,7 +12,7 @@ import (
 func TestDiscoveryBackfillsAfterTitleCollisions(t *testing.T) {
 	var items sampleHeap
 	add := func(key string) {
-		items = append(items, sampleItem{x: Example{Key: key, Size: 1}, measure: Measure{Count: 1, Size: 1}})
+		items = append(items, sampleItem{x: Example{Key: key, Size: 1}})
 	}
 	for i := range 20 {
 		for _, stem := range []string{"10000/10000", "10001/10001", "2024-01-01/2024-01-01", "2024-01-02/2024-01-02"} {

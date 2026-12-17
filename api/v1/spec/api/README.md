@@ -30,7 +30,7 @@ See [what the rule covers and what a client tolerates](stability.md).
 - [`listEntries`](listEntries.md)
 - [`getUsage`](getUsage.md)
 - [`getMachineUsage`](getMachineUsage.md)
-- [`getFilePatterns`](getFilePatterns.md)
+- [`getLayouts`](getLayouts.md)
 - [`addStorage`](addStorage.md)
 - [`updateStorage`](updateStorage.md)
 - [`removeStorage`](removeStorage.md)
@@ -44,6 +44,7 @@ See [what the rule covers and what a client tolerates](stability.md).
 - [`importInventory`](importInventory.md)
 - [`deleteInventory`](deleteInventory.md)
 - [`resumeInventory`](resumeInventory.md)
+- [`buildFigures`](buildFigures.md)
 
 ## Rules of one schema
 
@@ -54,7 +55,7 @@ See [what the rule covers and what a client tolerates](stability.md).
 - [`EntrySort`](schemas/EntrySort.md)
 - [`EntryWarning`](../../openapi/components/schemas/EntryWarning.yaml)
 - [`EstimatedStorageCost`](schemas/EstimatedStorageCost.md)
-- [`FilePatternSummary`](schemas/FilePatternSummary.md)
+- [`PathLayouts`](schemas/PathLayouts.md)
 - [`FilesystemSettings`](schemas/FilesystemSettings.md)
 - [`Inventory`](schemas/Inventory.md)
 - [`InventoryResult`](schemas/InventoryResult.md)

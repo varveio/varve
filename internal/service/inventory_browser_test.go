@@ -6,6 +6,9 @@ package service
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -153,5 +156,207 @@ func assertBrowserListingClosed(t *testing.T, listing *swathListing) {
 	t.Helper()
 	if _, err := listing.dataset.SeekParquet().List(t.Context(), seekparquet.ListQuery{Limit: 1}, nil); !errors.Is(err, seekparquet.ErrClosed) {
 		t.Fatalf("discarded listing read = %v, want closed", err)
+	}
+}
+
+// TestInventoryBrowserKeepsFewInventoriesOpen opens one more inventory than
+// the browser keeps open. While a lease holds each, none is closed. Opened
+// again with no lease held but on the newest, the least recently leased is
+// closed and maxOpenInventories stay open, all on one byte cache.
+func TestInventoryBrowserKeepsFewInventoriesOpen(t *testing.T) {
+	browser, source, handle := browserOpenFixture(t)
+	lease := func(id byte) *inventoryLease {
+		t.Helper()
+		lease, err := browser.acquire(t.Context(), source, browserBucketID(id), handle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lease
+	}
+	readable := func(lease *inventoryLease) error {
+		_, err := lease.listing.dataset.SeekParquet().List(t.Context(), seekparquet.ListQuery{Limit: 1}, nil)
+		return err
+	}
+
+	held := make([]*inventoryLease, maxOpenInventories+1)
+	for i := range held {
+		held[i] = lease(byte(i + 1))
+	}
+	if open := browser.openCount(); open != maxOpenInventories+1 {
+		t.Fatalf("%d inventories open while each is leased, want %d", open, maxOpenInventories+1)
+	}
+	for i, lease := range held {
+		if err := readable(lease); err != nil {
+			t.Fatalf("leased inventory %d was closed: %v", i+1, err)
+		}
+	}
+	for _, lease := range held {
+		lease.release()
+	}
+	if open := browser.openCount(); open != maxOpenInventories {
+		t.Fatalf("%d inventories open once no lease holds them, want %d", open, maxOpenInventories)
+	}
+
+	// Inventory 1 was closed as the least recently leased; 2 is now.
+	assertBrowserListingClosed(t, held[0].listing)
+	lease(3).release()
+	newest := lease(byte(maxOpenInventories + 2))
+	defer newest.release()
+	if open := browser.openCount(); open != maxOpenInventories {
+		t.Fatalf("%d inventories open, want %d", open, maxOpenInventories)
+	}
+	assertBrowserListingClosed(t, held[1].listing)
+	for i, lease := range append(held[2:], newest) {
+		if lease.entry.cache != browser.cache || browser.cache == nil {
+			t.Errorf("inventory %d has a byte cache of its own", i+3)
+		}
+		if err := readable(lease); err != nil {
+			t.Errorf("inventory %d, leased more recently, was closed: %v", i+3, err)
+		}
+	}
+}
+
+// TestInventoryBrowserClosesTheNewestWhenOnlyItIsFree holds a lease on
+// maxOpenInventories inventories and gives back one on a newer one: that
+// one, the only one no lease holds, is closed, and those leased stay open.
+func TestInventoryBrowserClosesTheNewestWhenOnlyItIsFree(t *testing.T) {
+	browser, source, handle := browserOpenFixture(t)
+	held := make([]*inventoryLease, maxOpenInventories)
+	for i := range held {
+		lease, err := browser.acquire(t.Context(), source, browserBucketID(byte(i+1)), handle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held[i] = lease
+		defer lease.release()
+	}
+	newest, err := browser.acquire(t.Context(), source, browserBucketID(maxOpenInventories+1), handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newest.release()
+
+	if open := browser.openCount(); open != maxOpenInventories {
+		t.Fatalf("%d inventories open, want %d", open, maxOpenInventories)
+	}
+	assertBrowserListingClosed(t, newest.listing)
+	for i, lease := range held {
+		if _, err := lease.listing.dataset.SeekParquet().List(t.Context(), seekparquet.ListQuery{Limit: 1}, nil); err != nil {
+			t.Errorf("leased inventory %d was closed: %v", i+1, err)
+		}
+	}
+}
+
+// TestInventoryBrowserClosesNoInventoryALeaseHolds leases and gives back
+// inventories of more storages than it keeps open, from many goroutines at
+// once, and reads each while it holds the lease: no read finds its
+// inventory closed, and at most maxOpenInventories stay open after.
+func TestInventoryBrowserClosesNoInventoryALeaseHolds(t *testing.T) {
+	browser, source, handle := browserOpenFixture(t)
+	var wait sync.WaitGroup
+	for worker := range 8 {
+		wait.Go(func() {
+			for i := range 40 {
+				id := browserBucketID(byte(1 + (worker+i)%(2*maxOpenInventories)))
+				lease, err := browser.acquire(t.Context(), source, id, handle)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if _, err := lease.listing.dataset.SeekParquet().List(t.Context(), seekparquet.ListQuery{Limit: 1}, nil); err != nil {
+					t.Errorf("a read under a lease found its inventory closed: %v", err)
+				}
+				lease.release()
+			}
+		})
+	}
+	wait.Wait()
+	if open := browser.openCount(); open > maxOpenInventories {
+		t.Errorf("%d inventories open, want at most %d", open, maxOpenInventories)
+	}
+}
+
+// partOfDeep is the part of the fixture's two that a read of deep/ reads
+// alone.
+const partOfDeep = "data/part-00001.parquet"
+
+// TestInventoryBrowserReadsEachStoragesOwnBytes opens two remote inventories
+// whose files have the same names and stored versions, at two locations,
+// and reads one's part into the byte cache they share. The other's part,
+// then changed at the store under the same version, is read from its own
+// location, never from the bytes cached for the first.
+func TestInventoryBrowserReadsEachStoragesOwnBytes(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("AWS_CA_BUNDLE", "")
+	directory := swathFixture(t, s3Fixture)
+	remote := serveSwathFixture(t, directory)
+	remote.serveAlso(t, "copy", directory)
+	first := remoteFixtureHandle(ctx, t, "s3://datasets/run/")
+	second := remoteFixtureHandle(ctx, t, "s3://datasets/copy/")
+	browser := &inventoryBrowser{open: make(map[string]*inventoryEntry)}
+	defer func() { _ = browser.Close() }()
+	source := bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket")
+	list := func(id byte, handle storage.InventoryHandleRecord) error {
+		lease, err := browser.acquire(ctx, source, browserBucketID(id), handle)
+		if err != nil {
+			return err
+		}
+		defer lease.release()
+		_, err = lease.listing.dataset.SeekParquet().List(ctx, seekparquet.ListQuery{Prefix: []byte("deep/"), Limit: 10, Columns: []string{"size"}}, nil)
+		return err
+	}
+
+	if err := list(1, first); err != nil {
+		t.Fatal(err)
+	}
+	part, err := os.ReadFile(filepath.Join(directory, partOfDeep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote.replaceIn("copy", partOfDeep, make([]byte, len(part)), `"original"`)
+	if err := list(2, second); err == nil {
+		t.Error("the second inventory's part was read from the bytes cached for the first")
+	}
+	if err := list(1, first); err != nil {
+		t.Errorf("the first inventory, read again: %v", err)
+	}
+}
+
+// TestInventoryBrowserClosesAReplacedInventoryFirst opens a storage's
+// inventory, then the storage's next one: the first, which no lease holds,
+// is closed as the second is read, not once it has been.
+func TestInventoryBrowserClosesAReplacedInventoryFirst(t *testing.T) {
+	browser, source, handle := browserOpenFixture(t)
+	id := browserBucketID(1)
+	old, err := browser.acquire(t.Context(), source, id, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.release()
+
+	next := fixtureHandle(t, copySwathTestDataset(t, swathFixture(t, s3Fixture)))
+	lease, err := browser.acquireWith(t.Context(), source, id, next, func(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
+		untilClosed(t, old.listing)
+		return reopenSwathListing(ctx, handle, source, cache)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.release()
+}
+
+// untilClosed waits at most five seconds for listing to be closed.
+func untilClosed(t *testing.T, listing *swathListing) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, err := listing.dataset.SeekParquet().List(t.Context(), seekparquet.ListQuery{Limit: 1}, nil)
+		if errors.Is(err, seekparquet.ErrClosed) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the listing replaced read = %v, want closed", err)
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

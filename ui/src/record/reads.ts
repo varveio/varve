@@ -3,7 +3,7 @@ import { listTagKeys, queryPaths, type PathQuery, type PathQueryResult } from ".
 import { insideFilter, recordPathQuery, tagGroupQuery, type RecordFilters, type RecordQuerySort, type PathGroup } from "./model";
 
 /** noPaths is the answer to filters that match nothing, which are not asked. */
-const noPaths: PathQueryResult = { items: [], total: 0, next_cursor: null, groups: {} };
+const noPaths: PathQueryResult = { items: [], total: 0, omitted_automatic_count: 0, next_cursor: null, groups: {} };
 
 /** noGroup is a key's group when no path matches, as the contract gives it. */
 const noGroup: PathGroup = { basis: "subtree", storages: [], overlaps: false, total_values: 0, values: [] };
@@ -76,6 +76,18 @@ export const scopeCountQuery = (scope: RecordFilters) => queryOptions({
   queryFn: async ({ signal }) => {
     const filter = insideFilter(scope);
     return filter ? (await queryPaths({ filter, limit: 1 }, signal)).total : 0;
+  },
+});
+
+/**
+ * scopeOmittedQuery counts the automatic registrations of a scope, with no query, that its list
+ * leaves out (`PathQueryResult.omitted_automatic_count`), as Nested shows no page to read it from.
+ */
+export const scopeOmittedQuery = (scope: RecordFilters) => queryOptions({
+  queryKey: [...recordKeys.all, "scope-omitted", insideFilter(scope)] as const,
+  queryFn: async ({ signal }) => {
+    const filter = insideFilter(scope);
+    return filter ? (await queryPaths({ filter, limit: 1 }, signal)).omitted_automatic_count : 0;
   },
 });
 

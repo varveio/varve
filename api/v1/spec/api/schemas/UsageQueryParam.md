@@ -53,7 +53,7 @@ for free text:
 |---|---|
 | `path:` | `path: is not read for files; the request's path says where to look` |
 | `files:` | `files: counts a path's files; each row here is one file` |
-| `registered:`, `refreshed:`, `refresh:` | `registered: is of a registered path, not of a file; it is read in a paths query`, naming the word |
+| `registered:`, `refreshed:`, `refresh:`, `automatic:`, `registration_method:` | `registered: is of a registered path, not of a file; it is read in a paths query`, naming the word |
 | `direct:KEY:` | `direct: is of a registered path; for a file write KEY:…, the tag that applies to it` |
 | `@key:` | `an attribute is set on a registered path; a file has none` |
 | free text | `free text is not read for files; write a condition, as ext:bam` |

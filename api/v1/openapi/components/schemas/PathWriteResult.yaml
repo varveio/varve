@@ -10,10 +10,14 @@ properties:
     x-go-type: Path
     description: >-
       The path as it is stored after the call. Null only for a patch
-      that removes things from a path that is not registered.
+      that removes things from a path that is not registered, an
+      automatic registration among them.
   created:
     type: boolean
-    description: True when this call registered the path.
+    description: >-
+      True when this call registered the path, as it does a path that
+      was an automatic registration (*Automatic registrations* in
+      spec/api/wire-rules.md).
   changed:
     type: boolean
     description: True when this call changed anything that is stored.
@@ -41,6 +45,7 @@ example:
         inherited: true
         inherited_from: ''
     attributes: {}
+    registration_method: manual
     observation: null
   created: true
   changed: true

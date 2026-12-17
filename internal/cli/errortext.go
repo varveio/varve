@@ -132,6 +132,23 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 			text.steps = []step{{"to keep what can be read, as a lower bound", "leave out --require-full"}}
 		}
 		return text
+	case apierr.CodeUsageFileLimit:
+		switch details.text("reason") {
+		case "not_registered", "figures_not_counted", "needs_files":
+			return s.describeUsageFileLimit(ctx, details)
+		}
+		// A reason the command does not know is told in the server's words.
+		return message
+	case apierr.CodeInventoryConflict:
+		// A count refused because the inventory in use or the registered
+		// paths changed as it read stored nothing: a count now reads
+		// what they are now.
+		reason := details.text("reason")
+		if s.command.CommandPath() == programName+" inventory count" && (reason == "registrations" || reason == "inventory") && !s.serverReadOnly(ctx) {
+			storage := s.storageLabel(ctx, details.text("storage_id"))
+			message.steps = []step{{"to count again", commandLine(programName+" inventory count", storage)}}
+		}
+		return message
 	case apierr.CodeCanceled:
 		return failureText{sentence: "canceled"}
 	case apierr.CodeInternal:
@@ -149,6 +166,61 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	default:
 		return message
 	}
+}
+
+// describeUsageFileLimit is USAGE_FILE_LIMIT for people: why the stored
+// figures of a path above the limit do not answer, and what does
+// (api/v1/spec/cli/errors-inventories.md, *The usage file limit
+// sentence*).
+func (s *session) describeUsageFileLimit(ctx context.Context, details failureDetails) failureText {
+	target := printableTarget(s.pathTarget(ctx, details))
+	limit := FormatCount(details.count("limit_files"))
+	storage := strings.TrimSuffix(s.addressIn(ctx, details, ""), ":")
+	count := commandLine(programName+" inventory count", storage)
+	// A read-only server counts nothing, so no step counts through one.
+	writes := !s.serverReadOnly(ctx)
+	if details.text("reason") == "not_registered" {
+		sentence := target + " is not sized: it holds more than " + limit + " objects, and it is not registered"
+		if exact, _ := details["exact"].(bool); !exact {
+			sentence = target + " is not sized: it lies in a folder of more than " + limit + " objects that is not registered"
+		}
+		text := failureText{sentence: sentence}
+		if writes {
+			text.steps = []step{{"to size it", count}}
+		}
+		return text
+	}
+	if details.text("reason") == "figures_not_counted" {
+		text := failureText{sentence: target + " holds more than " + limit + " files, and its stored figures are not counted for the inventory in use and the paths registered now"}
+		if writes {
+			text.steps = []step{{"to count them", count}}
+		}
+		return text
+	}
+	text := failureText{sentence: target + " holds more than " + limit + " files, and its stored figures do not answer this: a filter, a deeper tree and the largest items need each file"}
+	switch {
+	case !s.duAsksForFiles():
+		// A plain du was refused: its stored figures list fewer
+		// folders than there are, which a count replaces.
+		if writes {
+			text.steps = []step{{"to count them again", count}}
+		}
+	default:
+		text.steps = []step{{"to see what its stored figures hold", commandLine(programName+" du", s.pathTarget(ctx, details))}}
+	}
+	return text
+}
+
+// duAsksForFiles reports whether the command asks getUsage for what only
+// each file answers, so that a plain `varve du TARGET` asks for less: any
+// command but du, or du with a filter, a depth above 1 or an order.
+func (s *session) duAsksForFiles() bool {
+	if commandName(s.command) != "du" {
+		return true
+	}
+	flags := s.command.Flags()
+	depth, _ := flags.GetString("depth")
+	return flags.Changed("query") || flags.Changed("tag") || flags.Changed("sort") || depth != "" && depth != "0" && depth != "1"
 }
 
 // failureDetails reads an error's details by name.
@@ -225,10 +297,20 @@ func describeKey(details failureDetails, message failureText) failureText {
 func (s *session) describeNotRegistered(ctx context.Context, details failureDetails) failureText {
 	path := s.pathTarget(ctx, details)
 	text := failureText{sentence: printableTarget(path) + " is not registered"}
+	// Where the key's folder is what exists, the step names the folder
+	// in place of registering the key.
+	if details.text("folder_path") != "" {
+		if named, ok := s.folderStep(details.text("storage_id"), details.text("path")); ok {
+			text.steps = append(text.steps, named)
+			return text
+		}
+	}
 	if !details.isNull("nearest_registered_path") {
 		text.steps = append(text.steps, step{"nearest registered path", printableTarget(s.addressIn(ctx, details, details.text("nearest_registered_path")))})
 	}
-	text.steps = append(text.steps, step{"to register it", commandLine(programName+" register", path)})
+	if !s.serverReadOnly(ctx) {
+		text.steps = append(text.steps, step{"to register it", commandLine(programName+" register", path)})
+	}
 
 	return text
 }
@@ -354,7 +436,9 @@ func oneFilesystemStep(slug string) []step {
 // the inventory in use, and refresh --inventory to read the inventory
 // named; each is told why it cannot. Every other command read the
 // inventory in use. A read that reached the multi-name limit needs no
-// recovery steps. An unreadable listing gets the three recovery steps.
+// recovery steps. A listing whose key indexes need more memory than a
+// read keeps can only stop being used. An unreadable listing gets the
+// three recovery steps.
 func (s *session) describeNotUsable(ctx context.Context, details failureDetails) failureText {
 	if details.text("reason") == "multi_name_limit" {
 		return failureText{sentence: "the listing is readable, but this read reached its limit on files with several names"}
@@ -375,6 +459,7 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 			"other_storage": "it lists another storage",
 			"not_completed": "it is not completed",
 			"unreadable":    "its listing cannot be used as it is",
+			"index_limit":   indexLimitReason,
 		}
 		reason, known := reasons[details.text("reason")]
 		if !known {
@@ -395,6 +480,13 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 		}
 	}
 
+	if details.text("reason") == "index_limit" {
+		return failureText{
+			sentence: fmt.Sprintf("the inventory in use for %s cannot be read (%s): %s", slug, id, indexLimitReason),
+			steps:    []step{{"to use none", commandLine(programName+" storage edit", slug) + " --no-inventory"}},
+		}
+	}
+
 	return failureText{
 		sentence: fmt.Sprintf("the inventory in use for %s cannot be read (%s): its listing is gone, was replaced or cannot be opened", slug, id),
 		steps: []step{
@@ -404,6 +496,9 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 		},
 	}
 }
+
+// indexLimitReason is INVENTORY_NOT_USABLE's reason index_limit in words.
+const indexLimitReason = "its listing's key indexes need more memory than a read keeps"
 
 // describeNamedNotUsable is INVENTORY_NOT_USABLE for refresh --inventory:
 // the inventory named cannot serve the path typed, for the reason in
@@ -421,6 +516,8 @@ func (s *session) describeNamedNotUsable(ctx context.Context, details failureDet
 			printableTarget(s.pathTarget(ctx, details)))
 	case "unreadable":
 		reason = "its listing cannot be used as it is"
+	case "index_limit":
+		reason = indexLimitReason
 	default:
 		reason = details.text("reason")
 	}
@@ -661,14 +758,6 @@ func (s *session) describeInvalidRequest(details failureDetails, message failure
 		}
 	case command == "register" && s.command.Flags().Changed("file") && !details.isNull("limit_bytes"):
 		message.steps = []step{{"to register them all", "give the paths in several files, each under 1 MiB"}}
-	case command == "du" && field == "view":
-		// A read-only server answers no largest view, the one du draws
-		// on a terminal; it answers a view by depth.
-		if typed := s.command.Flags().Arg(0); typed != "" {
-			if _, kept := redacted(typed); kept == len(typed) {
-				message.steps = []step{{"to see its folders by size", commandLine(programName+" du", typed, "--depth", "1")}}
-			}
-		}
 	}
 
 	return message
@@ -683,7 +772,10 @@ var memberFlags = map[string]string{
 	"expected_manifest_digest": "expected-digest",
 	"settings.path":            "path",
 	"inventory_id":             "inventory",
+	"layout_counts":            "layout-counts",
 	"provider_account_id":      "account-id",
+	"register_limit":           "register-limit",
+	"register_min_objects":     "register-min-objects",
 	"slug":                     "slug",
 }
 

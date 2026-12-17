@@ -6,6 +6,7 @@ package storage
 import (
 	"cmp"
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -63,6 +64,30 @@ type Summary struct {
 
 	// Panels are the panels UsageQuery asked for, from the same read.
 	Panels UsagePanels
+
+	// Missing are the panels UsageQuery asked for that the answer leaves
+	// out, and MissingPanelPath says it leaves out the panel path: an
+	// answer from stored figures of a path above ScanFileLimit
+	// (storedUsage).
+	Missing          usage.Parts
+	MissingPanelPath bool
+
+	// ChildrenLeftOut is the child folders Children does not list, nil
+	// when it lists every one: an answer from stored figures lists the
+	// largest of them (usage.FromStored).
+	ChildrenLeftOut *SummaryLeftOut
+
+	// Undivided says the answer counts the path whole, from the entry the
+	// profile above it has for it (usage.FromStoredChild): Direct and
+	// Children are empty, as they are not known.
+	Undivided bool
+}
+
+// SummaryLeftOut is the folders a list leaves out: how many, and every
+// file under them.
+type SummaryLeftOut struct {
+	Folders int64
+	Subtree SummaryMeasure
 }
 
 // SummaryMeasure is a count of files and their two sizes, each a sum of
@@ -76,6 +101,27 @@ type SummaryMeasure struct {
 	AllocatedBytes    *int64
 	UnsizedFiles      int64
 	UnmeasuredEntries int64
+}
+
+// Plus is measure and other added up: a space on disk where either has
+// one, the sum of what is known.
+func (measure SummaryMeasure) Plus(other SummaryMeasure) SummaryMeasure {
+	sum := SummaryMeasure{
+		Files:             measure.Files + other.Files,
+		SizeBytes:         measure.SizeBytes + other.SizeBytes,
+		UnsizedFiles:      measure.UnsizedFiles + other.UnsizedFiles,
+		UnmeasuredEntries: measure.UnmeasuredEntries + other.UnmeasuredEntries,
+	}
+	if measure.AllocatedBytes != nil || other.AllocatedBytes != nil {
+		var allocated int64
+		for _, known := range []*int64{measure.AllocatedBytes, other.AllocatedBytes} {
+			if known != nil {
+				allocated += *known
+			}
+		}
+		sum.AllocatedBytes = &allocated
+	}
+	return sum
 }
 
 // KnownSize is SizeBytes, nil where files were counted and the length of
@@ -127,9 +173,25 @@ type usageInventoryRecordReader interface {
 // storage: with no inventory in use it is INVENTORY_REQUIRED.
 // The inventory ID and the end of its listing come from the selected handle.
 // Coverage comes from the inventory record identified by that handle.
+//
+// A Bucket's report reads its stored figures in a snapshot of their own;
+// where that snapshot is of another inventory or version than the one the
+// report pinned, the report is read again, up to summarizeAttempts times.
 func (s *Service) Summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery) (Summary, error) {
-	return s.summarize(ctx, id, path, query, usageSource{})
+	for attempt := 1; ; attempt++ {
+		summary, err := s.summarize(ctx, id, path, query, usageSource{})
+		if !errors.Is(err, errInventoryMoved) {
+			return summary, err
+		}
+		if attempt == summarizeAttempts {
+			return Summary{}, apierr.New(apierr.CodeUnavailable, "the inventory in use changed while its usage was read; try again", nil)
+		}
+	}
 }
+
+// summarizeAttempts bounds how many times Summarize reads a report whose
+// inventory in use keeps changing under it.
+const summarizeAttempts = 3
 
 // SummarizeLive reads a Filesystem or Bucket without publishing its figures.
 func (s *Service) SummarizeLive(ctx context.Context, id extid.StorageID, path string, query UsageQuery, budget time.Duration, anonymous bool) (Summary, error) {
@@ -226,6 +288,8 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	if query.panels() {
 		input.Reference = listingFinishedAt(handle)
 	}
+	limits := s.usageLimits()
+	input.FolderLimit = limits.Folders
 	depth := query.Depth
 	input.FilesystemMeasures = filesystem
 	input.Ranking = usage.RankByBytes
@@ -238,6 +302,8 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	var result usage.Result
 	var run usage.Run
 	var facts LiveRead
+	var stored *storedAnswer
+	var largestOnly int
 	if live && !filesystem {
 		source, readErr := s.bucketWalkSource()
 		if readErr != nil {
@@ -269,8 +335,21 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		if found.Exact != nil {
 			facts.Kind = new(EntryKindObject)
 		}
-	} else {
+	} else if selected.transient == nil {
+		stored, largestOnly, err = s.storedUsage(ctx, id, bucket, path, input, query, *handle)
+	}
+	if err == nil && stored != nil && !stored.unlessRead {
+		result, run.UnreadEntries = stored.result, stored.unread
+	} else if err == nil && !live && !filesystem && !object {
 		result, run, err = s.usages.BucketUsage(ctx, bucket, request)
+		if stored != nil && errors.Is(err, usage.ErrFolderLimit) {
+			result, run.UnreadEntries, err = stored.result, stored.unread, nil
+		} else {
+			stored = nil
+		}
+	}
+	if errors.Is(err, usage.ErrFolderLimit) && ctx.Err() == nil {
+		return Summary{}, usageFolderLimit(id, path, limits, largestOnly)
 	}
 	if err != nil {
 		return Summary{}, err
@@ -278,7 +357,13 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	if object {
 		result.Classes = objectUsageClasses(facts.Entry, facts.ObjectClass, input.ClassMinimums)
 	}
-	panels := UsagePanels{Result: summaryTree(result, 1, filesystem)}
+	// The panels read the child folders for hints alone: no other copy
+	// of them is kept while the answer is written.
+	panelDepth := 0
+	if query.Parts&usage.PartHints != 0 {
+		panelDepth = 1
+	}
+	panels := UsagePanels{Result: summaryTree(result, panelDepth, filesystem)}
 	tree, heaviest := result.Children, result.Heaviest
 	if requested := result.RequestedTree; requested != nil {
 		result.Scope = input.Scope
@@ -346,6 +431,13 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		summary.Largest, err = summaryLargest(summary, scoped, heaviest, tree, input, cost)
 		if err != nil {
 			return Summary{}, err
+		}
+	}
+	if stored != nil {
+		summary.Missing, summary.MissingPanelPath = stored.missing, stored.missingPanelPath
+		summary.Undivided = result.Undivided
+		if depth > 0 && result.OtherChildren > 0 {
+			summary.ChildrenLeftOut = &SummaryLeftOut{Folders: int64(result.OtherChildren), Subtree: filePatternMeasure(result.Other, false)}
 		}
 	}
 
@@ -430,7 +522,8 @@ func summaryTree(result usage.Result, depth int, filesystem bool) usage.Result {
 			}
 		}
 		result.Direct = usage.BucketDirect(result.Direct, result.Children)
-		result.Children = bucketPrefixes(result.Children)
+		result.Children = bucketPrefixes(result.Children, depth)
+		return result
 	}
 	result.Children = childrenToDepth(result.Children, depth)
 	return result
@@ -451,16 +544,21 @@ func childrenToDepth(folders []usage.Folder, depth int) []usage.Folder {
 	return kept
 }
 
-// bucketPrefixes takes out of a Bucket's folders, at every level, each
-// usage.Folder.SoleObject, as a refresh of its key says. One deeper than
-// the scope stays counted in its parent's subtree.
-func bucketPrefixes(folders []usage.Folder) []usage.Folder {
+// bucketPrefixes is a Bucket's folders down to depth levels, as
+// childrenToDepth, without, at every level, each usage.Folder.SoleObject,
+// as a refresh of its key says. One deeper than the scope stays counted
+// in its parent's subtree.
+func bucketPrefixes(folders []usage.Folder, depth int) []usage.Folder {
+	if depth == 0 {
+		return nil
+	}
+
 	kept := make([]usage.Folder, 0, len(folders))
 	for _, folder := range folders {
 		if folder.SoleObject() {
 			continue
 		}
-		folder.Children = bucketPrefixes(folder.Children)
+		folder.Children = bucketPrefixes(folder.Children, depth-1)
 		kept = append(kept, folder)
 	}
 

@@ -124,7 +124,7 @@ func (ops *operations) observeBatch(ctx context.Context, storageParam string, id
 // at path that is no longer registered, naming the nearest registered path
 // above it.
 func (ops *operations) registrationGone(ctx context.Context, storageParam string, id extid.StorageID, path string) error {
-	return ops.pathNotRegistered(ctx, storageParam, id, path, fmt.Sprintf("the registration of %s this call made is no longer registered in %s", path, storageParam))
+	return ops.pathNotRegistered(ctx, storageParam, id, path, fmt.Sprintf("the registration of %s this call made is no longer registered in %s", path, storageParam), false)
 }
 
 // batchItemResult is one item's answer: its status, why it was refused,

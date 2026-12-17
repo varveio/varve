@@ -26,6 +26,16 @@ OptionalPathParam:
     type: string
     default: ''
   example: atlas/runs
+ExactParam:
+  name: exact
+  in: query
+  description: >-
+    Take a Bucket path without its final slash as given, even where only
+    its key prefix exists (*A Bucket path without its final slash* in
+    spec/api/wire-rules.md).
+  schema:
+    type: boolean
+    default: false
 UsageDepthParam:
   name: depth
   in: query
@@ -50,6 +60,22 @@ UsageSortParam:
   schema:
     $ref: 'schemas/UsageSort.yaml'
   example: size
+UsageAllChildrenParam:
+  name: all_children
+  in: query
+  description: >-
+    `true` asks `children` to list every folder or key prefix directly
+    inside the path. An answer from stored figures lists 256 at most
+    (`children_left_out`); where it would leave some out, the listing
+    is read instead, as where the stored figures do not answer, within
+    the rows a request reads (*Stored figures* in spec/api/getUsage.md).
+    Above them, the answer from stored figures is given, with
+    `children_left_out`. An answer read from the listing lists every one
+    whatever this says.
+  schema:
+    type: boolean
+    default: false
+  example: true
 UsageViewParam:
   name: view
   in: query
@@ -238,7 +264,7 @@ MaxDurationSecondsParam:
   in: query
   description: >-
     The longest a live listing may take, in seconds. With getUsage and
-    getFilePatterns, a listing stopped by the limit reports lower bounds.
+    getLayouts, a listing stopped by the limit reports lower bounds.
     With listEntries, entries are ordered over the whole level, so the
     listing reads to its end before it answers. If the limit stops it
     first, items is empty, total and next_cursor are null, and
@@ -270,6 +296,39 @@ IncludeVarveParam:
   description: >-
     Count Varve's own paths as well, which brings in the `varve.` keys
     they carry. spec/api/wire-rules.md says which paths those are.
+  schema:
+    type: boolean
+    default: false
+  example: false
+IncludeAutomaticParam:
+  name: include_automatic
+  in: query
+  description: >-
+    Match the automatic registrations as well, as
+    `PathFilter.include_automatic` does.
+  schema:
+    type: boolean
+    default: false
+  example: false
+ListIncludeAutomaticParam:
+  name: include_automatic
+  in: query
+  description: >-
+    List the automatic registrations too, each as the registered path
+    it is. Without it they are left out before `nearest_descendants`
+    chooses, so that it goes on below one to the paths under it.
+  schema:
+    type: boolean
+    default: false
+  example: false
+ReadIncludeAutomaticParam:
+  name: include_automatic
+  in: query
+  description: >-
+    Answer an automatic registration (`Path.registration_method`) as the
+    registered path it is. Without it, Varve answers it as a folder that
+    is not registered (*Automatic registrations* in
+    spec/api/wire-rules.md).
   schema:
     type: boolean
     default: false
@@ -383,6 +442,22 @@ AnonymousParam:
     whose `Storage.anonymous` is true is read so without it.
     Refused with `INVALID_REQUEST`, whichever value it has, for
     a Filesystem and without `source: live`.
+  schema:
+    type: boolean
+    default: false
+  example: true
+ReadLargeParam:
+  name: read_large
+  in: query
+  description: >-
+    Read the inventory under a path of a Bucket counted to hold more
+    than 1,000,000 objects, which a summary otherwise refuses before
+    reading any (`LAYOUTS_ROW_LIMIT` with a `reason`). The read has no limit on entries and answers
+    within the 30-second limit: where its first pass would leave too
+    little time to count, it stops early and summarizes the objects it
+    read (`PathLayouts.read_stopped`). A stored answer is given
+    as it is. `true` is refused with `INVALID_REQUEST` for a
+    Filesystem and with `source: live`.
   schema:
     type: boolean
     default: false

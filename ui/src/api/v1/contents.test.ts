@@ -20,9 +20,11 @@ const config: Entry = {
 
 function page(items: Entry[], nextCursor: string | null): EntryPage {
   return {
+    path: "",
     items,
     total: nextCursor === null ? items.length : null,
     next_cursor: nextCursor,
+    omitted_automatic_count: 0,
     listing: { source: "live", inventory_id: null, observed_at: "2026-11-25T16:51:10.000912004Z", coverage: "full" },
     warnings: [],
   };

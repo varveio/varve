@@ -22,9 +22,10 @@ import (
 // TestFreshRecordIsAtLatestVersion opens a new record and finds it at the
 // latest schema version, stamped with Varve's application ID, without the machine slug
 // or the seven inventory fields no writer sets, with the counts of what a
-// subtree's and a result's sums leave out, and with registered paths, their
+// subtree's and a result's sums leave out, with registered paths, their
 // tags and attributes in paths, path_tags and path_attributes, each
-// registration keyed by its own registration_pk.
+// registration keyed by its own registration_pk, and with the stored JSON
+// of figures in BLOB columns.
 func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	path := freshRecord(t)
 	assertSchemaVersion(t, path, latestSchemaVersion)
@@ -128,6 +129,7 @@ WHERE list."unique" = 1
 	if unique != 1 {
 		t.Errorf("paths has %d unique (storage_pk, path) indexes, want 1", unique)
 	}
+	wantStoredJSONColumns(t, store.db)
 }
 
 // TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes finds every
@@ -166,8 +168,8 @@ FROM storage_resources`)
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 10 {
-		t.Errorf("found %d tables, want 10", tables)
+	if tables != 13 {
+		t.Errorf("found %d tables, want 13", tables)
 	}
 
 	writes := []struct {

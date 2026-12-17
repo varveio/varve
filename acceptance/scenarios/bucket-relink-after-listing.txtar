@@ -1,0 +1,56 @@
+# A path relinked after the inventory in use was listed, of which that
+# inventory lists nothing, has no figure in `find --group-by` once an
+# inventory count stored the Bucket's figures, never a zero: its value
+# shows a dash, the note says it was never refreshed, and its step is the
+# refresh that reads it, not a count, which cannot give it one. show says
+# the same. The printed refresh gives it its figures. A path registered
+# before the listing that holds nothing has a real zero.
+#
+# The bucket is example-lake, served by provider.py from bucket.json, which
+# lake.py writes: the base of 1,058 objects. After the listing,
+# reg/mid/f-1/c.txt of 5 B is moved to moved/c.txt.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+env TZ=UTC
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve register lake:reg/mid/f-1/ --tag owner=nina
+varve register lake:empty/ --tag owner=zed
+varve inventory create lake
+varve inventory count lake --no-register-parents --no-register-min-objects
+
+exec python3 lake.py delete reg/mid/f-1/c.txt
+exec python3 lake.py put moved/c.txt 5 STANDARD
+varve relink lake:reg/mid/f-1/ lake:moved/
+varve inventory count lake --no-register-parents --no-register-min-objects
+
+varve find lake: --group-by owner -o json
+cp stdout relinked.json
+exec jq -c -f totals.jq relinked.json
+stdout '\["nina",null,null,1\]'
+stdout '\["zed",0,0,0\]'
+varve find lake: --group-by owner
+stdout '^owner +nina +1 +— +— +— *$'
+stdout '^owner +zed +1 +0 +0 B '
+stderr '^note: owner: 1 path was never refreshed and is not in FILES or SIZE\n  to measure it: varve refresh lake:moved/\n'
+! stderr 'inventory count'
+varve show lake:moved/
+stdout '^Cost: +not known: the inventory as of .* lists nothing here, and the path was registered after it; run varve refresh lake:moved/$'
+
+# The step works: the refresh reads moved/ into the inventory in use.
+varve refresh lake:moved/
+varve find lake: --group-by owner -o json
+cp stdout refreshed.json
+exec jq -c -f totals.jq refreshed.json
+stdout '\["nina",1,5,0\]'
+varve find lake: --group-by owner
+! stderr 'never refreshed'
+
+-- totals.jq --
+[.groups.owner.values[] | [.value, .file_count, .size_bytes, .unobserved_count]] | sort_by(.[0] // "")

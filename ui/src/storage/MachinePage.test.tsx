@@ -580,7 +580,7 @@ it("keeps the root line's figures plain, and leaves what the listing could not r
   const listing = { source: "inventory", inventory_id: rootInventory.id, observed_at: rootInventory.result.listing_finished_at, coverage: "truncated" } as const;
   renderStory("/s/devbox?view=inside", {
     roots: { [ROOT]: measuredRoot(ROOT, 2048, { source: "inventory", inventory_id: rootInventory.id, coverage: "truncated", exclusions }) },
-    entries: { [ROOT]: { items: [], total: 0, next_cursor: null, listing, warnings: [{ code: "unread_entries", count: 5 }] } },
+    entries: { [ROOT]: { path: "", items: [], total: 0, next_cursor: null, omitted_automatic_count: 0, listing, warnings: [{ code: "unread_entries", count: 5 }] } },
   });
 
   const line = await treeHeader();

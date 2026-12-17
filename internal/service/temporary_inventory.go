@@ -91,6 +91,11 @@ func (source *listingSource) temporaryLayouts(ctx context.Context, id extid.Stor
 		if result.Class == "disk_full" {
 			return summary, facts, apierr.Wrap(apierr.CodeUnavailable, "the disk for the temporary inventory is full", nil, listErr)
 		}
+		// A folder the listing could not read is told as a live read
+		// tells it, as du does: never as a write of the inventory.
+		if errors.Is(listErr, os.ErrPermission) || errors.Is(listErr, listing.ErrAuth) || errors.Is(listErr, listing.ErrNotFound) || errors.Is(listErr, listing.ErrNotDirectory) || errors.Is(listErr, listing.ErrOtherDevice) {
+			return summary, facts, liveReadError(ctx, listErr)
+		}
 		return summary, facts, temporaryInventoryError(listErr)
 	}
 	if !facts.Stopped && !rows.limited {
@@ -113,7 +118,7 @@ func (source *listingSource) temporaryLayouts(ctx context.Context, id extid.Stor
 	}
 	facts.Unread, facts.Omitted = max(facts.Unread, read.unread), read.omitted
 	if rows.limited {
-		return summary, facts, apierr.New(apierr.CodeFilePatternsRowLimit, "the live listing exceeded the summary entry limit", map[string]any{
+		return summary, facts, apierr.New(apierr.CodeLayoutsRowLimit, "the live listing exceeded the summary entry limit", map[string]any{
 			"entries_read": source.summaryRows + 1, "limit_rows": source.summaryRows,
 			"file_count": summary.Total.Count, "allocated_bytes": summary.Total.Size,
 		})
@@ -222,9 +227,13 @@ func (inventory *temporaryInventory) Write(rows []byte) (int, error) {
 	return len(rows), nil
 }
 
+// temporaryKinds maps the kinds a local listing writes to an Entry's: a
+// named pipe, a socket and a device are other entries, as a listing of
+// the Filesystem in use reads them.
 var temporaryKinds = map[string]listing.Kind{
 	"dir": listing.KindDir, "file": listing.KindFile, "symlink": listing.KindSymlink,
 	"other": listing.KindOther, "unknown": listing.KindUnknown,
+	"fifo": listing.KindOther, "socket": listing.KindOther, "char_device": listing.KindOther, "block_device": listing.KindOther,
 }
 
 // Walk replays the private inventory from the beginning for each layout pass.

@@ -6,6 +6,9 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,7 +18,9 @@ import (
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
 )
 
 // holdingSource opens the files of a dataset. Once armed, the first close of
@@ -52,13 +57,12 @@ func (file holdingFile) Close() error {
 	return file.SourceFile.Close()
 }
 
-// TestBucketLayoutsKeepsARefusalAsItsTimeEnds opens the listing of an
-// inventory replaced since it was attached, the summary's context ending
-// after the open made its refusal and before it returned: the answer is the
-// refusal of the inventory, not the context's end. The open is held there
-// as it closes the inventory open before it, whose part files close only
-// once the context is done.
-func TestBucketLayoutsKeepsARefusalAsItsTimeEnds(t *testing.T) {
+// TestBucketLayoutsRefusesWhileTheInventoryBeforeItCloses opens the
+// listing of an inventory replaced since it was attached while the
+// inventory open before it is slow to close: the summary answers the
+// refusal of the inventory, without waiting for that close, and a context
+// ended after it changes nothing.
+func TestBucketLayoutsRefusesWhileTheInventoryBeforeItCloses(t *testing.T) {
 	replaced := copySwathTestDataset(t, swathFixture(t, s3Fixture))
 	handle := fixtureHandle(t, replaced)
 	setSwathPublishedAt(t, replaced, handle.PublishedAt.Add(time.Hour))
@@ -84,25 +88,12 @@ func TestBucketLayoutsKeepsARefusalAsItsTimeEnds(t *testing.T) {
 		listing:  &swathListing{dataset: dataset, folder: folder},
 	}}
 	hold.armed.Store(true)
+	defer close(hold.release)
 
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	answered := make(chan error, 1)
-	go func() {
-		_, err := source.BucketLayouts(ctx, bucket, testBucketStorageID(), handle, "", 0)
-		answered <- err
-	}()
-	select {
-	case <-hold.held:
-	case err := <-answered:
-		close(hold.release)
-		t.Fatalf("the open answered %v without closing the inventory open before it", err)
-	}
-
+	_, err = source.BucketLayouts(ctx, bucket, testBucketStorageID(), handle, "", 0)
 	cancel()
-	<-ctx.Done()
-	close(hold.release)
-	err = <-answered
+	<-hold.held
 	assertRefusedHandle(t, err)
 	if errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want the refusal alone", err)
@@ -112,7 +103,7 @@ func TestBucketLayoutsKeepsARefusalAsItsTimeEnds(t *testing.T) {
 // TestBucketLayoutsStopsAtTheRowLimit summarizes a small prefix of a larger
 // listing with the row limit at the number of keys under it, which it reads
 // in full, and at one less, which stops at the key past the limit with
-// FILE_PATTERNS_ROW_LIMIT.
+// LAYOUTS_ROW_LIMIT.
 func TestBucketLayoutsStopsAtTheRowLimit(t *testing.T) {
 	dataset := swathFixture(t, s3Fixture)
 	handle := fixtureHandle(t, dataset)
@@ -139,8 +130,153 @@ func TestBucketLayoutsStopsAtTheRowLimit(t *testing.T) {
 	source.summaryRows = under - 1
 	_, err := source.BucketLayouts(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0)
 	var refusal *apierr.Error
-	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeFilePatternsRowLimit ||
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit ||
 		refusal.Details()["entries_read"] != under || refusal.Details()["limit_rows"] != under-1 {
-		t.Fatalf("summary past the limit = %v, want FILE_PATTERNS_ROW_LIMIT with entries_read %d and limit_rows %d", err, under, under-1)
+		t.Fatalf("summary past the limit = %v, want LAYOUTS_ROW_LIMIT with entries_read %d and limit_rows %d", err, under, under-1)
+	}
+}
+
+// pastDeadline is a context whose deadline has passed but that is not
+// done: a read under it is past its share of the time at once, and is
+// never ended by it.
+type pastDeadline struct {
+	context.Context
+}
+
+func (pastDeadline) Deadline() (time.Time, bool) {
+	return time.Now(), true
+}
+
+// TestLargeBucketLayouts reads a prefix with the row limit below the keys
+// under it: BucketLayouts refuses, and LargeBucketLayouts, which has no
+// limit on entries, reads every key with no deadline, and with its share
+// of the time spent stops its first pass after the first batch, and counts
+// the keys read by then in its recount, the first under the prefix.
+// BucketFiles counts the keys under the prefix from where they lie.
+func TestLargeBucketLayouts(t *testing.T) {
+	dataset := swathFixture(t, s3Fixture)
+	handle := fixtureHandle(t, dataset)
+	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}
+	source := newListingSource(staticHandleReader{handle: handle})
+	t.Cleanup(func() { _ = source.Close() })
+
+	const prefix = "bulk/"
+	var keys []string
+	for _, key := range swathFixtureKeys(t, dataset) {
+		if strings.HasPrefix(key, prefix) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	under := int64(len(keys))
+	files, err := source.BucketFiles(t.Context(), bucket, testBucketStorageID(), handle, prefix)
+	if err != nil || files == nil || *files != under {
+		t.Fatalf("BucketFiles = %v, %v, want %d", files, err, under)
+	}
+
+	source.summaryRows = 1
+	if _, err := source.BucketLayouts(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0); err == nil {
+		t.Fatal("BucketLayouts read past its row limit")
+	}
+	whole, stopped, err := source.LargeBucketLayouts(t.Context(), bucket, testBucketStorageID(), handle, prefix)
+	if err != nil || stopped || whole.Total.Count != under {
+		t.Fatalf("LargeBucketLayouts = %d files, stopped %v, %v; want all %d", whole.Total.Count, stopped, err, under)
+	}
+
+	part, stopped, err := source.LargeBucketLayouts(pastDeadline{t.Context()}, bucket, testBucketStorageID(), handle, prefix)
+	if err != nil || !stopped || part.Total.Count <= 0 || part.Total.Count >= under {
+		t.Fatalf("LargeBucketLayouts past its share = %d files, stopped %v, %v; want some of %d", part.Total.Count, stopped, err, under)
+	}
+	first := map[string]bool{}
+	for _, key := range keys[:part.Total.Count] {
+		first[strings.TrimPrefix(key, prefix)] = true
+	}
+	for _, file := range part.Largest {
+		if !first[file.Key] {
+			t.Errorf("largest file %q is not among the first %d keys under %s", file.Key, part.Total.Count, prefix)
+		}
+	}
+}
+
+// keyBatch is a batch of keys of one byte each (usage.Batch).
+type keyBatch []string
+
+func (batch keyBatch) Len() int                        { return len(batch) }
+func (batch keyBatch) Key(i int) []byte                { return []byte(batch[i]) }
+func (batch keyBatch) Size(int) int64                  { return 1 }
+func (batch keyBatch) LastModified(int) (int64, bool)  { return 0, false }
+func (batch keyBatch) StorageClass(int) ([]byte, bool) { return nil, false }
+func (batch keyBatch) Kind(int) ([]byte, bool)         { return nil, false }
+func (batch keyBatch) Identity(int) usage.Identity     { return usage.Identity{} }
+
+// batches hands over its batches in order on each scan, counting those it
+// handed over.
+type batches struct {
+	list   []keyBatch
+	handed int
+}
+
+func (scan *batches) ScanBatches(_ context.Context, _ []byte, _ int, fn func(usage.Batch) error) error {
+	for _, batch := range scan.list {
+		scan.handed++
+		if err := fn(batch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func runs(from, to int) keyBatch {
+	keys := make(keyBatch, 0, to-from)
+	for i := from; i < to; i++ {
+		keys = append(keys, fmt.Sprintf("run-%05d.bin", i))
+	}
+	return keys
+}
+
+// TestLayoutScanStops stops the first pass of a scan once it is past its
+// share of the time, before an entry that remains: at a batch's start, or
+// within a batch every stopCheckRows entries. The recount reads the same
+// entries and asks for no batch past them. A first pass past its share
+// after its last entry, before an empty batch, has read every entry and
+// did not stop. A scan whose context ends stops at the next batch.
+func TestLayoutScanStops(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		list    []keyBatch
+		pastAt  int // the entry read after which the time is past
+		read    int64
+		stopped bool
+		handed  int // batches handed over in both passes
+	}{
+		{"at a batch", []keyBatch{runs(0, 10), runs(10, 20), runs(20, 30)}, 10, 10, true, 2 + 1},
+		{"within a batch", []keyBatch{runs(0, 3*stopCheckRows)}, 1, stopCheckRows, true, 1 + 1},
+		{"before an empty batch", []keyBatch{runs(0, 10), {}}, 10, 10, false, 2 + 2},
+		{"never", []keyBatch{runs(0, 10), runs(10, 20)}, -1, 20, false, 2 + 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			objects := &batches{list: tc.list}
+			var emitted int
+			scan := layoutScan{objects: objects, limit: math.MaxInt64}
+			scan.past = func() bool { return tc.pastAt >= 0 && emitted >= tc.pastAt && scan.pass == 1 }
+			reader := scan.reader(t.Context())
+			summary, err := pathsummary.Compute(t.Context(), func(emit func(string, int64) error) error {
+				return reader(func(key string, size int64) error {
+					emitted++
+					return emit(key, size)
+				})
+			})
+			if err != nil || summary.Total.Count != tc.read || scan.stopped() != tc.stopped || objects.handed != tc.handed {
+				t.Fatalf("scan = %d entries, stopped %v, %d batches, %v; want %d, %v, %d", summary.Total.Count, scan.stopped(), objects.handed, err, tc.read, tc.stopped, tc.handed)
+			}
+		})
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	objects := &batches{list: []keyBatch{runs(0, 10)}}
+	scan := layoutScan{objects: objects, limit: math.MaxInt64}
+	if err := scan.reader(ctx)(func(string, int64) error { return nil }); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a scan whose context ended = %v", err)
 	}
 }

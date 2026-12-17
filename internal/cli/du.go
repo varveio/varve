@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -66,6 +67,11 @@ func (a *app) newDu() *cobra.Command {
 		if sort != "" {
 			params.Sort = new(apiv1.UsageSort(sort))
 		}
+		if a.format == formatTSV {
+			// A script reads every row: an answer from stored figures
+			// that lists the largest folders alone is read whole instead.
+			params.AllChildren = new(true)
+		}
 
 		return a.run(command, refreshReadAccess(live.refresh), 0, func(ctx context.Context, s *session) error {
 			word := args[0]
@@ -101,12 +107,11 @@ func (a *app) newDu() *cobra.Command {
 				params.Anonymous = new(true)
 			}
 			readCtx, done := s.liveReadContext(ctx, at, params.Source != nil, readLimit)
-			response, err := s.duUsage(readCtx, at, params)
-			if err == nil && params.Source == nil && response.JSON200.Kind == nil && response.JSON200.Coverage == apiv1.CoverageFull {
-				if folder, held, _ := s.heldFolder(readCtx, at, true); held {
-					at, params.Path, word = s.useFolder(folder), &folder.path, word+"/"
-					response, err = s.duUsage(readCtx, at, params)
-				}
+			response, largest, err := s.duRead(readCtx, at, &params)
+			if err == nil {
+				at, word = s.answeredFor(at, word, response.JSON200.Path)
+			} else {
+				at, word = s.refusedFor(at, word, err)
 			}
 			readDuration := done()
 			if params.Source != nil && !live.anonymous && (err == nil || liveReadFailed(err)) {
@@ -116,6 +121,9 @@ func (a *app) newDu() *cobra.Command {
 				return ctx.Err()
 			}
 			if err != nil {
+				if refused := s.folderLimitRefusal(ctx, at, word, params, err); refused != nil {
+					return refused
+				}
 				return s.liveReadRefusal(at, word, err)
 			}
 			usage := *response.JSON200
@@ -141,6 +149,9 @@ func (a *app) newDu() *cobra.Command {
 				stale = s.inventoryAgeNote(ctx, at, word, now.Sub(usage.ObservedAt.Time))
 			}
 			after := func() error {
+				if largest != "" {
+					s.app.note(s.command, largest)
+				}
 				if params.Source != nil {
 					s.inventoryTip(at, response.HTTPResponse.Header.Get("Varve-Suggested-Inventory"), readDuration)
 					return nil
@@ -157,7 +168,7 @@ func (a *app) newDu() *cobra.Command {
 				}
 				return nil
 			}
-			if err := s.writeDu(now, at, usage, by == "class", refusal, after); err != nil {
+			if err := s.writeDu(ctx, now, at, usage, by == "class", refusal, after); err != nil {
 				return err
 			}
 			return after()
@@ -184,6 +195,151 @@ func duQuery(now time.Time, tags []string, text string) (string, error) {
 	}
 
 	return query, nil
+}
+
+// duRead asks getUsage for at with params; where the largest view needs
+// each file of a path that holds more than a read counts one by one
+// (USAGE_FILE_LIMIT, needs_files), or more folders than a read holds
+// (many_folders), or the server answers no largest view, as a read-only
+// server does (INVALID_REQUEST on view), it asks for the folders instead,
+// depth 1 with no view, which params then says, and gives the note that
+// says why, for after the rows.
+func (s *session) duRead(ctx context.Context, at resolved, params *apiv1.GetUsageParams) (*apiv1.GetUsageResponse, string, error) {
+	response, err := s.duUsage(ctx, at, *params)
+	limit, files := usageLimit(err, "needs_files")
+	folders, many := usageFolderLimit(err)
+	unanswered := viewRefused(err)
+	if !files && !many && !unanswered || params.View == nil {
+		return response, "", err
+	}
+	params.Depth, params.View = new(1), nil
+	response, err = s.duUsage(ctx, at, *params)
+	if err != nil {
+		return response, "", err
+	}
+	// The note names the path the operation answered for.
+	target := printableTarget(at.at(response.JSON200.Path))
+	switch {
+	case unanswered:
+		return response, "this server does not give the largest items under " + target + "; these are its folders", nil
+	case many:
+		return response, "the largest items under " + target + " need more folders than a read holds, " + FormatCount(folders) + "; these are its folders", nil
+	}
+	return response, "the largest items under " + target + " need each file, and it holds more than " + FormatCount(limit) + "; these are its folders", nil
+}
+
+// viewRefused reports whether err is getUsage's refusal of the largest
+// view, by a server that answers none, as a read-only server does.
+func viewRefused(err error) bool {
+	var failure *apierr.Error
+	return errors.As(err, &failure) && failure.Code() == apierr.CodeInvalidRequest && failureDetails(failure.Details()).text("field") == "view"
+}
+
+// usageFolderLimit is the limit_folders of err when it is USAGE_FILE_LIMIT
+// for a read that would hold more folders than that (getUsage,
+// many_folders), and whether it is.
+func usageFolderLimit(err error) (int64, bool) {
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeUsageFileLimit {
+		return 0, false
+	}
+	details := failureDetails(failure.Details())
+	return details.count("limit_folders"), details.text("reason") == "many_folders"
+}
+
+// folderLimitRefusal is USAGE_FILE_LIMIT for a read that would hold more
+// folders than a read holds (many_folders), for people, in text output:
+// the sentence, and only the steps that answer (api/v1/spec/cli/errors-inventories.md,
+// *The folder limit sentence*): one level, where params asked for more
+// than du's plain table of one level and that table answers, which one
+// more getUsage says, read as the step would read it; its folders by
+// name, which a listing gives a page at a time whatever their number;
+// and else its totals alone, which hold no folder. nil for any other
+// failure.
+func (s *session) folderLimitRefusal(ctx context.Context, at resolved, word string, params apiv1.GetUsageParams, err error) error {
+	var failure *apierr.Error
+	limit, many := usageFolderLimit(err)
+	if s.app.format == formatJSON || !many || !errors.As(err, &failure) {
+		return nil
+	}
+
+	details := failureDetails(failure.Details())
+	target := printableTarget(s.pathTarget(ctx, details))
+	held := FormatCount(limit)
+	depth := 1
+	if params.Depth != nil {
+		depth = *params.Depth
+	}
+	text := failureText{sentence: target + " has more folders than a read holds, " + held + " at once"}
+	if depth > 1 {
+		text.sentence = fmt.Sprintf("%s has more folders within %d levels than a read holds, %s at once", target, depth, held)
+	}
+	if _, kept := redacted(word); kept != len(word) {
+		return explained(failure, text)
+	}
+
+	dash := ""
+	if strings.HasPrefix(word, "-") {
+		dash = " --"
+	}
+	var source []string
+	flags := s.command.Flags()
+	for _, name := range []string{"live", "anonymous"} {
+		if on, _ := flags.GetBool(name); on {
+			source = append(source, "--"+name)
+		}
+	}
+	if region, _ := flags.GetString("s3-region"); region != "" {
+		source = append(source, "--s3-region", region)
+	}
+	du := func(levels string) string {
+		return commandLine(programName+" du"+dash, append([]string{word, "--depth", levels}, source...)...)
+	}
+
+	ordered := params.Sort != nil && *params.Sort != apiv1.UsageSortSize && *params.Sort != apiv1.UsageSortFileSize
+	tsv := s.app.format == formatTSV
+	if (depth > 1 || ordered || params.Query != nil) && !tsv {
+		plain := apiv1.GetUsageParams{Path: params.Path, Depth: new(1), Source: params.Source, Anonymous: params.Anonymous, MaxDurationSeconds: params.MaxDurationSeconds}
+		if response, err := s.duUsage(ctx, at, plain); err == nil && duRefusal(at, *response.JSON200, false) == nil {
+			usage := *response.JSON200
+			if usage.ChildrenLeftOut == nil {
+				text.steps = append(text.steps, step{"to see one level", du("1")})
+			} else {
+				largest := FormatCount(int64(len(usage.Children)))
+				if ordered && depth == 1 && params.Query == nil {
+					// The order asked is what the stored figures do not
+					// answer, not the depth.
+					text.sentence += ", and its stored figures name only its " + largest + " largest folders, "
+					if *params.Sort == apiv1.UsageSortName {
+						text.sentence += "which cannot be put in name order"
+					} else {
+						text.sentence += "by size, not the first in the order asked"
+					}
+				}
+				text.steps = append(text.steps, step{"to see its " + largest + " largest folders", du("1")})
+			}
+		}
+	}
+	if tsv {
+		text.steps = append(text.steps, step{"to list every folder by name", commandLine(programName+" ls --all -o tsv"+dash, append([]string{word}, source...)...)})
+	} else {
+		text.steps = append(text.steps, step{"to list its folders by name", commandLine(programName+" ls"+dash, append([]string{word}, source...)...)})
+	}
+	if len(text.steps) == 1 && !tsv && params.Query == nil && depth > 0 {
+		text.steps = append(text.steps, step{"to see its totals alone", du("0")})
+	}
+	return explained(failure, text)
+}
+
+// usageLimit is the limit_files of err when it is USAGE_FILE_LIMIT for
+// reason (getUsage, *Stored figures*), and whether it is.
+func usageLimit(err error, reason string) (int64, bool) {
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeUsageFileLimit {
+		return 0, false
+	}
+	details := failureDetails(failure.Details())
+	return details.count("limit_files"), details.text("reason") == reason
 }
 
 // duUsage asks getUsage for at, and refuses an answer that is not
@@ -404,7 +560,7 @@ func (s *session) writeDuSource(now time.Time, usage apiv1.PathUsage, newer bool
 
 // writeDu writes du's rows and the notes under them; after writes the
 // notes that du prints next, which the adaptive view leaves room for.
-func (s *session) writeDu(now time.Time, at resolved, usage apiv1.PathUsage, byClass bool, refusal error, after func() error) error {
+func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage apiv1.PathUsage, byClass bool, refusal error, after func() error) error {
 	if refusal != nil && usage.Kind == nil && usage.InventoryID == nil && at.storage.Kind == apiv1.StorageKindFilesystem && s.app.format != formatTSV {
 		return refusal
 	}
@@ -468,6 +624,17 @@ func (s *session) writeDu(now time.Time, at resolved, usage apiv1.PathUsage, byC
 	if s.app.format == formatTSV {
 		// TSV keeps its header row when no class has a row.
 		err = writeTSV(s.command.OutOrStdout(), options, columns, rows)
+		if left := usage.ChildrenLeftOut; err == nil && left != nil && !byClass {
+			// Rows a script does not get fail the command, as a page of
+			// a TSV walk that fails does.
+			path, folders := at.at(usage.Path), " more folders"
+			if left.FolderCount == 1 {
+				folders = " more folder"
+			}
+			return newFailure(apierr.CodeUsageFileLimit, nil,
+				printableTarget(path)+" has "+FormatCount(left.FolderCount)+folders+" that this answer does not list: its stored figures name the largest",
+				step{"to list every folder by name", commandLine(programName+" ls --all -o tsv", path)})
+		}
 	} else {
 		err = writeList(s.command.OutOrStdout(), s.app.format, options, columns, rows)
 	}
@@ -477,6 +644,33 @@ func (s *session) writeDu(now time.Time, at resolved, usage apiv1.PathUsage, byC
 
 	if !byClass {
 		noteUntyped(s.app, s.command, rows, target)
+	}
+	if left := usage.ChildrenLeftOut; left != nil && s.app.format != formatTSV {
+		files := int64(0)
+		if left.Subtree.FileCount != nil {
+			files = *left.Subtree.FileCount
+		}
+		// Under a listing that left something out, what they hold is a lower bound.
+		atLeast := ""
+		if usage.Coverage == apiv1.CoverageTruncated && usage.UnreadEntriesOnly == nil {
+			atLeast = "at least "
+		}
+		folders, unit := " more folders hold ", " files, "
+		if left.FolderCount == 1 {
+			folders = " more folder holds "
+		}
+		if files == 1 {
+			unit = " file, "
+		}
+		s.app.note(s.command, FormatCount(left.FolderCount)+folders+atLeast+FormatCount(files)+unit+sizeOrUnknown(left.Subtree.SizeBytes))
+	}
+	if usage.TotalsOnly {
+		// The stored figures above the path count it whole.
+		var steps []step
+		if !s.serverReadOnly(ctx) {
+			steps = append(steps, step{"to list them", commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))})
+		}
+		s.app.note(s.command, printableTarget(at.at(usage.Path))+" is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed", steps...)
 	}
 	s.noteDuLeftOut(at, usage)
 	s.noteDuFolderMarkers(at, usage)

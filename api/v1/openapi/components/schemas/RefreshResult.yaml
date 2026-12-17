@@ -140,6 +140,7 @@ example:
         inherited: true
         inherited_from: ''
     attributes: {}
+    registration_method: manual
     observation:
       observed_at: '2026-11-26T09:02:31.550012873Z'
       source: live

@@ -26,7 +26,9 @@ A listing at the same location with another manifest digest gets a new inventory
 ## Reading it afterwards
 
 Every read of an inventory, managed or external, opens the listing where it is and first checks that the manifest there has the digest recorded.
-The one exception is a read-only server answering a read it has answered before from the answer it kept, which reads no listing ([`Server`](schemas/Server.md#a-read-only-server), *What it keeps*).
+Two kinds of answer read no listing and make no such check.
+One is an answer from the figures and layouts `buildFigures` stored for the inventory in use at its recorded manifest: a usage report or layouts they answer (*Stored figures* in [`getUsage`](getUsage.md), *What is read* in [`getLayouts`](getLayouts.md)) and the grouped figures of `queryPaths`.
+The other is a read-only server answering a read it has answered before from the answer it kept ([`Server`](schemas/Server.md#a-read-only-server), *What it keeps*).
 If the listing is gone, unreadable or has another manifest digest, the reader does not read it. [`Storage.inventory_id`](schemas/Storage.md#inventory_id) gives the single outcome. It lasts while the check fails and no longer.
 Two inventories never read the same bytes under two IDs. After replacement, only the inventory imported from the new listing reads it.
 
@@ -35,6 +37,11 @@ Two inventories never read the same bytes under two IDs. After replacement, only
 The server assigns a new inventory its own ID, whatever the listing calls itself.
 It sets `ownership` to `external` and `status` to `completed`. The `result` reports the manifest's listing times, counts and sizes.
 Its `coverage` is `full` only when the manifest shows the listing reached the end of the tree or whole storage it lists, read every entry and filtered nothing.
+
+The server sums the figures from the listing's rows, with one exception.
+For a listing of a whole Bucket in an object store that no refresh has written into, it reads only the rows its checks read ([*What the server reads*](importInventory-checks.md#what-the-server-reads)).
+`file_count` is the number of rows the manifest's parts hold, one for each object, which the end of each file confirms.
+`size_bytes` is null, or 0 when the listing holds no object, and `unsized_files` equals `file_count`, until an inventory count of it sums them ([`buildFigures`](buildFigures.md)). A read of the inventory, such as putting it in use, sums the sizes the rows record for the paths it reads.
 
 `scope_prefix` is null for a whole-storage listing. For a listing of one prefix, it holds the folder or key prefix.
 The figures for one prefix cover the entries at and under it. An entry outside the stated prefix fails the lister's own checks (`not_a_listing`).

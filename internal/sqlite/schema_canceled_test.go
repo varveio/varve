@@ -111,7 +111,7 @@ func TestMigrationTwoRespellsInventoryStatuses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertSchemaVersion(t, path, 2)
+	assertSchemaVersion(t, path, latestSchemaVersion)
 	if got, want := schemaOf(t, path), schemaOf(t, freshRecord(t)); !slices.Equal(got, want) {
 		t.Errorf("migrated schema =\n%q\nwant a fresh record's\n%q", got, want)
 	}
@@ -158,6 +158,24 @@ func versionOneRecord(t *testing.T) (string, *sql.DB) {
 	}
 
 	return path, db
+}
+
+// migrateTo applies the migrations to db up to version, as a binary of
+// that schema version would have.
+func migrateTo(t *testing.T, db *sql.DB, version int64) {
+	t.Helper()
+
+	files, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(context.Background(), version); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // inventoryRows lists each inventory as its key, status, fields and the

@@ -20,6 +20,10 @@ type tally struct {
 
 	// members counts a repeated-folder row's files by member folder.
 	members map[string]int64
+
+	// files is an estimate's files in the row, unrounded; m counts them
+	// rounded (Rules.Summarize).
+	files float64
 }
 
 type capturePair struct {
@@ -87,6 +91,10 @@ func join(a, b Evidence) Evidence {
 }
 
 func (t *tally) merge(b *tally) {
+	// A lane that counted none has no evidence to hold the others to.
+	if b.m.Count == 0 && !b.m.bad {
+		return
+	}
 	if t.m.Count == 0 {
 		t.equal = b.equal
 	} else {
@@ -102,6 +110,13 @@ func (t *tally) merge(b *tally) {
 	}
 
 	addM(&t.m, b.m)
+	t.files += b.files
+	for member, n := range b.members {
+		if t.members == nil {
+			t.members = map[string]int64{}
+		}
+		t.members[member] += n
+	}
 	for _, s := range b.examples {
 		t.examples = example(t.examples, s)
 	}

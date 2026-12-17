@@ -28,7 +28,12 @@ After its operation, a command may use these reads to print any of the following
 |---|---|
 | `storage add` receives `STORAGE_CONFLICT` on a GCS location, unless it sent `--lookup-location` | Call `getStorage` to know whether the printed step would run ([`errors`, `STORAGE_CONFLICT`](../../cli/errors/STORAGE_CONFLICT.yaml)). |
 | A command receives `INVENTORY_REQUIRED` with reason `no_inventory` | Call `getStorage`, and `getRecord` for the server's own machine, to print only the steps that would run ([`errors`, `INVENTORY_REQUIRED`](../../cli/errors/INVENTORY_REQUIRED.yaml)). |
+| `du` drawing its view receives `USAGE_FILE_LIMIT` with reason `needs_files` or `many_folders`, or `INVALID_REQUEST` on `view` | Call `getUsage` again at depth 1 with no view, to print the folders the stored figures or a read hold ([`du`](commands/du.md#two-forms)). |
+| `du` with `--depth` above 1, `--sort` other than `size` or `file_size`, `--query` or `--tag`, and not `-o tsv`, receives `USAGE_FILE_LIMIT` with reason `many_folders` | Call `getUsage` at depth 1 with none of them, to print the step of one level only where it answers ([`errors`, *The folder limit sentence*](errors-inventories.md#the-folder-limit-sentence)). |
+| `ls --sort` `size`, `file_size` or `files` receives `SORT_ROW_LIMIT` with reason `objects` | Call `getUsage` at depth 1 in that order, to print the `du` step only where it answers ([`ls`](commands/ls.md#sort-a-large-bucket-level)). |
 | `show` receives `PATH_NOT_REGISTERED` with non-null `details.nearest_registered_path` | Call `getPath` for that nearest registered path to print the tags the requested path inherits ([`errors`, `PATH_NOT_REGISTERED`](../../cli/errors/PATH_NOT_REGISTERED.yaml)). |
+| `show` without `--include-automatic` receives `PATH_NOT_REGISTERED` for a path of a Bucket with an inventory in use | Call `getPath` again with `include_automatic`, to say that an inventory count keeps figures for an automatic registration there ([`show`](commands/show.md)). |
+| `show` of a Bucket path that ends in no `/` receives `PATH_NOT_REGISTERED` without `details.folder_path` | Call `getPath` of `PATH/`, to print the step that shows the registered folder ([`show`](commands/show.md)). |
 
 For a TARGET typed as a bare word shaped like a slug or ID that names no entry in the working directory, either refusal below triggers a read.
 
@@ -40,21 +45,28 @@ See [the other spelling](targets-forms.md#suggest-the-other-spelling-after-a-ref
 
 ## Reads that learn which path was meant
 
-For a TARGET of a recorded Bucket whose path does not end in `/` ([*A Bucket path without its final slash*](targets-forms.md#a-bucket-path-without-its-final-slash)), a command may make these calls.
-Each `listEntries` here reads the inventory in use and asks for one entry (`limit: 1`). None is made without an inventory in use.
+For a TARGET of a recorded Bucket whose path does not end in `/` ([*A Bucket path without its final slash*](targets-forms.md#a-bucket-path-without-its-final-slash)), these commands make one read to learn which path a read answers for.
 
-| Command and condition | What the command reads, then calls |
+With an inventory in use, the read is `listEntries` of `PATH` with `limit: 1`, whose answer or refusal names the path it read. A refusal as `not_a_folder` also says that the object is there. Without one, it is `getPath` of `PATH`, whose answer or `PATH_NOT_REGISTERED` names the path. A failure of the read leaves the TARGET as typed.
+
+| Command | When |
 |---|---|
-| `register`, or `edit` or `tag` with a value to set, without `--exact` | Before its operation: `listEntries` of `PATH`; when refused as `not_in_inventory`, `listEntries` of `PATH/`; when that has an entry, `getPath` of `PATH`. Then its operation, for `PATH/` when `getPath` refused `PATH` with `PATH_NOT_REGISTERED`. |
-| `ls` refused for `PATH` with `INVALID_PATH` and the `reason` `not_in_inventory` | `listEntries` of `PATH/`; when that has an entry, `ls` of `PATH/` again. |
-| `du` answered from the inventory for `PATH` with a null `kind` and a `full` coverage | The same. |
-| `summary` refused from the inventory for `PATH` with `INVALID_PATH` | `listEntries` of `PATH`; when refused as `not_in_inventory`, the same. |
-| `--refresh` of `ls`, `du` or `summary` | Before its refresh, as `summary`; when `PATH/` has an entry, its refresh and read for `PATH/`. |
-| `show`, `unregister` or `untag`, or `edit` with removals alone, refused with `PATH_NOT_REGISTERED` or answered with a null `registration` for `PATH` | Its operation again for `PATH/`. When that is refused or null too, the command reports the first answer. |
-| `refresh` refused with `PATH_NOT_REGISTERED` for `PATH` | `getPath` of `PATH/`; when it answers, `refreshPath` of `PATH/`. |
+| `register`, `edit` or `tag` with a value to set, and `refresh`, without `--exact` | Before the operation, which is then sent for the path the read named. |
+| `--refresh` of `ls`, `du` and `summary` | Before the refresh, which is then of the path the read named. |
+| `untag`, and `edit` with removals alone | After the operation, where it answered a null `registration`, to name `PATH/` in the note's step when the read named it. |
 
-A failure of a `listEntries` or `getPath` here leaves the TARGET as typed and reports the command's first answer.
-Once they have made `PATH/` the TARGET, a failure of the command's operation for it is reported for `PATH/`.
+## The step that gives a path figures
+
+Where `find --group-by` notes paths that add no figure of their own, and where `show`'s Cost line says a path has none, the command prints the one step that gives the path figures, where one does ([*The step that measures a path*](commands/find.md#the-step-that-measures-a-path)).
+On a server that writes, it reads `getStorage` and `getInventory` for each Bucket the step is for, to know whether the Bucket is read live and what its inventory in use is.
+`find --group-by` also asks `queryPaths`, after its operation:
+
+- for the paths never refreshed, the first few such paths of each Bucket of its groups, and the `summary` of the paths at or under each, until one counts in `unobserved_count`, to name it in the step;
+- for the paths with no figures, the `summary` of every path of each Bucket of its groups on the `partition` rule, to know whether none of its stored figures are counted, and, for such a Bucket, one path it matches registered after the listing of the inventory in use ended and never refreshed, or refreshed after it, which a count may leave with no figure.
+
+`show` asks `queryPaths` too, after `getUsage`, where its Cost line has no figure for the path: for a path registered after the inventory, the `summary` of every path of the Bucket, to know whether none of its stored figures are counted; where its stored figures are not counted, one path at or under it of the kind `find` asks for, which a count may leave with no figure.
+
+These reads read the record alone, never a listing, and a read-only server gets none of them.
 
 ## Pages
 
@@ -118,10 +130,11 @@ The cost read applies to any path in that Bucket.
 The root and a key prefix ending in `/` both qualify.
 A path that does not end in `/` names one object, and the answer gives that object's own cost ([`PathUsage`](../api/schemas/PathUsage.md)).
 
-A failure of that one call leaves the line out,
+A refusal that [the Cost line rules](commands/show.md#the-cost-line) or [*The usage file limit sentence*](errors-inventories.md#the-usage-file-limit-sentence) give their own words leaves the line out, or prints it with those words, without a warning.
+Any other failure of that one call leaves the line out,
 with the warning `the cost of slug:path could
-  not be read: ` and the error's sentence,
-and changes neither the rest of what is shown nor the exit code.
+  not be read: ` and the error's sentence.
+Neither changes the rest of what is shown nor the exit code.
 
 ## The tiering note of `find --group-by`
 
@@ -131,7 +144,7 @@ A failure of one of these calls leaves that Bucket's note out, with a warning, a
 
 ## Which flags reach the operation
 
-A flag that is not given sends no member and no parameter, except that for a Filesystem without an inventory in use plain `ls`, `du` and `summary` send `source: live`. Otherwise the operation's own default applies.
+A flag that is not given sends no member and no parameter, except that for a storage without an inventory in use plain `ls`, `du` and `summary` send `source: live`, but not through a read-only server ([*Choose the source*](the-inventory-first-and-live-by-name.md#choose-the-source)). Otherwise the operation's own default applies.
 A repeat states nothing it was not told.
 A repeat of `storage add` has no path-style conflict when neither `--s3-path-style` nor `--no-s3-path-style` was supplied.
 

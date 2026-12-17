@@ -1,0 +1,24 @@
+type: object
+description: |
+  A read asked for with `read_large` that stopped before it read every
+  object under the path, so that it could answer within its time limit.
+
+  The full rules are in spec/api/schemas/PathLayouts.md#read_stopped, beside this file.
+required: [limit_seconds, file_count]
+properties:
+  limit_seconds:
+    type: integer
+    minimum: 1
+    description: The time limit of the read, 30.
+  file_count:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      The objects under the path, as the record or the inventory's key
+      index counts them without reading them; null when neither does.
+      `subtree.file_count` is those the read summarized.
+example:
+  limit_seconds: 30
+  file_count: 2345678

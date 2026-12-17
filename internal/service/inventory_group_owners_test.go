@@ -5,6 +5,7 @@ package service
 
 import (
 	"math/rand"
+	"slices"
 	"sort"
 	"testing"
 
@@ -78,4 +79,29 @@ func ownFigures(registered, matched []string) map[string]*storage.GroupOwn {
 		own[path] = &storage.GroupOwn{}
 	}
 	return own
+}
+
+// The registered paths below an unread gap are those every path's
+// ancestry gives, found by search in sorted order: a sibling that shares
+// the gap's name as a prefix is not one of them.
+func TestMatchesBelowAGap(t *testing.T) {
+	fs := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
+	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
+	for _, test := range []struct {
+		id      extid.StorageID
+		matches []string
+		parent  string
+		want    []string
+	}{
+		{fs, []string{"", "a", "a b", "a/b", "a/b/c", "a0", "ab"}, "a", []string{"a/b", "a/b/c"}},
+		{fs, []string{"", "a", "a/b"}, "", []string{"a", "a/b"}},
+		{fs, []string{"a", "b"}, "c", []string{}},
+		{bucket, []string{"", "a/", "a/b/", "a/c", "ab/"}, "a/", []string{"a/b/", "a/c"}},
+		{bucket, []string{"a/", "a/b/"}, "a", nil},
+	} {
+		got := matchesBelow(test.id, test.matches, test.parent)
+		if len(got) != len(test.want) || (len(got) > 0 && !slices.Equal(got, test.want)) {
+			t.Errorf("below %q of %q: %q, want %q", test.parent, test.matches, got, test.want)
+		}
+	}
 }

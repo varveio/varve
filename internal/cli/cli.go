@@ -66,7 +66,7 @@ type app struct {
 // does not exist.
 func New(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
 	shown := shownVersion(build)
-	a := &app{read: read, write: write, now: time.Now, format: formatTable, screen: screenOf(stdout, stderr), userAgent: userAgent(shown)}
+	a := &app{read: read, write: write, now: time.Now, format: formatTable, screen: readScreen(stdout, stderr), userAgent: userAgent(shown)}
 	version := versionLines(shown)
 
 	root := &cobra.Command{
@@ -322,6 +322,9 @@ type session struct {
 	client   *apiv1.ClientWithResponses
 	endpoint string
 
+	// limit is the command's own time limit, 0 for none (app.run).
+	limit time.Duration
+
 	storages        map[string]apiv1.Storage
 	machines        map[string]apiv1.Machine
 	record          *apiv1.Record
@@ -334,9 +337,26 @@ type session struct {
 	// form: a receipt says when nothing is there (noteNothingThere).
 	typedLocal string
 
-	// folderNote is the folder of a Bucket key that a write registers as
-	// typed without having found the key, empty otherwise (noteFolder).
-	folderNote string
+	// markAutomatic is --include-automatic of ls: an automatic registration
+	// is marked REGISTERED (session.marked).
+	markAutomatic bool
+
+	// exact is --exact of a write: a Bucket path without its final slash
+	// is taken as typed, and its receipt has no note of it (noteFolder).
+	exact bool
+
+	// keyHeld says that the read before a write (writeTarget) found the
+	// object at the key: its receipt has no note of a folder (noteFolder).
+	keyHeld bool
+
+	// keyWords are the words of the Bucket keys typed without their final
+	// slash that resolved, by the key's storage ID and path: a step that
+	// names the key's folder retypes the word (folderStep).
+	keyWords map[[2]string]string
+
+	// folderAfter is the step naming the folder of a key a patch of
+	// removals found nothing at, nil for none (removedFromFolder).
+	folderAfter *step
 
 	// typedWords are the words of the targets that resolved, each once:
 	// a refusal after them names the storage a bare word could have
@@ -364,6 +384,7 @@ func (a *app) run(command *cobra.Command, mode access, limit time.Duration, do f
 	s := &session{
 		app:      a,
 		command:  command,
+		limit:    limit,
 		endpoint: a.endpointValue(command),
 		storages: map[string]apiv1.Storage{},
 		machines: map[string]apiv1.Machine{},

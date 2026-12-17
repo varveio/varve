@@ -1,0 +1,207 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/wire"
+)
+
+// newInventoryCount is inventory count over buildFigures: it counts a
+// Bucket's inventory in use into the stored figures of its registered
+// paths, registering the folders above them unless --no-register-parents
+// says not to, and with --register-min-objects its large folders too. The read
+// has no time limit: a large Bucket takes minutes.
+func (a *app) newInventoryCount() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "count STORAGE",
+		Short: "Count a Bucket's inventory into stored figures",
+		Args:  operands([]string{"STORAGE"}, 0, false),
+	}
+	operationCommand(command)
+	setFormats(command, oneThingFormats)
+	var registerMinObjects, registerLimit, layoutCounts string
+	var registerParents, noRegisterParents, noRegisterMinObjects bool
+	stringFlag(command, &registerMinObjects, "register-min-objects", "", formN, "Register every folder of at least N objects (default 1,000,000)")
+	command.Flags().BoolVar(&noRegisterMinObjects, "no-register-min-objects", false, "Register no folder by its count of objects")
+	command.Flags().BoolVar(&registerParents, "register-parents", false, "Register every folder above a registered path, as by default")
+	command.Flags().BoolVar(&noRegisterParents, "no-register-parents", false, "Leave the folders above registered paths as they are")
+	stringFlag(command, &registerLimit, "register-limit", "", formN, "Refuse to leave more than N automatic registrations (default 10,000)")
+	wordFlag(command, &layoutCounts, "layout-counts", "MODE", []string{"off", "reuse", "full"}, "Count layouts exactly: off, reuse (the rules a count stored) or full (rules learned now, in a second read)")
+
+	command.RunE = func(command *cobra.Command, args []string) error {
+		if registerParents && noRegisterParents {
+			return mistakef("--register-parents and --no-register-parents cannot be used together")
+		}
+		if registerMinObjects != "" && noRegisterMinObjects {
+			return mistakef("--register-min-objects and --no-register-min-objects cannot be used together")
+		}
+		if registerLimit != "" && noRegisterMinObjects && noRegisterParents {
+			return mistakef("--register-limit needs a rule, and --no-register-min-objects and --no-register-parents turn both off")
+		}
+		if least, err := parseN(registerMinObjects); registerMinObjects != "" && err == nil && least < 1 {
+			return mistakef("--register-min-objects must be at least 1; --no-register-min-objects registers no folder by its count of objects")
+		}
+		if limit, err := parseN(registerLimit); registerLimit != "" && err == nil && limit < 1 {
+			return mistakef("--register-limit must be at least 1")
+		}
+		storage, err := parseOperand(operandStorage, args[0])
+		if err != nil {
+			return err
+		}
+		var body apiv1.BuildFiguresRequest
+		switch {
+		case registerMinObjects != "":
+			least, _ := parseN(registerMinObjects)
+			body.RegisterMinObjects = wire.Of(least)
+		case noRegisterMinObjects:
+			body.RegisterMinObjects = wire.Null[int64]()
+		}
+		if registerParents || noRegisterParents {
+			body.RegisterParents = new(!noRegisterParents)
+		}
+		if registerLimit != "" {
+			limit, _ := parseN(registerLimit)
+			body.RegisterLimit = &limit
+		}
+		if layoutCounts != "" {
+			body.LayoutCounts = new(apiv1.BuildFiguresRequestLayoutCounts(layoutCounts))
+		}
+
+		return a.run(command, writeRecord, 0, func(ctx context.Context, s *session) error {
+			name, err := s.storageName(ctx, storage)
+			if err != nil {
+				return err
+			}
+			response, err := s.client.BuildFiguresWithResponse(ctx, name, body)
+			var failure *apierr.Error
+			if errors.As(err, &failure) && failure.Code() == apierr.CodeRegistrationLimit {
+				return explained(failure, failureText{sentence: failure.Message(), steps: registrationLimitSteps(storage, failureDetails(failure.Details()), noRegisterParents, noRegisterMinObjects, registerMinObjects, layoutCounts)})
+			}
+			if err != nil {
+				return err
+			}
+			build, err := answered(response.JSON200, response.Status())
+			if err != nil {
+				return err
+			}
+			if a.format == formatJSON {
+				return writeJSON(command.OutOrStdout(), response.Body)
+			}
+			return writeFiguresBuild(command.OutOrStdout(), storage, *build)
+		})
+	}
+
+	return command
+}
+
+// writeFiguresBuild writes what inventory count stored, the storage named
+// as it was typed.
+func writeFiguresBuild(writer io.Writer, storage string, build apiv1.FiguresBuild) error {
+	// Registered paths are counted as status counts them, the automatic
+	// folders apart.
+	paths := plural(build.PathCount-build.AutomaticPathCount, "registered path")
+	if build.AutomaticPathCount > 0 {
+		paths += " and " + plural(build.AutomaticPathCount, "automatic folder")
+	}
+	_, err := fmt.Fprintf(writer, "Counted %s into %s of %s from %s in %.1f s\n",
+		plural(build.ObjectCount, "object"), paths, printable(storage), build.InventoryID, build.ElapsedSeconds)
+	if err != nil {
+		return err
+	}
+
+	size := "Bytes: " + formatBytes(build.TotalBytes)
+	if build.UnsizedFiles > 0 {
+		size += ", " + FormatCount(build.UnsizedFiles) + " without a length"
+	}
+	if _, err := fmt.Fprintln(writer, size); err != nil {
+		return err
+	}
+	if build.Coverage == apiv1.CoverageTruncated {
+		if _, err := fmt.Fprintln(writer, "Coverage: truncated"); err != nil {
+			return err
+		}
+	}
+	if build.CappedPathCount > 0 {
+		if _, err := fmt.Fprintf(writer, "Capped lists: %s\n", plural(build.CappedPathCount, "path")); err != nil {
+			return err
+		}
+	}
+	layouts := build.Layouts
+	line := fmt.Sprintf("Layouts: %s from a whole sample, %s counted, %s estimated from samples of up to %s names",
+		FormatCount(layouts.WholeSampleCount), FormatCount(layouts.RuleCountedCount), FormatCount(layouts.EstimatedCount), FormatCount(layouts.SampleLimit))
+	if layouts.MissingRulesCount > 0 {
+		line += fmt.Sprintf("; %s had no rules yet, which the next count with --layout-counts reuse counts", FormatCount(layouts.MissingRulesCount))
+	}
+	if build.ReadCount == 2 {
+		line += "; the inventory was read twice"
+	}
+	if _, err := fmt.Fprintln(writer, line); err != nil {
+		return err
+	}
+	// A count that found, kept and left out no folder says nothing of them.
+	if automatic := build.Automatic; automatic != nil && (automatic.RegisteredCount+automatic.RemovedCount+automatic.KeptCount+automatic.InvalidNameCount > 0 || automatic.Truncated) {
+		var rules []string
+		if automatic.RegisterMinObjects != nil {
+			rules = append(rules, "of at least "+plural(*automatic.RegisterMinObjects, "object"))
+		}
+		if automatic.RegisterParents {
+			rules = append(rules, "above registered paths")
+		}
+		// A count that changed nothing says only what it kept.
+		counts := FormatCount(automatic.KeptCount) + " kept"
+		if automatic.RegisteredCount > 0 || automatic.RemovedCount > 0 {
+			counts = fmt.Sprintf("%s registered, %s unregistered, %s", FormatCount(automatic.RegisteredCount), FormatCount(automatic.RemovedCount), counts)
+		}
+		line := fmt.Sprintf("Folders %s: %s", strings.Join(rules, " or "), counts)
+		if automatic.InvalidNameCount > 0 {
+			line += ", " + FormatCount(automatic.InvalidNameCount) + " with names no path can take, left unregistered"
+		}
+		if automatic.Truncated {
+			line += "; the inventory is truncated, so none was registered or unregistered by its objects"
+		}
+		_, err = fmt.Fprintln(writer, line)
+	}
+	return err
+}
+
+// registrationLimitSteps are the steps of a refusal at the limit of
+// automatic registrations, each the command again with the flags given:
+// with the rule by object count on, the same with twice its number of
+// objects, so that it registers fewer folders; and the same with twice the
+// limit. --layout-counts, where given, ends each.
+func registrationLimitSteps(storage string, details failureDetails, noParents, noMinObjects bool, minObjects, layoutCounts string) []step {
+	var given []string
+	if noParents {
+		given = append(given, "--no-register-parents")
+	}
+	var counts []string
+	if layoutCounts != "" {
+		counts = []string{"--layout-counts", layoutCounts}
+	}
+	var steps []step
+	if !details.isNull("register_min_objects") {
+		fewer := strconv.FormatInt(2*details.count("register_min_objects"), 10)
+		steps = append(steps, step{"to register fewer folders", commandLine(programName+" inventory count", slices.Concat([]string{storage}, given, []string{"--register-min-objects", fewer}, counts)...)})
+	}
+	switch {
+	case minObjects != "":
+		given = append(given, "--register-min-objects", minObjects)
+	case noMinObjects:
+		given = append(given, "--no-register-min-objects")
+	}
+	more := strconv.FormatInt(2*details.count("register_limit"), 10)
+	return append(steps, step{"to allow more automatic registrations", commandLine(programName+" inventory count", slices.Concat([]string{storage}, given, []string{"--register-limit", more}, counts)...)})
+}

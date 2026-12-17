@@ -6,6 +6,7 @@ package service
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/varveio/swath/reader"
@@ -39,6 +40,10 @@ type versionFigures struct {
 	// totalsSummed is whether the totals were summed again from every row
 	// of the new version, not settled from those the record holds.
 	totalsSummed bool
+
+	// counted is the count of the range the version replaced, where the
+	// capture was asked for one (storage.VersionCounter), nil otherwise.
+	counted *storage.VersionCount
 }
 
 // figures prepares what version, the one swath wrote of the read's walk,
@@ -90,6 +95,11 @@ func (capture *versionCapture) figures(ctx context.Context, read storage.PathRea
 	}
 	if figures.keepsOthers, err = ranges.keepsOthers(ctx, measure); err != nil {
 		return versionFigures{}, err
+	}
+	if capture.count != nil {
+		if figures.counted, err = capture.countRange(ctx, next.dataset); err != nil {
+			return versionFigures{}, err
+		}
 	}
 	figures.keepsOthers = figures.keepsOthers && capture.coverageKept(figures)
 	return figures, nil
@@ -412,4 +422,35 @@ func cutToMicrosecond(value *time.Time) *time.Time {
 	}
 	cut := value.Truncate(time.Microsecond)
 	return &cut
+}
+
+// countRange counts the keys of the range the version replaced, those
+// that begin with the capture's prefix, in the version replaced and in
+// next, as capture.count asks (storage.VersionCountRequest), each counting
+// as registered the paths that begin with the prefix. A listing that
+// cannot be counted so gives no count, and the version clears the stored
+// figures it changed; cancellation is the context's error.
+func (capture *versionCapture) countRange(ctx context.Context, next *reader.Dataset) (*storage.VersionCount, error) {
+	prefix := capture.captured.Prefix()
+	count := func(dataset *reader.Dataset, request usage.FiguresRequest) (usage.Figures, error) {
+		listing, err := newOrderedListing(dataset)
+		if err != nil {
+			return usage.Figures{}, err
+		}
+		listing.span = keySpan(prefix)
+		request.Paths = slices.DeleteFunc(slices.Clone(request.Paths), func(path string) bool { return !strings.HasPrefix(path, prefix) })
+		request.UnreadEntries = unreadEntries(dataset.Metadata())
+		return usage.BuildFigures(ctx, listing, request)
+	}
+	old, err := count(capture.lease.listing.dataset, capture.count.Old)
+	if err == nil {
+		var counted usage.Figures
+		if counted, err = count(next, capture.count.New); err == nil {
+			return &storage.VersionCount{Prefix: prefix, Old: old, New: counted}, nil
+		}
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
+	}
+	return nil, nil
 }

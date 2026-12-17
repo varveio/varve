@@ -47,7 +47,7 @@ type QueryProblem = { start: number; end: number; message: string };
  * of these keys is written `"key":`. The golden table's `words` are the server's list.
  */
 export const BUILTINS = [
-  "path", "size", "file_size", "on_disk", "files", "modified", "registered", "refreshed", "refresh", "ext", "direct", "cost", "is", "has",
+  "path", "size", "file_size", "on_disk", "files", "modified", "registered", "refreshed", "refresh", "registration_method", "automatic", "ext", "direct", "cost", "is", "has",
   "shown_bytes", "size_bytes", "allocated_bytes", "file_count", "last_modified_at", "registered_at", "observed_at",
   "file-size", "on-disk",
 ];
@@ -163,6 +163,14 @@ export function tokenizeQuery(text: string): { tokens: QueryToken[]; or?: true; 
 export function orItems(text: string) {
   const { tokens, or, problem } = topLevel(text);
   return or && !problem ? tokens : undefined;
+}
+
+/**
+ * readsAutomatic reports whether a query reads `automatic` or `registration_method` anywhere, which
+ * has its paths include the automatic registrations (`PathFilter.query`).
+ */
+export function readsAutomatic(text: string) {
+  return querySpans(text).some((span) => span.part === "key" && /^(?:automatic|registration_method):$/.test(text.slice(span.start, span.end)));
 }
 
 /** QuerySpan is a run of a query's text as the bar draws it: a field, a value, or an operator. */

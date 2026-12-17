@@ -80,7 +80,8 @@ func pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRe
 
 // ListingOnDevice reports whether the top level of the listing handle names
 // fits a root on device (listingOnDevice), refusing a manifest other than
-// the one handle names (storage.ListingVolume).
+// the one handle names (storage.ListingVolume). A failure for the index
+// limit is marked so (markIndexLimit).
 func (resolver *refreshObserverResolver) ListingOnDevice(ctx context.Context, binding storage.RefreshBinding, handle storage.InventoryHandleRecord, device *uint64, rootID *storage.VolumeID) (bool, error) {
 	if storage.DifferentVolumeID(rootID, handle.VolumeID) {
 		return false, nil
@@ -120,7 +121,8 @@ func (resolver *refreshObserverResolver) ListingOnDevice(ctx context.Context, bi
 	}
 	defer func() { _ = inventory.Close() }()
 
-	return listingOnDevice(ctx, inventory, *device, scopeKey(opened.dataset.Metadata()))
+	fits, err := listingOnDevice(ctx, inventory, *device, scopeKey(opened.dataset.Metadata()))
+	return fits, markIndexLimit(err)
 }
 
 // ListingVolumeMatches compares the recorded listing identity with an opened
@@ -570,8 +572,10 @@ func inventoryResult(path string, summary listing.TargetSummary, observedAt time
 // inventoryRefreshError maps an inventory refresh failure: cancellation passes
 // through, an attached inventory the reader refuses, on reopening or reading,
 // is INVALID_REQUEST with the cause and the recovery, one using a feature the
-// reader does not read is UNAVAILABLE naming the feature, and any other
-// source or pin failure is a sanitized UNAVAILABLE.
+// reader does not read is UNAVAILABLE naming the feature, one whose key
+// indexes need more memory than a read keeps (indexLimit) is UNAVAILABLE
+// marked storage.ErrIndexLimit, and any other source or pin failure is a
+// sanitized UNAVAILABLE.
 func inventoryRefreshError(ctx context.Context, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
@@ -581,6 +585,9 @@ func inventoryRefreshError(ctx context.Context, err error) error {
 	}
 	if unsupported, ok := unsupportedFeature(err); ok {
 		return unsupportedInventoryHandle(unsupported)
+	}
+	if indexLimit(err) {
+		return apierr.Wrap(apierr.CodeUnavailable, "the key indexes of the attached Swath inventory need more memory than a read keeps", nil, storage.ErrIndexLimit)
 	}
 	return apierr.New(apierr.CodeUnavailable, "attached Swath inventory is unavailable", nil)
 }

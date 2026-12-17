@@ -1,0 +1,39 @@
+# A path registered in a counted Bucket after a refresh of another folder
+# gets its figures in the write that registers it, exact, as without the
+# refresh: `find --group-by` gives its files to its own value straight
+# after, and no path is left without figures.
+#
+# The bucket is example-lake, served by provider.py from bucket.json, which
+# lake.py writes: the base of 1,058 objects, and cold/new.bin of 20 B, put
+# last, so that the newest object the root holds itself lies in cold/.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+env TZ=UTC
+exec python3 lake.py base
+exec python3 lake.py put cold/new.bin 20 STANDARD
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve register lake:reg/ --tag owner=dana
+varve inventory create lake
+varve inventory count lake --no-register-parents --no-register-min-objects
+varve register lake:reg/mid/ --tag owner=dee
+varve refresh lake:reg/
+
+# The refresh of reg/ left the root without its stored profile; cold/
+# takes its file from the root's own all the same.
+varve register lake:cold/ --tag owner=cora
+stdout '^Registered lake:cold/ \(1 file, 20 B, from inventory '
+varve find lake: --group-by owner -o json
+cp stdout groups.json
+exec jq -c -f totals.jq groups.json
+stdout '\A\[\[null,1,1,0\],\["cora",1,20,0\],\["dana",1,2,0\],\["dee",1056,42,0\]\]\n\z'
+varve find lake: --group-by owner
+! stderr 'no figures'
+
+-- totals.jq --
+[.groups.owner.values[] | [.value, .file_count, .size_bytes, .uncounted_count + .counted_above_count + .unobserved_count]] | sort_by(.[0] // "")

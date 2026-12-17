@@ -1125,6 +1125,7 @@ SELECT
 FROM paths
 WHERE paths.storage_pk = ?2
   AND paths.path <> ''
+  AND paths.registration_method = 'manual'
 ORDER BY paths.path
 `
 
@@ -1141,7 +1142,7 @@ type ListStoragePathsWrittenRow struct {
 	OtherKeys    int64       `db:"other_keys"`
 }
 
-// Every registered path of a storage but its root, with its description,
+// Every manual registration of a storage but its root, with its description,
 // whether it is the varve home's row Varve registered, and whether a tag
 // or attribute whose key begins reserved, and one whose key does not, is
 // written on it.

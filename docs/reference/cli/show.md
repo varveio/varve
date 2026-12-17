@@ -21,6 +21,12 @@ varve show TARGET
 |---|---|
 | `TARGET` | A registered path |
 
+## Flags
+
+| Flag | What it does |
+|---|---|
+| `--include-automatic` | Also show a folder an inventory count registered automatically. |
+
 ## Global flags
 
 | Flag | What it does |
@@ -47,7 +53,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 | Path | the path as a TARGET |
 | Type as | When the displayed path needs a different form to type, show that form. |
 | Description | When set, show `description`. |
-| Registered | `registered_at` |
+| Registered | `registered_at` for `registration_method` `manual`; for an automatic registration, of any other method, which is not a registration of a person's (*Automatic registrations* in spec/api/wire-rules.md), `no; an inventory count keeps figures for this folder` |
 | Tags | With effective tags, show each tag and where each inherited tag was set. |
 | Attributes | With attributes, print one line for each, `key=value`, in key order. |
 | Path measured | the time of the last path measurement and whether it came from a live read or an inventory. |

@@ -2,7 +2,7 @@ import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { queryPaths, type PathQuery } from "../api/v1/query";
 import type { components } from "../api/v1.gen";
 import { formatAttribute, TOTAL_OP_WORDS, type TotalOp } from "../attributes/format";
-import { micros, sizeLabel } from "../overview/cost";
+import { micros, sizeLabel, usdCell } from "../overview/cost";
 import { withQuery, type RecordSearch } from "../navigation";
 import { KEY, keyLeaf } from "./fields";
 import { insideFilter, type PathFigures, type PathSummary, type RecordFilters } from "./model";
@@ -108,7 +108,11 @@ export function groupQuery(filters: RecordFilters, group: Grouping): PathQuery |
 }
 
 /** GroupAnswer is what a table shows: the rows' group, the columns' totals and the whole. */
-export type GroupAnswer = { rows: PathGroup; columns?: PathGroup; summary: PathSummary | null };
+export type GroupAnswer = {
+  rows: PathGroup; columns?: PathGroup; summary: PathSummary | null;
+  /** The automatic registrations the table counts as no path, their objects counted under the path above them. */
+  omittedAutomatic?: number;
+};
 
 /**
  * groupTableQuery reads a table, keeping the previous one up while another is read. Without a
@@ -123,7 +127,7 @@ export function groupTableQuery(filters: RecordFilters, group: Grouping | undefi
       const answer = await queryPaths(query, signal);
       const rows = answer.groups?.[group.rows];
       if (!rows) return null;
-      return { rows, columns: group.columns ? answer.groups?.[group.columns] : undefined, summary: answer.summary ?? null };
+      return { rows, columns: group.columns ? answer.groups?.[group.columns] : undefined, summary: answer.summary ?? null, omittedAutomatic: answer.omitted_automatic_count };
     },
     enabled: Boolean(group),
     placeholderData: keepPreviousData,
@@ -178,6 +182,14 @@ export function measureValue(value: PathFigures | undefined, measure: Measure, b
   return measure.op === "avg" ? figures.sum / figures.count : figures[measure.op];
 }
 
+/**
+ * groupCostBounded says a value's amount is a lower bound, as find marks it: some of its paths have
+ * no known cost or were partly counted, or some of its files have no price.
+ */
+export function groupCostBounded(value: PathFigures) {
+  return value.cost_unknown_count > 0 || value.truncated_count > 0 || (value.estimated_storage_cost?.unpriced_objects ?? 0) > 0;
+}
+
 /** measureText is a value's figure as a cell shows it: "≥" before a lower bound, "—" where it is not known. */
 export function measureText(value: PathFigures | undefined, measure: Measure, basis: Basis): string {
   const figure = measureValue(value, measure, basis);
@@ -187,9 +199,17 @@ export function measureText(value: PathFigures | undefined, measure: Measure, ba
     case "paths": return value.path_count.toLocaleString();
     case "size": return sizeLabel(figure, value.truncated_count > 0);
     case "files": return figure === null ? "—" : `${bound}${figure.toLocaleString()}`;
-    case "cost": return figure === null ? "—" : `${bound || (value.cost_unknown_count > 0 ? "≥" : "")}$${Math.round(figure).toLocaleString()}`;
+    case "cost": return figure === null ? "—" : usdCell(value.estimated_storage_cost!, groupCostBounded(value));
     case "attribute": return figure === null ? "—" : formatAttribute(measure.key, figure).text;
   }
+}
+
+/**
+ * withoutFigures counts a value's paths that add no figure of their own: never refreshed, or with
+ * no stored figures yet, whose files are left out or counted under the path above them.
+ */
+export function withoutFigures(value: Pick<PathFigures, "unobserved_count" | "uncounted_count" | "counted_above_count">) {
+  return value.unobserved_count + value.uncounted_count + value.counted_above_count;
 }
 
 /** measureTitle is a cell's hover: its paths, and for an attribute how many carry a number. */
@@ -202,7 +222,7 @@ export function measureTitle(value: PathFigures | undefined, measure: Measure) {
   }
   return [
     paths,
-    value.unobserved_count > 0 ? `${value.unobserved_count.toLocaleString()} not counted yet` : undefined,
+    withoutFigures(value) > 0 ? `${withoutFigures(value).toLocaleString()} not counted yet` : undefined,
     value.truncated_count > 0 ? `${value.truncated_count.toLocaleString()} partly counted` : undefined,
   ].filter(Boolean).join(" · ");
 }

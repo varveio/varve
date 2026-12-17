@@ -37,7 +37,7 @@ On these lines, X is the folder's `unexplained_bytes`. P is the share of its siz
 | Full layouts report, uncovered folder with more than one file | Text after the folder figures |
 |---|---|
 | `abstained` is false | ` · X outside the layouts · P of its bytes in them` |
-| `abstained` is true and the answer counts one row for the folders ([`FilePatternSummaryBranch`](../../../openapi/components/schemas/FilePatternSummaryBranch.yaml)) | ` · X outside the largest layout · P of its bytes in it` |
+| `abstained` is true and the answer counts one row for the folders ([`LayoutBranch`](../../../openapi/components/schemas/LayoutBranch.yaml)) | ` · X outside the largest layout · P of its bytes in it` |
 | `abstained` is true and no family is shown | The line ends with ` · X unexplained · P covered` |
 
 ## Report other entries and a dominant file in the layouts view
@@ -60,7 +60,7 @@ The descriptor line follows `One file is P of the bytes` where that line prints.
 Print `README, LICENSE and similar files, in the layouts or outside them · N files · SIZE`, taking the figures from `descriptors`.
 Append ` · e.g. ` and the `nearest` of the first of `descriptor_files` when it has one.
 
-When `abstained` is true, the report prints `Largest repeated family (P of scope): TEMPLATE` if the answer counts one row for the folders ([`FilePatternSummaryBranch`](../../../openapi/components/schemas/FilePatternSummaryBranch.yaml)).
+When `abstained` is true, the report prints `Largest repeated family (P of scope): TEMPLATE` if the answer counts one row for the folders ([`LayoutBranch`](../../../openapi/components/schemas/LayoutBranch.yaml)).
 P is that row's share of `subtree.size_bytes`, and TEMPLATE is its full displayed template.
 For an abstained answer, the full layouts report then shows the folders as the folders view prints them. Show every folder of `immediate_folders` and no line of smaller folders.
 In that folder listing, print the largest files last.
@@ -101,14 +101,15 @@ For one file in that case, use `All 1 file is directly in this folder, in no fol
 
 ## Show folders when the answer has the folder limit
 
-When `caps` has `folder_limit`, `immediate_folders` has only the first 32 names.
+When `caps` has `folder_limit`, `immediate_folders` has 32 of the folders directly under the path: in a read, the first 32 by name; in a stored answer, 32 of the 256 largest (`PathLayouts`, `folder_limit`).
 
 | Folders view with the folder limit | Folders to print | Column head |
 |---|---|---|
 | Without the full report | Every folder of `uncovered_branches`, from largest to smallest by `subtree.size_bytes` | `FOLDER (each holds 5% of the bytes or more)` |
-| With `--all` | All the folders of `immediate_folders` | `FOLDER (first 32 names)` |
+| With `--all` | All the folders of `immediate_folders` | `FOLDER (32 of more than 32)` |
 
-In either case, replace the smaller-folders and direct-files lines with `More than 32 folders here. To list them by size: ` and the command of `varve du`.
+In either case, the answer names too few folders for the smaller-folders line: print instead `+ other folders · M files · SIZE` for what `subtree` holds beyond the printed folders and `direct`, then the direct-files line as without the folder limit, so that the table adds up to `subtree`, and then `More than 32 folders here. To list them by size: ` and the command of `varve du`.
+Leave out the `+ other folders` and direct-files lines where `subtree` or `direct` has files of unknown size, or the listing is incomplete or truncated, whose lower bounds give no difference.
 
 ## Finish the folders view
 

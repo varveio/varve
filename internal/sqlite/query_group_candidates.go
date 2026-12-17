@@ -27,7 +27,9 @@ type groupCandidateRows interface {
 	Close() error
 }
 
-func queryGroupCandidates(ctx context.Context, tx *sql.Tx, resource selectedStorage, filter storage.PathFilter) (*sql.Rows, error) {
+// queryGroupCandidates reads the rows of one resource that filter
+// selects, in path order, and only those of paths when it is not nil.
+func queryGroupCandidates(ctx context.Context, tx *sql.Tx, resource selectedStorage, filter storage.PathFilter, paths []string) (*sql.Rows, error) {
 	// sqlc cannot express the dynamically composed group filter and sort clauses.
 	var statement strings.Builder
 	statement.WriteString(`SELECT
@@ -63,6 +65,10 @@ FROM paths
 WHERE storage_pk = ?`)
 	arguments = append(arguments, resource.StoragePK)
 	appendCandidateConditions(&statement, &arguments, resource, filter)
+	if paths != nil {
+		statement.WriteString(" AND path IN (SELECT value FROM json_each(?))")
+		arguments = append(arguments, jsonArgument(paths))
+	}
 	appendPathOrder(&statement, false)
 
 	rows, err := tx.QueryContext(ctx, statement.String(), arguments...)

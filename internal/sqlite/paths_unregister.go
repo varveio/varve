@@ -11,15 +11,21 @@ import (
 
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
 )
 
 // UnregisterPath deletes the row of one registered path in one write
 // transaction: the storage is resolved, the path read and the refusals
-// checked on the snapshot the delete then applies to. The path's tags and
-// attributes go with its row by the schema's cascade; no other row is
-// touched. A storage that is not recorded, or whose slug no longer is the
-// one named, is storage.ErrStorageNotFound; the root is
-// storage.ErrPathIsRoot; a path with no row is storage.ErrPathRecordNotFound;
+// checked on the snapshot the delete then applies to. The path's tags,
+// attributes and stored figures go with its row by the schema's cascade;
+// where the stored figures of a Bucket are complete, its own objects join
+// those of the nearest registered path above it that has own figures,
+// and they stay complete (unregisterFigures). No other row is touched but
+// for that path's own figures. A storage that is not recorded, or whose
+// slug no longer is the one named, is storage.ErrStorageNotFound; the
+// root is storage.ErrPathIsRoot; a path with no row, or an automatic
+// registration, which is taken as a folder that is not registered, is
+// storage.ErrPathRecordNotFound;
 // a path with a description, tags or attributes, unless force, is
 // storage.ErrPathHasMetadata, returned with the path's state. answer is
 // called with the state on that snapshot before the delete: an error from
@@ -44,7 +50,7 @@ func (store *Store) UnregisterPath(ctx context.Context, named storage.NamedStora
 	if err != nil {
 		return storage.MetadataState{}, err
 	}
-	if state.Registration == nil {
+	if state.Registration == nil || state.Registration.RegistrationMethod.Automatic() {
 		return storage.MetadataState{}, storage.ErrPathRecordNotFound
 	}
 	if !force && hasMetadata(state, path) {
@@ -54,12 +60,32 @@ func (store *Store) UnregisterPath(ctx context.Context, named storage.NamedStora
 		return storage.MetadataState{}, err
 	}
 
+	before, err := queries.GetFiguresStamp(ctx, storagePK)
+	if err != nil {
+		return storage.MetadataState{}, classify(err)
+	}
+	var own *usage.OwnFigures
+	if figuresComplete(before) {
+		figures, counted, err := readOwnFigures(ctx, queries, storagePK, path)
+		if err != nil {
+			return storage.MetadataState{}, err
+		}
+		if counted {
+			own = &figures
+		}
+	}
+
 	deleted, err := queries.DeleteRegisteredPath(ctx, sqlcgen.DeleteRegisteredPathParams{StoragePk: storagePK, Path: path})
 	if err != nil {
 		return storage.MetadataState{}, classify(err)
 	}
 	if deleted != 1 {
 		return storage.MetadataState{}, fmt.Errorf("sqlite: unregistering a path deleted %d rows", deleted)
+	}
+	if figuresComplete(before) {
+		if err := unregisterFigures(ctx, queries, storagePK, path, before, own); err != nil {
+			return storage.MetadataState{}, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {

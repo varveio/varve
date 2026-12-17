@@ -3,6 +3,7 @@ import { Bookmark, ChartColumn, Folder, RotateCcw } from "lucide-react";
 import { LocationLink } from "../components/LocationLink";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { inventoryQuery } from "../api/v1/inventories";
+import { APIFailure } from "../api/v1/request";
 import { useInUse } from "../inventories/InventoryPanel";
 import { storageListQuery, storageQuery } from "../api/v1/storage";
 import { useCanEdit, useCanWrite } from "../app/access";
@@ -10,7 +11,7 @@ import { useTitleLead } from "../app/pageTitle";
 import { buttonVariants } from "../components/ui/button";
 import { LoadingRegion } from "../components/ui/region";
 import { Skeleton } from "../components/ui/skeleton";
-import { pathRecordQuery } from "../explorer/legacyRows";
+import { pathRecordQuery, registeredAutomatically } from "../explorer/legacyRows";
 import { FilesView, LocationDetails, locationSegments, type StorageResource } from "../explorer/StorageExplorer";
 import { filesState, inventoriesHref, overviewState, pathsState, recordHref, resourceHref, tagsToOverview, tagsToPaths, type LocationView, type RecordSearch } from "../navigation";
 import { AddTagProvider } from "../paths/addTag";
@@ -39,7 +40,9 @@ import { RecordLead } from "./RecordLead";
 import { SavedViews } from "./SavedViews";
 import { listsNothing } from "../api/v1/usage";
 import { AbsentPath } from "./AbsentPath";
+import { useReplaceAddress } from "./replaceAddress";
 import { InventoryFigures } from "./InventoryFigures";
+import { unlistedCost, UnlistedCostNote } from "./PathCost";
 import { filePatternsQuery, WhatsInside } from "./WhatsInside";
 
 /** LocationTarget addresses one storage resource and a canonical path inside it. */
@@ -80,6 +83,12 @@ function viewChoices(search: RecordSearch, view: LocationView, storageFigures: b
 }
 
 /** TabCount is a view tab's count badge, a skeleton of the same width until it is read, so the tabs do not move; its name is set apart, "Registered paths, 1,317". */
+/** refusedFor is the path a refusal names as the one it answered for (`details.path`), if any. */
+function refusedFor(error: unknown): string | undefined {
+  const path = error instanceof APIFailure ? error.body.details?.path : undefined;
+  return typeof path === "string" ? path : undefined;
+}
+
 export function TabCount({ count }: { count: number | undefined }) {
   return count === undefined ? <Skeleton className="segment-count-skeleton" /> : <span className="segment-count"><span className="visually-hidden">, </span>{count.toLocaleString()}</span>;
 }
@@ -182,14 +191,26 @@ export function LocationPage({ location, now, search }: {
   // A Bucket key with no closing slash is an object or nothing: never a prefix to list or sum up.
   // Until its usage says which, the page asks for neither, so a file's page makes no request a file refuses.
   const bareKey = location?.kind === "bucket" && location.relativePath !== "" && !location.relativePath.endsWith("/") && hasRun;
-  const summarized = Boolean(location) && view === "files" && hasRun && !file && !bareKey && features.includes("file-patterns");
+  // A Bucket key with no closing slash whose folder is what exists is answered for the folder, by
+  // the usage read or the record's read, which name it, in an answer or in a refusal (a folder too
+  // large to size): every lens of the page is the folder's, so the page moves to the folder's
+  // address before it shows a lens or a write. Until both reads have answered, the lenses wait and
+  // the Registered card offers no write.
+  const slashless = location?.kind === "bucket" && location.relativePath !== "" && !location.relativePath.endsWith("/");
+  const answeredFolder = slashless && [usage.data?.path, current.data?.path, refusedFor(usage.error)].includes(`${location.relativePath}/`) ? `${location.relativePath}/` : undefined;
+  const deciding = slashless && (current.isLoading || usage.isLoading);
+  useReplaceAddress(location && answeredFolder !== undefined ? resourceHref("bucket", linkAddress(location.resource, answeredFolder), answeredFolder) : undefined);
+  const summarized = Boolean(location) && view === "files" && hasRun && !file && !bareKey && features.includes("layouts");
   // A storage's root is as large as its inventory, whose own read says how many files it lists: a
   // root over the summary's limit is not asked for one, which the server would only refuse.
   const rootKnown = location?.relativePath !== "" || (inventory.isSuccess && !overSummaryLimit(inventory.data.result?.file_count));
-  const patterns = useQuery({ ...filePatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID), enabled: summarized && rootKnown && !isBigOverview(usage.data) });
-  // A folder of more files than a summary reads says so from its usage; its summary is not waited for.
+  // A Bucket's path is asked at any size: the server answers from the layouts `inventory count` stored,
+  // or reads a folder of at most a million objects, or says at once, reading nothing, why it does not.
+  const asked = location?.kind === "bucket";
+  const patterns = useQuery({ ...filePatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID), enabled: summarized && (asked || rootKnown && !isBigOverview(usage.data)) });
+  // A folder of a Filesystem of more files than a summary reads says so from its usage; its summary is not waited for.
   const queryClient = useQueryClient();
-  const tooBig = summarized && isBigOverview(usage.data);
+  const tooBig = summarized && !asked && isBigOverview(usage.data);
   useEffect(() => {
     if (tooBig) void queryClient.cancelQueries({ queryKey: filePatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID).queryKey });
   }, [inventoryID, location?.relativePath, location?.resource.id, queryClient, tooBig]);
@@ -266,9 +287,10 @@ export function LocationPage({ location, now, search }: {
           : bareKey && !usage.isError ? (usage.isPending || current.isPending) && <LoadingRegion label="Looking for this path">Loading…</LoadingRegion> : <>
             {location.relativePath === "" && <SavedViews base={base} kind={location.kind} resource={location.resource} views={display.views} />}
             {hasRun && <WhatsInside
+              inventoryID={inventoryID}
               key={JSON.stringify([location.resource.id, location.relativePath])}
               kind={location.kind}
-              offered={features.includes("file-patterns")}
+              offered={features.includes("layouts")}
               patterns={patterns}
               relativePath={location.relativePath}
               resource={location.resource}
@@ -299,12 +321,23 @@ export function LocationPage({ location, now, search }: {
     </AddTagProvider>;
   }
 
+  if (answeredFolder !== undefined) {
+    return <div className="location-page">
+      {breadcrumb}
+      <LoadingRegion label="Looking for this path">Loading…</LoadingRegion>
+    </div>;
+  }
+
   // The summary Inside shows counts the names that are empty, invalid or folder markers; the header
   // sets them apart from the files where that summary is of the inventory the path's figures are from.
   // What the usage read adds to a registered path's own line, its estimate, is of the inventory in
   // use: it is said only where the path's figures are from that inventory too, so the line never
   // mixes two readings.
-  const sameReading = !aboutRow || (aboutRow.kind !== "absent" && aboutRow.observation_source === "inventory" && aboutRow.observation_inventory_id === usage.data?.inventory_id);
+  // A path never refreshed has no figures of its own to mix with the estimate, as show prices it.
+  const sameReading = !aboutRow || aboutRow.kind === null || (aboutRow.kind !== "absent" && aboutRow.observation_source === "inventory" && aboutRow.observation_inventory_id === usage.data?.inventory_id);
+  // Where the inventory lists nothing at a registered path newer than it, show knows no cost, says
+  // why, and never says $0.
+  const unlisted = location?.kind === "bucket" && aboutRow && usage.data ? unlistedCost(usage.data, aboutRow) : undefined;
 
   // A path the record does not hold and the inventory in use does not list is one plain page.
   // Registered paths under it are still reached from its lenses, so it then keeps its page.
@@ -323,12 +356,13 @@ export function LocationPage({ location, now, search }: {
           below={showsInventory ? <>
             {inventoryDetails && <InventoryChipDetails kind={location.kind} resource={location.resource} />}
             <InventoryStrip kind={location.kind} resource={location.resource} />
-          </> : current.data === null && hasRun && !absent && <div className="header-line-room"><InventoryFigures kind={location.kind} usage={usage.data} /></div>}
+          </> : current.data === null && hasRun && !absent && <div className="header-line-room"><InventoryFigures error={usage.error} kind={location.kind} usage={usage.data} /></div>}
           absent={absent}
           kind={location.kind}
           inventoriesHref={showsInventory ? inventoriesHref(storageRef(location.resource)) : undefined}
           listing={showsInventory && run ? { controls: INVENTORY_DETAILS_ID, expanded: inventoryDetails, onToggle: () => setInventoryDetails((shown) => !shown) } : undefined}
-          cost={sameReading ? headerCost(location.resource.slug, usage.data) : undefined}
+          cost={sameReading && !unlisted ? headerCost(location.resource.slug, usage.data) : undefined}
+          costNote={unlisted && usage.data && <UnlistedCostNote path={location.relativePath} reason={unlisted} storage={storage.data ?? location.resource} usage={usage.data} />}
           end={showsInventory && count.data ? <><span className="header-figure">{count.data.toLocaleString()}</span> registered {count.data === 1 ? "path" : "paths"}</> : undefined}
           relativePath={location.relativePath}
           resource={location.resource}
@@ -338,7 +372,7 @@ export function LocationPage({ location, now, search }: {
         {aboutRow && <FactsLine attributes={aboutRow.attributes} storageID={location.resource.id} />}
         {aboutRow && <RecordLead kind={location.kind} listed={hasRun} relativePath={location.relativePath} resource={location.resource} row={aboutRow} />}
       </div>
-      {!file && !absent && <PanelToggle controls={panelID} onToggle={panel.toggle} open={panel.open} registered={Boolean(aboutRow)} />}
+      {!file && !absent && <PanelToggle automatic={aboutRow ? registeredAutomatically(aboutRow) : false} controls={panelID} onToggle={panel.toggle} open={panel.open} registered={Boolean(aboutRow)} />}
       {absent && <AbsentPath inventoryDate={usage.data?.observed_at} kind={location.kind} relativePath={location.relativePath} resource={location.resource} />}
       {!current.error && !absent && <RegisteredCard
         alone={file}
@@ -347,14 +381,14 @@ export function LocationPage({ location, now, search }: {
         id={panelID}
         inventoriesHref={showsInventory ? inventoriesHref(storageRef(location.resource)) : undefined}
         kind={location.kind}
-        pending={current.isPending}
+        pending={current.isPending || deciding}
         relativePath={location.relativePath}
         resource={location.resource}
         row={aboutRow}
         run={run}
         stableHref={stableHref}
       />}
-      {!file && !absent && <div className="location-lens">{content}</div>}
+      {!file && !absent && <div className="location-lens">{deciding ? <LoadingRegion label="Looking for this path">Loading…</LoadingRegion> : content}</div>}
     </div></div>
   </AddTagProvider>;
 }

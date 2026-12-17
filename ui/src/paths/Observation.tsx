@@ -132,8 +132,8 @@ export function HeaderLine({ cost, end, listing, machine, overviewHref, row, ref
   const newerRun = run && row?.observed_at && Date.parse(run.publishedAt) > Date.parse(row.observed_at) ? run : undefined;
   const own = row ? lineParts({ listing, overviewHref, row, refresh, run }) : [];
   // What another read says arrives later, so it ends the line and moves nothing already shown: the
-  // estimate, for a path with figures to price.
-  const late = cost && row?.kind != null && own.length > 0 ? [cost] : [];
+  // estimate, for a path with figures to price, or one below the root never refreshed, as show prices it.
+  const late = cost && row && (row.kind != null || row.path !== "") && own.length > 0 ? [cost] : [];
   const parts = [...own, ...late, ...(end ? [end] : [])];
 
   return <div className="flex min-w-0 flex-col gap-1">

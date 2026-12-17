@@ -20,7 +20,7 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-func TestInventoryFilePatternSummary(t *testing.T) {
+func TestInventoryPathLayouts(t *testing.T) {
 	ctx := t.Context()
 	backend := openTestBackend(t)
 	client, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(backend)))
@@ -34,10 +34,14 @@ func TestInventoryFilePatternSummary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = client.GetFilePatternsWithResponse(ctx, "work", nil)
+		_, err = client.GetLayoutsWithResponse(ctx, "work", nil)
 		var failure *apierr.Error
 		if !errors.As(err, &failure) || failure.HTTPStatus() != http.StatusConflict || failure.Code() != apierr.CodeInventoryRequired || failure.Details()["reason"] != "no_inventory" || failure.Details()["storage_id"] != created.Resource.ID().String() {
 			t.Fatalf("filesystem refusal = %v", err)
+		}
+		_, err = client.GetLayoutsWithResponse(ctx, "work", &apiv1.GetLayoutsParams{ReadLarge: new(true)})
+		if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidRequest || failure.Details()["field"] != "read_large" {
+			t.Fatalf("read_large of a Filesystem = %v, want INVALID_REQUEST", err)
 		}
 	})
 
@@ -55,7 +59,7 @@ func TestInventoryFilePatternSummary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		response, err := client.GetFilePatternsWithResponse(ctx, slug, &apiv1.GetFilePatternsParams{Path: new("bulk/")})
+		response, err := client.GetLayoutsWithResponse(ctx, slug, &apiv1.GetLayoutsParams{Path: new("bulk/")})
 		if err != nil {
 			t.Fatalf("bucket report: %v", err)
 		}
@@ -74,7 +78,7 @@ func TestInventoryFilePatternSummary(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			response, err := timestampClient.GetFilePatternsWithResponse(ctx, slug, nil)
+			response, err := timestampClient.GetLayoutsWithResponse(ctx, slug, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -77,7 +77,7 @@ func TestReadRefreshRefusals(t *testing.T) {
 				t.Fatalf("exit %d, stdout %q, stderr %q, want a refusal with %q", got.exit, got.stdout, got.stderr, test.step)
 			}
 			sameWrites(t, stand, writes...)
-			for _, operation := range []string{"usage", "file-patterns", "entries"} {
+			for _, operation := range []string{"usage", "layouts", "entries"} {
 				queries := stand.queries("GET " + readRefreshDisk + "/" + operation)
 				if operation == "entries" && test.receipt.status != 0 {
 					if len(queries) != 1 || queries[0] != "path=data&source=live&limit=1" {
@@ -148,7 +148,7 @@ func TestInventoryAgeReports(t *testing.T) {
 
 				const base = `"inventory_id":"` + standInInventoryID + `","observed_at":` + stamp + `,"coverage":"full"`
 				routes["GET "+storagePath+"/usage"] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data","kind":"directory",` + base + `,"subtree":` + measure + `}`)}
-				routes["GET "+storagePath+"/file-patterns"] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data",` + base + `,"abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)}
+				routes["GET "+storagePath+"/layouts"] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data",` + base + `,"abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)}
 				// A folder or key prefix an inventory has holds a row.
 				item := `{"display_name":"a","kind":"file"}`
 				if directoryBucket {

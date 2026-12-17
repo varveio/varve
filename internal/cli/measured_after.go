@@ -21,8 +21,9 @@ const measuredAfterNamed = 3
 // whose stored observation is newer than that inventory's listing, which
 // ended at listed: the table has the inventory's older figures for them, or
 // none. It names the first few, by path relative to scope when they are
-// under it, and says how to see the newer figure and how to list again.
-// Nothing is asked or printed with -o tsv or -o json.
+// under it, and says how to see the newer figure and, but on a read-only
+// server, how to list again. Nothing is asked or printed with -o tsv or
+// -o json.
 func (s *session) noteMeasuredAfter(ctx context.Context, storage apiv1.Storage, filter apiv1.PathFilter, scope *string, listed time.Time) error {
 	note, err := s.measuredAfterNote(ctx, storage, filter, scope, listed)
 	if err != nil {
@@ -62,10 +63,11 @@ func (s *session) measuredAfterNote(ctx context.Context, storage apiv1.Storage, 
 	if count == 1 {
 		sentence = "1 registered path here was measured after this inventory (" + names[0] + "); it does not have its newer figure"
 	}
-	label := resolvedStorage.label()
-	steps := []step{{"to list " + label + " again", commandLine(programName+" inventory create", label)}}
-	address := resolvedStorage.at(paths[0])
-	steps = append([]step{{"for the newer figure", commandLine(programName+" show", address)}}, steps...)
+	steps := []step{{"for the newer figure", commandLine(programName+" show", resolvedStorage.at(paths[0]))}}
+	if !s.serverReadOnly(ctx) {
+		label := resolvedStorage.label()
+		steps = append(steps, step{"to list " + label + " again", commandLine(programName+" inventory create", label)})
+	}
 
 	return func() { s.app.note(s.command, sentence, steps...) }, nil
 }

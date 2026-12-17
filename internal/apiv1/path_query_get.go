@@ -22,6 +22,7 @@ func (params QueryPathsGetParams) Body() PathQuery {
 		}
 	}
 	filter.IncludeVarve = params.IncludeVarve
+	filter.IncludeAutomatic = params.IncludeAutomatic
 	filter.Query = params.Query
 
 	body := PathQuery{
@@ -99,6 +100,7 @@ func QueryPathsGetParamsOf(body PathQuery) (params QueryPathsGetParams, ok bool)
 		params.UnderPath = filter.UnderPath
 		params.StrictlyUnder = filter.StrictlyUnder
 		params.IncludeVarve = filter.IncludeVarve
+		params.IncludeAutomatic = filter.IncludeAutomatic
 		params.Query = filter.Query
 		if machine := filter.Machine; machine != nil {
 			params.Machine = &machine.ID

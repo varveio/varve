@@ -4,7 +4,7 @@
 
 Summarize repeating file name layouts under a folder or Bucket prefix.
 
-Needs a server that lists `file-patterns`.
+Needs a server that lists `layouts`.
 
 Varve shows repeating layouts such as
 runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
@@ -18,6 +18,19 @@ Reading a remote listing can incur charges for its host.
 Sampling names can miss or split layouts. An incomplete listing
 gives lower bounds. On a Filesystem, the report shows space on
 disk and counts each file once.
+
+For the root or a registered path of a Bucket that inventory count
+counted, Varve answers from the stored layouts where they are
+counted, whatever the files under it. Where they are an estimate,
+each layout's share of the files with no sizes and no verdict on
+whether the layouts describe the path, Varve answers from them
+only for a path of more than 1,000,000 objects, and reads a
+smaller one where its inventory can be read.
+
+Any other path of a Bucket that holds more than 1,000,000 objects
+is not read: Varve says how to store its layouts. --read-large
+reads it within 30 seconds, and may summarize only the first
+objects by name.
 
 ## Usage
 
@@ -42,11 +55,14 @@ varve summary TARGET
 | `--layouts` | Show layouts even if they cover few files or bytes. |
 | `--live` | Answer from storage now and save nothing. |
 | `--max-duration DURATION` | Stop a live listing after this long. |
+| `--read-large` | Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |
 | `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |
 
 - `--anonymous` and `--refresh` cannot be used together.
 - `--layouts` and `--folders` cannot be used together.
+- `--read-large` and `--live` cannot be used together.
+- `--read-large` and `--anonymous` cannot be used together.
 
 ## Global flags
 
@@ -63,7 +79,7 @@ varve summary TARGET
 
 ## Operation
 
-- for recorded storage: [`getFilePatterns`](../api.md#getfilepatterns)
+- for recorded storage: [`getLayouts`](../api.md#getlayouts)
 - for an unrecorded Bucket URI with --anonymous: [`getPublicBucketLayouts`](../api.md#getpublicbucketlayouts)
 
 - `TARGET`: Selects the folder or key prefix to summarize.

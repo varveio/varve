@@ -128,7 +128,7 @@ func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.Stora
 }
 
 // TestSummaryTimeLimit holds the summary's read until its limit, lowered
-// to one second, ends it: the answer is FILE_PATTERNS_TIME_LIMIT with the
+// to one second, ends it: the answer is LAYOUTS_TIME_LIMIT with the
 // distinct entries read, which in the recount are the three of the first
 // pass and not those of both passes, and for a summary finished as the
 // limit ends are all three. A read that fails of itself as the limit ends,
@@ -137,11 +137,11 @@ func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.Stora
 // is held is answered CANCELED, as before the limit, even when the read
 // then fails of itself.
 func TestSummaryTimeLimit(t *testing.T) {
-	limit := filePatternsLimit
-	t.Cleanup(func() { filePatternsLimit = limit })
+	limit := layoutsLimit
+	t.Cleanup(func() { layoutsLimit = limit })
 
 	t.Run("limit", func(t *testing.T) {
-		filePatternsLimit = time.Second
+		layoutsLimit = time.Second
 		for _, tc := range []struct {
 			name        string
 			hold, after int
@@ -155,13 +155,13 @@ func TestSummaryTimeLimit(t *testing.T) {
 				t.Parallel()
 				held := make(chan struct{})
 				client := localClient(t, heldSummaryBackend(t, heldLayouts{hold: tc.hold, after: tc.after, held: held}))
-				_, err := client.GetFilePatternsWithResponse(t.Context(), "archive", nil)
+				_, err := client.GetLayoutsWithResponse(t.Context(), "archive", nil)
 				select {
 				case <-held:
 				default:
 					t.Fatal("the read was never held")
 				}
-				failure := wantFailure(t, err, apierr.CodeFilePatternsTimeLimit, http.StatusUnprocessableEntity)
+				failure := wantFailure(t, err, apierr.CodeLayoutsTimeLimit, http.StatusUnprocessableEntity)
 				wantFailureDetails(t, failure, map[string]any{"entries_read": tc.entries, "limit_seconds": 1})
 			})
 		}
@@ -179,23 +179,23 @@ func TestSummaryTimeLimit(t *testing.T) {
 				{Key: []byte("runs/run-4.bin"), Kind: swathlisting.KindFile, Size: &length, Links: &linked, Device: &device, Inode: &inode},
 			}}
 			client := localClient(t, summaryBackendWithInventory(t, record, record.id, source))
-			_, err := client.GetFilePatternsWithResponse(t.Context(), "work", nil)
+			_, err := client.GetLayoutsWithResponse(t.Context(), "work", nil)
 			select {
 			case <-held:
 			default:
 				t.Fatal("the completed Filesystem read was never held")
 			}
-			failure := wantFailure(t, err, apierr.CodeFilePatternsTimeLimit, http.StatusUnprocessableEntity)
+			failure := wantFailure(t, err, apierr.CodeLayoutsTimeLimit, http.StatusUnprocessableEntity)
 			wantFailureDetails(t, failure, map[string]any{"entries_read": 5, "limit_seconds": 1})
 		})
 	})
 
 	t.Run("unreadable as the limit ends", func(t *testing.T) {
-		filePatternsLimit = time.Second
+		layoutsLimit = time.Second
 		held := make(chan struct{})
 		unreadable := apierr.New(apierr.CodeInvalidRequest, "attached Swath inventory is refused: not the attached dataset; re-attach a Swath dataset", nil)
 		client := localClient(t, heldSummaryBackend(t, heldLayouts{hold: 1, after: 2, fail: unreadable, held: held}))
-		_, err := client.GetFilePatternsWithResponse(t.Context(), "archive", nil)
+		_, err := client.GetLayoutsWithResponse(t.Context(), "archive", nil)
 		select {
 		case <-held:
 		default:
@@ -205,7 +205,7 @@ func TestSummaryTimeLimit(t *testing.T) {
 	})
 
 	t.Run("caller cancels", func(t *testing.T) {
-		filePatternsLimit = time.Hour
+		layoutsLimit = time.Hour
 		for _, tc := range []struct {
 			name string
 			fail error
@@ -221,7 +221,7 @@ func TestSummaryTimeLimit(t *testing.T) {
 					<-held
 					cancel()
 				}()
-				request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/storage/archive/file-patterns", nil)
+				request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/storage/archive/layouts", nil)
 				response := httptest.NewRecorder()
 				handler.ServeHTTP(response, request)
 

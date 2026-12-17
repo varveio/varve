@@ -54,6 +54,18 @@ func (memoryInventory) FilesystemUsage(context.Context, storage.FilesystemRecord
 	return usage.Result{}, usage.Run{}, errors.New("no Filesystem inventory")
 }
 
+// BucketFiles counts the objects at or under path, as a listing's key
+// index does.
+func (inventory memoryInventory) BucketFiles(_ context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, path string) (*int64, error) {
+	var files int64
+	for key := range inventory.objects {
+		if strings.HasPrefix(key, path) {
+			files++
+		}
+	}
+	return &files, nil
+}
+
 // ScanBatches scans the objects under prefix as a walk of them that
 // testwalk.Listing hands over.
 func (inventory memoryInventory) ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(usage.Batch) error) error {

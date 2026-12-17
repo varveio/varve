@@ -5,6 +5,7 @@ package pathquery
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"time"
 
@@ -29,6 +30,13 @@ type Query struct {
 	Missing []string
 	// Refresh are the refresh states one of which the path is in.
 	Refresh []storage.ObservedState
+	// Automatic is whether the path is an automatic registration, nil for
+	// either; RegistrationMethods the registration methods one of which it
+	// was registered by, none for any. ReadsAutomatic is set when any term
+	// reads either, at any depth.
+	Automatic           *bool
+	RegistrationMethods []storage.RegistrationMethod
+	ReadsAutomatic      bool
 	// Size, FileSize and OnDisk are ranges of the figure a path is shown
 	// by, its sum of lengths and its space on disk; Files of its files.
 	Size, FileSize, OnDisk, Files storage.ByteRange
@@ -217,6 +225,32 @@ func (lw *lowering) member(it item) (node, error) {
 				lw.matchNothing(field{kind: fieldRefresh, key: it.key})
 			}
 			return nil, nil
+		case it.kind == fieldRegistrationMethod:
+			methods, err := lw.registrationMethods(it)
+			if err != nil {
+				return nil, err
+			}
+			var held bool
+			if lw.query.RegistrationMethods, held = both(lw.query.RegistrationMethods, methods, lw.query.RegistrationMethods != nil); !held {
+				lw.matchNothing(field{kind: fieldRegistrationMethod, key: it.key})
+			}
+			return nil, nil
+		case it.kind == fieldAutomatic:
+			values, err := lw.automaticValues(it)
+			if err != nil {
+				return nil, err
+			}
+			var held bool
+			var before []bool
+			if lw.query.Automatic != nil {
+				before = []bool{*lw.query.Automatic}
+			}
+			if values, held = both(before, values, before != nil); !held {
+				lw.matchNothing(field{kind: fieldAutomatic, key: it.key})
+			} else if len(values) == 1 {
+				lw.query.Automatic = &values[0]
+			}
+			return nil, nil
 		case it.kind == fieldTag && plainValues(it):
 			lw.query.Tags = lw.tags(lw.query.Tags, it)
 			return nil, nil
@@ -329,6 +363,58 @@ func refreshStates(term *termNode) ([]storage.ObservedState, error) {
 
 	return states, nil
 }
+
+// automaticValues are the values an automatic term names, each once, and
+// notes that the query reads the field.
+func (lw *lowering) automaticValues(term *termNode) ([]bool, error) {
+	lw.query.ReadsAutomatic = true
+	if term.ordered() {
+		return nil, queryError(term.start, term.end, "%s, not a comparison or a range", automaticTakes)
+	}
+
+	var values []bool
+	for _, v := range term.values {
+		if v.wild() || v.text() != "true" && v.text() != "false" {
+			return nil, orTag(term, v, queryError(v.start, v.end, "%s; for either, automatic:true,false", automaticTakes))
+		}
+		if value := v.text() == "true"; !slices.Contains(values, value) {
+			values = append(values, value)
+		}
+	}
+
+	return values, nil
+}
+
+// registrationMethods are the methods a registration_method term names,
+// each once, and notes that the query reads registrations by method. A
+// method is a word, one the record knows or not.
+func (lw *lowering) registrationMethods(term *termNode) ([]storage.RegistrationMethod, error) {
+	lw.query.ReadsAutomatic = true
+	if term.ordered() {
+		return nil, queryError(term.start, term.end, "%s, not a comparison or a range", registrationMethodTakes)
+	}
+
+	var methods []storage.RegistrationMethod
+	for _, v := range term.values {
+		if v.wild() || !methodPattern.MatchString(v.text()) {
+			return nil, orTag(term, v, queryError(v.start, v.end, "%s; for any of them, list them, as registration_method:manual,object_count,parent", registrationMethodTakes))
+		}
+		if method := storage.RegistrationMethod(v.text()); !slices.Contains(methods, method) {
+			methods = append(methods, method)
+		}
+	}
+
+	return methods, nil
+}
+
+// registrationMethodTakes is what a registration_method term takes.
+const registrationMethodTakes = "registration_method: takes a method, as manual, object_count or parent"
+
+// methodPattern is a registration method as the API names one.
+var methodPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// automaticTakes is what an automatic term takes.
+const automaticTakes = "automatic: takes true or false"
 
 // refreshTakes is what a refresh term takes.
 const refreshTakes = "refresh: takes never, absent, truncated or full"

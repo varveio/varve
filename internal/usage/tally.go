@@ -36,6 +36,11 @@ type scanPlan struct {
 	minimums           map[string]int64
 	tagKeys            []string
 	tagValues          [][]string
+	// folders is what every worker's tally of folders takes from, nil
+	// where the request bounds none (Request.FolderLimit).
+	folders *folderBudget
+	// totalsOnly says the read holds no folder (Request.holdsFolders).
+	totalsOnly bool
 }
 
 // objectFilter is a Filter resolved for the hot loop. allowed is nil when
@@ -141,6 +146,10 @@ func newScanPlan(run Run, request Request, records *registry, scope string) *sca
 		plan.ranking = request.Ranking
 		plan.childDepth = math.MaxInt
 	}
+	if request.FolderLimit > 0 {
+		plan.folders = &folderBudget{limit: int64(request.FolderLimit)}
+	}
+	plan.totalsOnly = !request.holdsFolders()
 
 	return plan
 }
@@ -268,6 +277,10 @@ type tally struct {
 	// heaviest is nil unless the plan asks for Result.Heaviest.
 	heaviest *heaviestCounts
 
+	// markers finds the child folders that count as direct objects in a
+	// read of a Bucket that holds no folder; nil in any other read.
+	markers *soleMarkers
+
 	// scratch holds a lowered type while it is looked up.
 	scratch []byte
 }
@@ -295,8 +308,17 @@ func newTally(plan *scanPlan) *tally {
 	if plan.childDepth > 2 {
 		counts.deeper = newFolderTally(0)
 	}
+	// The folders below the children are bounded where the tree holds
+	// them: an inspection alone keeps at most nextLimit.
+	counts.children.budget, counts.deeper.budget = plan.folders, plan.folders
+	if plan.childDepth >= 2 {
+		counts.next.budget = plan.folders
+	}
 	if plan.largest {
 		counts.heaviest = &heaviestCounts{files: heavyFiles{ranking: plan.ranking}}
+	}
+	if plan.totalsOnly && !plan.filesystemMeasures {
+		counts.markers = &soleMarkers{heads: map[string]struct{}{}}
 	}
 
 	return counts
@@ -598,6 +620,11 @@ func (counts *tally) addOverlaps(item object, slot int, share Measure) {
 }
 
 func (counts *tally) addFolders(item object, rest, child []byte, isChild bool, slot int, class classSlot) {
+	if counts.markers != nil {
+		if sole := counts.markers.keep(item, rest, child, isChild); sole != nil {
+			counts.addSoleMarker(*sole)
+		}
+	}
 	space := item.entry && !bytes.Equal(item.kind, fileKind)
 	if !isChild {
 		if counts.heaviest != nil && len(rest) > 0 {
@@ -611,6 +638,9 @@ func (counts *tally) addFolders(item object, rest, child []byte, isChild bool, s
 				counts.directClasses.add(class, item.size)
 			}
 		}
+		return
+	}
+	if counts.plan.totalsOnly {
 		return
 	}
 
@@ -710,6 +740,9 @@ func (counts *tally) merge(other *tally) {
 	if counts.heaviest != nil {
 		counts.heaviest.merge(other.heaviest)
 	}
+	if counts.markers != nil {
+		counts.markers.merge(other.markers)
+	}
 }
 
 func mergeMeasures(into, from []Measure) {
@@ -741,6 +774,11 @@ func (counts *tally) rankedChildren(request Request) rankedChildren {
 }
 
 func (counts *tally) result(request Request, scope string) Result {
+	if counts.markers != nil {
+		for _, sole := range counts.markers.ending() {
+			counts.addSoleMarker(sole)
+		}
+	}
 	children := counts.rankedChildren(request)
 	var heaviest *Heaviest
 	if counts.heaviest != nil {
@@ -882,4 +920,11 @@ func kindGroups(kinds map[string]*Measure) []Group {
 	})
 
 	return groups
+}
+
+// addSoleMarker counts the object of a child folder that holds it alone,
+// at its own key, as a direct object (soleMarkers).
+func (counts *tally) addSoleMarker(marker soleMarker) {
+	counts.direct.merge(marker.measure)
+	counts.directClasses.add(counts.classes.of(marker.class), marker.size)
 }

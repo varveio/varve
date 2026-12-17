@@ -30,15 +30,20 @@ var errManifestMissing = errors.New("the manifest of the recorded version does n
 // SHA-256; any other at its manifest.json, the only version it has, whose
 // SHA-256 is checked against the handle's here.
 func openRecordedDataset(ctx context.Context, handle storage.InventoryHandleRecord, cache *objfile.ByteCache) (*swathListing, error) {
+	return openRecordedDatasetWith(ctx, handle, cache, recordedReads())
+}
+
+// openRecordedDatasetWith is openRecordedDataset read as reads says.
+func openRecordedDatasetWith(ctx context.Context, handle storage.InventoryHandleRecord, cache *objfile.ByteCache, reads datasetReads) (*swathListing, error) {
 	if remoteLocation(handle.Location) || !handle.Managed {
-		return openRecordedManifest(ctx, handle, cache)
+		return openRecordedManifest(ctx, handle, cache, reads)
 	}
 
 	folder, err := openImportFolder(ctx, handle.Location)
 	if err != nil {
 		return nil, missingDataset(err)
 	}
-	dataset, err := openFolderVersion(ctx, folder, handle.ManifestSHA256)
+	dataset, err := openFolderVersion(ctx, folder, handle.ManifestSHA256, reads.limits)
 	if err != nil {
 		return nil, errors.Join(err, folder.Close())
 	}
@@ -48,8 +53,8 @@ func openRecordedDataset(ctx context.Context, handle storage.InventoryHandleReco
 // openRecordedManifest opens an external or remote dataset at its one
 // manifest (openDataset) and refuses it when that manifest is not the one
 // handle records.
-func openRecordedManifest(ctx context.Context, handle storage.InventoryHandleRecord, cache *objfile.ByteCache) (*swathListing, error) {
-	listing, err := openDataset(ctx, handle.Location, handle.Snapshot, cache)
+func openRecordedManifest(ctx context.Context, handle storage.InventoryHandleRecord, cache *objfile.ByteCache, reads datasetReads) (*swathListing, error) {
+	listing, err := openDatasetWith(ctx, handle.Location, handle.Snapshot, cache, reads)
 	if err != nil {
 		return nil, err
 	}
@@ -61,12 +66,12 @@ func openRecordedManifest(ctx context.Context, handle storage.InventoryHandleRec
 
 // openFolderVersion opens the managed inventory in folder at the version
 // whose manifest hashes to digest, as swath's reader resolves it
-// (reader.OpenSnapshot). A version whose manifest does not exist is
+// (reader.OpenSnapshot), with the reader's limits. A version whose manifest does not exist is
 // errManifestMissing, refused as not the recorded dataset
 // (errManifestMismatch) when the listing's manifest.json is another
 // version; a manifest that is not that version is refused so too.
-func openFolderVersion(ctx context.Context, folder *importFolder, digest string) (*reader.Dataset, error) {
-	dataset, err := reader.OpenSnapshot(ctx, folder, strings.ToLower(digest), seekparquet.OpenOptions{})
+func openFolderVersion(ctx context.Context, folder *importFolder, digest string, limits seekparquet.Limits) (*reader.Dataset, error) {
+	dataset, err := reader.OpenSnapshot(ctx, folder, strings.ToLower(digest), seekparquet.OpenOptions{Limits: limits})
 	var semantic *reader.SemanticError
 	switch {
 	case err == nil:

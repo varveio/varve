@@ -264,9 +264,15 @@ type entryCursor struct {
 	Limit       int           `json:"l"`
 	MaxDuration time.Duration `json:"m,omitempty"`
 	Source      EntrySource   `json:"r"`
+	Automatic   bool          `json:"u,omitempty"`
 	Inventory   string        `json:"i,omitempty"`
 	Version     string        `json:"v,omitempty"`
 	After       entrySortKey  `json:"a"`
+
+	// Token continues a page of a Bucket level read in name order from its
+	// inventory (bucketNamePage): the Bucket reader's own cursor, which it
+	// checks. Empty for every other listing.
+	Token string `json:"k,omitempty"`
 
 	Placement *BucketLocation `json:"placement,omitempty"`
 }
@@ -275,6 +281,7 @@ type entryContinuation struct {
 	placement *BucketLocation
 	after     *entrySortKey
 	pricing   string
+	token     string
 }
 
 func (position *entryContinuation) usePricing(cost *storageCost) error {
@@ -294,7 +301,7 @@ func entryPosition(id extid.StorageID, path string, request EntriesRequest, hand
 		return entryContinuation{}, source, err
 	}
 
-	cursor, err := decodeEntryCursor(*request.Cursor, request.publicCursorKey)
+	cursor, err := decodeEntryCursor(*request.Cursor, request.cursorKey(), request.publicCursorKey != nil)
 	if err != nil {
 		return entryContinuation{}, "", err
 	}
@@ -304,6 +311,7 @@ func entryPosition(id extid.StorageID, path string, request EntriesRequest, hand
 		cursor.Descending == request.Descending &&
 		cursor.Limit == request.Limit &&
 		cursor.MaxDuration == request.MaxDuration &&
+		cursor.Automatic == request.IncludeAutomatic &&
 		(request.Source == nil || *request.Source == cursor.Source)
 	if !matches || !validPosition(cursor.After, request.Sort) || (cursor.Source != EntrySourceLive && cursor.Source != EntrySourceInventory) {
 		return entryContinuation{}, "", invalidEntryCursor()
@@ -312,7 +320,7 @@ func entryPosition(id extid.StorageID, path string, request EntriesRequest, hand
 		return entryContinuation{}, "", invalidEntryCursor()
 	}
 
-	return entryContinuation{after: &cursor.After, pricing: cursor.Pricing, placement: cursor.Placement}, cursor.Source, nil
+	return entryContinuation{after: &cursor.After, pricing: cursor.Pricing, placement: cursor.Placement, token: cursor.Token}, cursor.Source, nil
 }
 
 // validPosition reports whether a cursor's position holds what a key of the
@@ -351,6 +359,17 @@ func cutPage(entries []orderedEntry, position entryContinuation, request Entries
 		return items, nil, nil
 	}
 
+	next, err := encodeEntryCursor(entries[end-1].key, "", position, request, id, path, source, handle)
+	if err != nil {
+		return nil, nil, err
+	}
+	return items, &next, nil
+}
+
+// encodeEntryCursor is the cursor that continues a page of the request
+// after the entry at after, with the Bucket reader's token when there is
+// one.
+func encodeEntryCursor(after entrySortKey, token string, position entryContinuation, request EntriesRequest, id extid.StorageID, path string, source EntrySource, handle *InventoryHandleRecord) (string, error) {
 	cursor := entryCursor{
 		Placement:   position.placement,
 		Pricing:     position.pricing,
@@ -361,45 +380,56 @@ func cutPage(entries []orderedEntry, position entryContinuation, request Entries
 		Limit:       request.Limit,
 		MaxDuration: request.MaxDuration,
 		Source:      source,
-		After:       entries[end-1].key,
+		Automatic:   request.IncludeAutomatic,
+		After:       after,
+		Token:       token,
 	}
 	if source == EntrySourceInventory {
 		cursor.Inventory, cursor.Version = inventoryIdentity(handle), handle.ManifestSHA256
 	}
 	encoded, err := json.Marshal(cursor)
 	if err != nil {
-		return nil, nil, err
+		return "", err
 	}
-	if request.publicCursorKey != nil {
-		encoded = append(encoded, publicCursorMAC(request.publicCursorKey, encoded)...)
+	if key := request.cursorKey(); key != nil {
+		encoded = append(encoded, cursorMAC(key, encoded)...)
 	}
-	next := base64.RawURLEncoding.EncodeToString(encoded)
-
-	return items, &next, nil
+	return base64.RawURLEncoding.EncodeToString(encoded), nil
 }
 
-// A transient placement selects a provider endpoint or rate card. Authenticate it
-// together with the request identity and position before using it again.
-func publicCursorMAC(key, payload []byte) []byte {
+// cursorKey is the key a cursor of request is authenticated with: a
+// public Bucket's, whose transient placement selects a provider endpoint
+// or rate card, or else the service's, so that no member of a cursor, its
+// request binding included, can be edited and used again.
+func (request EntriesRequest) cursorKey() []byte {
+	if request.publicCursorKey != nil {
+		return request.publicCursorKey
+	}
+	return request.entryCursorKey
+}
+
+// cursorMAC authenticates a cursor's payload, the request identity and
+// position with any placement, before it is used again.
+func cursorMAC(key, payload []byte) []byte {
 	mac := hmac.New(sha256.New, key)
 	mac.Write(payload)
 	return mac.Sum(nil)
 }
 
-func decodeEntryCursor(raw string, publicKey []byte) (entryCursor, error) {
+func decodeEntryCursor(raw string, key []byte, public bool) (entryCursor, error) {
 	decoded, err := base64.RawURLEncoding.DecodeString(raw)
 	if err != nil {
 		return entryCursor{}, invalidEntryCursor()
 	}
-	if publicKey != nil {
+	if key != nil {
 		n := len(decoded) - sha256.Size
-		if n < 0 || !hmac.Equal(decoded[n:], publicCursorMAC(publicKey, decoded[:n])) {
+		if n < 0 || !hmac.Equal(decoded[n:], cursorMAC(key, decoded[:n])) {
 			return entryCursor{}, invalidEntryCursor()
 		}
 		decoded = decoded[:n]
 	}
 	var cursor entryCursor
-	if err := json.Unmarshal(decoded, &cursor); err != nil || (cursor.Placement != nil) != (publicKey != nil) {
+	if err := json.Unmarshal(decoded, &cursor); err != nil || (cursor.Placement != nil) != public {
 		return entryCursor{}, invalidEntryCursor()
 	}
 

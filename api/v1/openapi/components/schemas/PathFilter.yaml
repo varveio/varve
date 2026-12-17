@@ -1,8 +1,13 @@
 type: object
 description: >-
   Which registered paths to ask about, and which of them match.
-  `storage_ids`, `under_path`, `machine` and `include_varve` say where;
-  `query` says which. All of it is answered from the record.
+  `storage_ids`, `under_path`, `machine`, `include_varve` and
+  `include_automatic` say where; `query` says which. All of it is
+  answered from the record. Every filter leaves out the automatic
+  registrations (`Path.registration_method`) unless `include_automatic`
+  is true or its `query` reads `registration_method` or `automatic`;
+  the answer counts those it leaves out
+  (`PathQueryResult.omitted_automatic_count`).
 additionalProperties: false
 properties:
   storage_ids:
@@ -39,6 +44,16 @@ properties:
       leaves them out otherwise; a query that names one shows them
       whatever this says. spec/api/wire-rules.md says which paths
       they are.
+  include_automatic:
+    type: boolean
+    default: false
+    description: >-
+      Match the automatic registrations as well
+      (`Path.registration_method`), which every query leaves out
+      otherwise, unless its `query` reads `registration_method` or
+      `automatic`. A query that leaves them out takes each as a folder
+      that is not registered, and counts its objects as before it was
+      registered (*Automatic registrations* in spec/api/wire-rules.md).
   query:
     type: string
     minLength: 1
@@ -56,7 +71,10 @@ properties:
       - Fields: `KEY`, a tag's effective value, set or inherited;
         `direct:KEY`, a tag set on the path; `@KEY`, an attribute;
         `path`, `size` (the shown size), `file_size`, `on_disk`,
-        `files`, `modified`, `registered`, `refreshed` and `refresh`.
+        `files`, `modified`, `registered`, `refreshed`, `refresh` and
+        `registration_method` (`manual`, `object_count`, `parent`) and
+        its shorthand `automatic` (`true`, any method but `manual`;
+        `false`, `manual`).
         A built-in word used as a tag key is quoted: `"size":large`.
       - Matches: `v`; `a,b`, any of them; `*`, any characters;
         `KEY:*`, present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both

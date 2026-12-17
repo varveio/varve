@@ -50,7 +50,8 @@ type NearestPage = { items: RowFields[]; total: number; next_cursor: string | nu
 
 /**
  * nearestPageQuery reads one page of the nearest registered paths under `path`, the location's
- * own row left out (`listPaths` with `under_path` and `nearest_descendants`): the first with no
+ * own row left out (`listPaths` with `under_path` and `nearest_descendants`), the automatic
+ * registrations included, which a nested row shows as the folders they are: the first with no
  * cursor, each after it from where the page before it ended. A page is keyed by that cursor, so
  * when a write moves where the page before ends, the next is read again from there. A level is
  * kept until a write marks it stale, so one closed and opened again is not read again.
@@ -59,7 +60,7 @@ function nearestPageQuery(storageID: string, path: string, cursor: string | null
   return queryOptions({
     queryKey: [...rowKeys.level(storageID, path), "nearest", cursor] as const,
     queryFn: async ({ signal }): Promise<NearestPage> => {
-      const answer = await listPathsPage(storageID, { under_path: path, nearest_descendants: true }, { limit: NEST_PAGE, cursor: cursor ?? undefined }, signal);
+      const answer = await listPathsPage(storageID, { under_path: path, nearest_descendants: true, include_automatic: true }, { limit: NEST_PAGE, cursor: cursor ?? undefined }, signal);
       return { ...answer, items: answer.items.map(rowFields) };
     },
     staleTime: Infinity,
@@ -87,10 +88,11 @@ async function oneAtATurn<T>(read: () => Promise<T>) {
 
 /**
  * belowCountQuery counts the registered paths strictly under one row, as Files counts a
- * registered folder's, under the same key, COUNTS_AT_ONCE at a time. It is kept as a level is.
+ * registered folder's, under the same key, COUNTS_AT_ONCE at a time: the manual ones, and with
+ * `automatic` the automatic ones too, as the list shows them. It is kept as a level is.
  */
-export function belowCountQuery(storageID: string, path: string) {
-  const count = scopeCountQuery({ pathPrefix: path, storageIDs: [storageID] });
+export function belowCountQuery(storageID: string, path: string, automatic = false) {
+  const count = scopeCountQuery({ pathPrefix: path, storageIDs: [storageID], automatic });
   return queryOptions({ ...count, queryFn: (context) => oneAtATurn(async () => count.queryFn!(context)), staleTime: Infinity });
 }
 

@@ -1,6 +1,6 @@
 type: object
 description: |
-  A summary of one folder or key prefix, read from the
+  A usage report of one folder or key prefix, read from the
   inventory in use or live from a local Filesystem or Bucket.
 
   The full rules are in spec/api/schemas/PathUsage.md, beside this file.
@@ -10,6 +10,49 @@ required: [storage_id]
 properties:
   storage_id:
     $ref: 'StorageID.yaml'
+  unavailable_parts:
+    type: array
+    description: >-
+      The parts `include` asked for that the answer does not have:
+      it is counted from the figures stored for the path, which do
+      not hold them, and the path holds more files than a request
+      reads one by one (*Stored figures* in spec/api/getUsage.md).
+      Absent when the answer has every part asked for.
+    items:
+      $ref: 'UsagePart.yaml'
+  children_left_out:
+    type: object
+    x-go-type-name: UsageChildrenLeftOut
+    description: >-
+      The folders or key prefixes directly inside the path that
+      `children` does not list, and every file under them: an answer
+      from stored figures lists 256 at most (*Select the result* in
+      spec/api/getUsage.md). Absent when `children` lists every
+      one, as an answer read from the listing does, when `depth` is 0,
+      and where `totals_only` is given.
+    required: [folder_count, subtree]
+    properties:
+      folder_count:
+        type: integer
+        format: int64
+        minimum: 1
+        description: How many folders or key prefixes `children` leaves out.
+      subtree:
+        $ref: 'Measure.yaml'
+  totals_only:
+    type: boolean
+    x-go-type-skip-optional-pointer: true
+    description: >-
+      True where the answer has the path's totals alone, not split
+      into the files directly in it and its child folders: it counts
+      the path whole, from the figures stored for the nearest
+      registered path above it, which name the path as one of its
+      child folders, the path not registered and holding more files
+      than a request reads one by one (*Stored figures* in
+      spec/api/getUsage.md). `direct` then counts nothing it knows:
+      its file count, sizes and cost are null; and `children` lists
+      none, whatever `depth`. Every other figure counts every file
+      under the path. Absent otherwise.
 example:
   storage_id: bk_d6jc2u0fctc5g3p2m7hg
   path: atlas/

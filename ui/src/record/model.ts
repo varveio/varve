@@ -7,7 +7,8 @@ import { byKey } from "./keyOrder";
 import type { Sort } from "./sort";
 import { tagField, tokenizeQuery, withoutField } from "./query";
 
-type PathFilter = NonNullable<PathQuery["filter"]>;
+/** PathFilter is which registered paths a query reads. */
+export type PathFilter = NonNullable<PathQuery["filter"]>;
 
 type PathSort = components["schemas"]["PathSort"];
 
@@ -27,7 +28,7 @@ export type PathFigures = Omit<PathGroupValue, "value" | "columns">;
  * RowFields is a registered path in the shape the shared row and its details still take: its
  * effective tags under `tags`, an inherited one naming the path it is set on in `inherited_from`.
  */
-export type RowFields = Pick<PathListRowData, "attributes" | "coverage" | "description" | "exact" | "exclusions" | "kind" | "observation_run" | "observation_source" | "observed_at" | "path" | "registered" | "registered_at" | "stats" | "storage_id" | "tags" | "unread_entries_only">;
+export type RowFields = Pick<PathListRowData, "attributes" | "coverage" | "description" | "exact" | "exclusions" | "kind" | "observation_run" | "observation_source" | "observed_at" | "path" | "registered" | "registered_at" | "registration_method" | "stats" | "storage_id" | "tags" | "unread_entries_only">;
 
 /** RecordRow is a listed path with its storage's identity; rootName names a storage's root row. */
 export type RecordRow = PathListRowData & { rootName?: string; selectorRef: StorageAddress };
@@ -46,6 +47,8 @@ export type RecordFilters = {
   query?: string;
   /** The attributes each listed path returns (projection); they never narrow the paths. Absent returns all. */
   itemAttributes?: string[];
+  /** Lists the automatic registrations too, which every query leaves out unless it reads them. */
+  automatic?: boolean;
 };
 
 /** RecordQuerySort is the order the server gives the list: a field as the query names it, `@KEY` for an attribute. */
@@ -74,6 +77,7 @@ export function pathFilter(filters: RecordFilters, omittedKey?: string): PathFil
     under_path: filters.pathPrefix && filters.storageIDs?.length === 1 ? filters.pathPrefix : undefined,
     machine: filters.machineID && !filters.storageIDs ? { id: filters.machineID } : undefined,
     query: query.trim() ? query : undefined,
+    include_automatic: filters.automatic || undefined,
   };
 
   return Object.fromEntries(Object.entries(filter).filter(([, value]) => value !== undefined));
@@ -132,6 +136,7 @@ export function rowFields(path: Path): RowFields {
     path: path.path,
     registered: true,
     registered_at: path.registered_at,
+    registration_method: path.registration_method,
     description: path.description,
     attributes: path.attributes,
     tags: Object.fromEntries(tags),

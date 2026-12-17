@@ -38,8 +38,9 @@ properties:
         type: object
         nullable: true
         description: >-
-          The registered path at the place or the nearest above
-          it; null when there is none.
+          The manual registration at the place or the nearest above
+          it, an automatic registration being a folder that is not
+          registered; null when there is none.
         required: [target, effective_tags]
         properties:
           target:
@@ -78,8 +79,8 @@ properties:
         description: >-
           The registered paths the record holds, in every storage,
           as `queryPaths` counts them with no filter: the roots
-          are among them, and Varve's own paths are not
-          (`include_varve`).
+          are among them, and Varve's own paths and the automatic
+          registrations are not (`include_varve`, `Path.registration_method`).
   activity:
     type: object
     description: >-

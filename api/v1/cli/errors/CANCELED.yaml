@@ -1,2 +1,2 @@
   - code: CANCELED
-    sentence: '`canceled`'
+    sentence: '`canceled`, or, where the command''s own time limit ended the call, what stopped and at which limit. [Rules](spec/cli/errors-inventories.md#the-time-limit-sentence).'

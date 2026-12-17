@@ -26,7 +26,7 @@ cmpvars stdout want/show.tsv BK REGISTERED
 
 varve find archive:atlas/ -o json
 stdin stdout
-exec jq -e '(keys | sort) == ["groups", "items", "next_cursor", "total"] and .total == 1 and .next_cursor == null and .groups == {} and (.items | length) == 1 and (.items[0] | .storage_id == $ENV.BK and .path == "atlas/2026/" and .tags == {"project": "atlas"} and .observation == null and .match == null)'
+exec jq -e '(keys | sort) == ["groups", "items", "next_cursor", "omitted_automatic_count", "total"] and .omitted_automatic_count == 0 and .total == 1 and .next_cursor == null and .groups == {} and (.items | length) == 1 and (.items[0] | .storage_id == $ENV.BK and .path == "atlas/2026/" and .tags == {"project": "atlas"} and .observation == null and .match == null)'
 
 -- want/find.tsv --
 storage_id	path	kind	file_count	size_bytes	observed_at	allocated_bytes	last_modified_at	coverage	registered_at	tags	description	unsized_files	unmeasured_entries

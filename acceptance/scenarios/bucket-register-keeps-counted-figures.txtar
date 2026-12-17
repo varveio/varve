@@ -1,0 +1,50 @@
+# Registering a path in a Bucket whose figures an inventory count stored
+# keeps them: `find --group-by` totals the Bucket straight after, with the
+# new path's own files in its own value and taken from the value of the
+# path above it, and the same files in all. Unregistering it gives them
+# back, and the totals are as they were.
+#
+# The bucket is example-lake, served by provider.py from bucket.json, which
+# lake.py writes: 1,058 objects of 45 B, of which reg/mid/f/ holds 1,053
+# objects of 28 B.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+env TZ=UTC
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve register lake:reg/ --tag owner=dana
+varve inventory create lake
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1,058 files, 45 B\), in use\n\z'
+varve inventory count lake --no-register-parents --no-register-min-objects
+
+# Each value of owner, with its files and bytes: the root's own file has
+# no owner.
+varve find lake: --group-by owner -o json
+cp stdout before.json
+exec jq -c -f totals.jq before.json
+stdout '\A\[\[null,1,1\],\["dana",1057,44\]\]\n\z'
+cp stdout before-totals.json
+
+varve register lake:reg/mid/f/ --tag owner=lee
+stdout '^Registered lake:reg/mid/f/ \(1,053 files, 28 B, from inventory '
+varve find lake: --group-by owner -o json
+! stderr .
+cp stdout registered.json
+exec jq -c -f totals.jq registered.json
+stdout '\A\[\[null,1,1\],\["dana",4,16\],\["lee",1053,28\]\]\n\z'
+
+varve unregister lake:reg/mid/f/ --force
+varve find lake: --group-by owner -o json
+! stderr .
+cp stdout after.json
+exec jq -c -f totals.jq after.json
+cmp stdout before-totals.json
+
+-- totals.jq --
+[.groups.owner.values[] | [.value, .file_count, .size_bytes]] | sort_by(.[0] // "")

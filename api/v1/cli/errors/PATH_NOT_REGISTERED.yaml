@@ -1,6 +1,8 @@
   - code: PATH_NOT_REGISTERED
     sentence: '`PATH is not registered`'
     steps:
-      - 'With a nearest registration, print `nearest registered path: ` and `details.nearest_registered_path` as a TARGET.'
-      - '`to register it: varve register PATH`'
+      - 'With `details.folder_path`, for a Bucket path typed without its final slash, `to name the folder: ` and the command as typed with that slash, and no other step. [Rules](spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).'
+      - 'For `show` alone, of a Bucket path typed without its final slash and no `details.folder_path`, as where an object has the folder''s name, when the path with that slash is a manual registration (`getPath`), first `to show the registered folder: varve show TARGET`, TARGET that path'
+      - 'Otherwise, with a nearest registration, print `nearest registered path: ` and `details.nearest_registered_path` as a TARGET.'
+      - 'Otherwise `to register it: varve register PATH`, but on a read-only server, which registers nothing'
       - 'For `show` alone, when the nearest registration has effective tags, show the inherited tags after the steps. [Rules](spec/cli/errors-paths.md#inherited-tags-after-an-unregistered-path).'

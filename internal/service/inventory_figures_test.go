@@ -1,0 +1,151 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/varveio/varve/internal/server"
+	"github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/usage"
+)
+
+// inventory count over the API stores own figures, class rows and a
+// profile for the root and every registered path of a Bucket, from its
+// inventory in use, and stamps the handle with what it counted; the own
+// figures add up to the inventory's totals, each registered path's
+// profile holds its whole subtree, and a path holding nothing has a
+// measured zero.
+func TestBuildFiguresStoresEveryPath(t *testing.T) {
+	record := newWiredRecord(t)
+	bucket := record.addGCSBucket(t, "fixture-gcs")
+	for _, path := range []string{"a/", "a/c/", "a/b", "bulk/", "deep/one/", "missing/"} {
+		status, body := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/paths", fmt.Sprintf(`{"path":%q,"refresh":false}`, path))
+		if status != http.StatusCreated {
+			t.Fatalf("registerPath %s = %d %v", path, status, body)
+		}
+	}
+	location := gcsListing(t)
+	if status, body := record.importing(t, bucket, map[string]any{"location": location}); status != http.StatusCreated {
+		t.Fatalf("importInventory = %d %v", status, body)
+	}
+
+	// deep/, above deep/one/, stays unregistered: the paths are those registered.
+	status, build := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/figures", `{"register_parents": false}`)
+	if status != http.StatusOK {
+		t.Fatalf("buildFigures = %d %v", status, build)
+	}
+	expected := loadFixtureExpectation(t, gcsFixture)
+	if build["path_count"] != float64(7) || build["object_count"] != float64(expected.Rows) || build["total_bytes"] != float64(expected.Bytes) ||
+		build["coverage"] != "full" || build["capped_path_count"] != float64(0) || build["manifest_digest"] != manifestDigest(t, location) {
+		t.Fatalf("buildFigures = %v", build)
+	}
+
+	db, err := sql.Open("sqlite", "file:"+record.home.DatabasePath()+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	own := map[string][2]int64{}
+	rows, err := db.Query("SELECT path, own_file_count, own_size_bytes FROM paths WHERE own_coverage = 'full'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files, bytes int64
+	for rows.Next() {
+		var path string
+		var figure [2]int64
+		if err := rows.Scan(&path, &figure[0], &figure[1]); err != nil {
+			t.Fatal(err)
+		}
+		own[path] = figure
+		files += figure[0]
+		bytes += figure[1]
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(own) != 7 || files != expected.Rows || bytes != expected.Bytes {
+		t.Errorf("own figures %v add up to %d files, %d bytes; want 7 paths, %d files, %d bytes", own, files, bytes, expected.Rows, expected.Bytes)
+	}
+	bulkFiles, bulkBytes := expected.prefixTotals(t, "bulk/")
+	if own["bulk/"] != [2]int64{bulkFiles, bulkBytes} || own["missing/"] != [2]int64{} || own["a/b"][0] != 1 {
+		t.Errorf("own figures = %v", own)
+	}
+
+	profiles := map[string]usage.Profile{}
+	rows, err = db.Query("SELECT path, profile FROM path_profiles WHERE profile_version = " + fmt.Sprint(usage.ProfileVersion) + " AND producer = 'varve' AND coverage = 'full'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var path string
+		var stored []byte
+		if err := rows.Scan(&path, &stored); err != nil {
+			t.Fatal(err)
+		}
+		text, err := sqlite.DecodeStoredJSON(stored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var profile usage.Profile
+		if err := json.Unmarshal(text, &profile); err != nil {
+			t.Fatal(err)
+		}
+		profiles[path] = profile
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"", "a/", "a/c/", "bulk/"} {
+		wantFiles, wantBytes := expected.prefixTotals(t, prefix)
+		if total := profiles[prefix].Total; total.Files != wantFiles || total.Bytes != wantBytes {
+			t.Errorf("profile of %q holds %d files, %d bytes; want %d, %d", prefix, total.Files, total.Bytes, wantFiles, wantBytes)
+		}
+	}
+	if len(profiles) != 7 {
+		t.Errorf("profiles = %d, want 7", len(profiles))
+	}
+
+	var stamped string
+	var generation int64
+	err = db.QueryRow("SELECT h.figures_manifest_sha256, h.figures_registration_generation - s.registration_generation FROM inventory_handles AS h JOIN storage_resources AS s USING (storage_pk)").Scan(&stamped, &generation)
+	if err != nil || "sha256:"+stamped != manifestDigest(t, location) || generation != 0 {
+		t.Errorf("stamp = %q, generation off by %d, %v", stamped, generation, err)
+	}
+}
+
+// A Filesystem has no stored figures, a Bucket with no inventory in use
+// has none to count, a storage that is not recorded is not found, and a
+// read-only server counts nothing. The refusals of a listing of one
+// prefix and of a count that lost a race are checked in order in package
+// storage (TestBuildFiguresChecksInOrder) and in the record
+// (TestPublishFiguresRefusesAChangedCount).
+func TestBuildFiguresRefusals(t *testing.T) {
+	record := newWiredRecord(t)
+	bucket := record.addGCSBucket(t, "fixture-gcs")
+	status, answer := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/figures", "")
+	wantError(t, "buildFigures with no inventory", status, answer, http.StatusConflict, "INVENTORY_REQUIRED", map[string]any{"storage_id": bucket, "reason": "no_inventory"})
+
+	status, answer = record.call(t, http.MethodPost, "/api/v1/storage/no-such-storage/figures", "")
+	wantError(t, "buildFigures of nothing", status, answer, http.StatusNotFound, "STORAGE_NOT_FOUND", nil)
+
+	opened := openV1Record(t)
+	filesystem, _ := opened.inventoryFilesystemID(t)
+	serve := wiredServer(t, opened.backend)
+	status, answer = serve(http.MethodPost, "/api/v1/storage/"+filesystem.String()+"/figures", "")
+	wantError(t, "buildFigures of a Filesystem", status, answer, http.StatusNotImplemented, "NOT_IMPLEMENTED", map[string]any{"storage_id": filesystem.String(), "kind": "filesystem"})
+
+	readOnly, err := OpenReadOnlyServer(t.Context(), record.home, server.BuildStamp{Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = readOnly.Close() })
+	status, answer = wiredServer(t, readOnly.backend)(http.MethodPost, "/api/v1/storage/"+bucket+"/figures", "")
+	wantError(t, "buildFigures on a read-only server", status, answer, http.StatusForbidden, "READ_ONLY", map[string]any{"reason": "operation"})
+}

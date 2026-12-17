@@ -92,6 +92,9 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 	if err != nil || !ok {
 		return Result{}, false, err
 	}
+	if request.FolderLimit > 0 && request.holdsFolders() && len(children) > request.FolderLimit {
+		return Result{}, false, ErrFolderLimit
+	}
 
 	targets := summaryTargets{index: map[summaryTarget]int{}}
 	scopeAt := targets.add(listing.Target{Key: scope, Subtree: true})
@@ -157,7 +160,15 @@ func summarized(ctx context.Context, run Run, request Request, records *registry
 		} else {
 			folder.undated = 1
 		}
-		counts.children.folders[string(child[len(scope):])] = folder
+		if counts.plan.totalsOnly {
+			// A read of the totals alone holds no folder, and counts one
+			// of its own key alone as direct (soleMarkers).
+			if folder.exact && folder.Objects == 1 {
+				continue
+			}
+		} else {
+			counts.children.folders[string(child[len(scope):])] = folder
+		}
 		counts.direct.remove(folder.Measure)
 		counts.directClasses.remove(folder.classes)
 	}

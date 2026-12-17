@@ -113,10 +113,8 @@ func (f *editFlags) checkSetAndRemoved() error {
 
 // updatePath sends one updatePath and prints what edit prints (cli.yaml,
 // edit's `prints`). It is edit, tag with a TARGET, and untag. Of
-// metadata it reads noRefresh, anonymous and exact. A patch that sets a
-// value may register the path, and is sent where writeTarget says; a
-// patch of removals alone is asked again for the folder of a Bucket key
-// that is not registered.
+// metadata it reads noRefresh, anonymous and exact. The path is sent
+// where writeTarget says.
 func (a *app) updatePath(command *cobra.Command, typed typedTarget, patch apiv1.PathPatch, metadata metadataFlags) error {
 	return a.run(command, writeRecord, registerLimit, func(ctx context.Context, s *session) error {
 		at, err := s.resolve(ctx, typed)
@@ -141,6 +139,10 @@ func (a *app) updatePath(command *cobra.Command, typed typedTarget, patch apiv1.
 			return response, err
 		}
 
+		// A patch that sets a value registers the path it is sent for, which
+		// writeTarget says; one of removals alone takes the key as typed,
+		// and where it found nothing to remove, the one read names the
+		// folder that exists in a step (removedFromFolder).
 		sets := setsValue(patch)
 		if sets {
 			at = s.writeTarget(ctx, at, metadata.exact)
@@ -149,10 +151,8 @@ func (a *app) updatePath(command *cobra.Command, typed typedTarget, patch apiv1.
 		if err != nil {
 			return err
 		}
-		if folder, ok := at.folder(); ok && !sets && !metadata.exact && response.JSON200.Registration == nil {
-			if again, err := update(folder); err == nil && again.JSON200.Registration != nil {
-				at, response = s.useFolder(folder), again
-			}
+		if !sets && !metadata.exact && response.JSON200.Registration == nil {
+			s.removedFromFolder(ctx, at)
 		}
 
 		if a.format == formatJSON {

@@ -27,11 +27,12 @@ The first check that fails refuses the import with `INVALID_INVENTORY` and that 
 A refusal records nothing.
 
 1. `in_varve_store` — `location` is at or under the folder `inventories` of Varve's record. What Varve wrote is never external.
-2. `not_a_listing` — The server cannot read the manifest at `location`, or the manifest or a file it names fails the lister's own checks. A missing beginning or end time also fails this check.
-3. `digest_mismatch` — The manifest's digest is not `expected_manifest_digest`.
-4. `other_storage` — The listing does not identify this [Bucket](#match-the-storage) or [Filesystem](importInventory-prefix.md#place-the-filesystem-folder).
-5. `scoped` — The listing identifies this storage but describes a part other than [one recordable folder or key prefix](importInventory-prefix.md#a-listing-of-one-prefix-imported).
-6. `ends_in_future` — The manifest says the listing began or ended more than 5 minutes after the time on the server's clock.
+2. `not_a_listing` — The server cannot read the manifest at `location`, or the manifest or a file it names fails the lister's own checks ([*What the server reads*](#what-the-server-reads)). A missing beginning or end time also fails this check.
+3. `index_limit` — Reading the listing for check 2 needs more memory for the key indexes of its files than the server keeps for an import. This says nothing against the listing.
+4. `digest_mismatch` — The manifest's digest is not `expected_manifest_digest`.
+5. `other_storage` — The listing does not identify this [Bucket](#match-the-storage) or [Filesystem](importInventory-prefix.md#place-the-filesystem-folder).
+6. `scoped` — The listing identifies this storage but describes a part other than [one recordable folder or key prefix](importInventory-prefix.md#a-listing-of-one-prefix-imported).
+7. `ends_in_future` — The manifest says the listing began or ended more than 5 minutes after the time on the server's clock.
 
 At the storage identity check, a Filesystem listing must show that its root is the Filesystem's `path` or a folder placed inside this Filesystem.
 A root that cannot be shown to be one of the two is `other_storage` too.
@@ -39,6 +40,20 @@ A root that cannot be shown to be one of the two is `other_storage` too.
 For a part of this storage, the scope check refuses two scope forms at once, a key prefix without a final `/`, or a part with an empty prefix.
 It also refuses a prefix the listing's own source contradicts or a prefix naming a folder that cannot be placed.
 The server imports one recordable folder or key prefix as what it is.
+
+## What the server reads
+
+The server reads the manifest and checks every file it names against the manifest and the listing's schema, and the columns of the files against each other.
+It checks that each part the manifest names begins and ends with the keys the manifest gives that part, which route a read of a key to the part that holds it.
+For a part that is a range of a file's rows, it also checks the rows just outside the range.
+For a listing in a folder it also checks the first key of each group of rows in each file.
+For a listing in an object store it checks several parts at once, which share the memory the import keeps for key indexes.
+For each part it reads the end of its file, then the key indexes and key pages that lead to the part's first and last keys, and, for a part that is a range of a file's rows, also the first key page of each group of rows.
+
+It then reads every row once to sum the figures, except for a listing of a whole Bucket in an object store that no refresh has written into, whose figures come from its manifest ([*What is recorded*](importInventory-record.md#what-is-recorded)).
+For that listing, the import does not fully verify the order of the keys inside a part, and it does not read the other rows.
+A later read that decodes a key out of order, or a row the lister cannot read, refuses the inventory then.
+A read of one key decodes only the rows that can hold it, so in a part whose keys are out of order it can miss that key.
 
 ## Report a future time
 

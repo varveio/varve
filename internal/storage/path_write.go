@@ -90,12 +90,22 @@ func (s *Service) UpdatePath(ctx context.Context, id extid.StorageID, path strin
 	return s.writePath(ctx, id, path, patch, patch.sets())
 }
 
-// writePath checks and looks as preparePathWrite does, then writes in one
-// transaction.
+// writePath checks and looks as preparePathWrite does, reads the figures
+// that registering a new path of a Bucket publishes (registrationFigures),
+// then writes in one transaction.
 func (s *Service) writePath(ctx context.Context, id extid.StorageID, path string, patch PathPatch, register bool) (PathWrite, error) {
-	write, _, err := s.preparePathWrite(ctx, id, path, patch, register)
+	write, state, err := s.preparePathWrite(ctx, id, path, patch, register)
 	if err != nil {
 		return PathWrite{}, err
+	}
+	if register && state.Registration == nil {
+		source, err := s.registrationSource(ctx, id)
+		if err != nil {
+			return PathWrite{}, err
+		}
+		if write.Figures, err = s.registrationFigures(ctx, id, source, write.Path, nil); err != nil {
+			return PathWrite{}, err
+		}
 	}
 
 	results, err := s.repository.ApplyRegistrationsAtomically(ctx, id, []RegistrationWrite{write}, s.now().UTC())

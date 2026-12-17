@@ -107,4 +107,4 @@ To see this machine's disks, run varve machine mounts.
 -- want/empty-page.json --
 {"items":[],"next_cursor":null,"total":0}
 -- want/empty-query.json --
-{"groups":{},"items":[],"next_cursor":null,"total":0}
+{"groups":{},"items":[],"next_cursor":null,"omitted_automatic_count":0,"total":0}

@@ -156,7 +156,7 @@ function NotApplied({ base, search }: { base: string; search: RecordSearch }) {
 }
 
 /** PATHS_FIELDS are the built-in fields a registered path has and a file has not. */
-const PATHS_FIELDS = ["path", "files", "registered", "refreshed", "refresh"];
+const PATHS_FIELDS = ["path", "files", "registered", "refreshed", "refresh", "automatic", "registration_method"];
 
 /**
  * movedHref is Registered paths with the refused item of the files query moved to its own query,

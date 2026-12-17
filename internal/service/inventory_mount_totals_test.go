@@ -309,7 +309,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 		t.Errorf("entries = %s, want data with 4096 allocated bytes", response.Body)
 	})
 	t.Run("layout", func(t *testing.T) {
-		response, err := record.client.GetFilePatternsWithResponse(ctx, id.String(), nil)
+		response, err := record.client.GetLayoutsWithResponse(ctx, id.String(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

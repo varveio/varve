@@ -14,6 +14,7 @@ export const pathRun42 = {
     site: { value: "lab-2", inherited: true, inherited_from: "" },
   },
   attributes: { "git.commit": "a1b2c3d", seed: 7, complete: true },
+  registration_method: "manual",
   observation: {
     observed_at: "2026-11-25T16:48:43.007311250Z",
     source: "live",

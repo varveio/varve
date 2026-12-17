@@ -44,7 +44,7 @@ exec awk 'NR > 1 { print $1 }' got.txt
 cmp stdout want-rows.txt
 varve find archive:many/ --all -o json
 cp stdout got.json
-exec jq -e '(keys | sort) == ["groups", "items", "next_cursor", "total"] and (.items | length) == 150 and .total == 150 and .next_cursor == null' got.json
+exec jq -e '(keys | sort) == ["groups", "items", "next_cursor", "omitted_automatic_count", "total"] and (.items | length) == 150 and .total == 150 and .next_cursor == null' got.json
 exec jq -r '.items[] | "archive:" + .path' got.json
 cmp stdout want-rows.txt
 

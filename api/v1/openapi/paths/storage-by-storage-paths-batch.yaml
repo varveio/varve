@@ -14,6 +14,9 @@ post:
     items with `refresh: true` can trigger a live observation. A live
     Bucket read can incur charges for the Bucket owner.
 
+    Each item's path is taken exactly as given (*A Bucket path without its
+    final slash* in spec/api/wire-rules.md).
+
     The full rules are in spec/api/applyPathBatch.md, beside this file.
   requestBody:
     required: true

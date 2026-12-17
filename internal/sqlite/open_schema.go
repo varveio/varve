@@ -20,7 +20,7 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const latestSchemaVersion = 2
+const latestSchemaVersion = 3
 
 // versionTable is the table in which goose records the applied schema
 // versions.
@@ -168,7 +168,6 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 		message := fmt.Sprintf("%s: schema version %d is newer than supported version %d. Use the newer Varve that wrote this record or set VARVE_HOME to another record folder", path, version.Int64, latestSchemaVersion)
 		return 0, apierr.New(apierr.CodeUnavailable, message, nil)
 	}
-
 	return version.Int64, nil
 }
 

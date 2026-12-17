@@ -1,6 +1,6 @@
 # varve summary: rules
 
-These rules describe what the command reads and prints. The operation rules describe how it finds layouts. [`getFilePatterns`](../../api/getFilePatterns.md)
+These rules describe what the command reads and prints. The operation rules describe how it finds layouts. [`getLayouts`](../../api/getLayouts.md)
 
 - [Summary report and view selection](summary-report.md)
 - [Summary layout rows and templates](summary-layouts.md)

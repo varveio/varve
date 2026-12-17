@@ -17,6 +17,8 @@ settings, [`api/v1/providers/`](../../api/v1/providers/).
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | yes |
+| `exact` | query | no |
+| `include_automatic` | query | no |
 
 | Status | Answer |
 |---|---|
@@ -98,6 +100,7 @@ Body: `RelinkRequest`
 | `storage` | path | yes |
 | `under_path` | query | no |
 | `nearest_descendants` | query | no |
+| `include_automatic` | query | no |
 | `sort` | query | no |
 | `direction` | query | no |
 | `limit` | query | no |
@@ -151,6 +154,7 @@ Body: `PathBatchRequest`
 | `machine` | query | no |
 | `machine_path` | query | no |
 | `include_varve` | query | no |
+| `include_automatic` | query | no |
 | `query` | query | no |
 | `include` | query | no |
 | `sort` | query | no |
@@ -234,7 +238,7 @@ Body: `PathQuery`
 
 ### getPublicBucketLayouts
 
-[`GET /public-bucket/file-patterns`](../../api/v1/openapi/paths/public-bucket-file-patterns.yaml): Read live file-patterns by public Bucket URI
+[`GET /public-bucket/layouts`](../../api/v1/openapi/paths/public-bucket-layouts.yaml): Read live layouts by public Bucket URI
 
 | Parameter | In | Required |
 |---|---|---|
@@ -274,6 +278,7 @@ Body: `PathQuery`
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | no |
+| `exact` | query | no |
 | `source` | query | no |
 | `sort` | query | no |
 | `direction` | query | no |
@@ -281,6 +286,7 @@ Body: `PathQuery`
 | `anonymous` | query | no |
 | `limit` | query | no |
 | `cursor` | query | no |
+| `include_automatic` | query | no |
 
 | Status | Answer |
 |---|---|
@@ -295,12 +301,14 @@ Body: `PathQuery`
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | no |
+| `exact` | query | no |
 | `source` | query | no |
 | `anonymous` | query | no |
 | `max_duration_seconds` | query | no |
 | `depth` | query | no |
 | `sort` | query | no |
 | `view` | query | no |
+| `all_children` | query | no |
 | `include` | query | no |
 | `query` | query | no |
 | `resolution` | query | no |
@@ -310,21 +318,23 @@ Body: `PathQuery`
 | 200 | `PathUsage` |
 | default | `Error` |
 
-### getFilePatterns
+### getLayouts
 
-[`GET /storage/{storage}/file-patterns`](../../api/v1/openapi/paths/storage-by-storage-file-patterns.yaml): Summarize recurring file or object name patterns
+[`GET /storage/{storage}/layouts`](../../api/v1/openapi/paths/storage-by-storage-layouts.yaml): Summarize the repeating layouts of file or object names
 
 | Parameter | In | Required |
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | no |
+| `exact` | query | no |
 | `source` | query | no |
 | `anonymous` | query | no |
 | `max_duration_seconds` | query | no |
+| `read_large` | query | no |
 
 | Status | Answer |
 |---|---|
-| 200 | `FilePatternSummary` |
+| 200 | `PathLayouts` |
 | default | `Error` |
 
 ### listStorage
@@ -628,6 +638,21 @@ Body: `ImportInventoryRequest`
 | 201 | `CreateInventoryResult` |
 | default | `Error` |
 
+### buildFigures
+
+[`POST /storage/{storage}/figures`](../../api/v1/openapi/paths/storage-by-storage-figures.yaml): Count the inventory in use into stored figures
+
+| Parameter | In | Required |
+|---|---|---|
+| `storage` | path | yes |
+
+Body: `BuildFiguresRequest`
+
+| Status | Answer |
+|---|---|
+| 200 | `FiguresBuild` |
+| default | `Error` |
+
 ### listInventories
 
 [`GET /inventories`](../../api/v1/openapi/paths/inventories.yaml): List inventories across the record or for one storage
@@ -751,8 +776,11 @@ The [HTTP error table](../../api/v1/openapi/components/schemas/ErrorCode.yaml) g
 | `INVENTORY_CONFLICT` | 409 |
 | `STORAGE_NOT_LISTABLE` | 409 |
 | `INCOMPLETE_COVERAGE` | 422 |
-| `FILE_PATTERNS_TIME_LIMIT` | 422 |
-| `FILE_PATTERNS_ROW_LIMIT` | 422 |
+| `LAYOUTS_TIME_LIMIT` | 422 |
+| `LAYOUTS_ROW_LIMIT` | 422 |
+| `USAGE_FILE_LIMIT` | 422 |
+| `SORT_ROW_LIMIT` | 422 |
+| `REGISTRATION_LIMIT` | 422 |
 | `LISTING_FAILED` | none |
 | `CANCELED` | 499 |
 | `INTERNAL` | 500 |

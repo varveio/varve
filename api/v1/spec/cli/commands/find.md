@@ -28,7 +28,9 @@ When the inventory lists nothing for it, the path adds a real 0 unless the inven
 | Grouped path for which the partition inventory has no figure | Contribution to its value |
 |---|---|
 | The path was measured after the inventory. | It adds nothing and counts in `truncated_count`. Its value prints `—` when no other path adds and `≥` before its figures when one does. |
-| The path was registered after the inventory, was never refreshed, and the inventory lists nothing for it. | It adds nothing and counts in `unobserved_count`, with the [never-refreshed note](#report-never-refreshed-paths-in-a-group). |
+| The path was registered, or relinked, after the inventory, was never refreshed, and the inventory lists nothing for it. | It adds nothing and counts in `unobserved_count`, with the [never-refreshed note](#report-never-refreshed-paths-in-a-group) and, of a Bucket, its [step](#the-step-that-measures-a-path). |
+| No inventory count stored the storage's figures for the inventory in use and the paths registered now. | No path of the storage adds; each counts in `uncounted_count`, with the [note](#report-never-refreshed-paths-in-a-group) and its step to count them. |
+| The path's registration could not store its figures ([`buildFigures`](../../api/buildFigures.md#when-stored-figures-are-cleared)). | It adds nothing; its files count under the nearest registered path above it that has figures. Where that path adds in the answer, it counts in `counted_above_count`, and otherwise in `uncounted_count`, each with its [note](#report-never-refreshed-paths-in-a-group). A relink leaves its targets so. |
 
 A grouped value to which no path adds a measurement [has no figure](../output-coverage.md#figures-nothing-measured).
 One example is a value whose only path is in a subtree storage and was registered with `--no-refresh`.
@@ -44,13 +46,50 @@ A value whose paths were measured and hold nothing prints its real 0 and `0 B`.
 
 ## Report never-refreshed paths in a group
 
-For each key, sum `unobserved_count` over the values printed. With `table` and `wide`, print one note on standard error for each key with a positive sum.
-It distinguishes a missing measurement from a measured value that holds nothing.
-Print it after the overlap note and before the `mixed` basis note.
+For each key, sum `unobserved_count`, `uncounted_count` and `counted_above_count` over the values printed. With `table` and `wide`, print one note on standard error for each of the three with a positive sum, in that order.
+They distinguish a missing measurement from a measured value that holds nothing, and say where the files of such paths are.
+Print them after the overlap note and before the `mixed` basis note.
+Print no step on a read-only server.
 
-Write the sum N as a count in
+For `unobserved_count`, write the sum N as a count in
 `note: KEY: N paths were never refreshed and are not in FILES or SIZE`.
 For one path, print `note: KEY: 1 path was never refreshed and is not in FILES or SIZE`.
+Ask `queryPaths`, in each Bucket of the group in the order of the group's `storages`, for the paths the filter matches that were never refreshed (`refresh:never`) and, where the Bucket has an inventory in use, registered after the end of its listing (`registered:>=` that end and a nanosecond), the first 10 in path order, and for each but the root the `summary` of the paths at or under it.
+Print the [step that measures](#the-step-that-measures-a-path) the first whose summary counts one in `unobserved_count`, where one does.
+The root is passed over: its refresh lists the Bucket anew, a new inventory whose figures need a count.
+Print no step where none is found; an inventory count gives such a path no figure.
+Where that path's storage has an inventory in use and is not read live (`live_listing` false), write the note as `note: KEY: N paths were registered after the inventory in use, which lists nothing there, and are not in FILES or SIZE`, or for one `1 path was registered after the inventory in use, which lists nothing there, and is not`.
+
+For `uncounted_count`, print `note: KEY: N paths have no figures yet and are not in FILES or SIZE`, or `1 path has no figures yet and is not`.
+For `counted_above_count`, print `note: KEY: N paths have no figures of their own yet; their files are in FILES and SIZE under the registered paths above them`, or for one `1 path has no figures of its own yet; its files are in FILES and SIZE under the registered path above it`.
+After each of the two, print the same steps, one for each Bucket of the group on the `partition` rule, in the order of the group's `storages`, where one gives its paths figures.
+Only a Bucket none of whose stored figures are counted has one: its summary of every path (`storage_ids` alone) has a null `file_count` and counts a path in `uncounted_count`.
+Ask `queryPaths` for one path of it the filter matches registered after the end of the listing of its inventory in use and never refreshed (`registered:>=` that end and a nanosecond, `refresh:never`), or refreshed after it (`refreshed:>=` the same).
+Where none is found, it is the [step that measures](#the-step-that-measures-a-path) a Bucket with no stored figures counted: the count, where there is one.
+Where one is found, print none: the count may leave that path with no figure, the inventory listing nothing there, or older figures than its observation.
+A path with no stored figures of its own in a Bucket whose figures are counted, as a relinked folder, gets no step: whether a count or a refresh gives it figures depends on what the listing holds there, which no step reads.
+
+### The step that measures a path
+
+The step that gives a registered path of a Bucket with no figure its own, which `show` prints for the same path too, is the one command after which a grouped answer has its figures.
+Where no one command does, or only a read of the listing could tell which, there is none.
+It depends on the inventory in use (`getInventory`: `ownership`, `scope_prefix`), on whether the Bucket is read live (`live_listing`), and on the path.
+An unlisted path is one counted in `unobserved_count`: never refreshed and registered after the end of the listing, which lists nothing at or under it, or, with no inventory, never refreshed; or, for `show`, one the inventory lists nothing at, registered after it.
+A Bucket with no stored figures counted is one whose paths count in `uncounted_count` for that reason, with no path of those the step is for that a count may leave with no figure: one registered after the end of the listing and never refreshed, or one refreshed after it, whose newer observation the count keeps.
+For `find` those are the paths its filter matches; for `show`, the path and those under it.
+An unlisted path of a Bucket with no stored figures counted gets no step: one refresh counts none of its figures.
+A path with no stored figures of its own in a Bucket whose figures are counted gets no step.
+
+| Inventory in use | Read live | Unlisted path | Bucket with no stored figures counted |
+|---|---|---|---|
+| Made by Varve (`managed`) | yes | `to measure it: varve refresh TARGET`: the refresh writes its keys into the inventory and its figures beside the stored ones | `to count the figures of STORAGE: varve inventory count STORAGE` |
+| Made by Varve | no | none: a refresh reads the inventory again, and a new inventory needs a count after it | the count |
+| Imported, of the whole Bucket | either | none: a refresh writes nothing into an imported inventory, and a count reads it again | the count |
+| Imported, of one key prefix | either | none | none: no count reads a listing of one prefix |
+| None | yes | `to measure it: varve refresh TARGET`, but for the root, whose refresh lists the Bucket anew | none |
+| None | no | none | none |
+
+STORAGE is the storage's slug. On a read-only server there is no step.
 
 In wide output, UNREFRESHED gives the count for each value.
 With `tsv` and JSON, omit the note. The answer carries `unobserved_count`.
@@ -115,6 +154,14 @@ No row is exit 0, in every format.
 
 The human-readable note distinguishes an empty result from a command that printed nothing, as `paths` does for a folder with no registered path.
 In table and wide output, `search` with no row and `--group-by` with no value to print give the same note.
+
+## Report hidden automatic registrations
+
+Find, search and paths list no automatic registration unless --include-automatic is given or the query reads `registration_method` or `automatic`, whatever TARGET names ([`PathFilter`](../../api/schemas/PathFilter.md)).
+With `table` and `wide`, when the answer's `omitted_automatic_count` N is above 0, print one note on standard error, after every other note, rows or none, grouped or not:
+`note: N automatic registrations are hidden; --include-automatic lists them`.
+For one, print `note: 1 automatic registration is hidden; --include-automatic lists it`.
+With `tsv` and JSON, omit the note. The answer carries `omitted_automatic_count`.
 
 ## Match a measured size
 

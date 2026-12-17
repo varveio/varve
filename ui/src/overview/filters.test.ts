@@ -65,6 +65,8 @@ it("moves a refused item a registered path has and a file has not to Registered 
   expect(moved("sigma ext:bam", 0)).toEqual({ view: "paths", q: "sigma", "o.q": "ext:bam" });
   expect(moved("ext:bam registered:>now-7d", 8)?.q).toBe("registered:>now-7d");
   expect(moved("direct:env:prod", 0)?.q).toBe("direct:env:prod");
+  expect(moved("automatic:true", 0)?.q).toBe("automatic:true");
+  expect(moved("registration_method:parent", 0)?.q).toBe("registration_method:parent");
   // A file's own field, or a fault past the end, has nowhere to go.
   expect(moved("ext:>b", 0)).toBeUndefined();
   expect(moved("ext:bam (", 9)).toBeUndefined();

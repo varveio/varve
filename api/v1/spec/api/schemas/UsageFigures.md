@@ -17,8 +17,10 @@ is the object's own. `prefix` for a key prefix of a Bucket
 that at least one key begins with, and always for its root.
 For a Filesystem, null when the inventory has no entry at
 the path. A Bucket path other than the root that does not
-end in `/` names one object: `kind` is null when no object
-has exactly that key, whatever keys begin with it. A Bucket
+end in `/` names one object, unless it is read as its key
+prefix ([*A Bucket path without its final
+slash*](../wire-rules.md#a-bucket-path-without-its-final-slash)):
+`kind` is null when no object has exactly that key. A Bucket
 path ending in `/` and the root are read by key prefix. If
 no key begins with the prefix, `kind` is null except at the
 root and at a path above the prefix of the inventory in use

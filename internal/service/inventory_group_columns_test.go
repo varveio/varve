@@ -15,7 +15,8 @@ import (
 
 // groupColumnsRecord has a pipeline's task in a Bucket without an
 // inventory and its output in fixture-gcs, whose inventory is in the
-// returned folder.
+// returned folder, with the registered path c/ under it, whose attribute
+// role is y.
 func groupColumnsRecord(t *testing.T) (wiredRecord, string) {
 	t.Helper()
 	record := newWiredRecord(t)
@@ -27,6 +28,9 @@ func groupColumnsRecord(t *testing.T) (wiredRecord, string) {
 			t.Fatalf("registerPath %s = %d %v", body, status, answer)
 		}
 	}
+	if status, answer := record.call(t, "POST", "/api/v1/storage/"+inventoried+"/paths", `{"path":"c/","attributes":{"role":"y"},"refresh":false}`); status != 201 && status != 200 {
+		t.Fatalf("register c/ = %d %v", status, answer)
+	}
 	typed, err := extid.Parse(inventoried)
 	if err != nil {
 		t.Fatal(err)
@@ -37,19 +41,45 @@ func groupColumnsRecord(t *testing.T) (wiredRecord, string) {
 }
 
 // A group under group_unfiltered_keys states the rule of its own storages:
-// the inventoried storage of a path in the group of kind alone does not
-// make the group of pipeline partitioned.
+// the inventoried storage of a path in the group of kind alone, and of c/
+// inside it, which the filter does not match, does not make the group of
+// pipeline, its columns or the summary partitioned, and a summary of no
+// path names no storage.
 func TestGroupBasisCountsItsOwnStorages(t *testing.T) {
 	record, _ := groupColumnsRecord(t)
-	status, body := record.call(t, "POST", "/api/v1/paths/query", `{"filter":{"query":"kind:task"},"include":["groups"],"group_by":["pipeline","kind"],"group_unfiltered_keys":true}`)
-	if status != 200 {
-		t.Fatalf("query = %d %v", status, body)
-	}
-	groups := body["groups"].(map[string]any)
-	for key, want := range map[string]string{"pipeline": "subtree", "kind": "mixed"} {
-		if got := groups[key].(map[string]any)["basis"]; got != want {
-			t.Errorf("basis of %s = %v, want %s", key, got, want)
+	query := func(body string) map[string]any {
+		t.Helper()
+		status, answer := record.call(t, "POST", "/api/v1/paths/query", body)
+		if status != 200 {
+			t.Fatalf("query %s = %d %v", body, status, answer)
 		}
+		return answer
+	}
+	rule := func(group any) string {
+		fields := group.(map[string]any)
+		return fmt.Sprint(fields["basis"], " ", len(fields["storages"].([]any)))
+	}
+
+	body := query(`{"filter":{"query":"kind:task -@role:y"},"include":["groups","summary"],"group_by":["pipeline","kind"],"group_columns":"kind","group_unfiltered_keys":true}`)
+	groups := body["groups"].(map[string]any)
+	for name, group := range map[string]any{
+		"pipeline":     groups["pipeline"],
+		"kind":         groups["kind"],
+		"summary":      body["summary"],
+		"columns of p": at(body, "groups.pipeline.values").([]any)[0].(map[string]any)["columns"],
+	} {
+		want := "subtree 1"
+		if name == "kind" {
+			want = "mixed 2"
+		}
+		if got := rule(group); got != want {
+			t.Errorf("%s: basis and storages %s, want %s", name, got, want)
+		}
+	}
+
+	none := query(`{"filter":{"query":"kind:none -@role:y"},"include":["summary","groups"],"group_by":["kind"],"group_unfiltered_keys":true}`)
+	if got := rule(none["summary"]); got != "subtree 0" {
+		t.Errorf("summary of no path: basis and storages %s, want subtree 0", got)
 	}
 }
 

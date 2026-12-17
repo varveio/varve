@@ -77,6 +77,9 @@ vocabulary:
   inventory-not-usable-volume-changed:
     term: Volume changed
     sentence: The root cannot be reached, or is on another disk than its listing records.
+  inventory-not-usable-index-limit:
+    term: Index limit
+    sentence: The key indexes of this listing need more memory than a read keeps.
 
   # A refresh (`refreshPath`, and `refresh`).
   refresh:
@@ -137,7 +140,7 @@ vocabulary:
     term: Files by extension
     sentence: By file extension, not verified formats.
 
-  # A summary of a path (`getFilePatterns`).
+  # A summary of a path (`getLayouts`).
   ambiguous-title:
     term: Layouts that read the same
     sentence: Some layouts would read the same. At most one of those layouts was considered for display.
@@ -152,7 +155,7 @@ vocabulary:
     sentence: Names longer than 1,024 bytes take no part in the layouts.
   range-complete:
     term: Complete range
-    sentence: Every value in this range is present.
+    sentence: No number in this range is missing.
 
   # A machine's mounts (`listMachineMounts`, `Mount`).
   mounts:

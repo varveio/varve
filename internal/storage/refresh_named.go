@@ -268,7 +268,7 @@ func scopeFolder(result InventoryResult, found ObservationRecord) ObservationRec
 
 // namedUnreadable is the context's error when it is done, and otherwise
 // the refusal of a listing named that cannot be opened or read as it was
-// recorded.
+// recorded, for the reason readRefusal gives err.
 func namedUnreadable(ctx context.Context, id extid.StorageID, inventory extid.Payload, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
@@ -276,5 +276,5 @@ func namedUnreadable(ctx context.Context, id extid.StorageID, inventory extid.Pa
 	if errors.Is(err, ErrStorageNotFound) {
 		return err
 	}
-	return namedNotUsable(id, inventory, UseRefusedUnreadable, nil)
+	return namedNotUsable(id, inventory, readRefusal(err), nil)
 }
