@@ -232,7 +232,6 @@ type scanGate struct {
 // gateWaiter is a request in line: ready is closed once granted gives it a
 // turn.
 type gateWaiter struct {
-	ctx     context.Context
 	ready   chan struct{}
 	granted bool
 }
@@ -261,7 +260,7 @@ func (gate *scanGate) enter(ctx context.Context) (func(), error) {
 		gate.mu.Unlock()
 		return nil, errScansBusy
 	}
-	waiter := &gateWaiter{ctx: ctx, ready: make(chan struct{})}
+	waiter := &gateWaiter{ready: make(chan struct{})}
 	gate.line = append(gate.line, waiter)
 	gate.mu.Unlock()
 
@@ -303,20 +302,6 @@ func (gate *scanGate) leave() {
 	gate.line = gate.line[1:]
 	first.granted = true
 	close(first.ready)
-}
-
-// held is the turns taken now.
-func (gate *scanGate) held() int {
-	gate.mu.Lock()
-	defer gate.mu.Unlock()
-	return gate.taken
-}
-
-// queued is the requests in line now.
-func (gate *scanGate) queued() int {
-	gate.mu.Lock()
-	defer gate.mu.Unlock()
-	return len(gate.line)
 }
 
 var errGone = apierr.New(apierr.CodeCanceled, "the request was canceled", nil)
