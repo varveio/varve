@@ -2,9 +2,9 @@ import { expect, it } from "vitest";
 import type { components } from "../api/v1.gen";
 import { fieldDisplay, fieldLines, filesText, layoutGroups, plainWords, rowDisplay, share, sizeText, summaryView, titleParts } from "./layoutNotation";
 
-type Summary = components["schemas"]["FilePatternSummary"];
-type Row = components["schemas"]["FilePatternSummaryRow"];
-type Field = components["schemas"]["FilePatternSummaryField"];
+type Summary = components["schemas"]["PathLayouts"];
+type Row = components["schemas"]["LayoutRow"];
+type Field = components["schemas"]["LayoutField"];
 
 function measure(file_count: number, size_bytes: number | null) {
   return { file_count, size_bytes, allocated_bytes: null, unsized_files: 0, unmeasured_entries: 0 };
@@ -205,7 +205,7 @@ function linesOf(view: ReturnType<typeof summaryView>): string[] {
   ];
 }
 
-// Golden cases: each `testdata/summary-NAME.json` is a `getFilePatterns` answer of a small local
+// Golden cases: each `testdata/summary-NAME.json` is a `getLayouts` answer of a small local
 // Filesystem record and `summary-NAME.txt` what `varve summary` printed for the same path, both
 // taken from the built binary, the text from its second line on. To renew them, ask both again.
 const answers = import.meta.glob<Summary>("./testdata/summary-*.json", { eager: true, import: "default" });

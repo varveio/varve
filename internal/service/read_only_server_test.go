@@ -143,7 +143,7 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 		for _, read := range []struct{ method, target, body string }{
 			{http.MethodGet, base + "/entries?path=a/", ""},
 			{http.MethodGet, base + "/usage?path=a/", ""},
-			{http.MethodGet, base + "/file-patterns?path=a/", ""},
+			{http.MethodGet, base + "/layouts?path=a/", ""},
 			{http.MethodPost, "/api/v1/paths/query", query},
 		} {
 			status, got := serve(read.method, read.target, read.body)

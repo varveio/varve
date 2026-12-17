@@ -29,7 +29,7 @@ func summaryWire(t *testing.T, keys ...string) map[string]json.RawMessage {
 		t.Fatal(err)
 	}
 
-	body, err := json.Marshal(filePatternReport(summary))
+	body, err := json.Marshal(layoutReport(summary))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestUncoveredBranchCoveredMeasure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	report := filePatternReport(summary)
+	report := layoutReport(summary)
 	if len(report.UncoveredBranches) != 1 {
 		t.Fatalf("uncovered_branches = %+v", report.UncoveredBranches)
 	}

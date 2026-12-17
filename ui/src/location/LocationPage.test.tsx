@@ -702,7 +702,7 @@ it("shows a file the inventory lists as a file: its own size, no lenses, and no 
   expect(screen.queryByRole("region", { name: "What’s inside" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   await waitFor(() => expect(asked()).toContain("/usage"));
-  expect(asked().filter((path) => path === "/entries" || path === "/file-patterns" || path === "/paths")).toEqual([]);
+  expect(asked().filter((path) => path === "/entries" || path === "/layouts" || path === "/paths")).toEqual([]);
   expect(router.state.location.href).toBe("/s/archive/atlas/report.html");
 });
 
@@ -714,7 +714,7 @@ it("opens a folder addressed without its closing slash as the folder, replacing 
   // The address is replaced: Back leaves the storage, and does not return to the slashless one.
   expect(history.length).toBe(2);
   // Nothing claimed figures, a registration or a listing for the slashless key meanwhile.
-  expect(asked().filter((path) => path === "/entries" || path === "/file-patterns")).toEqual([]);
+  expect(asked().filter((path) => path === "/entries" || path === "/layouts")).toEqual([]);
   expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });
@@ -727,7 +727,7 @@ it("shows a slashless key that is neither a file nor a folder as nothing at this
   expect(within(gone).getByRole("heading", { level: 2 }).textContent).toBe("Nothing is recorded or listed at this path");
   expect(router.state.location.href).toBe("/s/archive/atl");
   expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
-  expect(asked().filter((path) => path === "/entries" || path === "/file-patterns")).toEqual([]);
+  expect(asked().filter((path) => path === "/entries" || path === "/layouts")).toEqual([]);
 });
 
 it("keeps Reset view on Registered paths where the address opened it by a query alone", async () => {

@@ -384,7 +384,7 @@ Steps:
 
 - With --require-full, show how to keep the part of the path that Varve could read. [Rules](../../api/v1/spec/cli/errors.md#the-lower-bound-step).
 
-## [FILE_PATTERNS_TIME_LIMIT](../../api/v1/cli/errors/FILE_PATTERNS_TIME_LIMIT.yaml)
+## [LAYOUTS_TIME_LIMIT](../../api/v1/cli/errors/LAYOUTS_TIME_LIMIT.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
@@ -395,7 +395,7 @@ Steps:
 - `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
 - Show how to summarize one folder under the original target. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-smaller-summary-step).
 
-## [FILE_PATTERNS_ROW_LIMIT](../../api/v1/cli/errors/FILE_PATTERNS_ROW_LIMIT.yaml)
+## [LAYOUTS_ROW_LIMIT](../../api/v1/cli/errors/LAYOUTS_ROW_LIMIT.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
@@ -405,7 +405,7 @@ Steps:
 
 - for a live summary, give only `to take an inventory: varve inventory create SLUG`
 - For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
-- For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `FILE_PATTERNS_TIME_LIMIT`.
+- For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `LAYOUTS_TIME_LIMIT`.
 
 ## [CANCELED](../../api/v1/cli/errors/CANCELED.yaml)
 

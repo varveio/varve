@@ -182,7 +182,7 @@ export function LocationPage({ location, now, search }: {
   // A Bucket key with no closing slash is an object or nothing: never a prefix to list or sum up.
   // Until its usage says which, the page asks for neither, so a file's page makes no request a file refuses.
   const bareKey = location?.kind === "bucket" && location.relativePath !== "" && !location.relativePath.endsWith("/") && hasRun;
-  const summarized = Boolean(location) && view === "files" && hasRun && !file && !bareKey && features.includes("file-patterns");
+  const summarized = Boolean(location) && view === "files" && hasRun && !file && !bareKey && features.includes("layouts");
   // A storage's root is as large as its inventory, whose own read says how many files it lists: a
   // root over the summary's limit is not asked for one, which the server would only refuse.
   const rootKnown = location?.relativePath !== "" || (inventory.isSuccess && !overSummaryLimit(inventory.data.result?.file_count));
@@ -268,7 +268,7 @@ export function LocationPage({ location, now, search }: {
             {hasRun && <WhatsInside
               key={JSON.stringify([location.resource.id, location.relativePath])}
               kind={location.kind}
-              offered={features.includes("file-patterns")}
+              offered={features.includes("layouts")}
               patterns={patterns}
               relativePath={location.relativePath}
               resource={location.resource}

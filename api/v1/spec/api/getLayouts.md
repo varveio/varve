@@ -1,4 +1,4 @@
-# getFilePatterns: rules
+# getLayouts: rules
 
 A request summarizes one path: the files under a Filesystem folder or the keys under a Bucket path.
 The path need not be registered. Each of the few rows gives a template such as
@@ -28,15 +28,15 @@ The first check that fails decides the answer.
    | First matching condition for an inventory request | Refusal |
    |---|---|
    | No inventory in use | `INVENTORY_REQUIRED` with reason `no_inventory`. |
-   | The record counts more than 1,000,000 files under the path | `FILE_PATTERNS_ROW_LIMIT` before opening the listing. See [How much it reads](#how-much-it-reads). |
+   | The record counts more than 1,000,000 files under the path | `LAYOUTS_ROW_LIMIT` before opening the listing. See [How much it reads](#how-much-it-reads). |
    | The listing cannot be read as recorded | `INVENTORY_NOT_USABLE` with reason `unreadable`. |
    | A Filesystem listing of names alone | `NOT_IMPLEMENTED`. |
    | A single-prefix import with the requested path outside its prefix, including above it | `INVENTORY_NOT_USABLE` with reason `outside_prefix` and that reason's `details`. See [What is read while it is in use](importInventory-reads.md#what-is-read-while-it-is-in-use). |
 
 4. **During the read.** Whichever limit the read meets first decides the answer.
 
-   - Inventory time limit: `FILE_PATTERNS_TIME_LIMIT`.
-   - Entry limit: `FILE_PATTERNS_ROW_LIMIT`.
+   - Inventory time limit: `LAYOUTS_TIME_LIMIT`.
+   - Entry limit: `LAYOUTS_ROW_LIMIT`.
    - Filesystem limit on files with several names: `INVENTORY_NOT_USABLE` with the reason `multi_name_limit`.
 
 ## Which files
@@ -57,7 +57,7 @@ Such a path is never answered with counts of 0, nor with the files of the prefix
 
 Count regular files at or under the Filesystem folder in the selected listing, including the temporary listing for a live request.
 A directory, a symbolic link or any other nonregular entry is no file and appears in no row and no `file_count`.
-The operation follows no link. It counts a nonregular entry's own blocks where `getUsage` counts them (`FilePatternSummary`, [Which size](schemas/FilePatternSummary.md)).
+The operation follows no link. It counts a nonregular entry's own blocks where `getUsage` counts them (`PathLayouts`, [Which size](schemas/PathLayouts.md)).
 
 For a file with several names (hard links), count it in `subtree` and in each folder as `getUsage` does: once in each that holds one of its names.
 In the rows and `outside`, count it once under the first of its names at or under the requested folder, comparing the bytes of the listing's keys.
@@ -66,7 +66,7 @@ It alone is sampled and matched, counted in a row or in `outside`, shown as an e
 Ignore any name outside the requested folder. A summary of a folder below it chooses again within that folder.
 Two folder summaries may therefore each count a file that has a name in both.
 
-The read remembers at most 1,000,000 distinct files with several names, the limit `getUsage` has: at the next one it is refused with `INVENTORY_NOT_USABLE` and the reason `multi_name_limit`, and answers no file patterns.
+The read remembers at most 1,000,000 distinct files with several names, the limit `getUsage` has: at the next one it is refused with `INVENTORY_NOT_USABLE` and the reason `multi_name_limit`, and answers no layouts.
 
 | Entry in the Filesystem listing | What the read counts |
 |---|---|
@@ -81,7 +81,7 @@ The read remembers at most 1,000,000 distinct files with several names, the limi
 
 A file's size is its space on disk, which the listing records as it does for `getUsage`.
 Every figure gives `allocated_bytes` beside the lengths in `size_bytes`.
-Every step that compares, ranks or shares bytes uses space on disk and never length (`FilePatternSummary`, [Which size](schemas/FilePatternSummary.md)).
+Every step that compares, ranks or shares bytes uses space on disk and never length (`PathLayouts`, [Which size](schemas/PathLayouts.md)).
 A file with several names takes its space once, under the name that counts it.
 
 A listing of names alone records no length and does not identify which names are one file.
@@ -114,7 +114,7 @@ The same inventory gives the same answer, whatever order it is read in.
 ## Repeated folders
 
 Sibling folders whose subtrees repeat one another, whatever their names, may be one candidate: a row of repeated folders.
-Its template ends in a field of type `relative_path` (`FilePatternSummaryRow.template`).
+Its template ends in a field of type `relative_path` (`LayoutRow.template`).
 Step 1 finds these candidates in the same names it learns the rows of file names from.
 
 The `relative_path` field starts at a component and holds the rest of the name, including the file's name and extension.
@@ -207,7 +207,7 @@ A template is no pattern for a shell or a filter: no operation takes one.
 ## What a field says
 
 Each varying part of a template has a field. The operation counts its profile over every file of the row, independently of the sample.
-For that varying part, the profile (`FilePatternSummaryField`) gives
+For that varying part, the profile (`LayoutField`) gives
 
 - the kind of text the values are,
 - how many different values there are,
@@ -239,7 +239,7 @@ The rows are in the answer all the same.
 The operation bounds a read of the inventory in use at 30 seconds, whoever calls it.
 Without `max_duration_seconds`, a live listing has no fixed time limit.
 If a positive `max_duration_seconds` stops a live listing, return the counted figures with `coverage=truncated` and no `unread_entries_only`.
-If the 30-second inventory deadline expires before the answer is ready, return `FILE_PATTERNS_TIME_LIMIT` with no file patterns.
+If the 30-second inventory deadline expires before the answer is ready, return `LAYOUTS_TIME_LIMIT` with no layouts.
 
 | Detail on the inventory time-limit refusal | Value |
 |---|---|
@@ -251,11 +251,11 @@ A caller that gives up first is answered `CANCELED`, as for any operation.
 ## How much it reads
 
 The operation reads at most 1,000,000 distinct entries under the path, counted as `entries_read` is counted [above](#how-long-it-reads).
-At the entry after that, before it reads the entries a second time, it answers `FILE_PATTERNS_ROW_LIMIT` and no file patterns: `details` has `entries_read`, the entries it had read, a lower bound of the entries there; and `limit_rows`, 1000000.
+At the entry after that, before it reads the entries a second time, it answers `LAYOUTS_ROW_LIMIT` and no layouts: `details` has `entries_read`, the entries it had read, a lower bound of the entries there; and `limit_rows`, 1000000.
 
-If a live listing exceeds 1,000,000 distinct entries under the path, its `FILE_PATTERNS_ROW_LIMIT` details also give the `file_count` and `allocated_bytes` counted before the limit.
+If a live listing exceeds 1,000,000 distinct entries under the path, its `LAYOUTS_ROW_LIMIT` details also give the `file_count` and `allocated_bytes` counted before the limit.
 
-For an inventory read where the record already counts more than 1,000,000 files under the path, each of them an entry, return `FILE_PATTERNS_ROW_LIMIT` before opening the listing.
+For an inventory read where the record already counts more than 1,000,000 files under the path, each of them an entry, return `LAYOUTS_ROW_LIMIT` before opening the listing.
 For this preflight refusal, give `entries_read` of 0 and the recorded `file_count`.
 The record counts them at the root of the listing, the storage's root or the prefix of a listing of one prefix (`InventoryResult.file_count`), and at a registered path whose observation was read from the listing as it is now, or written into it by a refresh.
 A narrower folder or prefix holds fewer.

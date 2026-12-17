@@ -77,7 +77,7 @@ func TestReadOnlyReadsAtMostItsScansAtOnce(t *testing.T) {
 
 	first := read("GetUsage", apiv1.GetUsageRequestObject{})
 	<-entered
-	second := read("GetFilePatterns", apiv1.GetFilePatternsRequestObject{})
+	second := read("GetLayouts", apiv1.GetLayoutsRequestObject{})
 	other := read("GetRecord", apiv1.GetRecordRequestObject{})
 	<-entered // the read that is no scan
 	select {
@@ -141,7 +141,7 @@ func TestReadOnlyWaitsBrieflyForItsTurnToReadInventories(t *testing.T) {
 		operation string
 		request   any
 	}{
-		{"GetFilePatterns", apiv1.GetFilePatternsRequestObject{}},
+		{"GetLayouts", apiv1.GetLayoutsRequestObject{}},
 		{"ListEntries", apiv1.ListEntriesRequestObject{}},
 		{"QueryPaths", groups},
 		{"QueryPathsGet", apiv1.QueryPathsGetRequestObject{Params: apiv1.QueryPathsGetParams{Include: &[]string{"items", "summary"}}}},

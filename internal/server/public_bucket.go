@@ -73,7 +73,7 @@ func (ops *operations) GetPublicBucketLayouts(ctx context.Context, request apiv1
 		return nil, domainErrorWithContext(ctx, err, p.URI)
 	}
 	report := liveLayoutReport(summary, facts, read.Path)
-	return apiv1.GetPublicBucketLayouts200JSONResponse{FilePatternSummary: report, URI: p.URI, StorageID: publicStorageID(read), S3Region: read.Region()}, nil
+	return apiv1.GetPublicBucketLayouts200JSONResponse{PathLayouts: report, URI: p.URI, StorageID: publicStorageID(read), S3Region: read.Region()}, nil
 }
 
 // ListPublicBucketEntries lists one level of a public prefix without recording it.

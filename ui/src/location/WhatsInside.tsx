@@ -19,7 +19,7 @@ import { amount, type Amount, fieldLines, filesText, type FoldersView, type Layo
 import { RelativeTime } from "../paths/RelativeTime";
 import { linkAddress, rowAddress } from "../storage/addresses";
 
-type FilePatternSummary = components["schemas"]["FilePatternSummary"];
+type PathLayouts = components["schemas"]["PathLayouts"];
 type StorageKind = "filesystem" | "bucket";
 
 /** CAP_SENTENCES say what a limit the answer met (`caps`) left out. */
@@ -43,11 +43,11 @@ function tooLittle(covered: Amount, total: Amount) {
   return files && !bytes ? "too few of the files" : bytes && !files ? "too few of the bytes" : "too little";
 }
 
-/** filePatternsQuery reads a path's summary (`getFilePatterns`) from the inventory `inventoryID`, which its key names. */
+/** filePatternsQuery reads a path's summary (`getLayouts`) from the inventory `inventoryID`, which its key names. */
 export function filePatternsQuery(storageID: string, path: string, inventoryID: string | null | undefined) {
   return {
-    queryKey: ["file-patterns", storageID, path, inventoryID] as const,
-    queryFn: ({ signal }: { signal: AbortSignal }) => get<FilePatternSummary>(route`/storage/${storageID}/file-patterns`, { path }, signal),
+    queryKey: ["layouts", storageID, path, inventoryID] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => get<PathLayouts>(route`/storage/${storageID}/layouts`, { path }, signal),
     retry: false,
   };
 }
@@ -78,10 +78,10 @@ export function ownSplit(usage: PathUsage, onDisk: boolean, selfRegistered: bool
  */
 export function WhatsInside({ kind, offered, patterns, relativePath, resource, rootSize, selfRegistered, usage }: {
   kind: StorageKind;
-  /** offered says the server looks for layouts (its `file-patterns` feature). */
+  /** offered says the server looks for layouts (its `layouts` feature). */
   offered: boolean;
   /** patterns is the path's summary read (filePatternsQuery), which the page asks beside its usage and its listing. */
-  patterns: UseQueryResult<FilePatternSummary>;
+  patterns: UseQueryResult<PathLayouts>;
   relativePath: string;
   resource: StorageResource;
   /**
@@ -105,9 +105,9 @@ export function WhatsInside({ kind, offered, patterns, relativePath, resource, r
   const folderHref = (name: string) => resourceHref(kind, linkAddress(resource, folderPath(name)), folderPath(name));
 
   const outside = outsideInventoryScope(usage.error, resource.id) ?? outsideInventoryScope(patterns.error, resource.id);
-  const limit = patterns.error instanceof APIFailure && (patterns.error.code === "FILE_PATTERNS_TIME_LIMIT" || patterns.error.code === "FILE_PATTERNS_ROW_LIMIT") ? patterns.error : undefined;
+  const limit = patterns.error instanceof APIFailure && (patterns.error.code === "LAYOUTS_TIME_LIMIT" || patterns.error.code === "LAYOUTS_ROW_LIMIT") ? patterns.error : undefined;
   // The command that prints this answer: the folders by size where a summary reads too many files.
-  const command = varveCommand([big || limit?.code === "FILE_PATTERNS_ROW_LIMIT" ? "du" : "summary", target]);
+  const command = varveCommand([big || limit?.code === "LAYOUTS_ROW_LIMIT" ? "du" : "summary", target]);
 
   // A summary of another inventory than the one the usage counts is not this page's: it waits for its own.
   const summary = patterns.data && (!counted || patterns.data.inventory_id === counted.inventory_id) ? patterns.data : undefined;
@@ -140,14 +140,14 @@ export function WhatsInside({ kind, offered, patterns, relativePath, resource, r
       </div>}
       <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />
     </>;
-  } else if (relativePath === "" && (big || limit?.code === "FILE_PATTERNS_ROW_LIMIT")) {
+  } else if (relativePath === "" && (big || limit?.code === "LAYOUTS_ROW_LIMIT")) {
     // A storage's root over the summary's limit says nothing: the command over the list is its whole card.
     body = null;
   } else if (big || limit || (!offered && counted)) {
     // No summary is no finding: it is said in the quiet line, under the command that lists the folders.
     body = <>
       <p className="inside-note">
-        {limit?.code === "FILE_PATTERNS_TIME_LIMIT"
+        {limit?.code === "LAYOUTS_TIME_LIMIT"
           ? `Reading this folder took longer than ${String(limit.body.details.limit_seconds ?? 30)} seconds, so no layouts are shown.`
           : limit ? `This folder holds more than the ${Number(limit.body.details.limit_rows ?? 1_000_000).toLocaleString("en-US")} entries a summary reads, so no layouts are looked for. Open a folder to see its layouts.`
           : big && counted ? `${filesText(counted.subtree.file_count ?? 0)} here, more than the 1,000,000 a summary reads, so no layouts are looked for. Open a folder to see its layouts.`

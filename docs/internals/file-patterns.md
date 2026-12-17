@@ -29,10 +29,10 @@ and `lab/data/runs/raw`.
 
 Both passes read one listing. A live Filesystem request first writes a
 [temporary listing](../../internal/service/temporary_inventory.go) of the held folder.
-[Summary operation](../../api/v1/spec/api/getFilePatterns.md) ·
-[FilePatternSummary](../../api/v1/spec/api/schemas/FilePatternSummary.md) ·
+[Summary operation](../../api/v1/spec/api/getLayouts.md) ·
+[PathLayouts](../../api/v1/spec/api/schemas/PathLayouts.md) ·
 [FilesystemLayouts](../../internal/service/filesystem_path_summary.go) ·
-[TestFilesystemFilePatternSummary](../../internal/service/filesystem_path_summary_test.go)
+[TestFilesystemPathLayouts](../../internal/service/filesystem_path_summary_test.go)
 
 ```text
 Selected or temporary listing → requested folder, in listing key order
@@ -49,7 +49,7 @@ gets the count, using the device and inode pair. A narrower folder
 chooses its own first name. That name is the one used for sampling,
 counts, field values and examples.
 [compute and claim](../../internal/service/filesystem_path_summary.go) ·
-[TestFilesystemFilePatternSummary, first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
+[TestFilesystemPathLayouts, first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
 
 A single-name file needs neither number. An unread entry, a missing or
 zero link count, or an incomplete pair for a file with several names
@@ -59,7 +59,7 @@ root's device. It skips their descendants too, even when the requested
 folder is inside one.
 [compute and claim](../../internal/service/filesystem_path_summary.go) ·
 [PathLayouts](../../internal/storage/path_summary.go) ·
-[TestFilesystemFilePatternSummary, runs scope cases](../../internal/service/filesystem_path_summary_test.go)
+[TestFilesystemPathLayouts, runs scope cases](../../internal/service/filesystem_path_summary_test.go)
 
 ## How the rows are made
 
@@ -76,7 +76,7 @@ whole folder.
 [compute](../../internal/pathsummary/scanner.go) ·
 [dirCache.record](../../internal/pathsummary/recount.go) ·
 [TestDiscoveryBackfillsAfterTitleCollisions](../../internal/pathsummary/discover_test.go) ·
-[TestFilesystemFilePatternSummary, first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
+[TestFilesystemPathLayouts, first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
 
 Files from dropped rows go to `outside`.
 The rows add up to `covered`. Adding `outside` gives `subtree` in
@@ -89,7 +89,7 @@ and none has a known length. A Filesystem summary reports known space on disk
 in `allocated_bytes` for measures and file examples.
 [compute](../../internal/pathsummary/scanner.go) ·
 [filePatternMeasure and layoutFiles](../../internal/server/summary.go) ·
-[TestFilesystemFilePatternSummary, unknown length and first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
+[TestFilesystemPathLayouts, unknown length and first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
 
 ## Limits
 
@@ -112,34 +112,34 @@ in `allocated_bytes` for measures and file examples.
   what the summary could include.
   [compute and claim](../../internal/service/filesystem_path_summary.go) ·
   [PathLayouts](../../internal/storage/path_summary.go) ·
-  [TestFilesystemFilePatternSummary, runs scope cases](../../internal/service/filesystem_path_summary_test.go)
+  [TestFilesystemPathLayouts, runs scope cases](../../internal/service/filesystem_path_summary_test.go)
 
 - An inventory-source request with no inventory in use gives `INVENTORY_REQUIRED` (`no_inventory`). A
   listing that cannot be read as recorded gives `INVENTORY_NOT_USABLE`
   (`unreadable`).
   [PathLayouts](../../internal/storage/path_summary.go) ·
-  [TestInventoryFilePatternSummary](../../internal/server/summary_test.go) ·
+  [TestInventoryPathLayouts](../../internal/server/summary_test.go) ·
   [TestPathLayoutsAnswersARefusedListingAsUnreadable](../../internal/storage/path_summary_test.go)
 - The read remembers up to 1,000,000 distinct files with several names
   (`maxLinkedFiles`). The next one gives `INVENTORY_NOT_USABLE`
   (`multi_name_limit`).
   [maxLinkedFiles](../../internal/service/filesystem_inventory_measure.go) ·
   [FilesystemLayouts and claim](../../internal/service/filesystem_path_summary.go) ·
-  [TestFilesystemFilePatternSummary, identity cap](../../internal/service/filesystem_path_summary_test.go)
-- The inventory read's 30-second deadline (`filePatternsLimit`) gives `FILE_PATTERNS_TIME_LIMIT`
+  [TestFilesystemPathLayouts, identity cap](../../internal/service/filesystem_path_summary_test.go)
+- The inventory read's 30-second deadline (`layoutsLimit`) gives `LAYOUTS_TIME_LIMIT`
   instead of a summary. Its `entries_read` is a lower bound on the number
   of entries in the folder. It counts distinct entries read, including
   directories, links and extra names, once across the two passes. A caller
   that cancels first gets `CANCELED`.
   [compute](../../internal/service/filesystem_path_summary.go) ·
-  [filePatternsLimit, GetFilePatterns and filePatternsTimedOut](../../internal/server/summary.go) ·
+  [layoutsLimit, GetLayouts and layoutsTimedOut](../../internal/server/summary.go) ·
   [TestSummaryTimeLimit](../../internal/server/summary_limit_test.go)
 
 ## Not built
 
 A listing of names alone gives `NOT_IMPLEMENTED`.
 [FilesystemLayouts](../../internal/service/filesystem_path_summary.go) ·
-[TestFilesystemFilePatternSummary, names alone](../../internal/service/filesystem_path_summary_test.go)
+[TestFilesystemPathLayouts, names alone](../../internal/service/filesystem_path_summary_test.go)
 
 Support for names-only listings, using the page index to prove a folder has
 no files with several names, and faster reads for very large folders are
@@ -153,4 +153,4 @@ on disk now.
 [trainingSet](../../internal/pathsummary/sample.go) ·
 [compute](../../internal/service/filesystem_path_summary.go) ·
 [TestHeavyFileSurvivesUniformCutoff](../../internal/pathsummary/pattern_discovery_test.go) ·
-[TestFilesystemFilePatternSummary, unknown length](../../internal/service/filesystem_path_summary_test.go)
+[TestFilesystemPathLayouts, unknown length](../../internal/service/filesystem_path_summary_test.go)

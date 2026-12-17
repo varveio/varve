@@ -34,7 +34,7 @@ A read-only server reports the stored setting, as any server does, and reads not
 one of two sources (`Source`): `live`, the storage itself,
 or `inventory`, the inventory in use (`inventory_id`). Each
 operation says which source it takes when the request names none:
-`listEntries`, `getUsage`, `getFilePatterns`, `refreshPath`,
+`listEntries`, `getUsage`, `getLayouts`, `refreshPath`,
 and `registerPath` for the first observation of a path.
 However a supported source was chosen, it is checked by this one
 rule, in this order, and a source that fails is never replaced by the other.
@@ -165,7 +165,7 @@ including retries. This applies to entries, usage, layouts, first observations,
 refreshes and new inventory listings. A resumed inventory keeps the credential
 mode it was started with.
 
-For one live read, `listEntries`, `getUsage`, `getFilePatterns`, `refreshPath`
+For one live read, `listEntries`, `getUsage`, `getLayouts`, `refreshPath`
 and `createInventory` accept `anonymous: true`. So do `registerPath`,
 `updatePath` and `applyPathBatch` for first readings. These three registration operations refuse
 `anonymous` for a Filesystem with `INVALID_REQUEST` before writing. Registration still uses

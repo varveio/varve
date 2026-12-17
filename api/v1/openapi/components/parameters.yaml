@@ -238,7 +238,7 @@ MaxDurationSecondsParam:
   in: query
   description: >-
     The longest a live listing may take, in seconds. With getUsage and
-    getFilePatterns, a listing stopped by the limit reports lower bounds.
+    getLayouts, a listing stopped by the limit reports lower bounds.
     With listEntries, entries are ordered over the whole level, so the
     listing reads to its end before it answers. If the limit stops it
     first, items is empty, total and next_cursor are null, and

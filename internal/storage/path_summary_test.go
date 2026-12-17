@@ -65,7 +65,7 @@ func TestPathLayoutsKeepsTheIdentityOfASourceFailure(t *testing.T) {
 
 // TestPathLayoutsAnswersARefusedListingAsUnreadable: a listing the layout
 // source refuses, such as one whose manifest changed since it was attached,
-// is INVENTORY_NOT_USABLE with the reason unreadable, as getFilePatterns
+// is INVENTORY_NOT_USABLE with the reason unreadable, as getLayouts
 // requires.
 func TestPathLayoutsAnswersARefusedListingAsUnreadable(t *testing.T) {
 	ctx := t.Context()

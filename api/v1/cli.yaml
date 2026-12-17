@@ -763,12 +763,12 @@ commands:
 
   - name: summary
     group: paths
-    requires_capabilities: [file-patterns]
+    requires_capabilities: [layouts]
     summary: Summarize repeating file name layouts under a folder or Bucket prefix
     usage: varve summary TARGET
-    operation: getFilePatterns
+    operation: getLayouts
     operation_when:
-      - 'for recorded storage: `getFilePatterns`'
+      - 'for recorded storage: `getLayouts`'
       - 'for an unrecorded Bucket URI with --anonymous: `getPublicBucketLayouts`'
     formats: [table, tsv, json]
     description: |
@@ -2865,7 +2865,7 @@ vocabulary:
     term: Files by extension
     sentence: By file extension, not verified formats.
 
-  # A summary of a path (`getFilePatterns`).
+  # A summary of a path (`getLayouts`).
   ambiguous-title:
     term: Layouts that read the same
     sentence: Some layouts would read the same. At most one of those layouts was considered for display.
@@ -3166,17 +3166,17 @@ errors:
     sentence: 'For a refused refresh, print `PATH could not be read in full; nothing was written`. [Rules](spec/cli/errors.md#the-incomplete-read-sentence).'
     steps:
       - 'With --require-full, show how to keep the part of the path that Varve could read. [Rules](spec/cli/errors.md#the-lower-bound-step).'
-  - code: FILE_PATTERNS_TIME_LIMIT
+  - code: LAYOUTS_TIME_LIMIT
     sentence: 'Show the time limit and how many entries Varve read. [Rules](spec/cli/errors-inventories.md#the-summary-time-limit-sentence).'
     steps:
       - '`to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed'
       - 'Show how to summarize one folder under the original target. [Rules](spec/cli/errors-inventories.md#the-smaller-summary-step).'
-  - code: FILE_PATTERNS_ROW_LIMIT
+  - code: LAYOUTS_ROW_LIMIT
     sentence: 'Report the entry limit and, for a live summary, how much Varve counted. [Rules](spec/cli/errors-inventories.md#the-summary-entry-limit-sentence).'
     steps:
       - 'for a live summary, give only `to take an inventory: varve inventory create SLUG`'
       - 'For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed'
-      - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `FILE_PATTERNS_TIME_LIMIT`.'
+      - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `LAYOUTS_TIME_LIMIT`.'
   - code: CANCELED
     sentence: '`canceled`'
   - code: INTERNAL

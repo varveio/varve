@@ -137,7 +137,7 @@ vocabulary:
     term: Files by extension
     sentence: By file extension, not verified formats.
 
-  # A summary of a path (`getFilePatterns`).
+  # A summary of a path (`getLayouts`).
   ambiguous-title:
     term: Layouts that read the same
     sentence: Some layouts would read the same. At most one of those layouts was considered for display.

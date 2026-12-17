@@ -26,7 +26,7 @@ for.
 
 The command line sends what was typed whatever the list says and shows the server's refusal.
 It may use the list only to word a note or a next step.
-The browser reads the list before offering live browsing, machine refresh or file patterns.
+The browser reads the list before offering live browsing, machine refresh or layouts.
 
 | Feature | The server | Without it, a client |
 |---|---|---|
@@ -36,12 +36,12 @@ The browser reads the list before offering live browsing, machine refresh or fil
 | `live.azure_blob` | reads an Azure container as it is now, in the same three ways, within what its lister reads of one (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | reads an Azure container from its inventory in use, and expects no first size |
 | `inventory.create` | lists a whole storage itself and keeps the listing: `createInventory`, `resumeInventory`, `refreshMachine`, and `refreshPath` of a root | can import an inventory with `importInventory`. The browser hides machine refresh. A client can still request `createInventory`, `resumeInventory` or `refreshPath` of a root. |
 | `query.groups` | adds up grouped totals: `group_by` of `queryPaths` | sends the requested grouped query. The command line shows any server refusal. |
-| `file-patterns` | answers `getFilePatterns`: the repeating layouts of the names under one folder of a Filesystem or one path of a Bucket | does not offer file patterns |
+| `layouts` | answers `getLayouts`: the repeating layouts of the names under one folder of a Filesystem or one path of a Bucket | does not offer layouts |
 
 A `live.` name ends in `filesystem` or in a Bucket's `protocol`.
 This release's server always lists `query.groups`, and `live.s3`, `live.gcs`, `live.azure_blob` and `inventory.create` unless it is read-only.
 It lists `live.filesystem` when it has a lister for the system's disks and is not read-only.
-It lists `file-patterns` when its inventory reader supports file pattern summaries.
+It lists `layouts` when its inventory reader supports layouts.
 
 ## A read-only server
 
@@ -59,7 +59,7 @@ inventories the record already holds.
 **What it answers.** These operations, and no other:
 `getRecord`, `listStorage`, `getStorage`, `listPaths`,
 `getPath`, `queryPaths`, `queryPathsGet`, `listEntries`, `getUsage`,
-`getFilePatterns`, `listTagKeys`, `listTagValues`,
+`getLayouts`, `listTagKeys`, `listTagValues`,
 `listInventories`, `getInventory`, `listMachines` and
 `getMachine`. `queryPaths` is the one `POST` among them: it
 reads.
@@ -84,7 +84,7 @@ machine's folders by their absolute paths. A later release that
 adds an operation says which of the two it is.
 
 **No live read.** `listEntries`, `getUsage` and
-`getFilePatterns` with `source: live` answer `READ_ONLY`, with
+`getLayouts` with `source: live` answer `READ_ONLY`, with
 `reason` `live_read`. With
 no `source` they read the inventory in use, as they do on any
 server, and refuse with `INVENTORY_REQUIRED` a storage that has
@@ -96,7 +96,7 @@ storage reports its stored settings all the same, its
 
 **No object store read.** An inventory kept in an object store
 (`s3://`, `gs://`, `az://`) is not read, not even its manifest:
-a read of one, by `listEntries`, `getUsage`, `getFilePatterns`
+a read of one, by `listEntries`, `getUsage`, `getLayouts`
 or `queryPaths` or `queryPathsGet` with groups, answers `READ_ONLY`, with `reason`
 `remote_inventory` and the `storage_id` and `inventory_id` of the
 inventory, since each read of it can bill the account that hosts it. What the record
@@ -106,8 +106,8 @@ holds of it, `getStorage` and `getInventory` say.
 `largest` view, which reads every folder under its path, and a
 `getRecord` status view with more than 16 `tag` conditions answer
 `INVALID_REQUEST` naming the parameter. It reads inventories for
-at most two requests at once: usage reports, file pattern
-summaries, entries, and queries of paths with groups or a summary
+at most two requests at once: usage reports, layouts, entries,
+and queries of paths with groups or a summary
 whose `group_figures` is not `record`. Another such request waits
 at most 15 seconds for its turn, among at most 16 that wait, and
 otherwise answers `UNAVAILABLE`. It looks at no folder of its

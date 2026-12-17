@@ -77,14 +77,14 @@ func TestFilePatternsRepeatedFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	response, err := client.GetFilePatternsWithResponse(ctx, slug, nil)
+	response, err := client.GetLayoutsWithResponse(ctx, slug, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if response.JSON200 == nil {
 		t.Fatalf("answer = %s", response.Body)
 	}
-	rows := map[string]apiv1.FilePatternSummaryRow{}
+	rows := map[string]apiv1.LayoutRow{}
 	for _, row := range response.JSON200.Rows {
 		rows[row.Template] = row
 	}
@@ -93,7 +93,7 @@ func TestFilePatternsRepeatedFolders(t *testing.T) {
 	if !ok || len(runs.Fields) != 2 || runs.Matched.FileCount == nil || *runs.Matched.FileCount != 258 {
 		t.Fatalf("runs row in %s", response.Body)
 	}
-	if f := runs.Fields[1]; f.Type != apiv1.FilePatternSummaryFieldTypeRelativePath || f.Distinct != nil || f.DistinctMoreThan == nil || *f.DistinctMoreThan != 256 {
+	if f := runs.Fields[1]; f.Type != apiv1.LayoutFieldTypeRelativePath || f.Distinct != nil || f.DistinctMoreThan == nil || *f.DistinctMoreThan != 256 {
 		t.Fatalf("runs relative path field = %+v", f)
 	}
 
@@ -101,10 +101,10 @@ func TestFilePatternsRepeatedFolders(t *testing.T) {
 	if !ok || len(days.Fields) != 2 {
 		t.Fatalf("days row in %s", response.Body)
 	}
-	if f := days.Fields[0]; f.Name == nil || *f.Name != "day" || f.Type != apiv1.FilePatternSummaryFieldTypeVar {
+	if f := days.Fields[0]; f.Name == nil || *f.Name != "day" || f.Type != apiv1.LayoutFieldTypeVar {
 		t.Fatalf("days key field = %+v", f)
 	}
-	if f := days.Fields[1]; f.Type != apiv1.FilePatternSummaryFieldTypeRelativePath || f.Distinct == nil || *f.Distinct != 16 || len(f.TopValues) == 0 {
+	if f := days.Fields[1]; f.Type != apiv1.LayoutFieldTypeRelativePath || f.Distinct == nil || *f.Distinct != 16 || len(f.TopValues) == 0 {
 		t.Fatalf("days relative path field = %+v", f)
 	}
 }

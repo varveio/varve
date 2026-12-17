@@ -4,7 +4,7 @@
 
 Summarize repeating file name layouts under a folder or Bucket prefix.
 
-Needs a server that lists `file-patterns`.
+Needs a server that lists `layouts`.
 
 Varve shows repeating layouts such as
 runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
@@ -63,7 +63,7 @@ varve summary TARGET
 
 ## Operation
 
-- for recorded storage: [`getFilePatterns`](../api.md#getfilepatterns)
+- for recorded storage: [`getLayouts`](../api.md#getlayouts)
 - for an unrecorded Bucket URI with --anonymous: [`getPublicBucketLayouts`](../api.md#getpublicbucketlayouts)
 
 - `TARGET`: Selects the folder or key prefix to summarize.

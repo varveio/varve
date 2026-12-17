@@ -85,7 +85,7 @@ export const v1Routes = [
     queryValue: usageQueryValueAdmitted,
     emptyBody: true,
   },
-  { method: "GET", pattern: "/storage/{storage}/file-patterns", optional: ["path"] },
+  { method: "GET", pattern: "/storage/{storage}/layouts", optional: ["path"] },
   { method: "GET", pattern: "/record" },
   { method: "GET", pattern: "/machines", optional: ["limit", "cursor"] },
   { method: "GET", pattern: "/machines/{machine}" },

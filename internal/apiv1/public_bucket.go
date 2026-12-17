@@ -14,7 +14,7 @@ type URIUsage struct {
 
 // URILayouts carries a live layout report identified by its provider URI.
 type URILayouts struct {
-	FilePatternSummary
+	PathLayouts
 	URI       string  `json:"uri"`
 	StorageID *string `json:"storage_id,omitempty"`
 	S3Region  *string `json:"s3_region,omitempty"`

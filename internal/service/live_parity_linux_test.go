@@ -70,7 +70,7 @@ func TestLiveUsageMatchesSavedFilesystem(t *testing.T) {
 	if err != nil || live.JSON200 == nil || live.JSON200.InventoryID != nil {
 		t.Fatalf("live usage = %v, %v; want an answer with null inventory_id", live, err)
 	}
-	liveLayouts, err := record.client.GetFilePatternsWithResponse(ctx, disk.ID, &apiv1.GetFilePatternsParams{Source: new(apiv1.SourceLive)})
+	liveLayouts, err := record.client.GetLayoutsWithResponse(ctx, disk.ID, &apiv1.GetLayoutsParams{Source: new(apiv1.SourceLive)})
 	if err != nil || liveLayouts.JSON200 == nil || !reflect.DeepEqual(liveLayouts.JSON200.Subtree, live.JSON200.Subtree) {
 		t.Fatalf("live summary = %v, %v; want the live du totals", liveLayouts, err)
 	}
@@ -145,7 +145,7 @@ func TestLiveReadKeepsInspectedRoot(t *testing.T) {
 				}
 				count = result.JSON200.Subtree.FileCount
 			case "summary":
-				result, err := record.client.GetFilePatternsWithResponse(t.Context(), disk.ID, &apiv1.GetFilePatternsParams{Source: new(apiv1.SourceLive)})
+				result, err := record.client.GetLayoutsWithResponse(t.Context(), disk.ID, &apiv1.GetLayoutsParams{Source: new(apiv1.SourceLive)})
 				if err != nil || result.JSON200 == nil {
 					t.Fatalf("live summary = %v, %v", result, err)
 				}

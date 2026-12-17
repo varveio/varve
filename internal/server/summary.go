@@ -21,32 +21,32 @@ import (
 
 // Keep the route and its allowed query together.
 func init() {
-	queryParameters["GET /api/v1/storage/{storage}/file-patterns"] = []string{"path", "source", "max_duration_seconds", "anonymous"}
+	queryParameters["GET /api/v1/storage/{storage}/layouts"] = []string{"path", "source", "max_duration_seconds", "anonymous"}
 }
 
-// filePatternsLimit bounds the read of one summary, as UsageTimeout bounds a
-// usage report's; past it the operation answers FILE_PATTERNS_TIME_LIMIT. A test
+// layoutsLimit bounds the read of one summary, as UsageTimeout bounds a
+// usage report's; past it the operation answers LAYOUTS_TIME_LIMIT. A test
 // lowers it.
-var filePatternsLimit = 30 * time.Second
+var layoutsLimit = 30 * time.Second
 
-// errFilePatternsLimit is the cause of the summary's own deadline, which tells it
+// errLayoutsLimit is the cause of the summary's own deadline, which tells it
 // from any other that ends the read.
-var errFilePatternsLimit = errors.New("summary time limit")
+var errLayoutsLimit = errors.New("summary time limit")
 
-func (ops *operations) featuresWithFilePatterns() []string {
+func (ops *operations) featuresWithLayouts() []string {
 	features := recordFeatures()
-	if ops.backend.Service.SupportsFilePatternSummary() {
-		features = append(features, "file-patterns")
+	if ops.backend.Service.SupportsPathLayouts() {
+		features = append(features, "layouts")
 	}
 	return features
 }
 
-// GetFilePatterns describes repeating layouts under a Bucket prefix in its
+// GetLayouts describes repeating layouts under a Bucket prefix in its
 // current inventory. The time limit covers the whole operation: a caller that
 // gives up is answered CANCELED first, whatever the read returned, then a
 // read its own deadline ended, even one that finished after it,
-// FILE_PATTERNS_TIME_LIMIT, unless the read failed of itself.
-func (ops *operations) GetFilePatterns(ctx context.Context, request apiv1.GetFilePatternsRequestObject) (apiv1.GetFilePatternsResponseObject, error) {
+// LAYOUTS_TIME_LIMIT, unless the read failed of itself.
+func (ops *operations) GetLayouts(ctx context.Context, request apiv1.GetLayoutsRequestObject) (apiv1.GetLayoutsResponseObject, error) {
 	if !ops.servesPaths() {
 		return nil, errNotImplemented
 	}
@@ -58,31 +58,31 @@ func (ops *operations) GetFilePatterns(ctx context.Context, request apiv1.GetFil
 		return nil, invalidParameter("anonymous", "anonymous needs source live")
 	}
 	if live {
-		return ops.getLiveFilePatterns(ctx, request, budget)
+		return ops.getLiveLayouts(ctx, request, budget)
 	}
 
-	readCtx, cancel := context.WithTimeoutCause(ctx, filePatternsLimit, errFilePatternsLimit)
+	readCtx, cancel := context.WithTimeoutCause(ctx, layoutsLimit, errLayoutsLimit)
 	defer cancel()
-	report, entriesRead, err := ops.getFilePatterns(readCtx, request)
+	report, entriesRead, err := ops.getLayouts(readCtx, request)
 
 	ended := err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 	switch {
 	case ctx.Err() != nil:
 		return nil, domainError(ctx.Err(), request.Storage)
-	case ended && errors.Is(context.Cause(readCtx), errFilePatternsLimit):
+	case ended && errors.Is(context.Cause(readCtx), errLayoutsLimit):
 		entries := entriesRead
 		var stopped *pathsummary.Stopped
 		if errors.As(err, &stopped) {
 			entries = stopped.Entries
 		}
-		return nil, filePatternsTimedOut(entries, err)
+		return nil, layoutsTimedOut(entries, err)
 	case err != nil:
 		return nil, domainError(err, request.Storage)
 	}
-	return apiv1.GetFilePatterns200JSONResponse(report), nil
+	return apiv1.GetLayouts200JSONResponse(report), nil
 }
 
-func (ops *operations) getLiveFilePatterns(ctx context.Context, request apiv1.GetFilePatternsRequestObject, budget time.Duration) (apiv1.GetFilePatternsResponseObject, error) {
+func (ops *operations) getLiveLayouts(ctx context.Context, request apiv1.GetLayoutsRequestObject, budget time.Duration) (apiv1.GetLayoutsResponseObject, error) {
 	id, err := ops.resolveStorage(ctx, request.Storage)
 	if err != nil {
 		return nil, err
@@ -101,11 +101,11 @@ func (ops *operations) getLiveFilePatterns(ctx context.Context, request apiv1.Ge
 
 	report := liveLayoutReport(summary, facts, path)
 	report.StorageID = id.String()
-	return liveFilePatternsResponse{report, ops.liveInventorySuggestion(ctx, id, true)}, nil
+	return liveLayoutsResponse{report, ops.liveInventorySuggestion(ctx, id, true)}, nil
 }
 
-func liveLayoutReport(summary pathsummary.Summary, facts storage.LiveRead, path string) apiv1.FilePatternSummary {
-	report := filePatternReport(summary)
+func liveLayoutReport(summary pathsummary.Summary, facts storage.LiveRead, path string) apiv1.PathLayouts {
+	report := layoutReport(summary)
 	report.Path = path
 	report.ObservedAt = timestamp(facts.Finished)
 	report.Coverage = apiv1.CoverageFull
@@ -119,22 +119,22 @@ func liveLayoutReport(summary pathsummary.Summary, facts storage.LiveRead, path 
 	return report
 }
 
-type liveFilePatternsResponse struct {
-	apiv1.FilePatternSummary
+type liveLayoutsResponse struct {
+	apiv1.PathLayouts
 	suggestedInventory string
 }
 
-// VisitGetFilePatternsResponse writes the live summary and its optional inventory step.
-func (response liveFilePatternsResponse) VisitGetFilePatternsResponse(w http.ResponseWriter) error {
+// VisitGetLayoutsResponse writes the live summary and its optional inventory step.
+func (response liveLayoutsResponse) VisitGetLayoutsResponse(w http.ResponseWriter) error {
 	setLiveInventorySuggestion(w, response.suggestedInventory)
-	return apiv1.GetFilePatterns200JSONResponse(response.FilePatternSummary).VisitGetFilePatternsResponse(w)
+	return apiv1.GetLayouts200JSONResponse(response.PathLayouts).VisitGetLayoutsResponse(w)
 }
 
-// getFilePatterns resolves the storage and reads its summary under ctx.
-func (ops *operations) getFilePatterns(ctx context.Context, request apiv1.GetFilePatternsRequestObject) (apiv1.FilePatternSummary, int64, error) {
+// getLayouts resolves the storage and reads its summary under ctx.
+func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsRequestObject) (apiv1.PathLayouts, int64, error) {
 	id, err := ops.resolveStorage(ctx, request.Storage)
 	if err != nil {
-		return apiv1.FilePatternSummary{}, 0, err
+		return apiv1.PathLayouts{}, 0, err
 	}
 	path := ""
 	if request.Params.Path != nil {
@@ -142,13 +142,13 @@ func (ops *operations) getFilePatterns(ctx context.Context, request apiv1.GetFil
 	}
 	summary, record, err := ops.backend.Service.PathLayouts(ctx, id, path)
 	if err != nil {
-		return apiv1.FilePatternSummary{}, 0, err
+		return apiv1.PathLayouts{}, 0, err
 	}
 	if record.Result == nil || record.Result.ListingFinishedAt.IsZero() {
-		return apiv1.FilePatternSummary{}, summary.EntriesRead, unanswerable("observed_at")
+		return apiv1.PathLayouts{}, summary.EntriesRead, unanswerable("observed_at")
 	}
 
-	report := filePatternReport(summary)
+	report := layoutReport(summary)
 	report.StorageID = id.String()
 	report.Path = path
 	report.InventoryID = new(extid.NewInventoryID(record.ID).String())
@@ -158,21 +158,21 @@ func (ops *operations) getFilePatterns(ctx context.Context, request apiv1.GetFil
 	return report, summary.EntriesRead, nil
 }
 
-// filePatternsTimedOut is the refusal of a summary whose read ran out of
-// filePatternsLimit, with the distinct entries it had read.
-func filePatternsTimedOut(entries int64, cause error) error {
-	seconds := int64(filePatternsLimit / time.Second)
+// layoutsTimedOut is the refusal of a summary whose read ran out of
+// layoutsLimit, with the distinct entries it had read.
+func layoutsTimedOut(entries int64, cause error) error {
+	seconds := int64(layoutsLimit / time.Second)
 	message := fmt.Sprintf("the summary did not finish in %d seconds; it had read %d entries", seconds, entries)
 
-	return apierr.Wrap(apierr.CodeFilePatternsTimeLimit, message, map[string]any{
+	return apierr.Wrap(apierr.CodeLayoutsTimeLimit, message, map[string]any{
 		"entries_read":  entries,
 		"limit_seconds": seconds,
 	}, cause)
 }
 
-// filePatternReport keeps the engine's row order, which is the order a client shows.
-func filePatternReport(s pathsummary.Summary) apiv1.FilePatternSummary {
-	report := apiv1.FilePatternSummary{
+// layoutReport keeps the engine's row order, which is the order a client shows.
+func layoutReport(s pathsummary.Summary) apiv1.PathLayouts {
+	report := apiv1.PathLayouts{
 		Abstained:           s.Abstain,
 		AlgorithmVersion:    s.Version,
 		CandidateCount:      s.Distinct,
@@ -185,11 +185,11 @@ func filePatternReport(s pathsummary.Summary) apiv1.FilePatternSummary {
 		Caps:                append([]string{}, s.Inference.Reasons...),
 		OutsideExamples:     layoutFiles(s.Loose.Sample, s.OnDisk),
 		Descriptors:         filePatternMeasure(s.Descriptors, s.OnDisk),
-		DescriptorFiles:     make([]apiv1.FilePatternSummaryDescriptor, 0, len(s.DescriptorFiles)),
+		DescriptorFiles:     make([]apiv1.LayoutDescriptor, 0, len(s.DescriptorFiles)),
 		LargestFiles:        layoutFiles(s.Largest, s.OnDisk),
-		Rows:                make([]apiv1.FilePatternSummaryRow, 0, len(s.Top)),
+		Rows:                make([]apiv1.LayoutRow, 0, len(s.Top)),
 		ImmediateFolders:    layoutFolders(s),
-		UncoveredBranches:   make([]apiv1.FilePatternSummaryBranch, 0, len(s.UncoveredBranches)),
+		UncoveredBranches:   make([]apiv1.LayoutBranch, 0, len(s.UncoveredBranches)),
 	}
 	if s.OnDisk {
 		report.OtherEntries = new(filePatternMeasure(s.Others, true))
@@ -200,12 +200,12 @@ func filePatternReport(s pathsummary.Summary) apiv1.FilePatternSummary {
 	}
 
 	for _, r := range s.Top {
-		row := apiv1.FilePatternSummaryRow{
+		row := apiv1.LayoutRow{
 			Template: r.Template,
 			Group:    r.Group,
 			Matched:  filePatternMeasure(r.Measure, s.OnDisk),
 			Examples: r.Examples,
-			Fields:   make([]apiv1.FilePatternSummaryField, 0, len(r.Fields)),
+			Fields:   make([]apiv1.LayoutField, 0, len(r.Fields)),
 		}
 		for _, e := range r.Fields {
 			row.Fields = append(row.Fields, layoutField(e))
@@ -213,14 +213,14 @@ func filePatternReport(s pathsummary.Summary) apiv1.FilePatternSummary {
 		report.Rows = append(report.Rows, row)
 	}
 	for _, d := range s.DescriptorFiles {
-		descriptor := apiv1.FilePatternSummaryDescriptor{Name: d.Name, Matched: filePatternMeasure(d.Measure, s.OnDisk)}
+		descriptor := apiv1.LayoutDescriptor{Name: d.Name, Matched: filePatternMeasure(d.Measure, s.OnDisk)}
 		if d.Nearest != "" {
 			descriptor.Nearest = &d.Nearest
 		}
 		report.DescriptorFiles = append(report.DescriptorFiles, descriptor)
 	}
 	for _, b := range s.UncoveredBranches {
-		report.UncoveredBranches = append(report.UncoveredBranches, apiv1.FilePatternSummaryBranch{
+		report.UncoveredBranches = append(report.UncoveredBranches, apiv1.LayoutBranch{
 			Name:             b.Name,
 			Subtree:          filePatternMeasure(b.Total, s.OnDisk),
 			Covered:          filePatternMeasure(b.Covered, s.OnDisk),
@@ -232,12 +232,12 @@ func filePatternReport(s pathsummary.Summary) apiv1.FilePatternSummary {
 
 // layoutField gives the engine's profile of a field. An endpoint longer than
 // the contract keeps is null, and so is the range status that depends on it.
-func layoutField(e pathsummary.Evidence) apiv1.FilePatternSummaryField {
-	field := apiv1.FilePatternSummaryField{
+func layoutField(e pathsummary.Evidence) apiv1.LayoutField {
+	field := apiv1.LayoutField{
 		Placeholder: e.Position + 1,
 		Name:        e.Name,
-		Type:        apiv1.FilePatternSummaryFieldType(strings.ToLower(e.Type)),
-		TopValues:   []apiv1.FilePatternSummaryFieldValue{},
+		Type:        apiv1.LayoutFieldType(strings.ToLower(e.Type)),
+		TopValues:   []apiv1.LayoutFieldValue{},
 	}
 	if e.SameAsField > 0 {
 		field.SameAsField = &e.SameAsField
@@ -263,19 +263,19 @@ func layoutField(e pathsummary.Evidence) apiv1.FilePatternSummaryField {
 	}
 	field.CalendarTimestamp = st.Timestamp
 	if st.Range != "" && field.Min != nil {
-		field.RangeStatus = new(apiv1.FilePatternSummaryFieldRangeStatus(st.Range))
+		field.RangeStatus = new(apiv1.LayoutFieldRangeStatus(st.Range))
 	}
 	for _, v := range st.Top {
-		field.TopValues = append(field.TopValues, apiv1.FilePatternSummaryFieldValue{Value: v.Value, FileCount: v.Paths})
+		field.TopValues = append(field.TopValues, apiv1.LayoutFieldValue{Value: v.Value, FileCount: v.Paths})
 	}
 	return field
 }
 
 // layoutFolders preserves the engine’s file count, size and name ordering.
-func layoutFolders(s pathsummary.Summary) []apiv1.FilePatternSummaryFolder {
-	folders := make([]apiv1.FilePatternSummaryFolder, 0, len(s.Folders))
+func layoutFolders(s pathsummary.Summary) []apiv1.LayoutFolder {
+	folders := make([]apiv1.LayoutFolder, 0, len(s.Folders))
 	for _, f := range s.Folders {
-		folder := apiv1.FilePatternSummaryFolder{Name: f.Name, Subtree: filePatternMeasure(f.Measure, s.OnDisk)}
+		folder := apiv1.LayoutFolder{Name: f.Name, Subtree: filePatternMeasure(f.Measure, s.OnDisk)}
 		if s.Abstain {
 			folder.LayoutConfirmed = new(s.FolderLayouts[f.Name])
 		}
@@ -308,10 +308,10 @@ func filePatternMeasure(m pathsummary.Measure, onDisk bool) apiv1.Measure {
 	return measure
 }
 
-func layoutFiles(entries []pathsummary.Example, onDisk bool) []apiv1.FilePatternSummaryFile {
-	files := make([]apiv1.FilePatternSummaryFile, 0, len(entries))
+func layoutFiles(entries []pathsummary.Example, onDisk bool) []apiv1.LayoutFile {
+	files := make([]apiv1.LayoutFile, 0, len(entries))
 	for _, e := range entries {
-		file := apiv1.FilePatternSummaryFile{}
+		file := apiv1.LayoutFile{}
 		if e.Key != "" {
 			file.Path = &e.Key
 		}

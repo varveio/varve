@@ -46,8 +46,8 @@ const (
 	CodeInventoryConflict     Code = "INVENTORY_CONFLICT"
 	CodeStorageNotListable    Code = "STORAGE_NOT_LISTABLE"
 	CodeIncompleteCoverage    Code = "INCOMPLETE_COVERAGE"
-	CodeFilePatternsTimeLimit Code = "FILE_PATTERNS_TIME_LIMIT"
-	CodeFilePatternsRowLimit  Code = "FILE_PATTERNS_ROW_LIMIT"
+	CodeLayoutsTimeLimit      Code = "LAYOUTS_TIME_LIMIT"
+	CodeLayoutsRowLimit       Code = "LAYOUTS_ROW_LIMIT"
 	CodeListingFailed         Code = "LISTING_FAILED"
 	CodeCanceled              Code = "CANCELED"
 	CodeInternal              Code = "INTERNAL"
@@ -92,8 +92,8 @@ var statusByCode = map[Code]int{
 	CodeInventoryConflict:     409,
 	CodeStorageNotListable:    409,
 	CodeIncompleteCoverage:    422,
-	CodeFilePatternsTimeLimit: 422,
-	CodeFilePatternsRowLimit:  422,
+	CodeLayoutsTimeLimit:      422,
+	CodeLayoutsRowLimit:       422,
 	CodeListingFailed:         0,
 	CodeCanceled:              499,
 	CodeInternal:              500,

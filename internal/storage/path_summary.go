@@ -20,8 +20,8 @@ type filesystemLayoutSource interface {
 	FilesystemLayouts(context.Context, FilesystemRecord, extid.StorageID, InventoryHandleRecord, string, int64) (pathsummary.Summary, int64, bool, error)
 }
 
-// SupportsFilePatternSummary reports whether the inventory reader supplies Bucket layouts.
-func (s *Service) SupportsFilePatternSummary() bool {
+// SupportsPathLayouts reports whether the inventory reader supplies Bucket layouts.
+func (s *Service) SupportsPathLayouts() bool {
 	_, ok := s.usages.(layoutSource)
 	return ok
 }
@@ -29,7 +29,7 @@ func (s *Service) SupportsFilePatternSummary() bool {
 // PathLayouts computes layouts and returns the inventory record whose
 // listing supplied them. The layout source refuses a listing that cannot be
 // read as recorded, such as one whose manifest changed since it was
-// attached, with INVALID_REQUEST; getFilePatterns answers that with
+// attached, with INVALID_REQUEST; getLayouts answers that with
 // INVENTORY_NOT_USABLE and the reason unreadable. Every other failure of
 // the source keeps its identity. When ctx is done (canceled or past its
 // deadline), ctx.Err() takes precedence over any failure of the source, a

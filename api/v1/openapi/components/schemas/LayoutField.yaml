@@ -150,7 +150,7 @@ properties:
       `distinct` is null: a list that could not be counted to
       its end is not given in part.
     items:
-      $ref: 'FilePatternSummaryFieldValue.yaml'
+      $ref: 'LayoutFieldValue.yaml'
 example:
   placeholder: 1
   name: null
