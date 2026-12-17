@@ -233,3 +233,33 @@ func TestCountKeepsFoldersBounded(t *testing.T) {
 		t.Fatalf("capped %v, %d folders, branches %v", summary.FoldersCapped, len(summary.Folders), summary.UncoveredBranches)
 	}
 }
+
+// A count of a scope of more immediate folders than a summary names, far
+// fewer than it keeps, says its folders are capped and names the first
+// 32, as a read does: the cap is of the folders named.
+func TestCountCapsTheFoldersItNames(t *testing.T) {
+	var files []file
+	for i := range folderCap + 1 {
+		files = append(files, file{fmt.Sprintf("item-%05d/data.bin", i), 10})
+	}
+	s := NewSampler(InferenceSampleK)
+	feed(t, s, files)
+	rules, err := Learn(context.Background(), s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := rules.Count(int64(len(files)))
+	lane := count.Lane()
+	for _, f := range files {
+		if err := lane.Add(f.key, f.size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary, err := count.Summary(context.Background(), scopeOf(t, files, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !summary.FoldersCapped || len(summary.Folders) != folderCap || summary.Total.Count != int64(len(files)) {
+		t.Fatalf("capped %v, %d folders, %d files", summary.FoldersCapped, len(summary.Folders), summary.Total.Count)
+	}
+}

@@ -117,9 +117,9 @@ holds every file. With `layout_counts`:
 Counting the same files against the same rules gives the same answer
 however the listing is read, and the answer a read of the inventory
 gives. A count keeps the files of each row under the first 4,096
-immediate folders of the path by name. Past them, the answer says its
-folders are capped (`caps`, `folder_limit`) and names no branch it did
-not keep (`uncovered_branches`). The path's folders and totals come from
+immediate folders of the path by name. Past them, the answer names no
+branch it did not keep (`uncovered_branches`); its folders are capped
+(`caps`, `folder_limit`), as they are for any path of more than 32. The path's folders and totals come from
 its stored figures, which list the 256 folders with the most bytes. Past
 256 folders, the 32 that `immediate_folders` names are among those 256.
 A folder that holds only the object at its own key is counted among the
