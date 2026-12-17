@@ -207,7 +207,7 @@ func duQuery(now time.Time, tags []string, text string) (string, error) {
 func (s *session) duRead(ctx context.Context, at resolved, params *apiv1.GetUsageParams) (*apiv1.GetUsageResponse, string, error) {
 	response, err := s.duUsage(ctx, at, *params)
 	limit, files := usageLimit(err, "needs_files")
-	folders, many := usageFolderLimit(err)
+	folders, many := usageLimit(err, "many_folders")
 	unanswered := viewRefused(err)
 	if !files && !many && !unanswered || params.View == nil {
 		return response, "", err
@@ -235,18 +235,6 @@ func viewRefused(err error) bool {
 	return errors.As(err, &failure) && failure.Code() == apierr.CodeInvalidRequest && failureDetails(failure.Details()).text("field") == "view"
 }
 
-// usageFolderLimit is the limit_folders of err when it is USAGE_FILE_LIMIT
-// for a read that would hold more folders than that (getUsage,
-// many_folders), and whether it is.
-func usageFolderLimit(err error) (int64, bool) {
-	var failure *apierr.Error
-	if !errors.As(err, &failure) || failure.Code() != apierr.CodeUsageFileLimit {
-		return 0, false
-	}
-	details := failureDetails(failure.Details())
-	return details.count("limit_folders"), details.text("reason") == "many_folders"
-}
-
 // folderLimitRefusal is USAGE_FILE_LIMIT for a read that would hold more
 // folders than a read holds (many_folders), for people, in text output:
 // the sentence, and the steps that answer whatever the folders hold
@@ -256,7 +244,7 @@ func usageFolderLimit(err error) (int64, bool) {
 // folder. nil for any other failure.
 func (s *session) folderLimitRefusal(ctx context.Context, word string, params apiv1.GetUsageParams, err error) error {
 	var failure *apierr.Error
-	limit, many := usageFolderLimit(err)
+	limit, many := usageLimit(err, "many_folders")
 	if s.app.format == formatJSON || !many || !errors.As(err, &failure) {
 		return nil
 	}
@@ -297,15 +285,21 @@ func (s *session) folderLimitRefusal(ctx context.Context, word string, params ap
 	return explained(failure, text)
 }
 
-// usageLimit is the limit_files of err when it is USAGE_FILE_LIMIT for
-// reason (getUsage, *Stored figures*), and whether it is.
+// usageLimit is the limit of err when it is USAGE_FILE_LIMIT for reason
+// (getUsage, *Stored figures*), and whether it is: limit_folders for a
+// read that would hold more folders than that (many_folders), and
+// limit_files otherwise.
 func usageLimit(err error, reason string) (int64, bool) {
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeUsageFileLimit {
 		return 0, false
 	}
 	details := failureDetails(failure.Details())
-	return details.count("limit_files"), details.text("reason") == reason
+	limit := "limit_files"
+	if reason == "many_folders" {
+		limit = "limit_folders"
+	}
+	return details.count(limit), details.text("reason") == reason
 }
 
 // duUsage asks getUsage for at, and refuses an answer that is not
