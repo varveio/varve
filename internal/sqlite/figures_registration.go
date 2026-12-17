@@ -313,11 +313,8 @@ func readOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	if !row.OwnCoverage.Valid {
 		return usage.OwnFigures{}, false, nil
 	}
-	own := usage.OwnFigures{
-		Measure:     usage.Measure{Objects: row.OwnFileCount.Int64, Bytes: row.OwnSizeBytes.Int64, Unsized: row.OwnUnsizedFiles.Int64},
-		NewestFiles: row.OwnNewestFiles.Int64,
-	}
-	if own.Newest, err = parseNullTime(row.OwnLastModifiedAt); err != nil {
+	own, err := storedOwn(row.OwnFileCount, row.OwnSizeBytes, row.OwnUnsizedFiles, row.OwnNewestFiles, row.OwnLastModifiedAt)
+	if err != nil {
 		return usage.OwnFigures{}, false, err
 	}
 	classes, err := queries.ListPathOwnClasses(ctx, sqlcgen.ListPathOwnClassesParams{StoragePk: storagePK, Path: path})
@@ -325,14 +322,7 @@ func readOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 		return usage.OwnFigures{}, false, classify(err)
 	}
 	for _, class := range classes {
-		own.Classes = append(own.Classes, usage.OwnClass{
-			ClassGroup: usage.ClassGroup{
-				Group:     usage.Group{Label: class.StorageClass, Measure: usage.Measure{Objects: class.ObjectCount, Bytes: class.SizeBytes, Unsized: class.UnsizedObjects}},
-				Billable:  class.BillableBytes,
-				AtMinimum: class.ObjectsAtMinimum,
-			},
-			Minimum: class.MinimumBytes,
-		})
+		own.Classes = append(own.Classes, storedClass(class.StorageClass, class.ObjectCount, class.SizeBytes, class.UnsizedObjects, class.BillableBytes, class.ObjectsAtMinimum, class.MinimumBytes))
 	}
 	return own, true, nil
 }
@@ -355,17 +345,11 @@ func replaceOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 // figures of the storage are not complete, or no path above has own
 // figures.
 func (store *Store) HolderFigures(ctx context.Context, id extid.StorageID, path string) (string, usage.OwnFigures, int64, bool, error) {
-	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return "", usage.OwnFigures{}, 0, false, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getStoragePK(ctx, queries, id)
+	tx, queries, storagePK, err := store.readStorage(ctx, id)
 	if err != nil {
 		return "", usage.OwnFigures{}, 0, false, err
 	}
+	defer func() { _ = tx.Rollback() }()
 	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
 	if err != nil {
 		return "", usage.OwnFigures{}, 0, false, classify(err)
