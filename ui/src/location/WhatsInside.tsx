@@ -146,7 +146,7 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
   } else if (summary?.estimate) {
     body = <>
       {summary.coverage === "truncated" && counted?.unread_entries_only == null && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
-      <Estimate resource={resource} summary={summary} />
+      <Estimate canWrite={canWrite} resource={resource} summary={summary} />
     </>;
   } else if (summary) {
     // A summary of a path of any size is shown: one over the files a summary reads is the record's, or the one a person asked for.
@@ -177,7 +177,7 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
     </>;
   } else if (large) {
     // A folder of a Bucket, or its root, that the server reads only when asked.
-    body = <LargeFolder anyway={anyway} large={large} root={relativePath === ""} onTry={() => setTriedFor({ inventoryID: inventoryID ?? null })} resource={resource} tried={tried} />;
+    body = <LargeFolder anyway={anyway} large={large} root={relativePath === ""} onTry={() => setTriedFor({ inventoryID: inventoryID ?? null })} resource={resource} target={target} tried={tried} />;
   } else if (relativePath === "" && (big || limit?.code === "LAYOUTS_ROW_LIMIT")) {
     // A storage's root over the summary's limit says nothing: the command over the list is its whole card.
     body = null;
@@ -242,20 +242,25 @@ function stoppedText(summary: PathLayouts) {
  * (`getLayouts`, *A large path*): one line with its count and Try anyway, and what keeps its
  * layouts ready; once tried, the read while it lasts, or that it gave up without an answer.
  */
-function LargeFolder({ anyway, large, onTry, resource, root, tried }: {
+function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
   anyway: UseQueryResult<PathLayouts>;
   large: NonNullable<ReturnType<typeof largeRefusal>>;
   onTry(): void;
   resource: StorageResource;
   /** root says the path is the Bucket's root, which the line names so. */
   root: boolean;
+  /** target is the path as a command names it. */
+  target: string;
   tried: boolean;
 }) {
   const count = varveCommand(["inventory", "count", resource.slug ?? resource.id]).shown;
-  // A count stores the layouts of a folder this large, registering it where it is not: not on a read-only server.
+  const register = varveCommand(["register", target]).shown;
+  // A count stores the layouts of a folder this large, registering it where it is not: not on a
+  // read-only server. A count of a truncated inventory registers no folder by its objects, so a
+  // folder that is not registered may need registering first.
   const canWrite = useCanWrite();
   const ready = canWrite && (large.reason === "not_registered" || large.reason === "figures_not_counted")
-    ? <> Running <code className="font-mono">{count}</code> keeps its layouts ready.</>
+    ? <> Running <code className="font-mono">{count}</code> keeps its layouts ready.{large.reason === "not_registered" && <> If they are still not stored, register it with <code className="font-mono">{register}</code> and count again.</>}</>
     : null;
   // An answer of another inventory than the page's is not this page's: it waits for its own.
   if (tried && (anyway.isFetching || anyway.data)) return <InsideSkeleton note="Reading the inventory, for up to 30 seconds…" />;
@@ -388,9 +393,10 @@ function LayoutRow({ group }: { group: LayoutGroup }) {
 /**
  * Estimate is a stored summary whose layouts were estimated from a sample (`estimate`): each layout
  * with its estimated share of the files and no size, never through the counted layouts view, the
- * sentence that whether they sum the folder up is not decided, and the command that counts them.
+ * sentence that whether they sum the folder up is not decided, and, but on a read-only server, the
+ * command that counts them.
  */
-function Estimate({ resource, summary }: { resource: StorageResource; summary: PathLayouts }) {
+function Estimate({ canWrite, resource, summary }: { canWrite: boolean; resource: StorageResource; summary: PathLayouts }) {
   const estimate = summary.estimate!;
   const about = (share: number) => share > 0 && share < 0.005 ? "<1%" : `~${Math.round(share * 100)}%`;
   const count = varveCommand(["inventory", "count", resource.slug ?? resource.id, "--layout-counts", "full"]);
@@ -411,7 +417,8 @@ function Estimate({ resource, summary }: { resource: StorageResource; summary: P
         </tr>)}
       </tbody>
     </table>}
-    <p className="inside-note">No file was counted and no share of the bytes is estimated, so whether these layouts sum this folder up is not decided. To count them exactly: <code className="font-mono">{count.shown}</code></p>
+    {/* A read-only server counts nothing: it offers no count. */}
+    <p className="inside-note">No file was counted and no share of the bytes is estimated, so whether these layouts sum this folder up is not decided.{canWrite && <> To count them exactly: <code className="font-mono">{count.shown}</code></>}</p>
   </>;
 }
 

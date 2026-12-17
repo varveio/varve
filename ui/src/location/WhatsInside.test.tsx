@@ -283,11 +283,12 @@ it("says nothing at a storage's root with more files than a summary reads: the c
 
 it("shows an estimate as one: shares of the files, no sizes, no verdict, and the command that counts", async () => {
   const uncounted = { file_count: null, size_bytes: null, allocated_bytes: null, unsized_files: 0, unmeasured_entries: 0 };
-  renderInside({ [patternsURL]: summary({
+  const estimate = summary({
     algorithm_version: "sample-estimate-1", abstained: null, covered: uncounted, outside: uncounted, descriptors: uncounted,
     estimate: { eligible_file_count: 320, heavy_file_count: 32, uniform_sample_size: 224, covered_file_share: 0.9375 },
     rows: [{ template: "2026/run-{1}.safetensors", group: 1, matched: uncounted, estimated_file_share: 0.9375, fields: [], examples: ["2026/run-001.safetensors"] }],
-  }) });
+  });
+  renderInside({ [patternsURL]: estimate });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   expect((await inside.findByText("1 layout holds about 94%")).closest("p")?.textContent).toBe("1 layout holds about 94% of the 322 files · estimated from 256 sampled names");
@@ -295,6 +296,12 @@ it("shows an estimate as one: shares of the files, no sizes, no verdict, and the
   expect(inside.getAllByRole("row")[1].textContent).toBe("~94%2026/run-{1}.safetensors");
   expect(inside.getByText(/whether these layouts sum this folder up is not decided/).textContent).toContain(`varve inventory count ${archive.slug} --layout-counts full`);
   expect(inside.queryByText(/GiB/)).toBeNull();
+  cleanup();
+
+  // A read-only server counts nothing: it offers no count.
+  renderInside({ [patternsURL]: estimate }, { readOnly: true });
+  const readOnly = within(await screen.findByRole("region", { name: "What’s inside" }));
+  expect((await readOnly.findByText(/whether these layouts sum this folder up is not decided/)).textContent).toBe("No file was counted and no share of the bytes is estimated, so whether these layouts sum this folder up is not decided.");
 });
 
 it("shows a counted summary the record stored for a path over a million files, under the summary command", async () => {
@@ -321,7 +328,8 @@ it("says in one line that a large folder is not described on the spot, reads not
   const { asked } = renderInside({ [patternsURL]: largeFolder("not_registered", 2345678) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
-  expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory count ${archive.slug} keeps its layouts ready.`);
+  // A count of a truncated inventory registers no folder by its objects: registering it is the way then.
+  expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory count ${archive.slug} keeps its layouts ready. If they are still not stored, register it with varve register archive:atlas/ and count again.`);
   expect(inside.getByRole("button", { name: "Try anyway" })).toBeTruthy();
   expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
   expect(inside.queryByRole("status")).toBeNull();
@@ -374,7 +382,7 @@ it("says a read that ran out of its time found no layout, with what it read", as
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
-  expect((await inside.findByText(/^Gave up reading/)).textContent).toBe(`Gave up reading after 30 seconds, having read 21,000,000 objects, before any layout was found. Running varve inventory count ${archive.slug} keeps its layouts ready. Its folders are listed below.`);
+  expect((await inside.findByText(/^Gave up reading/)).textContent).toBe(`Gave up reading after 30 seconds, having read 21,000,000 objects, before any layout was found. Running varve inventory count ${archive.slug} keeps its layouts ready. If they are still not stored, register it with varve register archive:atlas/ and count again. Its folders are listed below.`);
   expect(inside.queryByRole("button", { name: "Try anyway" })).toBeNull();
 });
 
