@@ -238,25 +238,25 @@ func TestOwnFigures(t *testing.T) {
 		t.Errorf("classes of a/b/c/ = %+v, want %+v", classes, wantClasses)
 	}
 
-	// The root's profile is every object; a/'s folds in the paths below,
+	// The root's profile is every object, two of them undated; a/'s folds in the paths below,
 	// its exact key's object among its direct ones.
 	root := figures.Paths[""].Profile
-	if root.Total.Files != int64(len(figureRows())) || root.Coverage.UnsizedFiles != 3 || root.Coverage.UndatedFiles != 2 {
-		t.Errorf("root profile total %+v, coverage %+v", root.Total, root.Coverage)
+	if root.Total.Files != int64(len(figureRows())) || root.Total.UnsizedFiles != 3 {
+		t.Errorf("root profile total %+v", root.Total)
 	}
 	a := figures.Paths["a/"].Profile
 	if a.Direct.Files != 3 || a.Direct.Bytes != 24 || a.Total.Files != 10 {
 		t.Errorf("a/ direct %+v, total %+v, want 3 direct of 10", a.Direct, a.Total)
 	}
-	if empty := figures.Paths["e/"].Profile; empty.Total.Files != 0 || len(empty.Children.Top) != 0 || empty.Coverage.State != "full" {
+	if empty := figures.Paths["e/"].Profile; empty.Total.Files != 0 || len(empty.Children.Top) != 0 {
 		t.Errorf("profile of an empty path = %+v", empty)
 	}
 	var dated int64
 	for _, month := range root.Months {
 		dated += month.Files
 	}
-	if dated != root.Total.Files-root.Coverage.UndatedFiles {
-		t.Errorf("months count %d objects, want %d", dated, root.Total.Files-root.Coverage.UndatedFiles)
+	if dated != root.Total.Files-2 {
+		t.Errorf("months count %d objects, want %d", dated, root.Total.Files-2)
 	}
 	if first := root.Months[0].Label; first != published.Add(-400*24*time.Hour).Format("2006-01") {
 		t.Errorf("oldest month = %s", first)
