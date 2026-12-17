@@ -209,7 +209,7 @@ func (classes *childClasses) merge(other childClasses, remap []int) {
 // split is classes as a classSplit of the same indexes.
 func (classes childClasses) split() classSplit {
 	var split classSplit
-	split.addChild(classes, nil)
+	split.addChild(classes)
 	return split
 }
 
@@ -228,16 +228,11 @@ func (split classSplit) sparse() childClasses {
 	return classes
 }
 
-// addChild adds a child's classes, whose indexes remap maps (nil for the
-// same indexes).
-func (split *classSplit) addChild(classes childClasses, remap []int) {
+// addChild adds a child's classes, of the same indexes.
+func (split *classSplit) addChild(classes childClasses) {
 	for _, from := range classes {
-		index := from.index
-		if remap != nil {
-			index = remap[index]
-		}
-		split.grow(index + 1)
-		(*split)[index].merge(classMeasure{
+		split.grow(from.index + 1)
+		(*split)[from.index].merge(classMeasure{
 			Measure:   Measure{Objects: from.objects, Bytes: from.bytes, Unsized: from.unsized},
 			billable:  from.billable,
 			atMinimum: from.atMinimum,

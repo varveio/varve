@@ -156,7 +156,7 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err := writeOwnFigures(ctx, queries, storagePK, path, own, coverage); err != nil {
 		return 0, err
 	}
-	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, coverage, prepared.Profile); err != nil {
+	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, prepared.Profile); err != nil {
 		return 0, err
 	}
 	return usage.OwnExact, nil
@@ -469,7 +469,7 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		if err := replaceOwnFigures(ctx, queries, storagePK, path, gains[path], coverage); err != nil {
 			return false, err
 		}
-		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.ManifestSHA256, coverage, figures.Profiles[path]); err != nil {
+		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.ManifestSHA256, figures.Profiles[path]); err != nil {
 			return false, err
 		}
 	}
@@ -516,10 +516,10 @@ func withheldGains(figures *storage.VersionFigures, gains map[string]usage.OwnFi
 
 // insertProfile encodes a path's profile and stores it
 // (insertEncodedProfile).
-func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, coverage storage.InventoryCoverage, profile usage.Profile) error {
+func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, profile usage.Profile) error {
 	encoded, err := encodeProfile(profile)
 	if err != nil {
 		return err
 	}
-	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, manifest, coverage, encoded)
+	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, manifest, encoded)
 }

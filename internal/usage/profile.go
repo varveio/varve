@@ -182,13 +182,8 @@ func profileChildName(name string) ProfileChild {
 	return child
 }
 
-// ProfileCoverage is "full" when the listing the profile was counted from
-// left nothing out, and "truncated" when it did, every count then being a
-// lower bound; with the objects counted that have no length, and no
-// modification time, and the entries the whole listing could not read.
+// ProfileCoverage is the entries the whole listing the profile was
+// counted from could not read.
 type ProfileCoverage struct {
-	State         string `json:"state"`
-	UnsizedFiles  int64  `json:"unsized_files"`
-	UndatedFiles  int64  `json:"undated_files"`
-	UnreadEntries int64  `json:"unread_entries"`
+	UnreadEntries int64 `json:"unread_entries"`
 }

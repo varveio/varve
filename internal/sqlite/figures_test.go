@@ -394,7 +394,7 @@ func TestFigureColumnsAreKnownOrNull(t *testing.T) {
 		"UPDATE paths SET own_file_count = 1, own_size_bytes = 0, own_unsized_files = 2, own_coverage = 'full' WHERE path = 'a/'",
 		"UPDATE paths SET own_file_count = 1, own_size_bytes = 0, own_unsized_files = 0, own_coverage = 'partial' WHERE path = 'a/'",
 		"INSERT INTO path_own_classes VALUES (1, 'nowhere/', 'STANDARD', 1, 10, 0, 10, 0, 0)",
-		"INSERT INTO path_profiles VALUES (1, 'a/', X'A10000000000000000000000', '" + firstManifest + "', 'full', 1, 'varve', '[]')",
+		"INSERT INTO path_profiles VALUES (1, 'a/', X'A10000000000000000000000', '" + firstManifest + "', 1, 'varve', '[]')",
 		"UPDATE inventory_handles SET figures_manifest_sha256 = '" + firstManifest + "'",
 		"UPDATE paths SET registration_method = 'chosen' WHERE path = 'a/'",
 	} {

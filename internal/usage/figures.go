@@ -71,11 +71,9 @@ type OrderedRange interface {
 // are the Bucket's registered paths; the root, "", is counted whether it
 // is among them or not. ClassMinimums are the least bytes the provider
 // bills for one object of a storage class, as Request.ClassMinimums.
-// Workers is how many ranges the listing is read in at once. Truncated
-// says the listing left something out, which every profile then says. A
-// positive FolderMinimum also keeps, as a path of the figures, every
-// folder, a key prefix ending in "/", of at least that many objects
-// (Figures.Folders). Of the folders it finds that are not among Paths, it
+// Workers is how many ranges the listing is read in at once. A positive
+// FolderMinimum also keeps, as a path of the figures, every folder, a key
+// prefix ending in "/", of at least that many objects (Figures.Folders). Of the folders it finds that are not among Paths, it
 // keeps none whose name Nameable, where not nil, refuses, and none past the
 // first FoundLimit, where positive: it only counts them (Figures.Unnamed,
 // Figures.Unkept), so that a caller that can keep no more than FoundLimit
@@ -91,7 +89,6 @@ type FiguresRequest struct {
 	Paths         []string
 	ClassMinimums map[string]int64
 	Workers       int
-	Truncated     bool
 	Reference     time.Time
 	UnreadEntries int64
 	FolderMinimum int64
@@ -242,7 +239,6 @@ type figuresBuild struct {
 	registered map[string]bool
 	exact      map[string]bool
 	reference  int64
-	coverage   string
 	found      atomic.Int64
 }
 
@@ -252,10 +248,6 @@ func newFiguresBuild(request FiguresRequest) *figuresBuild {
 		registered: map[string]bool{"": true},
 		exact:      map[string]bool{},
 		reference:  request.Reference.UnixMicro(),
-		coverage:   "full",
-	}
-	if request.Truncated {
-		build.coverage = "truncated"
 	}
 	for _, path := range request.Paths {
 		if path == "" || strings.HasSuffix(path, "/") {
@@ -397,7 +389,7 @@ func (build *figuresBuild) finalize(folder *folderState, classes *classIndex) Pa
 	newest := figureNewest(own.newest, own.dated, own.undated)
 	figures := PathFigures{
 		Own:     OwnFigures{Measure: own.Measure, Newest: newest, NewestFiles: newestFiles(newest, own.atNewest)},
-		Profile: folder.subtree.profile(classes, build.coverage, build.request),
+		Profile: folder.subtree.profile(classes, build.request),
 		newest:  own.newest, atNewest: own.atNewest, dated: own.dated, undated: own.undated,
 	}
 	for _, class := range classes.groups(own.classes) {
@@ -971,12 +963,12 @@ func figureNewest(newest, dated, undated int64) *time.Time {
 	return new(time.UnixMicro(newest).UTC())
 }
 
-func (counts *ownCounts) profile(classes *classIndex, coverage string, request FiguresRequest) Profile {
+func (counts *ownCounts) profile(classes *classIndex, request FiguresRequest) Profile {
 	children, sole := counts.children.profile(classes)
 	direct := counts.direct
 	direct.merge(sole.Measure)
 	directClasses := slices.Clone(counts.directClasses)
-	directClasses.addChild(sole.classes, nil)
+	directClasses.addChild(sole.classes)
 
 	profile := Profile{
 		Reference: request.Reference.UTC(),
@@ -991,12 +983,7 @@ func (counts *ownCounts) profile(classes *classIndex, coverage string, request F
 		Months:        make([]ProfileGroup, 0, len(counts.months)),
 		Classes:       profileClasses(classes, counts.classes),
 		Children:      children,
-		Coverage: ProfileCoverage{
-			State:         coverage,
-			UnsizedFiles:  counts.total.Unsized,
-			UndatedFiles:  counts.undated,
-			UnreadEntries: request.UnreadEntries,
-		},
+		Coverage:      ProfileCoverage{UnreadEntries: request.UnreadEntries},
 	}
 	for band, label := range sizeLabels {
 		profile.Sizes[band] = profileGroup(label, counts.sizes[band])
