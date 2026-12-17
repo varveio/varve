@@ -139,7 +139,7 @@ export function RegisteredCard({ alone = false, contentsID, detailsID, id, inven
     </div>
     {contentsID && <Button className="registered-skip" onClick={() => document.getElementById(contentsID)?.querySelector<HTMLElement>("a, button")?.focus()} size="xs" variant="ghost">Skip to contents</Button>}
     {/* varve show prints what this panel holds, so its strip is the panel's own, over the tags. */}
-    <ShowCommand className="record-show-panel" kind={kind} relativePath={relativePath} resource={resource} />
+    <ShowCommand automatic={automatic} className="record-show-panel" kind={kind} relativePath={relativePath} resource={resource} />
     <div className="registered-body" id={bodyID}>
       {automatic && <p className="registered-plain">An inventory count keeps figures for this folder. A description, tag or attribute registers it.</p>}
       <PathRecord canEdit={canEdit} detailsID={detailsID} extras={extras} filesystems={resource.filesystems} key={JSON.stringify([resource.id, relativePath])} layout="page" offersAdd path={relativePath} row={row} storage={storage} />

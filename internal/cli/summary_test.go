@@ -457,6 +457,20 @@ func TestSummaryTimeLimitStepsQuoteAlike(t *testing.T) {
 	}
 }
 
+// TestSummaryTimeLimitStepsOfADashTarget: both steps of LAYOUTS_TIME_LIMIT
+// for a target that begins with a dash put it after "--", so neither is
+// read as flags when pasted.
+func TestSummaryTimeLimitStepsOfADashTarget(t *testing.T) {
+	details := failureDetails{"entries_read": float64(3), "limit_seconds": float64(30)}
+	text := summaryLimitText(apierr.CodeLayoutsTimeLimit, details, "home:/srv/-data/", "-data", "-data", "/srv/-data/", true)
+
+	for index, want := range []string{"varve du --depth 1 -- -data", "varve summary -- -data/FOLDER/"} {
+		if got := text.steps[index].text; got != want {
+			t.Errorf("step %d = %q, want %q", index, got, want)
+		}
+	}
+}
+
 // TestSummaryGroupsFromAnswer prints the groups the answer gives: rows of one
 // group share a line, and rows the answer keeps apart stay apart, whatever
 // their templates.
