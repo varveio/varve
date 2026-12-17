@@ -153,8 +153,9 @@ Counted 477,714 objects into 2 registered paths of 1000genomes from inv_dc8q3mm7
 …
 ```
 
-Run the count again after you register or unregister a path, or put
-another inventory in use.
+Registering or unregistering a path keeps the figures counted: a new
+path's figures are read from the inventory under it. Run the count again
+after you put another inventory in use.
 
 Total the bucket by owner.
 

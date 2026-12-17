@@ -182,7 +182,7 @@ func (store *Store) PatchTags(ctx context.Context, id extid.StorageOrMachineID, 
 		return storage.RegistrationWriteResult{}, err
 	}
 	stamp := formatTime(now)
-	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now)
+	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now, nil)
 	if err != nil {
 		return storage.RegistrationWriteResult{}, err
 	}

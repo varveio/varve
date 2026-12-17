@@ -114,6 +114,14 @@ To update totals above a folder, Varve may need to reread an incomplete
 listing. On a registered path, give the live refresh a time limit to
 update only the path measurements. [Refresh](../concepts/refresh.md).
 
+## A new path of a Bucket can wait for a count
+
+Registering a path in a counted Bucket reads the inventory under it.
+The path gets no figures when Varve cannot read the inventory, or when
+the folder above holds over 1,000,000 objects and its newest file is in
+the path. `find --group-by` counts its files under the folder above
+until `varve inventory count`. [buildFigures rules](../../api/v1/spec/api/buildFigures.md#when-stored-figures-are-cleared).
+
 ## An inventory grows as folders change
 
 When a refresh updates a managed inventory, it writes new listing parts

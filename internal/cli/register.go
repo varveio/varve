@@ -21,8 +21,10 @@ import (
 
 const anonymousRegistrationHelp = "Use no credentials if registration reads the Bucket live"
 
-// registerLimit bounds one registration, its short reading included.
-const registerLimit = time.Minute
+// registerLimit is a registration's own time limit: none, as registering
+// a path of a Bucket whose stored figures are counted reads its keys for as
+// long as that takes, and the server bounds a live first reading.
+const registerLimit time.Duration = 0
 
 // metadataFlags are the flags that set what is written on a path: those of
 // register, and those of edit with the removals beside them.
@@ -217,10 +219,9 @@ const interruptedRegistrationRead = 2 * time.Second
 // the command was interrupted and the path is registered all the same: a
 // registration is committed before the first measurement it waits for,
 // so the interrupt may come after it. The failure then says the path is
-// registered, and how to see it. The command's own time limit is not an
-// interrupt: its failure says what it wrote (timeLimitText).
+// registered, and how to see it.
 func (s *session) interruptedRegistration(ctx context.Context, at resolved, err error) error {
-	if ctx.Err() == nil || s.limit > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if ctx.Err() == nil {
 		return err
 	}
 	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), interruptedRegistrationRead)
@@ -316,9 +317,6 @@ func (s *session) writeReceipt(writer io.Writer, at resolved, result apiv1.PathW
 	}
 	if firstReadingLive(result.Refresh) {
 		s.noteCredentialedUse(at.storage)
-	}
-	if unmeasuredRegistration(result) {
-		s.noteUnmeasured(at, 1)
 	}
 
 	return nil

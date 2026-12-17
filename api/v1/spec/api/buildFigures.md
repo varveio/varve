@@ -85,15 +85,41 @@ again counts the current ones.
 The figures belong to the inventory and the registered paths they were
 counted for. A path's figures are its own figures, by storage class too,
 and the figures of every object at or under it.
-Each operation below changes them in its own write, and leaves the
-figures of the storage no longer complete: none is used until a count
-(`getUsage`, *Stored figures*).
+Each operation below changes them in its own write, and keeps them
+complete unless this section says otherwise.
 
 | Operation | Figures of the path | Figures of paths above | Figures of other paths |
 |---|---|---|---|
 | Putting another inventory in use, or none (`StoragePatch.inventory_id`) | Cleared | Cleared | Cleared. An inventory count stores them again. |
 | A new listing of the whole storage, from `createInventory` or a refresh of the root, put in use | Cleared | Cleared | Cleared. An inventory count stores them again. |
-| Registering a path (`registerPath`, and every operation that registers one) | None | The nearest one loses its own figures, its own objects changing. Its figures of every object under it stay. | Unchanged |
-| Unregistering a path (`unregisterPath`) | Removed | As for registering | Unchanged |
-| Relinking a path (`relinkPath`) | Each path it moves is unregistered, and each target registered, as above | As for registering, for each path registered or unregistered | Unchanged |
-| A refresh that writes a new version of the inventory in use, of the keys under one folder (`refreshPath`) | Each registered path at or under the folder: cleared | Cleared | Carried to the new version, or cleared where the version does not keep the others |
+| Registering a path (`registerPath`, and every operation that registers one) | Stored, as a count of the same listing with the same registered paths would store them. At worst none: see below. | The nearest one with own figures gives up the path's objects from its own figures. Nothing else changes. | Unchanged. A registered path under it with no figures keeps none, and its objects become the new path's own. |
+| Unregistering a path (`unregisterPath`) | Removed | The nearest one with own figures takes the path's own objects into its own figures. | Unchanged |
+| Relinking a path (`relinkPath`) | Each path it moves is unregistered as above. Each target is registered with no figures. | As for unregistering, for each path unregistered | Unchanged |
+| A refresh that writes a new version of the inventory in use, of the keys under one folder (`refreshPath`) | Each registered path at or under the folder gets its figures as a count of the new version would store them, one with no figures too, but see below. | The nearest one with own figures counts, in its own figures, the new version's objects under the folder that no registered path there owns, in place of the old. Every one loses its figures of every object under it, until a count. | Unchanged, carried to the new version |
+
+A path above a refreshed folder that lost its figures of every object
+under it is answered by a usage report as for figures not counted, until
+a count.
+
+Where an operation cannot keep the figures exact, the user-visible
+outcome is one of these:
+
+- A registration that cannot read the listing, or cannot keep the
+  figures exact, registers the path with no stored figures. Its objects
+  stay the own objects of the nearest registered path above it that has
+  them, every other path keeps its own, and own figures still add up to
+  the root's. A count stores its figures.
+- A refresh can leave a registered path in the folder with no figures,
+  as a relink leaves its target, where giving them would leave the path
+  above the folder unable to tell its newest modification time. The path
+  above then keeps its objects.
+- A refresh that cannot keep the figures complete clears the figures of
+  the registered paths at, under and above the folder. The figures of
+  the storage are then no longer complete, and none is used until a
+  count.
+- An unregistration or a relink whose path above counted a storage
+  class at another minimum leaves the figures of the storage no longer
+  complete, until a count.
+- Where what an operation read and what is stored disagree on the same
+  objects, the figures of the storage are no longer complete, until a
+  count.

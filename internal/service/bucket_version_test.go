@@ -80,14 +80,6 @@ func (record bucketRecord) register(t *testing.T, path string) {
 	}
 }
 
-// count counts lake's inventory.
-func (record bucketRecord) count(t *testing.T) {
-	t.Helper()
-	if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/figures", ""); status != http.StatusOK {
-		t.Fatalf("buildFigures = %d %v", status, answer)
-	}
-}
-
 // list makes a managed listing of the whole Bucket, which completes in
 // use, and answers its ID.
 func (record bucketRecord) list(t *testing.T) string {

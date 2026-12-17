@@ -270,16 +270,9 @@ func (s *session) report(ctx context.Context, err error) error {
 
 // timeLimitText is CANCELED for a call that the command's own time limit
 // ended (api/v1/spec/cli/errors-inventories.md, *The time limit
-// sentence*): what stopped and when, and for a registration of a Bucket's
-// paths, that what was written stays and how to measure it in one read.
+// sentence*): what stopped and when.
 func (s *session) timeLimitText() failureText {
-	text := failureText{sentence: fmt.Sprintf("%s stopped at its time limit of %s", s.command.CommandPath(), s.limit)}
-	if s.command.CommandPath() != programName+" register" || s.target == nil || s.target.storage.Kind != apiv1.StorageKindBucket {
-		return text
-	}
-	text.sentence += " while it read first sizes; the paths it wrote are registered"
-	text.steps = []step{{"to measure every registered path in one read", commandLine(programName+" inventory count", strings.TrimSuffix(s.target.at(""), ":"))}}
-	return text
+	return failureText{sentence: fmt.Sprintf("%s stopped at its time limit of %s", s.command.CommandPath(), s.limit)}
 }
 
 // writeDiagnostic writes the failure in the requested output format.

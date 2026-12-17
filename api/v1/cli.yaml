@@ -855,6 +855,11 @@ commands:
       listed there. Otherwise Varve can read storage for up to five
       seconds. Use --no-refresh to skip the measurement.
 
+      In a Bucket whose figures inventory count stored, Varve also reads
+      the inventory under the new path, with --no-refresh too, and stores
+      its figures, so that grouped totals stay counted. This takes as
+      long as the files under the path take to read.
+
       With -f, pass a JSON object whose only member is items. Each item
       names a path under TARGET and can include metadata. Only items
       with "refresh": true can trigger a live read.
@@ -2182,9 +2187,10 @@ commands:
       can incur charges for the account that hosts it.
 
       Nothing is stored when the inventory in use or the registered paths
-      change during the read: run the command again. Registering or
-      unregistering a path, or putting another inventory in use, clears
-      what it changes.
+      change during the read: run the command again. Registering a path
+      reads its part of the inventory and stores its figures, and
+      unregistering one gives its files to the path above, so the
+      figures stay counted; putting another inventory in use clears them.
     arguments:
       - name: STORAGE
         help: A Bucket's slug or ID

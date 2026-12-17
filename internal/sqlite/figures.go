@@ -46,6 +46,19 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 		Paths:      paths,
 		Generation: stamp.RegistrationGeneration,
 		Coverage:   storage.InventoryCoverage(stamp.Coverage.String),
+		Complete:   figuresComplete(stamp),
+	}
+	if source.Complete {
+		rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, Prefix: ""})
+		if err != nil {
+			return storage.FiguresSource{}, classify(err)
+		}
+		source.Uncounted = map[string]bool{}
+		for _, row := range rows {
+			if !row.OwnCoverage.Valid {
+				source.Uncounted[row.Path] = true
+			}
+		}
 	}
 	if stamp.ScopePrefix.Valid {
 		source.ScopePrefix = &stamp.ScopePrefix.String
@@ -74,17 +87,6 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 	}
 	source.Bucket = &bucket
 	return source, nil
-}
-
-// figuresComplete reports whether the stored figures of a storage are
-// complete by its stamp: counted for its inventory in use at the manifest
-// of its handle, and at its registration generation (record.md).
-func figuresComplete(stamp sqlcgen.GetFiguresStampRow) bool {
-	manifest := stamp.HandleManifestSha256
-	return stamp.InventoryID != nil && manifest.Valid &&
-		stamp.InventoryManifestSha256.Valid && stamp.InventoryManifestSha256.String == manifest.String &&
-		stamp.FiguresManifestSha256.Valid && stamp.FiguresManifestSha256.String == manifest.String &&
-		stamp.FiguresRegistrationGeneration.Valid && stamp.FiguresRegistrationGeneration.Int64 == stamp.RegistrationGeneration
 }
 
 // PublishFigures writes a build's figures in one transaction, as
@@ -335,40 +337,4 @@ func clearVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storageP
 		return classify(err)
 	}
 	return classify(queries.ClearHandleFigures(ctx, storagePK))
-}
-
-// clearNearestOwnFigures clears the own figures and class rows of the
-// nearest registered path above path, just registered or unregistered, in
-// that transaction, when the storage is a Bucket: that path's own objects
-// are the ones that changed. Every profile stays, no subtree having
-// changed, and the registration generation the insert or delete
-// incremented tells the figures of the storage incomplete. A Filesystem
-// stores no own figures. The paths above are looked up nearest first, a
-// batch at a time, so that a path of any depth stays within SQLite's limit
-// on variables.
-func clearNearestOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string) error {
-	if path == "" {
-		return nil
-	}
-	var above []string
-	ancestors := storage.AncestorsFor(extid.Bucket, path)
-	ancestors.Next() // the path itself
-	for ancestor, ok := ancestors.Next(); ok; ancestor, ok = ancestors.Next() {
-		above = append(above, ancestor)
-	}
-
-	for batch := range slices.Chunk(above, pathReadBatchSize) {
-		nearest, err := queries.GetNearestBucketPath(ctx, sqlcgen.GetNearestBucketPathParams{StoragePk: storagePK, Paths: batch})
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return classify(err)
-		}
-		if err := queries.ClearPathOwnFigures(ctx, sqlcgen.ClearPathOwnFiguresParams{StoragePk: storagePK, Path: nearest}); err != nil {
-			return classify(err)
-		}
-		return classify(queries.DeletePathOwnClasses(ctx, sqlcgen.DeletePathOwnClassesParams{StoragePk: storagePK, Path: nearest}))
-	}
-	return nil
 }

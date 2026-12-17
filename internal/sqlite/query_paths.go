@@ -545,8 +545,8 @@ func readPaths(sets map[string][]string, inside map[string][]string) []string {
 // (insideRule), when the Bucket's figures are counted for its inventory
 // in use and the paths registered now, and nil otherwise; and those
 // inside paths, with the sets they are inside (insidePaths). A registered
-// path with no own figures while they are counted adds nothing
-// (storage.GroupOwn.Uncounted): the nearest registered path
+// path whose registration could not count its own figures has none, and
+// adds nothing (storage.GroupOwn.Uncounted): the nearest registered path
 // above it that has them holds its objects, and holders gives it, by
 // path. A path's own
 // figures are the same in every set: a set counts each object inside its

@@ -3,8 +3,8 @@
 # inventory count stored the Bucket's figures, never a zero: its value
 # shows a dash, and the note says it was registered after the inventory,
 # which lists nothing there, with no command. show says the same. A
-# refresh, of a Bucket read live, and a count give it its figures. A path
-# registered before the listing that holds nothing has a real zero.
+# refresh, of a Bucket read live, gives it its figures. A path registered
+# before the listing that holds nothing has a real zero.
 #
 # The bucket is example-lake, served by provider.py from bucket.json, which
 # lake.py writes: the base of 1,058 objects. After the listing,
@@ -43,10 +43,8 @@ stderr '^note: owner: 1 path was registered after the inventory in use, which li
 varve show lake:moved/
 stdout '^Cost: +not known: the inventory as of .* lists nothing here, and the path was registered after it$'
 
-# A refresh reads moved/ into the inventory in use, and a count counts
-# it.
+# A refresh reads moved/ into the inventory in use.
 varve refresh lake:moved/
-varve inventory count lake
 varve find lake: --group-by owner -o json
 cp stdout refreshed.json
 exec jq -c -f totals.jq refreshed.json

@@ -20,9 +20,9 @@
 #   reg/mid/f0.txt         6 B   STANDARD     sorts after reg/mid/f/
 #
 # `find --group-by` totals a Bucket from the figures an inventory count
-# stored, which a refresh of a prefix clears: the inventory is counted
-# before the change, and each side counts it again before its grouped
-# answers, which hold real numbers.
+# stored. The inventory is counted once before the change, and the
+# refresh keeps those figures counted: its grouped answers need no count
+# after it, and hold real numbers. The oracle counts its fresh inventory.
 #
 # oracle.sh compares each answer saved in p/ after the refresh with the
 # same command's answer saved in o/ after the fresh inventory, leaving out
@@ -84,7 +84,6 @@ varve du lake: -d 9 -o json
 cp stdout p/bucket-du.json
 varve find lake: -o json
 cp stdout p/bucket-find.json
-varve inventory count lake
 varve find lake:reg/mid/f/ --group-by owner -o json
 cp stdout p/folder-group.json
 varve find lake:reg/ --group-by owner -o json

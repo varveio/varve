@@ -142,8 +142,8 @@ properties:
       have no stored figures, and whose files no path of the answer
       adds. Such a path is any path of a Bucket whose stored figures
       are not counted for the inventory in use and the paths
-      registered now. It is also a path with no stored figures of its
-      own, where the registered path above it that holds its files
+      registered now. It is also a path whose registration stored
+      none, where the registered path above it that holds its files
       adds nothing here. Each adds nothing. An inventory count of a
       listing of the whole Bucket gives each figures (`buildFigures`),
       with two exceptions. It counts one registered after the end of
@@ -158,7 +158,7 @@ properties:
     minimum: 0
     description: >-
       Paths with this value, in a Bucket whose stored figures are
-      counted, that have no stored figures of their own. The
+      counted, whose registration stored no figures of their own. The
       nearest registered path above each that has figures adds its
       files, in the value of that path. Each adds nothing
       itself. An inventory count gives each figures of its own

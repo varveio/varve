@@ -1,0 +1,259 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build linux || darwin
+
+package service
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/varveio/varve/internal/sqlite"
+)
+
+// storedRows are the stored figures of lake, one line a row: "own PATH",
+// "class PATH CLASS" and "profile PATH", each with its values, a profile's without the end of the listing it was counted
+// against, which is the record's own, "path PATH" with the registration method of each registered
+// path, and "complete" with whether the stamp is complete.
+func (record bucketRecord) storedRows(t *testing.T) map[string]string {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+record.lister.home.DatabasePath()+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows := map[string]string{}
+	read := func(query string, row func(*sql.Rows) (string, string)) {
+		t.Helper()
+		result, err := db.Query(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer result.Close()
+		for result.Next() {
+			key, value := row(result)
+			rows[key] = value
+		}
+		if err := result.Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(`SELECT path, coalesce(own_file_count, -1), coalesce(own_size_bytes, -1), coalesce(own_unsized_files, -1), coalesce(own_last_modified_at, ''), coalesce(own_newest_files, -1) FROM paths WHERE own_coverage IS NOT NULL`, func(r *sql.Rows) (string, string) {
+		var path, newest string
+		var files, size, unsized, at int64
+		if err := r.Scan(&path, &files, &size, &unsized, &newest, &at); err != nil {
+			t.Fatal(err)
+		}
+		return "own " + path, fmt.Sprintf("%d %d %d %s %d", files, size, unsized, newest, at)
+	})
+	read(`SELECT p.path FROM paths AS p JOIN storage_resources AS s USING (storage_pk) WHERE s.slug = 'lake'`, func(r *sql.Rows) (string, string) {
+		var path string
+		if err := r.Scan(&path); err != nil {
+			t.Fatal(err)
+		}
+		return "path " + path, "registered"
+	})
+	read(`SELECT path, storage_class, object_count, size_bytes, unsized_objects, billable_bytes, objects_at_minimum, minimum_bytes FROM path_own_classes`, func(r *sql.Rows) (string, string) {
+		var path, class string
+		var values [6]int64
+		if err := r.Scan(&path, &class, &values[0], &values[1], &values[2], &values[3], &values[4], &values[5]); err != nil {
+			t.Fatal(err)
+		}
+		return "class " + path + " " + class, fmt.Sprint(values)
+	})
+	read(`SELECT p.path, p.manifest_sha256 = h.manifest_sha256, p.profile FROM path_profiles AS p JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
+		var path string
+		var current bool
+		var profile []byte
+		if err := r.Scan(&path, &current, &profile); err != nil {
+			t.Fatal(err)
+		}
+		// The end of the listing counted from is the record's own.
+		decoded, err := sqlite.DecodeStoredJSON(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(decoded, &fields); err != nil {
+			t.Fatal(err)
+		}
+		delete(fields, "reference")
+		if profile, err = json.Marshal(fields); err != nil {
+			t.Fatal(err)
+		}
+		return "profile " + path, fmt.Sprintf("%t %x", current, sha256.Sum256(profile))
+	})
+	read(`SELECT 'complete', coalesce(h.figures_manifest_sha256 = h.manifest_sha256 AND h.figures_registration_generation = s.registration_generation, 0) FROM inventory_handles AS h JOIN storage_resources AS s USING (storage_pk)`, func(r *sql.Rows) (string, string) {
+		var key string
+		var complete bool
+		if err := r.Scan(&key, &complete); err != nil {
+			t.Fatal(err)
+		}
+		return key, fmt.Sprint(complete)
+	})
+	return rows
+}
+
+// count counts lake's inventory.
+func (record bucketRecord) count(t *testing.T) {
+	t.Helper()
+	if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/figures", ""); status != http.StatusOK {
+		t.Fatalf("buildFigures = %d %v", status, answer)
+	}
+}
+
+// wantRefreshKept checks got, the figures a refresh of prefix kept,
+// against fresh, a count of the same version: complete; every path's own
+// figures and class rows; the profile of each path at or under prefix;
+// none of the profile of a path above it, whose subtree changed; and the
+// profile of every other path. It reports
+// whether the refresh kept the figures complete: one that could not tell a
+// figure clears them, which a count then restores.
+func wantRefreshKept(t *testing.T, step, prefix string, got, fresh map[string]string) bool {
+	t.Helper()
+	if got["complete"] != "true" {
+		return false
+	}
+	for _, key := range slices.Sorted(maps.Keys(fresh)) {
+		kind, path, _ := strings.Cut(key, " ")
+		path, _, _ = strings.Cut(path, " ")
+		above := strings.HasPrefix(prefix, path) && path != prefix
+		switch {
+		case kind == "profile" && above:
+			if value, ok := got[key]; ok && strings.HasPrefix(value, "true") {
+				t.Errorf("%s: %s is still current: its subtree changed", step, key)
+			}
+		case got[key] != fresh[key]:
+			t.Errorf("%s: %s = %q, a fresh count stores %q", step, key, got[key], fresh[key])
+		}
+	}
+	for key := range got {
+		kind, path, _ := strings.Cut(key, " ")
+		if _, ok := fresh[key]; !ok && (kind == "own" || kind == "class" || kind == "profile" && strings.HasPrefix(path, prefix)) {
+			t.Errorf("%s: %s = %q, which a fresh count does not store", step, key, got[key])
+		}
+	}
+	return true
+}
+
+// ownCounts are the objects and bytes of the own figures of rows, by path.
+func ownCounts(rows map[string]string) map[string][2]int64 {
+	counts := map[string][2]int64{}
+	for key, value := range rows {
+		path, own := strings.CutPrefix(key, "own ")
+		if !own {
+			continue
+		}
+		var files, size int64
+		if _, err := fmt.Sscan(value, &files, &size); err != nil {
+			panic(err)
+		}
+		counts[path] = [2]int64{files, size}
+	}
+	return counts
+}
+
+// A registration that could not tell what the path above keeps leaves its
+// path with no figures, and the files stay in that path's own: a group
+// counts it as counted above, not unobserved, where that path adds in the
+// answer, so that no note says its files are left out, and as uncounted
+// where no path of the answer adds them.
+func TestGroupsCountAPathWithNoFiguresAboveIt(t *testing.T) {
+	record := newBucketRecord(t, map[string]storeObject{"a.dat": {size: 10}, "b/y.dat": {size: 20}})
+	record.count(t)
+	// Past the limit the root is not read again, and b/ holds its newest
+	// object.
+	withScanLimit(t, 0)
+	record.register(t, "b/")
+	if _, ok := ownCounts(record.storedRows(t))["b/"]; ok {
+		t.Fatal("b/ has own figures; want a registration that could not count them")
+	}
+	defaultScanLimits()
+
+	for _, test := range []struct {
+		scope           string
+		above, unscoped float64
+		files           any
+	}{
+		{``, 1, 0, float64(2)},
+		{`, "under_path": "b/"`, 0, 1, nil},
+	} {
+		answer := record.queryAnswer(t, `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]`+test.scope+`}}`)
+		values := map[string]map[string]any{}
+		for _, value := range at(answer, "groups.team.values").([]any) {
+			row := value.(map[string]any)
+			values[fmt.Sprint(row["value"])] = row
+		}
+		keep, untagged := values["keep"], values["<nil>"]
+		if keep["path_count"] != float64(1) || keep["file_count"] != nil || keep["counted_above_count"] != test.above || keep["uncounted_count"] != test.unscoped || keep["unobserved_count"] != float64(0) {
+			t.Errorf("scope %q: keep = %v, want b/ with no figures, counted above %v, uncounted %v", test.scope, keep, test.above, test.unscoped)
+		}
+		if test.files != nil && untagged["file_count"] != test.files {
+			t.Errorf("scope %q: the root = %v, want its own files and b/'s, %v", test.scope, untagged, test.files)
+		}
+	}
+}
+
+// A refresh of a folder gives a registered path there that has no figures
+// of its own, as a count of the new version would, and the path above
+// that held its objects gives them up: a relink leaves its target with
+// none, and refreshing the target or a folder above it counts it. Where
+// its objects hold the newest of that path above, which could then not
+// tell its newest time, the path keeps none, and the figures stay
+// complete with the path above holding its objects.
+func TestRefreshGivesFiguresToAPathWithNone(t *testing.T) {
+	for _, test := range []struct {
+		prefix, newest string
+		gains          bool
+	}{
+		{"p/b/", "top.dat", true},
+		{"p/", "top.dat", true},
+		{"p/b/", "p/b/x.dat", false},
+	} {
+		objects := map[string]storeObject{"top.dat": {size: 10}, "p/z.dat": {size: 7}, "p/b/x.dat": {size: 20}, "p/b/c/y.dat": {size: 5}}
+		size := objects[test.newest].size
+		delete(objects, test.newest)
+		record := newBucketRecord(t, objects, "old/", "d/")
+		record.store.put(test.newest, size, "STANDARD")
+		record.list(t)
+		record.count(t)
+		if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/path/relink?path=old/", `{"to_path": "p/b/"}`); status != http.StatusOK {
+			t.Fatalf("relink = %d %v", status, answer)
+		}
+		if _, ok := ownCounts(record.storedRows(t))["p/b/"]; ok {
+			t.Fatal("p/b/ has figures after its relink; want none")
+		}
+
+		record.store.put("p/b/c/y.dat", 30, "STANDARD")
+		if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+test.prefix, `{}`); status != http.StatusOK && status != http.StatusAccepted {
+			t.Fatalf("refresh %q = %d %v", test.prefix, status, answer)
+		}
+		got := record.storedRows(t)
+		record.count(t)
+		fresh := record.storedRows(t)
+		step := fmt.Sprintf("refresh %q, the newest object %s", test.prefix, test.newest)
+		gotOwn, freshOwn := ownCounts(got), ownCounts(fresh)
+		switch {
+		case got["complete"] != "true":
+			t.Errorf("%s: the figures are no longer complete", step)
+		case test.gains:
+			wantRefreshKept(t, step, test.prefix, got, fresh)
+			if own := gotOwn["p/b/"]; own != [2]int64{2, 50} {
+				t.Errorf("%s: p/b/ owns %v, want 2 objects of 50 bytes", step, own)
+			}
+		default:
+			root := [2]int64{freshOwn[""][0] + freshOwn["p/b/"][0], freshOwn[""][1] + freshOwn["p/b/"][1]}
+			if _, ok := gotOwn["p/b/"]; ok || gotOwn[""] != root {
+				t.Errorf("%s: own figures %v, want p/b/ with none and the root with its objects, %v", step, gotOwn, root)
+			}
+		}
+	}
+}

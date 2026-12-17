@@ -46,10 +46,11 @@ each registered path, the figures of the whole subtree and of the
 path's own files. They are complete while the inventory in use, its
 manifest and the registered paths are those they were counted for, and
 the class minimums of the Bucket's price line those they were counted
-at. Registering or unregistering a path, or a new version of the
-inventory in use, leaves them not complete (`buildFigures`, *When
-stored figures are cleared*). Figures that are not complete are not
-used.
+at. Registering and unregistering a path keep them complete, but in
+the cases `buildFigures` names (*When stored figures are cleared*). Figures that are
+not complete are not used. Neither are those of a path that holds a
+registered path whose registration could not store its figures: such a
+path is answered as one whose figures are not complete.
 
 An inventory read of the root or of a registered key prefix is
 answered from its stored figures, without reading the listing, when
@@ -89,7 +90,7 @@ where `file_count` is the path's own count and `exact` is true:
 | Parts the stored figures do not hold: `median_bytes`, `largest_one_percent_size_bytes`, `largest_files`, `inspection`, `hints`, a `timeline` at `hour`, `day` or `week`, and `panel_path` where the path may hold one folder alone | The rest from the stored figures; `unavailable_parts` names those left out. |
 | A `query`, a `depth` above 1, `view=largest`, or a `sort` other than `size` or `file_size` where the stored figures leave child folders out, of the root or a registered path whose stored figures are complete, or of a path the next row answers whole | `USAGE_FILE_LIMIT` with reason `needs_files`. |
 | Any other request of a path that is not registered, which the complete stored figures of the nearest registered path above it name as one of its child folders | The path whole, from that entry, with `totals_only`: `subtree`, `folder_markers`, `classes`, the costs, `registered`, `unregistered`, and the parts `described`, `tags`, `kinds` and `unfiltered` as a read of the listing gives them. `direct` has a null file count, sizes and cost, and the answer has no `children`, whatever `depth`. `unavailable_parts` names every other part asked for, and `panel_path`. |
-| Any other request of a path that is not registered: it is not sized | `USAGE_FILE_LIMIT` with reason `not_registered`. Registering it, then an inventory count, sizes it (`buildFigures`). |
+| Any other request of a path that is not registered: it is not sized | `USAGE_FILE_LIMIT` with reason `not_registered`. Registering it sizes it: the registration stores its figures, or else the next inventory count does (`buildFigures`). |
 | Any request of the root or a registered path whose stored figures are not complete | `USAGE_FILE_LIMIT` with reason `figures_not_counted`. An inventory count answers it, or what of it the stored figures hold. |
 
 While an imported listing of one prefix is in use, which no inventory count reads (`buildFigures`, reason `outside_prefix`), the last two rows answer reason `prefix_listing` instead: no count stores figures that answer it.

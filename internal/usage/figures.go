@@ -113,8 +113,9 @@ type SelfObject struct {
 // prefix ending in "/", then the root. No object is any two paths' own,
 // so own figures add up without counting an object twice. Newest is nil
 // when the path owns no object or one without a modification time, and
-// NewestFiles counts the own objects modified at Newest, 0 when it is nil.
-// Classes splits them by storage class, most bytes first,
+// NewestFiles counts the own objects modified at Newest, 0 when it is nil:
+// with it, taking some of the objects away tells whether Newest stays
+// (SubtractOwn). Classes splits them by storage class, most bytes first,
 // each with the minimum its billable bytes were counted with.
 type OwnFigures struct {
 	Measure

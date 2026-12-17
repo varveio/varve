@@ -1727,15 +1727,10 @@ export interface components {
          */
         RegistrationRefresh: {
             /**
-             * @description `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `observed_at` is later than that listing's end, the path is in a Bucket that the record counts more than 1,000,000 files under (`registerPath`), or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
+             * @description `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `observed_at` is later than that listing's end, or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
              * @enum {string}
              */
             outcome: "succeeded" | "skipped" | "failed";
-            /**
-             * @description Given only with `skipped`, and only for this case: `file_limit`, the path is in a Bucket that the record counts more than 1,000,000 files under, so no read measured it; an inventory count (`buildFigures`) does.
-             * @enum {string}
-             */
-            reason?: "file_limit";
             /** @description What the observation was read from; null when nothing was read for one. */
             source: (components["schemas"]["Source"] | components["schemas"]["NullValue"]) | null;
             /** @description Why the read failed; null unless `outcome` is `failed`. */
@@ -2365,12 +2360,12 @@ export interface components {
             unobserved_count: number;
             /**
              * Format: int64
-             * @description Paths with this value in a Bucket on the `partition` rule that have no stored figures, and whose files no path of the answer adds. Such a path is any path of a Bucket whose stored figures are not counted for the inventory in use and the paths registered now. It is also a path with no stored figures of its own, where the registered path above it that holds its files adds nothing here. Each adds nothing. An inventory count of a listing of the whole Bucket gives each figures (`buildFigures`), with two exceptions. It counts one registered after the end of the listing, never refreshed, of which the listing holds nothing, in `unobserved_count`. It keeps the newer observation of one whose refresh after the end of the listing was not written into that listing, and counts it in `truncated_count`. No count takes a listing of one prefix (reason `outside_prefix`).
+             * @description Paths with this value in a Bucket on the `partition` rule that have no stored figures, and whose files no path of the answer adds. Such a path is any path of a Bucket whose stored figures are not counted for the inventory in use and the paths registered now. It is also a path whose registration stored none, where the registered path above it that holds its files adds nothing here. Each adds nothing. An inventory count of a listing of the whole Bucket gives each figures (`buildFigures`), with two exceptions. It counts one registered after the end of the listing, never refreshed, of which the listing holds nothing, in `unobserved_count`. It keeps the newer observation of one whose refresh after the end of the listing was not written into that listing, and counts it in `truncated_count`. No count takes a listing of one prefix (reason `outside_prefix`).
              */
             uncounted_count: number;
             /**
              * Format: int64
-             * @description Paths with this value, in a Bucket whose stored figures are counted, that have no stored figures of their own. The nearest registered path above each that has figures adds its files, in the value of that path. Each adds nothing itself. An inventory count gives each figures of its own (`buildFigures`), but the paths `uncounted_count` names that it does not.
+             * @description Paths with this value, in a Bucket whose stored figures are counted, whose registration stored no figures of their own. The nearest registered path above each that has figures adds its files, in the value of that path. Each adds nothing itself. An inventory count gives each figures of its own (`buildFigures`), but the paths `uncounted_count` names that it does not.
              */
             counted_above_count: number;
             /**

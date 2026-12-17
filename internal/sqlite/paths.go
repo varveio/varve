@@ -312,7 +312,7 @@ func registerPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64
 		}
 	} else {
 		var err error
-		created, err = ensureRegisteredPath(ctx, queries, storagePK, path, now)
+		created, err = ensureRegisteredPath(ctx, queries, storagePK, path, now, write.Figures)
 		if err != nil {
 			return storage.RegistrationWriteResult{}, err
 		}
@@ -462,7 +462,7 @@ func (store *Store) SetDescription(ctx context.Context, id extid.StorageOrMachin
 		return storage.RegistrationWriteResult{}, err
 	}
 	stamp := formatTime(now)
-	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now)
+	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now, nil)
 	if err != nil {
 		return storage.RegistrationWriteResult{}, err
 	}
@@ -535,7 +535,7 @@ func (store *Store) SetPathAttributes(ctx context.Context, id extid.StorageID, p
 		return storage.RegistrationWriteResult{}, err
 	}
 	stamp := formatTime(now)
-	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now)
+	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now, nil)
 	if err != nil {
 		return storage.RegistrationWriteResult{}, err
 	}
@@ -555,9 +555,14 @@ func (store *Store) SetPathAttributes(ctx context.Context, id extid.StorageID, p
 }
 
 // ensureRegisteredPath registers path when it has no row and reports
-// whether it created one. A new row takes its own objects from the
-// nearest registered path above it (clearNearestOwnFigures).
-func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, now time.Time) (bool, error) {
+// whether it created one. A new row of a Bucket whose stored figures are
+// complete keeps them complete and exact, with figures, those read for it,
+// or none (registerFigures).
+func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, now time.Time, figures *storage.RegistrationFigures) (created bool, err error) {
+	before, err := queries.GetFiguresStamp(ctx, storagePK)
+	if err != nil {
+		return false, classify(err)
+	}
 	stamp := formatTime(now)
 	result, err := queries.UpsertRegistration(ctx, sqlcgen.UpsertRegistrationParams{
 		StoragePk:    storagePK,
@@ -568,11 +573,16 @@ func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storage
 	if err != nil {
 		return false, classify(err)
 	}
-	created, err := rowsChanged(result)
-	if err != nil || !created {
+	if created, err = rowsChanged(result); err != nil {
 		return false, err
 	}
-	return true, clearNearestOwnFigures(ctx, queries, storagePK, path)
+	if !created {
+		return false, nil
+	}
+	if !figuresComplete(before) {
+		return true, nil
+	}
+	return true, registerFigures(ctx, queries, storagePK, path, before, figures)
 }
 
 func upsertAttributes(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, attributes map[string]storage.AttributeValue) (bool, error) {

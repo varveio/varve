@@ -171,29 +171,36 @@ func TestPublishFiguresRefusesAChangedCount(t *testing.T) {
 	}
 }
 
-// Registering a path clears the own figures and class rows of the nearest
-// registered path above it, whose own objects it takes, and unregistering
-// one those of the path above that takes them back; every other figure and
-// every profile stays, and the figures are no longer complete.
-func TestRegistrationClearsTheNearestOwnFigures(t *testing.T) {
+// Registering a path with no figures read for it keeps the stored figures
+// complete: the path has none, its objects stay with the nearest
+// registered path above it, and every other path keeps its own.
+// Unregistering a path gives its own objects to the nearest registered
+// path above it that has own figures, and keeps them complete; one with
+// none changes no figure.
+func TestRegistrationKeepsTheFiguresComplete(t *testing.T) {
 	record := newFiguresRecord(t)
 	record.publish(t)
 
 	record.register(t, "a/b/d/")
-	kept := []string{"", "a/", "a/b/c/", "x/"}
-	wantStored(t, record, kept, kept, figurePaths, false)
+	wantStored(t, record, figurePaths, figurePaths, figurePaths, true)
 
-	record.publish(t)
 	unregister(t, record, "x/")
-	kept = []string{"a/", "a/b/", "a/b/c/", "a/b/d/"}
-	wantStored(t, record, kept, kept, []string{"", "a/", "a/b/", "a/b/c/", "a/b/d/"}, false)
+	kept := []string{"", "a/", "a/b/", "a/b/c/"}
+	wantStored(t, record, kept, kept, kept, true)
+	own := "SELECT path || ' ' || own_file_count || ' ' || own_size_bytes || ' ' || own_newest_files FROM paths WHERE path = ''"
+	if got := queryLines(t, record.store.db, own); !slices.Equal(got, []string{" 2 20 2"}) {
+		t.Errorf("own figures of the root = %q, want its object and that of x/", got)
+	}
+	if got := queryLines(t, record.store.db, "SELECT object_count || ' ' || size_bytes FROM path_own_classes WHERE path = ''"); !slices.Equal(got, []string{"2 20"}) {
+		t.Errorf("class rows of the root = %q, want 2 objects of 20 bytes", got)
+	}
 
-	// An object's exact key is no folder: a/b/c/e.txt takes its objects
-	// from a/b/c/, and a/b/c/e.txt/ would not.
-	record.publish(t)
+	unregister(t, record, "a/b/d/")
+	wantStored(t, record, kept, kept, kept, true)
+
+	// An object's exact key is registered as any path is.
 	record.register(t, "a/b/c/e.txt")
-	kept = []string{"", "a/", "a/b/", "a/b/d/"}
-	wantStored(t, record, kept, kept, []string{"", "a/", "a/b/", "a/b/c/", "a/b/d/"}, false)
+	wantStored(t, record, kept, kept, kept, true)
 }
 
 // Putting another inventory in use, or none, clears every stored figure.
@@ -262,14 +269,19 @@ func TestBucketInventoryVersionClearsByPrefix(t *testing.T) {
 	wantStored(t, record, nil, nil, nil, false)
 }
 
-// Registering a path below a thousand levels finds the registered path
-// above it in batches, the nearest first, and clears its own figures.
-func TestRegistrationClearsTheNearestAboveADeepPath(t *testing.T) {
+// Unregistering a path below a thousand levels finds the registered path
+// above it that has own figures in batches, the nearest first, and gives
+// it its own objects.
+func TestUnregisteringADeepPathFindsTheNearestAbove(t *testing.T) {
 	record := newFiguresRecord(t)
+	deep := "a/" + strings.Repeat("d/", 1000)
+	record.register(t, deep)
 	record.publish(t)
-	record.register(t, "a/"+strings.Repeat("d/", 1000))
-	kept := []string{"", "a/b/", "a/b/c/", "x/"}
-	wantStored(t, record, kept, kept, figurePaths, false)
+	unregister(t, record, deep)
+	wantStored(t, record, figurePaths, figurePaths, figurePaths, true)
+	if got := queryLines(t, record.store.db, "SELECT own_file_count FROM paths WHERE path = 'a/'"); !slices.Equal(got, []string{"2"}) {
+		t.Errorf("own files of a/ = %q, want its own and the deep path's", got)
+	}
 }
 
 // A publication of a Filesystem's figures, or of figures that leave out a

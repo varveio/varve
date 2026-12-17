@@ -101,8 +101,9 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 		figures.Registered = figures.Registered || own.Path == path
 	}
 	if figures.Complete {
-		// A registered path with no own figures leaves a report of a
-		// scope that holds it unanswered from them (usage.FromStored).
+		// A registered path whose registration could not count its own
+		// figures has none: a report of a scope that holds it is not
+		// answered from them (usage.FromStored).
 		figures.Own, err = ownFigures(ctx, queries, storagePK, path, owns)
 		if err != nil {
 			return storage.StoredFigures{}, err
