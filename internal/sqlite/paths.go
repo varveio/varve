@@ -555,7 +555,8 @@ func (store *Store) SetPathAttributes(ctx context.Context, id extid.StorageID, p
 }
 
 // ensureRegisteredPath registers path when it has no row and reports
-// whether it created one.
+// whether it created one. A new row takes its own objects from the
+// nearest registered path above it (clearNearestOwnFigures).
 func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, now time.Time) (bool, error) {
 	stamp := formatTime(now)
 	result, err := queries.UpsertRegistration(ctx, sqlcgen.UpsertRegistrationParams{
@@ -567,7 +568,11 @@ func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storage
 	if err != nil {
 		return false, classify(err)
 	}
-	return rowsChanged(result)
+	created, err := rowsChanged(result)
+	if err != nil || !created {
+		return false, err
+	}
+	return true, clearNearestOwnFigures(ctx, queries, storagePK, path)
 }
 
 func upsertAttributes(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, attributes map[string]storage.AttributeValue) (bool, error) {

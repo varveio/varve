@@ -18,6 +18,11 @@
 #   reg/mid/f/sub/d.bin   16 B   STANDARD_IA
 #   reg/mid/f0.txt         6 B   STANDARD     sorts after reg/mid/f/
 #
+# `find --group-by` totals a Bucket from the figures an inventory count
+# stored, which a refresh of a prefix clears: the inventory is counted
+# before the change, and each side counts it again before its grouped
+# answers, which hold real numbers.
+#
 # oracle.sh compares each answer saved in p/ after the refresh with the
 # same command's answer saved in o/ after the fresh inventory, leaving out
 # only what two inventories legitimately differ in: the inventory's ID,
@@ -42,6 +47,7 @@ capture REGISTERED stdout '^Registered: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0
 varve inventory create lake
 stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1,058 files, 45 B\), in use\n\z'
 capture INV stdout '\A(inv_[0-9a-v]{19}[0g]) '
+varve inventory count lake
 
 # f.txt and f0.txt begin with reg/mid/f but not with reg/mid/f/: they stay.
 exec python3 lake.py delete-prefix reg/mid/f/
@@ -61,32 +67,34 @@ empty stderr
 cp stdout p/folder-du.json
 varve find lake:reg/mid/f/ -o json
 cp stdout p/folder-find.json
-varve find lake:reg/mid/f/ --group-by owner -o json
-cp stdout p/folder-group.json
 varve ls lake:reg/ --all -o json
 cp stdout p/reg-ls.json
 varve du lake:reg/ -d 9 -o json
 cp stdout p/reg-du.json
 varve find lake:reg/ -o json
 cp stdout p/reg-find.json
-varve find lake:reg/ --group-by owner -o json
-cp stdout p/reg-group.json
 varve ls lake:reg/mid/ --all -o json
 cp stdout p/unreg-ls.json
 varve du lake:reg/mid/ -d 9 -o json
 cp stdout p/unreg-du.json
 varve find lake:reg/mid/ -o json
 cp stdout p/unreg-find.json
-varve find lake:reg/mid/ --group-by owner -o json
-cp stdout p/unreg-group.json
 varve ls lake: --all -o json
 cp stdout p/bucket-ls.json
 varve du lake: -d 9 -o json
 cp stdout p/bucket-du.json
 varve find lake: -o json
 cp stdout p/bucket-find.json
+varve inventory count lake
+varve find lake:reg/mid/f/ --group-by owner -o json
+cp stdout p/folder-group.json
+varve find lake:reg/ --group-by owner -o json
+cp stdout p/reg-group.json
+varve find lake:reg/mid/ --group-by owner -o json
+cp stdout p/unreg-group.json
 varve find lake: --group-by owner -o json
 cp stdout p/bucket-group.json
+exec jq -e '[.groups.owner.values[].file_count] | all(. != null)' p/bucket-group.json
 
 exec jq -e '.subtree | .file_count == 3 and .size_bytes == 14' p/unreg-du.json
 exec jq -e '.subtree | .file_count == 4 and .size_bytes == 16' p/reg-du.json
@@ -106,32 +114,34 @@ empty stderr
 cp stdout o/folder-du.json
 varve find lake:reg/mid/f/ -o json
 cp stdout o/folder-find.json
-varve find lake:reg/mid/f/ --group-by owner -o json
-cp stdout o/folder-group.json
 varve ls lake:reg/ --all -o json
 cp stdout o/reg-ls.json
 varve du lake:reg/ -d 9 -o json
 cp stdout o/reg-du.json
 varve find lake:reg/ -o json
 cp stdout o/reg-find.json
-varve find lake:reg/ --group-by owner -o json
-cp stdout o/reg-group.json
 varve ls lake:reg/mid/ --all -o json
 cp stdout o/unreg-ls.json
 varve du lake:reg/mid/ -d 9 -o json
 cp stdout o/unreg-du.json
 varve find lake:reg/mid/ -o json
 cp stdout o/unreg-find.json
-varve find lake:reg/mid/ --group-by owner -o json
-cp stdout o/unreg-group.json
 varve ls lake: --all -o json
 cp stdout o/bucket-ls.json
 varve du lake: -d 9 -o json
 cp stdout o/bucket-du.json
 varve find lake: -o json
 cp stdout o/bucket-find.json
+varve inventory count lake
+varve find lake:reg/mid/f/ --group-by owner -o json
+cp stdout o/folder-group.json
+varve find lake:reg/ --group-by owner -o json
+cp stdout o/reg-group.json
+varve find lake:reg/mid/ --group-by owner -o json
+cp stdout o/unreg-group.json
 varve find lake: --group-by owner -o json
 cp stdout o/bucket-group.json
+exec jq -e '[.groups.owner.values[].file_count] | all(. != null)' o/bucket-group.json
 
 exec sh oracle.sh same
 

@@ -13,14 +13,15 @@ properties:
     nullable: true
     description: >-
       How many files are in the set; 0 is a count that was
-      measured. Null in one case alone, where both sizes are
+      measured. Null in two cases alone, where both sizes are
       null with it: in an answer of `getUsage` for a path
       above the prefix of an
       imported listing of one prefix in use, for a set of which
       that listing counts no file (`importInventory`, *Read usage above the
-      prefix* in spec/api/importInventory-reads.md). Nothing
-      then says that the set
-      is empty, which 0 would say.
+      prefix* in spec/api/importInventory-reads.md); and in `direct` of a usage
+      report with `totals_only`, whose figures do not tell the files
+      directly in the path from those in its folders. Nothing then
+      says that the set is empty, which 0 would say.
   size_bytes:
     type: integer
     format: int64

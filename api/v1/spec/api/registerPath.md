@@ -19,6 +19,9 @@ here, get neither.
 A new path then gets a first observation of that path alone, unless
 `refresh` is false: from the inventory in use when it lists the
 path, otherwise from a live reading of at most five seconds where
-the storage can be read live. The write is committed first and does
-not depend on the reading; `refresh` in the answer says what
-happened.
+the storage can be read live. A path of a Bucket that the record
+counts more than 1,000,000 files under, by the count of *Stored
+figures* in spec/api/getUsage.md, gets none and is read in no way:
+the next inventory count (`buildFigures`) measures it. The write is
+committed first and does not depend on the reading; `refresh` in the
+answer says what happened.

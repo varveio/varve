@@ -21,6 +21,7 @@ import (
 	"github.com/varveio/swath/command"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -130,6 +131,15 @@ func openFigureFixture(t *testing.T, f figureFixture) *figureProbe {
 		t.Fatalf("import = %+v, %v, want it in use", asJSON(t, imported.Inventory.UseError), err)
 	}
 	p.receipt = imported.Inventory.Result
+	if f.bucket && f.scope == "" {
+		id, err := extid.Parse(p.storage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.backend.Service.BuildFigures(t.Context(), extid.StorageID{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return p
 }
 
@@ -343,6 +353,8 @@ var figureExemptions = []struct {
 	{[]string{"queryPaths group"}, func(f figureFixture, path string) bool {
 		return slices.ContainsFunc(f.targets, func(other string) bool { return other != path && within(other, path) })
 	}, "PathGroup, *Partition files among registered paths*: a path adds its own, less the registered paths below it"},
+	{[]string{"queryPaths group"}, func(f figureFixture, _ string) bool { return f.bucket && f.scope != "" },
+		"buildFigures: a listing of one prefix counts no stored figures, so a group has none to add"},
 	{[]string{"getUsage registered", "getUsage summary registered"}, above, "UsageFigures.registered ranks by own: above the prefix the path registered at it owns every file listed"},
 	{[]string{"getPath"}, above, "importInventory-reads, *Observe registered paths*: no observation above the prefix"},
 	{[]string{"refreshPath", "getLayouts"}, above, "importInventory-reads, *Refresh a path or summarize its files*: refused above the prefix"},

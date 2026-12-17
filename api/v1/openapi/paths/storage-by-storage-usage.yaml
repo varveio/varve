@@ -31,6 +31,7 @@ get:
     - $ref: '../components/parameters.yaml#/UsageDepthParam'
     - $ref: '../components/parameters.yaml#/UsageSortParam'
     - $ref: '../components/parameters.yaml#/UsageViewParam'
+    - $ref: '../components/parameters.yaml#/UsageAllChildrenParam'
     - $ref: '../components/parameters.yaml#/UsageIncludeParam'
     - $ref: '../components/parameters.yaml#/UsageQueryParam'
     - $ref: '../components/parameters.yaml#/UsageResolutionParam'

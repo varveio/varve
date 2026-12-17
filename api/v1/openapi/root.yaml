@@ -105,6 +105,8 @@ paths:
 
   /storage/{storage}/inventories/import: {$ref: paths/storage-by-storage-inventories-import.yaml}
 
+  /storage/{storage}/figures: {$ref: paths/storage-by-storage-figures.yaml}
+
   /inventories: {$ref: paths/inventories.yaml}
 
   /inventories/{inventory}: {$ref: paths/inventories-by-inventory.yaml}
@@ -125,6 +127,7 @@ components:
     ExactParam: {$ref: components/parameters.yaml#/ExactParam}
     UsageDepthParam: {$ref: components/parameters.yaml#/UsageDepthParam}
     UsageSortParam: {$ref: components/parameters.yaml#/UsageSortParam}
+    UsageAllChildrenParam: {$ref: components/parameters.yaml#/UsageAllChildrenParam}
     UsageViewParam: {$ref: components/parameters.yaml#/UsageViewParam}
     MachinePathParam: {$ref: components/parameters.yaml#/MachinePathParam}
     UsageQueryParam: {$ref: components/parameters.yaml#/UsageQueryParam}
@@ -391,6 +394,7 @@ components:
     CreateInventoryResult: {$ref: components/schemas/CreateInventoryResult.yaml}
     InventoryChangeResult: {$ref: components/schemas/InventoryChangeResult.yaml}
     ImportInventoryRequest: {$ref: components/schemas/ImportInventoryRequest.yaml}
+    FiguresBuild: {$ref: components/schemas/FiguresBuild.yaml}
     RefreshRequest: {$ref: components/schemas/RefreshRequest.yaml}
     RelinkRequest: {$ref: components/schemas/RelinkRequest.yaml}
     RelinkResult: {$ref: components/schemas/RelinkResult.yaml}
@@ -476,6 +480,7 @@ components:
     InventoryChangeResultResumed: {$ref: components/examples/inventories.yaml#/InventoryChangeResultResumed}
     InventoryArchiveExternal: {$ref: components/examples/inventories.yaml#/InventoryArchiveExternal}
     InventoryPageArchive: {$ref: components/examples/inventories.yaml#/InventoryPageArchive}
+    FiguresBuildArchive: {$ref: components/examples/storage-by-storage-figures.yaml#/FiguresBuildArchive}
     MachineRefreshDevbox: {$ref: components/examples/machines-by-machine-refresh.yaml#/MachineRefreshDevbox}
     StoragePatchUseInventory: {$ref: components/examples/storage.yaml#/StoragePatchUseInventory}
     ErrorInventoryRequired: {$ref: components/examples/Error.yaml#/ErrorInventoryRequired}

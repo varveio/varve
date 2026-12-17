@@ -21,6 +21,7 @@ sql:
       - queries/status.sql
       - queries/inventory_retention.sql
       - queries/inventory_attempt.sql
+      - queries/figures.sql
     gen:
       go:
         package: sqlcgen

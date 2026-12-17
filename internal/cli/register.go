@@ -218,9 +218,9 @@ const interruptedRegistrationRead = 2 * time.Second
 // registration is committed before the first measurement it waits for,
 // so the interrupt may come after it. The failure then says the path is
 // registered, and how to see it. The command's own time limit is not an
-// interrupt.
+// interrupt: its failure says what it wrote (timeLimitText).
 func (s *session) interruptedRegistration(ctx context.Context, at resolved, err error) error {
-	if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if ctx.Err() == nil || s.limit > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return err
 	}
 	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), interruptedRegistrationRead)
@@ -316,6 +316,9 @@ func (s *session) writeReceipt(writer io.Writer, at resolved, result apiv1.PathW
 	}
 	if firstReadingLive(result.Refresh) {
 		s.noteCredentialedUse(at.storage)
+	}
+	if unmeasuredRegistration(result) {
+		s.noteUnmeasured(at, 1)
 	}
 
 	return nil

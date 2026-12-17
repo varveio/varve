@@ -78,6 +78,7 @@ var readOnlyAnswers = map[string]bool{
 	"deleteInventory":     false,
 	"cancelInventory":     false,
 	"resumeInventory":     false,
+	"buildFigures":        false,
 }
 
 // readOnlyPosts are the routes of the queries that read with a POST, by
@@ -175,6 +176,10 @@ func readOnlyMiddleware(scans *scanGate) apiv1.StrictMiddlewareFunc {
 				}
 				defer leave()
 				ctx = admitted
+			} else if groupsReadInventories(request) {
+				// A grouped query takes a turn where it reads the
+				// inventory in use of a Filesystem.
+				ctx = context.WithValue(ctx, scanAdmitKey{}, storage.Admit(scans.admit))
 			} else if _, ok := request.(apiv1.GetPathRequestObject); ok {
 				// getPath reads an inventory only to decide a Bucket key
 				// without its final slash, and takes a turn for that read.
@@ -321,16 +326,12 @@ func (gate *scanGate) queued() int {
 
 var errGone = apierr.New(apierr.CodeCanceled, "the request was canceled", nil)
 
-// readsInventories reports whether request is of an operation that reads
-// the inventories in use: a usage report, a layouts summary, a page of
-// entries, and a query of paths, in either form, that asks for groups or a
-// summary from figures other than the record's alone, which add up the
-// inventories' figures (storage.Service: Summarize,
-// PathLayouts, ListEntries, ReadGroupInventories).
-func readsInventories(request any) bool {
+// groupsReadInventories reports whether request is a query of paths, in
+// either form, that asks for groups or a summary from figures other than
+// the record's alone, which reads the inventory in use of each Filesystem
+// with a matching path (storage.Service.ReadGroupInventories).
+func groupsReadInventories(request any) bool {
 	switch request := request.(type) {
-	case apiv1.GetUsageRequestObject, apiv1.GetLayoutsRequestObject, apiv1.ListEntriesRequestObject:
-		return true
 	case apiv1.QueryPathsRequestObject:
 		body := request.Body
 		return body != nil && body.Include != nil &&
@@ -341,6 +342,19 @@ func readsInventories(request any) bool {
 		return params.Include != nil &&
 			(slices.Contains(*params.Include, string(apiv1.PathQueryIncludeGroups)) || slices.Contains(*params.Include, string(apiv1.PathQueryIncludeSummary))) &&
 			(params.GroupFigures == nil || string(*params.GroupFigures) != string(apiv1.PathQueryGroupFiguresRecord))
+	}
+	return false
+}
+
+// readsInventories reports whether request is of an operation that may
+// read the inventories in use and takes its turn before its handler runs:
+// a usage report, a layouts summary and a page of entries
+// (storage.Service: Summarize, PathLayouts, ListEntries). A query of paths
+// reads the record alone.
+func readsInventories(request any) bool {
+	switch request.(type) {
+	case apiv1.GetUsageRequestObject, apiv1.GetLayoutsRequestObject, apiv1.ListEntriesRequestObject:
+		return true
 	}
 	return false
 }

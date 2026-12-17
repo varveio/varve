@@ -116,8 +116,8 @@ func TestReadOnlyReadsNoHostName(t *testing.T) {
 
 // TestReadOnlyWaitsBrieflyForItsTurnToReadInventories holds one read of an
 // inventory and asks the others that read one: each waits at most
-// scanWait and is then answered UNAVAILABLE. A query of paths without
-// groups reads no inventory and does not wait.
+// scanWait and is then answered UNAVAILABLE. A query of paths, with
+// groups or without, reads the record alone and does not wait.
 func TestReadOnlyWaitsBrieflyForItsTurnToReadInventories(t *testing.T) {
 	previous := scanWait
 	scanWait = 50 * time.Millisecond
@@ -143,8 +143,6 @@ func TestReadOnlyWaitsBrieflyForItsTurnToReadInventories(t *testing.T) {
 	}{
 		{"GetLayouts", apiv1.GetLayoutsRequestObject{}},
 		{"ListEntries", apiv1.ListEntriesRequestObject{}},
-		{"QueryPaths", groups},
-		{"QueryPathsGet", apiv1.QueryPathsGetRequestObject{Params: apiv1.QueryPathsGetParams{Include: &[]string{"items", "summary"}}}},
 	} {
 		// The first may not hold its turn yet: ask until one is refused.
 		deadline := time.Now().Add(5 * time.Second)
@@ -162,13 +160,12 @@ func TestReadOnlyWaitsBrieflyForItsTurnToReadInventories(t *testing.T) {
 	if err := call(answered, "QueryPaths", apiv1.QueryPathsRequestObject{Body: &apiv1.PathQuery{}}); err != nil {
 		t.Errorf("a query without groups: %v", err)
 	}
-	record := apiv1.QueryPathsRequestObject{Body: &apiv1.PathQuery{Include: groups.Body.Include, GroupFigures: new(apiv1.PathQueryGroupFiguresRecord)}}
-	if err := call(answered, "QueryPaths", record); err != nil {
-		t.Errorf("a query of groups from the record alone: %v", err)
+	if err := call(answered, "QueryPaths", groups); err != nil {
+		t.Errorf("a query of groups, which the record answers: %v", err)
 	}
-	recordGet := apiv1.QueryPathsGetRequestObject{Params: apiv1.QueryPathsGetParams{Include: &[]string{"groups"}, GroupFigures: new(apiv1.QueryPathsGetParamsGroupFigures("record"))}}
-	if err := call(answered, "QueryPathsGet", recordGet); err != nil {
-		t.Errorf("a GET of groups from the record alone: %v", err)
+	summary := apiv1.QueryPathsGetRequestObject{Params: apiv1.QueryPathsGetParams{Include: &[]string{"items", "summary"}}}
+	if err := call(answered, "QueryPathsGet", summary); err != nil {
+		t.Errorf("a GET of a summary, which the record answers: %v", err)
 	}
 	close(release)
 	if err := <-first; err != nil {

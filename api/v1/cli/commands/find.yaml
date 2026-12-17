@@ -13,11 +13,15 @@
       search.
 
       Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
-      With --group-by, Varve totals the matches by tag value from
-      inventories in use where available. Reading a remote inventory can
-      incur charges for the account that hosts it.
+      With --group-by, Varve totals the matches by tag value, each file
+      once, from the inventory in use: for a Bucket, the figures an
+      inventory count stored, without reading the inventory; for a
+      Filesystem, its inventory, which it reads. There a match counts
+      every file inside it, a registered path the query does not match
+      too, unless a tag condition leaves that path out: under
+      @kind:product, a product's asset folders count.
 
-      Without an inventory, Varve adds saved path measurements.
+      Elsewhere, Varve adds saved path measurements.
       Overlapping paths can count a file more than once, and missing
       measurements can leave totals incomplete.
 

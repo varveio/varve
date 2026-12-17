@@ -141,7 +141,9 @@ func UseRefusal(err error) (InventoryError, bool) {
 
 // PrepareInventoryUse reads, from the listing of inventory at location,
 // the root and every path of the storage registered now, as one read that
-// began and ended when the listing did. It writes nothing: the write
+// began and ended when the listing did; of a whole Bucket's listing of
+// more than ScanFileLimit files it reads none, and each keeps the
+// observation it has until an inventory count (unmeasured). It writes nothing: the write
 // transaction settles the read by refreshPath's rules
 // (api/v1/spec/api/refreshPath-publication.md#what-a-read-publishes). A listing that
 // cannot be opened or read as recorded is INVENTORY_NOT_USABLE with the
@@ -201,6 +203,19 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 		handle.Space = space
 	}
 
+	if unmeasured(id, handle, result) {
+		return InventoryUse{StorageID: id, InventoryID: inventoryID, Handle: handle, Read: PathRead{
+			StorageID:   id,
+			Source:      ObservationSourceInventory,
+			InventoryID: &inventoryID,
+			Run:         handle.ManifestSHA256,
+			BeganAt:     result.ListingStartedAt.UTC(),
+			EndedAt:     result.ListingFinishedAt.UTC(),
+			LeftOut:     inUse.Truncated,
+			Captured:    map[string]bool{},
+		}}, nil
+	}
+
 	scope := readUnder
 	if handle.ScopePrefix != "" {
 		scope = readForScopedUse
@@ -233,6 +248,15 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 			return found, err
 		},
 	}, nil
+}
+
+// unmeasured reports whether putting a listing of a whole Bucket in use
+// leaves the root and every registered path unmeasured, each keeping the
+// observation it has: one holding more than ScanFileLimit files, whose
+// paths the next inventory count measures in one read (BuildFigures).
+func unmeasured(id extid.StorageID, handle InventoryHandleRecord, result *InventoryResult) bool {
+	return id.Type == extid.Bucket && handle.ScopePrefix == "" && result.ListingStartedAt != nil &&
+		result.FileCount != nil && *result.FileCount > ScanFileLimit
 }
 
 // checkVolume refuses conflicting recorded volume IDs before checking

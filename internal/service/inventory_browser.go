@@ -97,8 +97,12 @@ type inventoryEntry struct {
 	used    uint64
 	retired bool
 	cache   *objfile.ByteCache
-	groups  inventoryGroupCache
 	root    inventoryRootDeviceCache
+}
+
+// inventoryRecordReader reads the record of an inventory in use.
+type inventoryRecordReader interface {
+	GetInventoryRecord(context.Context, extid.Payload) (storage.InventoryRecord, error)
 }
 
 // inventoryRootDeviceCache stores a successful lookup for the inventory ID

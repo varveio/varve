@@ -162,6 +162,9 @@ func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64,
 		if copied != 1 {
 			return fmt.Errorf("sqlite: relinking a path copied %d rows", copied)
 		}
+		if err := clearNearestOwnFigures(ctx, queries, storagePK, move.To); err != nil {
+			return err
+		}
 
 		if err := queries.CopyPathTags(ctx, sqlcgen.CopyPathTagsParams{ToPath: move.To, StoragePk: storagePK, FromPath: move.From}); err != nil {
 			return classify(err)
@@ -178,6 +181,9 @@ func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64,
 		}
 		if deleted != 1 {
 			return fmt.Errorf("sqlite: relinking a path deleted %d rows", deleted)
+		}
+		if err := clearNearestOwnFigures(ctx, queries, storagePK, move.From); err != nil {
+			return err
 		}
 	}
 

@@ -47,6 +47,25 @@ var usageEngineParts = map[apiv1.UsagePart]usage.Parts{
 	apiv1.UsagePartSpace:                      0,
 }
 
+// usagePartOrder is every part in the order of UsagePart.
+var usagePartOrder = []apiv1.UsagePart{
+	apiv1.UsagePartPanelPath,
+	apiv1.UsagePartUnfiltered,
+	apiv1.UsagePartTimeline,
+	apiv1.UsagePartAges,
+	apiv1.UsagePartSizeBands,
+	apiv1.UsagePartTypes,
+	apiv1.UsagePartLargestFiles,
+	apiv1.UsagePartLargestOnePercentSizeBytes,
+	apiv1.UsagePartMedianBytes,
+	apiv1.UsagePartDescribed,
+	apiv1.UsagePartInspection,
+	apiv1.UsagePartTags,
+	apiv1.UsagePartHints,
+	apiv1.UsagePartKinds,
+	apiv1.UsagePartSpace,
+}
+
 // usageSizeBands are the keys of the engine's size bands, in the order
 // of Result.Sizes.
 var usageSizeBands = [...]apiv1.UsageSizeBand{
@@ -75,6 +94,8 @@ func usageAskedOf(params apiv1.GetUsageParams) (usageAsked, error) {
 			return usageAsked{}, sortRefusal(asked.sort, "sort is not a field usage report rows are ordered by")
 		}
 	}
+	asked.query.OtherOrder = asked.sort != apiv1.UsageSortSize && asked.sort != apiv1.UsageSortFileSize
+	asked.query.AllChildren = params.AllChildren != nil && *params.AllChildren
 	if params.View != nil {
 		if !params.View.Valid() {
 			return usageAsked{}, invalidParameter("view", "view is not a list a usage report answers")

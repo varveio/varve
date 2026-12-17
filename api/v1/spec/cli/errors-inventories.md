@@ -17,10 +17,10 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 
 | Read and reason | Sentence |
 |---|---|
-| Inventory in use: `refresh` without `--inventory`, `ls`, `find`, `search` or `du`; `unreadable` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing is gone, was replaced or cannot be opened` |
+| Inventory in use: `refresh` without `--inventory`, `ls` or `du`; `unreadable` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing is gone, was replaced or cannot be opened` |
 | Imported one-prefix inventory in use: `ls`, `du`, `summary` or `refresh` without `--inventory`; `outside_prefix` | `TARGET is not covered by the inventory in use (scope: SLUG:PREFIX)`. Print `details.path` and `details.scope_prefix` as TARGETs. Example: `error: work:lab-old is not covered by the inventory in use (scope: work:lab)`. Leave standard output empty and exit with code 1. Do not call the path missing. |
 | Inventory in use: any read; `index_limit` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing's key indexes need more memory than a read keeps`. Print one step: `to use none: varve storage edit SLUG --no-inventory`. |
-| `du`, `summary` or grouped `find`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
+| `du` or `summary`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
 
 ## Steps outside the inventory prefix
 
@@ -78,11 +78,41 @@ Only `summary` receives this refusal. Use the [summary read limits](commands/sum
 
 For example, `summary reads at most 1,000,000 entries: vaster: holds more`.
 
+## The usage file limit sentence
+
+`du`, and `show` for its cost line, receive this refusal
+(`getUsage`, *Stored figures*). Print TARGET as a TARGET and N from
+`details.limit_files` with commas between thousands.
+
+| Reason | Sentence |
+|---|---|
+| `figures_not_counted` | `TARGET holds more than N files, and its stored figures are not counted for the inventory in use and the paths registered now` |
+| `needs_files` | `TARGET holds more than N files, and its stored figures do not answer this: a filter, a deeper tree and the largest items need each file` |
+| `not_registered` | `TARGET is not sized: it holds more than N objects, and it is not registered` |
+
+`du` gives `not_registered` as this refusal, exit 1, in every format: in
+JSON a failed operation prints nothing on standard output
+([*A failure in JSON*](output-formats.md#a-failure-in-json)), and the
+exit code means the same in each format. `show` says it on its Cost
+line: `not known: not sized, it holds more than N objects`. For
+`figures_not_counted` the Cost line is `not known: its
+stored figures are not counted for the inventory in use and the paths
+registered now; run varve inventory count STORAGE`, with the connection
+flags the command was given. The command is advice: the count stores the
+figures the answer says are not counted. On a read-only server the line
+ends before `; run`.
+While an imported listing of one prefix is in use, the reason is
+`prefix_listing`, of which the command knows no sentence: it prints the
+server's message and no step, and `show` leaves its Cost line out with
+the warning.
+
+For example, `vaster: holds more than 100,000,000 files, and its stored figures are not counted for the inventory in use and the paths registered now`.
+
 ## The folder limit sentence
 
 `du` receives `USAGE_FILE_LIMIT` with the reason `many_folders` where
 its read would hold more folders than a read holds (`getUsage`,
-*How much a read holds*). Print TARGET as a TARGET and N from
+*Stored figures*). Print TARGET as a TARGET and N from
 `details.limit_folders` with commas between thousands.
 
 | Request | Sentence |
@@ -100,6 +130,14 @@ typed:
    once more, at depth 1 with none of them
    ([*One read after a refusal*](one-command-one-operation.md#one-read-after-a-refusal)).
    Where it answers a folder, print `to see one level: varve du TARGET --depth 1`.
+   Where that answer leaves N folders out (`children_left_out`), print
+   instead `to see its K largest folders: varve du TARGET --depth 1`,
+   K the folders it lists; and where the request was of one level,
+   with a `--sort` other than `size` or `file_size` and no filter, add
+   to the sentence `, and its stored figures name only its K largest
+   folders, which cannot be put in name order` for `--sort name`, or
+   `, and its stored figures name only its K largest folders, by size,
+   not the first in the order asked` for another order.
 2. `to list its folders by name: varve ls TARGET`; with `-o tsv`,
    `to list every folder by name: varve ls --all -o tsv TARGET`. A
    listing reads its folders a page at a time, whatever their number.
@@ -108,6 +146,19 @@ typed:
    A depth of 0 holds no folder.
 
 A TARGET whose credentials the output hides gets no step.
+
+## The time limit sentence
+
+When the command's own time limit ended the call, print
+`COMMAND stopped at its time limit of LIMIT`, COMMAND as typed
+from `varve` on and LIMIT as a Go duration (`1m0s`). For `register`
+of a Bucket's path, which writes its paths before it reads their first
+sizes, add `while it read first sizes; the paths it wrote are
+registered` and the step `to measure every registered path in one
+read: varve inventory count STORAGE`.
+
+For example, `varve register stopped at its time limit of 1m0s while it
+read first sizes; the paths it wrote are registered`.
 
 ## The summary time limit sentence
 

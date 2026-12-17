@@ -152,8 +152,8 @@ func get(ctx context.Context, address, target string) (int, string) {
 
 // newRemoteRecord records, in a home of its own, a Bucket whose inventory
 // in use is kept in the fake object store at s3://datasets/run/, with a/
-// and deep/ registered, and closes the record: the home, the Bucket and
-// the store.
+// and deep/ registered and its figures counted, and closes the record: the
+// home, the Bucket and the store.
 func newRemoteRecord(t *testing.T) (Home, extid.StorageID, *fakeS3) {
 	t.Helper()
 	ctx := t.Context()
@@ -245,13 +245,16 @@ func refusedRemote(status int, body string, id extid.StorageID, inventory string
 
 // TestAReadOnlyServerReadsNoObjectStore serves read-only a record whose
 // Bucket uses an inventory kept in an object store, with a/ and deep/
-// registered. What the record holds is answered: the storage, a path and
-// the inventories. Every read that would read the inventory is refused
-// READ_ONLY for the reason remote_inventory, twice over: entries, usage,
-// layouts, a grouped query of the paths, and the decision of a key given
-// without its final slash, an object's (a) or not (deep), which exact
-// reads as given. A live read and a change of the record are refused as
-// before. The store serves no request, from the server's start on.
+// registered and its figures counted. What the record holds is answered:
+// the storage, a path, the inventories, a grouped query of the paths, and
+// the usage of the root and of each registered path, from what the count
+// stored. Every read that would read the inventory is refused READ_ONLY
+// for the reason remote_inventory, twice over: entries, layouts, the usage
+// of a folder the count stored nothing for, and the decision of a key
+// given without its final slash, an object's (a) or not (deep), which
+// exact reads as given. A live read and a change of the
+// record are refused as before. The store serves no request, from the
+// server's start on.
 func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 	served := newRemoteServer(t, true)
 	_, stored := served.call(http.MethodGet, served.base, "")
@@ -269,6 +272,10 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 		{http.MethodGet, served.base + "/path?path=a/", ""},
 		{http.MethodGet, "/api/v1/inventories", ""},
 		{http.MethodGet, "/api/v1/inventories/" + inventory, ""},
+		{http.MethodPost, "/api/v1/paths/query", query},
+		{http.MethodGet, served.base + "/usage", ""},
+		{http.MethodGet, served.base + "/usage?path=a/", ""},
+		{http.MethodGet, served.base + "/usage?path=deep/", ""},
 	} {
 		if status, body := served.call(read.method, read.target, read.body); status != http.StatusOK {
 			t.Errorf("%s %s = %d %s, want it answered from the record", read.method, read.target, status, body)
@@ -279,14 +286,7 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 	}
 
 	for range 2 {
-		status, body := served.call(http.MethodPost, "/api/v1/paths/query", query)
-		if wrong := refusedRemote(status, body, served.id, inventory); wrong != "" {
-			t.Errorf("a grouped query = %d %s: %s", status, body, wrong)
-		}
 		for _, target := range []string{
-			served.base + "/usage",
-			served.base + "/usage?path=a/",
-			served.base + "/usage?path=deep/",
 			served.base + "/entries?path=a/",
 			served.base + "/entries?path=bulk/&sort=size",
 			served.base + "/usage?path=bulk/",
@@ -314,6 +314,7 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 		{http.MethodGet, served.base + "/layouts?path=a/&source=live", "", "live_read"},
 		{http.MethodPost, served.base + "/paths", `{"path": "bulk/", "refresh": false}`, "operation"},
 		{http.MethodPost, served.base + "/inventories", `{}`, "operation"},
+		{http.MethodPost, served.base + "/figures", `{}`, "operation"},
 	} {
 		status, body := served.call(refusal.method, refusal.target, refusal.body)
 		if status != http.StatusForbidden || !strings.Contains(body, `"code":"READ_ONLY"`) || !strings.Contains(body, `"reason":"`+refusal.reason+`"`) {

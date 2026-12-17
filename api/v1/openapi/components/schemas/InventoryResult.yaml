@@ -12,7 +12,8 @@ description: >-
   the listing's rows, so its `size_bytes` is null unless it
   lists no object, and every file is in `unsized_files`
   (`importInventory`, *What is recorded* in
-  spec/api/importInventory-record.md).
+  spec/api/importInventory-record.md), until an inventory count
+  sums them (`buildFigures`).
 required:
   - coverage
   - file_count

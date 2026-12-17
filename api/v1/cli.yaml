@@ -438,11 +438,15 @@ commands:
       search.
 
       Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
-      With --group-by, Varve totals the matches by tag value from
-      inventories in use where available. Reading a remote inventory can
-      incur charges for the account that hosts it.
+      With --group-by, Varve totals the matches by tag value, each file
+      once, from the inventory in use: for a Bucket, the figures an
+      inventory count stored, without reading the inventory; for a
+      Filesystem, its inventory, which it reads. There a match counts
+      every file inside it, a registered path the query does not match
+      too, unless a tag condition leaves that path out: under
+      @kind:product, a product's asset folders count.
 
-      Without an inventory, Varve adds saved path measurements.
+      Elsewhere, Varve adds saved path measurements.
       Overlapping paths can count a file more than once, and missing
       measurements can leave totals incomplete.
 
@@ -1952,7 +1956,7 @@ commands:
     group: things
     summary: Create, import and manage inventories
     usage: varve inventory COMMAND
-    commands: [create, import, list, show, use, cancel, resume, remove]
+    commands: [create, import, list, show, use, count, cancel, resume, remove]
     description: |
       An inventory saves file names or object keys and their available sizes.
       Use it to browse a Filesystem or Bucket and see sizes from the time
@@ -1991,6 +1995,7 @@ commands:
       - *no_wait
     prints:
       - 'The receipt identifies the inventory, its status, the completed listing’s file count and size, and whether it is in use. [Rules](spec/cli/commands/inventory-create.md#the-inventory-line).'
+      - 'After a successful wait for a Bucket, a note on standard error says its grouped totals need an inventory count, with the count as the step. [Rules](spec/cli/commands/inventory-create.md#count-note).'
       - 'After a successful wait, a note on standard error explains what `two` or `latest` keeps and how to keep every listing. [Rules](spec/cli/commands/inventory-create.md#retention-note).'
       - 'If the listing fails or Varve cannot put the completed listing in use, print the error after the receipt. [Rules](spec/cli/commands/inventory-create.md#listing-errors).'
     exit_1_when: 'waited for: the inventory did not end `completed` or was not put in use (*Waiting for a listing*)'
@@ -2163,6 +2168,33 @@ commands:
       - 'With inventory-use details, show the location, digest, publication and selection times, and volume space when present. [Rules](spec/cli/commands/inventory-use.md#the-inventory-in-use).'
     examples:
       - varve inventory use inv_d6jd41gfctc5g3p2m7j0
+
+  - name: inventory count
+    summary: Count a Bucket's inventory into stored figures
+    usage: varve inventory count STORAGE
+    operation: buildFigures
+    formats: [table, json]
+    description: |
+      Varve reads every object of the Bucket's inventory in use once and
+      stores, for the root and each registered path, its own figures, its
+      figures by storage class and figures of everything under it. The
+      read can take minutes for a large Bucket. Reads of a remote listing
+      can incur charges for the account that hosts it.
+
+      Nothing is stored when the inventory in use or the registered paths
+      change during the read: run the command again. Registering or
+      unregistering a path, or putting another inventory in use, clears
+      what it changes.
+    arguments:
+      - name: STORAGE
+        help: A Bucket's slug or ID
+    prints:
+      - '`Counted N objects into P registered paths of STORAGE from INVENTORY in S s`, P being `path_count`, the root included; `object` and `registered path` for one; STORAGE as it was typed, N and P with thousands separators, S with one decimal'
+      - 'then `Bytes: ` and `total_bytes` as a size, with `, U without a length` when `unsized_files` is above 0'
+      - 'then `Coverage: truncated` when `coverage` is `truncated`'
+      - 'then `Capped lists: N paths` when `capped_path_count` is above 0, `1 path` for one'
+    examples:
+      - varve inventory count archive
 
   - name: inventory cancel
     summary: Ask an active listing to stop
@@ -3152,7 +3184,7 @@ errors:
       - 'For `ls`, `du` or `summary` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).'
       - 'Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).'
       - 'For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](spec/cli/errors-inventories.md#the-named-inventory-step).'
-      - 'for `du`, `summary` or a grouped `find` with reason `multi_name_limit`, print no step: the listing is readable'
+      - 'for `du` or `summary` with reason `multi_name_limit`, print no step: the listing is readable'
       - 'For the inventory in use with reason `index_limit`: `to use none: varve storage edit SLUG --no-inventory`'
       - 'For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`'
       - 'For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`'
@@ -3163,6 +3195,9 @@ errors:
       - '`to list the storage anew: varve inventory create SLUG`'
   - code: INVENTORY_CONFLICT
     sentence: the message
+    steps:
+      - 'For `inventory count` refused with the reason `registrations` or `inventory`, which stored nothing: `to count again: varve inventory count STORAGE`, STORAGE the storage slug'
+      - 'On a read-only server, which counts nothing, no step'
   - code: STORAGE_NOT_LISTABLE
     sentence: the message
     message: 'Say what the lister cannot read and name the storage or unknown provider. [Rules](spec/cli/errors-storage.md#the-unlistable-storage-message).'
@@ -3184,16 +3219,21 @@ errors:
       - 'For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed'
       - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `LAYOUTS_TIME_LIMIT`.'
   - code: USAGE_FILE_LIMIT
-    sentence: 'For `many_folders`, say that the target has more folders than a read holds. [Rules](spec/cli/errors-inventories.md#the-folder-limit-sentence).'
+    sentence: 'Say that the target holds more files than a request reads, and why its stored figures do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](spec/cli/errors-inventories.md#the-usage-file-limit-sentence).'
     steps:
+      - 'For `figures_not_counted`: `to count them: varve inventory count STORAGE`, STORAGE the storage slug'
+      - 'For `needs_files`: `to see what its stored figures hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory count STORAGE` instead'
+      - 'For `not_registered`: `to size it: varve register TARGET`, TARGET the path the refusal names (`details.path`): its registration stores its figures'
       - 'For `many_folders`, the steps that answer, in this order: one level, `varve du TARGET --depth 1`, where `du` asked for more than its table of one level and that table answers; the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and else the totals alone, `varve du TARGET --depth 0`. [Rules](spec/cli/errors-inventories.md#the-folder-limit-sentence)'
+      - 'On a read-only server, which counts nothing, no step that runs varve inventory count'
       - 'For a `reason` the command does not know, the server''s message and no step'
   - code: SORT_ROW_LIMIT
     sentence: 'Say that TARGET has too many entries to sort by anything but name, or holds too many objects to size them for a sort. [Rules](spec/cli/commands/ls.md#sort-a-large-bucket-level).'
     steps:
       - '`to list it by name: varve ls TARGET`, TARGET as it was typed'
+      - 'For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to count its stored figures: varve inventory count STORAGE` where its stored figures are not counted and the server writes'
   - code: CANCELED
-    sentence: '`canceled`'
+    sentence: '`canceled`, or, where the command''s own time limit ended the call, what stopped and at which limit. [Rules](spec/cli/errors-inventories.md#the-time-limit-sentence).'
   - code: INTERNAL
     sentence: the message
     steps:

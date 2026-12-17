@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { atlasUsage } from "../../test/v1-usage";
 import { establishSession, resetSessionForTest } from "../session";
-import { getUsage } from "./usage";
+import { getUsage, notSized, notSizedText } from "./usage";
 import { APIFailure, type ErrorBody } from "./request";
 
 beforeEach(() => resetSessionForTest());
@@ -49,4 +49,21 @@ it("refuses a storage segment that would name another route, before any request"
 
   expect((await failureOf(getUsage("..", ""))).code).toBe("INVALID_REQUEST");
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+describe("notSized", () => {
+  const refusal = (reason: string) => new APIFailure({ code: "USAGE_FILE_LIMIT", message: "too large", details: { reason, limit_files: 1_000_000, exact: true }, request_id: null }, 422);
+
+  it("says a folder that is not registered is not sized, with the limit", () => {
+    expect(notSized(refusal("not_registered"))).toEqual({ limit: 1_000_000 });
+    expect(notSizedText({ limit: 1_000_000 }, true)).toBe("Not sized: more than 1,000,000 objects. Run an inventory count to size it.");
+    // A read-only server counts nothing: it is not offered.
+    expect(notSizedText({ limit: 1_000_000 }, false)).toBe("Not sized: more than 1,000,000 objects.");
+  });
+
+  it("leaves every other refusal a failure", () => {
+    expect(notSized(refusal("needs_files"))).toBeUndefined();
+    expect(notSized(refusal("figures_not_counted"))).toBeUndefined();
+    expect(notSized(new Error("network"))).toBeUndefined();
+  });
 });

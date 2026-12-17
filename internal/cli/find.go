@@ -18,6 +18,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/pathquery"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
@@ -441,7 +442,7 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			if a.format == formatJSON {
 				return writeJSON(out, result.body)
 			}
-			if err := s.writeGroups(ctx, out, *query.GroupBy, groups); err != nil {
+			if err := s.writeGroups(ctx, out, *query.Filter, *query.GroupBy, groups); err != nil {
 				return err
 			}
 			return s.noteGroupsMeasuredAfter(ctx, *query.Filter, groups)
@@ -538,7 +539,7 @@ type groupRow struct {
 }
 
 // writeGroups prints the groups in the order of group_by, and their notes.
-func (s *session) writeGroups(ctx context.Context, writer io.Writer, keys []string, groups map[string]apiv1.PathGroup) error {
+func (s *session) writeGroups(ctx context.Context, writer io.Writer, filter apiv1.PathFilter, keys []string, groups map[string]apiv1.PathGroup) error {
 	var hasCost bool
 	now := s.app.now()
 	var rows []groupRow
@@ -769,23 +770,66 @@ func (s *session) noteGroupCut(key string, group apiv1.PathGroup) {
 	writeMessage(s.command.ErrOrStderr(), "note", sentence, nil)
 }
 
-// noteGroupUnobserved writes the note of the paths of a key's printed
-// values that were never refreshed: counted in PATHS, and not in FILES or
-// SIZE.
+// noteGroupUnobserved writes the notes of the paths of a key's printed
+// values that add no figure of their own, counted in PATHS: those never
+// refreshed (unobserved_count), not in FILES or SIZE; those of a Bucket
+// with no stored figures whose files no path adds (uncounted_count); and
+// those whose files the registered path above them adds
+// (counted_above_count). The last two say an inventory count stores
+// figures (figuresSource). The notes give no step: the answer alone does
+// not say which command would give such a path figures.
 func (s *session) noteGroupUnobserved(key string, group apiv1.PathGroup) {
-	var unobserved int64
+	var unobserved, uncounted, above int64
 	for _, value := range group.Values {
 		unobserved += value.UnobservedCount
+		uncounted += value.UncountedCount
+		above += value.CountedAboveCount
+	}
+	if s.app.format == formatTSV || s.app.format == formatJSON {
+		return
 	}
 
-	switch unobserved {
-	case 0:
-		return
-	case 1:
-		s.app.note(s.command, key+": 1 path was never refreshed and is not in FILES or SIZE")
-	default:
-		s.app.note(s.command, key+": "+costGroupedDigits(unobserved)+" paths were never refreshed and are not in FILES or SIZE")
+	if unobserved > 0 {
+		sentence := key + ": 1 path was never refreshed and is not in FILES or SIZE"
+		if unobserved > 1 {
+			sentence = key + ": " + costGroupedDigits(unobserved) + " paths were never refreshed and are not in FILES or SIZE"
+		}
+		if listedNothing(group) {
+			sentence = key + ": 1 path was registered after the inventory in use, which lists nothing there, and is not in FILES or SIZE"
+			if unobserved > 1 {
+				sentence = key + ": " + costGroupedDigits(unobserved) + " paths were registered after the inventory in use, which lists nothing there, and are not in FILES or SIZE"
+			}
+		}
+		s.app.note(s.command, sentence)
 	}
+	if uncounted > 0 {
+		sentence := key + ": 1 path has no figures yet and is not in FILES or SIZE"
+		if uncounted > 1 {
+			sentence = key + ": " + costGroupedDigits(uncounted) + " paths have no figures yet and are not in FILES or SIZE"
+		}
+		s.app.note(s.command, sentence+figuresSource)
+	}
+	if above > 0 {
+		sentence := key + ": 1 path has no figures of its own yet; its files are in FILES and SIZE under the registered path above it"
+		if above > 1 {
+			sentence = key + ": " + costGroupedDigits(above) + " paths have no figures of their own yet; their files are in FILES and SIZE under the registered paths above them"
+		}
+		s.app.note(s.command, sentence+figuresSource)
+	}
+}
+
+// figuresSource ends the notes of paths with no figures of their own: it
+// says where figures come from and names no storage, as the answer alone
+// does not say which Bucket a count would take.
+const figuresSource = "; an inventory count stores figures (varve inventory count --help)"
+
+// listedNothing reports whether every storage of group is a Bucket on the
+// partition rule. A path of such a Bucket counted in unobserved_count was
+// registered after the inventory in use, which lists nothing there.
+func listedNothing(group apiv1.PathGroup) bool {
+	return group.Basis == apiv1.PathGroupBasisPartition && !slices.ContainsFunc(group.Storages, func(storage apiv1.PathGroupStorage) bool {
+		return !strings.HasPrefix(string(storage.StorageID), string(extid.Bucket)+"_")
+	})
 }
 
 func groupCountColumn(header, name string, count func(groupRow) int64) column[groupRow] {

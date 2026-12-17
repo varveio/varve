@@ -17,8 +17,10 @@ after the order is settled.
 ## group_figures
 
 Under `record`, every storage uses the `subtree` rule of
-`PathGroup` with its paths' last refreshes, and no inventory is read,
-so `pricing` is null and no value has a known cost. Path counts and
+`PathGroup` with its paths' last refreshes, and no stored figures are
+used, so `pricing` is null and no value has a known cost, and no
+inventory is read. Under `all`, a Filesystem's inventory in use is read
+and a Bucket's is not (`PathGroup`). Path counts and
 `PathGroupValue.attributes` are the same under either word.
 
 ## group_unfiltered_keys
@@ -61,6 +63,10 @@ With `summary` in `include`, `PathQueryResult.summary` is
 the figures of every matching path as one value of `PathGroup` that
 all of them have: its rules, `group_figures` and `group_attributes`
 apply, so each object counts once and each path's attributes once.
+On `partition` it counts every object inside the matching paths,
+a registered path the filter does not match included unless a tag
+condition leaves it out ([*Count everything inside a match
+once*](PathGroup.md#count-everything-inside-a-match-once)).
 `path_count` is `total`. `basis` and `storages` are those of such a
 group, so each storage's `pricing` is beside the cost. Under `group_unfiltered_keys`, a path that
 counts only in the group of its key is left out. A request with

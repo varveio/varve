@@ -117,9 +117,11 @@ func (s *Service) PathLayouts(ctx context.Context, id extid.StorageID, path stri
 // recordedFiles is the files the record counts under path in the listing
 // handle names, at its version, without reading it: the inventory's own
 // count at the root of its listing (the storage's root, or the prefix of a
-// listing of one prefix), or the observation of a registered path read from
-// that version or written into it. It is 0 where the record holds no such
-// count.
+// listing of one prefix), the observation of a registered path read from
+// that version or written into it, or, in a Bucket, the path's own count in
+// the profiles stored from that version: its own, or the child folder that
+// the nearest registered path above it names (StoredFigures.files). It is
+// 0 where the record holds no such count.
 func (s *Service) recordedFiles(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, inventory InventoryRecord, path string) (int64, error) {
 	if handle.InventoryID == nil || CheckInventoryScope(id, handle, path) != nil {
 		return 0, nil
@@ -135,19 +137,40 @@ func (s *Service) recordedFiles(ctx context.Context, id extid.StorageID, handle 
 
 	row, err := s.repository.GetRegisteredPath(ctx, id.Owner(), path)
 	if errors.Is(err, ErrPathRecordNotFound) {
-		return 0, nil
+		return s.storedFiles(ctx, id, handle, path)
 	}
 	if err != nil {
 		return 0, err
 	}
 	observed := row.Observation
 	if observed == nil || observed.Stats == nil {
-		return 0, nil
+		return s.storedFiles(ctx, id, handle, path)
 	}
 	read := observed.Source == ObservationSourceInventory && observed.InventoryID != nil &&
 		InventoryVersion{InventoryID: *observed.InventoryID, ManifestSHA256: observed.Run} == version
 	if read || observed.WrittenInto != nil && *observed.WrittenInto == version {
 		return observed.Stats.Count, nil
+	}
+	return s.storedFiles(ctx, id, handle, path)
+}
+
+// storedFiles is path's own count of files in the profiles stored from the
+// inventory handle names at its manifest, 0 where they hold none or the
+// record's inventory in use is another one now.
+func (s *Service) storedFiles(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (int64, error) {
+	reader, ok := s.repository.(StoredFiguresReader)
+	if id.Type != extid.Bucket || !ok {
+		return 0, nil
+	}
+	figures, err := reader.StoredFigures(ctx, id, path, false)
+	if err != nil {
+		return 0, err
+	}
+	if !figures.of(handle) {
+		return 0, nil
+	}
+	if files, exact := figures.files(id, path); exact && files != nil {
+		return *files, nil
 	}
 	return 0, nil
 }

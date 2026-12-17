@@ -293,6 +293,9 @@ type PathQueryResult struct {
 	GroupMembers []GroupMember
 	// GroupOnly maps a member offset to the sole group it can contribute to.
 	GroupOnly map[int]string
+	// GroupUnfilteredKeys are the keys whose groups count a set of members
+	// of their own (PathQuery.GroupUnfilteredKeys), nil without.
+	GroupUnfilteredKeys []string
 	// InventoryInUse are the storages of GroupMembers that have an
 	// inventory in use.
 	InventoryInUse map[extid.StorageID]GroupInventory

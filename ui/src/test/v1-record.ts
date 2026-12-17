@@ -142,6 +142,8 @@ function groupOf(paths: Path[], key: string, sort: PathQuery["group_sort"], limi
     cost_unknown_count: members.length,
     last_modified_at: null,
     unobserved_count: members.filter((member) => !member.observation).length,
+    uncounted_count: 0,
+    counted_above_count: 0,
     truncated_count: 0,
     oldest_observed_at: null,
     newest_observed_at: null,

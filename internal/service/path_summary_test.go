@@ -130,3 +130,24 @@ func TestBucketLayoutsStopsAtTheRowLimit(t *testing.T) {
 		t.Fatalf("summary past the limit = %v, want LAYOUTS_ROW_LIMIT with entries_read %d and limit_rows %d", err, under, under-1)
 	}
 }
+
+// TestBucketFiles counts the keys under a prefix from where they lie.
+func TestBucketFiles(t *testing.T) {
+	dataset := swathFixture(t, s3Fixture)
+	handle := fixtureHandle(t, dataset)
+	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}
+	source := newListingSource(staticHandleReader{handle: handle})
+	t.Cleanup(func() { _ = source.Close() })
+
+	const prefix = "bulk/"
+	var under int64
+	for _, key := range swathFixtureKeys(t, dataset) {
+		if strings.HasPrefix(key, prefix) {
+			under++
+		}
+	}
+	files, err := source.BucketFiles(t.Context(), bucket, testBucketStorageID(), handle, prefix)
+	if err != nil || files == nil || *files != under {
+		t.Fatalf("BucketFiles = %v, %v, want %d", files, err, under)
+	}
+}

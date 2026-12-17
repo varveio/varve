@@ -19,14 +19,20 @@ import (
 // needs neither Parts nor PanelPath. Filter keeps the files every figure
 // counts but for the facts of the listing; Resolution is the unit of the
 // timeline.
+//
+// OtherOrder says the children are asked in another order than by size,
+// which a list of the largest by size does not answer. AllChildren asks
+// for every child, which such a list answers only where it is whole.
 type UsageQuery struct {
-	Depth      int
-	Largest    bool
-	Parts      usage.Parts
-	PanelPath  bool
-	AnyPart    bool
-	Filter     usage.Filter
-	Resolution usage.Resolution
+	OtherOrder  bool
+	AllChildren bool
+	Depth       int
+	Largest     bool
+	Parts       usage.Parts
+	PanelPath   bool
+	AnyPart     bool
+	Filter      usage.Filter
+	Resolution  usage.Resolution
 }
 
 // panels reports whether the query reads more than the base figures: a

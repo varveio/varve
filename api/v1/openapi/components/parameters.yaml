@@ -60,6 +60,22 @@ UsageSortParam:
   schema:
     $ref: 'schemas/UsageSort.yaml'
   example: size
+UsageAllChildrenParam:
+  name: all_children
+  in: query
+  description: >-
+    `true` asks `children` to list every folder or key prefix directly
+    inside the path. An answer from stored figures lists 256 at most
+    (`children_left_out`); where it would leave some out, the listing
+    is read instead, as where the stored figures do not answer, within
+    the rows a request reads (*Stored figures* in spec/api/getUsage.md).
+    Above them, the answer from stored figures is given, with
+    `children_left_out`. An answer read from the listing lists every one
+    whatever this says.
+  schema:
+    type: boolean
+    default: false
+  example: true
 UsageViewParam:
   name: view
   in: query

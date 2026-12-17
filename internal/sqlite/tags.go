@@ -31,7 +31,13 @@ func (store *Store) ListUsageRegistrations(ctx context.Context, id extid.Storage
 	if err != nil {
 		return nil, err
 	}
+	return usageRegistrations(ctx, queries, storagePK, prefix)
+}
 
+// usageRegistrations reads, through queries, the registered paths of a
+// storage whose bytes begin with prefix, with their descriptions and
+// direct tags.
+func usageRegistrations(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, prefix string) ([]storage.Registration, error) {
 	paths, tags, err := usageRows(ctx, queries, storagePK, prefix)
 	if err != nil {
 		return nil, err

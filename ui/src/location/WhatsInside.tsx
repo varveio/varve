@@ -1,11 +1,12 @@
 import type { UseQueryResult } from "@tanstack/react-query";
+import { useCanWrite } from "../app/access";
 import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import type { components } from "../api/v1.gen";
 import { vocabulary } from "../api/vocabulary.gen";
 import { APIFailure, get, route } from "../api/v1/request";
 import { AppError } from "../app/App";
-import type { PathUsage } from "../api/v1/usage";
+import { notSized, notSizedText, type PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
 import { CommandStrip } from "../components/CommandLine";
 import { pathSelector } from "../components/PathRowParts";
@@ -95,6 +96,7 @@ export function WhatsInside({ kind, offered, patterns, relativePath, resource, r
   /** usage is the path's usage read (pageQuery). */
   usage: UseQueryResult<PathUsage>;
 }) {
+  const canWrite = useCanWrite();
   const onDisk = kind === "filesystem";
   // An answer without its figures is no answer.
   const counted = usage.data?.subtree ? usage.data : undefined;
@@ -156,6 +158,8 @@ export function WhatsInside({ kind, offered, patterns, relativePath, resource, r
       </p>
       <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />
     </>;
+  } else if (failed && notSized(failed)) {
+    body = <p className="inside-lead">{notSizedText(notSized(failed)!, canWrite)}</p>;
   } else if (failed) {
     body = <AppError error={failed} />;
   } else if (rootSize === "pending") {

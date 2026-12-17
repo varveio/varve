@@ -21,10 +21,11 @@ import (
 // (storage.PathRead.Settle) and each registered path above it
 // (storage.InventoryVersionUpdate.SettleAncestors), all as from the
 // inventory at the new manifest; carries every other figure of the
-// replaced version to the new one (carryFiguresForward); and sets the new
-// manifest, coverage, with the unread entries that alone truncate it, and
-// totals on the inventory and the new manifest, with its publication
-// time, on its handle. A refusal writes nothing. The result is the read's
+// replaced version to the new one (carryFiguresForward); clears the
+// stored figures the new version may have changed (clearVersionFigures);
+// and sets the new manifest, coverage, with the unread entries that alone
+// truncate it, and totals on the inventory and the new manifest, with its
+// publication time, on its handle. A refusal writes nothing. The result is the read's
 // settlement, a live read's; the paths above it are not counted.
 func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.StorageID, update storage.InventoryVersionUpdate) (storage.PathRefreshResult, error) {
 	if update.Read.StorageID != id {
@@ -75,6 +76,9 @@ func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.Storag
 		return storage.PathRefreshResult{}, err
 	}
 	if err := carryFiguresForward(ctx, queries, storagePK, update); err != nil {
+		return storage.PathRefreshResult{}, err
+	}
+	if err := clearVersionFigures(ctx, queries, storagePK, update); err != nil {
 		return storage.PathRefreshResult{}, err
 	}
 	if err := writeInventoryVersion(ctx, queries, storagePK, update); err != nil {

@@ -59,10 +59,30 @@ export const usageQuery = (storageID: string, path: string) => queryOptions({
   staleTime: 0,
 });
 
+/** NotSized is a path a request does not size: the most objects it sizes one by one. */
+export type NotSized = { limit: number };
+
 /**
- * usageLimited is `error` when it is a refusal of a usage read that would hold more folders than a
- * request holds (`USAGE_FILE_LIMIT`), for any reason: its message says why and what answers it.
- * Another read of the same path is refused the same way until the record changes.
+ * notSized says when `error` is the refusal of a path that is not sized: it holds more objects than
+ * a request sizes one by one and is not registered (`USAGE_FILE_LIMIT`, reason `not_registered`).
+ * Registering it and an inventory count size it. It is undefined for any other answer.
+ */
+export function notSized(error: unknown): NotSized | undefined {
+  if (!(error instanceof APIFailure) || error.code !== "USAGE_FILE_LIMIT" || error.body.details?.reason !== "not_registered") return undefined;
+  const limit = error.body.details?.limit_files;
+  return typeof limit === "number" ? { limit } : undefined;
+}
+
+/** notSizedText says a path is not sized and, where the server writes, how to size it. */
+export function notSizedText({ limit }: NotSized, writes: boolean) {
+  const why = `more than ${limit.toLocaleString()} objects`;
+  return writes ? `Not sized: ${why}. Run an inventory count to size it.` : `Not sized: ${why}.`;
+}
+
+/**
+ * usageLimited is `error` when it is a refusal of a usage read of a path that holds more objects
+ * than a request reads one by one (`USAGE_FILE_LIMIT`), for any reason: its message says why and
+ * what answers it. Another read of the same path is refused the same way until the record changes.
  */
 export function usageLimited(error: unknown): APIFailure | undefined {
   return error instanceof APIFailure && error.code === "USAGE_FILE_LIMIT" ? error : undefined;

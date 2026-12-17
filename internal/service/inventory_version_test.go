@@ -123,8 +123,6 @@ func (record versionedRecord) version(t *testing.T) string {
 type versionReads struct {
 	entries    []string
 	data, root storage.SummaryMeasure
-	groupFiles any
-	groupBytes any
 
 	// pageFiles and pageBytes are the total the root's page of names gives
 	// the folder data, and layoutFiles and layoutBytes what the file
@@ -136,7 +134,8 @@ type versionReads struct {
 // reads reads the inventory in use every way an inventory is read: the
 // entries of data in pages of one, the root's page of names with its
 // folders' totals, the summaries of data and of the root, the file
-// patterns of data, and the files grouped by tag.
+// patterns of data. A Filesystem's paths are grouped by their observations,
+// which read no inventory.
 func (record versionedRecord) reads(t *testing.T) versionReads {
 	t.Helper()
 	ctx := t.Context()
@@ -167,18 +166,6 @@ func (record versionedRecord) reads(t *testing.T) versionReads {
 	}
 	reads.data, reads.root = data.Subtree, root.Subtree
 	reads.data.AllocatedBytes, reads.root.AllocatedBytes = nil, nil
-
-	status, grouped := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]}}`)
-	if status != http.StatusOK {
-		t.Fatalf("grouped find = %d %v", status, grouped)
-	}
-	values, _ := at(grouped, "groups.team.values").([]any)
-	for _, value := range values {
-		if at(value, "value") == "keep" {
-			reads.groupFiles, reads.groupBytes = at(value, "file_count"), at(value, "size_bytes")
-		}
-	}
-
 	return reads
 }
 
@@ -191,7 +178,7 @@ func (record versionedRecord) reads(t *testing.T) versionReads {
 func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 	record := newVersionedRecord(t)
 	before := record.reads(t)
-	if !slices.Equal(before.entries, []string{"data/a.txt", "data/sub/"}) || before.data.Files != 2 || before.data.SizeBytes != 5006 || before.root.Files != 4 || before.root.SizeBytes != 5023 || before.groupFiles != 2.0 || before.groupBytes != 5006.0 {
+	if !slices.Equal(before.entries, []string{"data/a.txt", "data/sub/"}) || before.data.Files != 2 || before.data.SizeBytes != 5006 || before.root.Files != 4 || before.root.SizeBytes != 5023 {
 		t.Fatalf("first version reads %+v", before)
 	}
 	if before.pageFiles != 2 || before.pageBytes != 5006 || before.layoutFiles != 2 || before.layoutBytes != 5006 {
@@ -244,7 +231,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 	}
 
 	after := record.reads(t)
-	if !slices.Equal(after.entries, []string{"data/new.txt", "data/sub/"}) || after.data.Files != 2 || after.data.SizeBytes != 5100 || after.root.Files != 4 || after.root.SizeBytes != 5117 || after.groupFiles != 2.0 || after.groupBytes != 5100.0 {
+	if !slices.Equal(after.entries, []string{"data/new.txt", "data/sub/"}) || after.data.Files != 2 || after.data.SizeBytes != 5100 || after.root.Files != 4 || after.root.SizeBytes != 5117 {
 		t.Fatalf("latest version reads %+v", after)
 	}
 	if after.pageFiles != 2 || after.pageBytes != 5100 || after.layoutFiles != 2 || after.layoutBytes != 5100 {

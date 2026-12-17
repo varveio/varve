@@ -62,7 +62,7 @@ func composeReadOnly(store *sqlite.Store, home Home, version string) composition
 
 // readOnlyUsage bounds the usage reports a read-only server reads, and the
 // levels it sorts by anything but name, which anyone who can reach it may
-// ask (storage.UsageLimits): Rows the rows a sort reads, and Folders the
+// ask (storage.UsageLimits): Rows the rows of both, and Folders the
 // folders a report holds and the entries a sort holds (composeReadOnly).
 // It reads inventories for two requests at once, and 16 more wait at most
 // 15 seconds for a turn (*What it bounds* in

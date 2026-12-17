@@ -6,8 +6,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,7 +18,6 @@ import (
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
-	"github.com/varveio/varve/internal/usage"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -184,6 +181,38 @@ func TestGroupKeepsMissingFactsFromAnotherName(t *testing.T) {
 	}
 }
 
+// A file with several names and no space on disk recorded for one of
+// them counts as one unmeasured entry: a link of a file whose names have
+// no space on disk, under the registered path that owns it alone, and a
+// regular file whose other name has its space on disk.
+func TestGroupCountsAnUnmeasuredLinkOnce(t *testing.T) {
+	device := uint64(7)
+	link := func(key string) listing.Entry {
+		entry := measuredEntry(key, 0, &device, 2, 9, false)
+		entry.Kind, entry.AllocatedBytes = listing.KindSymlink, nil
+		return entry
+	}
+	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
+	selection := storage.GroupInventory{Paths: []string{"a", "b"}, Matches: []string{"a", "b"}}
+	own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: []listing.Entry{link("a/link1"), link("b/link2")}}, nil, "", nil, 0, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if own["a"].UnmeasuredEntries != 1 || own["b"].UnmeasuredEntries != 0 {
+		t.Errorf("unmeasured entries: a %d, b %d; want the link once, under a", own["a"].UnmeasuredEntries, own["b"].UnmeasuredEntries)
+	}
+
+	first := measuredEntry("d/a", 4096, &device, 2, 9, false)
+	second := measuredEntry("d/z", 4096, &device, 2, 9, false)
+	first.Size, second.Size = new(int64(4)), new(int64(4))
+	second.AllocatedBytes = nil
+	got := groupLinkFigure(t, first, second)
+	if got.Files != 1 || got.UnmeasuredEntries != 1 || got.KnownAllocatedBytes != 0 {
+		t.Errorf("group: files %d, unmeasured %d, known space on disk %d; want one file whose space on disk is not known",
+			got.Files, got.UnmeasuredEntries, got.KnownAllocatedBytes)
+	}
+}
+
 func groupLinkFigure(t *testing.T, entries ...listing.Entry) *storage.GroupOwn {
 	t.Helper()
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
@@ -207,57 +236,6 @@ func TestGroupedQueryReportsMultiNameLimit(t *testing.T) {
 		failure["message"] != "the listing is readable, but this read reached its limit on files with several names" {
 		t.Fatalf("grouped query = %d %v", status, body)
 	}
-}
-
-func TestUsageRoutesReportMultiNameLimit(t *testing.T) {
-	record, id, inventory, root := multiNameLimitFixture(t)
-	previous := usage.MaxLinkedFiles
-	usage.MaxLinkedFiles = 1
-	t.Cleanup(func() { usage.MaxLinkedFiles = previous })
-
-	wired := wiredRecord{handler: NewAPIHandler(record.backend)}
-	for _, target := range []string{
-		"/api/v1/storage/" + id + "/usage",
-		"/api/v1/machines/-/usage?path=" + url.QueryEscape(root),
-	} {
-		status, body := wired.call(t, http.MethodGet, target, "")
-		failure, _ := body["error"].(map[string]any)
-		details, _ := failure["details"].(map[string]any)
-		if status != http.StatusConflict || failure["code"] != "INVENTORY_NOT_USABLE" ||
-			details["reason"] != "multi_name_limit" || details["storage_id"] != id ||
-			details["inventory_id"] != inventory ||
-			failure["message"] != "the listing is readable, but this read reached its limit on files with several names" {
-			t.Errorf("GET %s = %d %v, want 409 INVENTORY_NOT_USABLE with the multi-name limit message and input details", target, status, body)
-		}
-	}
-}
-
-func multiNameLimitFixture(t *testing.T) (*v1Record, string, string, string) {
-	t.Helper()
-
-	record := openV1Record(t)
-	id, root := record.inventoryFilesystemID(t)
-	writeMachineFiles(t, root, map[string]int{"h/a": 4, "h/b": 6, "note": 1})
-	for _, name := range []string{"a", "b"} {
-		if err := os.Link(filepath.Join(root, "h", name), filepath.Join(root, "h", name+"-copy")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Mkdir(filepath.Join(root, "empty"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := record.register(t.Context(), id.String(), apiv1.CreatePathRequest{Path: "empty", Refresh: new(false)}); err != nil {
-		t.Fatal(err)
-	}
-	inventory := record.listInventory(t, id.String())
-	if inventory.Status != apiv1.InventoryStatusCompleted || !inventory.InUse {
-		t.Fatalf("inventory = %+v, want completed and in use", inventory)
-	}
-
-	previous := maxLinkedFiles
-	maxLinkedFiles = 1
-	t.Cleanup(func() { maxLinkedFiles = previous })
-	return record, id.String(), inventory.ID, root
 }
 
 // TestGroupRanksByKnownSpaceOnDisk ranks an inventory-backed Filesystem

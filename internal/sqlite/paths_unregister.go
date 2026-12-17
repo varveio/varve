@@ -17,8 +17,9 @@ import (
 // transaction: the storage is resolved, the path read and the refusals
 // checked on the snapshot the delete then applies to. The path's tags and
 // attributes go with its row by the schema's cascade; no other row is
-// touched. A storage that is not recorded, or whose slug no longer is the
-// one named, is storage.ErrStorageNotFound; the root is
+// touched but for the own figures of the nearest registered path above it
+// (clearNearestOwnFigures). A storage that is not recorded, or whose slug
+// no longer is the one named, is storage.ErrStorageNotFound; the root is
 // storage.ErrPathIsRoot; a path with no row is storage.ErrPathRecordNotFound;
 // a path with a description, tags or attributes, unless force, is
 // storage.ErrPathHasMetadata, returned with the path's state. answer is
@@ -60,6 +61,9 @@ func (store *Store) UnregisterPath(ctx context.Context, named storage.NamedStora
 	}
 	if deleted != 1 {
 		return storage.MetadataState{}, fmt.Errorf("sqlite: unregistering a path deleted %d rows", deleted)
+	}
+	if err := clearNearestOwnFigures(ctx, queries, storagePK, path); err != nil {
+		return storage.MetadataState{}, err
 	}
 
 	if err := tx.Commit(); err != nil {

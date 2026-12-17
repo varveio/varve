@@ -17,9 +17,10 @@ properties:
       already registered and the request did not explicitly say
       `refresh: true`, the path is the storage's root, the inventory
       in use has something at the already registered path and its
-      stored `observed_at` is later than that listing's end, or the
-      inventory supplied no observation and a live read was not
-      allowed. `failed`: a read was
+      stored `observed_at` is later than that listing's end, the
+      path is in a Bucket that the record counts more than
+      1,000,000 files under (`registerPath`), or the inventory
+      supplied no observation and a live read was not allowed. `failed`: a read was
       tried and gave no observation, so `registration.observation`
       is null: the storage could not be reached, the provider
       refused, the lister does not read the storage
@@ -29,6 +30,14 @@ properties:
       path. `Storage.live_listing` has the row for each case (*The
       first observation of a path being registered*).
     enum: [succeeded, skipped, failed]
+  reason:
+    type: string
+    enum: [file_limit]
+    description: >-
+      Given only with `skipped`, and only for this case: `file_limit`,
+      the path is in a Bucket that the record counts more than 1,000,000
+      files under, so no read measured it; an inventory count
+      (`buildFigures`) does.
   source:
     oneOf:
       - $ref: 'Source.yaml'

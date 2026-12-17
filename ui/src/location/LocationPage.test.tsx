@@ -695,7 +695,7 @@ function openKey(relativePath: string, usageOf: (path: string) => unknown, under
 
 const nothingAt = { ...atlasUsage, kind: null, entry: null, children: [], registered: [], subtree: { ...atlasUsage.subtree, file_count: 0, size_bytes: 0 } };
 
-it("shows a path registered after the inventory, which lists nothing there, as empty, with no error", async () => {
+it("shows a path registered after the inventory, which lists nothing there, as empty, with show's cost statement and no error", async () => {
   // The refusal is what `varve serve` answers for a listing of a path its inventory does not have.
   const path = "projects/new/";
   const registered = { ...archiveRoot, path, registered_at: "2026-11-25T09:00:00.000000000Z", observation: null };
@@ -704,7 +704,12 @@ it("shows a path registered after the inventory, which lists nothing there, as e
     answers: { [`/api/v1/storage/${archive.id}/entries`]: new Failure(400, "INVALID_PATH", "selected path does not exist", { path, reason: "not_in_inventory" }) },
   });
 
+  const cost = await screen.findByRole("note", { name: "Cost" });
+  expect(within(cost).getByText("Cost not known: the inventory as of 24 Nov 2026, 03:10 UTC lists nothing here, and the path was registered after it.")).toBeTruthy();
+  expect(screen.getByLabelText("Path facts").textContent).not.toMatch(/\$/);
+
   expect(await screen.findByRole("heading", { name: "No files at this level" })).toBeTruthy();
+  expect(within(cost).queryByRole("button")).toBeNull();
   expect(screen.queryByText("The listing could not be read.")).toBeNull();
   expect(screen.queryByText(/selected path does not exist/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
@@ -743,9 +748,9 @@ it("opens a folder addressed without its closing slash as the folder the server 
 });
 
 it("opens a folder addressed without its closing slash as the folder a refusal names, so that no write is offered for the bare key", async () => {
-  // The folder holds more folders than a read holds: the usage read refuses, naming the folder it was asked of.
-  const manyFolders = new Failure(422, "USAGE_FILE_LIMIT", "too many folders", { storage_id: archive.id, path: "atlas/", reason: "many_folders", limit_folders: 300000 });
-  const { router } = openKey("atlas", (path) => path === "atlas" || path === "atlas/" ? manyFolders : nothingAt);
+  // The folder is not registered and too large to size: the usage read refuses, naming the folder it was asked of.
+  const notSized = new Failure(422, "USAGE_FILE_LIMIT", "not sized", { storage_id: archive.id, path: "atlas/", reason: "not_registered", file_count: 2345678, exact: true, limit_files: 1000000 });
+  const { router } = openKey("atlas", (path) => path === "atlas" || path === "atlas/" ? notSized : nothingAt);
 
   await waitFor(() => expect(router.state.location.href).toBe("/s/archive/atlas/"));
   expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();

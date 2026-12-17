@@ -132,6 +132,23 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 			text.steps = []step{{"to keep what can be read, as a lower bound", "leave out --require-full"}}
 		}
 		return text
+	case apierr.CodeUsageFileLimit:
+		switch details.text("reason") {
+		case "not_registered", "figures_not_counted", "needs_files":
+			return s.describeUsageFileLimit(ctx, details)
+		}
+		// A reason the command does not know is told in the server's words.
+		return message
+	case apierr.CodeInventoryConflict:
+		// A count refused because the inventory in use or the registered
+		// paths changed as it read stored nothing: a count now reads
+		// what they are now.
+		reason := details.text("reason")
+		if s.command.CommandPath() == programName+" inventory count" && (reason == "registrations" || reason == "inventory") && !s.serverReadOnly(ctx) {
+			storage := s.storageLabel(ctx, details.text("storage_id"))
+			message.steps = []step{{"to count again", commandLine(programName+" inventory count", storage)}}
+		}
+		return message
 	case apierr.CodeCanceled:
 		return failureText{sentence: "canceled"}
 	case apierr.CodeInternal:
@@ -149,6 +166,57 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	default:
 		return message
 	}
+}
+
+// describeUsageFileLimit is USAGE_FILE_LIMIT for people: why the stored
+// figures of a path above the limit do not answer, and what does
+// (api/v1/spec/cli/errors-inventories.md, *The usage file limit
+// sentence*).
+func (s *session) describeUsageFileLimit(ctx context.Context, details failureDetails) failureText {
+	target := printableTarget(s.pathTarget(ctx, details))
+	limit := FormatCount(details.count("limit_files"))
+	storage := strings.TrimSuffix(s.addressIn(ctx, details, ""), ":")
+	count := commandLine(programName+" inventory count", storage)
+	// A read-only server counts nothing, so no step counts through one.
+	writes := !s.serverReadOnly(ctx)
+	if details.text("reason") == "not_registered" {
+		text := failureText{sentence: target + " is not sized: it holds more than " + limit + " objects, and it is not registered"}
+		if writes {
+			text.steps = []step{{"to size it", commandLine(programName+" register", s.pathTarget(ctx, details))}}
+		}
+		return text
+	}
+	if details.text("reason") == "figures_not_counted" {
+		text := failureText{sentence: target + " holds more than " + limit + " files, and its stored figures are not counted for the inventory in use and the paths registered now"}
+		if writes {
+			text.steps = []step{{"to count them", count}}
+		}
+		return text
+	}
+	text := failureText{sentence: target + " holds more than " + limit + " files, and its stored figures do not answer this: a filter, a deeper tree and the largest items need each file"}
+	switch {
+	case !s.duAsksForFiles():
+		// A plain du was refused: its stored figures list fewer
+		// folders than there are, which a count replaces.
+		if writes {
+			text.steps = []step{{"to count them again", count}}
+		}
+	default:
+		text.steps = []step{{"to see what its stored figures hold", commandLine(programName+" du", s.pathTarget(ctx, details))}}
+	}
+	return text
+}
+
+// duAsksForFiles reports whether the command asks getUsage for what only
+// each file answers, so that a plain `varve du TARGET` asks for less: any
+// command but du, or du with a filter, a depth above 1 or an order.
+func (s *session) duAsksForFiles() bool {
+	if commandName(s.command) != "du" {
+		return true
+	}
+	flags := s.command.Flags()
+	depth, _ := flags.GetString("depth")
+	return flags.Changed("query") || flags.Changed("tag") || flags.Changed("sort") || depth != "" && depth != "0" && depth != "1"
 }
 
 // failureDetails reads an error's details by name.

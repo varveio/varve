@@ -28,7 +28,9 @@ When the inventory lists nothing for it, the path adds a real 0 unless the inven
 | Grouped path for which the partition inventory has no figure | Contribution to its value |
 |---|---|
 | The path was measured after the inventory. | It adds nothing and counts in `truncated_count`. Its value prints `—` when no other path adds and `≥` before its figures when one does. |
-| The path was registered after the inventory, was never refreshed, and the inventory lists nothing for it. | It adds nothing and counts in `unobserved_count`, with the [never-refreshed note](#report-never-refreshed-paths-in-a-group). |
+| The path was registered, or relinked, after the inventory, was never refreshed, and the inventory lists nothing for it. | It adds nothing and counts in `unobserved_count`, with the [never-refreshed note](#report-never-refreshed-paths-in-a-group). |
+| No inventory count stored the storage's figures for the inventory in use and the paths registered now. | No path of the storage adds; each counts in `uncounted_count`, with the [note](#report-never-refreshed-paths-in-a-group). |
+| The path has no stored figures of its own while the storage's are counted. | It adds nothing; its files count under the nearest registered path above it that has figures. Where that path adds in the answer, it counts in `counted_above_count`, and otherwise in `uncounted_count`, each with its [note](#report-never-refreshed-paths-in-a-group). |
 
 A grouped value to which no path adds a measurement [has no figure](../output-coverage.md#figures-nothing-measured).
 One example is a value whose only path is in a subtree storage and was registered with `--no-refresh`.
@@ -44,13 +46,21 @@ A value whose paths were measured and hold nothing prints its real 0 and `0 B`.
 
 ## Report never-refreshed paths in a group
 
-For each key, sum `unobserved_count` over the values printed. With `table` and `wide`, print one note on standard error for each key with a positive sum.
-It distinguishes a missing measurement from a measured value that holds nothing.
-Print it after the overlap note and before the `mixed` basis note.
+For each key, sum `unobserved_count`, `uncounted_count` and `counted_above_count` over the values printed. With `table` and `wide`, print one note on standard error for each of the three with a positive sum, in that order.
+They distinguish a missing measurement from a measured value that holds nothing, and say where the files of such paths are.
+Print them after the overlap note and before the `mixed` basis note.
+The notes give no step: the answer does not say which command would give such a path figures.
+The notes of `uncounted_count` and `counted_above_count` end by saying where figures come from, on every server.
+`find` asks nothing more to write them.
 
-Write the sum N as a count in
-`note: KEY: N paths were never refreshed and are not in FILES or SIZE`.
-For one path, print `note: KEY: 1 path was never refreshed and is not in FILES or SIZE`.
+| Sum | Note, for N paths | For one path |
+|---|---|---|
+| `unobserved_count` | `note: KEY: N paths were never refreshed and are not in FILES or SIZE` | `1 path was never refreshed and is not` |
+| `unobserved_count`, in place of the note above where every storage of the group is a Bucket on the `partition` rule | `note: KEY: N paths were registered after the inventory in use, which lists nothing there, and are not in FILES or SIZE` | `1 path was registered after the inventory in use, which lists nothing there, and is not` |
+| `uncounted_count` | `note: KEY: N paths have no figures yet and are not in FILES or SIZE; an inventory count stores figures (varve inventory count --help)` | `1 path has no figures yet and is not` |
+| `counted_above_count` | `note: KEY: N paths have no figures of their own yet; their files are in FILES and SIZE under the registered paths above them; an inventory count stores figures (varve inventory count --help)` | `1 path has no figures of its own yet; its files are in FILES and SIZE under the registered path above it` |
+
+Write N as a count.
 
 In wide output, UNREFRESHED gives the count for each value.
 With `tsv` and JSON, omit the note. The answer carries `unobserved_count`.

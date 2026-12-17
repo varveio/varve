@@ -342,7 +342,7 @@ Steps:
 - For `ls`, `du` or `summary` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).
 - Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).
 - For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-named-inventory-step).
-- for `du`, `summary` or a grouped `find` with reason `multi_name_limit`, print no step: the listing is readable
+- for `du` or `summary` with reason `multi_name_limit`, print no step: the listing is readable
 - For the inventory in use with reason `index_limit`: `to use none: varve storage edit SLUG --no-inventory`
 - For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`
 - For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`
@@ -363,6 +363,11 @@ Steps:
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
 Sentence: the message
+
+Steps:
+
+- For `inventory count` refused with the reason `registrations` or `inventory`, which stored nothing: `to count again: varve inventory count STORAGE`, STORAGE the storage slug
+- On a read-only server, which counts nothing, no step
 
 ## [STORAGE_NOT_LISTABLE](../../api/v1/cli/errors/STORAGE_NOT_LISTABLE.yaml)
 
@@ -413,11 +418,15 @@ Steps:
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: For `many_folders`, say that the target has more folders than a read holds. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-folder-limit-sentence).
+Sentence: Say that the target holds more files than a request reads, and why its stored figures do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-usage-file-limit-sentence).
 
 Steps:
 
+- For `figures_not_counted`: `to count them: varve inventory count STORAGE`, STORAGE the storage slug
+- For `needs_files`: `to see what its stored figures hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory count STORAGE` instead
+- For `not_registered`: `to size it: varve register TARGET`, TARGET the path the refusal names (`details.path`): its registration stores its figures
 - For `many_folders`, the steps that answer, in this order: one level, `varve du TARGET --depth 1`, where `du` asked for more than its table of one level and that table answers; the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and else the totals alone, `varve du TARGET --depth 0`. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-folder-limit-sentence)
+- On a read-only server, which counts nothing, no step that runs varve inventory count
 - For a `reason` the command does not know, the server's message and no step
 
 ## [SORT_ROW_LIMIT](../../api/v1/cli/errors/SORT_ROW_LIMIT.yaml)
@@ -429,12 +438,13 @@ Sentence: Say that TARGET has too many entries to sort by anything but name, or 
 Steps:
 
 - `to list it by name: varve ls TARGET`, TARGET as it was typed
+- For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to count its stored figures: varve inventory count STORAGE` where its stored figures are not counted and the server writes
 
 ## [CANCELED](../../api/v1/cli/errors/CANCELED.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: `canceled`
+Sentence: `canceled`, or, where the command's own time limit ended the call, what stopped and at which limit. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-time-limit-sentence).
 
 ## [INTERNAL](../../api/v1/cli/errors/INTERNAL.yaml)
 

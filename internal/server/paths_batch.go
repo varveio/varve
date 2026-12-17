@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -152,7 +153,7 @@ func batchItemResult(storageParam string, id extid.StorageID, path string, outco
 	if err != nil {
 		return apiv1.PathBatchItemResult{}, err
 	}
-	if observed.observation != nil || observed.err != nil {
+	if observed.observation != nil || observed.err != nil && !errors.Is(observed.err, storage.ErrLeftUnmeasured) {
 		registered.Observation = observed.observation
 	}
 	item.Result = &apiv1.PathWriteResult{

@@ -93,8 +93,9 @@ excluding older versions, requests, egress, and discounts
 You can attach a free-text description and any `key=value` tags you want
 (`owner`, `team`, `project`, `retention`, and so on) to any folder or bucket
 prefix. Here `phase3/` gets a description and `owner=me` in your local record,
-then `find --group-by` totals the bucket by `owner`. Nothing is written to the
-bucket.
+`inventory count` stores the bucket's figures for its registered paths, and
+`find --group-by` totals the bucket by `owner` from them. Nothing is written to
+the bucket.
 
 <!-- The output shown is from the real bucket, read on 2026-12-03; TestExamples runs these commands against a stand-in for it. -->
 <!-- example: continue -->
@@ -105,6 +106,10 @@ Registered 1000genomes:phase3/ (280,114 files, 235.6 TiB, from inventory inv_dc8
 
 $ varve tag 1000genomes:phase3/ owner=me
 Updated 1000genomes:phase3/
+…
+
+$ varve inventory count 1000genomes
+Counted 477,714 objects into 2 registered paths of 1000genomes from inv_dc8imb8t7bg2btqjtgkg in …
 …
 
 $ varve find 1000genomes: --group-by owner
