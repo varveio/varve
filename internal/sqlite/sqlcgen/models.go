@@ -159,6 +159,15 @@ type PathAttribute struct {
 	ValueJson string `db:"value_json"`
 }
 
+type PathLayoutRule struct {
+	StoragePk      int64  `db:"storage_pk"`
+	Path           string `db:"path"`
+	RulesFormat    int64  `db:"rules_format"`
+	Rules          []byte `db:"rules"`
+	InventoryID    []byte `db:"inventory_id"`
+	ManifestSha256 string `db:"manifest_sha256"`
+}
+
 type PathOwnClass struct {
 	StoragePk        int64  `db:"storage_pk"`
 	Path             string `db:"path"`
@@ -180,6 +189,7 @@ type PathProfile struct {
 	ProfileVersion int64  `db:"profile_version"`
 	Producer       string `db:"producer"`
 	Profile        []byte `db:"profile"`
+	Layouts        []byte `db:"layouts"`
 }
 
 type PathTag struct {

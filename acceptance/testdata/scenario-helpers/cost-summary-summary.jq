@@ -11,12 +11,13 @@
 # decide. `uncovered_branches` is each folder the rows say little of: its
 # name, what it holds, the bytes of it that the rows hold, and the bytes
 # of it that no row holds.
-# A field is its whole profile: its place, key and kind; its two ends and
-# whether every number between them was seen; how many values, counted or
-# past counting; the earlier field it is spelled as; the short codes; the
-# width and whether it reads as a time; and the values that the most files
-# have, each with its files. A member that is missing stops the scenario
-# here, and so does one the contract does not have.
+# A field is its whole profile: its place, key and kind; its two ends,
+# whether every number between them was seen and how many were not; how
+# many values, counted or past counting; the earlier field it is spelled
+# as; the short codes; the width and whether it reads as a time; and the
+# values that the most files have, each with its files. A member that is
+# missing stops the scenario here, and so does one the contract does not
+# have.
 def need($names):
   . as $it
   | if type != "object" then error("expected an object, got \(tojson)") else . end
@@ -30,9 +31,9 @@ def group:
   if type == "number" and . == floor and . >= 1 and . <= 15 then . else error("the group \(tojson) is not a whole number from 1 to 15") end;
 def field:
   need(["placeholder", "name", "type", "min", "max", "values", "same_as_field", "distinct",
-        "distinct_more_than", "range_status", "fixed_width", "calendar_timestamp", "top_values"])
+        "distinct_more_than", "range_status", "missing_count", "fixed_width", "calendar_timestamp", "top_values"])
   | {field: [.placeholder, .name, .type],
-     range: [.min, .max, .range_status],
+     range: [.min, .max, .range_status, .missing_count],
      distinct: [.distinct, .distinct_more_than],
      same_as_field, values,
      width: [.fixed_width, .calendar_timestamp],

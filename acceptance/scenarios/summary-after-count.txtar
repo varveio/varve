@@ -1,0 +1,61 @@
+# A count changes no summary of a registered prefix small enough to read
+# on request: the report of scans/, with and without --fields, is the
+# same before and after inventory count, though the count's sample of
+# 4,096 names holds too few to store more than an estimate for it.
+#
+# provider.py lists example-plates: README.md and 4,500 objects
+# scans/plate-{00..14}/well-{0000..0299}.tif, 1,000 bytes and more each,
+# 4,828,455 bytes in all. The reports are compared without their age,
+# which can tick over between two runs.
+
+cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+varve storage add s3://example-plates --slug plates --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style
+varve inventory create plates --anonymous
+varve register plates:scans/ --no-refresh
+
+varve summary plates:scans/
+stdin stdout
+exec sed -E '1s/ · [0-9]+s ago$//'
+capture TIME stdout '\AInventory as of ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)\n'
+cmpvars stdout want/report.txt TIME
+cp stdout report.txt
+varve summary plates:scans/ --fields
+stdin stdout
+exec sed -E '1s/ · [0-9]+s ago$//'
+cmpvars stdout want/fields.txt TIME
+cp stdout fields.txt
+
+varve inventory count plates
+stdout '^Layouts: 0 from a whole sample, 0 counted, 2 estimated from samples of up to 4,096 names$'
+
+varve summary plates:scans/
+stdin stdout
+exec sed -E '1s/ · [0-9]+s ago$//'
+cmp stdout report.txt
+varve summary plates:scans/ --fields
+stdin stdout
+exec sed -E '1s/ · [0-9]+s ago$//'
+cmp stdout fields.txt
+
+-- want/report.txt --
+Inventory as of @TIME@
+plates:scans/  4,500 files · 4.6 MiB
+  1 layout holds 4,500 files (100%) · 4.6 MiB (100%) · from 4,500 sampled names
+      FILES        SIZE  LAYOUT
+      4,500     4.6 MiB  plate-{00..14}/well-{0000..0299}.tif
+                         e.g. plate-00/well-0000.tif
+  Outside the layout: 0 files · 0 B
+-- want/fields.txt --
+Inventory as of @TIME@
+plates:scans/  4,500 files · 4.6 MiB
+  1 layout holds 4,500 files (100%) · 4.6 MiB (100%) · from 4,500 sampled names
+      FILES        SIZE  LAYOUT
+      4,500     4.6 MiB  plate-{00..14}/well-{0000..0299}.tif
+                {00..14}      number  15 values, 00..14, none missing · 300 files each
+                {0000..0299}  number  more than 256 values, 0000..0299, none missing
+                         e.g. plate-00/well-0000.tif
+  Outside the layout: 0 files · 0 B

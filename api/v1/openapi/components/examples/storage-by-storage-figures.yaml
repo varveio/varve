@@ -19,4 +19,12 @@ FiguresBuildArchive:
       kept_count: 0
       invalid_name_count: 0
       truncated: false
+    layouts:
+      whole_sample_count: 2
+      rule_counted_count: 0
+      estimated_count: 1
+      missing_rules_count: 0
+      sample_limit: 4096
+      layout_counts: off
+    read_count: 1
     elapsed_seconds: 1.37

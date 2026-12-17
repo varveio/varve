@@ -35,7 +35,19 @@ properties:
   matched:
     allOf:
       - $ref: 'Measure.yaml'
-    description: The files that match the template. No file is counted in two rows.
+    description: >-
+      The files that match the template. No file is counted in two
+      rows. In an `estimate`, its `file_count` and `size_bytes` are
+      null, and `estimated_file_share` is given.
+  estimated_file_share:
+    type: number
+    format: double
+    minimum: 0
+    maximum: 1
+    description: >-
+      Given in an `estimate` alone: the estimated share of the files
+      under the path that match the template. No share of bytes is
+      estimated.
   fields:
     type: array
     maxItems: 16
@@ -72,6 +84,7 @@ example:
       distinct: 30
       distinct_more_than: null
       range_status: complete
+      missing_count: 0
       fixed_width: 3
       calendar_timestamp: false
       top_values:
@@ -95,6 +108,7 @@ example:
       distinct: 10
       distinct_more_than: null
       range_status: incomplete
+      missing_count: 8991
       fixed_width: 5
       calendar_timestamp: false
       top_values:

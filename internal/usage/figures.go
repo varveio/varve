@@ -87,6 +87,13 @@ type OrderedRange interface {
 // Reference is the end of the listing, which a usage report counts ages
 // and months against (Request.Reference), and UnreadEntries the entries
 // the listing could not read (Run.UnreadEntries).
+//
+// Observe, where not nil, is called once for each range, and the observer
+// it returns is given every object of that range in key order
+// (FiguresObserver). With ObserveOnly the build counts nothing but gives
+// the objects to the observers, and its Figures say nothing. Sample, where
+// not nil, makes the samples of each path's own objects
+// (PathFigures.Sample).
 type FiguresRequest struct {
 	Paths         []string
 	ClassMinimums map[string]int64
@@ -97,6 +104,31 @@ type FiguresRequest struct {
 	FolderMinimum int64
 	FoundLimit    int64
 	Nameable      func(folder string) bool
+	Observe       func() FiguresObserver
+	ObserveOnly   bool
+	Sample        func() FolderSample
+}
+
+// FiguresObserver is given every object of one range of a build, on that
+// range's goroutine and in key order: its key, which is borrowed until
+// Object returns, and its length or unknownLength. An error fails the
+// build.
+type FiguresObserver interface {
+	Object(key []byte, size int64) error
+}
+
+// FolderSample is a sample of objects that a build keeps for each folder
+// open where it reads and adds up as it decides which folder owns them:
+// Merge takes in another sample of the same build, whatever the order. Add
+// is given the key, which is borrowed until it returns, and the length or
+// unknownLength. An error fails the build. Kept is called once when the
+// build keeps the sample as a path's (PathFigures.Sample), on the range's
+// goroutine or after the ranges are read: until BuildFigures returns, the
+// build adds nothing to it and merges nothing into it.
+type FolderSample interface {
+	Add(key []byte, size int64) error
+	Merge(other FolderSample) error
+	Kept()
 }
 
 // Figures is what BuildFigures counted: every object read, and the figures
@@ -116,11 +148,13 @@ type Figures struct {
 }
 
 // PathFigures are one path's own figures, the profile of its whole
-// subtree, and the object at its key.
+// subtree, the object at its key, and the sample of its own objects, nil
+// without FiguresRequest.Sample.
 type PathFigures struct {
 	Own     OwnFigures
 	Profile Profile
 	Self    *SelfObject
+	Sample  FolderSample
 
 	// newest, atNewest, dated and undated are the own objects' times,
 	// which fold with another path's own objects (Figures.Fold).
@@ -231,6 +265,9 @@ func BuildFigures(ctx context.Context, listing OrderedListing, request FiguresRe
 		}
 		last, before = worker.last, true
 	}
+	if request.ObserveOnly {
+		return Figures{}, nil
+	}
 	return build.combine(workers)
 }
 
@@ -301,7 +338,7 @@ type owners struct {
 
 // folderState is one folder open on a range's stack: every object under
 // it (subtree), the objects it would own, not under a folder kept below
-// it, and whether it was open at the range's first key,
+// it, with their sample, and whether it was open at the range's first key,
 // when it may hold keys of earlier ranges. A light folder counts none of
 // these: its objects wait in its range's log from logged and children on
 // (figures_light.go), and it counts only what its parent lists of it
@@ -311,6 +348,7 @@ type folderState struct {
 	left    bool
 	subtree ownCounts
 	own     ownTally
+	sample  FolderSample
 
 	light            childCounts
 	logged, children int
@@ -369,11 +407,23 @@ func newestFiles(newest *time.Time, at int64) int64 {
 	return at
 }
 
+// mergeSample adds other into into, either of them possibly nil.
+func mergeSample(into *FolderSample, other FolderSample) error {
+	switch {
+	case other == nil:
+		return nil
+	case *into == nil:
+		*into = other
+		return nil
+	}
+	return (*into).Merge(other)
+}
+
 // close decides folder, whose keys are all read, below parent, the folder
 // right above it: it adds what folder holds to parent's counts, and to
 // parent's child folders, keeps it when it is a path of the figures, and
-// otherwise gives its own objects to parent.
-func (build *figuresBuild) close(folder, parent *folderState, classes *classIndex, decided *owners) {
+// otherwise gives its own objects and their sample to parent.
+func (build *figuresBuild) close(folder, parent *folderState, classes *classIndex, decided *owners) error {
 	total := folder.subtree.total.Objects
 	parent.subtree.merge(&folder.subtree, nil, false)
 	if total > 0 {
@@ -385,19 +435,24 @@ func (build *figuresBuild) close(folder, parent *folderState, classes *classInde
 	}
 	if build.kept(folder.path, total, decided) {
 		decided.paths[folder.path] = build.finalize(folder, classes)
-		return
+		return nil
 	}
 	parent.own.merge(folder.own, nil)
+	return mergeSample(&parent.sample, folder.sample)
 }
 
-// finalize is the figures of a path kept: its own objects, its profile and
-// the object at its key.
+// finalize is the figures of a path kept: its own objects, its profile,
+// the object at its key and its sample.
 func (build *figuresBuild) finalize(folder *folderState, classes *classIndex) PathFigures {
 	own := folder.own
+	if folder.sample != nil {
+		folder.sample.Kept()
+	}
 	newest := figureNewest(own.newest, own.dated, own.undated)
 	figures := PathFigures{
 		Own:     OwnFigures{Measure: own.Measure, Newest: newest, NewestFiles: newestFiles(newest, own.atNewest)},
 		Profile: folder.subtree.profile(classes, build.coverage, build.request),
+		Sample:  folder.sample,
 		newest:  own.newest, atNewest: own.atNewest, dated: own.dated, undated: own.undated,
 	}
 	for _, class := range classes.groups(own.classes) {
@@ -420,12 +475,13 @@ func (build *figuresBuild) finalize(folder *folderState, classes *classIndex) Pa
 // left them, and its counts, by its own numbering of storage classes.
 type rangeWorker struct {
 	*figuresBuild
-	classes classIndex
-	stack   []*folderState
-	spare   []*folderState
-	decided owners
-	pieces  []*folderState
-	objects int64
+	classes  classIndex
+	stack    []*folderState
+	spare    []*folderState
+	decided  owners
+	pieces   []*folderState
+	observer FiguresObserver
+	objects  int64
 
 	// The folders at the stack's first heavy are counted in full; those
 	// above are light, their objects in the log (figures_light.go).
@@ -451,11 +507,15 @@ type rangeWorker struct {
 }
 
 func (build *figuresBuild) newWorker() *rangeWorker {
-	return &rangeWorker{
+	worker := &rangeWorker{
 		figuresBuild: build,
 		classes:      newClassIndex(build.request.ClassMinimums),
 		decided:      owners{paths: map[string]PathFigures{}, found: map[string]int64{}},
 	}
+	if build.request.Observe != nil {
+		worker.observer = build.request.Observe()
+	}
+	return worker
 }
 
 // read counts a range, then leaves every folder still open as a piece.
@@ -464,7 +524,9 @@ func (worker *rangeWorker) read(ctx context.Context, read OrderedRange) error {
 		return err
 	}
 	for worker.heavy < len(worker.stack) {
-		worker.promote()
+		if err := worker.promote(); err != nil {
+			return err
+		}
 	}
 	worker.pieces = append(worker.pieces, worker.stack...)
 	worker.stack = nil
@@ -488,8 +550,18 @@ func (worker *rangeWorker) batch(batch Batch) error {
 		}
 		worker.last = append(worker.last[:0], key...)
 		worker.objects++
+		size := batch.Size(i)
+		if worker.observer != nil {
+			if err := worker.observer.Object(key, size); err != nil {
+				return err
+			}
+		}
+		if worker.request.ObserveOnly {
+			continue
+		}
+
 		name, _ := batch.StorageClass(i)
-		object := figureObject{size: batch.Size(i), class: worker.classes.of(name)}
+		object := figureObject{size: size, class: worker.classes.of(name)}
 		if len(worker.classes.names) > trackedClasses {
 			return ErrStorageClasses
 		}
@@ -509,7 +581,9 @@ func (worker *rangeWorker) batch(batch Batch) error {
 				return err
 			}
 		}
-		worker.object(key, object)
+		if err := worker.object(key, object); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -518,9 +592,11 @@ func (worker *rangeWorker) batch(batch Batch) error {
 // once the stack is moved there: in that folder's counts, among its direct
 // objects, and among its own objects or those of the registered path of
 // the object's exact key.
-func (worker *rangeWorker) object(key []byte, object figureObject) {
+func (worker *rangeWorker) object(key []byte, object figureObject) error {
 	slash := bytes.LastIndexByte(key, '/') + 1
-	worker.move(key[:slash])
+	if err := worker.move(key[:slash]); err != nil {
+		return err
+	}
 	folder := worker.stack[len(worker.stack)-1]
 	worker.scratch = appendLower(worker.scratch[:0], fileType(key[slash:]))
 	self := len(key) == len(folder.path)
@@ -533,11 +609,13 @@ func (worker *rangeWorker) object(key []byte, object figureObject) {
 		exact.subtree.directClasses.add(object.class, object.size)
 		exact.subtree.exactKey, exact.subtree.self = true, object
 		exact.own.add(object)
+		if err := worker.sampleAdd(&exact.sample, key, object.size); err != nil {
+			return err
+		}
 		worker.decided.paths[exact.path] = worker.finalize(exact, &worker.classes)
 	}
 	if worker.heavy < len(worker.stack) {
-		worker.logObject(key, object, self, owned)
-		return
+		return worker.logObject(key, object, self, owned)
 	}
 
 	counts := &folder.subtree
@@ -547,39 +625,58 @@ func (worker *rangeWorker) object(key []byte, object figureObject) {
 	if self {
 		counts.exactKey, counts.self = true, object
 	}
-	if !owned {
-		folder.own.add(object)
+	if owned {
+		return nil
 	}
+	folder.own.add(object)
+	return worker.sampleAdd(&folder.sample, key, object.size)
+}
+
+func (worker *rangeWorker) sampleAdd(sample *FolderSample, key []byte, size int64) error {
+	if worker.request.Sample == nil {
+		return nil
+	}
+	if *sample == nil {
+		*sample = worker.request.Sample()
+	}
+	return (*sample).Add(key, size)
 }
 
 // move makes dir, a folder ending in "/" or the root, the top of the stack:
 // it closes the folders that do not hold it and opens those that it is in.
 // The folders opened at the range's first key may hold keys of earlier
 // ranges.
-func (worker *rangeWorker) move(dir []byte) {
+func (worker *rangeWorker) move(dir []byte) error {
 	left := len(worker.stack) == 0
 	if left {
-		worker.push("", true)
+		if err := worker.push("", true); err != nil {
+			return err
+		}
 	}
 	for {
 		top := worker.stack[len(worker.stack)-1]
 		if len(dir) == len(top.path) && string(dir) == top.path {
-			return
+			return nil
 		}
 		if bytes.HasPrefix(dir, []byte(top.path)) {
 			break
 		}
-		worker.closeTop()
+		if err := worker.closeTop(); err != nil {
+			return err
+		}
 	}
 	for at := len(worker.stack[len(worker.stack)-1].path); at < len(dir); {
 		at += bytes.IndexByte(dir[at:], '/') + 1
-		worker.push(string(dir[:at]), left)
+		if err := worker.push(string(dir[:at]), left); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // push opens a folder: in full when it is open at the range's first key
 // or registered, and the folders below it then too; light otherwise.
-func (worker *rangeWorker) push(path string, left bool) {
+func (worker *rangeWorker) push(path string, left bool) error {
 	var folder *folderState
 	if last := len(worker.spare) - 1; last >= 0 {
 		folder, worker.spare = worker.spare[last], worker.spare[:last]
@@ -591,7 +688,9 @@ func (worker *rangeWorker) push(path string, left bool) {
 	heavy := left || worker.registered[path]
 	if heavy {
 		for worker.heavy < len(worker.stack) {
-			worker.promote()
+			if err := worker.promote(); err != nil {
+				return err
+			}
 		}
 	}
 	folder.logged, folder.children = len(worker.log.objects), len(worker.log.children)
@@ -600,26 +699,29 @@ func (worker *rangeWorker) push(path string, left bool) {
 		folder.heavy()
 		worker.heavy = len(worker.stack)
 	}
+	return nil
 }
 
 // closeTop closes the top folder of the stack: one open at the range's
 // first key is left as a piece, the others decided (figuresBuild.close).
-func (worker *rangeWorker) closeTop() {
+func (worker *rangeWorker) closeTop() error {
 	last := len(worker.stack) - 1
 	folder, parent := worker.stack[last], worker.stack[last-1]
 	worker.stack = worker.stack[:last]
 	if last >= worker.heavy {
 		worker.spare = append(worker.spare, folder)
-		worker.closeLight(folder, parent)
-		return
+		return worker.closeLight(folder, parent)
 	}
 	worker.heavy = last
 	if folder.left {
 		worker.pieces = append(worker.pieces, folder)
-		return
+		return nil
 	}
-	worker.close(folder, parent, &worker.classes, &worker.decided)
+	if err := worker.close(folder, parent, &worker.classes, &worker.decided); err != nil {
+		return err
+	}
 	worker.spare = append(worker.spare, folder)
+	return nil
 }
 
 // reset empties a folder for another, keeping the room of its counts,
@@ -686,6 +788,9 @@ func (build *figuresBuild) combine(workers []*rangeWorker) (Figures, error) {
 			}
 			folder.subtree.merge(&piece.subtree, remap, true)
 			folder.own.merge(piece.own, remap)
+			if err := mergeSample(&folder.sample, piece.sample); err != nil {
+				return Figures{}, err
+			}
 		}
 	}
 
@@ -706,7 +811,9 @@ func (build *figuresBuild) combine(workers []*rangeWorker) (Figures, error) {
 		if parent == nil {
 			return Figures{}, fmt.Errorf("usage: a range left %q without the folder above it", path)
 		}
-		build.close(whole[path], parent, &classes, &decided)
+		if err := build.close(whole[path], parent, &classes, &decided); err != nil {
+			return Figures{}, err
+		}
 	}
 
 	for path := range build.registered {
@@ -726,11 +833,11 @@ func (build *figuresBuild) combine(workers []*rangeWorker) (Figures, error) {
 	return figures, nil
 }
 
-// Fold takes the paths remove out of the figures: each one's own objects
-// join those of the nearest path above it that stays, the root at the
-// last. The profiles of the paths that stay, of their whole subtrees, do
-// not change. The root is not removed.
-func (figures *Figures) Fold(remove []string) {
+// Fold takes the paths remove out of the figures: each one's own objects,
+// and their sample, join those of the nearest path above it that stays,
+// the root at the last. The profiles of the paths that stay, of their
+// whole subtrees, do not change. The root is not removed.
+func (figures *Figures) Fold(remove []string) error {
 	removed := map[string]bool{}
 	for _, path := range remove {
 		if path != "" {
@@ -751,11 +858,15 @@ func (figures *Figures) Fold(remove []string) {
 		}
 		into := figures.Paths[above]
 		into.foldOwn(folded)
+		if err := mergeSample(&into.Sample, folded.Sample); err != nil {
+			return err
+		}
 		figures.Paths[above] = into
 	}
 	for path := range removed {
 		delete(figures.Paths, path)
 	}
+	return nil
 }
 
 // foldOwn adds the own objects of other to those of figures.

@@ -481,13 +481,21 @@ func TestALargeListingInUseIsMeasuredByACount(t *testing.T) {
 // record counts more files than it reads, before opening the listing, so
 // before reading any row of it (entries_read 0), by the count the stored
 // figures of the nearest registered path above it give it as one of its
-// child folders.
+// child folders. The root and a registered path answer from the layouts
+// the count stored beside their profiles instead.
 func TestFilePatternsRefuseByTheRecordedCountBeforeReading(t *testing.T) {
 	previous := summaryRowLimit
 	summaryRowLimit = 1
 	t.Cleanup(func() { summaryRowLimit = previous })
 	record, _ := storedRecord(t)
 
+	// The root and a registered path answer from the layouts the count
+	// stored, with no read, whatever their files.
+	for _, path := range []string{"", "a/"} {
+		if status, answer := record.serve("GET", "/api/v1/storage/priced/layouts?path="+path, ""); status != http.StatusOK || answer["estimate"] != nil {
+			t.Errorf("file patterns of %q = %d %v, want the stored, counted layouts", path, status, answer)
+		}
+	}
 	for path, files := range map[string]float64{"a/y/": 2} {
 		status, answer := record.serve("GET", "/api/v1/storage/priced/layouts?path="+path, "")
 		failure, _ := answer["error"].(map[string]any)

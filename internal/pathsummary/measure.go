@@ -52,6 +52,18 @@ func (x Example) MarshalJSON() ([]byte, error) {
 	}{key, n, key == nil, nil})
 }
 
+// example is the Example of the file of key that m counts.
+func (m Measure) example(key string) Example {
+	x := Example{Key: key, Size: m.Size, Length: m.Length}
+	if m.Partial() {
+		x.Size = -1
+	}
+	if m.Unlengthed > 0 {
+		x.Length = -1
+	}
+	return x
+}
+
 func addM(a *Measure, b Measure) {
 	if b.Size > math.MaxInt64-a.Size || b.Length > math.MaxInt64-a.Length || b.Count > math.MaxInt64-a.Count {
 		a.bad = true

@@ -1,0 +1,235 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package pathsummary
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/varveio/varve/internal/usage"
+)
+
+// everything encodes a summary with the figures its JSON leaves out.
+func everything(t *testing.T, s Summary) string {
+	t.Helper()
+	data, err := json.Marshal(struct {
+		S                       Summary
+		Direct, Matched, Others Measure
+		DirectUnsized, Entries  int64
+		Omitted                 []Row
+		Hidden                  []*Predicate
+	}{s, s.Direct, s.Matched, s.Others, s.Direct.Unsized, s.EntriesRead, s.Omitted, s.hidden})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// scopeOf is the figures of the scope prefix of files, as a figures build
+// gives them to a count.
+func scopeOf(t *testing.T, files []file, prefix string) ScopeFigures {
+	t.Helper()
+	tally := usage.NewTally()
+	for _, f := range files {
+		if key, ok := strings.CutPrefix(f.key, prefix); ok {
+			if err := tally.AddObject([]byte(key), f.size); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	figures := tally.Result()
+	return ScopeFigures{
+		Total:    measured(figures.Total, false),
+		Direct:   measured(usage.BucketDirect(figures.Direct, figures.Children), false),
+		Children: figures.Children,
+	}
+}
+
+// countOnLanes counts files, in key order, against rules on lanes lanes at
+// once, each batch of up to 50 files going to a lane drawn at random.
+func countOnLanes(t *testing.T, rules *Rules, files []file, lanes int, seed uint64) Summary {
+	t.Helper()
+	count := rules.Count(int64(len(files)))
+	random := rand.New(rand.NewPCG(seed, 3))
+	batches := make([][][]file, lanes)
+	for start := 0; start < len(files); {
+		end := min(len(files), start+1+random.IntN(50))
+		i := random.IntN(lanes)
+		batches[i] = append(batches[i], files[start:end])
+		start = end
+	}
+	// A lane folds after each batch, a fresh one taking its place, or
+	// at the end, as the seed draws.
+	var wg sync.WaitGroup
+	for i, mine := range batches {
+		folds := (uint64(i)+seed)%2 == 1
+		wg.Go(func() {
+			lane := count.Lane()
+			for _, batch := range mine {
+				for _, f := range batch {
+					if err := lane.Add(f.key, f.size); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+				if folds {
+					if err := count.Fold(lane); err != nil {
+						t.Error(err)
+						return
+					}
+					lane = count.Lane()
+				}
+			}
+		})
+	}
+	wg.Wait()
+	summary, err := count.Summary(context.Background(), scopeOf(t, files, rules.prefix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return summary
+}
+
+// A count on lanes, of any number and with the files dealt among them in
+// batches at random, is the count of one lane in key order: on the pinned
+// inventories, a scope below the root with awkward keys, and rules with
+// repeated folders.
+func TestCountOnLanesIsRecount(t *testing.T) {
+	type scope struct {
+		name, prefix string
+		files        []file
+	}
+	var scopes []scope
+	for _, name := range []string{"1000G_2504_high_coverage", "data", "release", "bids", "cmip6"} {
+		files, prefixes := pinnedFiles(t, name)
+		for _, prefix := range prefixes {
+			if strings.Count(prefix, "/") <= 1 {
+				scopes = append(scopes, scope{name, prefix, files})
+			}
+		}
+	}
+	prefix, awkward := awkwardScope()
+	scopes = append(scopes, scope{"awkward", prefix, awkward})
+	var sarek, samples []file
+	for _, x := range sarekReports() {
+		sarek = append(sarek, file{x.Key, x.Size})
+	}
+	for _, name := range []string{"amber", "basil", "cedar", "delta", "ember", "fjord"} {
+		samples = append(samples, file{name + "/aligned.bam", 9000})
+		for j, r := range qcReport(30) {
+			samples = append(samples, file{name + "/qc/" + r, int64(700 + j)})
+		}
+	}
+	scopes = append(scopes, scope{"sarek", "", sortedFiles(sarek)}, scope{"samples", "", sortedFiles(samples)})
+
+	ctx := context.Background()
+	for _, sc := range scopes {
+		var files []file
+		for _, f := range sc.files {
+			if strings.HasPrefix(f.key, sc.prefix) {
+				files = append(files, f)
+			}
+		}
+		for _, limit := range []int{512, InferenceSampleK} {
+			s := NewSampler(limit)
+			feed(t, s, files)
+			rules, err := Learn(ctx, s, sc.prefix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			one, err := rules.Recount(ctx, func(add func(string, int64) error) error {
+				for _, f := range files {
+					if err := add(f.key, f.size); err != nil {
+						return err
+					}
+				}
+				return nil
+			}, int64(len(files)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := everything(t, one)
+			for seed, lanes := range []int{1, 2, 3, 5, 8} {
+				if got := everything(t, countOnLanes(t, rules, files, lanes, uint64(seed))); got != want {
+					t.Fatalf("%s:%s at %d on %d lanes:\n%s\n%s", sc.name, sc.prefix, limit, lanes, got, want)
+				}
+			}
+		}
+	}
+}
+
+// Rules learned on the first 5,000 of a range of files count the grown
+// range of 10,000 as Compute does, on one lane and on several: the bound
+// of a count is the files of the listing counted, not those the rules were
+// learned from, which would prove a gap in a continuous range.
+func TestCountOfAGrownListing(t *testing.T) {
+	var grown []file
+	for i := range 10000 {
+		grown = append(grown, file{fmt.Sprintf("runs/part-%06d.csv", i), 100})
+	}
+	s := NewSampler(InferenceSampleK)
+	feed(t, s, grown[:5000])
+	rules, err := Learn(context.Background(), s, "runs/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counted, err := Compute(context.Background(), scopeScan(grown, "runs/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := counted.Top[0].Fields[0].Statistics.Range; got != "complete" {
+		t.Fatalf("Compute says the range is %s", got)
+	}
+	// What the rows learned from 5,000 names say of how they were learned
+	// differs; every figure is the same.
+	same := func(s Summary) string {
+		s.Inference.SampleSize, s.Distinct = nil, 0
+		return everything(t, s)
+	}
+	for seed, lanes := range []int{1, 4} {
+		if got := countOnLanes(t, rules, grown, lanes, uint64(seed)); same(got) != same(counted) {
+			t.Fatalf("on %d lanes:\n%s\n%s", lanes, same(got), same(counted))
+		}
+	}
+}
+
+// A count keeps the files of each row under the first 4,096 immediate
+// folders by name and no more, whatever the folders of the scope: the
+// summary says its folders are capped, names the first 32, and hints at no
+// branch it kept no routes of, here the large folder past the others.
+func TestCountKeepsFoldersBounded(t *testing.T) {
+	var files []file
+	for i := range countedFolders + 1000 {
+		files = append(files, file{fmt.Sprintf("item-%05d/data.bin", i), 10})
+	}
+	files = append(files, file{"zz-big/one.iso", 1 << 30})
+	s := NewSampler(InferenceSampleK)
+	feed(t, s, files)
+	rules, err := Learn(context.Background(), s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := rules.Count(int64(len(files)))
+	lane := count.Lane()
+	for _, f := range files {
+		if err := lane.Add(f.key, f.size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(lane.state.matched) != countedFolders {
+		t.Fatalf("a lane keeps %d folders", len(lane.state.matched))
+	}
+	summary, err := count.Summary(context.Background(), scopeOf(t, files, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !summary.FoldersCapped || len(summary.Folders) != folderCap || len(summary.UncoveredBranches) != 0 {
+		t.Fatalf("capped %v, %d folders, branches %v", summary.FoldersCapped, len(summary.Folders), summary.UncoveredBranches)
+	}
+}

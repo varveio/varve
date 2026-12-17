@@ -24,6 +24,7 @@ At a storage's root, its saved views stand above the listing: the first, where i
 **Inside** answers what the folder holds, as `varve summary` does, and lists what is directly in it.
 Where an inventory in use sizes the list, it is ordered by size, the largest first, as `varve du` prints it; otherwise by name. Click a heading to change the order.
 A Bucket folder of more than 100,000,000 objects (5,000,000 on a read-only server), or of more than 1,000,000 entries directly in it (40,000 on a read-only server), is listed by name, a page at a time. A key prefix in it too large to sum for the list shows **not sized**; click **Size** to sum that one prefix.
+Where no `varve inventory count` stored its layouts, **Inside** does not read such a folder to describe it: it says how many objects it holds and how to keep its layouts ready. Click **Try anyway** to read it, for up to 30 seconds; a read that stops early describes the first objects by name.
 With no inventory in use it lists the registered paths below and the folders that lead to them.
 There, click **List this folder live** to see one level.
 For a Bucket, the provider may charge the owner for LIST requests.
@@ -84,7 +85,7 @@ The browser can read the record, and Varve refuses every edit.
 The browser marks the server **Read-only**, and offers nothing that would change the record: no Edit, Register, Refresh, saving a view, Add storage or Settings.
 A site file can have it show the controls that edit the record, each of which Varve still refuses; see [the server](../concepts/server.md#a-read-only-server-in-the-browser).
 It reads no storage live and nothing of this machine for the browser, so a folder's contents come from its storage's inventory in use; an inventory kept in an object store is not read.
-What `varve inventory count` stored of one, the usage of its root and registered paths, is still shown.
+What `varve inventory count` stored of one, the usage and layouts of its root and registered paths, is still shown.
 It does not show cloud accounts, AWS profiles, a machine's own Overview, or where this machine keeps the home and its inventories.
 A Filesystem that holds the home still shows the home's path, among its folders and in Varve's own registered paths, so keep a public record's home on a disk that is not one of its Filesystems.
 An inventory that was listing when its server stopped stays shown as listing until a server that is not read-only opens the record.

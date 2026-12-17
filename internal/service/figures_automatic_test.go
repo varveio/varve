@@ -135,8 +135,11 @@ func (record bucketRecord) methods(t *testing.T) (map[string]string, map[string]
 	return methods, own
 }
 
-func wantAutomatic(t *testing.T, answer map[string]any, registered, removed, kept int) {
+func wantAutomatic(t *testing.T, answer map[string]any, registered, removed, kept, reads int) {
 	t.Helper()
+	if answer["read_count"] != float64(reads) {
+		t.Fatalf("read_count = %v, want %d", answer["read_count"], reads)
+	}
 	got := at(answer, "automatic").(map[string]any)
 	want := map[string]any{"registered_count": float64(registered), "removed_count": float64(removed), "kept_count": float64(kept), "invalid_name_count": float64(0), "truncated": false}
 	for member, value := range want {
@@ -146,16 +149,17 @@ func wantAutomatic(t *testing.T, answer map[string]any, registered, removed, kep
 	}
 }
 
-// Each build re-applies the rule: it registers every folder of at least
-// the threshold, every level of it, keeps an automatic registration of at
-// least half of it, a manual one whatever it holds, and one promoted by a
-// tag, and removes the others; the figures it stores are of the paths it
-// leaves.
+// Each build re-applies the rule, in one read: it registers every folder
+// of at least the threshold, every level of it, keeps an automatic
+// registration of at least half of it, a manual one whatever it holds,
+// and one promoted
+// by a tag, and removes the others; the figures it stores are of the
+// paths it leaves, and a build that changes nothing reads once.
 func TestBuildFiguresRegistersByObjectCount(t *testing.T) {
 	record := automaticLake(t)
 
 	answer := record.build(t, `{"register_min_objects": 2500, "register_parents": false}`)
-	wantAutomatic(t, answer, 3, 0, 0)
+	wantAutomatic(t, answer, 3, 0, 0, 1)
 	automatic, own := record.registrations(t)
 	want := map[string]bool{"": false, "big/": true, "big/x/": true, "big/x/0000": false, "tagged/": false, "tagged/in/": true}
 	if !maps.Equal(automatic, want) {
@@ -182,7 +186,7 @@ func TestBuildFiguresRegistersByObjectCount(t *testing.T) {
 	}
 
 	answer = record.build(t, `{"register_min_objects": 2500, "register_parents": false}`)
-	wantAutomatic(t, answer, 0, 0, 3)
+	wantAutomatic(t, answer, 0, 0, 3, 1)
 
 	// A tag on big/x/ makes it a manual registration.
 	if status, patched := record.lister.serve(http.MethodPatch, "/api/v1/storage/lake/path?path=big/x/", `{"tags": {"owner": "ana"}}`); status != http.StatusOK {
@@ -191,13 +195,13 @@ func TestBuildFiguresRegistersByObjectCount(t *testing.T) {
 	// big/ holds 5,000, exactly half of 10,000: kept. tagged/in/ holds
 	// 2,500, fewer than half: removed.
 	answer = record.build(t, `{"register_min_objects": 10000, "register_parents": false}`)
-	wantAutomatic(t, answer, 0, 1, 1)
+	wantAutomatic(t, answer, 0, 1, 1, 1)
 	if automatic, _ = record.registrations(t); !maps.Equal(automatic, map[string]bool{"": false, "big/": true, "big/x/": false, "big/x/0000": false, "tagged/": false}) {
 		t.Fatalf("registered %v", automatic)
 	}
 
 	answer = record.build(t, `{"register_min_objects": 10001, "register_parents": false}`)
-	wantAutomatic(t, answer, 0, 1, 0)
+	wantAutomatic(t, answer, 0, 1, 0, 1)
 	if automatic, _ = record.registrations(t); !maps.Equal(automatic, map[string]bool{"": false, "big/x/": false, "big/x/0000": false, "tagged/": false}) {
 		t.Fatalf("registered %v", automatic)
 	}
@@ -316,7 +320,7 @@ func TestBuildFiguresRegistersParentFolders(t *testing.T) {
 	record.register(t, "acct/two/")
 
 	answer := record.build(t, `{"register_min_objects": null}`)
-	wantAutomatic(t, answer, 4, 0, 0)
+	wantAutomatic(t, answer, 4, 0, 0, 1)
 	automatic, own := record.registrations(t)
 	for _, folder := range []string{"acct/", "acct/one/", "big/", "big/x/"} {
 		if !automatic[folder] {
@@ -343,7 +347,7 @@ func TestBuildFiguresRegistersParentFolders(t *testing.T) {
 	// and 5,000, at least half of 5,000.
 	// The rule by object count keeps them, and they become its own.
 	answer = record.build(t, `{"register_parents": true, "register_min_objects": 5000}`)
-	wantAutomatic(t, answer, 0, 0, 3)
+	wantAutomatic(t, answer, 0, 0, 3, 1)
 	want := map[string]string{"": "manual", "acct/": "parent", "acct/one/": "manual", "acct/two/": "manual", "big/": "object_count", "big/x/": "object_count", "tagged/": "manual"}
 	if methods, _ := record.methods(t); !maps.Equal(methods, want) {
 		t.Errorf("methods = %v, want %v", methods, want)
@@ -352,9 +356,9 @@ func TestBuildFiguresRegistersParentFolders(t *testing.T) {
 	// alone, at a threshold they are far under, removes them and leaves
 	// acct/.
 	answer = record.build(t, `{"register_min_objects": null}`)
-	wantAutomatic(t, answer, 0, 0, 3)
+	wantAutomatic(t, answer, 0, 0, 3, 1)
 	answer = record.build(t, `{"register_min_objects": 100000, "register_parents": false}`)
-	wantAutomatic(t, answer, 0, 2, 1)
+	wantAutomatic(t, answer, 0, 2, 1, 1)
 	if automatic, _ = record.registrations(t); automatic["big/"] || automatic["big/x/"] || !automatic["acct/"] || automatic["acct/one/"] {
 		t.Errorf("registered %v", automatic)
 	}
@@ -889,7 +893,7 @@ func TestHidingChangesNoFigure(t *testing.T) {
 func TestBuildFiguresTakesASmallRegisterMinObjects(t *testing.T) {
 	record := automaticLake(t)
 	answer := record.build(t, `{"register_min_objects": 1000}`)
-	if at(answer, "automatic.registered_count").(float64) < 3 {
+	if answer["read_count"] != float64(1) || at(answer, "automatic.registered_count").(float64) < 3 {
 		t.Fatalf("build = %v", answer)
 	}
 	record.registrations(t)

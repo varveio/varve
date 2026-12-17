@@ -168,8 +168,8 @@ FROM storage_resources`)
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 12 {
-		t.Errorf("found %d tables, want 12", tables)
+	if tables != 13 {
+		t.Errorf("found %d tables, want 13", tables)
 	}
 
 	writes := []struct {

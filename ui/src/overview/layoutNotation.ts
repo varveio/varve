@@ -99,7 +99,7 @@ function lessValue(left: string, right: string) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-const profiled = (field: Field) => field.distinct !== null || field.distinct_more_than !== null;
+const hasDetails = (field: Field) => field.distinct !== null || field.distinct_more_than !== null;
 const moreThan = (field: Field) => field.distinct_more_than ?? 0;
 const distinct = (field: Field) => field.distinct ?? 0;
 
@@ -131,7 +131,7 @@ function observedValues(field: Field) {
 
 /** rangeQualifier follows a range whose ends alone do not say that every value between was seen. */
 function rangeQualifier(field: Field) {
-  if (!profiled(field)) return " · endpoints";
+  if (!hasDetails(field)) return " · endpoints";
   if (distinct(field) > 4 || moreThan(field) > 0) {
     if (field.type === "counter" || field.type === "year") {
       if (field.range_status === "complete") return "";
@@ -145,7 +145,7 @@ function rangeQualifier(field: Field) {
 
 /** fieldDisplay writes one varying part as the command does. A part with one short value is that value, without braces. */
 export function fieldDisplay(field: Field): string {
-  const known = profiled(field);
+  const known = hasDetails(field);
   const type: string = field.type;
   const ranged = field.min !== null && field.max !== null;
   if (type === "relative_path") {
@@ -302,23 +302,30 @@ export function plainWords(title: string): string | undefined {
   return `${names[1] ? "more than " : ""}${Number(names[2]).toLocaleString("en-US")} different names at this level, each with ${many} under it${tail}`.replace(/^m/, "M");
 }
 
-/** FieldLine is one varying part as `--fields` profiles it: its brace, its kind, how many values, and the commonest. */
+/** FieldLine is one varying part as `--fields` details it: its brace, its kind, how many values, and the commonest. */
 export type FieldLine = { brace: string; kind: string; detail: string; values: { value: string; files: number }[] };
 
-/** fieldLines profiles the varying parts a row's title shows in braces, leaving out one spelled as an earlier part. */
+/** missingText is what a field's line says of the whole numbers of its range no file has: none, how many, some, or that they were not checked. */
+function missingText(field: Field) {
+  switch (field.range_status) {
+    case "complete": return ", none missing";
+    case "incomplete": return field.missing_count ? `, ${field.missing_count.toLocaleString("en-US")} missing` : ", some missing";
+    case "unchecked": return ", not checked for gaps";
+    default: return "";
+  }
+}
+
+/** fieldLines details the varying parts a row's title shows in braces, leaving out one spelled as an earlier part. */
 export function fieldLines(row: Row): FieldLine[] {
   return row.fields.flatMap((field) => {
     const brace = fieldDisplay(field);
     if (field.same_as_field !== null || !brace.startsWith("{")) return [];
 
     const kind = field.type === "counter" ? "number" : field.type === "var" || field.type === "categorical" ? "name" : field.type.replaceAll("_", " ");
-    if (!profiled(field)) return [{ brace, kind, detail: "no profile", values: [] }];
+    if (!hasDetails(field)) return [{ brace, kind, detail: "no details", values: [] }];
 
     let detail = moreThan(field) > 0 ? `more than ${moreThan(field)} values` : distinct(field) === 1 ? "1 value" : `${distinct(field)} values`;
-    if (field.min !== null && field.max !== null) {
-      const span = `${field.min}..${field.max}`;
-      detail += field.range_status === "complete" ? `, every one of ${span}` : field.range_status === "incomplete" ? `, ${span}, not every one` : `, ${span}`;
-    }
+    if (field.min !== null && field.max !== null) detail += `, ${field.min}..${field.max}${missingText(field)}`;
     const files = row.matched.file_count ?? 0;
     const top = field.top_values;
     const even = top.length > 0 && moreThan(field) === 0 && distinct(field) > 0 && files % distinct(field) === 0 && files / distinct(field) === top[0].file_count

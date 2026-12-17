@@ -3,10 +3,11 @@
 #
 #   python3 provider.py PORT
 #
-# The bucket example-layouts holds the objects of KEPT and the bucket
-# example-wide those of WIDE, each with a size and a storage class: the
-# sizes are numbers in an answer, and nothing of that size is kept
-# anywhere. A request to list one of the two is answered as S3 answers
+# The bucket example-layouts holds the objects of KEPT, the bucket
+# example-wide those of WIDE and the bucket example-plates those of
+# PLATES, each with a size and a storage class: the sizes are numbers in
+# an answer, and nothing of that size is kept anywhere. A request to list
+# one of them is answered as S3 answers
 # ListObjectsV2 or ListObjects: the keys after the one the request starts
 # from, under the prefix it names, folded at its delimiter, no more than
 # it asks for at a time. Every other request, and every request about
@@ -66,14 +67,19 @@ for number, word in enumerate(WORDS[:15]):
         WIDE["main/%s/%s-%04d.dat" % (word, word, part)] = (size, "STANDARD")
 for part in range(4):
     WIDE["big/part-%04d.bin" % part] = (250, "STANDARD")
-BUCKETS = {KEPT_BUCKET: KEPT, WIDE_BUCKET: WIDE}
+PLATES_BUCKET = "example-plates"
+PLATES = {"README.md": (800, "STANDARD")}
+for plate in range(15):
+    for well in range(300):
+        PLATES["scans/plate-%02d/well-%04d.tif" % (plate, well)] = (1000 + plate * 10 + well % 7, "STANDARD")
+BUCKETS = {KEPT_BUCKET: KEPT, WIDE_BUCKET: WIDE, PLATES_BUCKET: PLATES}
 # What a request to list in the older form may carry. Any other word in a
 # request about the bucket asks for something else of it, which is refused.
 LIST_WORDS = {"prefix", "delimiter", "marker", "max-keys", "encoding-type"}
 
 
 def listing(bucket, query):
-    """The body S3 gives a request to list one of the two buckets."""
+    """The body S3 gives a request to list one of the buckets."""
     objects = BUCKETS[bucket]
     second = query.get("list-type") == "2"
     prefix = query.get("prefix", "")

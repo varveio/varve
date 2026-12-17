@@ -70,6 +70,31 @@ If the deadline stops the live listing, return lower bounds and exit 0.
 In `table`, a deadline-stopped live summary marks lower bounds with `≥` and warns `the listing is not complete`.
 Ctrl-C during a live summary produces no rows and exits 130.
 
+## Read a large path
+
+A path of a Bucket that holds more than 1,000,000 objects and has no
+stored layouts is refused before any is read, as `LAYOUTS_ROW_LIMIT`
+with a `reason` (`getLayouts`, *A large path*), exit 1, with nothing
+on standard output. Print [its sentence](../errors-inventories.md#the-summary-entry-limit-sentence)
+and [the large path steps](../errors-inventories.md#the-large-path-steps).
+With `-o json` the error is printed as the operation answered it.
+
+`--read-large` sends `read_large: true` and reads the inventory in use
+whatever the count. It excludes `--live` and `--anonymous`; where no
+inventory is in use, so that the summary would read storage live, it is a
+usage mistake, exit 2: `--read-large reads the inventory in use`. It
+waits as an inventory summary does. A read that the time limit ends is
+`LAYOUTS_TIME_LIMIT`, reported as above.
+
+A read that stopped early has `read_stopped`, and exit 0. Its figures are
+lower bounds, printed as for a [truncated listing](#print-figures-for-a-truncated-listing),
+and in `table` the warning `the listing is not complete` is replaced by
+`the read stopped early to answer within N seconds: these are the first
+COUNT of TOTAL objects by name`, N `read_stopped.limit_seconds`, COUNT
+`subtree.file_count` and TOTAL `read_stopped.file_count`, each with commas
+between thousands; where TOTAL is null, `: these are the first COUNT
+objects by name`. `tsv` and JSON print the answer as for any summary.
+
 ## Print figures for a truncated listing
 
 When the answer's `coverage` is `truncated` without the unread-entries-only indication, every count and every known size that the report adds up is a lower bound and never prints bare.

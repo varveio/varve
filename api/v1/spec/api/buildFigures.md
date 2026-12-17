@@ -72,6 +72,74 @@ build, its `size_bytes` is null only where no object has a length. A
 count of objects that differs from the inventory's own leaves the
 inventory as it is.
 
+## Stored layouts
+
+The build also samples the names under the root and under each
+registered path ending in `/` as it reads. Beside each path's stored
+figures it stores the path's layouts, as `getLayouts` answers them
+(*How the rows are made* in getLayouts.md). `getLayouts` then answers
+from them with no read of the listing:
+
+- Where the sample holds every file under the path, the summary is
+  counted from it: it is what a read of the inventory answers.
+- Otherwise it is an estimate (`PathLayouts.estimate`) of the
+  rows of file names learned from the sample, unless a count against
+  rules replaces it. `getLayouts` answers an estimate only for a path
+  of more than 1,000,000 objects, the most it reads on request, and
+  reads a path of fewer (*What is read* in getLayouts.md).
+
+A path's sample is bounded: it holds at most `sample_limit` names, which
+the answer reports and which is lower where the paths are many, and some
+of the path's largest files besides. The figures and the layouts do not
+depend on how many workers read the listing.
+
+**Counting against rules.** A count reads every file under a path
+against fixed rules, as the second pass of `getLayouts` does,
+and its summary is counted. A build counts in this way:
+
+- the root;
+- each registered folder with no registered path below it, whose files
+  are all its own;
+- each registered folder of more than 1,000,000 objects, the files of the
+  paths below it included.
+
+Another registered folder has a counted summary only where its sample
+holds every file. With `layout_counts`:
+
+- `off`, the default: no count.
+- `reuse`: in its one read, against the rules a build stored for the
+  path before, of any inventory of the storage. See *Keeping or
+  replacing stored rules*.
+- `full`: against the rules learned in the first read, in a
+  second read of the listing, for every such path, the folders the
+  build registers included.
+
+Counting the same files against the same rules gives the same answer
+however the listing is read, and the answer a read of the inventory
+gives. A count keeps the files of each row under the first 4,096
+immediate folders of the path by name. Past them, the answer says its
+folders are capped (`caps`, `folder_limit`) and names no branch it did
+not keep (`uncovered_branches`). The path's folders and totals come from
+its stored figures, which list the 256 folders with the most bytes. Past
+256 folders, the 32 that `immediate_folders` names are among those 256.
+A folder that holds only the object at its own key is counted among the
+objects directly in the path, as `direct` counts it.
+
+**Keeping or replacing stored rules.** Where a path is counted against
+stored rules and its sample does not hold every file, the build also
+learns new rules from the sample. The stored rules stay unless the new
+ones hold more of the sampled files by more than the sample's own error.
+Then the new rules are stored for the next count, and the count is still
+shown. Where the new rules also hold more than the count does by that
+margin, the count leaves out files the new rules hold, and their
+estimate is shown instead.
+
+Counting costs time: each path counted reads its files once more,
+about as much again as the read for the root.
+
+The build stores the rules of each estimated path and of each path it
+counted. They are kept for later builds and never answered.
+
 ## Registering by object count
 
 Each of `register_min_objects` and `register_parents` names a rule of
@@ -84,8 +152,8 @@ however many files it holds.
 `register_min_objects` is 1,000,000 unless the request gives another
 number, or null, which turns the rule off. 1,000,000 is the most files
 a summary reads one by one. So every folder too large to read on request
-gets stored figures, which answer a usage report however large it is
-(`getUsage`).
+gets stored figures, which answer its layouts and a usage report however
+large it is (`getUsage`, `getLayouts`, *A large path*).
 
 With `register_parents` false and `register_min_objects` null, a build
 registers and unregisters nothing. A registration a rule makes is there
@@ -149,7 +217,8 @@ listing is read, and any `register_min_objects` of at least 1 is taken.
 The folders of `register_parents` come from the registered paths in the
 record. A path that the rules leave unregistered gives its own objects
 to the nearest registered path above it, with no second read of the
-listing. A build that would leave the Bucket with more automatic
+listing (`FiguresBuild.read_count` counts a second one only for
+layouts). A build that would leave the Bucket with more automatic
 registrations than `register_limit`, 10,000 unless the request says,
 stores nothing and answers `REGISTRATION_LIMIT` after its read.
 
@@ -180,7 +249,7 @@ again counts the current ones.
 
 The figures belong to the inventory and the registered paths they were
 counted for. A path's figures are its own figures, by storage class too,
-and the figures of every object at or under it.
+the figures of every object at or under it, and its stored layouts.
 Each operation below changes them in its own write, and keeps them
 complete unless this section says otherwise.
 
@@ -188,15 +257,15 @@ complete unless this section says otherwise.
 |---|---|---|---|
 | Putting another inventory in use, or none (`StoragePatch.inventory_id`) | Cleared | Cleared | Cleared. An inventory count stores them again. |
 | A new listing of the whole storage, from `createInventory` or a refresh of the root, put in use | Cleared | Cleared | Cleared. An inventory count stores them again. |
-| Registering a path (`registerPath`, and every operation that registers one) | Stored, as a count of the same listing with the same registered paths would store them. At worst none: see below. | The nearest one with own figures gives up the path's objects from its own figures. Nothing else changes. | Unchanged. A registered path under it with no figures keeps none, and its objects become the new path's own. |
+| Registering a path (`registerPath`, and every operation that registers one) | Stored, as a count of the same listing with the same registered paths would store them, with `layout_counts` `off`. At worst none: see below. | The nearest one with own figures gives up the path's objects from its own figures. Nothing else changes. | Unchanged. A registered path under it with no figures keeps none, and its objects become the new path's own. |
 | Registering an automatic registration, or writing metadata on it | Unchanged | Unchanged | Unchanged |
-| Unregistering a path (`unregisterPath`) | Removed | The nearest one with own figures takes the path's own objects into its own figures. | Unchanged |
+| Unregistering a path (`unregisterPath`) | Removed, with its rules | The nearest one with own figures takes the path's own objects into its own figures. | Unchanged |
 | Relinking a path (`relinkPath`) | Each path it moves, and each automatic registration it drops, is unregistered as above. Each target is registered with no figures. | As for unregistering, for each path unregistered | Unchanged |
-| A refresh that writes a new version of the inventory in use, of the keys under one folder (`refreshPath`) | Each registered path at or under the folder gets its figures as a count of the new version would store them, one with no figures too, but see below. | The nearest one with own figures counts, in its own figures, the new version's objects under the folder that no registered path there owns, in place of the old. Every one loses its figures of every object under it, until a count. | Unchanged, carried to the new version |
+| A refresh that writes a new version of the inventory in use, of the keys under one folder (`refreshPath`) | Each registered path at or under the folder gets its figures and rules as a count of the new version would store them, one with no figures too, but see below. | The nearest one with own figures counts, in its own figures, the new version's objects under the folder that no registered path there owns, in place of the old. Every one loses its figures of every object under it and its stored layouts, until a count. | Unchanged, carried to the new version |
 
 A path above a refreshed folder that lost its figures of every object
-under it is answered by a usage report as for figures not counted, until
-a count.
+under it, and its stored layouts, is answered by a usage report and
+`getLayouts` as for figures not counted, until a count.
 
 Where an operation cannot keep the figures exact, the user-visible
 outcome is one of these:
@@ -220,3 +289,11 @@ outcome is one of these:
 - Where what an operation read and what is stored disagree on the same
   objects, the figures of the storage are no longer complete, until a
   count.
+
+Registering a path keeps the stored layouts of every other path as they
+were counted, so they can differ from what a new count stores. The
+stored layouts of a path go with its stored figures, and answer only
+while the figures are complete. The rules of a path stay while the path
+is registered, as counting against them is exact whatever listing they
+were learned from. A build, or a refresh of a folder that holds the
+path, replaces them; unregistering the path removes them.

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { components } from "../api/v1.gen";
 import { machineKeys } from "../api/v1/machines";
@@ -31,7 +32,7 @@ function summary(extra: Partial<Summary>): Summary {
   };
 }
 
-const counter = { placeholder: 1, name: null, type: "counter" as const, min: "001", max: "300", values: null, same_as_field: null, distinct: null, distinct_more_than: 256, range_status: "complete" as const, fixed_width: 3, calendar_timestamp: false, top_values: [{ value: "001", file_count: 1 }] };
+const counter = { placeholder: 1, name: null, type: "counter" as const, min: "001", max: "300", values: null, same_as_field: null, distinct: null, distinct_more_than: 256, range_status: "complete" as const, missing_count: 0, fixed_width: 3, calendar_timestamp: false, top_values: [{ value: "001", file_count: 1 }] };
 
 const layouts = summary({
   covered: measure(300, 8245800000), outside: measure(22, 4200000),
@@ -49,19 +50,20 @@ const folders = summary({
 const registeredBelow = page([{ ...archiveRoot, path: "atlas/2026/", description: "Atlas results kept for the 2026 paper" }]);
 
 /** Card reads what the page reads for the card: the usage and, where the server looks for layouts, the summary. */
-function Card({ offered, path = "atlas/", selfRegistered }: { offered: boolean; path?: string; selfRegistered: boolean }) {
+function Card({ inventoryID = atlasUsage.inventory_id, offered, path = "atlas/", selfRegistered, stored = false }: { inventoryID?: string; offered: boolean; path?: string; selfRegistered: boolean; stored?: boolean }) {
   const usage = useQuery(pageQuery(archive.id, path));
-  const patterns = useQuery({ ...filePatternsQuery(archive.id, path, atlasUsage.inventory_id), enabled: offered && !isBigOverview(usage.data) });
-  return <WhatsInside kind="bucket" offered={offered} patterns={patterns} relativePath={path} resource={{ id: archive.id, slug: archive.slug }} selfRegistered={selfRegistered} usage={usage} />;
+  // The page asks a registered path for its stored layouts at any size.
+  const patterns = useQuery({ ...filePatternsQuery(archive.id, path, inventoryID), enabled: offered && (stored || !isBigOverview(usage.data)) });
+  return <WhatsInside inventoryID={inventoryID} kind="bucket" offered={offered} patterns={patterns} relativePath={path} resource={{ id: archive.id, slug: archive.slug }} selfRegistered={selfRegistered} usage={usage} />;
 }
 
-function renderInside(answers: Record<string, unknown>, { features = ["layouts"], path, selfRegistered = false }: { features?: string[]; path?: string; selfRegistered?: boolean } = {}) {
+function renderInside(answers: Record<string, unknown>, { features = ["layouts"], path, readOnly = false, selfRegistered = false, stored = false }: { features?: string[]; path?: string; readOnly?: boolean; selfRegistered?: boolean; stored?: boolean } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const api = fakeAPI({ [usageURL]: atlasUsage, [pathsURL]: registeredBelow, ...answers });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(machineKeys.record, { ...record, server: { features } });
+  client.setQueryData(machineKeys.record, { ...record, server: { features, read_only: readOnly } });
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}>
-    <Card offered={features.includes("layouts")} path={path} selfRegistered={selfRegistered} />
+    <Card offered={features.includes("layouts")} path={path} selfRegistered={selfRegistered} stored={stored} />
   </QueryClientProvider> });
   render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
   return { asked: (url: string) => api.fetcher.mock.calls.filter(([request]) => String(request).startsWith(url)).length };
@@ -91,7 +93,7 @@ it("shows the layouts as the command prints them, under the command, and opens a
 
   fireEvent.click(inside.getByRole("button", { name: "2026/run-{001..300}.safetensors", expanded: false }));
   expect(within(inside.getByRole("list", { name: "Example files" })).getByText("2026/run-001.safetensors")).toBeTruthy();
-  expect(inside.getByText(/more than 256 values, every one of 001..300/)).toBeTruthy();
+  expect(inside.getByText(/more than 256 values, 001..300, none missing/)).toBeTruthy();
 });
 
 it("says that no layout repeats and leaves the folders and the files directly here to the list below it, keeping the largest files", async () => {
@@ -184,10 +186,11 @@ it("says that some layouts would read the same only as a footnote of the smaller
 it("shows no layouts of a path with more files than a summary reads, and leaves its folders to the list, under varve du", async () => {
   const many = measure(5003071, 63000000000000);
   const answer = { ...atlasUsage, subtree: many, children: [usageChild("atlas/work/", "prefix", measure(5000000, 62000000000000)), usageChild("atlas/small/", "prefix", measure(3000, 1000))] };
-  renderInside({ [usageURL]: answer, [patternsURL]: layouts });
+  // The server refuses such a path before reading, where it stored no layouts.
+  renderInside({ [usageURL]: answer, [patternsURL]: new Failure(422, "LAYOUTS_ROW_LIMIT", "too many", { limit_rows: 1000000, entries_read: 0, file_count: 5003071 }) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
-  expect((await inside.findByText(/more than the 1,000,000 a summary reads/)).closest("p")?.textContent).toBe("5,003,071 files here, more than the 1,000,000 a summary reads, so no layouts are looked for. Open a folder to see its layouts. Its folders are listed below.");
+  expect((await inside.findByText(/more than the 1,000,000 entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no layouts are looked for. Open a folder to see its layouts. Its folders are listed below.");
   expect(inside.getByText("varve du archive:atlas/")).toBeTruthy();
   expect(inside.queryByRole("table")).toBeNull();
 });
@@ -270,10 +273,168 @@ it("says a summary read too many entries in the limit's own figure, and offers T
 
 it("says nothing at a storage's root with more files than a summary reads: the command over the list is the whole card", async () => {
   const many = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
-  renderInside({ [usageURL]: many, [patternsURL]: layouts }, { path: "" });
+  renderInside({ [usageURL]: many, [patternsURL]: new Failure(422, "LAYOUTS_ROW_LIMIT", "too many", { limit_rows: 1000000, entries_read: 0, file_count: 5003071 }) }, { path: "" });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   expect(await inside.findByText("varve du archive:")).toBeTruthy();
   expect(inside.queryByText(/a summary reads/)).toBeNull();
   expect(inside.queryByText(/listed below/)).toBeNull();
+});
+
+it("shows an estimate as one: shares of the files, no sizes, no verdict, and the command that counts", async () => {
+  const uncounted = { file_count: null, size_bytes: null, allocated_bytes: null, unsized_files: 0, unmeasured_entries: 0 };
+  renderInside({ [patternsURL]: summary({
+    algorithm_version: "sample-estimate-1", abstained: null, covered: uncounted, outside: uncounted, descriptors: uncounted,
+    estimate: { eligible_file_count: 320, heavy_file_count: 32, uniform_sample_size: 224, covered_file_share: 0.9375 },
+    rows: [{ template: "2026/run-{1}.safetensors", group: 1, matched: uncounted, estimated_file_share: 0.9375, fields: [], examples: ["2026/run-001.safetensors"] }],
+  }) });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+
+  expect((await inside.findByText("1 layout holds about 94%")).closest("p")?.textContent).toBe("1 layout holds about 94% of the 322 files · estimated from 256 sampled names");
+  expect(inside.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Files", "Layout"]);
+  expect(inside.getAllByRole("row")[1].textContent).toBe("~94%2026/run-{1}.safetensors");
+  expect(inside.getByText(/whether these layouts sum this folder up is not decided/).textContent).toContain(`varve inventory count ${archive.slug} --layout-counts full`);
+  expect(inside.queryByText(/GiB/)).toBeNull();
+});
+
+it("shows a counted summary the record stored for a path over a million files, under the summary command", async () => {
+  const big = { ...atlasUsage, subtree: { ...atlasUsage.subtree, file_count: 1_500_000 } };
+  renderInside({ [usageURL]: big, [patternsURL]: { ...layouts, subtree: big.subtree } }, { selfRegistered: true, stored: true });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+
+  expect(await inside.findByText(/1 layout repeats here/)).toBeTruthy();
+  expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
+  expect(inside.queryByText(/more than the 1,000,000/)).toBeNull();
+});
+
+/** largeFolder is the server's answer for a folder of a Bucket it does not read on request: its count, and why no layouts are stored. */
+function largeFolder(reason: string, fileCount: number) {
+  return new Failure(422, "LAYOUTS_ROW_LIMIT", "too many objects", { entries_read: 0, limit_rows: 1000000, reason, file_count: fileCount });
+}
+
+/** readLarge answers the default summary with refused and the one with read_large with answer, counting each. */
+function readLarge(refused: Failure, answer: unknown) {
+  return (request: string) => new URL(request, "http://varve.test").searchParams.get("read_large") === "true" ? answer : refused;
+}
+
+it("says in one line that a large folder is not described on the spot, reads nothing more, and offers Try anyway and what keeps its layouts ready", async () => {
+  const { asked } = renderInside({ [patternsURL]: largeFolder("not_registered", 2345678) });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+
+  expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory count ${archive.slug} keeps its layouts ready.`);
+  expect(inside.getByRole("button", { name: "Try anyway" })).toBeTruthy();
+  expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
+  expect(inside.queryByRole("status")).toBeNull();
+  expect(asked(patternsURL)).toBe(1);
+  cleanup();
+
+  renderInside({ [patternsURL]: largeFolder("figures_not_counted", 2345678) }, { selfRegistered: true, stored: true });
+  const registered = within(await screen.findByRole("region", { name: "What’s inside" }));
+  expect((await registered.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory count ${archive.slug} keeps its layouts ready.`);
+  cleanup();
+
+  // A read-only server counts nothing: it offers no count.
+  renderInside({ [patternsURL]: largeFolder("not_registered", 2345678) }, { readOnly: true });
+  const readOnly = within(await screen.findByRole("region", { name: "What’s inside" }));
+  expect((await readOnly.findByText(/too many to describe on the spot/)).textContent).toBe("This folder holds 2,345,678 objects, too many to describe on the spot.");
+  cleanup();
+
+  // Under a listing of one prefix no inventory count stores layouts: nothing keeps them ready.
+  renderInside({ [patternsURL]: largeFolder("prefix_listing", 2345678) });
+  const prefix = within(await screen.findByRole("region", { name: "What’s inside" }));
+  expect((await prefix.findByText(/too many to describe on the spot/)).textContent).toBe("This folder holds 2,345,678 objects, too many to describe on the spot.");
+});
+
+it("reads a large folder once Try anyway is pressed, and shows its layouts under the command that prints them", async () => {
+  const { asked } = renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), layouts) });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+
+  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  expect(inside.getByRole("status", { name: "Reading what is inside" }).textContent).toContain("for up to 30 seconds");
+  expect((await inside.findByText(/1 layout holds 300 files/)).closest("p")?.textContent).toBe("1 layout holds 300 files (93%) · 7.7 GiB (>99%) · from 320 sampled names");
+  expect(inside.getByRole("button", { name: "Copy command: varve summary archive:atlas/ --read-large" })).toBeTruthy();
+  expect(inside.queryByText(/lower bound/)).toBeNull();
+  expect(asked(patternsURL)).toBe(2);
+});
+
+it("says a read that stopped early is of the first objects by name, and shows what it found", async () => {
+  const stopped = { ...layouts, coverage: "truncated" as const, read_stopped: { limit_seconds: 30, file_count: 2345678 } };
+  renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), stopped) });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+
+  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  expect((await inside.findByText(/^Stopped reading early/)).textContent).toBe("Stopped reading early to answer within 30 seconds: what follows is of the first 322 of 2,345,678 objects by name, so every count and size is a lower bound.");
+  expect(inside.getByText(/1 layout holds 300 files/)).toBeTruthy();
+  expect(inside.queryByText(/The inventory is incomplete/)).toBeNull();
+});
+
+it("says a read that ran out of its time found no layout, with what it read", async () => {
+  const timeLimit = new Failure(422, "LAYOUTS_TIME_LIMIT", "took too long", { limit_seconds: 30, entries_read: 21000000 });
+  renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), timeLimit) });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+
+  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  expect((await inside.findByText(/^Gave up reading/)).textContent).toBe(`Gave up reading after 30 seconds, having read 21,000,000 objects, before any layout was found. Running varve inventory count ${archive.slug} keeps its layouts ready. Its folders are listed below.`);
+  expect(inside.queryByRole("button", { name: "Try anyway" })).toBeNull();
+});
+
+it("says the same of a Bucket's root, under the summary command, with Try anyway", async () => {
+  const root = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
+  renderInside({ [usageURL]: root, [patternsURL]: largeFolder("figures_not_counted", 5003071) }, { path: "" });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+
+  expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This Bucket holds 5,003,071 objects, too many to describe on the spot. Running varve inventory count ${archive.slug} keeps its layouts ready.`);
+  expect(inside.getByRole("button", { name: "Try anyway" })).toBeTruthy();
+  expect(inside.getByRole("button", { name: "Copy command: varve summary archive:" })).toBeTruthy();
+});
+
+it("dates a read asked for with Try anyway by its inventory, though the folder's usage is not sized", async () => {
+  const notSized = new Failure(422, "USAGE_FILE_LIMIT", "not sized", { reason: "not_registered", file_count: 2345678, exact: true, limit_files: 1000000 });
+  renderInside({ [usageURL]: notSized, [patternsURL]: readLarge(largeFolder("not_registered", 2345678), layouts) });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+
+  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  expect(await inside.findByText(/1 layout holds 300 files/)).toBeTruthy();
+  expect(inside.getByText(/^inventory of/)).toBeTruthy();
+});
+
+it("says a stopped read is of the first objects where their count is not known and no layout sums them up", async () => {
+  const stopped = { ...folders, coverage: "truncated" as const, read_stopped: { limit_seconds: 30, file_count: null } };
+  renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), stopped) });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+
+  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  expect((await inside.findByText(/^Stopped reading early/)).textContent).toBe("Stopped reading early to answer within 30 seconds: what follows is of the first 322 objects by name, so every count and size is a lower bound.");
+  expect(inside.getByText(/No layout repeats here/)).toBeTruthy();
+});
+
+it("asks Try anyway of one inventory: once another is in use, it is offered again and not read on its own", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const asked: string[] = [];
+  fakeAPI({
+    [usageURL]: atlasUsage, [pathsURL]: registeredBelow,
+    [patternsURL]: (url: URL) => {
+      asked.push(url.searchParams.get("read_large") ?? "");
+      return url.searchParams.get("read_large") === "true" ? layouts : largeFolder("not_registered", 2345678);
+    },
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(machineKeys.record, { ...record, server: { features: ["layouts"] } });
+  function Switching() {
+    const [inventoryID, setInventoryID] = useState(atlasUsage.inventory_id);
+    return <>
+      <button onClick={() => setInventoryID("inv_00000000000000000001")} type="button">Another inventory</button>
+      <Card inventoryID={inventoryID} offered path="atlas/" selfRegistered={false} />
+    </>;
+  }
+  const root = createRootRoute({ component: () => <QueryClientProvider client={client}><Switching /></QueryClientProvider> });
+  render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+
+  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  expect(await inside.findByText(/1 layout holds 300 files/)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Another inventory" }));
+  expect(await inside.findByRole("button", { name: "Try anyway" })).toBeTruthy();
+  expect(asked.filter((value) => value === "true")).toHaveLength(1);
 });

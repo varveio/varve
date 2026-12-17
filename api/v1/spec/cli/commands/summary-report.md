@@ -55,6 +55,8 @@ The groups selected are those that hold at least 1% of `subtree.file_count` or, 
 
 ## Choose layouts or folders
 
+An answer with an `estimate`, whose `abstained` is null, prints the estimate report of [summary-formats](summary-formats.md#print-an-estimate), whatever `--layouts`, `--folders` and `--all` say; what follows chooses for every other answer.
+
 The default shows layouts when all of the following hold.
 
 - `abstained` is false.

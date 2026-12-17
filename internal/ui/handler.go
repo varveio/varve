@@ -415,7 +415,7 @@ var v1Routes = []v1Route{
 		queryValue: usageQueryValueAdmitted,
 		emptyBody:  true,
 	},
-	{method: http.MethodGet, pattern: "/storage/{storage}/layouts", optional: []string{"path"}},
+	{method: http.MethodGet, pattern: "/storage/{storage}/layouts", optional: []string{"path", "read_large"}, queryValue: layoutsQueryValueAdmitted},
 	{method: http.MethodGet, pattern: "/record"},
 	{method: http.MethodGet, pattern: "/machines", optional: []string{"limit", "cursor"}},
 	{method: http.MethodGet, pattern: "/machines/{machine}"},
@@ -619,6 +619,11 @@ func (route *v1Route) queryAdmitted(rawQuery string) bool {
 // value for queryValue to check. An empty value among others is checked.
 func (route *v1Route) emptyList(key string, list []string) bool {
 	return slices.Contains(route.repeated, key) && len(list) == 1 && list[0] == ""
+}
+
+// layoutsQueryValueAdmitted admits read_large as the boolean it is.
+func layoutsQueryValueAdmitted(key, value string) bool {
+	return key != "read_large" || value == "true" || value == "false"
 }
 
 func usageQueryValueAdmitted(key, value string) bool {

@@ -44,8 +44,8 @@ var sequenceFolders = []string{"a/", "a/b/", "a/b-1/", "a/b/c/", "d/", "d/e/", "
 // After each step it checks the stored figures of kept against the
 // objects and fresh's (wantKept): each path's own figures, every field
 // and class, are those of its objects or it has none, and a path the step
-// touched has fresh's profile, and a path above a refreshed folder no
-// current profile. A refresh may clear the figures
+// touched has fresh's profile, layouts and rules, and a path above a
+// refreshed folder no current profile. A refresh may clear the figures
 // instead, and a query then counts every path as uncounted (wantCleared);
 // no other step may. At the end it compares the answers of queryPaths,
 // grouped and summarized, with and without a filter, with fresh's. It adds
@@ -243,7 +243,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 // against objects, the listing, and fresh, a fresh count of the same
 // listing with the same registered paths: complete, with fresh's
 // registered paths; the own figures of each path exact or none
-// (wantOwnRows); the profile of each path with own figures that
+// (wantOwnRows); the profile and rules of each path with own figures that
 // the step registered, or that lies at or under the folder it refreshed,
 // fresh's; no current profile of a path above that folder, nor any
 // profile of a path with no own figures. It adds to tally the paths
@@ -284,8 +284,10 @@ func wantKept(t *testing.T, step string, objects map[string]storeObject, got, fr
 		if !counted(path) {
 			return
 		}
-		if got["profile "+path] != fresh["profile "+path] {
-			t.Errorf("%s: profile %s = %q, a fresh count stores %q", step, path, got["profile "+path], fresh["profile "+path])
+		for _, kind := range []string{"profile ", "rules "} {
+			if got[kind+path] != fresh[kind+path] {
+				t.Errorf("%s: %s%s = %q, a fresh count stores %q", step, kind, path, got[kind+path], fresh[kind+path])
+			}
 		}
 	}
 	for _, path := range touched {

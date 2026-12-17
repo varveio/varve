@@ -117,6 +117,7 @@ func TestRegistrationPublishesItsFiguresOrNone(t *testing.T) {
 				Path: test.path, InventoryID: record.inventory, ManifestSHA256: firstManifest, Coverage: storage.InventoryCoverageFull,
 				Own:     test.own(record.listed),
 				Profile: usage.Profile{Total: usage.ProfileMeasure{ProfileCount: usage.ProfileCount{Files: 1, Bytes: 10}}},
+				Layouts: []byte(`{"format":1}`), Rules: []byte(`{"rules":[]}`), RulesFormat: 1,
 			}
 			write := storage.RegistrationWrite{Path: test.path, Figures: figures}
 			if _, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{write}, record.listed); err != nil {
@@ -129,6 +130,10 @@ func TestRegistrationPublishesItsFiguresOrNone(t *testing.T) {
 			}
 			if got := queryLines(t, record.store.db, "SELECT own_file_count || ' ' || own_size_bytes || ' ' || own_newest_files FROM paths WHERE path = 'a/b/'"); !slices.Equal(got, []string{test.holder}) {
 				t.Errorf("own figures of a/b/ = %q, want %q", got, test.holder)
+			}
+			rules := queryLines(t, record.store.db, "SELECT path FROM path_layout_rules WHERE path = '"+test.path+"'")
+			if (len(rules) == 1) != test.counted {
+				t.Errorf("rules of %s = %q, want them stored %t", test.path, rules, test.counted)
 			}
 		})
 	}

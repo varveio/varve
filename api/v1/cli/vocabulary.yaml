@@ -155,7 +155,7 @@ vocabulary:
     sentence: Names longer than 1,024 bytes take no part in the layouts.
   range-complete:
     term: Complete range
-    sentence: Every value in this range is present.
+    sentence: No number in this range is missing.
 
   # A machine's mounts (`listMachineMounts`, `Mount`).
   mounts:

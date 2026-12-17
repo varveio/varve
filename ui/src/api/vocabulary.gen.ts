@@ -130,7 +130,7 @@ export const vocabulary = {
     "term": "Publishing"
   },
   "range-complete": {
-    "sentence": "Every value in this range is present.",
+    "sentence": "No number in this range is missing.",
     "term": "Complete range"
   },
   "refresh": {

@@ -80,8 +80,8 @@ and nonscalar attributes into a fresh database.
 ## Read a stored profile
 
 Count the Bucket's inventory to store figures for the root and `mixed/`.
-The profile column holds a format byte and then JSON, usually
-zstd-compressed, so SQLite alone cannot show it.
+The profile, layouts and rules columns hold a format byte and then JSON,
+usually zstd-compressed, so SQLite alone cannot show them.
 [Stored figures](record.md#stored-figures) describes the format.
 
 ```sh
@@ -134,4 +134,4 @@ PY
 ```
 
 The output is the profile of `mixed/` as one JSON object. Its `total` holds 3 files
-and 1053 bytes.
+and 1053 bytes. Select `layouts` in place of `profile` for the summary of its layouts.

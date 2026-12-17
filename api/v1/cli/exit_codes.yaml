@@ -10,7 +10,7 @@ exit_codes:
       The command line itself was wrong; nothing was sent, but for
       the read storage edit makes before it checks --s3-region and
       the reads relink makes to know that SRC and DST are in one storage.
-    detail: 'Checking `--s3-region` on storage edit requires `getStorage`. If both paths resolve to different storages, `relink` skips `relinkPath`. A flag whose fit depends on the storage a target names is checked after the reads that resolve the target, and before the operation: `--max-duration` of a read that is live or not, and `du --tag` or `--query` of a public Bucket. [Rules](spec/cli/errors.md#decide-which-error-to-report)'
+    detail: 'Checking `--s3-region` on storage edit requires `getStorage`. If both paths resolve to different storages, `relink` skips `relinkPath`. A flag whose fit depends on the storage a target names is checked after the reads that resolve the target, and before the operation: `--read-large` and `--max-duration` of a read that is live or not, and `du --tag` or `--query` of a public Bucket. [Rules](spec/cli/errors.md#decide-which-error-to-report)'
   - code: 130
     help: Interrupted.
     detail: 'It had not finished. `serve` and `ui` end with 0 when interrupted'

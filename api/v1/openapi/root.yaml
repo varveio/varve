@@ -147,6 +147,7 @@ components:
     PublicBucketURIParam: {$ref: components/parameters.yaml#/PublicBucketURIParam}
     PublicBucketRegionParam: {$ref: components/parameters.yaml#/PublicBucketRegionParam}
     AnonymousParam: {$ref: components/parameters.yaml#/AnonymousParam}
+    ReadLargeParam: {$ref: components/parameters.yaml#/ReadLargeParam}
     LimitParam: {$ref: components/parameters.yaml#/LimitParam}
     CursorParam: {$ref: components/parameters.yaml#/CursorParam}
     IncludeVarveParam: {$ref: components/parameters.yaml#/IncludeVarveParam}
@@ -298,6 +299,8 @@ components:
     LayoutFields: {$ref: components/schemas/LayoutFields.yaml}
     PathLayouts: {$ref: components/schemas/PathLayouts.yaml}
     LayoutRow: {$ref: components/schemas/LayoutRow.yaml}
+    LayoutEstimate: {$ref: components/schemas/LayoutEstimate.yaml}
+    LayoutReadStopped: {$ref: components/schemas/LayoutReadStopped.yaml}
     LayoutField: {$ref: components/schemas/LayoutField.yaml}
     LayoutFieldValue: {$ref: components/schemas/LayoutFieldValue.yaml}
     LayoutDescriptor: {$ref: components/schemas/LayoutDescriptor.yaml}
@@ -400,6 +403,7 @@ components:
     BuildFiguresRequest: {$ref: components/schemas/BuildFiguresRequest.yaml}
     FiguresBuild: {$ref: components/schemas/FiguresBuild.yaml}
     AutomaticRegistrations: {$ref: components/schemas/AutomaticRegistrations.yaml}
+    FiguresLayouts: {$ref: components/schemas/FiguresLayouts.yaml}
     RefreshRequest: {$ref: components/schemas/RefreshRequest.yaml}
     RelinkRequest: {$ref: components/schemas/RelinkRequest.yaml}
     RelinkResult: {$ref: components/schemas/RelinkResult.yaml}

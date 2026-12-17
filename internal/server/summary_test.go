@@ -39,6 +39,10 @@ func TestInventoryPathLayouts(t *testing.T) {
 		if !errors.As(err, &failure) || failure.HTTPStatus() != http.StatusConflict || failure.Code() != apierr.CodeInventoryRequired || failure.Details()["reason"] != "no_inventory" || failure.Details()["storage_id"] != created.Resource.ID().String() {
 			t.Fatalf("filesystem refusal = %v", err)
 		}
+		_, err = client.GetLayoutsWithResponse(ctx, "work", &apiv1.GetLayoutsParams{ReadLarge: new(true)})
+		if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidRequest || failure.Details()["field"] != "read_large" {
+			t.Fatalf("read_large of a Filesystem = %v, want INVALID_REQUEST", err)
+		}
 	})
 
 	t.Run("bucket", func(t *testing.T) {

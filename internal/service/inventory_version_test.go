@@ -150,7 +150,8 @@ func (record versionedRecord) reads(t *testing.T) versionReads {
 			reads.pageFiles, reads.pageBytes = entry.Subtree.Files, *entry.Subtree.SizeBytes
 		}
 	}
-	layouts, _, err := service.PathLayouts(ctx, record.id, "data")
+	answer, err := service.PathLayouts(ctx, record.id, "data", storage.LayoutsRequest{})
+	layouts := answer.Summary
 	if err != nil {
 		t.Fatalf("file patterns of data: %v", err)
 	}

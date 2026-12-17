@@ -81,8 +81,9 @@ properties:
     minLength: 1
     description: >-
       The name of the way the rows were made, `sample-frozen-8`
-      in this version. It is another name wherever a build may
-      give other rows, or another profile of a field, for the
+      in this version, or `sample-estimate-1` for an estimate
+      (`PathLayouts.estimate`). It is another name wherever a build may
+      give other rows, or other field details, for the
       same inventory: a client that keeps an answer compares the
       two names and reads nothing else in them, and accepts a
       name it does not know. No count or size of an answer
@@ -94,7 +95,9 @@ properties:
     description: >-
       How many names the rows were learned from. It is every name
       that can take part when `caps` has no `sample_limit`, and a
-      sample of 65,536 of them when it has. A name that cannot take part
+      sample of them when it has: 65,536 in a read, and in a stored
+      answer as many as the build's samples held (`buildFigures`).
+      A name that cannot take part
       (`caps`) is not among them, so the count may be below
       `subtree.file_count` without a sample. It says how the
       rows were found and nothing of the figures, which are of
@@ -122,6 +125,7 @@ properties:
     example: []
   abstained:
     type: boolean
+    nullable: true
     description: >-
       True when the rows cover too little of the path to be shown
       as its layout: when the files in the rows, less one file
@@ -131,7 +135,18 @@ properties:
       rounded up, which is asked only where both sizes are known;
       and when there is no file. A client then shows
       `immediate_folders` and `largest_files` in place of the
-      rows, and says what the rows cover.
+      rows, and says what the rows cover. Null exactly when the
+      answer is an `estimate`: whether its rows describe the path
+      is not decided.
+  estimate:
+    allOf:
+      - $ref: 'LayoutEstimate.yaml'
+    description: |
+      Present when the rows were not counted but estimated from a
+      sample, which only a stored answer of a large registered path
+      or root is (`buildFigures`); absent when every figure is counted.
+
+      The full rules are in spec/api/schemas/PathLayouts.md#estimate, beside this file.
   rows:
     type: array
     maxItems: 50
@@ -212,8 +227,9 @@ properties:
       size (`subtree.size_bytes`) is known before one whose size
       is null, and of two known sizes the larger first; and of
       two that are the same in all of this, the one whose name
-      sorts first, comparing bytes. At most 32 are kept track of
-      (`caps`, `folder_limit`). They are given in every answer; a
+      sorts first, comparing bytes. At most 32: the first 32 by name
+      in a read, 32 of the 256 largest in a stored answer (`caps`,
+      `folder_limit`). They are given in every answer; a
       client shows them when `abstained` is true.
     items:
       $ref: 'LayoutFolder.yaml'

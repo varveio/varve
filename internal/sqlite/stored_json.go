@@ -13,7 +13,8 @@ import (
 )
 
 // The format byte that leads a stored JSON value, in
-// path_profiles.profile. The migration's CHECK constraint names the same
+// path_profiles.profile, path_profiles.layouts and
+// path_layout_rules.rules. The migration's CHECK constraints name the same
 // bytes.
 const (
 	storedJSONPlain byte = 0x00 // the JSON as it is
@@ -101,8 +102,10 @@ func decodeStoredJSON(column string, stored []byte) ([]byte, error) {
 	return nil, fmt.Errorf("sqlite: a stored %s has the unknown format %#02x", column, stored[0])
 }
 
-// DecodeStoredJSON is the JSON of a value of path_profiles.profile as the
-// record holds it, for tests and tools that read that column directly. It returns an error where the value is not in a format Varve
+// DecodeStoredJSON is the JSON of a value of path_profiles.profile,
+// path_profiles.layouts or path_layout_rules.rules as the record holds
+// it, nil for a null one, for tests and tools that read those columns
+// directly. It returns an error where the value is not in a format Varve
 // writes, or is corrupt.
 func DecodeStoredJSON(stored []byte) ([]byte, error) {
 	return decodeStoredJSON("JSON value", stored)

@@ -45,6 +45,12 @@ func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFigu
 			}
 			options.RegisterLimit = *body.RegisterLimit
 		}
+		if body.LayoutCounts != nil {
+			if !body.LayoutCounts.Valid() {
+				return nil, invalidMember("layout_counts", "must be off, reuse or full")
+			}
+			options.LayoutCounts = storage.LayoutCounts(*body.LayoutCounts)
+		}
 	}
 
 	id, err := ops.resolveStorage(ctx, request.Storage)
@@ -82,6 +88,15 @@ func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFigu
 		Coverage:           apiv1.Coverage(build.Coverage),
 		CappedPathCount:    int64(build.CappedProfiles),
 		Automatic:          automatic,
-		ElapsedSeconds:     build.Elapsed.Seconds(),
+		Layouts: apiv1.FiguresLayouts{
+			WholeSampleCount:  int64(build.Layouts.Sampled),
+			RuleCountedCount:  int64(build.Layouts.Counted),
+			EstimatedCount:    int64(build.Layouts.Estimated),
+			MissingRulesCount: int64(build.Layouts.Uncounted),
+			SampleLimit:       int64(build.Layouts.Limit),
+			LayoutCounts:      apiv1.FiguresLayoutsLayoutCounts(build.Layouts.Counts),
+		},
+		ReadCount:      int64(build.Layouts.Reads),
+		ElapsedSeconds: build.Elapsed.Seconds(),
 	}, nil
 }

@@ -5,8 +5,12 @@ package storage
 
 import (
 	"context"
+	"math"
+	"slices"
+	"strings"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -41,8 +45,9 @@ type VersionCounter interface {
 // inventory in use publishes for the range it replaced, the keys that
 // begin with Prefix, in the transaction of the version, so that the
 // storage's figures stay complete: of every registered path that begins
-// with Prefix, its own figures in the new version (Own) and its profile
-// counted from it, and of those with own figures, their own figures in the
+// with Prefix, its own figures in the new version (Own) and its profile,
+// layouts and rules counted from it, Layouts and Rules nil where a count
+// stores none, and of those with own figures, their own figures in the
 // version replaced (Old); and OldRest and Rest, the objects of the range
 // no such path owns, in each version: the nearest registered path above
 // the range that has own figures owns them. A path of Own that is not in
@@ -67,12 +72,17 @@ type VersionFigures struct {
 	Old            map[string]usage.OwnFigures
 	Rest, OldRest  usage.OwnFigures
 	Profiles       map[string]usage.Profile
+	Layouts        map[string][]byte
+	Rules          map[string][]byte
+	RulesFormat    int
 }
 
 // versionCount is a request to count a version's range, with what makes
-// its figures once counted: the snapshot of the storage's figures.
+// its figures once counted: the snapshot of the storage's figures and the
+// samples of the new version's read.
 type versionCount struct {
 	source  *FiguresSource
+	read    *layoutRead
 	request VersionCountRequest
 }
 
@@ -95,14 +105,17 @@ func (s *Service) versionCount(ctx context.Context, id extid.StorageID) (*versio
 		}
 	}
 	request.Paths = source.Paths
-	return &versionCount{source: source, request: VersionCountRequest{Old: old, New: request}}, nil
+	count := &versionCount{source: source, request: VersionCountRequest{Old: old, New: request}}
+	count.read = newLayoutRead(layoutLimit(len(layoutScopes(source.Paths))), true, nil, math.MaxInt64)
+	count.read.request(&count.request.New)
+	return count, nil
 }
 
 // figures are the VersionFigures of what was counted, nil where the
 // version replaced no range of a folder.
-func (count *versionCount) figures(counted *VersionCount, manifest string) *VersionFigures {
+func (count *versionCount) figures(ctx context.Context, counted *VersionCount, manifest string) (*VersionFigures, error) {
 	if counted == nil {
-		return nil
+		return nil, nil
 	}
 	figures := &VersionFigures{
 		Prefix:         counted.Prefix,
@@ -112,7 +125,11 @@ func (count *versionCount) figures(counted *VersionCount, manifest string) *Vers
 		Own:            map[string]usage.OwnFigures{},
 		Old:            map[string]usage.OwnFigures{},
 		Profiles:       map[string]usage.Profile{},
+		Layouts:        map[string][]byte{},
+		Rules:          map[string][]byte{},
+		RulesFormat:    pathsummary.RulesFormat,
 	}
+	var folders []string
 	for path, read := range counted.New.Paths {
 		if path == "" && counted.Prefix != "" {
 			figures.Rest, figures.OldRest = read.Own, counted.Old.Paths[""].Own
@@ -123,6 +140,20 @@ func (count *versionCount) figures(counted *VersionCount, manifest string) *Vers
 			figures.Old[path] = counted.Own
 		}
 		figures.Profiles[path] = read.Profile
+		if path == "" || strings.HasSuffix(path, "/") {
+			folders = append(folders, path)
+		}
 	}
-	return figures
+	count.read.adopt(counted.New)
+	for _, path := range slices.Sorted(slices.Values(folders)) {
+		layouts, rules, err := count.read.pathLayouts(ctx, counted.New, path)
+		if err != nil {
+			return nil, err
+		}
+		figures.Layouts[path] = layouts
+		if rules != nil {
+			figures.Rules[path] = rules
+		}
+	}
+	return figures, nil
 }

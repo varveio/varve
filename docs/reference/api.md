@@ -320,7 +320,7 @@ Body: `PathQuery`
 
 ### getLayouts
 
-[`GET /storage/{storage}/layouts`](../../api/v1/openapi/paths/storage-by-storage-layouts.yaml): Summarize recurring file or object name patterns
+[`GET /storage/{storage}/layouts`](../../api/v1/openapi/paths/storage-by-storage-layouts.yaml): Summarize the repeating layouts of file or object names
 
 | Parameter | In | Required |
 |---|---|---|
@@ -330,6 +330,7 @@ Body: `PathQuery`
 | `source` | query | no |
 | `anonymous` | query | no |
 | `max_duration_seconds` | query | no |
+| `read_large` | query | no |
 
 | Status | Answer |
 |---|---|

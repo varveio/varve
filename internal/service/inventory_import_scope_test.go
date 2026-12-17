@@ -172,7 +172,7 @@ func TestUseImportedBucketPrefix(t *testing.T) {
 		if err != nil {
 			t.Fatalf("summary of %q: %v", path, err)
 		}
-		if report.JSON200 == nil || !report.JSON200.Abstained ||
+		if report.JSON200 == nil || !*report.JSON200.Abstained ||
 			report.JSON200.Subtree.FileCount == nil || *report.JSON200.Subtree.FileCount != 0 {
 			t.Fatalf("summary of %q = %s, want zero files and no layout", path, report.Body)
 		}

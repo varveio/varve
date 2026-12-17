@@ -21,6 +21,19 @@
       Sampling names can miss or split layouts. An incomplete listing
       gives lower bounds. On a Filesystem, the report shows space on
       disk and counts each file once.
+
+      For the root or a registered path of a Bucket that inventory count
+      counted, Varve answers from the stored layouts where they are
+      counted, whatever the files under it. Where they are an estimate,
+      each layout's share of the files with no sizes and no verdict on
+      whether the layouts describe the path, Varve answers from them
+      only for a path of more than 1,000,000 objects, and reads a
+      smaller one where its inventory can be read.
+
+      Any other path of a Bucket that holds more than 1,000,000 objects
+      is not read: Varve says how to store its layouts. --read-large
+      reads it within 30 seconds, and may summarize only the first
+      objects by name.
     arguments:
       - name: TARGET
         help: A folder of a Filesystem or a key prefix of a Bucket, registered or not
@@ -44,6 +57,9 @@
         value: DURATION
         sends: max_duration_seconds
         help: Stop a live listing after this long
+      - name: read-large
+        sends: 'read_large: true'
+        help: Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds
       - name: fields
         help: Show field values, ranges and file counts under each displayed layout
       - name: all
@@ -55,6 +71,8 @@
     excludes:
       - [anonymous, refresh]
       - [layouts, folders]
+      - [read-large, live]
+      - [read-large, anonymous]
     columns:
       rows:
         - [TEMPLATE, template, 'tsv only; the row''s `template`, with its numbered placeholders as the answer has them and no range']

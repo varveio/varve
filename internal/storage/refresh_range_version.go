@@ -141,7 +141,11 @@ func (service *Refresher) prepareVersion(ctx context.Context, writer RangeVersio
 	}
 	version, err := writer.PrepareVersion(ctx, read, ancestors)
 	if err == nil && version != nil && count != nil {
-		version.Figures = count.figures(version.Counted, version.ManifestSHA256)
+		// What a count would refuse leaves the figures to be cleared.
+		version.Figures, _ = count.figures(ctx, version.Counted, version.ManifestSHA256)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 	}
 	if err != nil || version == nil || !version.ReplacedHolder {
 		return version, err
