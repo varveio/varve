@@ -94,9 +94,13 @@ type laneState struct {
 	// matchedCap, where above 0, bounds matched to the lexicographically
 	// smallest names it has met (a count on lanes, countedFolders); past
 	// it matchedCapped is set and the other folders keep no routes. Once
-	// left out a name never comes back, so those kept are whole.
+	// left out a name never comes back, so those kept are whole. Once
+	// matched is full, matchedLast is its largest name, found again after
+	// each name it leaves out; refused says that child is one left out.
 	matchedCap    int
 	matchedCapped bool
+	matchedLast   string
+	refused       bool
 }
 
 func lane(rows int) *laneState {
@@ -106,7 +110,7 @@ func lane(rows int) *laneState {
 // routesOf is the routes' files under the immediate folder child, or nil
 // where child is no name that a folder is shown or named by.
 func (l *laneState) routesOf(child string) *routeMeasures {
-	if l.routes != nil && child == l.child {
+	if (l.routes != nil || l.refused) && child == l.child {
 		return l.routes
 	}
 	if len(child) > TemplateKeyBytes || !utf8.ValidString(child) {
@@ -115,12 +119,13 @@ func (l *laneState) routesOf(child string) *routeMeasures {
 	routes := l.matched[child]
 	if routes == nil {
 		if !l.admit(child) {
+			l.child, l.routes, l.refused = strings.Clone(child), nil, true
 			return nil
 		}
 		routes = new(routeMeasures)
 		l.matched[strings.Clone(child)] = routes
 	}
-	l.child, l.routes = strings.Clone(child), routes
+	l.child, l.routes, l.refused = strings.Clone(child), routes, false
 	return l.routes
 }
 
@@ -131,17 +136,19 @@ func (l *laneState) admit(name string) bool {
 		return true
 	}
 	l.matchedCapped = true
-	last := ""
-	for k := range l.matched {
-		last = max(last, k)
+	if l.matchedLast == "" {
+		for k := range l.matched {
+			l.matchedLast = max(l.matchedLast, k)
+		}
 	}
-	if name >= last {
+	if name >= l.matchedLast {
 		return false
 	}
-	delete(l.matched, last)
-	if l.child == last {
+	delete(l.matched, l.matchedLast)
+	if l.child == l.matchedLast {
 		l.child, l.routes = "", nil
 	}
+	l.matchedLast = ""
 	return true
 }
 

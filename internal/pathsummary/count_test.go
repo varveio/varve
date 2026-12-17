@@ -263,3 +263,76 @@ func TestCountCapsTheFoldersItNames(t *testing.T) {
 		t.Fatalf("capped %v, %d folders, %d files", summary.FoldersCapped, len(summary.Folders), summary.Total.Count)
 	}
 }
+
+// manyFolders is a scope of more immediate folders than a count keeps,
+// each holding files files, in key order.
+func manyFolders(folders, files int) []file {
+	var many []file
+	for i := range folders {
+		for j := range files {
+			many = append(many, file{fmt.Sprintf("item-%05d/part-%d.bin", i, j), int64(10 + j)})
+		}
+	}
+	return many
+}
+
+// A count of a scope of more immediate folders than it keeps keeps the
+// first 4,096 by name, on one lane and on several, and gives the same
+// summary however its files are dealt among the lanes.
+func TestCountKeepsTheFirstFoldersOnAnyLanes(t *testing.T) {
+	files := manyFolders(countedFolders+1000, 3)
+	s := NewSampler(InferenceSampleK)
+	feed(t, s, files)
+	rules, err := Learn(context.Background(), s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	count := rules.Count(int64(len(files)))
+	lane := count.Lane()
+	for _, f := range files {
+		if err := lane.Add(f.key, f.size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range countedFolders + 1000 {
+		name := fmt.Sprintf("item-%05d", i)
+		if _, kept := lane.state.matched[name]; kept != (i < countedFolders) {
+			t.Fatalf("a lane keeps %s: %v", name, kept)
+		}
+	}
+	one, err := count.Summary(context.Background(), scopeOf(t, files, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := everything(t, one)
+	for seed, lanes := range []int{2, 3, 5, 8} {
+		if got := everything(t, countOnLanes(t, rules, files, lanes, uint64(seed))); got != want {
+			t.Fatalf("on %d lanes:\n%s\n%s", lanes, got, want)
+		}
+	}
+}
+
+// BenchmarkCountManyFolders counts, on one lane in key order, a scope of
+// twice as many immediate folders as a count keeps, four files each.
+func BenchmarkCountManyFolders(b *testing.B) {
+	files := manyFolders(2*countedFolders, 4)
+	s := NewSampler(InferenceSampleK)
+	for _, f := range files {
+		if err := s.Add(f.key, f.size); err != nil {
+			b.Fatal(err)
+		}
+	}
+	rules, err := Learn(context.Background(), s, "")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		lane := rules.Count(int64(len(files))).Lane()
+		for _, f := range files {
+			if err := lane.Add(f.key, f.size); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+}
