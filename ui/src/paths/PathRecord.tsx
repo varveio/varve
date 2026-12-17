@@ -7,9 +7,10 @@ import { absoluteAddress } from "../basePath";
 import { ValueLink } from "../attributes/AttributeValue";
 import { formatAttribute, middle, useLinkResolver } from "../attributes/format";
 import { LocationLink } from "../components/LocationLink";
+import { AUTOMATIC_TITLE } from "../components/PathList";
 import { CopySelector, locationName, PathText } from "../components/PathRowParts";
 import { Button } from "../components/ui/button";
-import type { PathRow, Tags } from "../explorer/legacyRows";
+import { registeredAutomatically, type PathRow, type Tags } from "../explorer/legacyRows";
 import { copyText } from "../lib/clipboard";
 import { cn } from "../lib/utils";
 import type { RecordSearch } from "../navigation";
@@ -141,7 +142,11 @@ export function DescriptionByline({ attributes }: { attributes?: Record<string, 
   return <p className="description-byline" title={keys.map((key) => `${key}: ${value(key)}`).join("\n")}>Description {parts.join(" · ")}</p>;
 }
 
-/** RecordFacts are a path's figures from its last refresh, unless `figures` is false, and when it was registered. */
+/**
+ * RecordFacts are a path's figures from its last refresh, unless `figures` is false, and when it
+ * was registered: a folder an inventory count registered on its own reads as not registered, as
+ * its location page says.
+ */
 function RecordFacts({ figures, kind, row }: { figures: boolean; kind: PathStorage["kind"]; row: PathRow }) {
   const facts = new Map(observationFacts(row).map((fact) => [fact.label, fact]));
   const size = facts.get(lengthLabel(kind));
@@ -156,7 +161,9 @@ function RecordFacts({ figures, kind, row }: { figures: boolean; kind: PathStora
       {!size?.value && filesText && <Detail contractLabel="subtree.file_count" label="Files" value={filesText} />}
       <Detail contractLabel="observed_at" label="Refreshed" value={row.observed_at ? facts.get("Refreshed")?.value : "Not refreshed yet"} />
     </>}
-    <Detail contractLabel="registered_at" label="Registered" value={row.registered_at ? <ExactTime value={row.registered_at} /> : "unknown"} />
+    {registeredAutomatically(row)
+      ? <Detail contractLabel="registration_method" label="Registered" value={<span title={AUTOMATIC_TITLE}>Not registered</span>} />
+      : <Detail contractLabel="registered_at" label="Registered" value={row.registered_at ? <ExactTime value={row.registered_at} /> : "unknown"} />}
   </dl>;
 }
 
