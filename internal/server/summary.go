@@ -153,7 +153,7 @@ func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsR
 		return &record.ID, nil
 	})
 	if err != nil {
-		return apiv1.PathLayouts{}, path, summary.EntriesRead, err
+		return apiv1.PathLayouts{}, path, 0, err
 	}
 	if record.Result == nil || record.Result.ListingFinishedAt.IsZero() {
 		return apiv1.PathLayouts{}, path, summary.EntriesRead, unanswerable("observed_at")
