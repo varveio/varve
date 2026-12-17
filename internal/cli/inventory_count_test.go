@@ -121,7 +121,7 @@ func TestNotSizedStepOnAReadOnlyServer(t *testing.T) {
 			"GET /api/v1/record":                   {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, readOnly))},
 		})
 		got := runAgainst(t, server, "du", "archive:big/")
-		step := "  to size it: varve inventory count archive\n"
+		step := "  to size it: varve inventory count archive\n  if it is still not sized: varve register archive:big/\n"
 		if got.exit != 1 || !strings.Contains(got.stderr, "error: archive:big/ is not sized: it holds more than 1,000,000 objects, and it is not registered\n") || readOnly == strings.Contains(got.stderr, step) {
 			t.Errorf("read-only %t: %+v, want the step %q only on a server that writes", readOnly, got, step)
 		}

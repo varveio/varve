@@ -182,7 +182,10 @@ func (s *session) describeUsageFileLimit(ctx context.Context, details failureDet
 	if details.text("reason") == "not_registered" {
 		text := failureText{sentence: target + " is not sized: it holds more than " + limit + " objects, and it is not registered"}
 		if writes {
-			text.steps = []step{{"to size it", count}}
+			// A count registers every folder this large, but not from
+			// a truncated inventory or above its own minimum:
+			// registering the path always sizes it.
+			text.steps = []step{{"to size it", count}, {"if it is still not sized", commandLine(programName+" register", s.pathTarget(ctx, details))}}
 		}
 		return text
 	}
