@@ -162,7 +162,7 @@ func TestSummaryTimeLimit(t *testing.T) {
 					t.Fatal("the read was never held")
 				}
 				failure := wantFailure(t, err, apierr.CodeLayoutsTimeLimit, http.StatusUnprocessableEntity)
-				wantFailureDetails(t, failure, map[string]any{"entries_read": tc.entries, "limit_seconds": 1})
+				wantFailureDetails(t, failure, map[string]any{"path": "", "entries_read": tc.entries, "limit_seconds": 1})
 			})
 		}
 
@@ -186,7 +186,7 @@ func TestSummaryTimeLimit(t *testing.T) {
 				t.Fatal("the completed Filesystem read was never held")
 			}
 			failure := wantFailure(t, err, apierr.CodeLayoutsTimeLimit, http.StatusUnprocessableEntity)
-			wantFailureDetails(t, failure, map[string]any{"entries_read": 5, "limit_seconds": 1})
+			wantFailureDetails(t, failure, map[string]any{"path": "", "entries_read": 5, "limit_seconds": 1})
 		})
 	})
 
