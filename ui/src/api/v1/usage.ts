@@ -76,7 +76,7 @@ export function notSized(error: unknown): NotSized | undefined {
 /** notSizedText says a path is not sized and, where the server writes, how to size it: a count registers a folder this large. */
 export function notSizedText({ limit }: NotSized, writes: boolean) {
   const why = `more than ${limit.toLocaleString()} objects`;
-  return writes ? `Not sized: ${why}. Run an inventory count to size it.` : `Not sized: ${why}.`;
+  return writes ? `Not sized: ${why}. Run an inventory count to size it. If it is still not sized, register it.` : `Not sized: ${why}.`;
 }
 
 /**
