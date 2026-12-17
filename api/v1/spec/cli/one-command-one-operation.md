@@ -28,7 +28,10 @@ After its operation, a command may use these reads to print any of the following
 |---|---|
 | `storage add` receives `STORAGE_CONFLICT` on a GCS location, unless it sent `--lookup-location` | Call `getStorage` to know whether the printed step would run ([`errors`, `STORAGE_CONFLICT`](../../cli/errors/STORAGE_CONFLICT.yaml)). |
 | A command receives `INVENTORY_REQUIRED` with reason `no_inventory` | Call `getStorage`, and `getRecord` for the server's own machine, to print only the steps that would run ([`errors`, `INVENTORY_REQUIRED`](../../cli/errors/INVENTORY_REQUIRED.yaml)). |
+| `du` drawing its view receives `USAGE_FILE_LIMIT` with reason `many_folders`, or `INVALID_REQUEST` on `view` | Call `getUsage` again at depth 1 with no view, to print the folders a read holds ([`du`](commands/du.md#two-forms)). |
+| `du` with `--depth` above 1, `--sort` other than `size` or `file_size`, `--query` or `--tag`, and not `-o tsv`, receives `USAGE_FILE_LIMIT` with reason `many_folders` | Call `getUsage` at depth 1 with none of them, to print the step of one level only where it answers ([`errors`, *The folder limit sentence*](errors-inventories.md#the-folder-limit-sentence)). |
 | `show` receives `PATH_NOT_REGISTERED` with non-null `details.nearest_registered_path` | Call `getPath` for that nearest registered path to print the tags the requested path inherits ([`errors`, `PATH_NOT_REGISTERED`](../../cli/errors/PATH_NOT_REGISTERED.yaml)). |
+| `show` of a Bucket path that ends in no `/` receives `PATH_NOT_REGISTERED` without `details.folder_path` | Call `getPath` of `PATH/`, to print the step that shows the registered folder ([`show`](commands/show.md)). |
 
 For a TARGET typed as a bare word shaped like a slug or ID that names no entry in the working directory, either refusal below triggers a read.
 
@@ -40,21 +43,15 @@ See [the other spelling](targets-forms.md#suggest-the-other-spelling-after-a-ref
 
 ## Reads that learn which path was meant
 
-For a TARGET of a recorded Bucket whose path does not end in `/` ([*A Bucket path without its final slash*](targets-forms.md#a-bucket-path-without-its-final-slash)), a command may make these calls.
-Each `listEntries` here reads the inventory in use and asks for one entry (`limit: 1`). None is made without an inventory in use.
+For a TARGET of a recorded Bucket whose path does not end in `/` ([*A Bucket path without its final slash*](targets-forms.md#a-bucket-path-without-its-final-slash)), these commands make one read to learn which path a read answers for.
 
-| Command and condition | What the command reads, then calls |
+With an inventory in use, the read is `listEntries` of `PATH` with `limit: 1`, whose answer or refusal names the path it read. A refusal as `not_a_folder` also says that the object is there. Without one, it is `getPath` of `PATH`, whose answer or `PATH_NOT_REGISTERED` names the path. A failure of the read leaves the TARGET as typed.
+
+| Command | When |
 |---|---|
-| `register`, or `edit` or `tag` with a value to set, without `--exact` | Before its operation: `listEntries` of `PATH`; when refused as `not_in_inventory`, `listEntries` of `PATH/`; when that has an entry, `getPath` of `PATH`. Then its operation, for `PATH/` when `getPath` refused `PATH` with `PATH_NOT_REGISTERED`. |
-| `ls` refused for `PATH` with `INVALID_PATH` and the `reason` `not_in_inventory` | `listEntries` of `PATH/`; when that has an entry, `ls` of `PATH/` again. |
-| `du` answered from the inventory for `PATH` with a null `kind` and a `full` coverage | The same. |
-| `summary` refused from the inventory for `PATH` with `INVALID_PATH` | `listEntries` of `PATH`; when refused as `not_in_inventory`, the same. |
-| `--refresh` of `ls`, `du` or `summary` | Before its refresh, as `summary`; when `PATH/` has an entry, its refresh and read for `PATH/`. |
-| `show`, `unregister` or `untag`, or `edit` with removals alone, refused with `PATH_NOT_REGISTERED` or answered with a null `registration` for `PATH` | Its operation again for `PATH/`. When that is refused or null too, the command reports the first answer. |
-| `refresh` refused with `PATH_NOT_REGISTERED` for `PATH` | `getPath` of `PATH/`; when it answers, `refreshPath` of `PATH/`. |
-
-A failure of a `listEntries` or `getPath` here leaves the TARGET as typed and reports the command's first answer.
-Once they have made `PATH/` the TARGET, a failure of the command's operation for it is reported for `PATH/`.
+| `register`, `edit` or `tag` with a value to set, and `refresh`, without `--exact` | Before the operation, which is then sent for the path the read named. |
+| `--refresh` of `ls`, `du` and `summary` | Before the refresh, which is then of the path the read named. |
+| `untag`, and `edit` with removals alone | After the operation, where it answered a null `registration`, to name `PATH/` in the note's step when the read named it. |
 
 ## Pages
 
@@ -131,7 +128,7 @@ A failure of one of these calls leaves that Bucket's note out, with a warning, a
 
 ## Which flags reach the operation
 
-A flag that is not given sends no member and no parameter, except that for a Filesystem without an inventory in use plain `ls`, `du` and `summary` send `source: live`. Otherwise the operation's own default applies.
+A flag that is not given sends no member and no parameter, except that for a storage without an inventory in use plain `ls`, `du` and `summary` send `source: live`, but not through a read-only server ([*Choose the source*](the-inventory-first-and-live-by-name.md#choose-the-source)). Otherwise the operation's own default applies.
 A repeat states nothing it was not told.
 A repeat of `storage add` has no path-style conflict when neither `--s3-path-style` nor `--no-s3-path-style` was supplied.
 

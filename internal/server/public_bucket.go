@@ -95,5 +95,6 @@ func (ops *operations) ListPublicBucketEntries(ctx context.Context, request apiv
 	if err != nil {
 		return nil, err
 	}
+	body.Path = read.Path
 	return apiv1.ListPublicBucketEntries200JSONResponse{EntryPage: body, URI: p.URI, StorageID: publicStorageID(read), S3Region: read.Region()}, nil
 }

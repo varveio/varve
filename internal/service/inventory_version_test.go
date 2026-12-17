@@ -19,8 +19,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apiclient"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/extid"
@@ -721,5 +723,45 @@ func TestReadRefreshRefusesIncompleteWalk(t *testing.T) {
 	}
 	if code, stdout, stderr := runVersionCLI(t, record, "show", target, "-o", "json"); code != 0 || stdout != observation {
 		t.Fatalf("observation changed after incomplete refresh: %d, %s\n%s", code, stderr, stdout)
+	}
+}
+
+// TestInventoryReadOfOneVersionRefusesALaterOne reads the handle at one
+// version, then the record moves to a later one and the read version's
+// manifest is removed: a read that must keep to the version it was given
+// refuses, as INVALID_CURSOR, and reads nothing, while any other read
+// reads the later version.
+func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
+	record := newVersionedRecord(t)
+	record.version(t)
+	older := record.handle(t)
+	record.version(t)
+	if err := os.Remove(versionFile(t, older.Location, older.ManifestSHA256)); err != nil {
+		t.Fatal(err)
+	}
+
+	store := record.lister.backend.Store
+	binding, err := store.InventoryAttachmentBinding(t.Context(), record.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := bindingInventorySource(binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := newListingSource(store)
+	t.Cleanup(func() { _ = source.Close() })
+	for _, exact := range []bool{true, false} {
+		called := false
+		read := func(context.Context, context.Context, swathsource.Inventory, reader.Metadata, rootDevice, prefixRows) (bool, error) {
+			called = true
+			return false, nil
+		}
+		_, err := source.readInventoryVersion(t.Context(), inventory, record.id, older, 0, exact, read)
+		var refusal *apierr.Error
+		refused := errors.As(err, &refusal) && refusal.Code() == apierr.CodeInvalidCursor && errors.Is(err, storage.ErrInventoryMoved)
+		if refused != exact || called == exact {
+			t.Errorf("a read keeping to its version (%t) = %v, read %t", exact, err, called)
+		}
 	}
 }

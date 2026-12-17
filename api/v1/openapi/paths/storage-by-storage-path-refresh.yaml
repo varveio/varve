@@ -19,6 +19,11 @@ post:
     prefix into the managed inventory in use. Such a refresh saves what it
     could read, as a lower bound, unless `require_full` is given.
 
+    The path is taken exactly as given. Where a Bucket path without its
+    final slash is not registered and a read would answer for its key
+    prefix, the refusal names that prefix in `folder_path` (*A Bucket
+    path without its final slash* in spec/api/wire-rules.md).
+
     The full rules are in spec/api/refreshPath.md, beside this file.
   requestBody:
     required: false

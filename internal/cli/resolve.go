@@ -229,6 +229,12 @@ func (s *session) resolve(ctx context.Context, typed typedTarget) (resolved, err
 
 	target := s.addressed(ctx, *at.storage, s.diskSpelling(ctx, at))
 	s.target = &target
+	if _, ok := target.folder(); ok {
+		if s.keyWords == nil {
+			s.keyWords = map[[2]string]string{}
+		}
+		s.keyWords[[2]string{string(target.storage.ID), target.path}] = typed.word
+	}
 	if at.storage.Kind == apiv1.StorageKindFilesystem && !slices.Contains(s.typedWords, typed.word) {
 		s.typedWords = append(s.typedWords, typed.word)
 	}

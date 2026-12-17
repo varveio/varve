@@ -410,7 +410,7 @@ var v1Routes = []v1Route{
 	{
 		method:     http.MethodGet,
 		pattern:    "/storage/{storage}/usage",
-		optional:   []string{"path", "sort", "include", "query", "resolution"},
+		optional:   []string{"path", "depth", "sort", "include", "query", "resolution"},
 		repeated:   []string{"include"},
 		queryValue: usageQueryValueAdmitted,
 		emptyBody:  true,

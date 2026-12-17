@@ -25,6 +25,7 @@
     "GET /api/v1/storage/archive/usage?path=atlas%2F2026%2F",
     "GET /api/v1/storage/archive/usage?path=&include=panel_path&include=unfiltered&include=timeline&include=ages&include=size_bands&include=types&include=largest_files&include=largest_one_percent_size_bytes&include=median_bytes&include=described&include=inspection&include=tags&include=hints&include=kinds&include=space",
     "GET /api/v1/storage/archive/usage?include=kinds",
+    "GET /api/v1/storage/archive/usage?path=logs%2F&depth=0",
     "GET /api/v1/storage/work/usage?include=tags&include=timeline",
     "GET /api/v1/storage/archive/usage?include=",
     "GET /api/v1/storage/archive/usage?path=&include",

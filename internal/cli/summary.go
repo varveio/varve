@@ -75,11 +75,14 @@ func (a *app) newSummary() *cobra.Command {
 				params.Anonymous = new(true)
 			}
 			response, err := s.readLayouts(readCtx, at, params)
-			if source == nil && isCode(err, apierr.CodeInvalidPath) {
-				if folder, held, _ := s.heldFolder(readCtx, at, false); held {
-					at, params.Path, word, target.word = s.useFolder(folder), &folder.path, word+"/", target.word+"/"
-					response, err = s.readLayouts(readCtx, at, params)
-				}
+			typedPath := at.path
+			if err != nil {
+				at, word = s.refusedFor(at, word, err)
+			} else if response.JSON200 != nil {
+				at, word = s.answeredFor(at, word, response.JSON200.Path)
+			}
+			if at.path != typedPath {
+				target.word += "/"
 			}
 			readDuration := done()
 			if source != nil && !live.anonymous && (err == nil || liveReadFailed(err)) {

@@ -1135,6 +1135,7 @@ commands:
         sends: 'anonymous: true'
         help: Read a public Bucket live without sending credentials
       - *no_wait
+      - *exact
     prints:
       - 'When the named registration receives a new observation, print `Refreshed slug:path` and its measurement. [Rules](spec/cli/commands/refresh.md#the-refreshed-line).'
       - 'If the path kept its previous measurement, the receipt explains why. [Rules](spec/cli/commands/refresh.md#the-kept-line).'
@@ -2805,6 +2806,9 @@ vocabulary:
   inventory-not-usable-volume-changed:
     term: Volume changed
     sentence: The root cannot be reached, or is on another disk than its listing records.
+  inventory-not-usable-index-limit:
+    term: Index limit
+    sentence: The key indexes of this listing need more memory than a read keeps.
 
   # A refresh (`refreshPath`, and `refresh`).
   refresh:
@@ -2959,7 +2963,7 @@ exit_codes:
       The command line itself was wrong; nothing was sent, but for
       the read storage edit makes before it checks --s3-region and
       the reads relink makes to know that SRC and DST are in one storage.
-    detail: 'Checking `--s3-region` on storage edit requires `getStorage`. If both paths resolve to different storages, `relink` skips `relinkPath`. [Rules](spec/cli/errors.md#decide-which-error-to-report)'
+    detail: 'Checking `--s3-region` on storage edit requires `getStorage`. If both paths resolve to different storages, `relink` skips `relinkPath`. A flag whose fit depends on the storage a target names is checked after the reads that resolve the target, and before the operation: `--max-duration` of a read that is live or not, and `du --tag` or `--query` of a public Bucket. [Rules](spec/cli/errors.md#decide-which-error-to-report)'
   - code: 130
     help: Interrupted.
     detail: 'It had not finished. `serve` and `ui` end with 0 when interrupted'
@@ -3004,7 +3008,6 @@ errors:
       - 'For `storage add` of a folder refused on `settings.path`, name the typed folder and explain which folders can be added. [Rules](spec/cli/errors.md#the-folder-selection-step).'
       - 'For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](spec/cli/errors.md#the-cloud-account-selection-step).'
       - 'For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](spec/cli/errors.md#the-batch-size-step).'
-      - 'For `du` refused on `view`, as a read-only server refuses the largest view, give the depth view. [Rules](spec/cli/errors.md#the-depth-view-step).'
     made_by_the_command_line: 'For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch. A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.'
   - code: INVALID_PATH
     sentence: 'Use the server’s message, except for `ls` with `not_in_inventory` and the target refusals the CLI words itself. [Rules](spec/cli/errors-paths.md#the-invalid-path-sentence).'
@@ -3065,8 +3068,10 @@ errors:
   - code: PATH_NOT_REGISTERED
     sentence: '`PATH is not registered`'
     steps:
-      - 'With a nearest registration, print `nearest registered path: ` and `details.nearest_registered_path` as a TARGET.'
-      - '`to register it: varve register PATH`'
+      - 'With `details.folder_path`, for a Bucket path typed without its final slash, `to name the folder: ` and the command as typed with that slash, and no other step. [Rules](spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).'
+      - 'For `show` alone, of a Bucket path typed without its final slash and no `details.folder_path`, as where an object has the folder''s name, when the path with that slash is a manual registration (`getPath`), first `to show the registered folder: varve show TARGET`, TARGET that path'
+      - 'Otherwise, with a nearest registration, print `nearest registered path: ` and `details.nearest_registered_path` as a TARGET.'
+      - 'Otherwise `to register it: varve register PATH`, but on a read-only server, which registers nothing'
       - 'For `show` alone, when the nearest registration has effective tags, show the inherited tags after the steps. [Rules](spec/cli/errors-paths.md#inherited-tags-after-an-unregistered-path).'
   - code: INVENTORY_NOT_FOUND
     sentence: '`no inventory has the ID INVENTORY`'
@@ -3148,6 +3153,7 @@ errors:
       - 'Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).'
       - 'For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](spec/cli/errors-inventories.md#the-named-inventory-step).'
       - 'for `du`, `summary` or a grouped `find` with reason `multi_name_limit`, print no step: the listing is readable'
+      - 'For the inventory in use with reason `index_limit`: `to use none: varve storage edit SLUG --no-inventory`'
       - 'For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`'
       - 'For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`'
       - 'For an unreadable inventory in use: `to read it again: put its listing back where it was`. [Rules](spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).'
@@ -3177,6 +3183,15 @@ errors:
       - 'for a live summary, give only `to take an inventory: varve inventory create SLUG`'
       - 'For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed'
       - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `LAYOUTS_TIME_LIMIT`.'
+  - code: USAGE_FILE_LIMIT
+    sentence: 'For `many_folders`, say that the target has more folders than a read holds. [Rules](spec/cli/errors-inventories.md#the-folder-limit-sentence).'
+    steps:
+      - 'For `many_folders`, the steps that answer, in this order: one level, `varve du TARGET --depth 1`, where `du` asked for more than its table of one level and that table answers; the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and else the totals alone, `varve du TARGET --depth 0`. [Rules](spec/cli/errors-inventories.md#the-folder-limit-sentence)'
+      - 'For a `reason` the command does not know, the server''s message and no step'
+  - code: SORT_ROW_LIMIT
+    sentence: 'Say that TARGET has too many entries to sort by anything but name, or holds too many objects to size them for a sort. [Rules](spec/cli/commands/ls.md#sort-a-large-bucket-level).'
+    steps:
+      - '`to list it by name: varve ls TARGET`, TARGET as it was typed'
   - code: CANCELED
     sentence: '`canceled`'
   - code: INTERNAL

@@ -17,9 +17,14 @@ get:
     exceeds the limit on files with several names, Varve returns an error
     without figures.
 
+    A Bucket path without its final slash names its key prefix where
+    nothing is at the key and the prefix exists (*A Bucket path without
+    its final slash* in spec/api/wire-rules.md).
+
     The full rules are in spec/api/getUsage.md, beside this file.
   parameters:
     - $ref: '../components/parameters.yaml#/OptionalPathParam'
+    - $ref: '../components/parameters.yaml#/ExactParam'
     - $ref: '../components/parameters.yaml#/SourceParam'
     - $ref: '../components/parameters.yaml#/AnonymousParam'
     - $ref: '../components/parameters.yaml#/MaxDurationSecondsParam'

@@ -14,7 +14,7 @@ An empty path or one ending in `/` is a key prefix. The read lists every key tha
 | Non-root prefix, the only matching key is the prefix itself | `object` |
 | Non-root prefix, no key begins with it | `absent` |
 
-Any other path names one key, whatever longer keys begin with it.
+Any other path names one key, whatever longer keys begin with it: `refreshPath` takes its path exactly as given ([*A Bucket path without its final slash*](wire-rules.md#a-bucket-path-without-its-final-slash)).
 It is an `object` when an object has exactly that key, otherwise `absent`.
 
 ## Choose credentials for a live read

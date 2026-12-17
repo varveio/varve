@@ -38,10 +38,10 @@ func refreshReadAccess(refresh bool) access {
 // refreshTargetBeforeRead refreshes before a read (refreshBeforeRead)
 // the target the read is of, and returns it with word, the target as
 // typed: the folder of a Bucket key, and word with its final slash, when
-// the inventory in use has no such key and lists the folder (heldFolder).
+// the inventory in use reads the key as its folder (meantFolder).
 // It is chosen first, since a refresh takes a Bucket prefix alone.
 func (s *session) refreshTargetBeforeRead(ctx context.Context, at resolved, word string) (resolved, string, error) {
-	if folder, held, _ := s.heldFolder(ctx, at, false); held {
+	if folder, held := s.meantFolder(ctx, at); held {
 		at, word = s.useFolder(folder), word+"/"
 	}
 

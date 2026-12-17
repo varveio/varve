@@ -4,9 +4,12 @@
 package storage
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -44,10 +47,25 @@ func (p *pageInventory) ListBucketChildren(_ context.Context, _ BucketRecord, re
 	if p.stop != nil {
 		return BucketChildrenResult{}, p.stop()
 	}
-	return BucketChildrenResult{Source: EntrySourceInventory, Items: []BucketChild{
+	return pageOf(EntrySourceInventory, []BucketChild{
 		{Path: req.Scope + "a/", Type: EntryKindPrefix, ListingStats: &ListingStats{Count: 3, Bytes: new(int64(9))}},
 		{Path: req.Scope + "b", Type: EntryKindObject, ExactBytes: new(int64(2)), ExactModifiedAt: new(time.Unix(10, 0))},
-	}}, nil
+	}, req), nil
+}
+
+// pageOf is the page of items that req asks for: Limit of them from the
+// index its cursor holds.
+func pageOf(source EntrySource, items []BucketChild, req BucketChildrenRequest) BucketChildrenResult {
+	start := 0
+	if req.Cursor != nil {
+		start, _ = strconv.Atoi(*req.Cursor)
+	}
+	end := min(start+req.Limit, len(items))
+	result := BucketChildrenResult{Source: source, Items: items[start:end]}
+	if end < len(items) {
+		result.NextCursor = new(strconv.Itoa(end))
+	}
+	return result
 }
 
 func TestInventoryFolderCache(t *testing.T) {
@@ -57,13 +75,16 @@ func TestInventoryFolderCache(t *testing.T) {
 	list := func(ctx context.Context, path string, req EntriesRequest) EntryPage {
 		t.Helper()
 		page, err := s.ListEntries(ctx, id, path, req)
-		if err != nil || page.Total == nil || *page.Total != 2 {
+		// A page in name order is read alone, and knows the total only
+		// when it is the whole level.
+		pageAlone := (req.Sort == EntrySortName || req.Sort == "") && !req.Descending && (page.NextCursor != nil || req.Cursor != nil)
+		if err != nil || !pageAlone && (page.Total == nil || *page.Total != 2) {
 			t.Fatalf("list %q: total %v, error %v", path, page.Total, err)
 		}
 		return page
 	}
 
-	req := EntriesRequest{Sort: EntrySortName, Limit: 1}
+	req := EntriesRequest{Sort: EntrySortKind, Descending: true, Limit: 1}
 	first := list(t.Context(), "", req)
 	p.records = []PathRecord{{Path: "b"}}
 	req.Cursor = first.NextCursor
@@ -92,7 +113,7 @@ func TestInventoryFolderCache(t *testing.T) {
 	for i, path := range []string{"", "other/", ""} {
 		prior := p.reads
 		p.manifest = "second"
-		list(t.Context(), path, EntriesRequest{Limit: 2})
+		list(t.Context(), path, EntriesRequest{Sort: EntrySortKind, Limit: 2})
 		if p.reads != prior+1 {
 			t.Errorf("change %d (%q) did not read the folder", i, path)
 		}
@@ -102,12 +123,12 @@ func TestInventoryFolderCache(t *testing.T) {
 	defer cancel()
 	for _, stop := range []func() error{func() error { return errors.New("read failed") }, func() error { cancel(); return nil }} {
 		p.stop = stop
-		if _, err := s.ListEntries(ctx, id, "failed/", EntriesRequest{Limit: 2}); err == nil {
+		if _, err := s.ListEntries(ctx, id, "failed/", EntriesRequest{Sort: EntrySortKind, Limit: 2}); err == nil {
 			t.Error("interrupted read succeeded")
 		}
 		p.stop = nil
-		list(t.Context(), "failed/", EntriesRequest{Limit: 2})
-		list(t.Context(), "", EntriesRequest{Limit: 2})
+		list(t.Context(), "failed/", EntriesRequest{Sort: EntrySortKind, Limit: 2})
+		list(t.Context(), "", EntriesRequest{Sort: EntrySortKind, Limit: 2})
 	}
 }
 
@@ -162,7 +183,7 @@ func (p *pricedPageInventory) ListBucketChildren(_ context.Context, _ BucketReco
 		// The provider's one-level listing has no totals below a prefix.
 		items = []BucketChild{{Path: "a/", Type: EntryKindPrefix}, items[3]}
 	}
-	return BucketChildrenResult{Source: source, Items: items}, nil
+	return pageOf(source, items, req), nil
 }
 
 func TestContentsPagePricing(t *testing.T) {
@@ -217,5 +238,55 @@ func TestContentsPagePricing(t *testing.T) {
 	if err != nil || live.Pricing == nil || live.Pricing.Region != p.region || p.split == nil || len(live.Items) != 2 ||
 		live.Items[0].Cost != nil || live.Items[1].Cost == nil || live.Items[1].Cost.BillableBytes != 2 {
 		t.Fatalf("live page = %+v, %v, want current pricing on the object alone", live, err)
+	}
+}
+
+// TestStoredTotalsAreOfTheVersionRead gives a registered path's stored
+// totals to a page only when they were read from, or written into, the
+// inventory version the page reads.
+func TestStoredTotalsAreOfTheVersionRead(t *testing.T) {
+	inventory, other := extid.Payload{7}, extid.Payload{8}
+	handle := InventoryHandleRecord{InventoryID: &inventory, ManifestSHA256: "first"}
+	stats := &StatsRecord{Count: 3}
+	for _, test := range []struct {
+		name        string
+		observation *ObservationRecord
+		want        bool
+	}{
+		{"read from the version", &ObservationRecord{Source: ObservationSourceInventory, InventoryID: &inventory, Run: "first", Stats: stats}, true},
+		{"read from another version", &ObservationRecord{Source: ObservationSourceInventory, InventoryID: &inventory, Run: "second", Stats: stats}, false},
+		{"read from another inventory", &ObservationRecord{Source: ObservationSourceInventory, InventoryID: &other, Run: "first", Stats: stats}, false},
+		{"written into the version", &ObservationRecord{Source: ObservationSourceLive, WrittenInto: &InventoryVersion{InventoryID: inventory, ManifestSHA256: "first"}, Stats: stats}, true},
+		{"written into another version", &ObservationRecord{Source: ObservationSourceLive, WrittenInto: &InventoryVersion{InventoryID: inventory, ManifestSHA256: "second"}, Stats: stats}, false},
+		{"read live", &ObservationRecord{Source: ObservationSourceLive, Stats: stats}, false},
+		{"no totals", &ObservationRecord{Source: ObservationSourceInventory, InventoryID: &inventory, Run: "first"}, false},
+		{"no observation", nil, false},
+	} {
+		got := storedTotals(&PathRecord{Path: "a/", Observation: test.observation}, handle) != nil
+		if got != test.want {
+			t.Errorf("%s: stored totals given = %t, want %t", test.name, got, test.want)
+		}
+	}
+}
+
+// TestEntryCursorIsAuthenticated refuses a cursor whose page size was
+// edited, as one issued for another request.
+func TestEntryCursorIsAuthenticated(t *testing.T) {
+	p := &pageInventory{inventory: &extid.Payload{7}, manifest: "first"}
+	s := New(p, Machine{}, Readers{Buckets: p}, nil, nil)
+	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
+	first, err := s.ListEntries(t.Context(), id, "", EntriesRequest{Sort: EntrySortKind, Limit: 1})
+	if err != nil || first.NextCursor == nil {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(*first.NextCursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := base64.RawURLEncoding.EncodeToString(bytes.Replace(raw, []byte(`"l":1`), []byte(`"l":2`), 1))
+	_, err = s.ListEntries(t.Context(), id, "", EntriesRequest{Sort: EntrySortKind, Limit: 2, Cursor: &edited})
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidCursor {
+		t.Fatalf("an edited cursor = %v, want INVALID_CURSOR", err)
 	}
 }

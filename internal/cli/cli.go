@@ -66,7 +66,7 @@ type app struct {
 // does not exist.
 func New(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
 	shown := shownVersion(build)
-	a := &app{read: read, write: write, now: time.Now, format: formatTable, screen: screenOf(stdout, stderr), userAgent: userAgent(shown)}
+	a := &app{read: read, write: write, now: time.Now, format: formatTable, screen: readScreen(stdout, stderr), userAgent: userAgent(shown)}
 	version := versionLines(shown)
 
 	root := &cobra.Command{
@@ -334,9 +334,22 @@ type session struct {
 	// form: a receipt says when nothing is there (noteNothingThere).
 	typedLocal string
 
-	// folderNote is the folder of a Bucket key that a write registers as
-	// typed without having found the key, empty otherwise (noteFolder).
-	folderNote string
+	// exact is --exact of a write: a Bucket path without its final slash
+	// is taken as typed, and its receipt has no note of it (noteFolder).
+	exact bool
+
+	// keyHeld says that the read before a write (writeTarget) found the
+	// object at the key: its receipt has no note of a folder (noteFolder).
+	keyHeld bool
+
+	// keyWords are the words of the Bucket keys typed without their final
+	// slash that resolved, by the key's storage ID and path: a step that
+	// names the key's folder retypes the word (folderStep).
+	keyWords map[[2]string]string
+
+	// folderAfter is the step naming the folder of a key a patch of
+	// removals found nothing at, nil for none (removedFromFolder).
+	folderAfter *step
 
 	// typedWords are the words of the targets that resolved, each once:
 	// a refusal after them names the storage a bare word could have

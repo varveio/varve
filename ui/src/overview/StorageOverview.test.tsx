@@ -165,6 +165,14 @@ it("reads a Bucket key that names an object without parts, which it has none of,
   expect(screen.queryByText(/INVALID_PATH/)).toBeNull();
 });
 
+it("keeps a Bucket key the server answered as the key", async () => {
+  const object = { ...atlasUsage, path: "atlas/notes.txt", subtree: measure(0, 0), direct: directFiles(measure(0, 0)), children: [], registered: [], unregistered: measure(0, 0) } satisfies PathUsage;
+  const { router } = renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: object }, { address: "/s/archive/atlas/notes.txt", relativePath: "atlas/notes.txt" });
+
+  await screen.findByText("No files here.");
+  expect(router.state.location.pathname).toBe("/s/archive/atlas/notes.txt");
+});
+
 /** totalsCells are the totals strip's cells as they read on screen. */
 async function totalsCells() {
   const strip = await screen.findByRole("region", { name: "Totals" });

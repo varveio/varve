@@ -25,7 +25,8 @@ settled (`createInventory`, *Who carries the listing* in
 spec/api/createInventory.md);
 its listing can be opened where it is, as the listing that
 was recorded, and its figures read (`unreadable`;
-`Storage.inventory_id` says what is checked); and, last,
+`Storage.inventory_id` says what is checked), within the memory a
+read keeps for the key indexes of its files (`index_limit`); and, last,
 for a Filesystem that expects its marker, its root is still
 the volume the listing was taken of: the root, checked as a
 read of its disk checks it, is reachable, and, among the

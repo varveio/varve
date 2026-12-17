@@ -114,6 +114,7 @@ Either may be followed by steps, as an [error](errors.md#command-steps) is.
 
 A list cut by `--limit` reports the cut in a note (`note: 100 of 2,310
   shown; --all for every row`).
+Where the list's `total` is null, the note is `note: 100 shown, and there are more; --all for every row`.
 
 | Format and message | What the CLI prints |
 |---|---|

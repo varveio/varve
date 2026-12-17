@@ -4,8 +4,9 @@
 package server
 
 import (
-	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"io"
 	"net/http"
 	"slices"
 	"time"
@@ -169,14 +170,17 @@ func usageRange(given storage.ByteRange) *usage.Range[int64] {
 	return &usage.Range[int64]{GTE: given.GTE, LT: given.LT}
 }
 
+// writeUsageResponse writes body, a usage report, as encoding/json's
+// Encoder writes it, but a piece at a time: the answer of a read of many
+// folders, about 370 bytes for each, is not also held whole by its
+// encoder. Its status is written first, so that an encoding failure, which
+// these types do not meet, ends the answer short.
 func writeUsageResponse(w http.ResponseWriter, body any) error {
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(body); err != nil {
-		return err
-	}
-
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, err := buf.WriteTo(w)
+	if err := jsonv2.MarshalWrite(w, body, json.DefaultOptionsV1()); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, "\n")
 	return err
 }

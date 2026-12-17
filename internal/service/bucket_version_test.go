@@ -46,7 +46,13 @@ func newBucketRecord(t *testing.T, objects map[string]storeObject, registered ..
 	for _, key := range slices.Sorted(maps.Keys(objects)) {
 		store.put(key, objects[key].size, objects[key].class)
 	}
+	return newBucketRecordOn(t, store, registered...)
+}
 
+// newBucketRecordOn is newBucketRecord over a store that holds its
+// objects already, which another record may read too.
+func newBucketRecordOn(t *testing.T, store *objectStore, registered ...string) bucketRecord {
+	t.Helper()
 	record := bucketRecord{lister: newListerRecord(t), store: store}
 	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.url + `", "path_style": true}, "anonymous": true, "live_listing": true}`
 	status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)

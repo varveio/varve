@@ -19,13 +19,19 @@ description: >-
   no other, whose `subtree` is null because the page held more
   distinct files with several names than a read remembers. Each
   such entry is still listed, with every other fact.
+  `not_sized`: `count` is the key prefixes of this page, and of no
+  other, whose `subtree` is null because summing them from the
+  inventory would read too much for one page (*How a page of a
+  Bucket's inventory is sized* in spec/api/listEntries.md). Each
+  is listed, with every other fact; `getUsage` at its `path` gives
+  its totals.
   A name that is not UTF-8 is no warning: its entry is listed, with
   `raw_key`. A client must accept a code it does not know.
 required: [code, count]
 properties:
   code:
     type: string
-    enum: [unread_entries, unknown_lengths, multi_name_limit]
+    enum: [unread_entries, unknown_lengths, multi_name_limit, not_sized]
   count:
     type: integer
     format: int64

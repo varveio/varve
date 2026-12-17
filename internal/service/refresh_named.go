@@ -26,8 +26,14 @@ import (
 // whole Filesystem or of one prefix of it, which the record holds and the
 // caller checks the path against; the observer reads it by the live
 // observer's rules over the listing (localfs.ObserveInventory). Any
-// root device information comes from the listing itself.
+// root device information comes from the listing itself. A failure for
+// the index limit is marked so (markIndexLimit).
 func (resolver *refreshObserverResolver) ResolveNamedListing(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
+	observer, err := resolver.resolveNamedListing(ctx, id, binding, handle)
+	return observer, markIndexLimit(err)
+}
+
+func (resolver *refreshObserverResolver) resolveNamedListing(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
 	if ctx == nil || resolver == nil || resolver.version == "" || id.Type != extid.Filesystem {
 		return nil, errors.New("refresh observer: invalid named listing resolver")
 	}

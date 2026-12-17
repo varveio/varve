@@ -77,6 +77,9 @@ vocabulary:
   inventory-not-usable-volume-changed:
     term: Volume changed
     sentence: The root cannot be reached, or is on another disk than its listing records.
+  inventory-not-usable-index-limit:
+    term: Index limit
+    sentence: The key indexes of this listing need more memory than a read keeps.
 
   # A refresh (`refreshPath`, and `refresh`).
   refresh:

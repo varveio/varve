@@ -106,9 +106,10 @@ When `caps` has `folder_limit`, `immediate_folders` has only the first 32 names.
 | Folders view with the folder limit | Folders to print | Column head |
 |---|---|---|
 | Without the full report | Every folder of `uncovered_branches`, from largest to smallest by `subtree.size_bytes` | `FOLDER (each holds 5% of the bytes or more)` |
-| With `--all` | All the folders of `immediate_folders` | `FOLDER (first 32 names)` |
+| With `--all` | All the folders of `immediate_folders` | `FOLDER (32 of more than 32)` |
 
-In either case, replace the smaller-folders and direct-files lines with `More than 32 folders here. To list them by size: ` and the command of `varve du`.
+In either case, the answer names too few folders for the smaller-folders line: print instead `+ other folders · M files · SIZE` for what `subtree` holds beyond the printed folders and `direct`, then the direct-files line as without the folder limit, so that the table adds up to `subtree`, and then `More than 32 folders here. To list them by size: ` and the command of `varve du`.
+Leave out the `+ other folders` and direct-files lines where `subtree` or `direct` has files of unknown size, or the listing is incomplete or truncated, whose lower bounds give no difference.
 
 ## Finish the folders view
 

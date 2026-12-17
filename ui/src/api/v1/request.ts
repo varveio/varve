@@ -190,8 +190,22 @@ function reportConnection(state: ConnectionState) {
   for (const listener of connectionListeners) listener();
 }
 
+/** RequestObserver sees each api/v1 request as `send` makes it: its method, its address before the base path, and its body. */
+export type RequestObserver = (method: string, url: string, body: string | undefined) => void;
+
+let observeRequest: RequestObserver | undefined;
+
+/**
+ * observeRequestsForTest has `observer` see every api/v1 request the page makes, before it is sent.
+ * The test setup checks each against the browser's bridge (ui/proxy-policy.mjs).
+ */
+export function observeRequestsForTest(observer: RequestObserver | undefined) {
+  observeRequest = observer;
+}
+
 /** send makes one api/v1 request, under the server's base path, and reads its JSON answer, or the failure it is. */
 async function send<T>(url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, signal: AbortSignal | undefined): Promise<T> {
+  observeRequest?.(init.method ?? "GET", url, init.body);
   let response: Response;
   try {
     response = await fetch(withBase(url), { ...init, headers: { accept: "application/json", ...init.headers, ...sessionHeader() }, signal });

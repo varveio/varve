@@ -177,6 +177,28 @@ func TestSummaryNoteMeasuredAfter(t *testing.T) {
 	}
 }
 
+// On a read-only server the note of a path measured after the inventory
+// gives no step that writes: not the new inventory, only the read of the
+// newer figure.
+func TestNoteMeasuredAfterReadOnly(t *testing.T) {
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+	summary := `{"path":"proj/run-2/","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0},"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"abstained":false}`
+	newer := `{"items":[{"storage_id":"` + id + `","path":"proj/run-2/"}],"next_cursor":null,"total":1}`
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":            {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
+		"GET /api/v1/storage/" + id + "/layouts": {ok(summary)},
+		"POST /api/v1/paths/query":               {ok(newer)},
+		"GET /api/v1/record":                     {ok(`{"server": {"read_only": true, "features": []}}`)},
+	})
+
+	got := runAgainst(t, server, "summary", "archive:proj/run-2/")
+	want := "note: 1 registered path here was measured after this inventory (archive:proj/run-2/); it does not have its newer figure\n" +
+		"  for the newer figure: varve show archive:proj/run-2/\n"
+	if got.exit != 0 || got.stderr != want {
+		t.Fatalf("summary: %+v; want stderr\n%s", got, want)
+	}
+}
+
 // TestFindGroupsNoteKeepsScope is the note find --group-by prints for an
 // unscoped query: its follow-up query keeps the query's scope, naming no
 // storage, so Varve's own paths stay left out, and paths of other storages

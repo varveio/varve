@@ -48,6 +48,8 @@ const (
 	CodeIncompleteCoverage    Code = "INCOMPLETE_COVERAGE"
 	CodeLayoutsTimeLimit      Code = "LAYOUTS_TIME_LIMIT"
 	CodeLayoutsRowLimit       Code = "LAYOUTS_ROW_LIMIT"
+	CodeUsageFileLimit        Code = "USAGE_FILE_LIMIT"
+	CodeSortRowLimit          Code = "SORT_ROW_LIMIT"
 	CodeListingFailed         Code = "LISTING_FAILED"
 	CodeCanceled              Code = "CANCELED"
 	CodeInternal              Code = "INTERNAL"
@@ -94,6 +96,8 @@ var statusByCode = map[Code]int{
 	CodeIncompleteCoverage:    422,
 	CodeLayoutsTimeLimit:      422,
 	CodeLayoutsRowLimit:       422,
+	CodeUsageFileLimit:        422,
+	CodeSortRowLimit:          422,
 	CodeListingFailed:         0,
 	CodeCanceled:              499,
 	CodeInternal:              500,

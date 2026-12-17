@@ -4,6 +4,7 @@ EntryPageRuns:
     A folder that is registered, a file that is not, a symbolic link,
     and a file whose name is not UTF-8 and so has no `path`.
   value:
+    path: atlas/runs
     items:
       - path: atlas/runs/42
         display_name: '42'
@@ -146,6 +147,7 @@ EntryPageNamesOnly:
     counted in the warning, and the listing, which read every entry,
     is `full`.
   value:
+    path: atlas/runs
     items:
       - path: atlas/runs/config.yaml
         display_name: config.yaml

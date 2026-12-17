@@ -14,6 +14,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/varveio/varve/internal/server"
 )
 
 const shutdownTimeout = 5 * time.Second
@@ -193,6 +195,7 @@ func (listener *Listener) Serve(ctx context.Context, api http.Handler) error {
 		DisableGeneralOptionsHandler: true,
 		ReadHeaderTimeout:            5 * time.Second,
 		ReadTimeout:                  30 * time.Second,
+		WriteTimeout:                 server.WriteTimeout(api),
 		IdleTimeout:                  60 * time.Second,
 		MaxHeaderBytes:               64 << 10,
 	}

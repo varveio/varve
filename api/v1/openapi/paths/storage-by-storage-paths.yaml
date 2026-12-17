@@ -46,6 +46,10 @@ post:
     A repeat returns 200 with `created: false` and applies the supplied
     metadata as a patch.
 
+    The path is taken exactly as given: a Bucket path without its final
+    slash is the key, even where only its key prefix exists (*A Bucket
+    path without its final slash* in spec/api/wire-rules.md).
+
     The full rules are in spec/api/registerPath.md, beside this file.
   requestBody:
     required: true

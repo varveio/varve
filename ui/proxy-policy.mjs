@@ -80,7 +80,7 @@ export const v1Routes = [
   {
     method: "GET",
     pattern: "/storage/{storage}/usage",
-    optional: ["path", "sort", "include", "query", "resolution"],
+    optional: ["path", "depth", "sort", "include", "query", "resolution"],
     repeated: ["include"],
     queryValue: usageQueryValueAdmitted,
     emptyBody: true,

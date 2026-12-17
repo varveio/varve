@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -33,6 +34,9 @@ type objectStore struct {
 	objects map[string]storeObject
 	clock   time.Time
 	lists   int
+	// sorted is the keys of objects in byte order, nil until a listing
+	// needs them after a change.
+	sorted []string
 
 	// refuseFrom, when not empty, refuses with 403 the next listing
 	// request that starts after it, once.
@@ -64,6 +68,7 @@ func (store *objectStore) put(key string, size int64, class string) {
 	defer store.mu.Unlock()
 	store.clock = store.clock.Add(time.Second)
 	store.objects[key] = storeObject{size: size, class: class, modified: store.clock}
+	store.sorted = nil
 }
 
 // remove deletes each of keys.
@@ -73,6 +78,7 @@ func (store *objectStore) remove(keys ...string) {
 	for _, key := range keys {
 		delete(store.objects, key)
 	}
+	store.sorted = nil
 }
 
 func (store *objectStore) serve(w http.ResponseWriter, r *http.Request) {
@@ -151,16 +157,19 @@ func (store *objectStore) page(query url.Values, after string) string {
 		limit = asked
 	}
 
-	keys := make([]string, 0, len(store.objects))
-	for key := range store.objects {
-		keys = append(keys, key)
+	if store.sorted == nil {
+		store.sorted = slices.Sorted(maps.Keys(store.objects))
 	}
-	slices.Sort(keys)
+	// The keys of the page are those after after, and at or after prefix.
+	from, _ := slices.BinarySearch(store.sorted, max(after, prefix))
 
 	var contents, prefixes strings.Builder
 	count, last, truncated := 0, "", false
-	for _, key := range keys {
-		if key <= after || !strings.HasPrefix(key, prefix) {
+	for _, key := range store.sorted[from:] {
+		if !strings.HasPrefix(key, prefix) {
+			break
+		}
+		if key <= after {
 			continue
 		}
 		rolled := ""

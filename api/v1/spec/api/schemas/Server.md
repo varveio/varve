@@ -95,27 +95,58 @@ storage reports its stored settings all the same, its
 `settings.profile` is reported null, whatever the record holds.
 
 **No object store read.** An inventory kept in an object store
-(`s3://`, `gs://`, `az://`) is not read, not even its manifest:
-a read of one, by `listEntries`, `getUsage`, `getLayouts`
-or `queryPaths` or `queryPathsGet` with groups, answers `READ_ONLY`, with `reason`
+(`s3://`, `gs://`, `az://`) is not read, not even its manifest,
+since each read of it can bill the account that hosts it. A request
+that would read one answers `READ_ONLY`, with `reason`
 `remote_inventory` and the `storage_id` and `inventory_id` of the
-inventory, since each read of it can bill the account that hosts it. What the record
-holds of it, `getStorage` and `getInventory` say.
+inventory: `listEntries`, `getUsage`, `getLayouts`, `queryPaths` or
+`queryPathsGet` with groups, and a read given a Bucket path without
+its final slash that the inventory would decide (*A Bucket path
+without its final slash* in spec/api/wire-rules.md), unless `exact`
+takes it as given. What the record holds of the inventory,
+`getStorage` and `getInventory` say.
 
 **What it bounds.** A `getUsage` deeper than 3, or of the
 `largest` view, which reads every folder under its path, and a
 `getRecord` status view with more than 16 `tag` conditions answer
 `INVALID_REQUEST` naming the parameter. It reads inventories for
 at most two requests at once: usage reports, layouts, entries,
-and queries of paths with groups or a summary
-whose `group_figures` is not `record`. Another such request waits
+queries of paths with groups or a summary whose `group_figures` is
+not `record`, and the lookups that decide a Bucket path given without
+its final slash (`getPath`). Another such request waits
 at most 15 seconds for its turn, among at most 16 that wait, and
-otherwise answers `UNAVAILABLE`. It looks at no folder of its
-machine for an inventory: an interrupted one is not `resumable`.
+otherwise answers `UNAVAILABLE`. Once it has its turn, a request
+reads for at most 2 minutes, whatever its `max_duration_seconds`,
+and then answers `UNAVAILABLE`. Turns go to requests in the order
+they asked. A request whose client has gone is not given a turn.
+Identical requests asked at once wait for one read, which ends once
+the clients of all of them have gone. Each is given the answer when
+it is a success or a refusal that depends only on the request and
+the record (any 4xx but 408, 409, 429 and 499), and otherwise reads
+anew, once. One request reads at most about a million objects of a
+Bucket's inventory for layouts, and entries in name order read their
+page. A level sorted otherwise reads at most 5,000,000 rows under its
+path, not the 100,000,000 of a server that is not read-only, and is
+refused where it would read more, counted before it reads; one whose
+rows the inventory's key index does not place has its entries counted
+alone. A usage report holds the figures of at most 40,000 folders at
+once, not 300,000 (`getUsage`, *How much a read holds*), and a level sorted
+otherwise, each of whose entries is held and sized as such a folder
+is, has at most 40,000 entries, not 1,000,000 (`listEntries`). An answer its client has not
+taken is given up 5 minutes after the request was read by
+`varve serve --read-only`, and 3 minutes after by
+`varve ui --read-only`. It looks at no
+folder of its machine for an inventory: an interrupted one is not
+`resumable`.
 
-**What it keeps.** It answers a read it has answered before from
-the answer it kept, without reading the record or an inventory
-again, until another connection commits to the record. It answers
+**What it keeps.** It may answer a read it has answered before from
+the answer it kept, without reading an inventory again, until
+another connection commits to the record. It keeps a complete
+success of at most 8 MiB, within 64 MiB for all its answers, the
+least recently used given up first, and none for a request with
+`max_duration_seconds` or `anonymous` or whose answer depends on
+the time it is asked or on how fast it read: a page of entries
+whose time to size its key prefixes ended is not kept. It answers
 from the record file and the inventory files it opened: replacing
 them under a running server is not supported; restart it.
 

@@ -44,17 +44,14 @@ func (a *app) newShow() *cobra.Command {
 			}
 
 			response, err := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path})
-			if folder, ok := unregisteredFolder(at, err); ok {
-				if again, folderErr := s.client.GetPathWithResponse(ctx, string(folder.storage.ID), &apiv1.GetPathParams{Path: folder.path}); folderErr == nil {
-					at, response, err = s.useFolder(folder), again, nil
-				}
-			}
 			if err != nil {
+				at, _ = s.refusedFor(at, "", err)
 				return s.explainUnregisteredShow(ctx, at, err)
 			}
 			if response.JSON200 == nil {
 				return unexpected(response.Status())
 			}
+			at, _ = s.answeredFor(at, "", response.JSON200.Path)
 			if a.format == formatJSON {
 				return writeJSON(command.OutOrStdout(), response.Body)
 			}
@@ -72,32 +69,44 @@ func (a *app) newShow() *cobra.Command {
 }
 
 // explainUnregisteredShow adds the tags that would apply to the requested
-// path, using the nearest registration named by the refusal.
+// path, using the nearest registration named by the refusal; and, for a
+// Bucket path typed without its final slash whose folder is a registered
+// path, as where an object and a folder share the name, a first step
+// that shows the folder.
 func (s *session) explainUnregisteredShow(ctx context.Context, at resolved, err error) error {
 	var failure *apierr.Error
 	if s.app.format == formatJSON || !errors.As(err, &failure) || failure.Code() != apierr.CodePathNotRegistered {
 		return err
 	}
-	nearest, ok := failure.Details()["nearest_registered_path"].(string)
-	if !ok {
-		return err
-	}
-
-	response, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: nearest})
-	if readErr != nil || response.JSON200 == nil || len(response.JSON200.EffectiveTags) == 0 {
-		return err
-	}
-
 	details := failureDetails(failure.Details())
 	text := s.describeWithDetails(ctx, failure, details)
-	for i, line := range s.app.effectiveTagLines(at, response.JSON200.EffectiveTags, &nearest) {
-		if i == 0 {
-			text.steps = append(text.steps, step{"Tags", line})
-		} else {
-			text.steps = append(text.steps, step{text: "      " + line})
+	explainedMore := false
+
+	if folder := at.path + "/"; at.storage.Kind == apiv1.StorageKindBucket && at.path != "" && !strings.HasSuffix(at.path, "/") && details.text("folder_path") == "" {
+		response, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: folder})
+		if readErr == nil && response.JSON200 != nil {
+			shown := []step{{"to show the registered folder", commandLine(programName+" show", at.at(folder))}}
+			text.steps = append(shown, text.steps...)
+			explainedMore = true
 		}
 	}
 
+	if nearest, ok := failure.Details()["nearest_registered_path"].(string); ok {
+		response, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: nearest})
+		if readErr == nil && response.JSON200 != nil && len(response.JSON200.EffectiveTags) > 0 {
+			for i, line := range s.app.effectiveTagLines(at, response.JSON200.EffectiveTags, &nearest) {
+				if i == 0 {
+					text.steps = append(text.steps, step{"Tags", line})
+				} else {
+					text.steps = append(text.steps, step{text: "      " + line})
+				}
+			}
+			explainedMore = true
+		}
+	}
+	if !explainedMore {
+		return err
+	}
 	return explained(failure, text)
 }
 

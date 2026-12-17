@@ -192,7 +192,7 @@ func TestReadOnlyRefusesAtOnceWhenTooManyWait(t *testing.T) {
 		_, err := gate.enter(waiter)
 		waited <- err
 	}()
-	for len(gate.waiting) == 0 {
+	for gate.queued() == 0 {
 		time.Sleep(time.Millisecond)
 	}
 
@@ -204,4 +204,88 @@ func TestReadOnlyRefusesAtOnceWhenTooManyWait(t *testing.T) {
 	}
 	stop()
 	<-waited
+}
+
+// TestReadOnlyEndsAnInventoryReadAtItsLimit holds a read of an inventory
+// that never ends of itself, as one whose store stalls would, asking for a
+// time limit of its own: past InventoryReadLimit its context ends, it is
+// answered UNAVAILABLE and its turn is free.
+func TestReadOnlyEndsAnInventoryReadAtItsLimit(t *testing.T) {
+	previous := InventoryReadLimit
+	InventoryReadLimit = 50 * time.Millisecond
+	t.Cleanup(func() { InventoryReadLimit = previous })
+	gate := newScanGate(1, 1)
+	middleware := readOnlyMiddleware(gate)
+	stuck := func(ctx context.Context, _ http.ResponseWriter, _ *http.Request, _ any) (any, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	seconds := 3600
+	request := apiv1.ListEntriesRequestObject{Params: apiv1.ListEntriesParams{MaxDurationSeconds: &seconds}}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := middleware(stuck, "ListEntries")(context.Background(), httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), request)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		var failure *apierr.Error
+		if !errors.As(err, &failure) || failure.Code() != apierr.CodeUnavailable || !strings.Contains(failure.Message(), "took longer") {
+			t.Errorf("err = %v, want UNAVAILABLE for the time limit", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a stuck read was not ended")
+	}
+	if gate.held() != 0 {
+		t.Error("the ended read still holds its turn")
+	}
+}
+
+// TestReadOnlyAdmitsNoRequestGivenUp asks for a turn for a request already
+// given up while a turn is free: it is refused and takes none. Then, with
+// the one turn held, one request waits whose client goes and another
+// behind it: the turn given back passes the first by and goes to the
+// second, whichever the first noticed first.
+func TestReadOnlyAdmitsNoRequestGivenUp(t *testing.T) {
+	gate := newScanGate(1, 2)
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := gate.enter(gone); err == nil {
+		t.Fatal("a request given up was admitted to a free turn")
+	}
+	if gate.held() != 0 {
+		t.Fatal("a refused request holds a turn")
+	}
+
+	leave, err := gate.enter(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, stop := context.WithCancel(t.Context())
+	refused := make(chan error, 1)
+	go func() {
+		_, err := gate.enter(first)
+		refused <- err
+	}()
+	until(t, func() bool { return gate.queued() == 1 }, "the first in line")
+	admitted := make(chan func(), 1)
+	go func() {
+		leave, err := gate.enter(t.Context())
+		if err != nil {
+			t.Error(err)
+			leave = func() {}
+		}
+		admitted <- leave
+	}()
+	until(t, func() bool { return gate.queued() == 2 }, "the second in line")
+	stop()
+	leave()
+	if err := <-refused; err == nil {
+		t.Error("a request given up while it waited was admitted")
+	}
+	(<-admitted)()
+	if gate.held() != 0 || gate.queued() != 0 {
+		t.Errorf("turns %d and line %d after, want none", gate.held(), gate.queued())
+	}
 }

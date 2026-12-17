@@ -52,13 +52,12 @@ func (file holdingFile) Close() error {
 	return file.SourceFile.Close()
 }
 
-// TestBucketLayoutsKeepsARefusalAsItsTimeEnds opens the listing of an
-// inventory replaced since it was attached, the summary's context ending
-// after the open made its refusal and before it returned: the answer is the
-// refusal of the inventory, not the context's end. The open is held there
-// as it closes the inventory open before it, whose part files close only
-// once the context is done.
-func TestBucketLayoutsKeepsARefusalAsItsTimeEnds(t *testing.T) {
+// TestBucketLayoutsRefusesWhileTheInventoryBeforeItCloses opens the
+// listing of an inventory replaced since it was attached while the
+// inventory open before it is slow to close: the summary answers the
+// refusal of the inventory, without waiting for that close, and a context
+// ended after it changes nothing.
+func TestBucketLayoutsRefusesWhileTheInventoryBeforeItCloses(t *testing.T) {
 	replaced := copySwathTestDataset(t, swathFixture(t, s3Fixture))
 	handle := fixtureHandle(t, replaced)
 	setSwathPublishedAt(t, replaced, handle.PublishedAt.Add(time.Hour))
@@ -84,25 +83,12 @@ func TestBucketLayoutsKeepsARefusalAsItsTimeEnds(t *testing.T) {
 		listing:  &swathListing{dataset: dataset, folder: folder},
 	}}
 	hold.armed.Store(true)
+	defer close(hold.release)
 
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	answered := make(chan error, 1)
-	go func() {
-		_, err := source.BucketLayouts(ctx, bucket, testBucketStorageID(), handle, "", 0)
-		answered <- err
-	}()
-	select {
-	case <-hold.held:
-	case err := <-answered:
-		close(hold.release)
-		t.Fatalf("the open answered %v without closing the inventory open before it", err)
-	}
-
+	_, err = source.BucketLayouts(ctx, bucket, testBucketStorageID(), handle, "", 0)
 	cancel()
-	<-ctx.Done()
-	close(hold.release)
-	err = <-answered
+	<-hold.held
 	assertRefusedHandle(t, err)
 	if errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want the refusal alone", err)

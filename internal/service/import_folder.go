@@ -154,8 +154,9 @@ func (file folderFile) Size() int64 {
 
 // openImportListing opens the listing at location for an import: a
 // folder on this machine (importFolder), or a key prefix in an object
-// store (openRemoteDataset), with the import index allowance.
-// release closes it.
+// store (openRemoteDataset), with the import index allowance. A remote
+// part is first read at its end only as far as its footer
+// (importFooterWindow). release closes it.
 func openImportListing(ctx context.Context, location string, indexAllowance int64) (*swathListing, func(), error) {
 	return openImportListingWith(ctx, location, indexAllowance, openFolderListingWith, openRemoteDataset)
 }
@@ -175,6 +176,7 @@ func openImportListingWith(
 		Limits:       seekparquet.Limits{IndexMemory: indexAllowance},
 	}
 	if remoteLocation(location) {
+		options.Read.MetadataPrefetchBytes = importFooterWindow
 		opened, err := openRemote(ctx, location, nil, nil, options)
 		if err != nil {
 			return nil, nil, err

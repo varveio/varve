@@ -30,8 +30,14 @@ import (
 // with its handle. Each file belongs to the most specific registration
 // holding one of its names, even when that registration did not match the query.
 // Every matching figure is truncated when the inventory left something out,
-// as the usage report of a path from it is (storage.Service.Summarize).
+// as the usage report of a path from it is (storage.Service.Summarize). A
+// failure for the index limit is marked so (markIndexLimit).
 func (source *listingSource) ReadGroupOwn(ctx context.Context, id extid.StorageID, selection storage.GroupInventory) (map[string]*storage.GroupOwn, error) {
+	own, err := source.readGroupOwn(ctx, id, selection)
+	return own, markIndexLimit(err)
+}
+
+func (source *listingSource) readGroupOwn(ctx context.Context, id extid.StorageID, selection storage.GroupInventory) (map[string]*storage.GroupOwn, error) {
 	binding, err := bindingInventorySource(selection.Binding)
 	if err != nil {
 		return nil, err

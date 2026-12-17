@@ -20,6 +20,7 @@ const config: Entry = {
 
 function page(items: Entry[], nextCursor: string | null): EntryPage {
   return {
+    path: "",
     items,
     total: nextCursor === null ? items.length : null,
     next_cursor: nextCursor,

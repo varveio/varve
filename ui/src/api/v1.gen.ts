@@ -25,7 +25,8 @@ export interface paths {
         };
         /**
          * Get a registered path
-         * @description Varve reads the path's registration from the record. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+         * @description Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+         *     A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). `updatePath` and `unregisterPath` take the path exactly as given.
          */
         get: operations["getPath"];
         put?: never;
@@ -34,6 +35,7 @@ export interface paths {
          * Remove a path's registration
          * @description Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
          *     Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record.
+         *     The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
          */
         delete: operations["unregisterPath"];
         options?: never;
@@ -42,6 +44,7 @@ export interface paths {
          * Update a path's description, tags and attributes
          * @description Varve applies the JSON Merge Patch in one transaction. Setting a value on an unregistered path registers it, checks its metadata on a locally readable Filesystem and normally takes a first observation. A patch that only removes values from an unregistered path writes nothing and returns a null `registration`.
          *     A live first observation can bill the Bucket owner. Set `refresh=false` to skip the observation.
+         *     The path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
          *     The full rules are in spec/api/updatePath.md, beside this file.
          */
         patch: operations["updatePath"];
@@ -82,6 +85,11 @@ export interface paths {
          *     Register the path first unless the refresh can write a folder or key
          *     prefix into the managed inventory in use. Such a refresh saves what it
          *     could read, as a lower bound, unless `require_full` is given.
+         *
+         *     The path is taken exactly as given. Where a Bucket path without its
+         *     final slash is not registered and a read would answer for its key
+         *     prefix, the refusal names that prefix in `folder_path` (*A Bucket
+         *     path without its final slash* in spec/api/wire-rules.md).
          *
          *     The full rules are in spec/api/refreshPath.md, beside this file.
          */
@@ -124,6 +132,11 @@ export interface paths {
          *     the data in place. The new registrations have no observations and
          *     inherit tags from their new ancestors.
          *
+         *     Both paths are taken exactly as given. Where a Bucket path without its
+         *     final slash is not registered and a read would answer for its key
+         *     prefix, the refusal names that prefix in `folder_path` (*A Bucket path
+         *     without its final slash* in spec/api/wire-rules.md).
+         *
          *     The full rules are in spec/api/relinkPath.md, beside this file.
          */
         post: operations["relinkPath"];
@@ -158,6 +171,7 @@ export interface paths {
          * @description Varve records the path and any description, tags or attributes you supply. On a locally readable Filesystem, it checks path metadata for symbolic links and spelling. The path can be absent.
          *     A new registration normally gets a first observation from the inventory in use or, when available, a live read of up to five seconds. A live Bucket read can incur request charges for the Bucket owner.
          *     A repeat returns 200 with `created: false` and applies the supplied metadata as a patch.
+         *     The path is taken exactly as given: a Bucket path without its final slash is the key, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
          *     The full rules are in spec/api/registerPath.md, beside this file.
          */
         post: operations["registerPath"];
@@ -186,6 +200,7 @@ export interface paths {
          * Register or update several paths in one storage
          * @description Varve registers or updates the paths you name and leaves other registrations in place. Use `dry_run` to preview the batch or `atomic` to write all registrations in one transaction.
          *     New paths can get a first observation from the inventory in use. Only items with `refresh: true` can trigger a live observation. A live Bucket read can incur charges for the Bucket owner.
+         *     Each item's path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
          *     The full rules are in spec/api/applyPathBatch.md, beside this file.
          */
         post: operations["applyPathBatch"];
@@ -362,6 +377,8 @@ export interface paths {
          * @description Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
          *     Use `source=live` to read storage directly where live listing is allowed. A live Bucket read can bill the Bucket owner for LIST requests.
          *     Without an inventory in use, the default request fails. Live results return null for subtree totals. Neither source writes observations.
+         *     A Bucket's level read from its inventory in name order reads one page and sums only the key prefixes that are cheap to sum; any other order of a level of more than 100,000,000 objects (5,000,000 on a read-only server) or 1,000,000 entries is `SORT_ROW_LIMIT`.
+         *     A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
          *     The full rules are in spec/api/listEntries.md, beside this file.
          */
         get: operations["listEntries"];
@@ -390,6 +407,7 @@ export interface paths {
          * Get usage for a folder or key prefix
          * @description Varve counts files and bytes and estimates monthly Bucket storage costs, even for unregistered paths. It reads the inventory in use by default. Use source live to read a local Filesystem or Bucket directly. Both sources use the same Bucket pricing rules and write nothing to the record. Reading a remote listing can incur charges for its host.
          *     Incomplete inventories can yield lower bounds or unknown figures. A scoped import covers its prefix and descendants, gives partial figures for ancestors and cannot answer for unrelated paths. If the read exceeds the limit on files with several names, Varve returns an error without figures.
+         *     A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
          *     The full rules are in spec/api/getUsage.md, beside this file.
          */
         get: operations["getUsage"];
@@ -427,6 +445,10 @@ export interface paths {
          *     Varve can return no templates if it finds too little repetition. It
          *     returns an error without layouts if an inventory read reaches the 30-second limit or
          *     exceeds one million distinct entries under the path.
+         *
+         *     A Bucket path without its final slash names its key prefix where
+         *     nothing is at the key and the prefix exists (*A Bucket path without
+         *     its final slash* in spec/api/wire-rules.md).
          *
          *     The full rules are in spec/api/getLayouts.md, beside this file.
          */
@@ -1087,7 +1109,7 @@ export interface components {
          *     | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage` |
          *     | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
          *     | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
-         *     | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it) |
+         *     | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
          *     | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID | `inventory` |
          *     | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
          *     | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
@@ -1104,13 +1126,15 @@ export interface components {
          *     | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
          *     | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
          *     | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-         *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+         *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
          *     | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
          *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
          *     | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
          *     | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
          *     | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
          *     | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+         *     | `USAGE_FILE_LIMIT` | 422 | A `getUsage` read of the listing, from the inventory or live, would hold more folders at once than a request holds (*How much a read holds* in spec/api/getUsage.md) | `storage_id`, `path`; `limit_folders`: 300000, 40000 on a read-only server; `reason`: `many_folders`; a client must accept another `reason` |
+         *     | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
          *     | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
          *     | `CANCELED` | 499 | The caller gave up | |
          *     | `INTERNAL` | 500 | A fault in the server | |
@@ -1119,7 +1143,7 @@ export interface components {
          * @example PATH_NOT_REGISTERED
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "LAYOUTS_TIME_LIMIT" | "LAYOUTS_ROW_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "LAYOUTS_TIME_LIMIT" | "LAYOUTS_ROW_LIMIT" | "USAGE_FILE_LIMIT" | "SORT_ROW_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
         /**
          * Format: date-time
          * @description An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
@@ -2587,7 +2611,7 @@ export interface components {
             kind: components["schemas"]["EntryKind"];
             /** @description The file or object itself. Set for a `file`, an `object` and an `object_and_prefix`; null for every other kind. */
             entry: (components["schemas"]["EntryFacts"] | components["schemas"]["NullValue"]) | null;
-            /** @description Everything at or under a `directory`, `prefix` or `object_and_prefix`. Only an inventory supplies it; null in a live listing, for a file or object, and when the inventory could not count it, as for a folder above the prefix of an imported listing of one prefix in use, of which that listing has only a part (`importInventory`, *List entries above the prefix* in spec/api/importInventory-reads.md). A folder's total can be null when the page reaches the limit on files with several names (`multi_name_limit`). */
+            /** @description Everything at or under a `directory`, `prefix` or `object_and_prefix`. Only an inventory supplies it; null in a live listing, for a file or object, and when the inventory could not count it, as for a folder above the prefix of an imported listing of one prefix in use, of which that listing has only a part (`importInventory`, *List entries above the prefix* in spec/api/importInventory-reads.md). A folder's total can be null when the page reaches the limit on files with several names (`multi_name_limit`), and a key prefix's when summing it would read too much for one page (`not_sized`). */
             subtree: (components["schemas"]["SubtreeFacts"] | components["schemas"]["NullValue"]) | null;
             /** @description Why the listing could not read this entry or go below it; null when it could. */
             issue: (components["schemas"]["EntryIssue"] | components["schemas"]["NullValue"]) | null;
@@ -2656,6 +2680,7 @@ export interface components {
         /**
          * @description One page of the entries directly inside a folder or under a key prefix.
          * @example {
+         *       "path": "atlas/runs",
          *       "items": [],
          *       "total": 0,
          *       "next_cursor": null,
@@ -2669,10 +2694,12 @@ export interface components {
          *     }
          */
         EntryPage: {
+            /** @description The folder or key prefix listed; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md). */
+            path: string;
             items: components["schemas"]["Entry"][];
             /**
              * Format: int64
-             * @description How many entries there are in all, when the listing has established it, as it has once it was read to its end; otherwise null. An imported listing of one prefix establishes none for a level above its prefix.
+             * @description How many entries there are in all, when the listing has established it, as it has once it was read to its end; otherwise null. An imported listing of one prefix establishes none for a level above its prefix. A Bucket's level read from its inventory in name order establishes the total only on a first page: one that holds the whole level, or, past it, of a level of at most 10,000 entries, whose names it counts.
              */
             total: number | null;
             /** @description A cursor continues with the source that issued it. */
@@ -2708,7 +2735,7 @@ export interface components {
             nested_mount_count?: number;
         };
         /**
-         * @description A count of entries a page may be missing, or shows without a figure. `unread_entries`: the inventory could not read some entries, which are missing with everything under them. Where the inventory records where they lie (`InventoryResult`), the count is of those at or under this page's folder, or of those it lies under, and the warning is absent when there are none. Otherwise the count is the inventory's, of all it lists and not of this page or path alone, and is the one `PathUsage.unread_entries` gives, not exact where that says so; any of them may lie under this path. With the warning the page's `listing.coverage` is `truncated`. `unknown_lengths`: the listing records no length for some files; `count` is the entries of this page, and of no other, whose `entry` or `subtree` is set with a null `size_bytes`. Those entries are listed, with every other fact the listing records. `multi_name_limit`: `count` is the entries of this page, and of no other, whose `subtree` is null because the page held more distinct files with several names than a read remembers. Each such entry is still listed, with every other fact. A name that is not UTF-8 is no warning: its entry is listed, with `raw_key`. A client must accept a code it does not know.
+         * @description A count of entries a page may be missing, or shows without a figure. `unread_entries`: the inventory could not read some entries, which are missing with everything under them. Where the inventory records where they lie (`InventoryResult`), the count is of those at or under this page's folder, or of those it lies under, and the warning is absent when there are none. Otherwise the count is the inventory's, of all it lists and not of this page or path alone, and is the one `PathUsage.unread_entries` gives, not exact where that says so; any of them may lie under this path. With the warning the page's `listing.coverage` is `truncated`. `unknown_lengths`: the listing records no length for some files; `count` is the entries of this page, and of no other, whose `entry` or `subtree` is set with a null `size_bytes`. Those entries are listed, with every other fact the listing records. `multi_name_limit`: `count` is the entries of this page, and of no other, whose `subtree` is null because the page held more distinct files with several names than a read remembers. Each such entry is still listed, with every other fact. `not_sized`: `count` is the key prefixes of this page, and of no other, whose `subtree` is null because summing them from the inventory would read too much for one page (*How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Each is listed, with every other fact; `getUsage` at its `path` gives its totals. A name that is not UTF-8 is no warning: its entry is listed, with `raw_key`. A client must accept a code it does not know.
          * @example {
          *       "code": "unread_entries",
          *       "count": 3
@@ -2716,13 +2743,13 @@ export interface components {
          */
         EntryWarning: {
             /** @enum {string} */
-            code: "unread_entries" | "unknown_lengths" | "multi_name_limit";
+            code: "unread_entries" | "unknown_lengths" | "multi_name_limit" | "not_sized";
             /** Format: int64 */
             count: number;
         };
         /** @description Fields shared by recorded and public Bucket reads. */
         PathUsageFields: {
-            /** @description The folder or key prefix summarized; empty for the root. */
+            /** @description The folder or key prefix summarized, or the object; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md). */
             path: string;
             /** @description Present as `nested_mount` when the selected folder is the top of another volume. */
             issue?: (components["schemas"]["EntryIssue"] | components["schemas"]["NullValue"]) | null;
@@ -2744,7 +2771,7 @@ export interface components {
             folder_markers: number;
         } & (components["schemas"]["UsageFigures"] & components["schemas"]["UsageParts"]);
         /**
-         * @description A summary of one folder or key prefix, read from the
+         * @description A usage report of one folder or key prefix, read from the
          *     inventory in use or live from a local Filesystem or Bucket.
          *
          *     The full rules are in spec/api/schemas/PathUsage.md, beside this file.
@@ -3497,7 +3524,7 @@ export interface components {
         };
         /** @description Fields shared by recorded and public Bucket reads. */
         LayoutFields: {
-            /** @description The path summarized; empty for the root. */
+            /** @description The path summarized; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md). */
             path: string;
             /** @description The inventory read, or null for a live answer. */
             inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
@@ -5730,7 +5757,7 @@ export interface components {
             retained_entry_count?: number | null;
         };
         /**
-         * @description What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`.
+         * @description What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` is null unless it lists no object, and every file is in `unsized_files` (`importInventory`, *What is recorded* in spec/api/importInventory-record.md).
          * @example {
          *       "coverage": "full",
          *       "file_count": 48210,
@@ -6141,6 +6168,8 @@ export interface components {
          * @example atlas/runs
          */
         OptionalPathParam: string;
+        /** @description Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). */
+        ExactParam: boolean;
         /**
          * @description How many levels of folders or key prefixes under the path the usage answers. 0 is the path alone, with empty `children`; 1, the default, is its children; 2 is theirs as well, each child with `children` of its own; and so on. A level the storage does not have answers nothing. Not a whole number of 0 or more is `INVALID_REQUEST` with `details.field` `depth`.
          * @example 2
@@ -6430,6 +6459,8 @@ export interface operations {
                  * @example atlas/runs/42
                  */
                 path: components["parameters"]["PathParam"];
+                /** @description Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). */
+                exact?: components["parameters"]["ExactParam"];
             };
             header?: never;
             path: {
@@ -7131,6 +7162,8 @@ export interface operations {
                  * @example atlas/runs
                  */
                 path?: components["parameters"]["OptionalPathParam"];
+                /** @description Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). */
+                exact?: components["parameters"]["ExactParam"];
                 /**
                  * @description Where the listing is read from. Absent: the inventory in use, as `inventory` is. Either without an inventory in use fails with `INVENTORY_REQUIRED` and the reason `no_inventory`, and never reads the storage instead. `live` reads storage now and records nothing.
                  * @example inventory
@@ -7196,6 +7229,8 @@ export interface operations {
                  * @example atlas/runs
                  */
                 path?: components["parameters"]["OptionalPathParam"];
+                /** @description Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). */
+                exact?: components["parameters"]["ExactParam"];
                 /**
                  * @description Where the listing is read from. Absent: the inventory in use, as `inventory` is. Either without an inventory in use fails with `INVENTORY_REQUIRED` and the reason `no_inventory`, and never reads the storage instead. `live` reads storage now and records nothing.
                  * @example inventory
@@ -7297,6 +7332,8 @@ export interface operations {
                  * @example atlas/runs
                  */
                 path?: components["parameters"]["OptionalPathParam"];
+                /** @description Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). */
+                exact?: components["parameters"]["ExactParam"];
                 /**
                  * @description Where the listing is read from. Absent: the inventory in use, as `inventory` is. Either without an inventory in use fails with `INVENTORY_REQUIRED` and the reason `no_inventory`, and never reads the storage instead. `live` reads storage now and records nothing.
                  * @example inventory

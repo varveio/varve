@@ -24,9 +24,16 @@ import (
 // ErrNotAListing reports that no listing can be read at a location: no
 // manifest there, a manifest or a file it names that fails the lister's
 // own checks, or one that cannot be reached. A ListingReader returns it
-// for every failure but cancellation, and carries no cause, so nothing
-// the listing or the store said reaches an answer.
+// for every failure but cancellation and ErrIndexLimit, and carries no
+// cause, so nothing the listing or the store said reaches an answer.
 var ErrNotAListing = errors.New("no listing can be read at the location")
+
+// ErrIndexLimit reports a listing whose key indexes need more memory than
+// a read of it keeps: no fault of the listing, but more of it than the
+// reader holds at once. A ListingReader returns it in place of
+// ErrNotAListing, and a reader of a recorded inventory marks a failure
+// with it.
+var ErrIndexLimit = errors.New("the listing's key indexes need more memory than a read keeps")
 
 // ImportedListing is what a ListingReader read of the listing at a
 // location. Every member comes from a listing someone else wrote; the
@@ -180,6 +187,7 @@ type InvalidInventoryReason string
 const (
 	InventoryInVarveStore   InvalidInventoryReason = "in_varve_store"
 	InventoryNotAListing    InvalidInventoryReason = "not_a_listing"
+	InventoryIndexLimit     InvalidInventoryReason = "index_limit"
 	InventoryDigestMismatch InvalidInventoryReason = "digest_mismatch"
 	InventoryOtherStorage   InvalidInventoryReason = "other_storage"
 	InventoryScoped         InvalidInventoryReason = "scoped"
@@ -200,6 +208,7 @@ const codeInvalidInventory = apierr.CodeInvalidInventory
 var invalidInventoryMessages = map[InvalidInventoryReason]string{
 	InventoryInVarveStore:   "%s is in the inventories folder of Varve's record, whose listings are never external",
 	InventoryNotAListing:    "no listing that Varve can read is at %s",
+	InventoryIndexLimit:     "the key indexes of the listing at %s need more memory than an import keeps",
 	InventoryDigestMismatch: "the manifest of the listing at %s does not have the expected digest",
 	InventoryOtherStorage:   "the listing at %s is not of this storage",
 	InventoryScoped:         "the listing at %s is of part of the storage, not of the whole of it",
@@ -307,10 +316,12 @@ func (importer *InventoryImporter) checkListing(ctx context.Context, id extid.St
 	}
 
 	listing, err := importer.listings.ReadListing(ctx, location, binding)
-	if errors.Is(err, ErrNotAListing) {
+	switch {
+	case errors.Is(err, ErrNotAListing):
 		return ImportedListing{}, invalidInventory(id, shown, InventoryNotAListing)
-	}
-	if err != nil {
+	case errors.Is(err, ErrIndexLimit):
+		return ImportedListing{}, invalidInventory(id, shown, InventoryIndexLimit)
+	case err != nil:
 		return ImportedListing{}, err
 	}
 

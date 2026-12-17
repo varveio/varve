@@ -23,6 +23,7 @@ At a storage's root, its saved views stand above the listing: the first, where i
 
 **Inside** answers what the folder holds, as `varve summary` does, and lists what is directly in it.
 Where an inventory in use sizes the list, it is ordered by size, the largest first, as `varve du` prints it; otherwise by name. Click a heading to change the order.
+A Bucket folder of more than 100,000,000 objects (5,000,000 on a read-only server), or of more than 1,000,000 entries directly in it (40,000 on a read-only server), is listed by name, a page at a time. A key prefix in it too large to sum for the list shows **not sized**; click **Size** to sum that one prefix.
 With no inventory in use it lists the registered paths below and the folders that lead to them.
 There, click **List this folder live** to see one level.
 For a Bucket, the provider may charge the owner for LIST requests.

@@ -224,7 +224,10 @@ type waitWatch struct {
 }
 
 func (watch waitWatch) Done() <-chan struct{} {
-	watch.waiting <- struct{}{}
+	select {
+	case watch.waiting <- struct{}{}:
+	default:
+	}
 	return watch.Context.Done()
 }
 
@@ -509,11 +512,11 @@ func TestReadOnlySeesAWriteThatLeavesTheFilesAsTheyWere(t *testing.T) {
 
 // TestReadOnlyEndsAStuckRead holds a read that never ends of itself, as a
 // hung read would, while it holds a turn to read inventories: past
-// flightLimit its context ends, the read fails and the turn is free.
+// flightDeadline its context ends, the read fails and the turn is free.
 func TestReadOnlyEndsAStuckRead(t *testing.T) {
-	previous := flightLimit
-	flightLimit = 50 * time.Millisecond
-	t.Cleanup(func() { flightLimit = previous })
+	previousFlight, previousWait, previousRead := flightLimit, scanWait, InventoryReadLimit
+	flightLimit, scanWait, InventoryReadLimit = 50*time.Millisecond, 50*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { flightLimit, scanWait, InventoryReadLimit = previousFlight, previousWait, previousRead })
 	gate := newScanGate(1, 1)
 	read := &countingRead{answer: func(w http.ResponseWriter, r *http.Request) {
 		leave, err := gate.enter(r.Context())
@@ -537,9 +540,112 @@ func TestReadOnlyEndsAStuckRead(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("a stuck read did not end")
 	}
-	select {
-	case gate.turns <- struct{}{}:
-	default:
+	if gate.held() != 0 {
 		t.Error("the stuck read still holds its turn")
 	}
+}
+
+// TestReadOnlyEndsAReadNoOneWaitsFor holds a read that one request reads and
+// another waits for, and has both give up: the read's context ends, and the
+// same request asked again reads anew rather than joining the read ended.
+func TestReadOnlyEndsAReadNoOneWaitsFor(t *testing.T) {
+	entered, ended := make(chan struct{}, 2), make(chan struct{}, 2)
+	read := &countingRead{answer: func(w http.ResponseWriter, r *http.Request) {
+		entered <- struct{}{}
+		select {
+		case <-r.Context().Done():
+			ended <- struct{}{}
+			writeError(w, apierr.New(apierr.CodeCanceled, "canceled", nil))
+		case <-time.After(10 * time.Second):
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}}
+	cache := newAnswerCache(recordVersion(nil))
+	const target = "/api/v1/storage/work/usage?path=atlas%2F"
+	asking := func(ctx context.Context) {
+		r := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
+		cache.serve(httptest.NewRecorder(), r, usagePattern, read)
+	}
+
+	leader, leave := context.WithCancel(t.Context())
+	var wait sync.WaitGroup
+	wait.Go(func() { asking(leader) })
+	<-entered
+	waiting := make(chan struct{}, 1)
+	follower, quit := context.WithCancel(t.Context())
+	wait.Go(func() { asking(waitWatch{Context: follower, waiting: waiting}) })
+	<-waiting
+	leave()
+	select {
+	case <-ended:
+		t.Fatal("the read ended while a request still waited for it")
+	case <-time.After(50 * time.Millisecond):
+	}
+	quit()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the read went on once no request waited for it")
+	}
+	wait.Wait()
+
+	again, stop := context.WithCancel(t.Context())
+	wait.Go(func() { asking(again) })
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request asked again joined the read ended")
+	}
+	stop()
+	wait.Wait()
+	if read.reads.Load() != 2 {
+		t.Errorf("read %d times, want twice", read.reads.Load())
+	}
+}
+
+// TestReadOnlyForgetsTheRequestsThatLeft holds a read that one request
+// reads and has a hundred others join it and give up, one after another:
+// the read keeps no more than the requests still waiting for it, and goes
+// on for the one that reads.
+func TestReadOnlyForgetsTheRequestsThatLeft(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	read := &countingRead{answer: func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		_, _ = w.Write([]byte(`{}`))
+	}}
+	cache := newAnswerCache(recordVersion(nil))
+	const target = "/api/v1/storage/work/usage?path=atlas%2F"
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ask(cache, read, usagePattern, http.MethodGet, target, "")
+	}()
+	<-entered
+	for range 100 {
+		ctx, leave := context.WithCancel(t.Context())
+		waiting := make(chan struct{}, 1)
+		left := make(chan struct{})
+		go func() {
+			defer close(left)
+			r := httptest.NewRequest(http.MethodGet, target, nil)
+			cache.serve(httptest.NewRecorder(), r.WithContext(waitWatch{Context: ctx, waiting: waiting}), usagePattern, read)
+		}()
+		<-waiting
+		leave()
+		<-left
+	}
+
+	cache.mu.Lock()
+	var clients int
+	for _, flight := range cache.flights {
+		clients += len(flight.clients)
+	}
+	cache.mu.Unlock()
+	if clients != 1 {
+		t.Errorf("the read keeps %d requests, want the one that reads", clients)
+	}
+	close(release)
+	<-done
 }

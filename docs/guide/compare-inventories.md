@@ -94,4 +94,4 @@ true
 
 ## Next
 
-[Summary reference](../reference/cli/summary.md) describes patterns in one listing.
+[Summary reference](../reference/cli/summary.md) describes the layouts of the names in one listing.

@@ -58,7 +58,7 @@ func TestQueryGroupsFilesystemRootAllocationIsUnknown(t *testing.T) {
 func TestGroupListingCountsFilesystemRootAllocation(t *testing.T) {
 	ctx := t.Context()
 	location := listingWithRootAllocation(t, t.TempDir(), new(int64(4096)))
-	opened, err := openLocalDataset(ctx, location)
+	opened, err := openLocalDataset(ctx, location, recordedLimits)
 	if err != nil {
 		t.Fatal(err)
 	}

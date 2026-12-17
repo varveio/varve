@@ -433,6 +433,10 @@ type BucketChild struct {
 	// read them as listing evidence; nil otherwise.
 	ListingStats *ListingStats
 
+	// NotSized marks a prefix whose totals a page with BoundedSums left
+	// out, as summing them would read too much.
+	NotSized bool
+
 	// Classes are the row's objects by storage class and size band, as
 	// the request's ClassSplit asks: a prefix's objects, the ones
 	// ListingStats counts, or an object row's own object. Nil when the
@@ -497,6 +501,16 @@ type BucketChildrenRequest struct {
 	// for a caller that carries keys as bytes; without it such a row is
 	// skipped.
 	RawKeys bool
+
+	// BoundedSums sums an inventory page's child prefixes only where that
+	// is cheap, so that the page answers quickly however large the level
+	// is: a prefix that holds too many objects, or that the page's time
+	// for counts and sums does not reach, is NotSized, with no totals. It
+	// reads nothing under a prefix that Stored, when set, reports the
+	// caller has the totals of from the record, by the count of files
+	// those totals give.
+	BoundedSums bool
+	Stored      func(ctx context.Context, paths []string) (map[string]int64, error)
 }
 
 // BucketChildrenResult is one completed or time-limited shallow Bucket listing.
@@ -507,6 +521,13 @@ type BucketChildrenResult struct {
 	Truncated  bool
 	ObservedAt time.Time
 
+	// UnreadEntries counts the entries an inventory's listing may lack,
+	// where it knows how many, and Incomplete says it may lack entries it
+	// does not count, as a listing that stopped early does: its counts
+	// are then lower bounds.
+	UnreadEntries int64
+	Incomplete    bool
+
 	// Source names the producer that served the page.
 	Source EntrySource
 }
@@ -515,6 +536,16 @@ type BucketChildrenResult struct {
 // path state.
 type BucketChildrenSource interface {
 	ListBucketChildren(context.Context, BucketRecord, BucketChildrenRequest) (BucketChildrenResult, error)
+}
+
+// BucketLevelSortChecker checks a Bucket level read from its inventory
+// before it is read whole.
+type BucketLevelSortChecker interface {
+	// CheckLevelSortable refuses, with SORT_ROW_LIMIT, a level under
+	// prefix that has too many entries to order, or holds too many
+	// objects for every one of its child prefixes to be summed for a
+	// sort.
+	CheckLevelSortable(ctx context.Context, bucket BucketRecord, id extid.StorageID, handle InventoryHandleRecord, prefix string) error
 }
 
 // InventoryRepository reads a resource's attached inventory handle.

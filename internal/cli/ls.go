@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,13 +89,7 @@ func (a *app) newLs() *cobra.Command {
 					return err
 				}
 			}
-			err = s.listEntries(ctx, at, word, flags, projection)
-			if notInInventory(err) {
-				if folder, held, _ := s.heldFolder(ctx, at, true); held {
-					return s.listEntries(ctx, s.useFolder(folder), word+"/", flags, projection)
-				}
-			}
-			return err
+			return s.listEntries(ctx, at, word, flags, projection)
 		})
 	}
 
@@ -161,6 +156,8 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 		if response.JSON200 == nil {
 			return nil, unexpected(response.Status())
 		}
+		at, word = s.answeredFor(at, word, response.JSON200.Path)
+		path, params.Path = at.path, &at.path
 		if err := s.checkRefreshedInventory(at, response.JSON200.Listing.InventoryID, word); err != nil {
 			return nil, err
 		}
@@ -179,6 +176,10 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 		s.noteCredentialedUse(at.storage)
 	}
 	if err != nil {
+		at, word = s.refusedFor(at, word, err)
+		if refused := s.sortRefusal(word, err); refused != nil {
+			return refused
+		}
 		return s.explainNotInInventory(ctx, at, s.liveReadRefusal(at, word, err), word)
 	}
 
@@ -186,7 +187,11 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	truncated := listing.Coverage == apiv1.CoverageTruncated
 	columns = projectLsColumns(append(s.entryColumns(list, truncated && listing.UnreadEntriesOnly == nil), typeColumn), projection)
 	if flags.paging.all {
-		if result.body, err = withEntryMembers(result.body, listing, warnings); err != nil {
+		var total *int64
+		if last := entryPages[len(entryPages)-1]; len(entryPages) > 1 && last.Total == nil && listing.Source == apiv1.SourceInventory {
+			total = new(int64(len(result.items)))
+		}
+		if result.body, err = withEntryMembers(result.body, listing, warnings, total); err != nil {
 			return err
 		}
 	}
@@ -246,6 +251,10 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 			s.app.warn(s.command, "Folder totals are missing because this read reached its limit on files with several names.")
 			continue
 		}
+		if warning.Code == apiv1.EntryWarningCodeNotSized {
+			s.notePrefixesNotSized(at, warning.Count, result.items)
+			continue
+		}
 		s.app.warn(s.command, fmt.Sprintf("%s: %s", warning.Code, FormatCount(warning.Count)))
 	}
 	if listing.UnreadEntriesOnly != nil {
@@ -261,6 +270,51 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	s.inventoryAgeNote(ctx, at, word, now.Sub(listing.ObservedAt.Time))()
 	scope := apiv1.PathFilter{UnderPath: &path}
 	return s.noteMeasuredAfter(ctx, at.storage, scope, &path, listing.ObservedAt.Time)
+}
+
+// sortRefusal is SORT_ROW_LIMIT for people, in text output: the target
+// has too many entries to sort, or holds too many objects to size them,
+// and the listing by name; nil for any other failure.
+func (s *session) sortRefusal(word string, err error) error {
+	var failure *apierr.Error
+	if s.app.format == formatJSON || !errors.As(err, &failure) || failure.Code() != apierr.CodeSortRowLimit {
+		return nil
+	}
+
+	details := failureDetails(failure.Details())
+	limit := FormatCount(details.count("limit_rows"))
+	shown, kept := redacted(word)
+	text := failureText{sentence: fmt.Sprintf("%s holds more than %s objects, too many to sort by anything but name", shown, limit)}
+	switch details.text("reason") {
+	case "entries":
+		text.sentence = fmt.Sprintf("%s has more than %s entries, too many to sort by anything but name", shown, limit)
+	case "objects":
+		text.sentence = fmt.Sprintf("%s holds more than %s objects, too many to size its entries for a sort", shown, limit)
+	}
+	if kept == len(word) {
+		dash := ""
+		if strings.HasPrefix(word, "-") {
+			dash = " --"
+		}
+		text.steps = []step{{"to list it by name", commandLine(programName+" ls"+dash, word)}}
+	}
+	return explained(failure, text)
+}
+
+// notePrefixesNotSized says how many key prefixes of the listing have no totals,
+// as summing them would read too much, and how to size the first.
+func (s *session) notePrefixesNotSized(at resolved, count int64, items []apiv1.Entry) {
+	sentence := FormatCount(count) + " key prefixes here are not sized: too large to sum for a listing"
+	if count == 1 {
+		sentence = "1 key prefix here is not sized: too large to sum for a listing"
+	}
+	for _, entry := range items {
+		if entry.Subtree == nil && entry.Path != nil && (entry.Kind == apiv1.EntryKindPrefix || entry.Kind == apiv1.EntryKindObjectAndPrefix) {
+			s.app.note(s.command, sentence, step{"to size one", commandLine(programName+" du", at.at(*entry.Path))})
+			return
+		}
+	}
+	s.app.note(s.command, sentence)
 }
 
 // explainNotInInventory uses the inventory's diagnosis for text output
@@ -369,8 +423,10 @@ func joinEntryPages(entryPages []apiv1.EntryPage) (apiv1.EntryListing, []apiv1.E
 }
 
 // withEntryMembers applies the joined coverage and warnings to the wire
-// body, preserving listing members the client does not model.
-func withEntryMembers(body []byte, listing apiv1.EntryListing, warnings []apiv1.EntryWarning) ([]byte, error) {
+// body, preserving listing members the client does not model, and total
+// when it is not nil: the entries of every page of an inventory's level,
+// which a page read in name order alone does not give.
+func withEntryMembers(body []byte, listing apiv1.EntryListing, warnings []apiv1.EntryWarning, total *int64) ([]byte, error) {
 	if warnings == nil {
 		warnings = []apiv1.EntryWarning{}
 	}
@@ -379,6 +435,9 @@ func withEntryMembers(body []byte, listing apiv1.EntryListing, warnings []apiv1.
 		return nil, err
 	}
 	replaced := map[string]json.RawMessage{"warnings": joined}
+	if total != nil {
+		replaced["total"] = json.RawMessage(strconv.FormatInt(*total, 10))
+	}
 
 	if listing.Coverage == apiv1.CoverageTruncated {
 		var last struct {

@@ -17,6 +17,7 @@ settings, [`api/v1/providers/`](../../api/v1/providers/).
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | yes |
+| `exact` | query | no |
 
 | Status | Answer |
 |---|---|
@@ -274,6 +275,7 @@ Body: `PathQuery`
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | no |
+| `exact` | query | no |
 | `source` | query | no |
 | `sort` | query | no |
 | `direction` | query | no |
@@ -295,6 +297,7 @@ Body: `PathQuery`
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | no |
+| `exact` | query | no |
 | `source` | query | no |
 | `anonymous` | query | no |
 | `max_duration_seconds` | query | no |
@@ -318,6 +321,7 @@ Body: `PathQuery`
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | no |
+| `exact` | query | no |
 | `source` | query | no |
 | `anonymous` | query | no |
 | `max_duration_seconds` | query | no |
@@ -753,6 +757,8 @@ The [HTTP error table](../../api/v1/openapi/components/schemas/ErrorCode.yaml) g
 | `INCOMPLETE_COVERAGE` | 422 |
 | `LAYOUTS_TIME_LIMIT` | 422 |
 | `LAYOUTS_ROW_LIMIT` | 422 |
+| `USAGE_FILE_LIMIT` | 422 |
+| `SORT_ROW_LIMIT` | 422 |
 | `LISTING_FAILED` | none |
 | `CANCELED` | 499 |
 | `INTERNAL` | 500 |

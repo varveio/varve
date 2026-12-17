@@ -7,7 +7,12 @@ description: >-
   that an observation of the path the inventory lists has when
   it is read from this inventory, so the two never differ. That
   path is the storage's root, or for a listing of one prefix
-  the path at `scope_prefix`.
+  the path at `scope_prefix`. An import of a listing of a whole
+  Bucket in an object store is the exception: it does not sum
+  the listing's rows, so its `size_bytes` is null unless it
+  lists no object, and every file is in `unsized_files`
+  (`importInventory`, *What is recorded* in
+  spec/api/importInventory-record.md).
 required:
   - coverage
   - file_count

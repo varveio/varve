@@ -8,12 +8,14 @@ import (
 	"container/list"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/varveio/varve/internal/storage"
 )
@@ -30,22 +32,37 @@ const (
 	answerOverhead = 256
 )
 
-// flightLimit bounds a read that others may wait for, which no one
-// client's leaving ends: past it the read fails as any read that is
-// canceled does, and frees what it holds. It is the longest an
-// operation reads (storage.UsageTimeout). A test shortens it.
-var flightLimit = storage.UsageTimeout
+// flightLimit is how much longer than the longest a request may wait for
+// its turn and then read inventories (scanWait and InventoryReadLimit) a
+// read others may wait for is given, so that the read limit, not this one,
+// ends a read of inventories (flightDeadline). It bounds a read that does
+// not read inventories, which no limit of its own ends. A test shortens
+// it.
+var flightLimit = time.Minute
+
+// flightDeadline is the longest a read others may wait for takes.
+func flightDeadline() time.Duration {
+	return scanWait + InventoryReadLimit + flightLimit
+}
+
+// errFlightLimit is the cause of the end of a read at flightDeadline.
+var errFlightLimit = errors.New("the read reached the server's time limit")
 
 // answerCache keeps the complete answers a read-only server gives to its
-// reads, so that a read asked again is answered without reading the record
-// or an inventory again. Such a server changes nothing, so an answer stays
-// true while the record does; another process may still write the record,
-// and every kept answer is dropped once SQLite's data_version of it
-// changes (sqlite.Store.DataVersion). The files of an inventory in use are
-// taken never to change in place: another inventory is put in use by a
-// write of the record. Identical reads asked at once are read once, on a
-// context no one client can cancel: the first is answered as it is read,
-// and the others with the same answer.
+// reads, so that a read asked again is answered without reading an
+// inventory again. Such a server changes nothing, so an answer stays true
+// while the record does; another process may still write the record, and
+// an answer is kept and given only for the data_version it was read at
+// (sqlite.Store.DataVersion), read with no lock held. The files of an
+// inventory in use are taken never to change in place: another inventory
+// is put in use by a write of the record.
+//
+// Identical reads asked at once are read once (answerFlight), into a
+// buffer of the read's own, on a context that ends when every request
+// waiting for it has given up, or past flightDeadline. Each request is
+// then answered from the buffer: the one that read with whatever it read,
+// and the others only with an answer that shareable says any of them
+// would have had. Another waiting request reads anew, once.
 type answerCache struct {
 	// version is the record's data_version now; an error leaves the read
 	// to its handler, neither kept nor answered from the cache.
@@ -70,12 +87,20 @@ type keptAnswer struct {
 	body   []byte
 }
 
-// answerFlight is a read of one key being answered; done is closed once it
-// is, with answer set to its complete answer, kept or not, nil when it has
-// none to share: one too long, or a read that failed to finish.
+// answerFlight is a read of one key being answered, at data_version
+// version, on ctx. done is closed once it is, with answer set to the
+// answer the requests that waited for it may be given, nil for one they
+// may not (shareable). clients, guarded by the cache's mutex, are the
+// contexts of the requests waiting for it, the one that reads included:
+// once all have ended, cancel ends ctx, and no later request joins it.
 type answerFlight struct {
-	done   chan struct{}
-	answer *keptAnswer
+	key     string
+	version int64
+	ctx     context.Context
+	cancel  context.CancelFunc
+	done    chan struct{}
+	answer  *keptAnswer
+	clients []context.Context
 }
 
 // newAnswerCache returns the cache of a read-only server whose record's
@@ -92,80 +117,197 @@ func newAnswerCache(version func(context.Context) (int64, error)) *answerCache {
 }
 
 // serve answers r, which the operation at pattern reads, with next or with
-// the answer kept for the same request.
+// the answer kept for the same request. A request whose client has gone is
+// answered nothing.
 func (cache *answerCache) serve(w http.ResponseWriter, r *http.Request, pattern string, next http.Handler) {
+	cache.serveOnce(w, r, pattern, next, true)
+}
+
+// serveOnce is serve; with again, a request that waited for another's
+// read it may not be answered from reads anew, once.
+func (cache *answerCache) serveOnce(w http.ResponseWriter, r *http.Request, pattern string, next http.Handler, again bool) {
+	if r.Context().Err() != nil {
+		return
+	}
 	key, keyed := answerKey(r, pattern)
 	if !keyed {
 		next.ServeHTTP(w, r)
 		return
 	}
-
-	// The version is read under the lock, so that an older one never
-	// replaces a newer one.
-	cache.mu.Lock()
 	version, err := cache.version(r.Context())
 	if err != nil {
-		cache.mu.Unlock()
 		next.ServeHTTP(w, r)
 		return
 	}
+
+	flight, kept, reads := cache.join(r.Context(), key, version)
+	switch {
+	case kept != nil:
+		kept.write(w)
+	case reads:
+		cache.read(w, r, flight, next)
+	default:
+		select {
+		case <-flight.done:
+		case <-r.Context().Done():
+			cache.leave(flight)
+			return
+		}
+		switch {
+		case flight.answer != nil:
+			flight.answer.write(w)
+		case again:
+			cache.serveOnce(w, r, pattern, next, false)
+		default:
+			writeError(w, errScansBusy)
+		}
+	}
+}
+
+// join answers the request with ctx for key, at data_version version: the
+// answer kept for it, or the flight it waits for, or a new flight it is
+// to read, true.
+func (cache *answerCache) join(ctx context.Context, key string, version int64) (*answerFlight, *keptAnswer, bool) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
 	if version != cache.seen {
 		cache.dropAll(version)
 	}
 	if element := cache.answers[key]; element != nil {
 		cache.order.MoveToFront(element)
-		cache.mu.Unlock()
-		element.Value.(*keptAnswer).write(w)
-		return
+		return nil, element.Value.(*keptAnswer), false
 	}
 	if flight := cache.flights[key]; flight != nil {
-		cache.mu.Unlock()
-		select {
-		case <-flight.done:
-			if flight.answer != nil {
-				flight.answer.write(w)
-				return
-			}
-			next.ServeHTTP(w, r)
-		case <-r.Context().Done():
-		}
-		return
+		flight.clients = append(flight.clients, ctx)
+		return flight, nil, false
 	}
-	flight := &answerFlight{done: make(chan struct{})}
-	cache.flights[key] = flight
-	cache.mu.Unlock()
 
-	var answer *keptAnswer
+	bounded, cancelBound := context.WithTimeoutCause(context.WithoutCancel(ctx), flightDeadline(), errFlightLimit)
+	shared, cancel := context.WithCancel(bounded)
+	flight := &answerFlight{key: key, version: version, ctx: shared, done: make(chan struct{}), clients: []context.Context{ctx}}
+	flight.cancel = func() {
+		cancel()
+		cancelBound()
+	}
+	cache.flights[key] = flight
+	return flight, nil, true
+}
+
+// read reads flight with next for r, whose client reads it, into a buffer
+// of its own, and answers r from it once every request waiting for it can
+// be answered too.
+func (cache *answerCache) read(w http.ResponseWriter, r *http.Request, flight *answerFlight, next http.Handler) {
+	var own, shared *keptAnswer
 	keep := false
 	defer func() {
-		cache.mu.Lock()
-		if cache.flights[key] == flight {
-			delete(cache.flights, key)
+		cache.finish(flight, shared, keep)
+		if own != nil {
+			own.write(w)
 		}
-		if keep {
-			now, err := cache.version(context.Background())
-			if err == nil && now == version && cache.seen == version {
-				cache.keep(answer)
-			}
-		}
-		flight.answer = answer
-		cache.mu.Unlock()
-		close(flight.done)
 	}()
+	defer flight.cancel()
+	stop := context.AfterFunc(r.Context(), func() { cache.leave(flight) })
+	defer stop()
 
-	recorder := &answerRecorder{ResponseWriter: w, header: http.Header{}}
 	hold := &answerHold{}
-	bounded, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), flightLimit)
-	defer cancel()
-	shared := context.WithValue(bounded, answerHoldKey{}, hold)
-	next.ServeHTTP(recorder, r.WithContext(shared))
+	ctx := context.WithValue(flight.ctx, answerHoldKey{}, hold)
+	ctx = context.WithValue(ctx, clientsGoneKey{}, func() bool { return cache.gone(flight) })
+	ctx = storage.WithPaceMark(ctx, func() { hold.unkept.Store(true) })
+	recorder := &answerRecorder{header: http.Header{}}
+	next.ServeHTTP(recorder, r.WithContext(ctx))
 	if !recorder.wrote {
 		recorder.WriteHeader(http.StatusOK)
 	}
-	if recorder.headers == 1 && !recorder.tooLong {
-		answer = &keptAnswer{key: key, status: recorder.status, header: recorder.header, body: bytes.Clone(recorder.body)}
-		keep = recorder.status == http.StatusOK && !hold.unkept.Load()
+
+	own = &keptAnswer{key: flight.key, status: recorder.status, header: recorder.header, body: recorder.body}
+	if recorder.headers == 1 && shareable(recorder.status) {
+		shared = own
 	}
+	if shared != nil && recorder.status == http.StatusOK && !hold.unkept.Load() && len(recorder.body) <= maxAnswerBytes {
+		now, err := cache.version(flight.ctx)
+		keep = err == nil && now == flight.version
+	}
+}
+
+// shareable reports whether an answer of status may be given to a request
+// that waited for another's read: a success, or a refusal that depends
+// only on the request and the record. A failure that passes, which the
+// time, the store or another request's limit or leaving can cause, is
+// not: 408, 409, 429, 499 and every 5xx.
+func shareable(status int) bool {
+	switch {
+	case status == http.StatusOK:
+		return true
+	case status == http.StatusRequestTimeout, status == http.StatusConflict, status == http.StatusTooManyRequests, status == statusCanceled:
+		return false
+	default:
+		return status >= 400 && status < 500
+	}
+}
+
+// statusCanceled is the status of CANCELED.
+const statusCanceled = 499
+
+// finish ends flight with answer, which the requests that waited for it
+// may be given, and keeps it when keep says so and the record is still at
+// the version it was read at.
+func (cache *answerCache) finish(flight *answerFlight, answer *keptAnswer, keep bool) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.flights[flight.key] == flight {
+		delete(cache.flights, flight.key)
+	}
+	if keep && cache.seen == flight.version {
+		cache.keep(answer)
+	}
+	flight.answer = answer
+	close(flight.done)
+}
+
+// leave forgets the requests waiting for flight that have given up, and
+// ends its read when none is left.
+func (cache *answerCache) leave(flight *answerFlight) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	flight.clients = slices.DeleteFunc(flight.clients, func(client context.Context) bool { return client.Err() != nil })
+	if len(flight.clients) > 0 {
+		return
+	}
+	flight.cancel()
+	if cache.flights[flight.key] == flight {
+		delete(cache.flights, flight.key)
+	}
+}
+
+// gone reports whether every request waiting for flight has given up.
+func (cache *answerCache) gone(flight *answerFlight) bool {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	return flight.goneLocked()
+}
+
+func (flight *answerFlight) goneLocked() bool {
+	for _, client := range flight.clients {
+		if client.Err() == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// clientsGoneKey keys, in the context of a read the cache reads for the
+// requests waiting for it, what reports whether all of them have given up
+// (clientGone).
+type clientsGoneKey struct{}
+
+// clientGone reports whether the client of the request with ctx has gone:
+// its context ended, or, for a read others wait for, every one of theirs.
+func clientGone(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	gone, _ := ctx.Value(clientsGoneKey{}).(func() bool)
+	return gone != nil && gone()
 }
 
 // dropAll forgets every kept answer and every flight, read at another
@@ -254,17 +396,15 @@ func answerKey(r *http.Request, pattern string) (string, bool) {
 	return r.Method + " " + r.URL.EscapedPath() + "?" + query.Encode() + "\x00" + string(digest[:]), true
 }
 
-// answerRecorder passes an answer through to the caller and keeps a copy of
-// it: the headers its handler set, its status, how often the status was
-// written, and its body up to maxAnswerBytes.
+// answerRecorder keeps an answer as its handler writes it, for no client
+// of its own: the headers its handler set, its status, how often the
+// status was written, and its body. A write to it never fails.
 type answerRecorder struct {
-	http.ResponseWriter
 	header  http.Header
 	status  int
 	headers int
 	wrote   bool
 	body    []byte
-	tooLong bool
 }
 
 func (recorder *answerRecorder) Header() http.Header {
@@ -276,26 +416,15 @@ func (recorder *answerRecorder) WriteHeader(status int) {
 	if !recorder.wrote {
 		recorder.wrote = true
 		recorder.status = status
-		for name, values := range recorder.header {
-			recorder.ResponseWriter.Header()[name] = slices.Clone(values)
-		}
 	}
-	recorder.ResponseWriter.WriteHeader(status)
 }
 
 func (recorder *answerRecorder) Write(data []byte) (int, error) {
 	if !recorder.wrote {
 		recorder.WriteHeader(http.StatusOK)
 	}
-	if !recorder.tooLong {
-		if len(recorder.body)+len(data) > maxAnswerBytes {
-			recorder.tooLong = true
-			recorder.body = nil
-		} else {
-			recorder.body = append(recorder.body, data...)
-		}
-	}
-	return recorder.ResponseWriter.Write(data)
+	recorder.body = append(recorder.body, data...)
+	return len(data), nil
 }
 
 // answerHoldKey keys, in the context of a request a read-only server may

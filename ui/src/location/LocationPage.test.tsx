@@ -666,27 +666,49 @@ it("shows a path that is not registered and that the inventory does not list as 
   expect(screen.queryByRole("complementary")).toBeNull();
 });
 
-/** openKey opens a Bucket key that is not registered; `usageOf` answers the usage read of each path, and `under` is how many registered paths the record counts under the key's text. */
-function openKey(relativePath: string, usageOf: (path: string) => unknown, under = 0) {
+/**
+ * openKey opens a Bucket key; `usageOf` answers the usage read of each path, `under` is how many
+ * registered paths the record counts under the key's text, `pathOf` answers its getPath (by
+ * default nothing is registered), the page is served under `basepath` with the query `query`, and
+ * `answers` are any others.
+ */
+function openKey(relativePath: string, usageOf: (path: string) => unknown, under = 0, { answers = {}, basepath = "/", pathOf, query = "", inventory = true }: { answers?: Record<string, unknown>; basepath?: string; inventory?: boolean; pathOf?: (path: string) => unknown; query?: string } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const api = fakeAPI({
     ...storyAnswers(),
-    [`/api/v1/storage/${archive.id}`]: archive,
-    [`/api/v1/storage/${archive.id}/path`]: new Failure(404, "PATH_NOT_REGISTERED", "not registered", { nearest_registered_path: "" }),
+    [`/api/v1/storage/${archive.id}`]: inventory ? archive : { ...archive, inventory_id: null },
+    [`/api/v1/storage/${archive.id}/path`]: (url: URL) => pathOf?.(url.searchParams.get("path") ?? "") ?? new Failure(404, "PATH_NOT_REGISTERED", "not registered", { nearest_registered_path: "" }),
     [`/api/v1/storage/${archive.id}/usage`]: (url: URL) => usageOf(url.searchParams.get("path") ?? ""),
     "/api/v1/paths/query": { ...page([]), total: under },
+    ...answers,
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const location = { kind: "bucket" as const, relativePath, resource: storageResource(archive, [], null, []) };
+  const location = { kind: "bucket" as const, relativePath, resource: storageResource(inventory ? archive : { ...archive, inventory_id: null }, [], null, []) };
   const root = createRootRoute({ component: () => <StorageLocationPage location={location} now={Date.now} search={parseRecordSearch(root.useSearch())} /> });
-  const history = createMemoryHistory({ initialEntries: ["/", `/s/archive/${relativePath}`] });
-  const router = createRouter({ routeTree: root, history, parseSearch, stringifySearch, trailingSlash: "preserve" });
+  const prefix = basepath === "/" ? "" : basepath;
+  const history = createMemoryHistory({ initialEntries: [`${prefix}/`, `${prefix}/s/archive/${relativePath}${query}`] });
+  const router = createRouter({ basepath, routeTree: root, history, parseSearch, stringifySearch, trailingSlash: "preserve" });
   render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
   const asked = () => api.fetcher.mock.calls.map(([input]) => new URL(String(input), "http://varve.test").pathname.replace(`/api/v1/storage/${archive.id}`, ""));
   return { asked, history, router };
 }
 
 const nothingAt = { ...atlasUsage, kind: null, entry: null, children: [], registered: [], subtree: { ...atlasUsage.subtree, file_count: 0, size_bytes: 0 } };
+
+it("shows a path registered after the inventory, which lists nothing there, as empty, with no error", async () => {
+  // The refusal is what `varve serve` answers for a listing of a path its inventory does not have.
+  const path = "projects/new/";
+  const registered = { ...archiveRoot, path, registered_at: "2026-11-25T09:00:00.000000000Z", observation: null };
+  openKey(path, () => nothingAt, 0, {
+    pathOf: (asked) => asked === path ? registered : undefined,
+    answers: { [`/api/v1/storage/${archive.id}/entries`]: new Failure(400, "INVALID_PATH", "selected path does not exist", { path, reason: "not_in_inventory" }) },
+  });
+
+  expect(await screen.findByRole("heading", { name: "No files at this level" })).toBeTruthy();
+  expect(screen.queryByText("The listing could not be read.")).toBeNull();
+  expect(screen.queryByText(/selected path does not exist/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
 
 it("shows a file the inventory lists as a file: its own size, no lenses, and no listing or summary asked of it", async () => {
   const object = { ...nothingAt, kind: "object", entry: { size_bytes: 2230153, allocated_bytes: null, last_modified_at: "2026-10-15T21:51:00.000000000Z" } };
@@ -706,9 +728,10 @@ it("shows a file the inventory lists as a file: its own size, no lenses, and no 
   expect(router.state.location.href).toBe("/s/archive/atlas/report.html");
 });
 
-it("opens a folder addressed without its closing slash as the folder, replacing the address, whatever is registered under it", async () => {
+it("opens a folder addressed without its closing slash as the folder the server answered for, replacing the address, whatever is registered under it", async () => {
   // Ten paths are registered under the folder, which the count of the slashless text finds too.
-  const { asked, history, router } = openKey("atlas", (path) => path === "atlas/" ? atlasUsage : nothingAt, 10);
+  // The server answers the usage of atlas for atlas/.
+  const { asked, history, router } = openKey("atlas", (path) => path === "atlas" || path === "atlas/" ? atlasUsage : nothingAt, 10);
 
   await waitFor(() => expect(router.state.location.href).toBe("/s/archive/atlas/"));
   // The address is replaced: Back leaves the storage, and does not return to the slashless one.
@@ -717,6 +740,39 @@ it("opens a folder addressed without its closing slash as the folder, replacing 
   expect(asked().filter((path) => path === "/entries" || path === "/layouts")).toEqual([]);
   expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+it("opens a folder addressed without its closing slash as the folder a refusal names, so that no write is offered for the bare key", async () => {
+  // The folder holds more folders than a read holds: the usage read refuses, naming the folder it was asked of.
+  const manyFolders = new Failure(422, "USAGE_FILE_LIMIT", "too many folders", { storage_id: archive.id, path: "atlas/", reason: "many_folders", limit_folders: 300000 });
+  const { router } = openKey("atlas", (path) => path === "atlas" || path === "atlas/" ? manyFolders : nothingAt);
+
+  await waitFor(() => expect(router.state.location.href).toBe("/s/archive/atlas/"));
+  expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();
+});
+
+it("moves a folder addressed without its closing slash under the base path, keeping its query, and shows no write meanwhile", async () => {
+  const { history, router } = openKey("atlas", (path) => path === "atlas" || path === "atlas/" ? atlasUsage : nothingAt, 0, { basepath: "/varve", query: "?view=paths&q=kind%3Arun" });
+
+  await waitFor(() => expect(history.location.pathname).toBe("/varve/s/archive/atlas/"));
+  expect(history.location.search).toBe("?view=paths&q=kind%3Arun");
+  expect(router.state.location.pathname).toBe("/s/archive/atlas/");
+  expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();
+});
+
+it("moves a registered folder addressed without its closing slash to its address with no inventory in use, before any write is offered", async () => {
+  const { router } = openKey("atlas", () => nothingAt, 0, { inventory: false, pathOf: (path) => path === "atlas" || path === "atlas/" ? { ...archiveRoot, path: "atlas/" } : undefined });
+
+  await waitFor(() => expect(router.state.location.href).toBe("/s/archive/atlas/"));
+  expect(screen.queryByRole("button", { name: /Edit|Tag|Unregister|Register this path/ })).toBeNull();
+});
+
+it("keeps an object addressed by its key, whose folder exists too", async () => {
+  const object = { ...nothingAt, path: "atlas", kind: "object", entry: { size_bytes: 10, allocated_bytes: null, last_modified_at: "2026-10-15T21:51:00.000000000Z" } };
+  const { router } = openKey("atlas", (path) => path === "atlas" ? object : atlasUsage);
+
+  expect(await screen.findByRole("complementary", { name: "Not registered: atlas" })).toBeTruthy();
+  expect(router.state.location.href).toBe("/s/archive/atlas");
 });
 
 it("shows a slashless key that is neither a file nor a folder as nothing at this path, though paths are registered under its text", async () => {

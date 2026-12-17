@@ -42,8 +42,17 @@ func (ops *operations) ListEntries(ctx context.Context, request apiv1.ListEntrie
 	if request.Params.Path != nil {
 		path = *request.Params.Path
 	}
+	// A live read takes its path as given: only an inventory says that a
+	// key is absent.
+	exact := *entries.Source == storage.EntrySourceLive || request.Params.Exact != nil && *request.Params.Exact
 
-	page, err := ops.backend.Service.ListEntries(ctx, id, path, entries)
+	var page storage.EntryPage
+	err = ops.readResolved(ctx, id, path, exact, func(resolved string) (*extid.Payload, error) {
+		path = resolved
+		var err error
+		page, err = ops.backend.Service.ListEntries(ctx, id, path, entries)
+		return page.InventoryID, err
+	})
 	if err != nil {
 		return nil, domainErrorWithContext(ctx, err, request.Storage)
 	}
@@ -51,6 +60,7 @@ func (ops *operations) ListEntries(ctx context.Context, request apiv1.ListEntrie
 	if err != nil {
 		return nil, err
 	}
+	body.Path = path
 
 	if body.Listing.Source == apiv1.SourceLive {
 		return liveEntriesResponse{body, ops.liveInventorySuggestion(ctx, id, true)}, nil

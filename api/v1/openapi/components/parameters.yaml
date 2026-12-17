@@ -26,6 +26,16 @@ OptionalPathParam:
     type: string
     default: ''
   example: atlas/runs
+ExactParam:
+  name: exact
+  in: query
+  description: >-
+    Take a Bucket path without its final slash as given, even where only
+    its key prefix exists (*A Bucket path without its final slash* in
+    spec/api/wire-rules.md).
+  schema:
+    type: boolean
+    default: false
 UsageDepthParam:
   name: depth
   in: query

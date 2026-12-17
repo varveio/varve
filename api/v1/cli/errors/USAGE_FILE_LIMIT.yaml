@@ -1,0 +1,5 @@
+  - code: USAGE_FILE_LIMIT
+    sentence: 'For `many_folders`, say that the target has more folders than a read holds. [Rules](spec/cli/errors-inventories.md#the-folder-limit-sentence).'
+    steps:
+      - 'For `many_folders`, the steps that answer, in this order: one level, `varve du TARGET --depth 1`, where `du` asked for more than its table of one level and that table answers; the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and else the totals alone, `varve du TARGET --depth 0`. [Rules](spec/cli/errors-inventories.md#the-folder-limit-sentence)'
+      - 'For a `reason` the command does not know, the server''s message and no step'

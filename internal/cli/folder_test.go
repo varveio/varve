@@ -21,10 +21,11 @@ import (
 // (api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).
 // The inventory has keys under ia/, keep/ and mixed/ and the objects
 // top.txt and tiny, but no object ia, keep or mixed: each of those is its
-// folder, for the commands that read the storage, for those that register
-// it, and for those that act on its registration. A key that is there, a
-// registration of the key, and --exact keep the path as typed; a key that
-// is not there is registered as typed with a note.
+// folder, for the commands that read the storage and for those that add
+// to a registration. A key that is there, a registration of the key, and
+// --exact keep the path as typed; a key that is not there is registered
+// as typed with a note. A command that removes takes the key as typed,
+// and names the folder in a step.
 func TestBucketPathWithoutItsFinalSlash(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_OUTPUT", "")
@@ -97,11 +98,14 @@ func TestBucketPathWithoutItsFinalSlash(t *testing.T) {
 		{"register the key exactly", []string{"register", "archive:keep", "--exact", "--no-refresh"}, "Registered archive:keep\n", "", 0},
 		{"tag the key registered", []string{"tag", "archive:keep", "owner=dana", "--no-refresh"}, "Updated archive:keep\n", "", 0},
 		{"tag a folder", []string{"tag", "archive:mixed", "owner=dana", "--no-refresh"}, "Registered archive:mixed/\n", "", 0},
-		{"untag the folder", []string{"untag", "archive:mixed", "owner"}, "Updated archive:mixed/\n", "", 0},
-		{"edit the folder", []string{"edit", "archive:mixed", "--remove-description"}, "archive:mixed/ is unchanged\n", "", 0},
-		{"unregister the folder", []string{"unregister", "archive:ia"}, "Unregistered archive:ia/\n", "", 0},
+		{"refresh the key exactly", []string{"refresh", "archive:mixed", "--exact"}, "", "error: archive:mixed is not registered\n", 1},
+		{"untag the key", []string{"untag", "archive:mixed", "owner"}, "", "note: archive:mixed is not registered; nothing to remove\n  to name the folder: varve untag archive:mixed/ owner\n", 0},
+		{"untag the folder", []string{"untag", "archive:mixed/", "owner"}, "Updated archive:mixed/\n", "", 0},
+		{"edit the key, removals alone", []string{"edit", "archive:mixed", "--remove-description"}, "", "note: archive:mixed is not registered; nothing to remove\n  to name the folder: varve edit --remove-description archive:mixed/\n", 0},
+		{"unregister the key", []string{"unregister", "archive:ia"}, "", "error: archive:ia is not registered\n  to name the folder: varve unregister archive:ia/\n", 1},
+		{"unregister the folder", []string{"unregister", "archive:ia/"}, "Unregistered archive:ia/\n", "", 0},
 		{"unregister the key registered", []string{"unregister", "archive:keep", "--force"}, "Unregistered archive:keep\n", "", 0},
-		{"unregister a key whose folder is not registered", []string{"unregister", "archive:keep"}, "", "error: archive:keep is not registered\n", 1},
+		{"unregister a key whose folder is not registered", []string{"unregister", "archive:keep"}, "", "error: archive:keep is not registered\n  to name the folder: varve unregister archive:keep/\n", 1},
 	} {
 		stdout, stderr, status := run(c.args...)
 		if status != c.status || !strings.HasPrefix(stdout, c.first) || !strings.HasPrefix(stderr, c.stderr) || c.stderr == "" && stderr != "" {

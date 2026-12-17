@@ -129,32 +129,41 @@ func TestShowLines(t *testing.T) {
 	runAgainst(t, server, "show", "archive:answered").check(t, commandRun{stdout: before + after})
 }
 
+// show of a path that is not registered prints the tags it would inherit
+// from the nearest registration; for a Bucket path typed without its
+// final slash whose folder is a registered path, as where an object
+// shares the folder's name, its first step shows that folder.
 func TestShowUnregisteredPathInheritedTags(t *testing.T) {
 	const route = "GET " + tsvPathBase + "/path"
 	const details = `{"storage_id":"` + tsvPathID + `","path":"parent/child","nearest_registered_path":`
 	const steps = "error: archive:parent/child is not registered\n"
 	const register = "  to register it: varve register archive:parent/child\n"
 	const nearest = "  nearest registered path: archive:parent\n"
+	const folder = "  to show the registered folder: varve show archive:parent/child/\n"
 	const tags = "  Tags: project=atlas  (from archive:parent)\n        site=west  (from archive:)\n"
 	parent := ok(`{"effective_tags":{"site":{"value":"west","inherited":true,"inherited_from":""},"project":{"value":"atlas","inherited":false}}}`)
+	none := refusal(http.StatusNotFound, "PATH_NOT_REGISTERED", details+`"parent"}`)
+	registered := ok(`{"path":"parent/child/"}`)
 	for _, tc := range []struct {
 		name    string
 		path    string
+		folder  standInAnswer
 		answer  standInAnswer
 		args    []string
 		stderr  string
 		queries []string
 	}{
-		{"inherits", `"parent"`, parent, nil, steps + nearest + register + tags, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
-		{"no-nearest", "null", parent, nil, steps + register, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F"}},
-		{"read-failed", `"parent"`, refusal(http.StatusNotFound, "NOT_FOUND", `{}`), nil, steps + nearest + register, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
-		{"json", `"parent"`, parent, []string{"-o", "json"}, "", []string{"path=parent%2Fchild", "path=parent%2Fchild%2F"}},
+		{"inherits", `"parent"`, none, parent, nil, steps + nearest + register + tags, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
+		{"folder", `"parent"`, registered, parent, nil, steps + folder + nearest + register + tags, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
+		{"no-nearest", "null", none, parent, nil, steps + register, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F"}},
+		{"read-failed", `"parent"`, none, refusal(http.StatusNotFound, "NOT_FOUND", `{}`), nil, steps + nearest + register, []string{"path=parent%2Fchild", "path=parent%2Fchild%2F", "path=parent"}},
+		{"json", `"parent"`, none, parent, []string{"-o", "json"}, "", []string{"path=parent%2Fchild"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			failure := refusal(http.StatusNotFound, "PATH_NOT_REGISTERED", details+tc.path+"}")
 			server, stand := serveRoutes(t, map[string][]standInAnswer{
 				"GET /api/v1/storage/archive": {ok(standInArchive)},
-				route:                         {failure, failure, tc.answer},
+				route:                         {failure, tc.folder, tc.answer},
 			})
 			got := runAgainst(t, server, append([]string{"show", "archive:parent/child"}, tc.args...)...)
 			if tc.name == "json" {

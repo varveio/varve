@@ -21,7 +21,7 @@ import (
 
 // Keep the route and its allowed query together.
 func init() {
-	queryParameters["GET /api/v1/storage/{storage}/layouts"] = []string{"path", "source", "max_duration_seconds", "anonymous"}
+	queryParameters["GET /api/v1/storage/{storage}/layouts"] = []string{"path", "exact", "source", "max_duration_seconds", "anonymous"}
 }
 
 // layoutsLimit bounds the read of one summary, as UsageTimeout bounds a
@@ -140,7 +140,17 @@ func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsR
 	if request.Params.Path != nil {
 		path = *request.Params.Path
 	}
-	summary, record, err := ops.backend.Service.PathLayouts(ctx, id, path)
+	// A path without its final slash is decided first (readResolved).
+	var summary pathsummary.Summary
+	var record storage.InventoryRecord
+	err = ops.readResolved(ctx, id, path, request.Params.Exact != nil && *request.Params.Exact, func(resolved string) (*extid.Payload, error) {
+		path = resolved
+		var err error
+		if summary, record, err = ops.backend.Service.PathLayouts(ctx, id, path); err != nil {
+			return nil, err
+		}
+		return &record.ID, nil
+	})
 	if err != nil {
 		return apiv1.PathLayouts{}, 0, err
 	}
