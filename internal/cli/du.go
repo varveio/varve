@@ -268,10 +268,6 @@ func (s *session) folderLimitRefusal(ctx context.Context, at resolved, word stri
 		return explained(failure, text)
 	}
 
-	dash := ""
-	if strings.HasPrefix(word, "-") {
-		dash = " --"
-	}
 	var source []string
 	flags := s.command.Flags()
 	for _, name := range []string{"live", "anonymous"} {
@@ -283,7 +279,7 @@ func (s *session) folderLimitRefusal(ctx context.Context, at resolved, word stri
 		source = append(source, "--s3-region", region)
 	}
 	du := func(levels string) string {
-		return commandLine(programName+" du"+dash, append([]string{word, "--depth", levels}, source...)...)
+		return targetLine(programName+" du", word, append([]string{"--depth", levels}, source...)...)
 	}
 
 	ordered := params.Sort != nil && *params.Sort != apiv1.UsageSortSize && *params.Sort != apiv1.UsageSortFileSize
@@ -295,9 +291,9 @@ func (s *session) folderLimitRefusal(ctx context.Context, at resolved, word stri
 		}
 	}
 	if tsv {
-		text.steps = append(text.steps, step{"to list every folder by name", commandLine(programName+" ls --all -o tsv"+dash, append([]string{word}, source...)...)})
+		text.steps = append(text.steps, step{"to list every folder by name", targetLine(programName+" ls --all -o tsv", word, source...)})
 	} else {
-		text.steps = append(text.steps, step{"to list its folders by name", commandLine(programName+" ls"+dash, append([]string{word}, source...)...)})
+		text.steps = append(text.steps, step{"to list its folders by name", targetLine(programName+" ls", word, source...)})
 	}
 	if len(text.steps) == 1 && !tsv && params.Query == nil && depth > 0 {
 		text.steps = append(text.steps, step{"to see its totals alone", du("0")})

@@ -5,6 +5,9 @@ package cli
 
 import (
 	"bytes"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -174,4 +177,26 @@ func TestDuNotesFolderMarkers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDuFolderLimitStepsOfADashTarget: the steps of du's folder limit for a
+// target that begins with a dash put every flag before "--", so the line
+// can be pasted as it is.
+func TestDuFolderLimitStepsOfADashTarget(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                       {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/usage": {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "data/", "limit_folders": 300000, "reason": "many_folders"}`)},
+	})
+	working, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VARVE_PATH_MAP", filepath.Join(working, "-data")+"=archive:data/")
+	runAgainst(t, server, "du", "--", "-data/").check(t, commandRun{
+		stderr: "error: archive:data/ has more folders than a read holds, 300,000 at once\n" +
+			"  to list its folders by name: varve ls -- -data/\n" +
+			"  to see its totals alone: varve du --depth 0 -- -data/\n",
+		exit: 1,
+	})
 }

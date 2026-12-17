@@ -337,7 +337,7 @@ func (s *session) noInventorySteps(ctx context.Context, storage apiv1.Storage, l
 
 	var steps []step
 	if target != "" && storage.LiveListing {
-		steps = append(steps, step{listFolderLiveLabel, commandLine(programName+" ls", target, "--live")})
+		steps = append(steps, step{listFolderLiveLabel, targetLine(programName+" ls", target, "--live")})
 	}
 	return append(steps, step{"to take an inventory", commandLine(programName+" inventory create", label)})
 }
