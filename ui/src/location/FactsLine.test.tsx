@@ -4,7 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { storageListQuery } from "../api/v1/storage";
 import { archive, archiveRoot } from "../test/v1";
-import { FactsLine, factWords } from "./FactsLine";
+import { FactsLine, factName } from "./FactsLine";
 
 afterEach(() => {
   cleanup();
@@ -28,8 +28,8 @@ async function renderFacts(setting: string[] | undefined, given: Record<string, 
 
 const facts = () => [...document.querySelectorAll(".fact")].map((fact) => `${fact.querySelector("dt")?.textContent} ${fact.querySelector("dd")?.textContent}`);
 
-it("reads a key as a fact's label: its leaf in words, without a unit the value shows, an error's key saying so", () => {
-  expect([factWords("run.duration-s"), factWords("run.latest-status"), factWords("error.process")]).toEqual(["duration", "latest status", "error process"]);
+it("names a fact by its key's leaf as it is typed, unit suffix and all, an error's key saying so", () => {
+  expect([factName("run.duration-s"), factName("run.latest-status"), factName("error.process"), factName("survey.catalog-bytes")]).toEqual(["duration-s", "latest-status", "error.process", "catalog-bytes"]);
 });
 
 it("shows the keys the storage lists that the path carries, in the storage's order, each under its label, and leaves a place to the related paths", async () => {
@@ -38,7 +38,7 @@ it("shows the keys the storage lists that the path carries, in the storage's ord
   const row = await screen.findByLabelText("Key facts");
   // A key the path lacks is skipped; the work directory, a place, is a related path's; the note is not listed.
   // Every fact has its label, the first too, and a label that names the unit is not followed by it again.
-  expect(facts()).toEqual(["status failed", "error process ALIGN:SORT (sample_1)", "duration 1h 48m", "cpu hours 119.9", "runs 5"]);
+  expect(facts()).toEqual(["status failed", "error.process ALIGN:SORT (sample_1)", "duration-s 1h 48m", "cpu-hours 119.9", "runs 5"]);
   // A fact's hover names its attribute key, so it is found in the Registered panel.
   expect(row.querySelector(".fact")?.getAttribute("title")).toBe("run.status: failed");
   // Only a key of the error namespace is marked.
@@ -54,7 +54,7 @@ it("shows the first facts alone where a card asks for a few", async () => {
   render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
 
   await screen.findByLabelText("Key facts");
-  expect(facts()).toEqual(["status failed", "duration 1h 48m"]);
+  expect(facts()).toEqual(["status failed", "duration-s 1h 48m"]);
 });
 
 it("shows no line without the storage's setting, or where the path carries none of its keys", async () => {

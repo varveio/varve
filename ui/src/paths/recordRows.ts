@@ -1,116 +1,139 @@
-import { headerFacts } from "../attributes/format";
-import type { Tags } from "../explorer/legacyRows";
 import { byKey, isReservedKey } from "../record/keyOrder";
 
-/** LEAD_ROWS is how many rows lead a section of a path's record, and all a folded one shows. */
-const LEAD_ROWS = 6;
+/**
+ * One rule lays out a path's tags and its attributes, in a list's card and on the path's page.
+ * A key's prefix is the part before its first dot. A section of FLAT_ROWS or fewer is one flat
+ * list of whole keys. A longer one gives each prefix one heading, shown once, and its rows show
+ * the key without the prefix; the keys with no prefix come first, under no heading. Groups go by
+ * `error` first, then the order in which the storage's chosen keys name their prefixes, then A to
+ * Z, and what records where a value came from (`derived`, `description`) last. Inside a group the
+ * chosen keys come first, in that order, then A to Z. The order never depends on how many keys a
+ * group has, so it does not move between sibling paths.
+ */
 
-/** FLAT_ROWS is the most rows a section shows as one flat list: no group headings, nothing folded. */
+/** FLAT_ROWS is the most rows a section shows as one flat list: whole keys, no headings. */
 export const FLAT_ROWS = 8;
 
-/** RecordGroup is a namespace's rows, shown under one heading by their leaves. */
-type RecordGroup<Row> = { namespace: string; rows: Row[] };
+/** FOLD_ABOVE is the most rows a page shows of a section whole; a longer one shows its first FOLD_SHOWS. */
+const FOLD_ABOVE = 12;
+
+/** FOLD_SHOWS is how many rows a folded section shows. */
+const FOLD_SHOWS = 10;
+
+/** PROVENANCE are the prefixes whose keys say where a value came from; their groups close a section. */
+const PROVENANCE = new Set(["derived", "description"]);
 
 /**
- * RecordRows are one section of a path's record in reading order: the lead rows, then the loose
- * rows (no dot, or alone in their namespace), then each namespace's group. Lead and loose rows show
- * their whole key; a group's rows show their leaf.
+ * keyPrefix is a key up to its first dot, or nothing for a key with no dot or whose first dot
+ * starts or ends it (`.hidden`, `run.`): such a key shows whole, with the keys with no dot.
  */
-export type RecordRows<Row> = { lead: Row[]; loose: Row[]; groups: RecordGroup<Row>[]; total: number };
-
-/** namespace is a key up to its first dot, or nothing for a key with no dot. */
-export function namespace(key: string) {
+export function keyPrefix(key: string) {
   const dot = key.indexOf(".");
-  return dot < 0 ? undefined : key.slice(0, dot);
+  return dot <= 0 || dot === key.length - 1 ? undefined : key.slice(0, dot);
 }
 
-/**
- * recordRows orders one section of a path's record, its tags or its attributes. The UI's own
- * `ui.` keys are dropped. The keys of `lead` the path carries lead, in that order. A section of
- * FLAT_ROWS or fewer is one flat list, the rest by key; a longer one groups the rest by namespace,
- * one heading for a namespace with two or more of them, the others loose ahead of the groups.
- * Groups and rows go by key bytes, and no key shows twice.
- */
-export function recordRows<Row extends { key: string }>(entries: Row[], lead: string[]): RecordRows<Row> {
-  const shown = entries.filter((entry) => !isReservedKey(entry.key));
-  const byName = new Map(shown.map((entry) => [entry.key, entry]));
-  const leadRows = [...new Set(lead)].flatMap((key) => byName.get(key) ?? []);
-  const rest = shown.filter((entry) => !leadRows.includes(entry)).sort((left, right) => byKey(left.key, right.key));
-  if (shown.length <= FLAT_ROWS) return { lead: leadRows, loose: rest, groups: [], total: shown.length };
+/** shortKey is a key as its group shows it: without its prefix and the dot after it, or whole where it has no prefix. */
+export function shortKey(key: string) {
+  const prefix = keyPrefix(key);
+  return prefix === undefined ? key : key.slice(prefix.length + 1);
+}
 
-  const spaces = new Map<string, Row[]>();
-  for (const entry of rest) {
-    const space = namespace(entry.key);
-    if (space !== undefined) spaces.set(space, [...spaces.get(space) ?? [], entry]);
+/** RecordGroup is one prefix's rows, or, with no prefix, the keys that have none. */
+type RecordGroup<Row> = { prefix?: string; rows: Row[] };
+
+/**
+ * RecordLayout is one section of a path's record in reading order. `flat` says it shows as one
+ * list of whole keys; otherwise each group with a prefix shows under it.
+ */
+export type RecordLayout<Row> = { flat: boolean; groups: RecordGroup<Row>[]; total: number };
+
+/**
+ * recordLayout orders one section of a path's record, its tags or its attributes, by the rule
+ * above. `chosen` is the storage's chosen keys in the owner's order: `ui.header-attributes` for
+ * attributes, `ui.featured-tags` for tags. The UI's own `ui.` keys are dropped.
+ */
+export function recordLayout<Row extends { key: string }>(entries: Row[], chosen: string[]): RecordLayout<Row> {
+  const keyRank = new Map<string, number>();
+  const prefixRank = new Map<string, number>();
+  for (const key of chosen) {
+    if (!keyRank.has(key)) keyRank.set(key, keyRank.size);
+    const prefix = keyPrefix(key);
+    if (prefix !== undefined && !prefixRank.has(prefix)) prefixRank.set(prefix, prefixRank.size);
   }
-  const groups = [...spaces].filter(([, rows]) => rows.length > 1).map(([space, rows]) => ({ namespace: space, rows })).sort((left, right) => byKey(left.namespace, right.namespace));
-  const grouped = new Set(groups.flatMap((group) => group.rows));
-  return { lead: leadRows, loose: rest.filter((entry) => !grouped.has(entry)), groups, total: shown.length };
-}
 
-/** GROUP_FOLD is the most rows a prefix's group shows whole on a page; a longer one shows GROUP_LEAD and "+ N more". */
-export const GROUP_FOLD = 8;
-
-/** GROUP_LEAD is how many rows a folded group shows. */
-export const GROUP_LEAD = 6;
-
-/**
- * prefixRows orders a page's attributes by key prefix: the keys with no dot first, loose, then
- * one group for each prefix, a prefix with a single key included: `error` first, then the largest
- * group first, and what records where a value came from (`description`, `derived`) last. Inside a group the keys
- * of `lead` come first, in that order, then the rest by key bytes. The UI's own `ui.` keys are
- * dropped, and no key shows twice.
- */
-export function prefixRows<Row extends { key: string }>(entries: Row[], lead: string[]): RecordRows<Row> {
-  const rank = new Map([...new Set(lead)].map((key, index) => [key, index]));
-  const shown = entries.filter((entry) => !isReservedKey(entry.key))
-    .sort((left, right) => (rank.get(left.key) ?? lead.length) - (rank.get(right.key) ?? lead.length) || byKey(left.key, right.key));
-  const spaces = new Map<string, Row[]>();
-  for (const entry of shown) {
-    const space = namespace(entry.key);
-    if (space !== undefined) spaces.set(space, [...spaces.get(space) ?? [], entry]);
+  const byPrefix = new Map<string | undefined, Row[]>();
+  for (const entry of entries) {
+    if (isReservedKey(entry.key)) continue;
+    const prefix = keyPrefix(entry.key);
+    byPrefix.set(prefix, [...byPrefix.get(prefix) ?? [], entry]);
   }
-  // What went wrong is read first; what records where a value came from, last.
-  const last = (space: string) => space === "error" ? -1 : Number(space === "description" || space === "derived");
-  const groups = [...spaces].map(([space, rows]) => ({ namespace: space, rows }))
-    .sort((left, right) => last(left.namespace) - last(right.namespace) || right.rows.length - left.rows.length || byKey(left.namespace, right.namespace));
-  return { lead: [], loose: shown.filter((entry) => namespace(entry.key) === undefined), groups, total: shown.length };
+
+  const rank = (key: string) => keyRank.get(key) ?? keyRank.size;
+  // Keys with no dot, then what went wrong, then the chosen prefixes, then the rest, then provenance.
+  const place = (prefix?: string) => prefix === undefined ? 0 : prefix === "error" ? 1 : PROVENANCE.has(prefix) ? 4 : prefixRank.has(prefix) ? 2 : 3;
+  const groups = [...byPrefix]
+    .map(([prefix, rows]) => ({ prefix, rows: rows.sort((left, right) => rank(left.key) - rank(right.key) || byKey(left.key, right.key)) }))
+    .sort((left, right) => place(left.prefix) - place(right.prefix)
+      || (place(left.prefix) === 2 ? prefixRank.get(left.prefix!)! - prefixRank.get(right.prefix!)! : 0)
+      || byKey(left.prefix ?? "", right.prefix ?? ""));
+  const total = groups.reduce((sum, group) => sum + group.rows.length, 0);
+  return { flat: total <= FLAT_ROWS, groups, total };
+}
+
+/** orderedKeys is keys in the order recordLayout shows them, the UI's own `ui.` keys dropped. */
+export function orderedKeys(keys: string[], chosen: string[]): string[] {
+  return recordLayout(keys.map((key) => ({ key })), chosen).groups.flatMap((group) => group.rows.map((row) => row.key));
+}
+
+/** TagBlock is the tags of one source: the path's own (`source` null), or those it inherits from one path. */
+type TagBlock<Row> = { source: string | null; groups: RecordGroup<Row>[] };
+
+/**
+ * tagLayout orders a path's tags: its own first, then those of each path it inherits from, the
+ * nearest first, each block by recordLayout. Whether the section is flat goes by all its tags.
+ */
+export function tagLayout<Row extends { key: string; source: string | null }>(entries: Row[], featured: string[]) {
+  const sources = [...new Set(entries.map((entry) => entry.source))]
+    .sort((left, right) => Number(left !== null) - Number(right !== null) || (right?.length ?? 0) - (left?.length ?? 0) || byKey(left ?? "", right ?? ""));
+  const blocks: TagBlock<Row>[] = sources.map((source) => ({ source, groups: recordLayout(entries.filter((entry) => entry.source === source), featured).groups }))
+    .filter((block) => block.groups.length > 0);
+  const total = blocks.reduce((sum, block) => sum + block.groups.reduce((count, group) => count + group.rows.length, 0), 0);
+  return { blocks, flat: total <= FLAT_ROWS, total };
 }
 
 /**
- * tagLead is the keys that lead a path's tags: the storage's featured keys the path carries, in the
- * owner's order, topped up with its other tags, those set here before inherited ones, each by key;
- * LEAD_ROWS at most.
+ * Fold is what a page shows of a long section: its groups cut to their first FOLD_SHOWS rows, how
+ * many rows the cut hides, and the prefixes of those rows, in order, or none where it hides a key
+ * with no prefix.
  */
-export function tagLead(featured: string[], tags: Tags): string[] {
-  const keys = Object.keys(tags).filter((key) => !isReservedKey(key));
-  const lead = [...new Set(featured)].filter((key) => keys.includes(key));
-  const others = keys.filter((key) => !lead.includes(key))
-    .sort((left, right) => Number(tags[left].inherited_from !== null) - Number(tags[right].inherited_from !== null) || byKey(left, right));
-  return [...lead, ...others].slice(0, LEAD_ROWS);
+type Fold<Row> = { groups: RecordGroup<Row>[]; hidden: number; prefixes: string[] };
+
+/** foldLayout cuts a section of more than FOLD_ABOVE rows to its first FOLD_SHOWS, in reading order. */
+export function foldLayout<Row extends { key: string }>(layout: RecordLayout<Row>): Fold<Row> {
+  if (layout.total <= FOLD_ABOVE) return { groups: layout.groups, hidden: 0, prefixes: [] };
+
+  let room = FOLD_SHOWS;
+  const groups: RecordGroup<Row>[] = [];
+  const prefixes: string[] = [];
+  let named = true;
+  for (const group of layout.groups) {
+    if (room > 0) groups.push({ ...group, rows: group.rows.slice(0, room) });
+    if (group.rows.length > room) {
+      if (group.prefix === undefined) named = false;
+      else prefixes.push(group.prefix);
+    }
+    room = Math.max(0, room - group.rows.length);
+  }
+  return { groups, hidden: layout.total - FOLD_SHOWS, prefixes: named ? prefixes : [] };
 }
 
 /**
- * attributeLead is the keys that lead a path's attributes: the storage's `ui.header-attributes`
- * the path carries, in that order, or without the setting the status, durations, hours, sizes and
- * places among them; topped up by what went wrong, then by key, with what records where a value
- * came from last; LEAD_ROWS at most.
+ * bylineKeys are the `description.` attributes a path's description sums up in its byline:
+ * `description.source` first, then the rest by key. They stay rows of the attributes too.
  */
-export function attributeLead(setting: string[] | undefined, attributes: Record<string, unknown>): string[] {
-  const lead = headerFacts(attributes, setting, LEAD_ROWS);
-  const others = Object.keys(attributes).filter((key) => !isReservedKey(key) && !lead.includes(key))
-    .sort((left, right) => topUpRank(left) - topUpRank(right) || byKey(left, right));
-  return [...lead, ...others].slice(0, LEAD_ROWS);
-}
-
-/**
- * topUpRank orders the attributes that top up a lead: an error (the `error` namespace, or a leaf
- * `error`, `message` or `failure`) first, provenance (`*.source`, `*.id`, `derived.*`) last.
- */
-function topUpRank(key: string) {
-  if (namespace(key) === "error" || /(?:^|\.)(?:error|message|failure)$/.test(key)) return 0;
-  if (namespace(key) === "derived" || /\.(?:source|id)$/.test(key)) return 2;
-  return 1;
+export function bylineKeys(attributes: Record<string, unknown>): string[] {
+  return Object.keys(attributes).filter((key) => keyPrefix(key) === "description")
+    .sort((left, right) => Number(left !== "description.source") - Number(right !== "description.source") || byKey(left, right));
 }
 
 /**
@@ -121,9 +144,9 @@ const LONG_VALUE = { card: 48, page: 24 };
 const LONG_KEY = { card: 28, page: 21 };
 
 /**
- * isLong says whether a row takes the long layout, its key on its own line and its value under
- * it: for a value longer than LONG_VALUE or with a line break, or a key (`label`, as the row shows
- * it) longer than LONG_KEY, which is never cut.
+ * isLong says whether a row's value takes its own line under its key: a value longer than
+ * LONG_VALUE or with a line break, or a key (`label`, as the row shows it) longer than LONG_KEY,
+ * which is never cut. Each such row stacks alone, in its group's order (see PathRecord).
  */
 export function isLong(text: string, label: string, layout: "card" | "page") {
   return text.length > LONG_VALUE[layout] || text.includes("\n") || label.length > LONG_KEY[layout];

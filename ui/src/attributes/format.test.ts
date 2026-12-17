@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { factLabel, formatAttribute, formatAttributeBound, formatDuration, headerFacts, headerSetting, naturalOp, parseAttributeBound, parseDuration } from "./format";
+import { factLabel, formatAttribute, formatAttributeBound, formatDuration, headerSetting, naturalOp, parseAttributeBound, parseDuration } from "./format";
 
 it("totals peaks and maxima by the greatest, sizes, durations and counts by the sum, shares by the average", () => {
   expect(naturalOp("task.peak-rss-bytes")).toBe("max");
@@ -47,13 +47,11 @@ it("leaves a value with a scheme Varve does not place as text, under any key", (
   }
 });
 
-it("heads a path with the storage's chosen keys it carries, else its status, durations, hours, sizes and places", () => {
-  const attributes = { "nextflow.latest-status": "succeeded", "nextflow.duration-s": 1, "nextflow.cpu-hours": 2, "nextflow.work-dir": "s3://b/w", "nextflow.run-name": "x", "ui.header-attributes": "[]", "task.peak-rss-bytes": 3 };
-
-  expect(headerFacts(attributes, undefined, 4)).toEqual(["nextflow.latest-status", "nextflow.duration-s", "nextflow.cpu-hours", "task.peak-rss-bytes"]);
-  expect(headerFacts(attributes, headerSetting({ "ui.header-attributes": "[\"nextflow.run-name\",\"error.process\",\"nextflow.cpu-hours\"]" }), 4)).toEqual(["nextflow.run-name", "nextflow.cpu-hours"]);
+it("reads the storage's header setting, and names a key by its whole leaf, unit suffix and all", () => {
+  expect(headerSetting({ "ui.header-attributes": "[\"nextflow.run-name\",\"error.process\"]" })).toEqual(["nextflow.run-name", "error.process"]);
   expect(headerSetting({ "ui.header-attributes": "not json" })).toBeUndefined();
-  expect(factLabel("nextflow.duration-s")).toBe("duration");
+  expect(factLabel("nextflow.duration-s")).toBe("duration-s");
+  expect(factLabel("survey.catalog-bytes")).toBe("catalog-bytes");
   expect(factLabel("nextflow.cpu-hours")).toBe("cpu-hours");
 });
 

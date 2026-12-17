@@ -88,126 +88,188 @@ const row = (element: HTMLElement, key: string) => element.querySelector(`dt[tit
 /** tagged is the hover and the accessible name of a tag's value: where a click on it goes. */
 const tagged = (key: string, value: string) => `Show paths in ${storage.name} tagged ${key}:${value}`;
 
-it("shows every tag in a card, lead rows first, with no Show all", async () => {
-  renderRecord();
-  const tagsSection = await screen.findByRole("region", { name: /^Tags/ });
+/** chipLines is a tags section's lines of chips: each list's name, and its keys as the chips show them. */
+const chipLines = (element: HTMLElement) => [...element.querySelectorAll("ul.record-chips")].map((list) => [list.getAttribute("aria-label"), [...list.querySelectorAll(".tag-key")].map((key) => key.textContent)]);
+/** groupKeys is an attributes section's groups: each heading, and its rows' keys as shown. */
+const groupKeys = (element: HTMLElement) => within(element).getAllByRole("group").map((group) => [document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent, keys(group)]);
+const source = `Inherited from ${results}`;
 
-  expect(within(tagsSection).getByRole("heading", { level: 3 }).textContent).toBe("Tags 16");
-  expect(keys(tagsSection)).toHaveLength(16);
-  expect(keys(tagsSection).slice(0, 6)).toEqual(["my-core.pipeline", "area", "nextflow.run-outcome", "nextflow.failure", "folder.kind", "my-core.test-size"]);
-  expect(within(tagsSection).queryByRole("button", { name: /^Show all/ })).toBeNull();
-  // A group shows its leaves under its namespace's heading, in a dl of its own beside the section's.
-  const group = within(tagsSection).getByRole("group", { name: /^my-core/ });
-  expect(keys(group)).toEqual(["ref", "release", "release-status"]);
-  expect(group.parentElement?.className).toBe("record-list");
-  expect(within(group).getByRole("heading", { level: 4 }).textContent).toBe("my-core 3");
-  // Every term is a dt+dd pair in a div directly in its dl.
-  expect([...tagsSection.querySelectorAll("dt")].every((term) => term.parentElement!.parentElement!.tagName === "DL" && term.nextElementSibling?.tagName === "DD")).toBe(true);
+it("shows a path's tags as chips by prefix, in a card as on a page: its own, then the inherited ones under their source", async () => {
+  for (const layout of ["card", "page"] as const) {
+    renderRecord({ layout });
+    const tagsSection = await screen.findByRole("region", { name: /^Tags/ });
+
+    expect(within(tagsSection).getByRole("heading", { level: 3 }).textContent).toBe("Tags 16");
+    // 16 tags group by prefix: those with no dot first, then the prefixes the storage features in its order, then A to Z.
+    expect(chipLines(tagsSection)).toEqual([
+      ["Tags: my-core.", ["test-size"]],
+      ["Tags: nextflow.", ["run-outcome", "failure", "profile", "variant", "version"]],
+      ["Tags: folder.", ["kind"]],
+      ["Tags: params.", ["aligner", "genome"]],
+      ["Tags: runner.", ["fusion"]],
+      [source, ["area"]],
+      [`${source}: my-core.`, ["pipeline", "ref", "release", "release-status"]],
+      [`${source}: written.`, ["year"]],
+    ]);
+    // The prefix is written once, at the start of its line, and hidden from a screen reader, which hears each chip's whole key.
+    const nextflow = within(tagsSection).getByRole("list", { name: "Tags: nextflow." });
+    expect(nextflow.firstElementChild?.textContent).toBe("nextflow.");
+    expect(nextflow.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+    expect(within(nextflow).getAllByRole("listitem")).toHaveLength(5);
+    // One caption names where the inherited tags come from, a link to it; nothing folds.
+    expect([...tagsSection.querySelectorAll(".record-source")].map((caption) => caption.textContent)).toEqual(["Inherited from results-01234567…abcdef01234567/"]);
+    expect(within(tagsSection.querySelector(".record-source") as HTMLElement).getByRole("link").getAttribute("href")).toBe(`/s/my-core-archive/${results}`);
+    expect(within(tagsSection).queryByRole("button", { name: /^Show/ })).toBeNull();
+    cleanup();
+  }
 });
 
-it("shows a page's tags as chips, the storage's featured keys first, then the path's own, then the inherited ones, whose source is named once", async () => {
-  renderRecord({ layout: "page" });
+it("shows 8 tags or fewer flat, by their whole keys, and one caption for each path they come from", async () => {
+  const twoSources: Tags = {
+    "folder.kind": { value: "results", inherited_from: null },
+    owner: { value: "ana", inherited_from: null },
+    "my-core.pipeline": { value: "sigma", inherited_from: "sigma/" },
+    "my-core.ref": { value: "release", inherited_from: results },
+    area: { value: "results", inherited_from: "" },
+  };
+  renderRecord({ layout: "page", row: { ...busy, tags: twoSources } });
   const tagsSection = await screen.findByRole("region", { name: /^Tags/ });
 
-  expect(within(tagsSection).getByRole("heading", { level: 3 }).textContent).toBe("Tags 16");
-  const chips = within(tagsSection).getByRole("list", { name: "Tags" });
-  expect(chips.className).toBe("record-chips");
-  const links = within(chips).getAllByRole("link");
-  // Every tag shows: nothing folds a page's tags. A featured key the path inherits stays with the inherited ones.
-  expect(links.map((link) => link.querySelector(".tag-key")?.textContent)).toEqual([
-    "nextflow.run-outcome", "nextflow.failure",
-    "folder.kind", "nextflow.profile", "nextflow.variant", "nextflow.version", "my-core.test-size", "params.aligner", "params.genome", "runner.fusion",
-    "area", "my-core.pipeline", "my-core.ref", "my-core.release", "my-core.release-status", "written.year",
+  expect(chipLines(tagsSection)).toEqual([
+    ["Tags", ["owner", "folder.kind"]],
+    [source, ["my-core.ref"]],
+    ["Inherited from sigma/", ["my-core.pipeline"]],
+    ["Inherited from the root", ["area"]],
   ]);
-  expect(within(tagsSection).queryByRole("button", { name: /^Show all/ })).toBeNull();
-  expect(tagsSection.querySelector("[data-folded]")).toBeNull();
+  expect([...tagsSection.querySelectorAll(".record-source")].map((caption) => caption.textContent)).toEqual(["Inherited from results-01234567…abcdef01234567/", "Inherited from sigma/", "Inherited from the root"]);
 
   // A chip is one link to the registered paths with its value; an inherited one is dashed and says its source.
-  expect(links.map((link) => link.className)).toEqual([...Array(10).fill("tag-chip"), ...Array(6).fill("tag-chip inherited")]);
-  expect(links[0].getAttribute("title")).toBe("Show paths in my-core-archive tagged nextflow.run-outcome:run-outcome-value");
-  expect(links[11].getAttribute("title")).toBe(`Show paths in my-core-archive tagged my-core.pipeline:sigma. Inherited from ${results}`);
-  // The hover is the accessible name too, so a screen reader hears where the chip goes.
+  const links = within(tagsSection).getAllByRole("link").filter((link) => link.classList.contains("tag-chip"));
+  expect(links.map((link) => link.className)).toEqual(["tag-chip", "tag-chip", "tag-chip inherited", "tag-chip inherited", "tag-chip inherited"]);
+  expect(links[2].getAttribute("title")).toBe(`Show paths in my-core-archive tagged my-core.ref:release. ${source}`);
   expect(links.every((link) => link.getAttribute("aria-label") === link.getAttribute("title"))).toBe(true);
-  expect(links[11].textContent).toBe(`my-core.pipelinesigmaInherited from ${results}`);
-  const href = new URL(links[11].getAttribute("href")!, "http://x");
-  expect([href.pathname, href.searchParams.get("view"), href.searchParams.get("q")]).toEqual(["/s/my-core-archive", "paths", "my-core.pipeline:sigma"]);
-
-  // No legend stands under a page's chips: each inherited one says its source in its own hover.
-  expect(tagsSection.querySelector(".record-legend")).toBeNull();
+  const href = new URL(links[2].getAttribute("href")!, "http://x");
+  expect([href.pathname, href.searchParams.get("view"), href.searchParams.get("q")]).toEqual(["/s/my-core-archive", "paths", "my-core.ref:release"]);
 });
 
-it("groups a page's attributes by key prefix, the largest group first, and folds a long group to its first 6 behind + N more", async () => {
+it("folds a page's attributes past 12 to the first 10, saying how many more and of which prefixes, and a card shows them all", async () => {
   const user = userEvent.setup();
   const params = Object.fromEntries([...Array(10).keys()].map((index) => [`params.p${index}`, `v${index}`]));
-  renderRecord({ layout: "page", row: { ...busy, attributes: { "derived.from": "inventory", "derived.by": "varve", "task.cpu": 2, ...params, owner: "ana", "ui.header-attributes": "[]" } } });
+  const row = { ...busy, attributes: { "derived.from": "inventory", "derived.by": "varve", "task.cpu": 2, ...params, owner: "ana", "ui.header-attributes": "[]" } };
+  renderRecord({ layout: "page", row });
   const attributes = await screen.findByRole("region", { name: /^Attributes/ });
 
-  // A key with no dot is loose, ahead of the groups; what records where a value came from is last, whatever its size.
   expect(within(attributes).getByRole("heading", { level: 3 }).textContent).toBe("Attributes 14");
-  const groups = within(attributes).getAllByRole("group");
-  expect(groups.map((group) => document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["params. 10", "task. 1", "derived. 2"]);
-  expect(groups[0].querySelector("h4 code")?.textContent).toBe("params.");
-  // A group's rows show their leaf; a group of more than 8 shows its first 6.
-  expect(keys(attributes)).toEqual(["owner", "p0", "p1", "p2", "p3", "p4", "p5", "cpu", "by", "from"]);
-  expect(within(attributes).queryByRole("button", { name: /^Show all/ })).toBeNull();
+  // A key with no dot comes first, under no heading; then each prefix once, what records where a value came from last.
+  // The storage's header attributes name a task. key, so task leads params.
+  expect(keys(attributes)).toEqual(["owner", "cpu", "p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"]);
+  expect(groupKeys(attributes)).toEqual([["task.", ["cpu"]], ["params.", ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"]]]);
 
-  const more = within(groups[0]).getByRole("button", { name: "Show 4 more params attributes" });
-  expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["+ 4 more", "false"]);
-  expect(document.getElementById(more.getAttribute("aria-controls")!)).toBe(groups[0].querySelector("dl"));
-  expect(within(groups[2]).queryByRole("button")).toBeNull();
+  // The cut falls inside params, and it says so: the count, and every prefix it hides from.
+  const more = within(attributes).getByRole("button", { name: "Show 4 more attributes, of params, derived" });
+  expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["Show 4 more (params, derived)", "false"]);
+  expect(document.getElementById(more.getAttribute("aria-controls")!)?.className).toBe("record-list");
 
   // The rest opens in place, and the button that opened it closes it.
   await user.click(more);
-  expect(keys(groups[0])).toEqual(["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"]);
-  expect([more.textContent, more.getAttribute("aria-label"), more.getAttribute("aria-expanded")]).toEqual(["Show fewer", "Show fewer params attributes", "true"]);
+  expect(groupKeys(attributes)).toEqual([["task.", ["cpu"]], ["params.", ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"]], ["derived.", ["by", "from"]]]);
+  expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["Show fewer", "true"]);
   expect(document.activeElement).toBe(more);
   await user.click(more);
-  expect(keys(groups[0])).toHaveLength(6);
+  expect(keys(attributes)).toHaveLength(10);
+  cleanup();
+
+  renderRecord({ row });
+  const card = await screen.findByRole("region", { name: /^Attributes/ });
+  expect(keys(card)).toHaveLength(14);
+  expect(within(card).queryByRole("button", { name: /^Show \d+ more/ })).toBeNull();
 });
 
-it("leads a page's group of attributes with the storage's header attributes, in its order, and says when the path was registered nowhere", async () => {
-  renderRecord({ layout: "page" });
+it("lays out 8 attributes flat by their whole keys, in the order a longer section groups them: error, then the storage's header order", async () => {
+  for (const layout of ["card", "page"] as const) {
+    renderRecord({ layout });
+    const attributes = await screen.findByRole("region", { name: /^Attributes/ });
+
+    expect(within(attributes).queryAllByRole("group")).toEqual([]);
+    expect(keys(attributes)).toEqual(["error.process", "error.message", "error.task-dir", "nextflow.latest-status", "nextflow.cpu-hours", "nextflow.duration-s", "nextflow.resumed", "task.command"]);
+    cleanup();
+  }
+});
+
+it("gives a prefix with one key its heading too, and never drops a unit from a key", async () => {
+  renderRecord({ layout: "page", row: { ...busy, attributes: { ...busy.attributes, "survey.catalog-bytes": 5007898514211, "run.duration-ms": 412 } } });
   const attributes = await screen.findByRole("region", { name: /^Attributes/ });
 
-  expect(within(attributes).getAllByRole("group").map((group) => [document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent, keys(group)])).toEqual([
-    ["error. 3", ["process", "message", "task-dir"]],
-    ["nextflow. 4", ["latest-status", "cpu-hours", "duration", "resumed"]],
-    ["task. 1", ["command"]],
+  expect(groupKeys(attributes)).toEqual([
+    ["error.", ["process", "message", "task-dir"]],
+    ["nextflow.", ["latest-status", "cpu-hours", "duration-s", "resumed"]],
+    ["task.", ["command"]],
+    ["run.", ["duration-ms"]],
+    ["survey.", ["catalog-bytes"]],
   ]);
+  // The value says its unit; the key keeps it.
+  expect(row(attributes, "survey.catalog-bytes").querySelector("dd")?.textContent).toBe("4.6 TiB");
+  expect(row(attributes, "run.duration-ms").querySelector("dd")?.textContent).toBe("412 ms");
+  // Every row gives its whole key: in its hover and by a button that copies it.
+  expect(within(row(attributes, "survey.catalog-bytes")).getByRole("button", { name: "Copy key survey.catalog-bytes" })).toBeTruthy();
   // The page's Registered card says when the path was registered in its head, so the record has no Facts of its own.
   expect(screen.queryByText("Registered")).toBeNull();
 });
 
-it("marks an inherited tag on its row in normal ink and names its source once", async () => {
+it("sums up a path's description.* attributes under its description and keeps each one a row", async () => {
+  const attributes = { "description.source": "survey-office", "description.updated": "2026-12-01", "survey.kind": "product" };
+  renderRecord({ row: { ...busy, attributes } });
+
+  expect((await screen.findByText(/^Description from/)).textContent).toBe("Description from survey-office · updated 1 Dec 2026");
+  expect(screen.getByText(/^Description from/).getAttribute("title")).toBe("description.source: survey-office\ndescription.updated: 1 Dec 2026");
+  expect(keys(section(/^Attributes/))).toEqual(["survey.kind", "description.source", "description.updated"]);
+  cleanup();
+
+  renderRecord({ row: { ...busy, attributes, description: null } });
+  expect(keys(await screen.findByRole("region", { name: /^Attributes/ }))).toEqual(["survey.kind", "description.source", "description.updated"]);
+  expect(screen.queryByText(/^Description from/)).toBeNull();
+});
+
+it("keeps a description.* link whole and the attributes editable where they are the only attributes", async () => {
+  const url = "https://example.org/source#section-2";
+  renderRecord({ canEdit: false, row: { ...busy, description: "Catalog", attributes: { "description.source": url } } });
+  expect(within(await screen.findByRole("region", { name: /^Attributes/ })).getByRole("link").getAttribute("href")).toBe(url);
+  cleanup();
+
+  renderRecord({ row: { ...busy, description: "Catalog", attributes: { "description.source": "office" } } });
+  const attributes = await screen.findByRole("region", { name: /^Attributes/ });
+  expect(within(attributes).getByRole("heading", { level: 3 }).textContent).toBe("Attributes 1");
+  expect(within(attributes).getByRole("button", { name: "Edit attributes" })).toBeTruthy();
+  cleanup();
+
+  // An empty source says nothing, rather than "Description from".
+  renderRecord({ row: { ...busy, description: "Catalog", attributes: { "description.source": "" } } });
+  await screen.findByRole("region", { name: /^Attributes/ });
+  expect(document.querySelector(".description-byline")).toBeNull();
+});
+
+it("names a group by its heading whatever its prefix holds, a space included", async () => {
+  renderRecord({ layout: "page", row: { ...busy, attributes: { ...busy.attributes, "my group.a": "x" } } });
+  const attributes = await screen.findByRole("region", { name: /^Attributes/ });
+  expect(within(attributes).getByRole("group", { name: "my group." })).toBeTruthy();
+});
+
+it("opens a card with the storage's chosen attributes, as a page's header does", async () => {
   renderRecord();
-  const tagsSection = await screen.findByRole("region", { name: /^Tags/ });
-
-  const legend = tagsSection.querySelector(".record-legend")!;
-  // Each source is one item, and says to a screen reader that its tags are inherited.
-  expect(legend.tagName).toBe("UL");
-  expect(legend.textContent).toBe("6 inherited from results-0123…ef01234567/");
-  expect(within(legend as HTMLElement).getByRole("link").getAttribute("href")).toBe(`/s/my-core-archive/${results}`);
-  expect(within(legend as HTMLElement).getByRole("link").getAttribute("title")).toBe(results);
-
-  const marks = [...tagsSection.querySelectorAll(".record-inherited")];
-  expect(marks).toHaveLength(6);
-  expect(marks.every((mark) => mark.textContent === `Inherited from ${results}` && mark.getAttribute("title") === mark.textContent)).toBe(true);
-  const inherited = within(tagsSection).getByRole("link", { name: tagged("my-core.pipeline", "sigma") });
-  expect(inherited.closest("dd")?.querySelector(".record-inherited")).toBeTruthy();
-  expect(inherited.closest(".secondary, .dim")).toBeNull();
-  expect(inherited.className).toBe(within(tagsSection).getByRole("link", { name: tagged("nextflow.failure", "failure-value") }).className);
+  const facts = await screen.findByLabelText("Key facts");
+  expect([...facts.querySelectorAll(".fact dt")].map((term) => term.textContent)).toEqual(["latest-status", "cpu-hours", "duration-s", "error.process", "error.message"]);
 });
 
 it("links a tag's value to the storage's registered paths with that value", async () => {
   renderRecord();
-  // The link shows the value; its hover and its accessible name say where it goes.
-  const link = await screen.findByRole("link", { name: tagged("my-core.pipeline", "sigma") });
-  expect([link.textContent, link.getAttribute("title")]).toEqual(["sigma", tagged("my-core.pipeline", "sigma")]);
+  // The chip shows the key as its line shows it and the value; its hover and its accessible name say where it goes.
+  const link = await screen.findByRole("link", { name: `${tagged("my-core.pipeline", "sigma")}. ${source}` });
+  expect([link.textContent, link.getAttribute("title")]).toEqual(["pipelinesigma", `${tagged("my-core.pipeline", "sigma")}. ${source}`]);
   const href = new URL(link.getAttribute("href")!, "http://x");
   expect(href.pathname).toBe("/s/my-core-archive");
   expect(href.searchParams.get("view")).toBe("paths");
   expect(href.searchParams.get("q")).toBe("my-core.pipeline:sigma");
-  expect(new URL(screen.getByRole("link", { name: tagged("area", "results") }).getAttribute("href")!, "http://x").searchParams.get("q")).toBe("area:results");
+  expect(new URL(screen.getByRole("link", { name: tagged("nextflow.failure", "failure-value") }).getAttribute("href")!, "http://x").searchParams.get("q")).toBe("nextflow.failure:failure-value");
 });
 
 it("quotes a tag value the query bar would read otherwise, so its link finds that value", async () => {
@@ -238,7 +300,7 @@ it("links a page's attribute value by its kind: a word to the paths with that va
 
   // A number and a duration are figures to read, and a value too long to be a category is text to copy.
   for (const key of ["nextflow.cpu-hours", "nextflow.duration-s", "error.log"]) expect(within(row(section, key)).queryByRole("link")).toBeNull();
-  expect(within(row(section, "error.log")).getByRole("button", { name: "Copy error.log" })).toBeTruthy();
+  expect(within(row(section, "error.log")).getByRole("button", { name: "Copy value of error.log" })).toBeTruthy();
 
   // A value that names a path of the storage, or a page of the web, goes there: it is no filter.
   const place = within(row(section, "error.task-dir")).getByRole("link");
@@ -283,7 +345,7 @@ it("holds a section's Edit while a save of it is pending", async () => {
   expect(within(tagsSection).queryByLabelText("Key")).toBeNull();
 });
 
-it("gives a long value its own line, clamped, with Show more and copy", async () => {
+it("gives a long value its own line under its key, clamped, with Show more and copy, and keeps short rows beside their keys in order", async () => {
   // jsdom lays nothing out, so a clamped value says it is taller than its box.
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("description-clamped") ? 120 : 0; });
   renderRecord();
@@ -293,25 +355,51 @@ it("gives a long value its own line, clamped, with Show more and copy", async ()
   expect(process.hasAttribute("data-long")).toBe(true);
   expect(process.querySelector(".record-long")?.className).toContain("clamp-3");
   expect(within(process).getByRole("button", { name: "Show more for attribute error.process" })).toBeTruthy();
-  expect(within(process).getByRole("button", { name: "Copy error.process" })).toBeTruthy();
-  // A short value shares its key's line; a command keeps its line breaks in monospace.
+  expect(within(process).getByRole("button", { name: "Copy value of error.process" })).toBeTruthy();
+  // A short value shares its key's line, in its place in the order; a command keeps its line breaks in monospace.
   expect(row(attributes, "error.message").hasAttribute("data-long")).toBe(false);
-  const command = row(attributes, "task.command");
-  expect(command.querySelector(".record-long")?.className).toContain("font-mono");
+  expect(within(row(attributes, "error.message")).queryByRole("button", { name: /^Copy value/ })).toBeNull();
+  expect(row(attributes, "task.command").querySelector(".record-long")?.className).toContain("font-mono");
   cleanup();
 
-  // A short command is monospace too; a key too long for its column takes its own line, never cut.
-  // A page shows a key under its prefix by its leaf, so it is the leaf that must fit the column.
-  renderRecord({ layout: "page", row: { ...busy, attributes: { "task.script": "ls -la", "my-core.docs-match-basis": "tag", "my-core.docs-match-basis-of-the-release": "tag" } } });
+  const params = Object.fromEntries([...Array(6).keys()].map((index) => [`params.p${index}`, `v${index}`]));
+  renderRecord({ layout: "page", row: { ...busy, attributes: { ...params, "task.script": "ls -la", "my-core.docs-match-basis-of-the-release": "tag", "my-core.homepage": "https://example.org/sigma/docs/usage/latest", "my-core.kind": "pipeline" } } });
   const page = await screen.findByRole("region", { name: /^Attributes/ });
-  expect(row(page, "task.script").hasAttribute("data-long")).toBe(false);
+  expect(row(page, "params.p0").hasAttribute("data-long")).toBe(false);
   expect(within(row(page, "task.script")).getByText("ls -la").closest(".font-mono")).toBeTruthy();
-  expect(row(page, "my-core.docs-match-basis").hasAttribute("data-long")).toBe(false);
+  // A key too long for its column takes its own line, never cut; a short row of the same group stays beside its key.
   expect(row(page, "my-core.docs-match-basis-of-the-release").hasAttribute("data-long")).toBe(true);
-  expect(row(page, "my-core.docs-match-basis-of-the-release").querySelector("dt")?.textContent).toBe("docs-match-basis-of-the-release");
+  expect(row(page, "my-core.docs-match-basis-of-the-release").querySelector(".record-key")?.textContent).toBe("docs-match-basis-of-the-release");
+  expect(row(page, "my-core.kind").hasAttribute("data-long")).toBe(false);
+  expect(row(page, "my-core.homepage").hasAttribute("data-long")).toBe(true);
+  // A long row keeps its place: the group stays in key order.
+  expect(keys(within(page).getByRole("group", { name: "my-core." }))).toEqual(["docs-match-basis-of-the-release", "homepage", "kind"]);
+  // A link wraps after its separators, not inside a word.
+  expect(within(row(page, "my-core.homepage")).getByRole("link").querySelectorAll("wbr").length).toBeGreaterThan(0);
+  cleanup();
+
   // Booleans read yes and no; a place in this storage is a link to it.
-  expect(within(attributes).getByText("no")).toBeTruthy();
-  expect(within(attributes).getByRole("link", { name: "work/sigma/work-759/39/e2277/" }).getAttribute("href")).toBe("/s/my-core-archive/work/sigma/work-759/39/e2277/");
+  renderRecord();
+  const card = await screen.findByRole("region", { name: /^Attributes/ });
+  expect(within(card).getByText("no")).toBeTruthy();
+  expect(within(card).getByTitle("Open work/sigma/work-759/39/e2277/").getAttribute("href")).toBe("/s/my-core-archive/work/sigma/work-759/39/e2277/");
+});
+
+it("edits attributes and tags by their whole keys, listed in the order the record shows them", async () => {
+  const user = userEvent.setup();
+  renderRecord({ layout: "page" });
+
+  await user.click(await screen.findByRole("button", { name: "Edit attributes" }));
+  const attributes = section(/^Attributes/);
+  expect([...attributes.querySelectorAll(".metadata-row dt")].map((term) => term.textContent)).toEqual(["error.process", "error.message", "error.task-dir", "nextflow.latest-status", "nextflow.cpu-hours", "nextflow.duration-s", "nextflow.resumed", "task.command"]);
+  await user.click(within(attributes).getByRole("button", { name: "Edit attribute nextflow.duration-s" }));
+  expect((within(attributes).getByLabelText("Key") as HTMLInputElement).value).toBe("nextflow.duration-s");
+
+  await user.click(screen.getByRole("button", { name: "Edit tags" }));
+  expect([...section(/^Tags/).querySelectorAll(".metadata-row dt")].map((term) => term.textContent)).toEqual([
+    "my-core.test-size", "nextflow.run-outcome", "nextflow.failure", "nextflow.profile", "nextflow.variant", "nextflow.version", "folder.kind", "params.aligner", "params.genome", "runner.fusion",
+    "area", "my-core.pipeline", "my-core.ref", "my-core.release", "my-core.release-status", "written.year",
+  ]);
 });
 
 it("offers no Edit or + Add without edit rights", async () => {

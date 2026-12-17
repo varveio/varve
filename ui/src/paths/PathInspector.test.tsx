@@ -100,8 +100,9 @@ it("shows a row's facts and metadata, steps between rows, and returns focus to t
   expect(refresh.open).toBe(false);
   expect([...refresh.querySelectorAll("dt")].slice(0, 3).map((term) => term.textContent)).toEqual(["Storage", "Found as", "Coverage"]);
   expect(within(refresh).getByText("folder").getAttribute("title")).toBe("directory");
-  // A key keeps one line and names itself whole in its title.
-  expect(within(sheet).getByText("stage", { selector: "dt" }).getAttribute("title")).toBe("stage");
+  // A key keeps one line and names itself whole in its title, with a button that copies it.
+  expect(within(sheet).getByText("owner", { selector: ".record-key" }).closest("dt")?.getAttribute("title")).toBe("owner");
+  expect(within(sheet).getByRole("button", { name: "Copy key owner" })).toBeTruthy();
   // The path's own read wins over the row it was opened from.
   expect(within(sheet).getByText("About runs/a")).toBeTruthy();
   // A tag's value reads as a link to the paths with the same value, and says so; editing is behind one Edit per section.
@@ -193,7 +194,7 @@ it("draws an unregistered row as unregistered, with no edit controls, while its 
   expect(within(sheet).queryByRole("list", { name: "Facts" })).toBeNull();
   expect(within(sheet).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["Previous path", "Next path", "Close details"]);
   // The tags it inherits show read only.
-  expect(within(sheet).getByRole("link", { name: "Show paths in work tagged area:results" })).toBeTruthy();
+  expect(within(sheet).getByRole("link", { name: "Show paths in work tagged area:results. Inherited from the root" })).toBeTruthy();
 
   cleanup();
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "INTERNAL", message: "the record is unavailable", details: null, request_id: null } }, { status: 500 })));

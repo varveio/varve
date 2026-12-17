@@ -599,11 +599,12 @@ it("says an unregistered path is not registered in its Registered card, with the
   expect(await within(card).findByRole("heading", { level: 2, name: "Not registered" })).toBeTruthy();
   expect(card.hasAttribute("data-unregistered")).toBe(true);
   // The card reads the nearest registered path above, which the path's own refusal names: here the root.
-  const chips = await within(card).findByRole("list", { name: "Tags" });
+  const chips = await within(card).findByRole("list", { name: "Inherited from the root" });
   expect(card.querySelector(".registered-plain")?.textContent).toBe("This path has no description, tags or attributes of its own. It is inside the root, a registered path, whose tags apply here.");
-  expect(within(card).getAllByRole("link", { name: "the root" }).map((link) => link.getAttribute("href"))).toEqual(["/s/archive"]);
+  // The words and the tags' caption both name the root.
+  expect(within(card).getAllByRole("link", { name: "the root" }).map((link) => link.getAttribute("href"))).toEqual(["/s/archive", "/s/archive"]);
+  expect(card.querySelector(".record-source")?.textContent).toBe("Inherited from the root");
   expect(within(chips).getAllByRole("link").map((link) => [link.className, link.getAttribute("title")])).toEqual([["tag-chip inherited", "Show paths in archive tagged project:atlas. Inherited from the root"]]);
-  expect(card.querySelector(".record-legend")).toBeNull();
   // Nothing of it can be edited there: the tags are the path's above.
   expect(within(card).queryByRole("button", { name: /^Edit|^\+ Add/ })).toBeNull();
   expect([...new Set(asked("/path").map((search) => search.get("path")))]).toEqual(["atlas/", ""]);

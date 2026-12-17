@@ -129,7 +129,7 @@ function InspectorBody({ filesystems, held, listingFacts, locationHref, onNext, 
           {unregistered?.onRegister && <Button aria-label="Register this path" disabled={unregistered.registering} onClick={unregistered.onRegister} variant="outline">{unregistered.registering ? "Registering…" : "Register"}</Button>}
         </div>
         {/* The tags the listing says it inherits, read only: setting one would register the path. */}
-        {row?.tags && Object.keys(row.tags).length > 0 && <TagsPart canEdit={false} layout="card" path={path} storage={storage} tags={row.tags} />}
+        {row?.tags && Object.keys(row.tags).length > 0 && <TagsPart canEdit={false} path={path} storage={storage} tags={row.tags} />}
       </>}
     </div>
   </>;

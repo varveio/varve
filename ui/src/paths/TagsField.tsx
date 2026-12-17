@@ -9,6 +9,8 @@ import { Hint } from "../components/ui/hint";
 import type { Save } from "./MetadataForm";
 import { CompactField, MetadataForm } from "./MetadataForm";
 import { applyPathWrite } from "./pathMetadataCache";
+import { tagLayout } from "./recordRows";
+import { byKey, isReservedKey } from "../record/keyOrder";
 
 type TagOperation = { key: string; type: "delete" } | { key: string; type: "patch"; value: string };
 
@@ -26,10 +28,15 @@ export function tagsSave(queryClient: QueryClient, storageID: string, path: stri
   };
 }
 
-function tagEntries(effective: Tags): TagEntry[] {
-  return Object.entries(effective)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, entry]) => ({ key, value: entry.value, inherited: entry.inherited_from !== null, sourcePath: entry.inherited_from }));
+/**
+ * tagEntries lists tags in the order the record shows them (tagLayout): the path's own, then each
+ * source's, by `order`. A key the record does not show, one of the UI's own (`ui.`), follows.
+ */
+function tagEntries(effective: Tags, order: string[]): TagEntry[] {
+  const { blocks } = tagLayout(Object.entries(effective).map(([key, entry]) => ({ key, source: entry.inherited_from })), order);
+  const keys = blocks.flatMap((block) => block.groups.flatMap((group) => group.rows.map((row) => row.key)));
+  return [...keys, ...Object.keys(effective).filter(isReservedKey).sort(byKey)]
+    .map((key) => ({ key, value: effective[key].value, inherited: effective[key].inherited_from !== null, sourcePath: effective[key].inherited_from }));
 }
 
 /** editHint says what clicking an editable tag does; an inherited one also names its source. */
@@ -73,18 +80,20 @@ function TagRows({ disabled, entries, onChoose, onRemove }: {
  * TagsEditor edits one path's direct tags: each row loads into the entry form (an inherited
  * one as an override) and × removes a direct one; Save adds or replaces one key and keeps the
  * form open for the next. Every change is server-confirmed. With `write` it edits the caller's
- * tags, such as a machine's, instead of a path's.
+ * tags, such as a machine's, instead of a path's. It lists the tags flat, by their whole keys,
+ * in the order the record shows them, the storage's featured keys (`order`) first.
  */
-export function TagsEditor({ effective, onClose, write }: {
+export function TagsEditor({ effective, onClose, order = [], write }: {
   effective: Tags;
   onClose(): void;
+  order?: string[];
   write: Save<TagEdit>;
 }) {
   const keyRef = useRef<HTMLInputElement>(null);
   const valueRef = useRef<HTMLInputElement>(null);
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
-  const entries = tagEntries(effective);
+  const entries = tagEntries(effective, order);
   const mutationKey = [...write.key];
   const pending = useIsMutating({ mutationKey }) > 0;
   const mutation = useMutation({

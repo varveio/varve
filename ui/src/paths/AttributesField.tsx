@@ -6,7 +6,8 @@ import { Button } from "../components/ui/button";
 import { CompactField, MetadataForm } from "./MetadataForm";
 import { applyPathWrite } from "./pathMetadataCache";
 import { formatAttribute, useLinkResolver } from "../attributes/format";
-import { byKey, isReservedKey } from "../record/keyOrder";
+import { useStorageDisplay } from "../views/model";
+import { orderedKeys } from "./recordRows";
 
 function formatAttributeValue(value: unknown) {
   switch (typeof value) {
@@ -24,7 +25,7 @@ function formatAttributeValue(value: unknown) {
 
 /**
  * AttributesField edits one path's direct attributes. It opens with its entry form shown under the
- * attributes as a flat list: a value loads that attribute into the form, × removes one, and Save
+ * attributes as a flat list of whole keys, in the order the record shows them (recordLayout): a value loads that attribute into the form, × removes one, and Save
  * adds or replaces one key and keeps the form open for the next. Escape or Cancel calls onClose.
  */
 export function AttributesField({ attributes, onClose, path, storageID }: {
@@ -38,8 +39,9 @@ export function AttributesField({ attributes, onClose, path, storageID }: {
   const [type, setType] = useState<"string" | "number" | "boolean">("string");
   const keyRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
-  // The UI's own display settings (`ui.`) are not facts about the path.
-  const entries = Object.entries(attributes ?? {}).filter(([key]) => !isReservedKey(key)).sort(([left], [right]) => byKey(left, right));
+  const { headerAttributes } = useStorageDisplay(storageID);
+  // The UI's own display settings (`ui.`) are not facts about the path, and orderedKeys leaves them out.
+  const entries = orderedKeys(Object.keys(attributes ?? {}), headerAttributes ?? []).map((key) => [key, attributes![key]] as const);
   const links = useLinkResolver(storageID);
   const mutationKey = [...pathKeys.path(storageID, path), "attributes"];
   const pending = useIsMutating({ mutationKey }) > 0;

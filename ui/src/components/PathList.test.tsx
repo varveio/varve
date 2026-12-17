@@ -231,7 +231,7 @@ it("gives a phone's row the list's first key columns as labeled facts, and marks
 
   // The first five columns, each where the row has a value, under their labels; the hover names the key.
   const facts = (await screen.findByRole("listitem")).querySelector("dl.mobile-keys")!;
-  expect([...facts.children].map((fact) => [fact.querySelector("dt")!.textContent, fact.querySelector("dd")!.textContent])).toEqual([["status", "failed"], ["started", "9 Dec 2026, 14:40"], ["cpu-hours", "119.9"], ["duration", "1h 48m"]]);
+  expect([...facts.children].map((fact) => [fact.querySelector("dt")!.textContent, fact.querySelector("dd")!.textContent])).toEqual([["status", "failed"], ["started", "9 Dec 2026, 14:40"], ["cpu-hours", "119.9"], ["duration-s", "1h 48m"]]);
   expect(facts.firstElementChild!.getAttribute("title")).toBe("run.status: failed");
   // The header names the same five on a phone: the sixth and the seventh are left out there.
   const headings = [...document.querySelectorAll(".path-list-header .key-heading")];

@@ -3,7 +3,6 @@ import { storageListQuery } from "../api/v1/storage";
 import { resourceHref } from "../navigation";
 import { formatBytes } from "../paths/metrics";
 import { utcDate, utcTime } from "../paths/RelativeTime";
-import { isReservedKey } from "../record/keyOrder";
 import { keyLeaf, keySuffix, numberText } from "../record/fields";
 import { sizeBytes, sizeText } from "../record/query";
 
@@ -241,33 +240,12 @@ export function useLinkResolver(here?: string): LinkResolver {
   };
 }
 
-/** factLabel names an attribute in a column heading or a sort: its leaf without a unit suffix the value already shows. */
-export function factLabel(key: string) {
-  return keyLeaf(key).replace(/-(?:s|ms|bytes)$/, "");
-}
-
 /**
- * headerFacts chooses up to `limit` attributes to lead a path's facts: the first of `chosen`, the
- * storage's `ui.header-attributes`, that the path carries; without that list, its status-like
- * keys, then durations, hours, sizes, and places, each short enough for one line.
+ * factLabel names an attribute in a column heading or a sort: its leaf, as it is typed. It never
+ * drops a unit suffix, which is part of what the key means (`catalog-bytes` is not `catalog`).
  */
-export function headerFacts(attributes: Record<string, unknown>, chosen: string[] | undefined, limit: number): string[] {
-  const keys = Object.keys(attributes).filter((key) => !isReservedKey(key));
-  if (chosen) return chosen.filter((key) => keys.includes(key)).slice(0, limit);
-
-  const rank = (key: string) => {
-    const unit = keyUnit(key);
-    if (/(?:^|-)(?:status|outcome|state|exit-code)$/.test(keyLeaf(key))) return 0;
-    if (unit === "seconds" || unit === "milliseconds") return 1;
-    if (unit === "hours") return 2;
-    if (unit === "bytes") return 3;
-    if (unit === "place" || /^(?:s3|gs|az):\/\//.test(String(attributes[key]))) return 4;
-    return undefined;
-  };
-  return keys
-    .filter((key) => rank(key) !== undefined && String(attributes[key]).length <= 160)
-    .sort((left, right) => rank(left)! - rank(right)! || left.localeCompare(right))
-    .slice(0, limit);
+export function factLabel(key: string) {
+  return keyLeaf(key);
 }
 
 /** headerSetting reads the storage root's `ui.header-attributes`, a JSON array of keys, or nothing. */

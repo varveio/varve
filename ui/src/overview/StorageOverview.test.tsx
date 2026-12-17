@@ -2536,7 +2536,7 @@ it("keeps What the files are's heading, with its tabs beside it", async () => {
 it("with no tagged file offers the tag editor of the page's Registered card, returning focus on cancel, else Registered paths", async () => {
   // A key whose files all lack a value carries no tag, whatever its rounded share.
   const untagged = [{ key: "kind", values: [], other: amountOf(0, 0), none: amountOf(10, 1000), distinct: 0 }];
-  const header = (canEdit: boolean) => <TagsPart canEdit={canEdit} layout="page" offersAdd path="atlas/" storage={{ id: archive.id, kind: "bucket", name: "archive", href: (path) => `/s/archive/${path}` }} tags={{}} />;
+  const header = (canEdit: boolean) => <TagsPart canEdit={canEdit} offersAdd path="atlas/" storage={{ id: archive.id, kind: "bucket", name: "archive", href: (path) => `/s/archive/${path}` }} tags={{}} />;
   for (const tags of [[], untagged]) {
     cleanup();
     renderAnalyzed({ tags }, {}, tenFiles, { header: header(true) });
