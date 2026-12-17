@@ -257,17 +257,11 @@ func (store *Store) LevelFigures(ctx context.Context, id extid.StorageID, path s
 // figures are complete, and the summary beside the path's profile counted
 // from that inventory at that manifest.
 func (store *Store) StoredLayouts(ctx context.Context, id extid.StorageID, path string) (storage.StoredLayouts, error) {
-	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return storage.StoredLayouts{}, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getStoragePK(ctx, queries, id)
+	tx, queries, storagePK, err := store.readStorage(ctx, id)
 	if err != nil {
 		return storage.StoredLayouts{}, err
 	}
+	defer func() { _ = tx.Rollback() }()
 	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
 	if err != nil {
 		return storage.StoredLayouts{}, classify(err)
