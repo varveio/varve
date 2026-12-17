@@ -120,29 +120,14 @@ its read would hold more folders than a read holds (`getUsage`,
 | One level | `TARGET has more folders than a read holds, N at once` |
 | `--depth` D above 1 | `TARGET has more folders within D levels than a read holds, N at once` |
 
-Print only the steps that answer, in this order, each with the target
-as typed and the flags `--live`, `--anonymous` and `--s3-region` as
-typed:
+Print the steps that answer whatever the folders hold, in this order,
+each with the target as typed and the flags `--live`, `--anonymous` and
+`--s3-region` as typed:
 
-1. Where the request asked for more than the table of one level, with
-   `--depth` above 1, `--sort` other than `size` or `file_size`,
-   `--query` or `--tag`, and not with `-o tsv`, `du` calls `getUsage`
-   once more, at depth 1 with none of them
-   ([*One read after a refusal*](one-command-one-operation.md#one-read-after-a-refusal)).
-   Where it answers a folder, print `to see one level: varve du TARGET --depth 1`.
-   Where that answer leaves N folders out (`children_left_out`), print
-   instead `to see its K largest folders: varve du TARGET --depth 1`,
-   K the folders it lists; and where the request was of one level,
-   with a `--sort` other than `size` or `file_size` and no filter, add
-   to the sentence `, and its stored figures name only its K largest
-   folders, which cannot be put in name order` for `--sort name`, or
-   `, and its stored figures name only its K largest folders, by size,
-   not the first in the order asked` for another order.
-2. `to list its folders by name: varve ls TARGET`; with `-o tsv`,
+1. `to list its folders by name: varve ls TARGET`; with `-o tsv`,
    `to list every folder by name: varve ls --all -o tsv TARGET`. A
    listing reads its folders a page at a time, whatever their number.
-3. Where no step above it was printed but the listing step, without
-   `-o tsv` and without a filter: `to see its totals alone: varve du TARGET --depth 0`.
+2. Without `-o tsv` and without a filter: `to see its totals alone: varve du TARGET --depth 0`.
    A depth of 0 holds no folder.
 
 A TARGET whose credentials the output hides gets no step.
