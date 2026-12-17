@@ -5,6 +5,7 @@ package observation
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
@@ -31,6 +32,33 @@ const (
 	// KindObjectAndPrefix means a Bucket address contains both an object and a navigable prefix.
 	KindObjectAndPrefix Kind = "object_and_prefix"
 )
+
+// BucketKind is what a registered path of a Bucket is in a listing: the
+// root a prefix; a path ending in "/" absent where it holds no object,
+// an object where it holds only the object at its key (self), a prefix
+// where that object is not there, and both otherwise; and any other path
+// an object where self, absent otherwise. objects counts every object at
+// or under the path.
+func BucketKind(path string, objects int64, self bool) Kind {
+	switch {
+	case path == "":
+		return KindPrefix
+	case strings.HasSuffix(path, "/"):
+		switch {
+		case objects == 0:
+			return KindAbsent
+		case self && objects == 1:
+			return KindObject
+		case self:
+			return KindObjectAndPrefix
+		default:
+			return KindPrefix
+		}
+	case self:
+		return KindObject
+	}
+	return KindAbsent
+}
 
 // KindValidFor reports whether kind can describe an observation of resource.
 func KindValidFor(resource extid.Type, kind Kind) bool {
