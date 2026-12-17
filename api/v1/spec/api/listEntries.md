@@ -62,7 +62,7 @@ Each key prefix of the page, `prefix` or `object_and_prefix`, gets its `subtree`
 3. Any other key prefix, one the page did not count or sum in those 2 seconds included, has a null `subtree`, and the page's warning `not_sized` counts it. It is never given a part of its totals or an estimate. `getUsage` at its `path` sums it.
 
 The first way reads the record once for the page.
-The page and its prefixes' totals are of one inventory version: the one the request found in use. A version put in use after that leaves the page of the version the request found, while that version can still be read. Where the read, as it opens that version, finds it removed and the inventory moved to a later one, a first page is read at the version in use, and a continuation is refused with `INVALID_CURSOR`. Any other failure to read the version is the request's error.
+The page and its prefixes' totals are of one inventory version: the one the request found in use. A version put in use after that leaves the page of the version the request found, while that version can still be read. Where the read, as it opens that version, finds it removed and the inventory moved to a later one, it opens the later one: a first page is then read again, once, at the version in use, and a continuation is refused with `INVALID_CURSOR`. Any other failure to open or read a version is the request's error, as is a second move during a first page's second read.
 
 A key prefix summed from the inventory has its `estimated_storage_cost`; one given its observation's totals and not summed, or not sized, has none.
 
