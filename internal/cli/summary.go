@@ -194,7 +194,7 @@ func summaryLimitText(code apierr.Code, details failureDetails, address, typed, 
 	}
 
 	return failureText{sentence: sentence, steps: []step{
-		{"to see its folders by size", commandLine(programName+" du", typed, "--depth", "1")},
+		{"to see its folders by size", targetLine(programName+" du", typed, "--depth", "1")},
 		{"to summarize one folder of it", commandLine(programName+" summary", summaryFolderWord(word, prefix, "FOLDER", filesystem))},
 	}}
 }

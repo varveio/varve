@@ -84,7 +84,7 @@ func TestSummaryOfALargeFolder(t *testing.T) {
 		source := newLargeLayouts(false, false)
 		_, err := localClient(t, largeSummaryBackend(t, source)).GetLayoutsWithResponse(t.Context(), "archive", params(false))
 		failure := wantFailure(t, err, apierr.CodeLayoutsRowLimit, http.StatusUnprocessableEntity)
-		wantFailureDetails(t, failure, map[string]any{"entries_read": 0, "limit_rows": 2, "file_count": 3, "reason": "not_registered"})
+		wantFailureDetails(t, failure, map[string]any{"path": "big/", "entries_read": 0, "limit_rows": 2, "file_count": 3, "reason": "not_registered"})
 		if source.reads.Load() != 0 {
 			t.Error("a refused summary read its folder")
 		}
@@ -117,7 +117,7 @@ func TestSummaryOfALargeFolder(t *testing.T) {
 		t.Cleanup(func() { layoutsLimit = previous })
 		_, err := localClient(t, largeSummaryBackend(t, newLargeLayouts(false, true))).GetLayoutsWithResponse(t.Context(), "archive", params(true))
 		failure := wantFailure(t, err, apierr.CodeLayoutsTimeLimit, http.StatusUnprocessableEntity)
-		wantFailureDetails(t, failure, map[string]any{"entries_read": 7, "limit_seconds": 1})
+		wantFailureDetails(t, failure, map[string]any{"path": "big/", "entries_read": 7, "limit_seconds": 1})
 	})
 
 	t.Run("live", func(t *testing.T) {
@@ -222,7 +222,7 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 		t.Errorf("a stored answer = %v", err)
 	}
 	wantFailureDetails(t, wantFailure(t, ask("", false), apierr.CodeLayoutsRowLimit, http.StatusUnprocessableEntity),
-		map[string]any{"entries_read": 0, "limit_rows": 2, "file_count": 3, "reason": "figures_not_counted"})
+		map[string]any{"path": "", "entries_read": 0, "limit_rows": 2, "file_count": 3, "reason": "figures_not_counted"})
 	if took := time.Since(start); took >= scanWait {
 		t.Errorf("the answers that take no turn took %v", took)
 	}

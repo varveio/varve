@@ -255,7 +255,7 @@ A path of a Bucket with no stored answer is counted before it is read.
 The count is the record's, as [How much it reads](#how-much-it-reads) says, a count of 0 included.
 Without one, it is the objects at or under the path that the inventory's key index places, counted from where their keys lie without reading any object.
 Where it is more than 1,000,000, the request is refused with `LAYOUTS_ROW_LIMIT` before any object is read: every one of those objects is an entry, more than a read takes.
-Its `details` has `entries_read` 0, `limit_rows` 1000000, `file_count`, the count, and `reason`:
+Its `details` has `path`, the path read, `entries_read` 0, `limit_rows` 1000000, `file_count`, the count, and `reason`:
 
 | `reason` | The path | What stores its layouts |
 |---|---|---|
@@ -285,6 +285,7 @@ If the 30-second inventory deadline expires before the answer is ready, return `
 
 | Detail on the inventory time-limit refusal | Value |
 |---|---|
+| `path` | The path read: a Bucket path given without its final slash may be read with it. |
 | `limit_seconds` | 30 |
 | `entries_read` | Distinct entries read under the path by the deadline, a lower bound. Count each once across both passes. Include directories, links and additional file names on a Filesystem. |
 
@@ -293,7 +294,7 @@ A caller that gives up first is answered `CANCELED`, as for any operation.
 ## How much it reads
 
 The operation reads at most 1,000,000 distinct entries under the path, counted as `entries_read` is counted [above](#how-long-it-reads), but with `read_large=true` ([A large path](#a-large-path)).
-At the entry after that, before it reads the entries a second time, it answers `LAYOUTS_ROW_LIMIT` and no layouts: `details` has `entries_read`, the entries it had read, a lower bound of the entries there; and `limit_rows`, 1000000.
+At the entry after that, before it reads the entries a second time, it answers `LAYOUTS_ROW_LIMIT` and no layouts: `details` has `path`, the path read; `entries_read`, the entries it had read, a lower bound of the entries there; and `limit_rows`, 1000000.
 
 If a live listing exceeds 1,000,000 distinct entries under the path, its `LAYOUTS_ROW_LIMIT` details also give the `file_count` and `allocated_bytes` counted before the limit.
 

@@ -36,10 +36,11 @@ registrations are hidden from find and the browser's lists unless
 asked for.
 
 Varve also registers every folder of at least 1,000,000 objects, the
-most files a summary reads one by one on request, so that every
-folder too large for it to read on request has stored figures, and
-unregisters those it registered that now hold fewer than half as
-many.
+most files a summary reads one by one on request (du reads up to
+100,000,000, or 5,000,000 on a read-only server), so that every
+folder too large for either to read on request has stored figures,
+and unregisters those it registered that now hold fewer than half
+as many.
 --register-min-objects N takes another number, and
 --no-register-min-objects leaves them as they are. Varve finds
 those folders as it reads the inventory, once. Setting a

@@ -466,4 +466,24 @@ func TestLayoutsDecidedAgainKeepTheirTimeLimit(t *testing.T) {
 	if reads.Load() != 2 {
 		t.Errorf("%d reads, want a/ read again once", reads.Load())
 	}
+	if failure != nil && failure.Details()["path"] != "a/" {
+		t.Errorf("details = %v, want path a/", failure.Details())
+	}
+}
+
+// TestLayoutsRowLimitNamesItsPath summarizes the Bucket key a, decided as
+// a/, past the entry limit: the refusal names a/ in details.path, beside
+// the details of the read.
+func TestLayoutsRowLimitNamesItsPath(t *testing.T) {
+	folder := storage.KeyInInventory{Absent: true, Folder: true}
+	keys := &keysInventory{keys: map[string]map[string]storage.KeyInInventory{v1: {"a": folder}}}
+	usages := objects(map[string]int64{"a/x": 1})
+	client, _, _ := keysBackend(t, usages, keys)
+	usages.layouts = func(context.Context) error {
+		return apierr.New(apierr.CodeLayoutsRowLimit, "too many entries", map[string]any{"entries_read": 2, "limit_rows": 1})
+	}
+
+	_, err := client.GetLayoutsWithResponse(t.Context(), "archive", &apiv1.GetLayoutsParams{Path: new("a")})
+	failure := wantFailure(t, err, apierr.CodeLayoutsRowLimit, http.StatusUnprocessableEntity)
+	wantFailureDetails(t, failure, map[string]any{"path": "a/", "entries_read": 2, "limit_rows": 1})
 }

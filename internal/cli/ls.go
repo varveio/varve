@@ -317,29 +317,35 @@ func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err
 		}
 		text.steps = []step{{"to list it by name", commandLine(programName+" ls"+dash, word)}}
 		if field, _ := s.command.Flags().GetString("sort"); details.text("reason") == "objects" && (field == "size" || field == "file_size" || field == "files") {
-			if folders, ok := s.sortedFoldersStep(ctx, at, word, dash, field); ok {
-				text.steps = append(text.steps, folders)
-			}
+			text.steps = append(text.steps, s.sortedFoldersSteps(ctx, at, word, dash, field)...)
 		}
 	}
 	return explained(failure, text)
 }
 
-// sortedFoldersStep is the step that gives the folders of a level too
+// sortedFoldersSteps are the steps that give the folders of a level too
 // large to size for a sort, in the order field names: du's, where
 // getUsage answers it with the level's folders, as the level's stored
-// figures do; an inventory count, where they are not counted and the
-// server writes; none otherwise.
-func (s *session) sortedFoldersStep(ctx context.Context, at resolved, word, dash, field string) (step, bool) {
+// figures do; where the server writes, an inventory count where they are
+// not counted, and where the level is not registered the steps that size
+// it, as the refusal of its usage gives them; none otherwise.
+func (s *session) sortedFoldersSteps(ctx context.Context, at resolved, word, dash, field string) []step {
 	response, err := s.client.GetUsageWithResponse(ctx, string(at.storage.ID), &apiv1.GetUsageParams{Path: &at.path, Depth: new(1), Sort: new(apiv1.UsageSort(field))})
 	if err == nil && response.JSON200 != nil && !response.JSON200.TotalsOnly {
-		return step{"to see its folders in that order", commandLine(programName+" du --sort "+field+dash, word)}, true
+		return []step{{"to see its folders in that order", commandLine(programName+" du --sort "+field+dash, word)}}
 	}
 	_, uncounted := usageLimit(err, "figures_not_counted")
-	if _, unregistered := usageLimit(err, "not_registered"); (uncounted || unregistered) && !s.serverReadOnly(ctx) {
-		return step{"to count its stored figures", commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))}, true
+	_, unregistered := usageLimit(err, "not_registered")
+	if !uncounted && !unregistered || s.serverReadOnly(ctx) {
+		return nil
 	}
-	return step{}, false
+	count := commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))
+	if uncounted {
+		return []step{{"to count its stored figures", count}}
+	}
+	// A count registers every folder this large, but not from a truncated
+	// inventory: registering the level sizes it there.
+	return []step{{"to size it", count}, {"if it is still not sized", commandLine(programName+" register", at.at(at.path))}}
 }
 
 // notePrefixesNotSized says how many key prefixes of the listing have no totals,

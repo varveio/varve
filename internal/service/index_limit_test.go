@@ -47,9 +47,9 @@ func TestImportWithUseMeetsTheIndexLimit(t *testing.T) {
 
 // TestReadsInUseMeetTheIndexLimit reads an inventory in use, kept in an
 // object store, whose key indexes need more than a read keeps: reopened
-// through its pins, it reads no part until a grouped query or the file
-// patterns of the Bucket scan it, and each is refused with the reason
-// index_limit.
+// through its pins, it reads no part until the file patterns of the
+// Bucket scan it, which are refused with the reason index_limit. A grouped
+// query of a Bucket reads its stored figures, and no listing.
 func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
 	serveSwathFixture(t, gcsListing(t))
 	record := newWiredRecord(t)

@@ -175,7 +175,7 @@ In text output print, TARGET as it was typed and N the count from `limit_rows`:
 Give the step `to list it by name: varve ls TARGET`.
 For `objects` with `--sort` `size`, `file_size` or `files`, FIELD the word given, ask `getUsage` of TARGET at depth 1 in that order.
 Where it answers with the level's folders, not `totals_only`, as the level's stored figures do where they are counted, give the step `to see its folders in that order: varve du --sort FIELD TARGET` after it.
-Where it is refused with `USAGE_FILE_LIMIT` and the reason `figures_not_counted` or `not_registered`, give `to count its stored figures: varve inventory count STORAGE` instead, but on a read-only server.
+Where it is refused with `USAGE_FILE_LIMIT` and the reason `figures_not_counted`, give `to count its stored figures: varve inventory count STORAGE` instead, and for `not_registered` the steps of that refusal, `to size it: varve inventory count STORAGE` and `if it is still not sized: varve register slug:path`, slug:path the level, as a count of a truncated inventory registers no folder by its objects; none of them on a read-only server.
 
 ## Report key prefixes not sized
 
