@@ -89,7 +89,11 @@ func (tally *extensionTally) reset() {
 func (tally *extensionTally) add(extension []byte, size int64) {
 	if tally.lastAt == nil || !bytes.Equal(tally.last, extension) {
 		tally.last = append(tally.last[:0], extension...)
-		tally.lastAt = tally.at(string(extension))
+		// A kept extension is found without a copy of its name.
+		tally.lastAt = tally.kept[string(extension)]
+		if tally.lastAt == nil {
+			tally.lastAt = tally.at(string(extension))
+		}
 	}
 	tally.lastAt.add(size)
 }

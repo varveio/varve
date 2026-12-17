@@ -286,8 +286,8 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 		switch {
 		case len(args) == 2 && status != 0:
 			t.Errorf("%v exits %d: %s", args, status, stderr)
-		case slices.Contains(args, "name") && (status == 0 || !strings.Contains(stderr, "its stored figures name only its 256 largest folders, which cannot be put in name order")):
-			t.Errorf("%v exits %d, and does not say its stored figures name the largest: %s", args, status, stderr)
+		case slices.Contains(args, "name") && (status == 0 || !strings.Contains(stderr, "has more folders than a read holds")):
+			t.Errorf("%v exits %d, and does not say it has more folders than a read holds: %s", args, status, stderr)
 		}
 	})
 	readFolders("more folders than a read holds, registered and counted, read-only, the largest view", true, [][]string{

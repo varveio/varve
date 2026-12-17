@@ -58,7 +58,8 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 		Complete:   figuresComplete(stamp),
 	}
 	if source.Complete {
-		rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, Prefix: ""})
+		lower, upper := prefixRange("")
+		rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, LowerPath: lower, UpperPath: upper})
 		if err != nil {
 			return storage.FiguresSource{}, classify(err)
 		}

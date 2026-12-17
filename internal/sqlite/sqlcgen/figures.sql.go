@@ -594,12 +594,14 @@ SELECT
   minimum_bytes
 FROM path_own_classes
 WHERE storage_pk = ?1
-  AND substr(path, 1, length(?2)) = ?2
+  AND path >= ?2
+  AND path < ?3
 `
 
 type ListOwnClassesUnderParams struct {
-	StoragePk int64       `db:"storage_pk"`
-	Prefix    interface{} `db:"prefix"`
+	StoragePk int64  `db:"storage_pk"`
+	LowerPath string `db:"lower_path"`
+	UpperPath string `db:"upper_path"`
 }
 
 type ListOwnClassesUnderRow struct {
@@ -613,9 +615,10 @@ type ListOwnClassesUnderRow struct {
 	MinimumBytes     int64  `db:"minimum_bytes"`
 }
 
-// The class rows of every registered path whose bytes begin with prefix.
+// The class rows of every registered path from lower_path up to before
+// upper_path.
 func (q *Queries) ListOwnClassesUnder(ctx context.Context, arg ListOwnClassesUnderParams) ([]ListOwnClassesUnderRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOwnClassesUnder, arg.StoragePk, arg.Prefix)
+	rows, err := q.db.QueryContext(ctx, listOwnClassesUnder, arg.StoragePk, arg.LowerPath, arg.UpperPath)
 	if err != nil {
 		return nil, err
 	}
@@ -657,12 +660,14 @@ SELECT
   own_coverage
 FROM paths
 WHERE storage_pk = ?1
-  AND substr(path, 1, length(?2)) = ?2
+  AND path >= ?2
+  AND path < ?3
 `
 
 type ListOwnFiguresUnderParams struct {
-	StoragePk int64       `db:"storage_pk"`
-	Prefix    interface{} `db:"prefix"`
+	StoragePk int64  `db:"storage_pk"`
+	LowerPath string `db:"lower_path"`
+	UpperPath string `db:"upper_path"`
 }
 
 type ListOwnFiguresUnderRow struct {
@@ -675,10 +680,10 @@ type ListOwnFiguresUnderRow struct {
 	OwnCoverage       sql.NullString `db:"own_coverage"`
 }
 
-// The own figures of every registered path whose bytes begin with prefix,
-// null where none are stored.
+// The own figures of every registered path from lower_path up to before
+// upper_path, null where none are stored.
 func (q *Queries) ListOwnFiguresUnder(ctx context.Context, arg ListOwnFiguresUnderParams) ([]ListOwnFiguresUnderRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOwnFiguresUnder, arg.StoragePk, arg.Prefix)
+	rows, err := q.db.QueryContext(ctx, listOwnFiguresUnder, arg.StoragePk, arg.LowerPath, arg.UpperPath)
 	if err != nil {
 		return nil, err
 	}
@@ -938,18 +943,20 @@ SELECT
 FROM paths
 WHERE storage_pk = ?1
   AND own_coverage IS NOT NULL
-  AND substr(path, 1, length(?2)) = ?2
+  AND path >= ?2
+  AND path < ?3
 `
 
 type SumOwnFilesUnderParams struct {
-	StoragePk int64       `db:"storage_pk"`
-	Prefix    interface{} `db:"prefix"`
+	StoragePk int64  `db:"storage_pk"`
+	LowerPath string `db:"lower_path"`
+	UpperPath string `db:"upper_path"`
 }
 
-// The objects that the own figures of the registered paths whose bytes
-// begin with prefix count.
+// The objects that the own figures of the registered paths from
+// lower_path up to before upper_path count.
 func (q *Queries) SumOwnFilesUnder(ctx context.Context, arg SumOwnFilesUnderParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, sumOwnFilesUnder, arg.StoragePk, arg.Prefix)
+	row := q.db.QueryRowContext(ctx, sumOwnFilesUnder, arg.StoragePk, arg.LowerPath, arg.UpperPath)
 	var files int64
 	err := row.Scan(&files)
 	return files, err
