@@ -526,25 +526,7 @@ func inventoryResult(path string, summary listing.TargetSummary, observedAt time
 		return observation.Result{}, false, refuseInventory("an object has no size, or the sizes overflow")
 	}
 
-	kind := observation.KindAbsent
-	switch {
-	case path == "":
-		kind = observation.KindPrefix
-	case strings.HasSuffix(path, "/"):
-		switch {
-		case summary.Entries == 0:
-			kind = observation.KindAbsent
-		case exact != nil && summary.Entries == 1:
-			kind = observation.KindObject
-		case exact != nil:
-			kind = observation.KindObjectAndPrefix
-		default:
-			kind = observation.KindPrefix
-		}
-	case exact != nil:
-		kind = observation.KindObject
-	}
-
+	kind := observation.BucketKind(path, summary.Entries, exact != nil)
 	result := observation.Result{
 		Kind:            kind,
 		Coverage:        observation.CoverageFull,
