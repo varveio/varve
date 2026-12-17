@@ -24,7 +24,7 @@ import { useMediaQuery } from "../lib/use-mobile";
 import { useOverflowsX, useStickyBar } from "../lib/sticky";
 import { compareDisplaySize, RECORD_PAGE, rowFields, type RecordFilters, type RecordQuerySort, type RecordRow, type RowFields } from "./model";
 import { MachineSelect, RecordFilterBar, type MachineChoice } from "./RecordFilterBar";
-import { recordPage, recordKeys, scopeCountQuery, scopeOmittedQuery } from "./reads";
+import { recordPage, recordKeys, scopeCountQuery } from "./reads";
 import { registeredCount, ScopeStrip, type ScopeWhere } from "../location/ScopeStrip";
 import { usePrefetchKeys } from "./useKeys";
 import { ColumnsMenu } from "./ColumnsMenu";
@@ -346,8 +346,9 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   const nestedList = useNestedList(scope?.storageID ?? "", scope?.path ?? "", nested);
   // Nested follows the list's setting: its count is of what it shows, and it says what it leaves out.
   const showAutomatic = search.auto === "1";
-  const nestedCount = useQuery({ ...scopeCountQuery({ ...scopeFilters, automatic: showAutomatic }), enabled: machineReady && nested });
-  const nestedOmitted = useQuery({ ...scopeOmittedQuery(scopeFilters), enabled: machineReady && nested && !showAutomatic });
+  const nestedScope = { ...scopeFilters, automatic: showAutomatic };
+  const nestedCount = useQuery({ ...scopeCountQuery(nestedScope), enabled: machineReady && nested });
+  const nestedOmitted = useQuery({ ...scopeCountQuery(nestedScope), select: (counts) => counts.omitted, enabled: machineReady && nested && !showAutomatic });
   const links = useLinkResolver();
   const listStorages = storageIDs ?? machineChoice?.storageIDs ?? storageItems.map((item) => item.id);
   const hasFilesystems = listStorages.some((id) => resourceKind(id) === "filesystem");
