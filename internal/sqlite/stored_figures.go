@@ -25,17 +25,11 @@ import (
 // every registered path at or under path that has them. A Filesystem has
 // none of them but the inventory's.
 func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path string, everyRegistration bool) (storage.StoredFigures, error) {
-	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return storage.StoredFigures{}, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getStoragePK(ctx, queries, id)
+	tx, queries, storagePK, err := store.readStorage(ctx, id)
 	if err != nil {
 		return storage.StoredFigures{}, err
 	}
+	defer func() { _ = tx.Rollback() }()
 	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
 	if err != nil {
 		return storage.StoredFigures{}, classify(err)
@@ -113,6 +107,23 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 	return figures, nil
 }
 
+// readStorage begins a read snapshot of the record and reads in it the
+// key of storage id. The caller rolls the transaction back; it is rolled
+// back already where an error is returned.
+func (store *Store) readStorage(ctx context.Context, id extid.StorageID) (*sql.Tx, *sqlcgen.Queries, int64, error) {
+	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, nil, 0, classify(err)
+	}
+	queries := sqlcgen.New(tx)
+	storagePK, err := getStoragePK(ctx, queries, id)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, nil, 0, err
+	}
+	return tx, queries, storagePK, nil
+}
+
 // decodeProfile is the profile of a stored profile column.
 func decodeProfile(stored []byte) (usage.Profile, error) {
 	text, err := decodeStoredJSON("profile", stored)
@@ -135,12 +146,10 @@ func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 		if !row.OwnCoverage.Valid {
 			continue
 		}
-		own := usage.OwnFigures{Measure: usage.Measure{Objects: row.OwnFileCount.Int64, Bytes: row.OwnSizeBytes.Int64, Unsized: row.OwnUnsizedFiles.Int64}, NewestFiles: row.OwnNewestFiles.Int64}
-		newest, err := parseNullTime(row.OwnLastModifiedAt)
+		own, err := storedOwn(row.OwnFileCount, row.OwnSizeBytes, row.OwnUnsizedFiles, row.OwnNewestFiles, row.OwnLastModifiedAt)
 		if err != nil {
 			return nil, err
 		}
-		own.Newest = newest
 		owns[row.Path] = own
 	}
 
@@ -154,17 +163,31 @@ func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 		if !ok {
 			continue
 		}
-		own.Classes = append(own.Classes, usage.OwnClass{
-			ClassGroup: usage.ClassGroup{
-				Group:     usage.Group{Label: class.StorageClass, Measure: usage.Measure{Objects: class.ObjectCount, Bytes: class.SizeBytes, Unsized: class.UnsizedObjects}},
-				Billable:  class.BillableBytes,
-				AtMinimum: class.ObjectsAtMinimum,
-			},
-			Minimum: class.MinimumBytes,
-		})
+		own.Classes = append(own.Classes, storedClass(class.StorageClass, class.ObjectCount, class.SizeBytes, class.UnsizedObjects, class.BillableBytes, class.ObjectsAtMinimum, class.MinimumBytes))
 		owns[class.Path] = own
 	}
 	return owns, nil
+}
+
+// storedOwn is own figures, without their classes, from the columns that
+// store them.
+func storedOwn(objects, bytes, unsized, newestFiles sql.NullInt64, newest sql.NullString) (usage.OwnFigures, error) {
+	own := usage.OwnFigures{Measure: usage.Measure{Objects: objects.Int64, Bytes: bytes.Int64, Unsized: unsized.Int64}, NewestFiles: newestFiles.Int64}
+	var err error
+	own.Newest, err = parseNullTime(newest)
+	return own, err
+}
+
+// storedClass is one class of own figures from the row that stores it.
+func storedClass(label string, objects, bytes, unsized, billable, atMinimum, minimum int64) usage.OwnClass {
+	return usage.OwnClass{
+		ClassGroup: usage.ClassGroup{
+			Group:     usage.Group{Label: label, Measure: usage.Measure{Objects: objects, Bytes: bytes, Unsized: unsized}},
+			Billable:  billable,
+			AtMinimum: atMinimum,
+		},
+		Minimum: minimum,
+	}
 }
 
 // LevelFigures reads, in one read snapshot, what the record holds to size
@@ -175,17 +198,11 @@ func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 // and for the paths registered now, with the version they were counted
 // for.
 func (store *Store) LevelFigures(ctx context.Context, id extid.StorageID, path string, children []string) (storage.LevelFigures, error) {
-	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return storage.LevelFigures{}, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getStoragePK(ctx, queries, id)
+	tx, queries, storagePK, err := store.readStorage(ctx, id)
 	if err != nil {
 		return storage.LevelFigures{}, err
 	}
+	defer func() { _ = tx.Rollback() }()
 	var level storage.LevelFigures
 	for start := 0; start < len(children); start += pathReadBatchSize {
 		encoded, err := json.Marshal(children[start:min(start+pathReadBatchSize, len(children))])

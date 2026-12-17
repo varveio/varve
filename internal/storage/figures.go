@@ -8,7 +8,6 @@ import (
 	"errors"
 	"math"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -491,25 +490,7 @@ func figureObservation(path string, figure usage.PathFigures, observedAt time.Ti
 	if self != nil && self.Size == nil {
 		return observation.Result{}, false
 	}
-	kind := observation.KindAbsent
-	switch {
-	case path == "":
-		kind = observation.KindPrefix
-	case strings.HasSuffix(path, "/"):
-		switch {
-		case total.Files == 0:
-			kind = observation.KindAbsent
-		case self != nil && total.Files == 1:
-			kind = observation.KindObject
-		case self != nil:
-			kind = observation.KindObjectAndPrefix
-		default:
-			kind = observation.KindPrefix
-		}
-	case self != nil:
-		kind = observation.KindObject
-	}
-
+	kind := observation.BucketKind(path, total.Files, self != nil)
 	result := observation.Result{
 		Kind:        kind,
 		Coverage:    observation.CoverageFull,

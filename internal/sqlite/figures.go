@@ -23,16 +23,13 @@ import (
 // with no inventory in use has a handle with no inventory ID. Of a
 // Filesystem, which has no stored figures, it reads only that it exists.
 func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (storage.FiguresSource, error) {
-	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, queries, storagePK, err := store.readStorage(ctx, id)
 	if err != nil {
-		return storage.FiguresSource{}, classify(err)
+		return storage.FiguresSource{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getStoragePK(ctx, queries, id)
-	if err != nil || id.Type != extid.Bucket {
-		return storage.FiguresSource{}, err
+	if id.Type != extid.Bucket {
+		return storage.FiguresSource{}, nil
 	}
 	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
 	if err != nil {
