@@ -135,8 +135,8 @@ type groupInventoryReader interface {
 // ReadGroupInventories reads the inventory in use of each Filesystem of
 // the result into the own figures of its members and the paths inside
 // them (GroupInventory.Own), each read after admit, when not nil, lets it
-// in. A listing it cannot read fails the query. A Bucket's are already
-// read from the record.
+// in. A listing it cannot read fails the query (readGroupOwn). A Bucket's
+// are already read from the record.
 func (s *Service) ReadGroupInventories(ctx context.Context, result PathQueryResult, admit Admit) error {
 	for id, selection := range result.InventoryInUse {
 		if id.Type != extid.Filesystem {
@@ -154,15 +154,7 @@ func (s *Service) ReadGroupInventories(ctx context.Context, result PathQueryResu
 		}
 		own, err := readGroupOwn(ctx, reader, id, selection, admit)
 		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			var reported *apierr.Error
-			if errors.As(err, &reported) && (reported.Code() == apierr.CodeInternal || reported.Code() == apierr.CodeReadOnly || reported.Code() == apierr.CodeUnavailable ||
-				(reported.Code() == apierr.CodeInventoryNotUsable && reported.Details()["reason"] == "multi_name_limit")) {
-				return err
-			}
-			return inventoryNotUsable(id, *selection.Handle.InventoryID)
+			return err
 		}
 		selection.Own = own
 		result.InventoryInUse[id] = selection
@@ -170,16 +162,40 @@ func (s *Service) ReadGroupInventories(ctx context.Context, result PathQueryResu
 	return nil
 }
 
+// readGroupOwn reads the inventory in use of the Filesystem id for
+// selection, after admit, when not nil, lets it in. A read the caller
+// ended answers ctx's error, and one the admitted context ended, at the
+// server's limit of a read, that context's cause, as ResolvePath does. A
+// fault, a refusal of a read-only server, UNAVAILABLE and the limit on
+// files with several names are answered as they are; any other failure
+// refuses the inventory as unreadable, or for its index limit
+// (inventoryUnreadable).
 func readGroupOwn(ctx context.Context, reader groupInventoryReader, id extid.StorageID, selection GroupInventory, admit Admit) (map[string]*GroupOwn, error) {
+	read := ctx
 	if admit != nil {
 		admitted, leave, err := admit(ctx)
 		if err != nil {
 			return nil, err
 		}
 		defer leave()
-		ctx = admitted
+		read = admitted
 	}
-	return reader.ReadGroupOwn(ctx, id, selection)
+	own, err := reader.ReadGroupOwn(read, id, selection)
+	if err == nil {
+		return own, nil
+	}
+
+	var reported *apierr.Error
+	switch {
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case read.Err() != nil:
+		return nil, context.Cause(read)
+	case errors.As(err, &reported) && (reported.Code() == apierr.CodeInternal || reported.Code() == apierr.CodeReadOnly || reported.Code() == apierr.CodeUnavailable ||
+		(reported.Code() == apierr.CodeInventoryNotUsable && reported.Details()["reason"] == "multi_name_limit")):
+		return nil, err
+	}
+	return nil, inventoryUnreadable(id, *selection.Handle.InventoryID, err)
 }
 
 // PriceGroupFigures gives each matching member of a Bucket with an
